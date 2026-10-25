@@ -11,6 +11,12 @@
  *                               sent. A figure or a date in them is still read. Free text gets
  *                               every check, including cash and a contact detail.
  *
+ *   Ask for photos              the quote screen's one ask (`ask_for_photos`), a signed line like
+ *                               the four. Once her WhatsApp window has shut it goes as the
+ *                               proposed utility template `quote_photos_request_v1`; until that is
+ *                               approved and configured the gate refuses it, and the ask is held
+ *                               for Ben as a message-unsent card rather than lost.
+ *
  * The thread is the channel turns attributed to the job. It carries no phone number and no
  * address. Sending does not move the conversation onto that job.
  *
@@ -18,6 +24,7 @@
  */
 import {
   partyActor,
+  PROPOSED_TEMPLATES,
   type Actor,
   type HandymanMessageResult,
   type HandymanPreset,
@@ -35,6 +42,7 @@ import {
   open,
   caseFileOfJob,
   partyOf,
+  raiseMessageUnsent,
   saveCaseFile,
   type CaseFile,
   type ReplyChannel,
@@ -43,12 +51,15 @@ import {
 } from '@handy-os/desk';
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { sendMessage, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
+import { sendMessage, sendResultOf, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
 import { assignedPoolLine } from './pool-lines';
 import { inboundUnopened } from './inbound-media';
-import type { Providers } from './providers/types';
+import type { Providers, TemplateRef } from './providers/types';
 
-const { assignments, events, jobs, parties, quoteLines, quotes, quoteVersions, turns } = schema;
+const { assignments, events, jobs, objectives, parties, quoteLines, quotes, quoteVersions, turns } = schema;
+
+const PHOTO_TEXT_UNAVAILABLE =
+  "The customer can't send photos by text. Quote from the description or call them.";
 
 const TEXT_CHANNELS = ['whatsapp', 'sms', 'email'] as const;
 const VISIBLE_STATUSES = ['received', 'pending', 'sent', 'delivered'] as const;
@@ -64,8 +75,21 @@ export const HANDYMAN_MESSAGE_TEMPLATES: readonly HandymanPreset[] = [
   { id: 'need_access', label: 'Need access', body: 'Which door should I use?' },
 ] as const satisfies readonly HandymanPreset[];
 
+/**
+ * His ask for photos or a video of a job he is quoting without them: the quote screen's button, not
+ * one of the thread's quick replies. It asks her to reply in the chat, where her media lands on the job.
+ */
+export const HANDYMAN_PHOTO_REQUEST: HandymanPreset = {
+  id: 'ask_for_photos',
+  label: 'Ask for photos',
+  body: 'Could you send us a few photos or a short video of the job? Just reply here. If you send a video, talk us through what needs doing.',
+};
+
+/** The proposed utility copy the ask goes as once her WhatsApp window has shut. */
+export const PHOTO_REQUEST_TEMPLATE = 'quote_photos_request_v1';
+
 const PRESET_BY_ID = new Map<HandymanPresetId, HandymanPreset>(
-  HANDYMAN_MESSAGE_TEMPLATES.map((preset) => [preset.id, preset]),
+  [...HANDYMAN_MESSAGE_TEMPLATES, HANDYMAN_PHOTO_REQUEST].map((preset) => [preset.id, preset]),
 );
 
 /** What she sees above the thread. His number is never the one on the message. */
@@ -85,6 +109,9 @@ const NO_MASKED_LINE =
   'They are not on WhatsApp, and texts go only through the job number, which is not set up yet. Pick a quick reply, or ask the desk.';
 const NOT_MOBILE = 'Their number cannot take a text, so it was not sent.';
 const STILL_SENDING = 'That is still being sent.';
+/** The photo ask with her WhatsApp shut and no approved template to carry it. */
+const PHOTO_ASK_HELD =
+  'WhatsApp is closed until they message, so the ask for photos has gone to Ben to send another way.';
 
 /** The words the guard quoted from his message: the first quoted span of its note. */
 function quoted(failure: string): string | undefined {
@@ -445,6 +472,8 @@ interface Ready {
     body: string;
     channel: MessageChannel;
     lines?: { kind: string; text: string; kbId: null }[];
+    /** The approved copy that carries the photo ask while her WhatsApp window is shut. */
+    template?: TemplateRef;
   };
 }
 
@@ -459,6 +488,7 @@ type Loaded =
       jobId: string;
       customerPartyId: string;
       customerName: string;
+      jobTitle: string;
       jobStage: JobStage;
       assignee: string | null;
       openFile: CaseFile | null;
@@ -475,24 +505,37 @@ async function load(scope: BusinessScope, input: HandymanSendInput, now: Date): 
       customerPartyId: jobs.customerPartyId,
       stage: jobs.stage,
       customerName: parties.displayName,
+      jobTitle: objectives.title,
     })
     .from(jobs)
     .innerJoin(parties, and(eq(parties.businessId, jobs.businessId), eq(parties.id, jobs.customerPartyId)))
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   if (!job) return { kind: 'absent' };
   const assignee = await liveAssigneeOf(scope, job.id);
   const stored = await caseFileOfJob(scope, job.id);
   const openFile = stored?.file ?? null;
+  let reach = await reachOf(scope, job.customerPartyId, now);
+  if (input.preset === 'ask_for_photos' && reach.channel === 'sms') {
+    const email = (await addressesOfParty(scope, job.customerPartyId)).find(
+      (address) => address.kind === 'email',
+    );
+    if (email) reach = { ...reach, channel: 'email', address: email.value };
+  }
   return {
     kind: 'job',
     jobId: job.id,
     customerPartyId: job.customerPartyId,
     customerName: job.customerName,
+    jobTitle: job.jobTitle,
     jobStage: job.stage,
     assignee,
     openFile,
     figures: await quoteFigures(scope, job.id),
-    reach: await reachOf(scope, job.customerPartyId, now),
+    reach,
     maskedLine: await assignedPoolLine(scope, job.id, assignee, now),
   };
 }
@@ -505,7 +548,9 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
   if (!words) return blocked([EMPTY]);
   const { reach } = loaded;
   if (!reach.channel || !reach.address) return blocked([reach.notice ?? NO_ADDRESS]);
-  if (reach.state === 'shut') return blocked([WINDOW_NOTICE]);
+  if (reach.state === 'shut')
+    return preset === HANDYMAN_PHOTO_REQUEST ? photoAskTemplate(loaded, input) : blocked([WINDOW_NOTICE]);
+  if (preset === HANDYMAN_PHOTO_REQUEST && reach.channel === 'sms') return blocked([PHOTO_TEXT_UNAVAILABLE]);
   if (reach.channel === 'sms' && !loaded.maskedLine) return blocked([NO_MASKED_LINE]);
   const file = fileFor({
     customerPartyId: loaded.customerPartyId,
@@ -544,6 +589,31 @@ function decide(loaded: Loaded, input: HandymanSendInput, now: Date): Decided {
       channel: check.channel,
       ...(preset ? { lines: [{ kind: 'handyman_preset', text: preset.body, kbId: null }] } : {}),
     },
+  };
+}
+
+/**
+ * The photo ask once her WhatsApp window has shut: the approved utility copy, named by purpose, for
+ * the gate to resolve. Its words are fixed, so the checks on his own wording do not apply.
+ */
+function photoAskTemplate(loaded: Extract<Loaded, { kind: 'job' }>, input: HandymanSendInput): Ready {
+  const first = loaded.customerName.trim().split(/\s+/)[0] ?? '';
+  const variables: Record<string, string> = {
+    ...(first && first !== 'Unknown' ? { '1': first } : {}),
+    '2': loaded.jobTitle.trim().toLowerCase() || 'your job',
+  };
+  const body = PROPOSED_TEMPLATES[PHOTO_REQUEST_TEMPLATE]!.body.replace(
+    /\{\{(\d+)\}\}/g,
+    (_, slot: string) => variables[slot] ?? 'there',
+  );
+  return {
+    outcome: 'ready',
+    customerPartyId: loaded.customerPartyId,
+    approver: partyActor(input.contractorPartyId),
+    channel: 'whatsapp',
+    window: { state: 'shut', reason: 'more than 24 hours since her last WhatsApp message', opensUntil: null },
+    bubbles: [{ text: body, gapMs: 0 }],
+    message: { body, channel: 'whatsapp', template: { id: PHOTO_REQUEST_TEMPLATE, variables } },
   };
 }
 
@@ -634,22 +704,47 @@ export async function sendHandymanMessage(
   const loaded = await withBusiness(db, context, (scope) => load(scope, input, now));
   const ready = decide(loaded, input, now);
   if (ready.outcome !== 'ready') return ready;
+  const baseKey = `contractor.message:${input.jobId}:${input.contractorPartyId}:${input.idempotencyKey}`;
+  const sendKey = await withBusiness(db, context, async (scope) => {
+    let key = baseKey;
+    if (input.preset !== 'ask_for_photos') return key;
+    for (let attempt = 1; ; attempt++) {
+      const prior = await sendResultOf(scope, key);
+      if (!prior || (prior.outcome !== 'refused' && prior.outcome !== 'failed')) return key;
+      key = `${baseKey}:retry:${attempt}`;
+    }
+  });
   const sent = await sendMessage(
     db,
     context,
     {
       sender: 'contractor.message',
+      ...(input.preset === 'ask_for_photos' ? { mediaReplyRequired: true } : {}),
       approver: ready.approver,
       toPartyId: ready.customerPartyId,
       channel: ready.message.channel,
       body: ready.message.body,
       ...(ready.message.lines ? { lines: ready.message.lines } : {}),
+      ...(ready.message.template ? { template: ready.message.template } : {}),
       // His key is namespaced so it cannot match another send in the business.
-      idempotencyKey: `contractor.message:${input.jobId}:${input.contractorPartyId}:${input.idempotencyKey}`,
+      idempotencyKey: sendKey,
       jobId: input.jobId,
     },
     { providers: deps.providers, now: () => now },
   );
+  if (sent.outcome === 'refused' && sent.reason === 'window_shut' && ready.message.template) {
+    // No approved copy to carry the ask: Ben gets it, once per job, rather than it being lost.
+    await withBusiness(db, context, (scope) =>
+      raiseMessageUnsent(scope, {
+        jobId: input.jobId,
+        key: `photo_request:${input.jobId}`,
+        refusal: 'photo_request_window_shut',
+        by: ready.approver,
+        at: now,
+      }),
+    );
+    return blocked([PHOTO_ASK_HELD]);
+  }
   if (sent.outcome !== 'sent') return fromGate(sent);
   await withBusiness(db, context, (scope) =>
     landSent(

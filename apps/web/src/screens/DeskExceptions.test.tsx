@@ -117,6 +117,24 @@ describe('the exceptions queue', () => {
     expect(screen.queryByText('The customer has not had it.')).toBeNull();
   });
 
+  it('tells Ben a handyman’s ask for photos is waiting for him when WhatsApp is closed', async () => {
+    const unsent: ExceptionItem = {
+      id: 'message_unsent:photo_request:job-9',
+      kind: 'message_unsent',
+      job: job(9),
+      customerName: 'Test Customer',
+      since: minutesAgo(5),
+      urgency: 40,
+      assignee: 'desk',
+      reason: 'photo_request_window_shut',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [unsent] }) } });
+    expect(await screen.findByText(/The handyman asked for photos or a video of the job/)).toBeVisible();
+    expect(screen.getByText('He is quoting from the description until they arrive.')).toBeVisible();
+    expect(screen.getByText('Ask the customer for photos another way')).toBeVisible();
+    expect(screen.queryByText('The customer has not had it.')).toBeNull();
+  });
+
   it('lets Ben select and assign a handyman for an accepted job held for review', async () => {
     const candidates = unassigned(6, 90, []);
     if (candidates.kind !== 'unassigned') throw new Error('expected candidates');

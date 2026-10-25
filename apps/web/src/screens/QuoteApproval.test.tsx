@@ -642,3 +642,137 @@ describe('checking a quote', () => {
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
   });
 });
+
+describe('checking a quote with no photos', () => {
+  beforeEach(() => localStorage.clear());
+
+  const twoLines = () =>
+    handymanQuote(JOB, {
+      withoutMedia: true,
+      lines: [
+        handymanQuote(JOB).lines[0]!,
+        {
+          ...handymanQuote(JOB).lines[0]!,
+          lineKey: 'line_2',
+          description: 'Put up three shelves',
+          assumptions: [],
+          notIncluded: [],
+          materials: [],
+        },
+      ],
+      rates: {
+        source: 'business',
+        materialsMarkupPercent: 15,
+        lines: [
+          { lineKey: 'line_1', payPencePerHour: 2500 },
+          { lineKey: 'line_2', payPencePerHour: 2500 },
+        ],
+      },
+    });
+
+  it('says he is quoting from the description and asks for photos once for this version', async () => {
+    const quote = twoLines();
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', quote, { jobId: JOB }),
+        ...answer(
+          'handymanMessage',
+          {
+            outcome: 'sent',
+            turnId: RECEIPT_DOC,
+            channel: 'whatsapp',
+            fellBackToSms: false,
+            body: 'Photos?',
+          },
+          { jobId: JOB },
+        ),
+      },
+    });
+    const banner = await screen.findByRole('region', { name: 'No photos' });
+    expect(banner).toHaveTextContent('No photos – quoting from description.');
+    await userEvent.click(within(banner).getByRole('button', { name: 'Ask for photos' }));
+    expect(await within(banner).findByRole('status')).toHaveTextContent('Asked.');
+    expect(within(banner).getByRole('button', { name: 'Asked for photos' })).toBeDisabled();
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([
+      expect.objectContaining({
+        path: `/v1/jobs/${JOB}/messages`,
+        body: { preset: 'ask_for_photos', idempotencyKey: `ask_for_photos:${quote.versionId}` },
+      }),
+    ]);
+  });
+
+  it('says when the ask has gone to Ben because WhatsApp is closed', async () => {
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', twoLines(), { jobId: JOB }),
+        ...answer(
+          'handymanMessage',
+          {
+            outcome: 'blocked',
+            explanations: [
+              'WhatsApp is closed until they message, so the ask for photos has gone to Ben to send another way.',
+            ],
+            presets: [],
+          },
+          { jobId: JOB },
+        ),
+      },
+    });
+    const banner = await screen.findByRole('region', { name: 'No photos' });
+    await userEvent.click(within(banner).getByRole('button', { name: 'Ask for photos' }));
+    expect(await within(banner).findByRole('status')).toHaveTextContent('has gone to Ben');
+    expect(within(banner).getByRole('button', { name: 'Ask for photos' })).toBeEnabled();
+  });
+
+  it('sends only once he has ticked every assumption, and the line that states none', async () => {
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', twoLines(), { jobId: JOB }),
+        ...answer(
+          'handymanQuoteDecision',
+          { status: 'approved', payPence: 7500, sent: true },
+          { jobId: JOB },
+        ),
+      },
+    });
+    await linePage();
+    await review();
+    const confirm = screen.getByRole('region', { name: 'Assumptions to confirm' });
+    const send = screen.getByRole('button', { name: 'Send quote' });
+    expect(send).toBeDisabled();
+    expect(screen.getByText('Tick the 2 assumptions above to send.')).toBeInTheDocument();
+    await userEvent.click(within(confirm).getByRole('checkbox', { name: 'The isolation valve works' }));
+    expect(send).toBeDisabled();
+    expect(screen.getByText('Tick the last assumption above to send.')).toBeInTheDocument();
+    await userEvent.click(
+      within(confirm).getByRole('checkbox', { name: 'Priced from the description alone' }),
+    );
+    expect(within(confirm).getByRole('group', { name: 'Put up three shelves' })).toBeInTheDocument();
+    await sendQuote();
+    expect(await screen.findByRole('heading', { name: 'Quote sent to the customer' })).toBeInTheDocument();
+    expect(
+      calls.filter((call) => call.method === 'POST' && call.path === `/v1/jobs/${JOB}/quote`),
+    ).toHaveLength(1);
+  });
+
+  it('asks nothing extra once the customer has sent photos', async () => {
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', handymanQuote(JOB, { withoutMedia: false }), { jobId: JOB }),
+      },
+    });
+    await linePage();
+    expect(screen.queryByRole('region', { name: 'No photos' })).not.toBeInTheDocument();
+    await review();
+    expect(screen.queryByRole('region', { name: 'Assumptions to confirm' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send quote' })).toBeEnabled());
+  });
+});

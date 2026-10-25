@@ -71,6 +71,35 @@
   color: var(--amber-400);
   flex: none;
 }
+/* No photos: he is quoting from the description, and one tap asks her for them. */
+.hq-no-media {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--white);
+  background: var(--slate-800);
+  border-bottom: 2px solid var(--amber-400);
+}
+.hq-no-media > p {
+  flex: 1 1 200px;
+  font-size: 12px;
+}
+.hq-no-media b {
+  color: var(--amber-400);
+}
+.hq-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hq-ask p {
+  font-size: 12px;
+}
+.hq-ask .hs-btn {
+  color: var(--white);
+  border-color: var(--amber-400);
+}
 .hq-track {
   flex: 1;
   min-height: 0;
@@ -478,6 +507,33 @@
 }
 .hq-review-flags p {
   font-size: 12px;
+}
+.hq-confirm fieldset {
+  border: 0;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.hq-confirm legend {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.hq-confirm label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--slate-700);
+  font-size: 14px;
+  cursor: pointer;
+}
+.hq-confirm input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--amber-400);
 }
 .hq-sent {
   flex: 1;

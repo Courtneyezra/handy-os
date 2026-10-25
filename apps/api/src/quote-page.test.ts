@@ -47,7 +47,7 @@ import {
   type FakePaymentProvider,
   type PaymentProvider,
 } from '@handy-os/money';
-import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import { addIdentifier, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/money/testing';
 import { proposeExtraWork, reportProgress, setContractorProfile } from '@handy-os/orchestration';
 import {
@@ -2513,5 +2513,104 @@ describe('the welcome gift', () => {
       title: 'A third job',
     });
     expect((await page(third.token)).welcomeGift).toBeUndefined();
+  });
+});
+
+describe('a quote priced without photos', () => {
+  /** A customer photo of the job, recorded at `at`. */
+  const photo = (jobId: string, at: Date) =>
+    withBusiness(t.db, seeded.first, async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.documents).values({
+        id,
+        businessId: scope.businessId,
+        kind: 'customer_photo',
+        storageKey: `test/customer-media/${id}`,
+        durability: 'stored',
+        retentionClass: 'job_record',
+        jobId,
+        partyId: seeded.first.parties.customer,
+        createdAt: at,
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { kind: 'customer_photo' },
+        idempotencyKey: `test:document.recorded:${id}`,
+        jobId,
+      });
+    });
+  const approvedAt = async (versionId: string) =>
+    (await one<{ at: Date }>(`select approved_at as at from quote_versions where id = $1`, [versionId]))!.at;
+
+  it('leads with what the price assumes and opens the business’s WhatsApp for photos, until one comes', async () => {
+    const { token, jobId, versionId } = await quoted();
+    const view = await page(token);
+    expect(view.state).toBe('open');
+    expect(view.quote).toMatchObject({
+      withoutMedia: true,
+      mediaSince: false,
+      addPhotos: { channel: 'whatsapp', address: seeded.first.businessPhone },
+    });
+    await photo(jobId, new Date((await approvedAt(versionId)).getTime() + 60_000));
+    expect((await page(token)).quote).toMatchObject({ withoutMedia: true, mediaSince: true });
+  });
+
+  it('is an ordinary quote when a photo came before it was approved', async () => {
+    const { token, jobId, versionId } = await quoted({ approve: false });
+    await photo(jobId, new Date(Date.now() - 60 * 60_000));
+    const handyman = (await one<{ id: string }>(
+      `select contractor_party_id as id from assignments where job_id = $1 and role = 'lead'`,
+      [jobId],
+    ))!.id;
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman });
+    const view = await page(token);
+    expect(view.quote?.withoutMedia).toBe(false);
+    expect(view.quote).not.toHaveProperty('addPhotos');
+  });
+
+  it('uses email or the upload form when the phone customer has no business WhatsApp', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      retireSenderIdentity(scope, { channel: 'whatsapp', by: TEST }),
+    );
+    const withEmail = await quoted();
+    expect((await page(withEmail.token)).quote?.addPhotos).toEqual({
+      channel: 'email',
+      address: seeded.first.businessEmail,
+    });
+    const customer = await seedFixtureCustomer(t.db, seeded.first, 'Pat Phone');
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: '+447700900812' },
+        source: 'staff',
+        by: TEST,
+      }),
+    );
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const phoneOnly = await seedQuoteFixture(t.db, seeded.first, { handyman, customer });
+    expect((await page(phoneOnly.token)).quote?.addPhotos).toBeNull();
+  });
+
+  it('sends a customer with only an email address to the business’s inbox, and one with neither nowhere', async () => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const emailOnly = await seedFixtureCustomer(t.db, seeded.first, 'Erin Email');
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: emailOnly,
+        address: { kind: 'email', value: 'erin@example.invalid' },
+        source: 'staff',
+        by: systemActor('test'),
+      }),
+    );
+    const byEmail = await seedQuoteFixture(t.db, seeded.first, { handyman, customer: emailOnly });
+    expect((await page(byEmail.token)).quote?.addPhotos).toEqual({
+      channel: 'email',
+      address: seeded.first.businessEmail,
+    });
+    const unreachable = await seedFixtureCustomer(t.db, seeded.first, 'Nobody Known');
+    const nowhere = await seedQuoteFixture(t.db, seeded.first, { handyman, customer: unreachable });
+    expect((await page(nowhere.token)).quote).toMatchObject({ withoutMedia: true, addPhotos: null });
   });
 });

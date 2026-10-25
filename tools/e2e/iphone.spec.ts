@@ -53,6 +53,28 @@ test('customer can read date choices and booking protection before paying', asyn
   await expect(protection.locator('p').last()).toHaveCSS('color', 'rgb(148, 163, 184)');
 });
 
+test('customer sees what a quote priced without photos assumes, and how to send them', async ({
+  page,
+  request,
+}, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  await page.goto(`/quote/${fixture.quote.token}`);
+  // The fixture's customer has sent no photo or video of the job.
+  const assumes = page.getByRole('region', { name: 'This price assumes' });
+  await expect(assumes).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your price' })).toContainText('This price assumes');
+  await expect(assumes).toContainText('any change is agreed with you before any extra work');
+  const add = assumes.getByRole('link', { name: 'Add photos to confirm your price' });
+  await expect(add).toHaveAttribute('href', /^https:\/\/wa\.me\/\d+\?text=Here%20are%20my%20photos%20for%20/);
+  // Its own room on the narrow screen: wider than a thumb, inside the card.
+  const box = (await add.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await assumes.scrollIntoViewIfNeeded();
+  await shot(page, info, 'quote-priced-without-photos');
+});
+
 // Each test writes to jobs no other test touches, so any one can run alone; the file runs in order on one worker.
 test('customer and handyman: quote, deposit, visit, extra work, photos, receipt, balance and repeat', async ({
   page,
@@ -284,6 +306,12 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   await shot(page, info, 'handyman-offer-real-quote-destination');
   await shot(page, info, 'quote-accepted-same-job');
   await expect(page.getByText('No job photos yet').first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'No photos' })).toContainText(
+    'No photos – quoting from description.',
+  );
+  await expect(
+    page.getByRole('region', { name: 'No photos' }).getByRole('button', { name: 'Ask for photos' }),
+  ).toBeVisible();
   await page.getByRole('button', { name: '+1 more' }).tap();
   await expect(page.getByRole('dialog', { name: 'Assumptions to check' })).toContainText(
     'No changes to the openings.',
@@ -308,6 +336,12 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   await page.getByRole('button', { name: 'Looks right: Hang three internal doors' }).tap();
   await page.getByRole('button', { name: 'Looks right: Fit handles and latches' }).tap();
   const send = page.getByRole('button', { name: 'Send quote', exact: true });
+  // With no photos, every assumption is ticked before the quote can go.
+  await expect(send).toBeDisabled();
+  const confirm = page.getByRole('region', { name: 'Assumptions to confirm' });
+  await expect(confirm).toContainText('No changes to the openings.');
+  for (const box of await confirm.getByRole('checkbox').all()) await box.check();
+  await shot(page, info, 'quote-assumptions-confirmed');
   await expect(send).toBeEnabled();
   await expect(page.getByRole('region', { name: 'Not included' })).toContainText('Painting the doors.');
   await shot(page, info, 'quote-finished-review');

@@ -4,9 +4,11 @@ The Handy OS customer quote page (`apps/web/src/quote`) is a port of the old sys
 (handyservices-app `PersonalizedQuotePage`'s live contextual branch, `UnifiedQuoteCard`,
 `QuotePreparingScreen`, `DarkHeroOffer` in welcome-gift mode, `WhyNotCheaperSection`,
 `ContractorProfile`, `ValueGuarantee`, `ValueSocialProof`, `HassleComparisonCard`, `PaidBookingHero`),
-with its markup and Tailwind classes, plus one addition: the date tiers, Flex among them, in the place
-and style of the old card's "Flexible — first day we're nearby" choice. The quote wears the skin of the
-handyman who accepted the job (ruling 45).
+with its markup and Tailwind classes, plus two additions: the date tiers, Flex among them, in the place
+and style of the old card's "Flexible — first day we're nearby" choice; and, on a quote priced without
+any photo or video, the description-only price panel in the price column (see the
+[customer quote guide](../../apps/web/README.md)). The quote
+wears the skin of the handyman who accepted the job (ruling 45).
 
 ## How the comparison was made
 
@@ -36,6 +38,7 @@ through different engines (the new one adds a Flex tier).
 | Total row, saved-jobs note                                                 | Yes                         |                                                                                                                                                                                                   |
 | When suits you?, scarcity cue, date grid, AM/PM split, Show more dates     | Yes                         | Cue counts real diary days in the next week.                                                                                                                                                      |
 | **Flex (new)**                                                             | Added                       | Pick a Day, Flex, Relax and Priority as the old Flexible tiles; Flex multi-picks dates in the grid; Priority's days carry the old PRIORITY badge. Prices, days and payment amounts are the API's. |
+| **Priced without photos (new)**                                            | Added                       | Description-only price panel; behavior is owned by the [customer quote guide](../../apps/web/README.md).                                                                                          |
 | Card brands, Complete your booking, pay button                             | Yes                         | Pays through the provider's page (redirect), not an inline card form.                                                                                                                             |
 | Sticky Approve-and-pay bar                                                 | Yes                         | Same layout; scrolls to the date or to Complete your booking.                                                                                                                                     |
 | A cheap handyman is a gamble                                               | Yes                         | Cards restated to recorded terms; cover card only with configured insurance.                                                                                                                      |

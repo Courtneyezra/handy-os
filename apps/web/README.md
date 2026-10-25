@@ -37,6 +37,12 @@ tracker and the web form:
   Stored assumptions appear on each line; stored exclusions appear under **Not included** on the
   review document. Empty notes are hidden. The edit limits and read-only rates are owned by
   [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope).
+  With no customer photo or video he can open, a banner says he is quoting from the description and
+  offers **Ask for photos** (successful asks are deduplicated per quote version; see
+  [the comms guide](../../packages/comms/README.md) for the shut-window path), and the review asks him
+  to tick every assumption, or the line itself where it states none, before **Send quote** or
+  **Ask Ben** is active. The ticks are not saved. Proved by `QuoteApproval.test.tsx` and the iPhone
+  journey.
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. Changes outside his steps go to Ben first. If an edited
   draft's pay preview fails, current
@@ -177,6 +183,13 @@ tracker and the web form:
   photo and introduction where his profile has them; with no handyman yet it is the business's own.
   The parity checklist, the screenshot pairs and every unavoidable difference are in
   [the port record](../../docs/quote-page-port/README.md).
+  - A quote priced before the customer sent any photo or video shows **This price assumes** in the
+    price column, with the kept jobs' assumptions, the line that a change on the day is agreed before
+    extra work, and **Add photos to confirm your price**. This opens the business's WhatsApp chat
+    when the customer has a phone and business WhatsApp is configured; otherwise it opens the
+    business email inbox when the customer has email and a sender inbox is configured. With neither
+    route, the page says **Call us or reply to describe it.** There is no upload page or SMS photo
+    link. Media received after approval replaces the photo action with **Thanks, we have your photos.**
   - A first visit opens with the loading animation, then an eligible welcome gift offer before the
     quote. The customer can pick one gift or continue without it. This browser remembers the opening
     and gift choice for the link when local storage is available; return visits go to the quote.

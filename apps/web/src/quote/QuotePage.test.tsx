@@ -291,6 +291,75 @@ describe('the customer’s quote', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
+  it('leads a quote priced without photos with what it assumes, and opens the chat to send them', async () => {
+    const lines = OPEN.quote!.lines.map((line, index) =>
+      index === 0 ? { ...line, assumptions: ['The isolation valve works', 'A standard mixer tap'] } : line,
+    );
+    renderQuote([
+      view({
+        quote: {
+          ...OPEN.quote!,
+          lines,
+          withoutMedia: true,
+          mediaSince: false,
+          addPhotos: { channel: 'whatsapp', address: '+447700900123' },
+        },
+      }),
+    ]);
+    const assumes = await screen.findByRole('region', { name: 'This price assumes' });
+    expect(
+      within(assumes)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['The isolation valve works', 'A standard mixer tap']);
+    expect(assumes).toHaveTextContent(
+      'If it turns out different on the day, any change is agreed with you before any extra work.',
+    );
+    expect(within(assumes).getByRole('link', { name: 'Add photos to confirm your price' })).toHaveAttribute(
+      'href',
+      'https://wa.me/447700900123?text=Here%20are%20my%20photos%20for%20fix%20the%20tap%20and%20put%20up%20shelves',
+    );
+    // It sits in the price column, above the jobs.
+    expect(screen.getByRole('region', { name: 'Your price' })).toContainElement(assumes);
+  });
+
+  it('sends an email-only customer to the inbox, says thanks once photos have come, and is absent with photos', async () => {
+    const priced = (over: Partial<NonNullable<View['quote']>>) =>
+      view({ quote: { ...OPEN.quote!, withoutMedia: true, ...over } });
+    renderQuote([
+      priced({ mediaSince: false, addPhotos: { channel: 'email', address: 'hello@handy.example.invalid' } }),
+    ]);
+    const assumes = await screen.findByRole('region', { name: 'This price assumes' });
+    expect(assumes).toHaveTextContent('The job is as you described it to us.');
+    expect(within(assumes).getByRole('link', { name: 'Add photos to confirm your price' })).toHaveAttribute(
+      'href',
+      'mailto:hello@handy.example.invalid?subject=Photos%20for%20fix%20the%20tap%20and%20put%20up%20shelves',
+    );
+    expect(assumes).toHaveTextContent('Email them to hello@handy.example.invalid.');
+    cleanup();
+
+    renderQuote([priced({ mediaSince: true, addPhotos: { channel: 'whatsapp', address: '+447700900123' } })]);
+    const after = await screen.findByRole('region', { name: 'This price assumes' });
+    expect(within(after).getByRole('status')).toHaveTextContent('Thanks, we have your photos.');
+    expect(within(after).queryByRole('link')).not.toBeInTheDocument();
+    cleanup();
+
+    renderQuote([view({ quote: { ...OPEN.quote!, withoutMedia: false } })]);
+    await screen.findByRole('region', { name: 'Your price' });
+    expect(screen.queryByRole('region', { name: 'This price assumes' })).not.toBeInTheDocument();
+  });
+
+  it('offers description or a call when no photo-capable channel is available', async () => {
+    renderQuote([
+      view({ quote: { ...OPEN.quote!, withoutMedia: true, mediaSince: false, addPhotos: null } }),
+    ]);
+    const assumes = await screen.findByRole('region', { name: 'This price assumes' });
+    expect(assumes).toHaveTextContent('Call us or reply to describe it.');
+    expect(assumes).toHaveTextContent('The job is as you described it to us.');
+    expect(assumes).toHaveTextContent('any change is agreed with you before any extra work.');
+    expect(within(assumes).queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('explains that a full service address is needed when checkout refuses it', async () => {
     const user = userEvent.setup();
     const harness = renderQuote([OPEN], { fail: new QuoteFailure(409, 'service_address_required') });

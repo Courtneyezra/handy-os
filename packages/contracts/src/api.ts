@@ -1059,6 +1059,11 @@ export const FounderWeek = z.object({
     firstTook: Rate,
     typicalAnswer: Typical,
     draftedAsIs: Rate,
+    /**
+     * Quotes that first went to the customer that week with no photo or video from them: the
+     * measure of how often a quote is priced from the description alone.
+     */
+    sentWithoutMedia: Rate,
     neededBen: Count,
   }),
 });
@@ -1328,6 +1333,22 @@ export const QuotePageView = z.object({
       payInFull: z.object({ duePence: pence, discountPence: pence }),
       /** How long the work is expected to take on site. */
       estimatedMinutes: z.number().int().nonnegative(),
+      /**
+       * True when this version was priced with no photo or video from the customer: the page leads
+       * with what the price assumes and asks for photos to confirm it. Absent from a page served
+       * before it was carried.
+       */
+      withoutMedia: z.boolean().optional(),
+      /** Set with `withoutMedia`: true once the customer has sent a photo or video since. */
+      mediaSince: z.boolean().optional(),
+      /**
+       * Set with `withoutMedia`: a media-capable destination selected by the API.
+       * Null when no photo-capable route is configured for this customer.
+       */
+      addPhotos: z
+        .object({ channel: z.enum(['whatsapp', 'email']), address: z.string().min(1) })
+        .nullable()
+        .optional(),
     })
     .nullable(),
   /** When the price stops being held. Null until the customer has opened the quote: the clock runs from then. */
@@ -1729,7 +1750,13 @@ export type SuggestedDatesView = z.infer<typeof SuggestedDatesView>;
  * The bodies live with the sender (`HANDYMAN_MESSAGE_TEMPLATES` in @handy-os/comms);
  * these are the ids the request may name.
  */
-export const HANDYMAN_PRESET_IDS = ['on_my_way', 'running_late', 'arrived', 'need_access'] as const;
+export const HANDYMAN_PRESET_IDS = [
+  'on_my_way',
+  'running_late',
+  'arrived',
+  'need_access',
+  'ask_for_photos',
+] as const;
 export type HandymanPresetId = (typeof HANDYMAN_PRESET_IDS)[number];
 
 export const HandymanPreset = z.object({
@@ -1974,6 +2001,12 @@ export const HandymanQuoteView = z.object({
   pendingDecision: z.boolean(),
   /** What he is paid for this version. Not the customer's price. */
   payPence: z.number().int().nonnegative(),
+  /**
+   * True when the customer has sent no photo or video of the job: he is quoting from the
+   * description, so he confirms every assumption before it goes and may ask for photos. Absent from
+   * a view served before it was carried.
+   */
+  withoutMedia: z.boolean().optional(),
   maxSteps: z.number().int().nonnegative(),
   lines: z.array(HandymanQuoteLine),
   /** Price-list materials he may add, by name. No costs. */

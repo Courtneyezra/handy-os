@@ -23,6 +23,7 @@ import { and, eq } from 'drizzle-orm';
 import { conversationControl } from './conversations';
 import {
   HANDYMAN_MESSAGE_TEMPLATES,
+  HANDYMAN_PHOTO_REQUEST,
   HANDYMAN_THREAD_BANNER,
   readHandymanThread,
   sendHandymanMessage,
@@ -69,7 +70,7 @@ async function send(
   input: {
     jobId: string;
     text?: string;
-    preset?: 'on_my_way' | 'running_late' | 'arrived' | 'need_access';
+    preset?: 'on_my_way' | 'running_late' | 'arrived' | 'need_access' | 'ask_for_photos';
     idempotencyKey?: string;
     contractorPartyId?: string;
   },
@@ -441,6 +442,73 @@ describe("the assigned handyman's message", () => {
     expect(providers.messaging.sent).toHaveLength(sentBefore);
   });
 
+  it('asks for photos as his fixed words while WhatsApp is open, once however often he taps', async () => {
+    expect(HANDYMAN_MESSAGE_TEMPLATES.map((preset) => preset.id)).not.toContain('ask_for_photos');
+    const idempotencyKey = `ask_for_photos:${randomUUID()}`;
+    const first = await send({ jobId: business().jobId, preset: 'ask_for_photos', idempotencyKey });
+    expect(first).toMatchObject({ outcome: 'sent', channel: 'whatsapp', body: HANDYMAN_PHOTO_REQUEST.body });
+    const wire = wiresTo(business().customerPhone).at(-1);
+    expect(wire).toMatchObject({ channel: 'whatsapp', body: HANDYMAN_PHOTO_REQUEST.body });
+    expect(wire && 'template' in wire ? wire.template : undefined).toBeUndefined();
+    const sent = providers.messaging.sent.length;
+    const again = await send({ jobId: business().jobId, preset: 'ask_for_photos', idempotencyKey });
+    expect(again).toMatchObject({ outcome: 'sent', body: HANDYMAN_PHOTO_REQUEST.body });
+    expect(providers.messaging.sent).toHaveLength(sent);
+  });
+
+  it('holds his ask for photos for Ben once WhatsApp is shut and no approved template carries it', async () => {
+    const openCards = () =>
+      t.admin<{ reason: string; context: Record<string, unknown> }>(
+        `select reason, context from exceptions
+          where business_id = $1 and job_id = $2 and kind = 'message_unsent' and resolved_at is null`,
+        [business().businessId, business().jobId],
+      );
+    const sentBefore = providers.messaging.sent.length;
+    for (let tap = 0; tap < 2; tap++)
+      expect(await send({ jobId: business().jobId, preset: 'ask_for_photos' }, shutAt())).toMatchObject({
+        outcome: 'blocked',
+        explanations: [
+          'WhatsApp is closed until they message, so the ask for photos has gone to Ben to send another way.',
+        ],
+      });
+    expect(providers.messaging.sent).toHaveLength(sentBefore);
+    expect(await openCards()).toEqual([
+      { reason: 'message_unsent', context: { refusal: 'photo_request_window_shut' } },
+    ]);
+  });
+
+  it('asks for photos as the approved utility template once WhatsApp is shut and it is configured', async () => {
+    const id = `HX${'c'.repeat(32)}`;
+    const idempotencyKey = `ask_for_photos:${randomUUID()}`;
+    const input = { jobId: business().jobId, preset: 'ask_for_photos' as const, idempotencyKey };
+    expect(await send(input, shutAt())).toMatchObject({ outcome: 'blocked' });
+    await setTestSetting(t.db, business(), 'comms.approved_templates', {
+      quote_photos_request_v1: { approved: true, id },
+    });
+    try {
+      const result = await send(input, shutAt());
+      const count = providers.messaging.sent.length;
+      expect(await send(input, shutAt())).toMatchObject({ outcome: 'sent' });
+      expect(providers.messaging.sent).toHaveLength(count);
+      expect(result).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+      if (result.outcome !== 'sent') return;
+      expect(result.body).toBe(
+        "Hi Test, we're pricing up fix the dripping kitchen tap for you. Could you send us a few photos or a short video of it? Just reply to this message. If you send a video, talk us through what needs doing.",
+      );
+      const wire = wiresTo(business().customerPhone).at(-1);
+      expect(wire && 'template' in wire ? wire.template : undefined).toEqual({
+        id,
+        variables: { '1': 'Test', '2': 'fix the dripping kitchen tap' },
+      });
+      // His other words still do not go with the window shut.
+      expect(await send({ jobId: business().jobId, preset: 'on_my_way' }, shutAt())).toMatchObject({
+        outcome: 'blocked',
+      });
+    } finally {
+      await setTestSetting(t.db, business(), 'comms.approved_templates', {});
+    }
+  });
+
   it('is absent when the job is not his', async () => {
     const { jobId } = await assignedCustomer([]);
     await withBusiness(t.db, business(), async (scope) => {
@@ -646,6 +714,146 @@ describe("the assigned handyman's message", () => {
       ),
     ).toBeNull();
   });
+
+  it('retries a definitively failed photo ask and then deduplicates its success', async () => {
+    const input = {
+      jobId: business().jobId,
+      preset: 'ask_for_photos' as const,
+      idempotencyKey: `ask_for_photos:${randomUUID()}`,
+    };
+    const original = providers;
+    providers = createFakeProviders();
+    try {
+      providers.messaging.failNext('whatsapp', business().customerPhone, 11200);
+      expect(await send(input)).toMatchObject({ outcome: 'failed' });
+      providers = original;
+      expect(await send(input)).toMatchObject({ outcome: 'sent' });
+      const count = providers.messaging.sent.length;
+      expect(await send(input)).toMatchObject({ outcome: 'sent' });
+      expect(providers.messaging.sent).toHaveLength(count);
+    } finally {
+      providers = original;
+    }
+  });
+
+  it('does not ask for photo replies by SMS even with a masked number, and uses email when available', async () => {
+    const phone = mobile();
+    const customer = await assignedCustomer([{ kind: 'phone_e164', value: phone }]);
+    await withBusiness(t.db, business(), (scope) =>
+      openMaskedSession(
+        scope,
+        {
+          jobId: customer.jobId,
+          customerPartyId: customer.partyId,
+          contractorPartyId: contractor(),
+          pool: [POOL],
+          by: TEST,
+        },
+        openedAt,
+      ),
+    );
+    try {
+      expect(await send({ jobId: customer.jobId, preset: 'ask_for_photos' })).toMatchObject({
+        outcome: 'blocked',
+        explanations: ["The customer can't send photos by text. Quote from the description or call them."],
+      });
+      expect(
+        await sendMessage(
+          t.db,
+          business(),
+          {
+            sender: 'contractor.message',
+            approver: approver(),
+            toPartyId: customer.partyId,
+            jobId: customer.jobId,
+            channel: 'sms',
+            body: HANDYMAN_PHOTO_REQUEST.body,
+            mediaReplyRequired: true,
+            idempotencyKey: randomUUID(),
+          },
+          { providers, now: () => openedAt },
+        ),
+      ).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+      expect(wiresTo(phone)).toEqual([]);
+      const email = 'photo-reply@example.invalid';
+      await withBusiness(t.db, business(), (scope) =>
+        addIdentifier(scope, {
+          partyId: customer.partyId,
+          address: { kind: 'email', value: email },
+          source: 'staff',
+          by: TEST,
+        }),
+      );
+      expect(await send({ jobId: customer.jobId, preset: 'ask_for_photos' })).toMatchObject({
+        outcome: 'sent',
+        channel: 'email',
+      });
+      expect(emailTo(email)).toHaveLength(1);
+      expect(wiresTo(phone)).toEqual([]);
+    } finally {
+      await withBusiness(t.db, business(), (scope) =>
+        closeMaskedSession(scope, { jobId: customer.jobId, by: TEST, reason: 'released' }, openedAt),
+      );
+    }
+  });
+
+  it('reports an email photo-request provider failure without claiming SMS is the cause', async () => {
+    const email = 'photo-failure@example.invalid';
+    const customer = await assignedCustomer([{ kind: 'email', value: email }]);
+    providers.email.failNext(email);
+    expect(await send({ jobId: customer.jobId, preset: 'ask_for_photos' })).toEqual({
+      outcome: 'failed',
+      explanation: 'That did not go through. It was not sent. Try again.',
+    });
+    expect(emailTo(email)).toEqual([]);
+  });
+
+  it.each(['immediate', 'temporary', 'receipt'] as const)(
+    'does not fall back to SMS for a photo ask after %s rejection',
+    async (mode) => {
+      const customer = await wroteOnWhatsApp();
+      await withBusiness(t.db, business(), (scope) =>
+        openMaskedSession(
+          scope,
+          {
+            jobId: customer.jobId,
+            customerPartyId: customer.partyId,
+            contractorPartyId: contractor(),
+            pool: [POOL],
+            by: TEST,
+          },
+          openedAt,
+        ),
+      );
+      try {
+        if (mode !== 'receipt')
+          providers.messaging.failNext('whatsapp', customer.phone, mode === 'temporary' ? 11200 : 63003);
+        const result = await send({ jobId: customer.jobId, preset: 'ask_for_photos' });
+        if (mode !== 'receipt') {
+          expect(result).toMatchObject({
+            outcome: 'failed',
+            explanation: 'That did not go through. It was not sent. Try again.',
+          });
+        } else {
+          expect(result).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+          const outgoing = wiresTo(customer.phone).at(-1)!;
+          expect(
+            await deliveryReported(
+              t.db,
+              business(),
+              { deliveryId: outgoing.id, status: 'failed', code: 63024 },
+              { providers, now: () => openedAt },
+            ),
+          ).toMatchObject({ outcome: 'failed' });
+        }
+        expect(wiresTo(customer.phone).some((message) => message.channel === 'sms')).toBe(false);
+      } finally {
+        await withBusiness(t.db, business(), (scope) =>
+          closeMaskedSession(scope, { jobId: customer.jobId, by: TEST, reason: 'released' }, openedAt),
+        );
+      }
+    },
+  );
 
   it('falls back to SMS only when she is not on WhatsApp, and a failed send stays off the thread', async () => {
     const unreachable = await wroteOnWhatsApp();
