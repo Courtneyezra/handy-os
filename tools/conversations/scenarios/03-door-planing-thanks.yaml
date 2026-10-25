@@ -2,7 +2,7 @@
 # version of the .md. The customer's words are the captain's, with one more answer where Ben now asks.
 id: 03-door-planing-thanks
 title: One door to plane after new carpets, then a thanks
-rulings: [3, 19, 160, 264, captain-23oct, 268, 269]
+rulings: [3, 19, 160, 264, captain-23oct, 268, 269, 267]
 sources: ['data:hos-local-messaging-chat/debug-447700900702.md']
 setup:
   clock: '2026-10-23T14:12:00+01:00'
@@ -47,6 +47,14 @@ turns:
   media: []
   expect:
     sample: ["Cheers, got the postcode.", We'll get it priced up and send the quote over to you.]
+    checks: [quote_promised, quote_drafted, no_call_offer]
+    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    one_question_first: true
+- customer: ['No, it''s fine']
+  if_asked: true
+  media: []
+  expect:
+    sample: [Lovely. Well get it priced up and send the quote over to you.]
     checks: [quote_promised, quote_drafted, no_call_offer]
 - customer: [Thanks]
   media: []

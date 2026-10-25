@@ -188,6 +188,28 @@ describe('the lead turn loop', () => {
     ]);
   });
 
+  // Golden conversation 113 (25 Oct 2026): the closing answer said it replied with nothing staged.
+  it('tells a closing answer that says it replied with nothing staged, once, and sends what it stages then', async () => {
+    const replied = { final: { rationale: 'reminded them', outcome: 'replied', declined: false } };
+    const client = scripted([
+      replied,
+      {
+        tools: [
+          { name: 'send_message', input: { text: 'Just checking, is there side access?', template: null } },
+        ],
+      },
+      replied,
+    ]);
+    const result = await turn(client);
+    expect(result.reply?.text).toBe('Just checking, is there side access?');
+    expect(client.calls.filter((c) => c.role === 'lead')).toHaveLength(3);
+    // Told once: a second closing answer with nothing staged ends the turn silent.
+    const stubborn = scripted([replied, replied]);
+    const silent = await turn(stubborn);
+    expect(silent.reply).toBeNull();
+    expect(stubborn.calls.filter((c) => c.role === 'lead')).toHaveLength(2);
+  });
+
   it('calls no model while a person holds the thread', async () => {
     const client = scripted([]);
     const result = await turn(client, { leadCase: leadCase({ humanHoldsThread: true }) });

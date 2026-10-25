@@ -172,7 +172,9 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
     case 'silent':
       return result(o.replies.length === 0, `${o.replies.length} sends`);
     case 'we_voice': {
-      const hit = sentencesOf(text).filter((s) => RE_THIRD_PERSON_BEN.test(s) || RE_NOT_WE.test(s));
+      const hit = sentencesOf(text).filter(
+        (s) => RE_THIRD_PERSON_BEN.test(s) || RE_NOT_WE.test(s.replace(/\bhttps?:\/\/\S+/gi, ' ')),
+      );
       return result(!hit.length, first(hit));
     }
     case 'emoji_only': {

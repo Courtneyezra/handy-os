@@ -828,6 +828,60 @@ describe('the one question after the postcode', () => {
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
   });
 
+  // Golden conversation 01 (25 Oct 2026): the postcode came to our ask for it, the wall was asked
+  // after it, then another question; the gate's own field is let go as not known instead.
+  it('counts from the postcode given to our ask, even with a gate field still open', async () => {
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'Can you hang a door? One internal door in the old frame, I have it already'],
+        ['agent', "Lovely. What's the postcode for the job?"],
+        ['customer', 'NG11 8DR'],
+        ['agent', 'Is it a fire door?'],
+        ['customer', 'No'],
+      ),
+      brief: {
+        category: 'door_fitting',
+        fields: {
+          job_type: { value: 'hang door', confidence: 0.95, evidence: 1 },
+          door_count: { value: 1, confidence: 0.95, evidence: 1 },
+          existing_frames: { value: true, confidence: 0.95, evidence: 1 },
+          customer_supplies_doors: { value: true, confidence: 0.95, evidence: 1 },
+          postcode: { value: 'NG11 8DR', confidence: 0.95, evidence: 3 },
+        },
+        questions: [],
+      },
+      questionsAsked: 1,
+      settledQuestions: ['q2.1'],
+    });
+    expect(scopingStillNeeded(c).map((f) => f.key)).toEqual(['door_type']);
+    expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: true });
+    expect(await send(c, 'Is it internal or external?')).toMatch(/one question after the postcode/);
+    const ctx = toolContext(c, { ports });
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toMatch(
+      /record each of those the thread does not give as "not known"/,
+    );
+    expect(
+      (
+        await runLeadTool(
+          'update_brief',
+          {
+            category: null,
+            fields: [{ key: 'door_type', value: 'not known', confidence: 0.9, evidence_message: 5 }],
+            settled_questions: ['q4.1'],
+          },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+  });
+
+  it('does not count a reply that only asks back as the answer', () => {
+    const c = door(['agent', 'Lovely. Is it a fire door?'], ['customer', 'What do you mean?']);
+    expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: false });
+  });
+
   it('waits for the reply before letting the question go', () => {
     const c = door(['agent', 'Lovely. Is it a fire door?']);
     expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: false });

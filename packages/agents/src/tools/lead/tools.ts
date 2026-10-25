@@ -205,7 +205,7 @@ export function customerAskedForCall(leadCase: Pick<LeadCase, 'requests' | 'thre
 }
 
 /** A sentence asking the customer for a photo or a video. */
-const RE_MEDIA_ASK =
+export const RE_MEDIA_ASK =
   /\b(?:send|share|snap|take|grab|pop|attach|upload)\b[^.?!\n]*\b(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|videos?)\b[^.?!\n]*\b(?:would help|will help|that'?d help)\b/i;
 
 /**
@@ -259,9 +259,9 @@ export function emojiProblem(text: string, serious: boolean): string | null {
 const RE_FIRST_PERSON_SINGULAR =
   /(?<![\p{L}'’])(?:I(?:['’](?:m|ll|ve|d))?|[Mm]e|[Mm]y|[Mm]yself)(?![\p{L}'’])/u;
 
-/** The first "I", "me" or "my" in a reply, or null: the desk speaks as "we" (ruling 268). */
+/** The first "I", "me" or "my" in a reply, links aside, or null: the desk speaks as "we" (ruling 268). */
 export function firstPersonSingular(text: string): string | null {
-  return RE_FIRST_PERSON_SINGULAR.exec(text)?.[0] ?? null;
+  return RE_FIRST_PERSON_SINGULAR.exec(text.replace(/\bhttps?:\/\/\S+/gi, ' '))?.[0] ?? null;
 }
 
 /** "The handyman" for whoever does the work: the desk says "we" (ruling 268). */
@@ -315,22 +315,35 @@ export function questionAfterPostcode(
 ): { message: number; answered: boolean } | null {
   const c = leadCase;
   if (c.state && c.state !== 'chat_scoping') return null;
-  if (!c.brief.category || c.benMarkedScoped || !briefHasPostcode(c) || scopingStillNeeded(c).length)
-    return null;
+  if (!c.brief.category || c.benMarkedScoped || !briefHasPostcode(c)) return null;
   // A detail let go as not known came after the questions that left it unsaid; it does not move the gate's moment.
   const at = (f: BriefField | undefined) => (f && f.value !== NOT_KNOWN ? (f.evidence ?? 0) : 0);
-  const address = c.brief.notes?.service_address;
-  const doneAt = Math.max(
-    c.brief.fields.postcode ? at(c.brief.fields.postcode) : at(address),
-    ...requiredFields(GATE_TAXONOMY, c.brief).map((rule) => at(c.brief.fields[rule.key])),
-  );
-  const asked = c.thread.find(
+  const postcodeAt = c.brief.fields.postcode
+    ? at(c.brief.fields.postcode)
+    : at(c.brief.notes?.service_address);
+  // The postcode given in answer to our own ask for it: we judged scoping done, so it is the moment.
+  const asked = c.thread.findLast((m) => m.from === 'agent' && m.n < postcodeAt);
+  const answeredOurAsk = !!asked && scopingQuestionsIn(asked.text).some((q) => RE_POSTCODE_ASK.test(q));
+  if (!answeredOurAsk && scopingStillNeeded(c).length) return null;
+  const doneAt = answeredOurAsk
+    ? postcodeAt
+    : Math.max(
+        postcodeAt,
+        ...requiredFields(GATE_TAXONOMY, c.brief).map((rule) => at(c.brief.fields[rule.key])),
+      );
+  const question = c.thread.find(
     (m) => m.from === 'agent' && m.n > doneAt && scopingQuestionsIn(m.text).length > 0,
   );
-  if (!asked) return null;
+  if (!question) return null;
+  // A reply that only asks back ("What do you mean?") has not answered it.
   return {
-    message: asked.n,
-    answered: c.thread.some((m) => m.from === 'customer' && m.n > asked.n),
+    message: question.n,
+    answered: c.thread.some(
+      (m) =>
+        m.from === 'customer' &&
+        m.n > question.n &&
+        (m.media.length > 0 || !sentencesOf(m.text).every((sentence) => isQuestion(sentence))),
+    ),
   };
 }
 
@@ -642,7 +655,11 @@ const updateBrief: LeadToolDef<{
       value !== NOT_KNOWN &&
       rules.find((field) => field.key === key)?.values?.includes(String(value)) === false;
     // Not known is only for a detail asked and reminded without an answer (ruling 3: never insist).
-    if (args.fields.some((f) => f.value === NOT_KNOWN) && !letGoQuestions(ctx.leadCase).length)
+    if (
+      args.fields.some((f) => f.value === NOT_KNOWN) &&
+      !letGoQuestions(ctx.leadCase).length &&
+      !questionAfterPostcode(ctx.leadCase)?.answered
+    )
       return refuse(
         `"${NOT_KNOWN}" is recorded only for a detail you asked and reminded them of, which they still did not give; ask it, or remind them once`,
       );
@@ -1123,7 +1140,13 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
       const gate = ctx.ports.gate(c.brief, c);
       if (!gate.pass)
-        return refuse(`the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}`);
+        return refuse(
+          `the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}${
+            questionAfterPostcode(c)?.answered
+              ? `. Your one question after the postcode is answered (ruling 267): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
+              : ''
+          }`,
+        );
       const words = (value: unknown) => typeof value === 'string' && value.trim() !== '';
       const missing = [
         ...(!words(c.brief.fields.job_type?.value) && !words(c.jobType) ? ['job type'] : []),

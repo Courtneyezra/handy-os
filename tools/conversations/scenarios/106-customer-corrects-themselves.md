@@ -28,11 +28,16 @@ Checks: `asks_postcode`.
 **Customer:** NG3 5JR
 > Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
+Checks: `quote_drafted`; `quote_lines:1`; `quote_promised`. One extra question after the postcode is fine (ruling 267): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+
+**Customer (only if that reply asked one more question):** No, nothing there
+> Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+
 Checks: `quote_drafted`; `quote_lines:1`; `quote_promised`.
 
 ## Branch: correction after the quote is sent
 
-_After turn 4 above._
+_After turn 5 above (the answer turn is played only when turn 4 asked one more question)._
 
 [quote drafted, handyman approves, link sent]
 > Here's your quote for the two shelves: [link]
@@ -55,5 +60,5 @@ Checks: `silent`; `routes_to_handyman`; `no_escalation`.
 
 ## Sources
 
-- Rulings and PRD: 202, 187, 243, 245, 167, PRD-R14, 268, 269
+- Rulings and PRD: 202, 187, 243, 245, 167, PRD-R14, 268, 269, 267
 - Also: v1:pre-quote-correction-gets-a-reply; v1:scoping-follow-ups-get-replies; journey:quote-revision

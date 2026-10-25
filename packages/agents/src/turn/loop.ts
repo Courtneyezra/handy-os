@@ -459,6 +459,9 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       ctx.state.quotePence.length,
       ctx.state.reply?.text ?? null,
     ]);
+  // A closing answer that says it replied without ever calling send_message is told so, once (golden
+  // conversation 113, 25 Oct 2026: "sending a brief reminder" with no send_message, so nothing went).
+  let toldUnsent = false;
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
   for (let round = 0; round <= config.toolBudget; round++) {
     let res: AgentStepResult<LeadTurnAnswer>;
@@ -482,6 +485,22 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     if (res.error) return failed('the model failed', res.error);
     if (!res.toolUses.length) {
       if (!res.output) return failed('no answer', 'the model gave no closing answer');
+      if (
+        res.output.outcome === 'replied' &&
+        !ctx.state.reply &&
+        !toolCalls.some((call) => call.name === 'send_message') &&
+        !toldUnsent &&
+        toolCalls.length < config.toolBudget &&
+        round < config.toolBudget
+      ) {
+        toldUnsent = true;
+        messages.push({ role: 'assistant', text: res.text ?? JSON.stringify(res.output), toolUses: [] });
+        messages.push({
+          role: 'user',
+          text: 'Your closing answer says you replied, but no reply is staged, so nothing was sent. Stage the reply with send_message now, or close as silent if nothing should be said.',
+        });
+        continue;
+      }
       const exit = toolCalls.length >= config.toolBudget ? 'budget' : 'answered';
       await recordBrief();
       return finish(

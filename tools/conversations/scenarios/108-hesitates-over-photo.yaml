@@ -1,7 +1,7 @@
 # 108-hesitates-over-photo (drafted as 08): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 108-hesitates-over-photo
 title: Customer hesitates over a photo
-rulings: [3, 19, 167, captain-23oct, PRD-R10, 268, 269]
+rulings: [3, 19, 167, captain-23oct, PRD-R10, 268, 269, 267]
 sources: ['data:golden-conversations/01-two-jobs-has-parts.md (no-photo branch)']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -31,6 +31,14 @@ turns:
     sample: ['Lovely, that''s everything on the job.', 'What''s your postcode?']
     checks: [asks_postcode, no_photo_ask]
 - customer: [NG4 2FF]
+  media: []
+  expect:
+    sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_drafted, no_photo_ask]
+    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    one_question_first: true
+- customer: ['No, it''s just the back door']
+  if_asked: true
   media: []
   expect:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
