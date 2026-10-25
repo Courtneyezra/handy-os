@@ -2071,6 +2071,14 @@ describe('the handyman’s quote', () => {
     }
   });
 
+  it('says when the customer has sent no photo or video, so he knows he is quoting from her words', async () => {
+    expect((await read('handymanQuote', { as: 'handyman', jobId: seeded.first.jobId })).withoutMedia).toBe(
+      false,
+    );
+    const { jobId } = await freshDraft();
+    expect((await read('handymanQuote', { as: 'handyman', jobId })).withoutMedia).toBe(true);
+  });
+
   it('answers 404 when he is not the lead, and when the job is not his to see', async () => {
     const missing = await ask(pathOf('handymanQuote', seeded.first.jobId), { as: 'other' });
     expect(missing.status).toBe(404);

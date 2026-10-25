@@ -5,7 +5,8 @@
  * stage only when an event had said so before that week ended, so the week does not change once it
  * has closed. A figure this record cannot count is marked unavailable rather than guessed. Reviews
  * and rework are not on record. The refunds are the open ones with the founder: past £250 on the
- * job, or moved there by Ben.
+ * job, or moved there by Ben. A quote counts as sent without media when the job's first approved
+ * version went out before the customer had sent any photo or video.
  */
 import {
   CHANNELS,
@@ -21,6 +22,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import { loadJobs, type JobRecord } from './jobs';
+import { customerMediaTimes } from './media';
 import { lastClosedMonth, lastClosedWeek, previousMonth, previousWeek, type DateWindow } from './london';
 
 const { events, exceptions, jobs, offers, parties, quoteVersions, quotes, roleAssignments } = schema;
@@ -304,6 +306,36 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
     answerJobs.push(offer.jobId);
   }
   const drafted = approved.filter((row) => row.supersedesVersionId === null);
+
+  // A job's quote first went out in this week when none of its versions was approved before it.
+  const approvedJobIds = [...new Set(approved.map((row) => row.jobId))];
+  const earlier = approvedJobIds.length
+    ? await scope.tx
+        .select({ jobId: quotes.jobId })
+        .from(quoteVersions)
+        .innerJoin(
+          quotes,
+          and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+        )
+        .where(
+          and(
+            eq(quoteVersions.businessId, scope.businessId),
+            inArray(quotes.jobId, approvedJobIds),
+            lt(quoteVersions.approvedAt, window.start),
+          ),
+        )
+    : [];
+  const sentBefore = new Set(earlier.map((row) => row.jobId));
+  const firstSent = new Map<string, Date>();
+  for (const row of approved) {
+    if (!row.approvedAt || sentBefore.has(row.jobId)) continue;
+    const have = firstSent.get(row.jobId);
+    if (!have || row.approvedAt < have) firstSent.set(row.jobId, row.approvedAt);
+  }
+  const media = await customerMediaTimes(scope, [...firstSent.keys()]);
+  const withoutMedia = [...firstSent].flatMap(([jobId, sentAt]) =>
+    (media.get(jobId) ?? []).some((at) => at <= sentAt) ? [] : [jobId],
+  );
   const quotedIds = reached(STAGE_RANK.quoted);
   const bookedIds = reached(STAGE_RANK.scheduled);
 
@@ -352,6 +384,12 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
           drafted.map((row) => row.jobId),
           records,
         ),
+      },
+      sentWithoutMedia: {
+        rate: rateOf(withoutMedia.length, firstSent.size),
+        numerator: withoutMedia.length,
+        denominator: firstSent.size,
+        jobs: refs(withoutMedia, records),
       },
       neededBen: {
         count: raised.length,

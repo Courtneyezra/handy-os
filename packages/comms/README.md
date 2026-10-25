@@ -89,6 +89,13 @@ by SMS. Proved by `src/handyman-thread.test.ts`,
 `apps/api/src/handyman-messages.test.ts`, `apps/worker/src/accepted-contact.v1.test.ts` and the V1
 journey `handyman-messages-through-business-number`.
 
+His quote screen's "Ask for photos" (`ask_for_photos`, `HANDYMAN_PHOTO_REQUEST`) is a fifth fixed
+line, not one of the thread's quick replies. Inside her WhatsApp window it goes as his words; once the
+window has shut it goes as the proposed utility template `quote_photos_request_v1`
+(`PROPOSED_TEMPLATES`, which needs Twilio approval and its ContentSid configured). Until then the gate
+refuses it and the ask is raised for Ben as a `message_unsent` card (`photo_request_window_shut`),
+once per job. Proved by `src/handyman-thread.test.ts`.
+
 Job-specific thread writes and call facts select the recorded job or bridge's case, even when a newer
 case is open for the same person. Proved by `src/multiple-case-records.test.ts`. Unsuccessful holding
 replies reach Ben as `inbound_holding_failed` (`src/sms-policy.test.ts`).

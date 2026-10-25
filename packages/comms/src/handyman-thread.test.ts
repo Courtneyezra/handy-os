@@ -23,6 +23,7 @@ import { and, eq } from 'drizzle-orm';
 import { conversationControl } from './conversations';
 import {
   HANDYMAN_MESSAGE_TEMPLATES,
+  HANDYMAN_PHOTO_REQUEST,
   HANDYMAN_THREAD_BANNER,
   readHandymanThread,
   sendHandymanMessage,
@@ -69,7 +70,7 @@ async function send(
   input: {
     jobId: string;
     text?: string;
-    preset?: 'on_my_way' | 'running_late' | 'arrived' | 'need_access';
+    preset?: 'on_my_way' | 'running_late' | 'arrived' | 'need_access' | 'ask_for_photos';
     idempotencyKey?: string;
     contractorPartyId?: string;
   },
@@ -439,6 +440,67 @@ describe("the assigned handyman's message", () => {
       });
     }
     expect(providers.messaging.sent).toHaveLength(sentBefore);
+  });
+
+  it('asks for photos as his fixed words while WhatsApp is open, once however often he taps', async () => {
+    expect(HANDYMAN_MESSAGE_TEMPLATES.map((preset) => preset.id)).not.toContain('ask_for_photos');
+    const idempotencyKey = `ask_for_photos:${randomUUID()}`;
+    const first = await send({ jobId: business().jobId, preset: 'ask_for_photos', idempotencyKey });
+    expect(first).toMatchObject({ outcome: 'sent', channel: 'whatsapp', body: HANDYMAN_PHOTO_REQUEST.body });
+    const wire = wiresTo(business().customerPhone).at(-1);
+    expect(wire).toMatchObject({ channel: 'whatsapp', body: HANDYMAN_PHOTO_REQUEST.body });
+    expect(wire && 'template' in wire ? wire.template : undefined).toBeUndefined();
+    const sent = providers.messaging.sent.length;
+    const again = await send({ jobId: business().jobId, preset: 'ask_for_photos', idempotencyKey });
+    expect(again).toMatchObject({ outcome: 'sent', body: HANDYMAN_PHOTO_REQUEST.body });
+    expect(providers.messaging.sent).toHaveLength(sent);
+  });
+
+  it('holds his ask for photos for Ben once WhatsApp is shut and no approved template carries it', async () => {
+    const openCards = () =>
+      t.admin<{ reason: string; context: Record<string, unknown> }>(
+        `select reason, context from exceptions
+          where business_id = $1 and job_id = $2 and kind = 'message_unsent' and resolved_at is null`,
+        [business().businessId, business().jobId],
+      );
+    const sentBefore = providers.messaging.sent.length;
+    for (let tap = 0; tap < 2; tap++)
+      expect(await send({ jobId: business().jobId, preset: 'ask_for_photos' }, shutAt())).toMatchObject({
+        outcome: 'blocked',
+        explanations: [
+          'WhatsApp is closed until they message, so the ask for photos has gone to Ben to send another way.',
+        ],
+      });
+    expect(providers.messaging.sent).toHaveLength(sentBefore);
+    expect(await openCards()).toEqual([
+      { reason: 'message_unsent', context: { refusal: 'photo_request_window_shut' } },
+    ]);
+  });
+
+  it('asks for photos as the approved utility template once WhatsApp is shut and it is configured', async () => {
+    const id = `HX${'c'.repeat(32)}`;
+    await setTestSetting(t.db, business(), 'comms.approved_templates', {
+      quote_photos_request_v1: { approved: true, id },
+    });
+    try {
+      const result = await send({ jobId: business().jobId, preset: 'ask_for_photos' }, shutAt());
+      expect(result).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+      if (result.outcome !== 'sent') return;
+      expect(result.body).toBe(
+        "Hi Test, we're pricing up fix the dripping kitchen tap for you. Could you send us a few photos or a short video of it? Just reply to this message. If you send a video, talk us through what needs doing.",
+      );
+      const wire = wiresTo(business().customerPhone).at(-1);
+      expect(wire && 'template' in wire ? wire.template : undefined).toEqual({
+        id,
+        variables: { '1': 'Test', '2': 'fix the dripping kitchen tap' },
+      });
+      // His other words still do not go with the window shut.
+      expect(await send({ jobId: business().jobId, preset: 'on_my_way' }, shutAt())).toMatchObject({
+        outcome: 'blocked',
+      });
+    } finally {
+      await setTestSetting(t.db, business(), 'comms.approved_templates', {});
+    }
   });
 
   it('is absent when the job is not his', async () => {

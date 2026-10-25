@@ -206,6 +206,21 @@ function WeekPanel({
             onToggle={() => onToggle('drafted')}
           />
         </div>
+        <div>
+          <div className="hs-row hs-sp">
+            <span>Quotes sent with no photos or video</span>
+            <b>{percentLabel(week.handymen.sentWithoutMedia.rate)}</b>
+          </div>
+          <p className="hs-tiny hs-mut">
+            {rateNote(week.handymen.sentWithoutMedia, previous.handymen.sentWithoutMedia)}
+          </p>
+          <Trace
+            noun="quotes sent with no photos or video"
+            jobs={week.handymen.sentWithoutMedia.jobs}
+            open={open === 'no-media'}
+            onToggle={() => onToggle('no-media')}
+          />
+        </div>
         <KeyValue rows={[['Things that needed Ben', String(week.handymen.neededBen.count)]]} />
         <Trace
           noun="things that needed Ben"

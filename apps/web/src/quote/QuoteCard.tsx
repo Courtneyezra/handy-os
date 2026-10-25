@@ -32,6 +32,7 @@ import {
   AlertCircle,
   Calendar,
   CalendarCheck,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
@@ -50,7 +51,7 @@ import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
-import { bookingLabel, clockLabel, pounds, SLOT_LABELS } from './format';
+import { bookingLabel, clockLabel, pounds, SLOT_LABELS, whatsappLink } from './format';
 import { optionPriceWords } from './ServiceOptions';
 
 type Quote = NonNullable<QuotePageView['quote']>;
@@ -456,6 +457,14 @@ export function QuoteCard({
             Your deposit covers your materials in full, plus a share of the labour.
           </p>
         )}
+      {quote.withoutMedia && (
+        <PriceAssumes
+          lines={quote.lines.filter((line) => !declined.includes(line.key))}
+          jobTitle={view.jobTitle}
+          addPhotos={quote.addPhotos ?? null}
+          mediaSince={quote.mediaSince === true}
+        />
+      )}
       {lines}
     </div>
   );
@@ -1212,6 +1221,85 @@ function Conditions({ title, items }: { title: string; items: string[] }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Where "Add photos" opens: the business's chat, its text number, or its inbox, with a first line ready. */
+function photosHref(to: NonNullable<Quote['addPhotos']>, jobTitle: string): string {
+  const words = `Here are my photos for ${jobTitle.toLowerCase()}`;
+  switch (to.channel) {
+    case 'whatsapp':
+      return whatsappLink(to.address, words);
+    case 'sms':
+      return `sms:${to.address}?body=${encodeURIComponent(words)}`;
+    case 'email':
+      return `mailto:${to.address}?subject=${encodeURIComponent(`Photos for ${jobTitle.toLowerCase()}`)}`;
+  }
+}
+
+/**
+ * A quote priced without photos leads with what it assumes. Photos confirm the price: the button
+ * opens the chat (or the inbox, for a customer with only an email address), and on the day any
+ * change is agreed with the customer before extra work starts.
+ */
+function PriceAssumes({
+  lines,
+  jobTitle,
+  addPhotos,
+  mediaSince,
+}: {
+  lines: Quote['lines'];
+  jobTitle: string;
+  addPhotos: Quote['addPhotos'] | null;
+  mediaSince: boolean;
+}) {
+  const assumed = [...new Set(lines.flatMap((line) => line.assumptions ?? []))];
+  return (
+    <section
+      aria-label="This price assumes"
+      className="mt-4 rounded-xl p-4 text-left bg-amber-400/10 border border-amber-400/40"
+    >
+      <h3 className="text-sm font-bold uppercase tracking-wide flex items-center gap-2 text-amber-300">
+        <Camera className="w-4 h-4" aria-hidden="true" />
+        This price assumes
+      </h3>
+      <ul className="mt-2 flex flex-col gap-1">
+        {(assumed.length ? assumed : ['The job is as you described it to us.']).map((item) => (
+          <li key={item} className="text-sm leading-snug flex items-start gap-2 text-slate-100">
+            <Check className="shrink-0 mt-0.5 w-4 h-4 text-amber-300" aria-hidden="true" />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs leading-relaxed text-slate-300">
+        We priced this from your description. If it turns out different on the day, any change is agreed with
+        you before any extra work.
+      </p>
+      {mediaSince ? (
+        <p role="status" className="mt-3 text-xs font-semibold text-[#7DB00E]">
+          Thanks, we have your photos.
+        </p>
+      ) : (
+        addPhotos && (
+          <>
+            <a
+              href={photosHref(addPhotos, jobTitle)}
+              className="mt-3 w-full h-12 rounded-xl font-bold text-sm bg-white text-handy-navy inline-flex items-center justify-center gap-2 hover:brightness-[0.95]"
+            >
+              <Camera className="w-4 h-4" aria-hidden="true" />
+              Add photos to confirm your price
+            </a>
+            <p className="mt-1 text-[11px] text-center text-slate-400">
+              {addPhotos.channel === 'email'
+                ? `Email them to ${addPhotos.address}.`
+                : addPhotos.channel === 'whatsapp'
+                  ? 'Opens our WhatsApp chat. Send photos or a short video there.'
+                  : 'Opens a text to us. Send photos or a short video there.'}
+            </p>
+          </>
+        )
+      )}
+    </section>
   );
 }
 

@@ -79,8 +79,9 @@ import {
   type QuotePageLine,
   type WelcomeGiftGrant,
 } from '@handy-os/contracts';
-import { customerInputSequence, sendMessage } from '@handy-os/comms';
+import { customerInputSequence, sendMessage, senderIdentityFor } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { addressesOfParty } from '@handy-os/identity';
 import {
   clearPaymentFailed,
   raiseComplaint,
@@ -187,6 +188,7 @@ import {
 } from './quote-choice';
 import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
+import { mediaAtQuote } from './views/media';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
 const {
@@ -460,6 +462,35 @@ async function quoteOnPage(
     payInFull: { duePence: full.dueOnAcceptancePence, discountPence: full.discountPence },
     estimatedMinutes: onSiteMinutes(kept) + (options.gift?.minutes ?? 0),
   };
+}
+
+/**
+ * A quote priced without any photo or video from the customer, as the open page shows it: what the
+ * price assumes leads, and photos confirm it. Photos go where she can send them from: the business's
+ * WhatsApp, or its text number, when she has a phone; its email inbox when she has only an email
+ * address. No upload page: whoever can message sends them in the chat, where they land on the job.
+ */
+async function mediaOnPage(
+  scope: BusinessScope,
+  standing: Standing,
+  version: QuoteVersionView,
+): Promise<Pick<QuoteOnPage, 'withoutMedia' | 'mediaSince' | 'addPhotos'>> {
+  const { withoutMedia, mediaSince } = await mediaAtQuote(scope, standing.jobId, version.approvedAt);
+  if (!withoutMedia) return { withoutMedia: false };
+  const addresses = await addressesOfParty(scope, standing.customerPartyId);
+  const reach = async (): Promise<QuoteOnPage['addPhotos']> => {
+    if (addresses.some((address) => address.kind === 'phone_e164')) {
+      if (standing.business.whatsapp) return { channel: 'whatsapp', address: standing.business.whatsapp };
+      const sms = await senderIdentityFor(scope, 'sms');
+      if (sms) return { channel: 'sms', address: sms.address };
+    }
+    if (addresses.some((address) => address.kind === 'email')) {
+      const inbox = await senderIdentityFor(scope, 'email');
+      if (inbox) return { channel: 'email', address: inbox.address };
+    }
+    return null;
+  };
+  return { withoutMedia, mediaSince, addPhotos: await reach() };
 }
 
 /** The welcome gift as a line of the visit: free, with what it would have cost. */
@@ -741,7 +772,15 @@ async function pageOf(
   // The service options are the same for everyone: the business's, at its price, before booking.
   const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
-  return { ...base, state: 'open', quote, priceLockedUntil, dates, ...gift, ...options };
+  return {
+    ...base,
+    state: 'open',
+    quote: { ...quote, ...(await mediaOnPage(scope, standing, version)) },
+    priceLockedUntil,
+    dates,
+    ...gift,
+    ...options,
+  };
 }
 
 interface Diary {

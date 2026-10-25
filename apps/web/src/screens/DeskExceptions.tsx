@@ -198,6 +198,17 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Mark it checked'],
       };
     case 'message_unsent':
+      if (item.reason === 'photo_request_window_shut')
+        return {
+          happened: (
+            <p>
+              The handyman asked for photos or a video of the job, and WhatsApp is closed until the customer
+              messages.
+            </p>
+          ),
+          stopped: 'He is quoting from the description until they arrive.',
+          options: ['Ask the customer for photos another way'],
+        };
       if (item.reason.startsWith('handyman_notice_'))
         return {
           happened: (

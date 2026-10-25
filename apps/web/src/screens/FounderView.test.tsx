@@ -33,6 +33,7 @@ function busyWeek(): FounderBody {
         firstTook: { rate: 0.5, numerator: 1, denominator: 2, jobs: [door] },
         typicalAnswer: { seconds: 540, jobs: [door] },
         draftedAsIs: { rate: 1, numerator: 1, denominator: 1, jobs: [door] },
+        sentWithoutMedia: { rate: 0.5, numerator: 1, denominator: 2, jobs: [tap] },
         neededBen: { count: 1, jobs: [tap] },
       },
     },
@@ -95,6 +96,19 @@ describe('the founder’s week', () => {
       'href',
       `/jobs/${door.jobId}`,
     );
+
+    const media = screen.getByText('Quotes sent with no photos or video').closest('div')!.parentElement!;
+    expect(media).toHaveTextContent('50%');
+    expect(media).toHaveTextContent('1 of 2');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Show the 1 quotes sent with no photos or video' }),
+    );
+    expect(
+      within(screen.getByRole('list', { name: 'Show the 1 quotes sent with no photos or video' })).getByRole(
+        'link',
+        { name: 'Fix a tap' },
+      ),
+    ).toHaveAttribute('href', `/jobs/${tap.jobId}`);
 
     const refunds = screen.getByRole('region', { name: 'Refunds past £250 on the job' });
     expect(within(refunds).getByText('£320.00')).toBeInTheDocument();
