@@ -133,6 +133,7 @@ import {
 import { deskBrief } from './views/brief';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
+import { founderSettings } from './views/founder-settings';
 import { deskHandymen } from './views/handymen';
 import { AvailabilityRefused, changeHandymanAvailability, handymanAvailability } from './availability';
 import { mountObjectRoutes } from './object-routes';
@@ -587,6 +588,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
   }
   serve('founderView', ({ scope, now }) => founderView(scope, now));
+  serve('founderSettings', ({ scope }) => founderSettings(scope));
   serve('deskHeldTurn', async ({ scope, params }) => {
     const { turnId } = params;
     return isUuid(turnId) ? heldTurn(scope, turnId) : null;

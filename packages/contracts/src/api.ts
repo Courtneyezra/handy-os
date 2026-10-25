@@ -11,6 +11,7 @@ import {
   UNASSIGNED_REASONS,
 } from './exceptions';
 import { ROUTER_ESCALATIONS } from './router';
+import { FOUNDER_SETTING_GROUPS, FOUNDER_SETTING_SIGNERS } from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { OPS_INSIGHT_ROUTES } from './api-ops-insight';
 import { OPS_LADDER_ROUTES } from './api-ops-ladder';
@@ -1110,6 +1111,40 @@ export const FounderView = z.object({
   ),
 });
 export type FounderView = z.infer<typeof FounderView>;
+
+/**
+ * Where a founder setting's value comes from today: the business has set it, it is a setting still at
+ * its default, or it is still fixed in code and becomes a setting in a later change.
+ */
+export const FOUNDER_SETTING_SOURCES = ['set', 'default', 'code'] as const;
+export type FounderSettingSource = (typeof FOUNDER_SETTING_SOURCES)[number];
+
+/** One founder setting as it stands: what it is now, in plain words, and its last change. */
+export const FounderSettingView = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  source: z.enum(FOUNDER_SETTING_SOURCES),
+  signer: z.enum(FOUNDER_SETTING_SIGNERS),
+  /** One line: the value now. */
+  summary: z.string().min(1),
+  /** The parts of it, label and value. */
+  facts: z.array(z.object({ label: z.string().min(1), value: z.string().min(1) })),
+  /** The latest change to any of its keys; null while nobody has changed it. */
+  lastChange: z.object({ by: z.string().min(1), at, versions: z.number().int().nonnegative() }).nullable(),
+});
+export type FounderSettingView = z.infer<typeof FounderSettingView>;
+
+/** The founder's settings, read only: grouped as the settings page shows them. */
+export const FounderSettingsView = z.object({
+  groups: z.array(
+    z.object({
+      id: z.enum(FOUNDER_SETTING_GROUPS.map((g) => g.id) as [string, ...string[]]),
+      title: z.string().min(1),
+      settings: z.array(FounderSettingView),
+    }),
+  ),
+});
+export type FounderSettingsView = z.infer<typeof FounderSettingsView>;
 
 // ---------------------------------------------------------------- the customer's quote page
 
@@ -2493,6 +2528,12 @@ export const API_ROUTES = {
   deskHandymen: { path: '/v1/desk/handymen', anyOf: ['approvals.decide'], response: DeskHandymenView },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
+  /** The founder's settings as they stand, read only: whoever may change settings. */
+  founderSettings: {
+    path: '/v1/founder/settings',
+    anyOf: ['settings.manage'],
+    response: FounderSettingsView,
+  },
   deskLeadCall: {
     path: '/v1/desk/conversations/:conversationId/calls',
     method: 'POST',

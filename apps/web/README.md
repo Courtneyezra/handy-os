@@ -1,6 +1,6 @@
 # @handy-os/web
 
-The web app. Ben works his queue, reads the 8am brief and the handymen, the founder reads the week,
+The web app. Ben works his queue, reads the 8am brief and the handymen, the founder reads the week and settings,
 the handyman answers offers, checks quotes and works his day, and the customer has the quote page, the
 tracker and the web form:
 
@@ -246,6 +246,23 @@ tracker and the web form:
 last error and payload identifiers. It offers no retry action. The
 [screen regression](src/screens/DeskDeadLetters.test.tsx) covers the list and empty state;
 [the worker guide](../worker/README.md#durable-workflows-dbos-transact) owns the exhaustion policy.
+
+## Founder settings
+
+The **Settings** tab (`/founder/settings`) is available to people with `settings.manage`
+(owner and admin). It is read only: expand a row to see its details, the planned signer for a
+future change, and the latest change's actor, time and total history count across its stored keys.
+Autonomy includes the `autonomy.level:*` family and its history. The page distinguishes stored
+values, defaults and controls still fixed in code; signer labels do not provide a sign-off flow.
+The [catalogue](../../packages/contracts/src/settings.ts) owns the groups and entries.
+[Screen coverage](src/screens/FounderSettings.test.tsx) and
+[API coverage](../api/src/routes.test.ts) exercise the view and access checks.
+
+This is PR2 of the five-PR settings plan: PR1 (merged) supplied the registry, one writer and
+history; PR2 supplies this read-only tab. PR3 adds editing, preview and sign-off for price settings
+and Ben's refund limit. PR4 adds the agents' house rules and call rule with its £300 threshold,
+after messaging round 2 lands. PR5 adds cancellation terms, the founder-signed bot line, co-signing
+and knowledge-linked settings.
 
 ## Ben's call facts
 

@@ -157,15 +157,15 @@ describe('the founder', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Your week' })).toBeInTheDocument();
     expect(path()).toBe('/founder');
-    expect(navLabels()).toEqual(['The week', 'Needs you', 'Owed money', 'Erasure', 'All jobs']);
+    expect(navLabels()).toEqual(['The week', 'Needs you', 'Owed money', 'Erasure', 'All jobs', 'Settings']);
   });
 });
 
 describe('office staff', () => {
-  it('keeps the desk and is not offered the founder’s week', async () => {
+  it('keeps the desk and the settings, and is not offered the founder’s week', async () => {
     renderApp({ answers: { ...answer('me', meAs('admin', 'Test Admin')), ...EMPTY_QUEUE } });
     await screen.findByRole('heading', { name: 'Needs you' });
-    expect(navLabels()).toEqual(['Needs you', 'Owed money', 'Erasure', 'All jobs']);
+    expect(navLabels()).toEqual(['Needs you', 'Owed money', 'Erasure', 'All jobs', 'Settings']);
     expect(screen.queryByRole('link', { name: 'The week' })).not.toBeInTheDocument();
   });
 });

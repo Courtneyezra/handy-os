@@ -130,3 +130,88 @@ export function settingEntry(key: string): SettingEntry | null {
 }
 
 export const isRegisteredSettingKey = (key: string): boolean => settingEntry(key) !== null;
+
+/**
+ * The founder's settings: the small set of taste and policy a business owner tunes (the settings
+ * design, data/hos-settings-design/report.md, and the captain's answers of 25 Oct 2026). Each names
+ * its explicit registry keys (dynamic families are resolved by the reader), and who signs a change:
+ * the founder alone, the founder with Ben's co-sign where it touches his working day or money, or
+ * the founder with a second staff signer where it changes what handymen are paid.
+ */
+export const FOUNDER_SETTING_GROUPS = [
+  { id: 'voice', title: 'Voice and wording' },
+  { id: 'calls', title: 'Calls' },
+  { id: 'prices', title: 'Quotes and prices' },
+  { id: 'area', title: 'Where we work and what we do' },
+  { id: 'policies', title: 'Customer policies' },
+] as const;
+export type FounderSettingGroup = (typeof FOUNDER_SETTING_GROUPS)[number]['id'];
+
+export const FOUNDER_SETTING_SIGNERS = ['founder', 'ben', 'second_signer'] as const;
+export type FounderSettingSigner = (typeof FOUNDER_SETTING_SIGNERS)[number];
+
+export interface FounderSettingEntry {
+  readonly id: string;
+  readonly group: FounderSettingGroup;
+  readonly label: string;
+  /** Explicit registry keys; empty entries may use dynamic families or other reader sources. */
+  readonly keys: readonly string[];
+  readonly signer: FounderSettingSigner;
+}
+
+export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
+  { id: 'voice', group: 'voice', label: 'Voice', keys: [], signer: 'founder' },
+  { id: 'emoji', group: 'voice', label: 'Emoji', keys: [], signer: 'founder' },
+  { id: 'signer', group: 'voice', label: 'Signs as', keys: [], signer: 'founder' },
+  { id: 'signed_lines', group: 'voice', label: 'Lines you sign', keys: [], signer: 'founder' },
+  { id: 'call_offer', group: 'calls', label: 'Call offer', keys: ['call.first_enabled'], signer: 'founder' },
+  { id: 'quote_call', group: 'calls', label: 'Call on big quotes', keys: [], signer: 'founder' },
+  { id: 'hours', group: 'calls', label: 'Hours', keys: [], signer: 'ben' },
+  {
+    id: 'price_card',
+    group: 'prices',
+    label: 'Price card',
+    keys: ['quoting.price_card', 'pricing.materials_margin_percent', 'quoting.emergency_rate'],
+    signer: 'founder',
+  },
+  {
+    id: 'date_options',
+    group: 'prices',
+    label: 'Date options',
+    keys: ['quoting.flex_tiers'],
+    signer: 'founder',
+  },
+  {
+    id: 'welcome_gift',
+    group: 'prices',
+    label: 'Welcome gift',
+    keys: ['quoting.welcome_gift'],
+    signer: 'founder',
+  },
+  {
+    id: 'service_options',
+    group: 'prices',
+    label: 'Service options',
+    keys: ['quoting.service_options'],
+    signer: 'founder',
+  },
+  {
+    id: 'deposit',
+    group: 'prices',
+    label: 'Deposit',
+    keys: ['pricing.deposit_percent', 'pricing.pay_in_full_discount_percent'],
+    signer: 'ben',
+  },
+  {
+    id: 'pay_share',
+    group: 'prices',
+    label: 'Handyman pay share',
+    keys: ['pricing.handyman_labour_share_percent'],
+    signer: 'second_signer',
+  },
+  { id: 'service_area', group: 'area', label: 'Service area', keys: [], signer: 'ben' },
+  { id: 'work_we_cover', group: 'area', label: 'Work we cover', keys: [], signer: 'ben' },
+  { id: 'cancellation', group: 'policies', label: 'Cancellation', keys: [], signer: 'ben' },
+  { id: 'refund_limit', group: 'policies', label: 'Refund limit for Ben', keys: [], signer: 'founder' },
+  { id: 'autonomy', group: 'policies', label: 'How much the AI does', keys: [], signer: 'founder' },
+];
