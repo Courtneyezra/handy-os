@@ -5,6 +5,7 @@
  * The client answers the contract. No session, no network. Every person and price is invented.
  */
 import '@testing-library/jest-dom/vitest';
+import '../test/dom';
 import {
   QuotePageView,
   type QuoteChoicePriceRequest,
@@ -211,11 +212,9 @@ describe('the opening stage', () => {
       trust: { rating: 'Rated 4.8 on Google', insured: 'Public liability insured' },
     });
     render(<QuoteIntro view={page} onDone={() => undefined} pace={FAST} />);
-    expect(
-      await screen.findByText('Rated 4.8 on Google · Public liability insured', {
-        selector: 'p.cq-stage-sub',
-      }),
-    ).toBeInTheDocument();
+    // The old stage's trust strip, in the business's own words and nothing else.
+    expect(await screen.findByText('Rated 4.8 on Google')).toBeInTheDocument();
+    expect(screen.getByText(/Public liability insured/)).toBeInTheDocument();
   });
 });
 
@@ -226,7 +225,7 @@ describe('the welcome offer', () => {
     render(<QuoteIntro view={OFFERED} onDone={(gift) => done.push(gift)} pace={FAST} />);
     const offer = await screen.findByRole('region', { name: /pick one small job/ });
     expect(within(offer).getByRole('heading')).toHaveTextContent(
-      'While Sam’s there, pick one small job, on us',
+      'While Sam’s there, pick one small job — on us',
     );
     const tiles = within(offer).getAllByRole('radio');
     expect(tiles).toHaveLength(4);
@@ -266,8 +265,8 @@ describe('the gift on the quote', () => {
     // Its minutes are the visit's: the days on offer are the API's for the work with the gift.
     await waitFor(() => expect(asked.prices).toEqual([{ declined: [], gift: SEALANT }]));
 
+    // A day with one part on offer needs no second tap.
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
-    await user.click(screen.getByRole('button', { name: /Afternoon/ }));
     await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £72 deposit/ }));
     expect(asked.checkouts).toEqual([
       { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'pm', gift: SEALANT },
@@ -278,16 +277,18 @@ describe('the gift on the quote', () => {
     const user = userEvent.setup();
     render(<Page page={OFFERED} asked={fresh()} start={SEALANT} />);
     await screen.findByRole('region', { name: 'Your price' });
-    expect(screen.getAllByText(/about 3.5 hours/)).toHaveLength(3);
-    const tv = screen.getByRole('group', { name: 'Mount the TV: approve or decline' });
-    await user.click(within(tv).getByRole('button', { name: 'Decline' }));
+    // The visit's length is said once, on the handyman's profile, as the old page said his rating.
+    expect(screen.getAllByText(/about 3.5 hours/)).toHaveLength(1);
+    await user.click(
+      screen.getByRole('button', { name: 'Cross off Mount the TV: save it for another visit' }),
+    );
     expect(screen.queryByText(/about 3.5 hours/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/about 3 hours/)).toHaveLength(3);
-    await user.click(within(tv).getByRole('button', { name: 'Approve' }));
-    expect(screen.getAllByText(/about 3.5 hours/)).toHaveLength(3);
+    expect(screen.getAllByText(/about 3 hours/)).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Add Mount the TV back to this visit' }));
+    expect(screen.getAllByText(/about 3.5 hours/)).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Remove my gift' }));
     expect(screen.queryByText(/about 3.5 hours/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/about 3 hours/)).toHaveLength(3);
+    expect(screen.getAllByText(/about 3 hours/)).toHaveLength(1);
   });
 
   it('shows what the price assumes, what is not included, and the materials by name only', async () => {
@@ -298,7 +299,7 @@ describe('the gift on the quote', () => {
     expect(
       within(price).getByRole('list', { name: 'Not included: The shelves themselves' }),
     ).toBeInTheDocument();
-    expect(price).toHaveTextContent('Work £100 · Materials £11');
+    expect(price).toHaveTextContent('Labour £100 · Materials £11');
     const materials = within(price).getByRole('region', { name: 'Quality materials included' });
     expect(materials).toHaveTextContent('Wall plugs and screws × 12');
   });
@@ -307,15 +308,16 @@ describe('the gift on the quote', () => {
     const user = userEvent.setup();
     const asked = fresh();
     render(<Page page={OFFERED} asked={asked} start={SEALANT} />);
-    const tv = await screen.findByRole('group', { name: 'Mount the TV: approve or decline' });
-    await user.click(within(tv).getByRole('button', { name: 'Decline' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Cross off Mount the TV: save it for another visit' }),
+    );
     expect(
-      await screen.findByText(/Gift paused: add a job back to keep it \(visits £200 and over\)/),
+      await screen.findByText(/Gift paused — add a job back to keep it \(visits £200\+\)/),
     ).toBeInTheDocument();
     await waitFor(() => expect(asked.prices.at(-1)).toEqual({ declined: ['tv'] }));
 
+    // A day with one part on offer needs no second tap.
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
-    await user.click(screen.getByRole('button', { name: /Afternoon/ }));
     await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct/ }));
     expect(asked.checkouts[0]).not.toHaveProperty('gift');
   });
@@ -333,7 +335,7 @@ describe('the gift on the quote', () => {
   it('keeps the gift on the card for a customer who passed it over at the start', async () => {
     const user = userEvent.setup();
     render(<Page page={OFFERED} asked={fresh()} />);
-    await user.click(await screen.findByRole('button', { name: /Your welcome gift is still yours/ }));
+    await user.click(await screen.findByRole('button', { name: /still yours/ }));
     await user.click(screen.getByRole('button', { name: /Hang a mirror/ }));
     expect(screen.getByRole('listitem', { name: 'Your welcome gift' })).toHaveTextContent('Hang a mirror');
   });

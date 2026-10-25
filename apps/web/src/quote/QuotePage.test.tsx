@@ -4,6 +4,7 @@
  * The client answers the contract, or refuses as the API would. No session, no network.
  */
 import '@testing-library/jest-dom/vitest';
+import '../test/dom';
 import { QuotePageView, type QuoteCheckoutRequest, type QuotePageView as View } from '@handy-os/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
@@ -243,15 +244,15 @@ describe('the customer’s quote', () => {
     renderQuote([OPEN]);
     // The old page's value hero: the greeting, the job's outcome in italics, and who checked it.
     expect(await screen.findByRole('heading', { level: 1, name: 'Hi Test,' })).toBeInTheDocument();
-    expect(screen.getByText('“Taps Fixed, Shelves Up”')).toBeInTheDocument();
-    expect(screen.getByText('Your quote, Test')).toBeInTheDocument();
+    expect(screen.getByText('"Taps Fixed, Shelves Up"')).toBeInTheDocument();
     expect(screen.getByText('Checked by')).toBeInTheDocument();
     expect(screen.getByText('We will sort the tap and put the shelves up.')).toBeInTheDocument();
+    // The old card's round seal: the price is held, and for how long.
+    expect(screen.getByRole('timer', { name: 'Price held for 48h 0m' })).toBeInTheDocument();
 
     const price = screen.getByRole('region', { name: 'Your price' });
     expect(price).toHaveTextContent('£204');
     expect(price).toHaveTextContent('Includes £34 VAT');
-    expect(price).toHaveTextContent('Price held for 48h 0m');
     expect(price).toHaveTextContent('Fix the dripping kitchen tap');
     expect(price).toHaveTextContent('£93');
     expect(price).toHaveTextContent('Materials included');
@@ -261,28 +262,24 @@ describe('the customer’s quote', () => {
     ).toBeInTheDocument();
     expect(price).toHaveTextContent('Test, your quote');
     expect(price).toHaveTextContent('All-in fixed price. Just £69 to reserve today.');
-    expect(price).toHaveTextContent('Sam will do the work, about 3 hours on site.');
+    // The old card's included-as-standard strip.
+    expect(price).toHaveTextContent('Fixed price');
 
-    const handyman = screen.getByRole('region', { name: 'Your handyman' });
-    expect(handyman).toHaveTextContent('Sam');
+    const handyman = screen.getByRole('region', { name: 'Meet your handyman' });
+    expect(handyman).toHaveTextContent('Sam does your job.');
     expect(handyman).toHaveTextContent('Looked over your job: about 3 hours on site.');
-    expect(screen.getByRole('region', { name: 'What is included' })).toHaveTextContent(
-      'Fixed price — no surprises',
-    );
 
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
-    expect(screen.getByText('Balance £135 when the work is done.')).toBeInTheDocument();
+    // Nothing to pay until a date is picked: the old card shows no pay button before then.
+    expect(screen.queryByRole('button', { name: /pay £\d/i })).not.toBeInTheDocument();
     expect(screen.getByText(/no pay-later option/)).toBeInTheDocument();
-    expect(screen.getByText(/Your job and payment stay on one record/)).toBeInTheDocument();
+    expect(screen.getByText(/Your job and payment stay on one Handy record/)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('You earn');
     expect(document.body.textContent).not.toContain('paid after sign-off');
+    // The old sticky header's WhatsApp action, to the business's number.
     expect(screen.getByRole('link', { name: 'Message us' })).toHaveAttribute(
       'href',
-      'https://wa.me/447700900123',
-    );
-    expect(screen.getByRole('link', { name: 'Change something' })).toHaveAttribute(
-      'href',
-      'https://wa.me/447700900123?text=I%20would%20like%20to%20change%20something%20on%20my%20quote',
+      'https://wa.me/447700900123?text=Hi%2C%20I%20have%20a%20question%20about%20my%20quote',
     );
     expect(screen.queryByText(/Two quick things for the day/)).not.toBeInTheDocument();
     expect(screen.getByText(/VAT registration GB000000009/)).toBeInTheDocument();
@@ -290,7 +287,6 @@ describe('the customer’s quote', () => {
     expect(document.body.textContent).not.toContain('rated 4.9');
     // The page offers a date and a payment. It never asks the customer to type a price.
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(payButton()).toBeDisabled();
   });
 
   it('explains that a full service address is needed when checkout refuses it', async () => {
@@ -312,12 +308,13 @@ describe('the customer’s quote', () => {
     expect(harness.opens).toBe(1);
     expect(harness.views).toBe(0);
 
+    // The tapped date splits into its morning and afternoon, as the old grid did.
     await user.click(screen.getByRole('button', { name: 'Wed 7 Oct' }));
-    expect(payButton()).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /pay £\d/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Morning/ }));
     expect(payButton()).toHaveTextContent('Book Wed 7 Oct · pay £69 deposit');
     expect(
-      screen.getByText('Books Wed 7 Oct, morning. We keep it for you while you pay.'),
+      screen.getByText(/Books Wed 7 Oct, morning\. We keep it for you while you pay\./),
     ).toBeInTheDocument();
 
     await user.click(payButton());
@@ -332,7 +329,8 @@ describe('the customer’s quote', () => {
     const harness = renderQuote([OPEN]);
     await screen.findByRole('button', { name: 'Thu 8 Oct' });
     await user.click(screen.getByRole('button', { name: 'Thu 8 Oct' }));
-    expect(screen.getByRole('button', { name: /All day/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Thu 8 Oct' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Thu 8 Oct' })).toHaveTextContent('All day');
     expect(screen.queryByRole('radio', { name: /pay in full/i })).not.toBeInTheDocument();
     expect(payButton()).toHaveTextContent('Book Thu 8 Oct · pay £69 deposit');
     expect(screen.getByText('Balance £135 when the work is done.')).toBeInTheDocument();
@@ -349,15 +347,16 @@ describe('the customer’s quote', () => {
         <QuotePage client={answering(view({ dates: datesFrom(12) }))} />
       </Holder>,
     );
-    expect(await screen.findByRole('button', { name: 'Fri 9 Oct' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Sat 10 Oct' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'More dates' }));
-    expect(screen.getByRole('button', { name: 'Sat 10 Oct' })).toBeInTheDocument();
+    // The old grid's eight dates, then the rest one tap away.
+    expect(await screen.findByRole('button', { name: 'Wed 14 Oct' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thu 15 Oct' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show more dates...' }));
+    expect(screen.getByRole('button', { name: 'Thu 15 Oct' })).toBeInTheDocument();
     unmount();
 
     renderQuote([view({ dates: [], priceLockedUntil: null })]);
     expect(await screen.findByText(/no dates to show online just now/)).toBeInTheDocument();
-    expect(payButton()).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /pay £\d/i })).not.toBeInTheDocument();
   });
 
   it('says when that time was just taken, and when the payment could not be started', async () => {
@@ -969,7 +968,13 @@ describe('the customer’s quote', () => {
         <QuotePage client={answering(view({ trust }))} />
       </Holder>,
     );
-    expect(await screen.findByRole('region', { name: 'Your handyman' })).toHaveTextContent(line);
+    // The old profile's badges are the business's own words; its rating is the business's, not his.
+    const handyman = await screen.findByRole('region', { name: 'Meet your handyman' });
+    expect(handyman).toHaveTextContent('Identity checked');
+    expect(handyman).toHaveTextContent('Insured for the work');
+    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('Insured for the work');
+    expect(screen.getByRole('heading', { name: 'Trusted by your area homeowners' })).toBeInTheDocument();
+    expect(screen.getByText('Customers say the work is careful')).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('rated 4.9');
     unmount();
 

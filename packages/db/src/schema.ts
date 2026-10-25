@@ -633,6 +633,12 @@ export const contractorProfiles = pgTable(
     radiusMiles: doublePrecision('radius_miles').notNull(),
     /** The business's rating of his work, 1 to 5. Null until somebody rates him: the matcher reads the middle. */
     rating: doublePrecision('rating'),
+    /**
+     * His quote skin (ruling 45): the photo and the short introduction the customer's quote page
+     * shows for him once he has accepted the job. Each null until the business sets it.
+     */
+    photoUrl: text('photo_url'),
+    intro: text('intro'),
     updatedBy: text('updated_by').notNull(),
     updatedAt: at('updated_at').notNull().defaultNow(),
   },
@@ -647,6 +653,11 @@ export const contractorProfiles = pgTable(
       sql`${t.rating} is null or (${t.rating} >= 1 and ${t.rating} <= 5)`,
     ),
     check('contractor_profiles_base_check', sql`(${t.baseLatitude} is null) = (${t.baseLongitude} is null)`),
+    check('contractor_profiles_photo_check', sql`${t.photoUrl} is null or ${t.photoUrl} ~ '^https?://'`),
+    check(
+      'contractor_profiles_intro_check',
+      sql`${t.intro} is null or char_length(${t.intro}) between 1 and 400`,
+    ),
   ],
 );
 

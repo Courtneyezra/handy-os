@@ -5,6 +5,7 @@
  * visit. The client answers the contract. No session, no network. Every person and price is invented.
  */
 import '@testing-library/jest-dom/vitest';
+import '../test/dom';
 import {
   QuotePageView,
   type QuoteChoicePriceRequest,
@@ -187,7 +188,9 @@ describe('the service options on the quote', () => {
     const user = userEvent.setup();
     const asked = fresh();
     render(<Page page={OPEN} asked={asked} />);
-    const extras = await screen.findByRole('list', { name: 'Add to your visit' });
+    // The old card's dashed slot opens to the options.
+    await user.click(await screen.findByRole('button', { name: /Add to your visit/ }));
+    const extras = screen.getByRole('list', { name: 'Add to your visit' });
     expect(within(extras).getAllByRole('checkbox')).toHaveLength(2);
     expect(extras).toHaveTextContent('Guaranteed 2-hour arrival window');
     expect(extras).toHaveTextContent('+£30 and 6% of the work');
@@ -198,7 +201,6 @@ describe('the service options on the quote', () => {
     // £240 of work, then £30 and 6% of it: £284.40, and its deposit.
     expect(await within(extras).findByText('+£44.40')).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
-    await user.click(screen.getByRole('button', { name: /Afternoon/ }));
     expect(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £85.32 deposit/ })).toBeInTheDocument();
 
     await user.click(within(extras).getByRole('checkbox', { name: /Photo report/ }));
@@ -206,7 +208,6 @@ describe('the service options on the quote', () => {
     await waitFor(() => expect(asked.prices.at(-1)).toEqual({ declined: [], options: ['photo_report'] }));
     // A new choice is priced, and its days read, again: the day is picked from them.
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
-    await user.click(screen.getByRole('button', { name: /Afternoon/ }));
     await user.click(await screen.findByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
     expect(asked.checkouts).toEqual([
       { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'pm', options: ['photo_report'] },
@@ -216,7 +217,9 @@ describe('the service options on the quote', () => {
   it('drops an option the API no longer offers, and says so', async () => {
     const user = userEvent.setup();
     render(<Page page={OPEN} asked={fresh()} refuse />);
-    const extras = await screen.findByRole('list', { name: 'Add to your visit' });
+    // The old card's dashed slot opens to the options.
+    await user.click(await screen.findByRole('button', { name: /Add to your visit/ }));
+    const extras = screen.getByRole('list', { name: 'Add to your visit' });
     await user.click(within(extras).getByRole('checkbox', { name: /Photo report/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'One of the extras you added is no longer on offer.',
@@ -292,13 +295,12 @@ describe('the service options on the quote', () => {
     };
     render(<Page page={held} asked={asked} api={api} />);
     await user.click(await screen.findByRole('button', { name: 'Cancel this payment and choose again' }));
-    await user.click(await screen.findByRole('button', { name: /Your welcome gift is still yours/ }));
+    await user.click(await screen.findByRole('button', { name: /still yours/ }));
     await user.click(await screen.findByRole('button', { name: /Reseal the bath/ }));
     await waitFor(() =>
       expect(asked.prices.at(-1)).toEqual({ declined: [], gift, options: ['photo_report'] }),
     );
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
-    await user.click(screen.getByRole('button', { name: /Afternoon/ }));
     await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
     expect(asked.checkouts[0]).toMatchObject({ gift, options: ['photo_report'] });
   });
@@ -331,10 +333,9 @@ describe('the service options on the quote', () => {
     });
     render(<Page page={answered} asked={asked} />);
     const jobs = await screen.findByRole('list', { name: 'The jobs on your quote' });
-    expect(jobs).toHaveTextContent('Photo report£15Added to your visit');
+    expect(jobs).toHaveTextContent('Photo reportAdded to your visit£15');
     expect(screen.queryByRole('list', { name: 'Add to your visit' })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
-    await user.click(screen.getByRole('button', { name: /Afternoon/ }));
     await user.click(screen.getByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
     expect(asked.checkouts[0]).toMatchObject({ options: ['photo_report'] });
     expect(asked.prices).toEqual([]);

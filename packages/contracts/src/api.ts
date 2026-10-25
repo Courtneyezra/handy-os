@@ -1156,6 +1156,20 @@ export const QuotePageView = z.object({
   customerFirstName: z.string(),
   /** The first name of the handyman assigned to the job. */
   handymanName: z.string().nullable(),
+  /**
+   * The quote's skin: the handyman who accepted the job, as the customer meets him (ruling 45). His
+   * first name, and the photo and introduction the business has set on his profile, each null until
+   * set. Null while no handyman holds the job: the page is then the business's own. Absent from a
+   * page served before it was carried.
+   */
+  skin: z
+    .object({
+      name: z.string().min(1),
+      photoUrl: z.url({ protocol: /^https?$/ }).nullable(),
+      intro: z.string().min(1).max(400).nullable(),
+    })
+    .nullable()
+    .optional(),
   jobTitle: z.string(),
   /** Null only when the page is `unavailable`. */
   quote: z

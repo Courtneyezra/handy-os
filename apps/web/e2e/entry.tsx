@@ -8,17 +8,19 @@ import '../src/styles.css';
 import { createRoot } from 'react-dom/client';
 import { ClockProvider } from '../src/lib/clock';
 import { App } from '../src/app';
-import { QuoteApp, quoteTokenOf } from '../src/quote/QuoteApp';
+import { quoteTokenOf } from '../src/quote/token';
 import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
 import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
 const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
 const person = localStorage.getItem('iphone-person') ?? 'handyman';
 const token = quoteTokenOf(location.pathname);
+// As in the production entry, the quote page loads only on a quote link.
+const QuoteApp = token ? (await import('../src/quote/QuoteApp')).QuoteApp : null;
 const enquiry = enquiryBusinessIdOf(location.pathname);
 createRoot(document.getElementById('root')!).render(
   <ClockProvider value={() => new Date('2026-10-07T10:00:00Z')}>
-    {token ? (
+    {token && QuoteApp ? (
       <QuoteApp token={token} search={location.search} />
     ) : enquiry ? (
       <EnquireApp businessId={enquiry} />

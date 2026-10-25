@@ -225,6 +225,55 @@ const ledger = (jobId: string, account: string) =>
   ).then((row) => Math.abs(Number(row?.pence ?? 0)));
 
 describe('the quote behind a link', () => {
+  it('wears the skin of the handyman who accepted the job, as the business set it (ruling 45)', async () => {
+    const { token, handyman } = await quoted();
+    // Until his profile carries a photo or an introduction, the skin is his first name alone.
+    expect((await page(token)).skin).toEqual({ name: 'Sam', photoUrl: null, intro: null });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setContractorProfile(
+        scope,
+        {
+          partyId: handyman,
+          skills: ['plumbing_minor', 'shelving'],
+          radiusMiles: 10,
+          photoUrl: 'https://photos.example.invalid/sam.jpg',
+          intro: 'Tidy, on time, and back to sort it if anything is not right.',
+          by: systemActor('test'),
+        },
+        minutesOn(1),
+      ),
+    );
+    expect((await page(token)).skin).toEqual({
+      name: 'Sam',
+      photoUrl: 'https://photos.example.invalid/sam.jpg',
+      intro: 'Tidy, on time, and back to sort it if anything is not right.',
+    });
+    // Setting his skills again keeps the skin; null clears it.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setContractorProfile(
+        scope,
+        { partyId: handyman, skills: ['plumbing_minor'], radiusMiles: 10, by: systemActor('test') },
+        minutesOn(2),
+      ),
+    );
+    expect((await page(token)).skin?.photoUrl).toBe('https://photos.example.invalid/sam.jpg');
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setContractorProfile(
+        scope,
+        {
+          partyId: handyman,
+          skills: ['plumbing_minor'],
+          radiusMiles: 10,
+          photoUrl: null,
+          intro: null,
+          by: systemActor('test'),
+        },
+        minutesOn(3),
+      ),
+    );
+    expect((await page(token)).skin).toEqual({ name: 'Sam', photoUrl: null, intro: null });
+  });
+
   it('shows the approved quote to whoever holds the link, and reading it starts no clock', async () => {
     const { token } = await quoted();
     const view = await page(token);

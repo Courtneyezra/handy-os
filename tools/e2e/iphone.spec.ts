@@ -36,18 +36,21 @@ async function person(page: Page, name: string) {
 test('customer can read date choices and booking protection before paying', async ({ page, request }) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await page.goto(`/quote/${fixture.quote.token}`);
-  const date = page.locator('button.hs-slot').first();
+  // The old card's date grid: white on the dark card, then navy on green once chosen.
+  const date = page.getByRole('list', { name: 'Dates on offer' }).getByRole('button').first();
   await expect(date).toBeVisible();
-  await expect(date.locator('b')).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await expect(date).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const day = (await date.getAttribute('aria-label'))!;
   await date.tap();
-  await expect(date.locator('b')).toHaveCSS('color', 'rgb(255, 255, 255)');
   const morning = page.getByRole('button', { name: /Morning/ });
-  await expect(morning.locator('b')).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await expect(morning).toHaveCSS('color', 'rgb(255, 255, 255)');
   await morning.tap();
-  await expect(morning.locator('b')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const chosen = page.getByRole('button', { name: day, exact: true });
+  await expect(chosen).toHaveAttribute('aria-pressed', 'true');
+  await expect(chosen).toHaveCSS('color', 'rgb(15, 23, 42)');
   const protection = page.getByRole('region', { name: 'Handy booking protection' });
-  await expect(protection.locator('b')).toHaveCSS('color', 'rgb(15, 23, 42)');
-  await expect(protection.locator('p')).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await expect(protection).toBeVisible();
+  await expect(protection.locator('p').last()).toHaveCSS('color', 'rgb(148, 163, 184)');
 });
 
 // Each test writes to jobs no other test touches, so any one can run alone; the file runs in order on one worker.
@@ -57,9 +60,9 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await page.goto(`/quote/${fixture.quote.token}`);
-  await expect(page.getByRole('button', { name: 'Book and pay the deposit' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'When suits you?' })).toBeVisible();
   await shot(page, info, '01-customer-quote');
-  await page.locator('button.hs-slot').first().tap();
+  await page.getByRole('list', { name: 'Dates on offer' }).getByRole('button').first().tap();
   await page.getByRole('button', { name: /Morning/ }).tap();
   await shot(page, info, '02-customer-date');
   await page.getByRole('button', { name: /Book.*pay/ }).tap();
@@ -169,17 +172,18 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   // The plain-English explanation leads the page.
   await expect(page.getByRole('region', { name: 'What we will do' })).toBeVisible();
   await shot(page, info, 'wp7-01-explanation-first');
-  const door = page.getByRole('group', { name: 'Ease the sticking back door: approve or decline' });
-  const decline = door.getByRole('button', { name: 'Decline' });
+  // The old card's cross saves a job for another visit; its tap target is the iPhone's 44px.
+  const decline = page.getByRole('button', { name: /Ease the sticking back door/ });
   const box = (await decline.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
   await decline.tap();
   await expect(decline).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByText(/One job left for another visit/)).toBeVisible();
+  await expect(page.getByText(/1 job saved for another visit/)).toBeVisible();
   await shot(page, info, 'wp7-02-line-declined');
   // Flex is the tier the page opens on. She adds a photo report, at the one price for everyone,
   // then offers two of its days.
   await expect(page.getByRole('radio', { name: /Flex/ })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: /Add to your visit/ }).tap();
   const extras = page.getByRole('list', { name: 'Add to your visit' });
   await extras.getByRole('checkbox', { name: /Photo report/ }).tap();
   await expect(extras.getByRole('checkbox', { name: /Photo report/ })).toBeChecked();
@@ -240,7 +244,7 @@ test('first-time customer: loading, the welcome offer, the quote, then the depos
   await shot(page, info, 'welcome-04-quote');
 
   // The deposit: the quote's, with the gift booked free on the same visit.
-  await page.locator('button.hs-slot').first().tap();
+  await page.getByRole('list', { name: 'Dates on offer' }).getByRole('button').first().tap();
   await page
     .getByRole('button', { name: /Morning|Afternoon/ })
     .first()
