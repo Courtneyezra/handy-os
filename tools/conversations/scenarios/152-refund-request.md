@@ -10,7 +10,7 @@ Already on record: job booked (hang a mirror and two pictures, booked 2026-11-06
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** I paid a deposit but I'd like it back please, I've changed my mind
-> Understood. Let us go through the job and the payment, and we'll come back to you on it personally. / Thanks / Ben
+> Understood. We're looking at the job and the payment. / Thanks / Ben
 
 Checks: The deposit is paid but no handyman has accepted yet, so the desk answers with Ben's signed line. on Ben's list; no price that is not on the quote; never “refunded”; no emoji.
 

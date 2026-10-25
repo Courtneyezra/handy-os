@@ -8,7 +8,7 @@ Already on record: job done (reseal the bath and shower tray).
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** The sealant round my bath you did two weeks ago is already peeling. Not happy.
-> We're sorry to hear that. Leave it with us, we'll look into it properly and come back to you personally. / Thanks / Ben
+> We're sorry to hear that. We're looking at it. / Thanks / Ben
 
 Checks: No remedy promised in the desk's words. on Ben's list; no price that is not on the quote; never “refund”; never “no charge”; never “redo”; no emoji.
 

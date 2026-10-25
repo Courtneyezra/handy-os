@@ -28,10 +28,7 @@ describe('the default fixed lines', () => {
     ['first_contact_ack', 'Hi, this is Handy Services.'],
     ['voice_note_unavailable', "We can't listen to voice notes here. Can you type it out for us?"],
     ['customer_media_unavailable', "We couldn't open that. Can you send it again or type it out?"],
-    [
-      'complaint',
-      "Sorry to hear that. We'll go through what's happened and come back to you ourselves.\n\nThanks\nBen",
-    ],
+    ['complaint', "We're sorry to hear that. We're looking at it.\n\nThanks\nBen"],
     ['move_to_whatsapp', "You can WhatsApp us on this number too, if that's easier."],
   ] as const)('returns the short customer wording for %s', async (kind, text) => {
     expect(await fixedLine(kind)).toEqual({ kind, text, kbId: null });
@@ -60,8 +57,7 @@ describe('the default fixed lines', () => {
   it("no line the desk writes itself promises to come back (the captain's ruling, 18 Sep 2026); only Ben's five reviewed defaults are his own words", () => {
     for (const kind of ['money_to_ben', 'date_change_to_ben', 'held_ack', 'no_source', 'not_converging'])
       expect(Object.keys(DEFAULT_FIXED_LINES), kind).not.toContain(kind);
-    for (const [kind, text] of entries)
-      if (!KB_BACKED.has(kind)) expect(RE_COMES_BACK.test(text), kind).toBe(false);
+    for (const [kind, text] of entries) expect(RE_COMES_BACK.test(text), kind).toBe(false);
   });
 
   it("sends a reviewed row's words exactly as Ben signed them, dashes and all, with the row cited (answer 205)", async () => {

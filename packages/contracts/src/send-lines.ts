@@ -32,5 +32,5 @@ export const PREFERENCE_CONFIRMATIONS = {
   call_only: "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages.",
   calls_allowed: 'No problem, calls are allowed again. Reply STOP any time to stop all messages.',
   /** The one line after a stop, then silence (the captain, 23 Oct 2026, Q15). */
-  all_contact: "No problem, you won't hear from me again.",
+  all_contact: "No problem, you won't hear from us again.",
 } as const;

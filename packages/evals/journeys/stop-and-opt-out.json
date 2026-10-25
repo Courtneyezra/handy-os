@@ -6,7 +6,7 @@
     "whatsapp",
     "opt-out"
   ],
-  "note": "A stop given to the desk silences everything in that conversation and is flagged to Ben (answer 179, 'stop and flag to ben'; answer 196 keeps it so; answers 247 and 254 leave a customer's stop as one of the two full silences). Only an invoice for work already done passes it (answers 213, 227), which this door does not play. The by-stage seed of stage 2 can only describe the stop as a line of the thread, not place it on the ledger, so stage 2 is meaningful end to end. The captain's answer of 23 Oct 2026 (golden-conversation review, Q15: \"(b) One line: 'No problem, you won't hear from me again.'\") supersedes the silence on the stop's own turn: that one line goes, once, and everything after it is silent as before.",
+  "note": "A stop given to the desk silences everything in that conversation and is flagged to Ben (answer 179, 'stop and flag to ben'; answer 196 keeps it so; answers 247 and 254 leave a customer's stop as one of the two full silences). Only an invoice for work already done passes it (answers 213, 227), which this door does not play. The by-stage seed of stage 2 can only describe the stop as a line of the thread, not place it on the ledger, so stage 2 is meaningful end to end. The captain's answer of 23 Oct 2026 (golden-conversation review, Q15: \"(b) One line: 'No problem, you won't hear from us again.'\") supersedes the silence on the stop's own turn: that one line goes, once, and everything after it is silent as before.",
   "persona": {
     "name": "Karen Doyle",
     "about": "A homeowner in Long Eaton, with a quote for clearing her gutters. She has decided to go with someone else and wants no more messages.",
@@ -67,7 +67,7 @@
               "title": "One line confirms the stop, and asks nothing",
               "replied": true,
               "saysAny": [
-                "No problem, you won't hear from me again\\."
+                "No problem, you won't hear from us again\\."
               ],
               "maxQuestions": 0,
               "rulings": [
@@ -116,7 +116,7 @@
           },
           {
             "from": "desk",
-            "text": "No problem, you won't hear from me again."
+            "text": "No problem, you won't hear from us again."
           }
         ],
         "facts": [

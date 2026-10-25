@@ -764,4 +764,4 @@ under the existing machine-wide spend guard. It records classifier-only results,
 responses and costs in pence under a new `eval-results/communication-*` directory. It does
 not prove downstream consent, delivery, or the separately required M1/M2 integration replay.
 
-New web-form enquiries can use the contextual utility template `web_enquiry_ack_context`. Its approved registry entry includes a Twilio Content SID; any replacement copy or SID needs Twilio/Meta approval before production use.
+New web-form enquiries can use the contextual utility template `web_enquiry_ack_context`. It uses the existing approved no-call acknowledgement copy and Twilio Content SID, naming the enquiry without inviting a call; any replacement copy or SID needs Twilio/Meta approval before production use.

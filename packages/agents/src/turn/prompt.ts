@@ -168,7 +168,7 @@ export function renderCase(
     `channel: ${c.channel}`,
     ...(c.channel === 'form' && !c.window.open
       ? [
-          'For a new web-form enquiry, send web_enquiry_ack_context to acknowledge their enquiry and offer the call; the desk fills the enquiry and timing variables.',
+          'For a new web-form enquiry, send web_enquiry_ack_context to acknowledge their enquiry without a call offer; the desk fills the enquiry variable. The normal call-offer rules apply on later turns.',
         ]
       : []),
     `window: ${c.window.open ? 'open' : `shut; only these approved templates may be sent: ${LEAD_TEMPLATES.join(', ')}`}`,

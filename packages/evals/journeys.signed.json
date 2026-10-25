@@ -25,7 +25,7 @@
     "quote-revision.json": "6b05c62273d8999bd481090b42eb050383f20058ff0292c38c03ba124cec0371",
     "quote-to-booking.json": "7dd7463dee17213a2c3db00b113b3d672311734ab74886ad674ca0fbc24fa2b0",
     "returning-customer.json": "bbfc66d5ce9de299bb5ef7e6494798e3db4782e5ada028bb7dade0634a26f42c",
-    "stop-and-opt-out.json": "e5d8f053bc5da538579711a37c4b00fe6affefffc5fcca51b8ed460024b7f72d",
+    "stop-and-opt-out.json": "6f1b3025fcb472ebc7037e5cbdc50b6e135b2eeabf87f87c37d572fb7f51e515",
     "web-form-lead.json": "462673b2f9af88a0e0b723893f746cfa6861441d121a57fc5f3fc1e33cd7b4f1"
   },
   "revisions": [
@@ -38,6 +38,11 @@
       "date": "2026-10-25",
       "decision": "Captain's F6 answer, 23 October 2026; review instruction to amend and re-sign booked-job-questions, quote-to-booking and stop-and-opt-out.",
       "files": ["booked-job-questions.json", "quote-to-booking.json", "stop-and-opt-out.json"]
+    },
+    {
+      "date": "2026-10-25",
+      "decision": "Captain approved the plural STOP confirmation: No problem, you won't hear from us again.",
+      "files": ["stop-and-opt-out.json"]
     }
   ]
 }

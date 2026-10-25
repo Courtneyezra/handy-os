@@ -2204,7 +2204,7 @@ it.each([false, true])(
 );
 
 it.each([true, false])(
-  'records and accepts the contextual form call offer in working hours or next morning: %s',
+  'acknowledges a small form enquiry without offering a call in working hours: %s',
   async (inHours) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'form-bridge' }));
     const bookSlot = vi.fn(async () => ({ ok: true as const }));
@@ -2213,7 +2213,7 @@ it.each([true, false])(
       endsAt: '2026-10-21T07:30:00Z',
       label: 'Wednesday 21 October, 8:00am',
     };
-    let clock = new Date(inHours ? '2026-10-20T10:00:00Z' : '2026-10-20T20:00:00Z');
+    const clock = new Date(inHours ? '2026-10-20T10:00:00Z' : '2026-10-20T20:00:00Z');
     const { door } = leadDoor(
       [
         { tools: [{ name: 'send_message', input: { text: '', template: 'web_enquiry_ack_context' } }] },
@@ -2233,23 +2233,20 @@ it.each([true, false])(
     const { file } = await door.message({
       from: DRAMA_PHONE,
       channel: 'form',
-      text: 'Two internal doors to hang and a lock to fit',
+      text: 'Please hang one picture; text only',
     });
     expect(door.gate.sent).toHaveLength(1);
     expect(door.gate.sent[0]!.template).toMatchObject({
       id: 'web_enquiry_ack_context',
       variables: {
-        '2': 'Two internal doors to hang and a lock to fit',
-        '3': inHours ? 'today' : 'on the next working morning',
+        '2': 'Please hang one picture; text only',
       },
     });
     expect(door.gate.sent[0]!.body).not.toContain('{{');
-    expect(file.callOffer).toMatchObject({ state: 'offered', nowOffered: inHours });
-    if (!inHours) expect(file.callOffer?.morningOf).toBe('2026-10-21');
-    clock = new Date(clock.getTime() + 60_000);
-    await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
-    expect(inHours ? ringNow : bookSlot).toHaveBeenCalledTimes(1);
-    expect(file.callOffer?.state).toBe('taken');
+    expect(file.callOffer).toBeUndefined();
+    expect(ringNow).not.toHaveBeenCalled();
+    expect(bookSlot).not.toHaveBeenCalled();
+    expect(door.gate.sent[0]!.template!.variables).not.toHaveProperty('3');
   },
 );
 

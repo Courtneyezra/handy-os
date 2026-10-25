@@ -630,9 +630,6 @@ export async function leadDeskTurn(
             '1': party.name ?? 'there',
             '2':
               result.reply.template === 'web_enquiry_ack_context' ? turn.body : (file.job.type ?? 'your job'),
-            ...(result.reply.template === 'web_enquiry_ack_context'
-              ? { '3': leadCase.workingHours ? 'today' : 'on the next working morning' }
-              : {}),
           },
         }
       : null;
@@ -694,8 +691,7 @@ export async function leadDeskTurn(
   const offer = result.effects.find((e) => e.kind === 'offer_call');
   if (
     offer?.kind === 'offer_call' &&
-    (template?.id === 'web_enquiry_ack_context' ||
-      sent.bubbles.some((b) => sentencesOf(b.text).some((s) => isCallInvitation(s, offer.when))))
+    sent.bubbles.some((b) => sentencesOf(b.text).some((s) => isCallInvitation(s, offer.when)))
   ) {
     recordOffer(file, {
       at: hooks.now,

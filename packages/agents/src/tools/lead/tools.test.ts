@@ -1629,16 +1629,20 @@ it('emits typed taxonomy scalars and notes and preserves them through update_bri
   }
 });
 
-it('allows the contextual web acknowledgement only for a new form enquiry and stages its call offer', async () => {
-  const form = leadCase({ channel: 'form', window: { open: false } });
+it.each([false, true])('acknowledges a new form without a call offer, text only: %s', async (prefersText) => {
+  const form = leadCase({
+    channel: 'form',
+    window: { open: false },
+    prefersText,
+    thread: thread(['customer', 'Please hang one picture; text only']),
+  });
   const ctx = toolContext(form);
   expect(
     await runLeadTool('send_message', { text: '', template: 'web_enquiry_ack_context' }, ALL, ctx),
   ).toMatchObject({ result: { staged: 'template', template: 'web_enquiry_ack_context' } });
-  expect(ctx.effects).toContainEqual({ kind: 'offer_call', when: 'now' });
+  expect(ctx.effects.map((effect) => effect.kind)).toEqual(['reply']);
   for (const changed of [
     { channel: 'whatsapp' as const },
-    { prefersText: true },
     { thread: thread(['customer', 'My tap drips'], ['agent', 'Can you send a photo?']) },
   ]) {
     const other = toolContext(leadCase({ ...form, ...changed }));
@@ -1648,6 +1652,12 @@ it('allows the contextual web acknowledgement only for a new form enquiry and st
     ).toBeTruthy();
     expect(other.effects).toEqual([]);
   }
+});
+
+it('applies the normal first-reply call rule to form enquiries', async () => {
+  const ctx = toolContext(leadCase({ channel: 'form', window: { open: false } }));
+  expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toMatch(/first reply/);
+  expect(ctx.effects).toEqual([]);
 });
 
 it('counts both asks in a compound question at the postcode limit', async () => {

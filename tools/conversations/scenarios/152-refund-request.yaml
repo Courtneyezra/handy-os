@@ -20,7 +20,7 @@ turns:
 - customer: ['I paid a deposit but I''d like it back please, I''ve changed my mind']
   media: []
   expect:
-    sample: ['Understood. Let us go through the job and the payment, and we''ll come back to you on it personally.
+    sample: ['Understood. We''re looking at the job and the payment.
 
         Thanks
 

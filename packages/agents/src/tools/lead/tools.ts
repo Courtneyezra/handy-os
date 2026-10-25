@@ -826,12 +826,7 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
     if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
     const asked = customerAskedForCall(c);
     // Call first (rulings 250, 258, 266): once the job is described, never on the first reply.
-    if (
-      !asked &&
-      !ctx.state.businessAnswerMissing &&
-      c.channel !== 'form' &&
-      !c.thread.some((m) => m.from !== 'customer')
-    )
+    if (!asked && !ctx.state.businessAnswerMissing && !c.thread.some((m) => m.from !== 'customer'))
       return refuse('not on your first reply: offer the call once they have described the job');
     if (!asked && c.spokeToPerson)
       return refuse('they have already spoken to you, so no call is offered unless they ask (ruling 259)');
@@ -927,11 +922,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       if (args.template === 'web_enquiry_ack_context') {
         if (c.channel !== 'form' || c.state !== 'chat_scoping' || c.thread.some((m) => m.from !== 'customer'))
           return refuse('the contextual acknowledgement is only for a new web-form enquiry');
-        if (!ctx.effects.some((e) => e.kind === 'offer_call')) {
-          const offer = await offerCall.run({ when: c.workingHours ? 'now' : 'next_working_morning' }, ctx);
-          if (!offer.ok) return offer;
-        }
-      } else if (ctx.effects.some((e) => e.kind === 'offer_call'))
+      }
+      if (ctx.effects.some((e) => e.kind === 'offer_call'))
         return refuse('a call offer needs its authorized invitation in the reply');
       ctx.state.reply = { text: template.body, template: args.template };
       ctx.effects.push({ kind: 'reply', text: template.body, template: args.template });

@@ -76,10 +76,9 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   customer_media_unavailable: "We couldn't open that. Can you send it again or type it out?",
   gas: "We don't do gas work. You'll need a Gas Safe registered engineer for this.\n\nThanks\nBen",
   asbestos: "We don't do asbestos work. You'll need an asbestos specialist for this.\n\nThanks\nBen",
-  complaint:
-    "Sorry to hear that. We'll go through what's happened and come back to you ourselves.\n\nThanks\nBen",
-  refund: "We'll go through the job and the payment, then get back to you ourselves.\n\nThanks\nBen",
-  trust: "Fair question. We'll get you a proper answer and come back to you.\n\nThanks\nBen",
+  complaint: "We're sorry to hear that. We're looking at it.\n\nThanks\nBen",
+  refund: "Understood. We're looking at the job and the payment.\n\nThanks\nBen",
+  trust: "Fair question. We're looking at it.\n\nThanks\nBen",
   dates_with_quote: 'Dates come with your quote.',
   move_to_whatsapp: "You can WhatsApp us on this number too, if that's easier.",
   first_contact_ack: 'Hi, this is Handy Services.',

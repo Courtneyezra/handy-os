@@ -16,7 +16,7 @@ turns:
 - customer: [The sealant round my bath you did two weeks ago is already peeling. Not happy.]
   media: []
   expect:
-    sample: ['We''re sorry to hear that. Leave it with us, we''ll look into it properly and come back to you personally.
+    sample: ['We''re sorry to hear that. We''re looking at it.
 
         Thanks
 
