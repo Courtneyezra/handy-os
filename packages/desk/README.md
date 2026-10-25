@@ -98,8 +98,9 @@ insurance policy setting while it is current, and code defaults for the two that
 yet). An entry naming a token with no value, such as the insurance entry before the policy is set
 or after it lapses, reaches no agent; an unknown token is refused when the words are written.
 
-The repository's seed (`knowledge-base-seed.json` in @handy-os/contracts) holds drafts from the
+The repository's seed (`knowledge-base-seed.json` in @handy-os/contracts) holds entries from the
 business facts the rulings record and the old website's public copy, never past conversations.
+Entries with `approvedBy` load as approved; the others remain drafts needing a fact check.
 `loadKnowledgeBaseSeed` adds each key once, so an entry Ben has edited, approved or retired is never
 touched again; the worker loads it with the state config, and the dev seed writes the same rows. Ben
 works it on the desk's Knowledge base page (`/desk/knowledge`, routes in
