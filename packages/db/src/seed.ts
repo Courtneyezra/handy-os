@@ -13,6 +13,8 @@ import { randomUUID } from 'node:crypto';
 import {
   APPROVED_TEMPLATES,
   APPROVED_TEMPLATE_SETTING,
+  KB_TOPIC_TABLE,
+  KNOWLEDGE_BASE_SEED,
   refuseProductionHost,
   systemActor,
   type EventPayload,
@@ -655,6 +657,49 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       changedBy: SEED,
     });
     await record('state_config.set', stateConfigId, { state: 'chat_scoping', version: 1 });
+
+    // The knowledge base's repository seed, so Ben's page shows its drafts on a dev database and the
+    // bench. The same rows @handy-os/desk `loadKnowledgeBaseSeed` writes: a draft each, approved only
+    // where a ruling signed the words; a loader run over the seeded business adds nothing.
+    for (const item of KNOWLEDGE_BASE_SEED.entries) {
+      const entryId = randomUUID();
+      const versionId = randomUUID();
+      await tx.insert(s.knowledgeBaseEntries).values({
+        id: entryId,
+        businessId,
+        key: item.key,
+        topic: item.topic,
+        question: item.question,
+        status: item.approvedBy ? 'approved' : 'draft',
+        source: item.source,
+        factCheck: item.factCheck ?? 'not_needed',
+        factCheckNote: item.factCheckNote ?? null,
+        createdBy: SEED,
+        changedBy: SEED,
+      });
+      await record('knowledge_base_entry.created', entryId, {
+        topic: item.topic,
+        status: item.approvedBy ? 'approved' : 'draft',
+        factCheck: item.factCheck ?? 'not_needed',
+      });
+      await tx.insert(s.knowledgeBaseVersions).values({
+        id: versionId,
+        businessId,
+        entryId,
+        version: 1,
+        words: item.words,
+        status: item.approvedBy ? 'approved' : 'draft',
+        writtenBy: SEED,
+        ...(item.approvedBy ? { approvedBy: SEED, approvedAt: new Date() } : {}),
+      });
+      await record(
+        item.approvedBy ? 'knowledge_base_version.approved' : 'knowledge_base_version.drafted',
+        versionId,
+        item.approvedBy
+          ? { entryId, version: 1, signs: KB_TOPIC_TABLE[item.topic].signs }
+          : { entryId, version: 1 },
+      );
+    }
 
     // One stored drive, between two sectors, so the table is seeded like every other. Not a door.
     const travelTimeId = randomUUID();

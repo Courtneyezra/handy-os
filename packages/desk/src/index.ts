@@ -19,6 +19,7 @@ export * from './guards';
 export * from './safety-lines';
 export * from './hold-reasons';
 export * from './identity';
+export * from './knowledge-base';
 export * from './lift-stop';
 export * from './internal-strings';
 export * from './lane-matchers';

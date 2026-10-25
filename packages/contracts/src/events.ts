@@ -73,6 +73,7 @@ import {
   PAYOUT_REVERSAL_REASONS,
   REFUND_REASONS,
 } from './exceptions';
+import { KB_ENTRY_STATUSES, KB_FACT_CHECKS, KB_SIGNERS, KB_TOPICS } from './knowledge-base';
 import { LEAD_STATES } from './lead-agent';
 import { ROLES } from './roles';
 import type { Actor } from './actors';
@@ -150,6 +151,8 @@ export const DOMAIN_TABLES = [
   'state_config',
   'masked_sessions',
   'material_imports',
+  'knowledge_base_entries',
+  'knowledge_base_versions',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -591,6 +594,71 @@ export const EVENT_REGISTRY = {
     subject: 'state_config',
     version: 1,
     payload: z.strictObject({ state: z.enum(LEAD_STATES), version: z.number().int().min(1) }),
+  },
+  /**
+   * The knowledge base (@handy-os/desk `knowledge-base.ts`). The question and the words are in the
+   * rows, never here: the event says which entry or version changed and to what state.
+   */
+  'knowledge_base_entry.created': {
+    subject: 'knowledge_base_entries',
+    version: 1,
+    payload: z.strictObject({
+      topic: z.enum(KB_TOPICS),
+      status: z.enum(KB_ENTRY_STATUSES),
+      factCheck: z.enum(KB_FACT_CHECKS),
+    }),
+  },
+  /** A person checked a seeded entry's facts: it may now be approved. */
+  'knowledge_base_entry.fact_checked': {
+    subject: 'knowledge_base_entries',
+    version: 1,
+    payload: z.strictObject({ from: z.enum(KB_FACT_CHECKS) }),
+  },
+  /** An entry's question or topic was changed. */
+  'knowledge_base_entry.changed': {
+    subject: 'knowledge_base_entries',
+    version: 1,
+    payload: z.strictObject({ topic: z.enum(KB_TOPICS) }),
+  },
+  /** An entry's draft was approved: its words are the ones the agents read from now. */
+  'knowledge_base_entry.approved': {
+    subject: 'knowledge_base_entries',
+    version: 1,
+    payload: z.strictObject({ versionId: id, version: z.number().int().min(1) }),
+  },
+  /** An entry was retired: no agent reads it again unless a new draft of it is approved. */
+  'knowledge_base_entry.retired': {
+    subject: 'knowledge_base_entries',
+    version: 1,
+    payload: z.strictObject({ from: z.enum(KB_ENTRY_STATUSES) }),
+  },
+  /** A draft of an entry's words was written: the first, or a new one beside the approved words. */
+  'knowledge_base_version.drafted': {
+    subject: 'knowledge_base_versions',
+    version: 1,
+    payload: z.strictObject({ entryId: id, version: z.number().int().min(1) }),
+  },
+  /** A draft still waiting was rewritten in place. */
+  'knowledge_base_version.revised': {
+    subject: 'knowledge_base_versions',
+    version: 1,
+    payload: z.strictObject({ entryId: id, version: z.number().int().min(1) }),
+  },
+  /** A draft was approved, by a signer of its topic's kind (or, for a seed row, by the ruling that signed it). */
+  'knowledge_base_version.approved': {
+    subject: 'knowledge_base_versions',
+    version: 1,
+    payload: z.strictObject({
+      entryId: id,
+      version: z.number().int().min(1),
+      signs: z.enum(KB_SIGNERS),
+    }),
+  },
+  /** Approved words a later approval replaced. They stay as history. */
+  'knowledge_base_version.superseded': {
+    subject: 'knowledge_base_versions',
+    version: 1,
+    payload: z.strictObject({ entryId: id, version: z.number().int().min(1), byVersionId: id }),
   },
   // The outbound gate (@handy-os/comms). A send is a pending turn first, then one of these.
   'turn.send_unknown': {
