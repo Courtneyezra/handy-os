@@ -22,7 +22,8 @@ Checks: the signed insurance entry (rulings 140, 168), its £2 million cover as 
 Checks: the hours entry is a draft, so no answer is guessed and the question goes on Ben's list (rulings 165, 207).
 
 **Customer:** Do you cover West Bridgford? My mum might need something doing too
-> Yes, West Bridgford's fine, we cover Nottingham and around 🙂
+> Yes, West Bridgford's fine: we cover Nottingham, Derby and the surrounding areas, within about 20 miles 🙂
+> Just tell me what your mum needs doing and I'll add it to the visit.
 
 Checks: from the signed areas entry.
 
