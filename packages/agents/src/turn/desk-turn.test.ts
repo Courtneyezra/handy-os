@@ -112,10 +112,9 @@ describe('the lead agent on the desk', () => {
     expect(first.file.held.some((item) => item.reason === 'emergency: a call with Ben offered now')).toBe(
       true,
     );
-    // Out of call hours, a yes to the emergency's offer still rings Ben, news beside it or not.
     const yes = await door.message({
       from: DRAMA_PHONE,
-      text: "Yes please ring me. Found the stopcock, it's off",
+      text: 'Yes please ring me',
     });
     expect(rings).toHaveLength(1);
     expect(yes.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now', bridgeId: 'leak-bridge' });
@@ -170,7 +169,7 @@ describe('the lead agent on the desk', () => {
     'After work the door broke.',
     'The leak started five minutes ago.',
     'Found the stopcock, it is off.',
-  ])('rings on a yes beside job news: %s', async (news) => {
+  ])('defers a yes carrying extra timing or job words: %s', async (news) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -181,7 +180,7 @@ describe('the lead agent on the desk', () => {
     });
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
     await door.message({ from: DRAMA_PHONE, text: `Yes please. ${news}` });
-    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(ringNow).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -206,7 +205,7 @@ describe('the lead agent on the desk', () => {
     expect(accepted.file.callOffer).toMatchObject({ state: 'taken', bridgeId: 'safety-bridge' });
   });
 
-  it('rings an accepted emergency call alongside a photo and job news', async () => {
+  it('rings an unqualified accepted emergency call alongside a photo', async () => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'photo-bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -218,7 +217,7 @@ describe('the lead agent on the desk', () => {
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
     const accepted = await door.message({
       from: DRAMA_PHONE,
-      text: 'Yes please ring me. Here is the leak.',
+      text: 'Yes please ring me',
       media: [
         { id: 'leak-photo', kind: 'image', mime: 'image/jpeg', path: null, url: null, description: null },
       ],
@@ -258,7 +257,7 @@ describe('the lead agent on the desk', () => {
     'After work.',
     'Tonight.',
     'This afternoon.',
-  ])('rings an emergency on a yes despite timing: %s', async (deferral) => {
+  ])('defers emergency consent carrying timing: %s', async (deferral) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -269,7 +268,7 @@ describe('the lead agent on the desk', () => {
     });
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
     await door.message({ from: DRAMA_PHONE, text: `Yes please. ${deferral}` });
-    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(ringNow).not.toHaveBeenCalled();
   });
 
   it.each(['No thanks', "Yes please. Don't call me, I'd rather text."])(

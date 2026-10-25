@@ -433,15 +433,16 @@ const RE_DAY =
   /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tonight|tomorrow|weekend|(?:this|in the) (?:morning|afternoon|evening))\b/i;
 /** A call asked of us in words addressed to us. Never a bare "a ring" or "the slot", which name things on the job. */
 const RE_CALL_PHRASE =
-  /\b(?:(?:call|ring|phone|bell) (?:me|us)|give (?:me|us) a (?:quick )?(?:call|ring|bell)|a ring back|call now|ring now)\b/;
+  /\b(?:(?:call|ring|phone|bell) (?:me|us)|give (?:me|us) a (?:quick )?(?:call|ring|bell)|call now|ring now)\b/;
 /** The phrases of a yes to a call now, each an answer on its own. */
 const RE_YES_PHRASE =
-  /\b(?:go on|go ahead|right now|straight away|right away|that would be (?:great|good)|that'?d be (?:great|good)|sounds good|is good|is fine|i'?m free)\b/g;
+  /\b(?:go on|go ahead|right now|straight away|right away|that would be (?:great|good)|that'?d be (?:great|good)|sounds good|is good|is fine)\b/g;
 /** Politeness that reads like a phrase: never a yes on its own. */
-const RE_POLITE_PHRASE = /\bno (?:worries|problem)\b/g;
+const RE_POLITE_PHRASE = /\b(?:no (?:worries|problem)|instead|easier to explain)\b/g;
 /** The only words a turn that rings may carry besides a call phrase and the phrases above: a yes, "now", and politeness. */
 const YES_WORDS = new Set(['yes', 'yeah', 'yep', 'yup', 'sure', 'please', 'now', 'asap', 'works']);
 const POLITE_WORDS = new Set([
+  'actually',
   'ok',
   'okay',
   'can',
@@ -460,16 +461,10 @@ const POLITE_WORDS = new Set([
 /** A short answer to the offer that puts the call off. */
 const RE_PUT_OFF =
   /\b(?:not (?:right )?now|now (?:is(?:n'?t| not)|does(?:n'?t| not)|won'?t|would(?:n'?t| not))|can'?t (?:talk|speak|do) (?:right )?now|another time|busy (?:right )?now|at work)\b/;
-const RE_QUALIFIED_CALL_TIME =
-  /\b(?:after|before|around|about|between|until|from|by|past|not at)\s+(?:\d|half\b|noon\b|midday\b|midnight\b|lunch(?:time)?\b|teatime\b|dinnertime\b|bedtime\b|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b|eleven\b|twelve\b)/i;
-const RE_UNPLACED_CLOCK_TIME =
-  /\b(?:at\s+(?:half(?!\s+\d)|quarter|noon|midday|midnight|lunchtime|lunch|teatime|dinnertime|bedtime|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|(?:half|quarter)\s+(?:past|to)\b)/i;
 const RE_CALL_DELAY =
   /\b(?:later|after work|when (?:i|we) (?:get|am|are|arrive) home|when i['’]?m home|in (?:[a-z0-9-]+\s+){1,5}(?:hours?|minutes?|mins?))\b/i;
-const RE_ROUTINE_TIMING =
-  /\b(?:today|tomorrow|later|tonight|morning|afternoon|evening|hours?|minutes?|mins?|ago|monday|tuesday|wednesday|thursday|friday|saturday|sunday|after|when|since|until|not (?:right )?now|another time)\b/i;
 const RE_TIMING_START =
-  /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|this\b|after work\b|when (?:i|we)\b)/i;
+  /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|this\b|after\b|before\b|around\b|about\b|between\b|until\b|once\b|when\b)/i;
 const RE_NOT_A_GOOD_TIME = /\b(?:not|isn'?t|is not) (?:a )?(?:good|great) time\b/;
 const SHORT_ANSWER_WORDS = 6;
 /** Saying when they are free, in answer to a standing offer: "I'm free this evening", "tomorrow morning works for me", "any time after 5 is good". */
@@ -543,13 +538,14 @@ function slotPickOnly(text: string): boolean {
   return rest
     .split(' ')
     .filter(Boolean)
-    .every((w) => YES_WORDS.has(w) || POLITE_WORDS.has(w) || SLOT_WORDS.has(w));
+    .every(
+      (w) => (YES_WORDS.has(w) && w !== 'now' && w !== 'asap') || POLITE_WORDS.has(w) || SLOT_WORDS.has(w),
+    );
 }
 
 /** Every hour and minute the text names, each with whether it said am or pm. */
 function timesIn(text: string): Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> {
-  if (RE_QUALIFIED_CALL_TIME.test(text) || RE_UNPLACED_CLOCK_TIME.test(text) || RE_CALL_DELAY.test(text))
-    return [];
+  if (!slotPickOnly(text)) return [];
   text = callTimeWords(text);
   const out: Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> = [];
   for (const m of Array.from(text.matchAll(RE_TIME))) {
@@ -563,7 +559,9 @@ function timesIn(text: string): Array<{ hour: number; minute: number; meridiem: 
     else if (m[6]) out.push({ hour: Number(m[6]), minute: Number(m[7]), meridiem: null });
     else if (m[8]) out.push({ hour: Number(m[8]), minute: 0, meridiem: null });
   }
-  return out.filter((t) => t.hour >= 0 && t.hour <= 23 && t.minute >= 0 && t.minute < 60);
+  return out.length === 1
+    ? out.filter((t) => t.hour >= 0 && t.hour <= 23 && t.minute >= 0 && t.minute < 60)
+    : [];
 }
 
 /** Whether a slot starts at the time named: am and pm as said, else the working-day reading of a bare hour (2 is 2pm). */
@@ -629,15 +627,7 @@ export const REQUESTED_CALL_SLOTS = 30;
  */
 export function callRequestOf(text: string): 'now' | 'timed' | null {
   if (!asksForCall(text)) return null;
-  return RE_QUALIFIED_CALL_TIME.test(text) ||
-    RE_UNPLACED_CLOCK_TIME.test(text) ||
-    RE_ROUTINE_TIMING.test(text) ||
-    timesIn(text).length ||
-    RE_DAY.test(text) ||
-    RE_CALL_DELAY.test(text) ||
-    RE_PUT_OFF.test(text)
-    ? 'timed'
-    : 'now';
+  return ringsNow(text, false) ? 'now' : 'timed';
 }
 
 /** The one free slot at the clock time a call request names, on the day it names or today. */
@@ -659,7 +649,7 @@ export function requestedSlot(text: string, slots: readonly CallSlot[], now: Dat
 export function readOfferAnswer(
   text: string,
   offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
-  opts: { callRead?: boolean; media?: boolean; now?: Date; emergency?: boolean } = {},
+  opts: { callRead?: boolean; media?: boolean; now?: Date } = {},
 ): OfferAnswer | null {
   const sentences = text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => sentence.trim());
   const explicitYes = sentences.some((sentence) => /^\s*(?:yes|yeah|yep|yup|sure)\b/i.test(sentence));
@@ -680,15 +670,10 @@ export function readOfferAnswer(
   const consent =
     answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
     (explicitYes ? { kind: 'yes' as const } : null);
-  if (consent) {
-    if (RE_QUALIFIED_CALL_TIME.test(text) || RE_UNPLACED_CLOCK_TIME.test(text)) return { kind: 'later' };
-    if (
-      !opts.emergency &&
-      (RE_ROUTINE_TIMING.test(text) || RE_CALL_DELAY.test(text) || timesIn(text).length > 0)
-    )
-      return { kind: 'later' };
-    return consent;
-  }
+  if (consent) return ringsNow(text, !!opts.callRead) ? consent : { kind: 'later' };
+  if (answers.some((answer) => answer?.kind === 'slot') && !timesIn(text).length)
+    return { kind: 'another_time' };
+
   return (
     answers.find((answer) => answer?.kind === 'later' || answer?.kind === 'another_time') ??
     answers.find((answer) => answer?.kind === 'slot') ??
@@ -718,7 +703,7 @@ function readOfferSentence(
     (namesTheCall || RE_TIMING_START.test(body))
   )
     return { kind: namesTime || RE_DAY.test(body) ? 'another_time' : 'later' };
-  if (RE_QUALIFIED_CALL_TIME.test(body) || RE_UNPLACED_CLOCK_TIME.test(body)) return { kind: 'another_time' };
+  if (RE_TIMING_START.test(body)) return { kind: 'another_time' };
   if (ringsNow(body, !!opts.callRead))
     return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };
   const said = normalised(body);
@@ -731,7 +716,7 @@ function readOfferSentence(
   // Saying when they are free is an answer to the offer, never a time for a visit: "I'm free this evening" names a
   // time for the call rather than a visit, so it receives the callback fallback (the journey catalogue of 4 Oct 2026,
   // ranked fix 7, where it was read as a visit time and the reply about it refused).
-  const freeThen = otherTime && said.split(' ').length <= FREE_WHEN_WORDS && RE_FREE_WHEN.test(said);
+  const freeThen = said.split(' ').length <= FREE_WHEN_WORDS && RE_FREE_WHEN.test(said);
   if (namesTheCall || shortAnswer || freeThen || (pickOnly && otherTime) || RE_NOT_A_GOOD_TIME.test(said))
     return { kind: otherTime ? 'another_time' : 'later' };
   return null;

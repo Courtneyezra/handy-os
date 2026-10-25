@@ -4434,7 +4434,6 @@ export class Desk implements DeskLike {
     const standing = file.callOffer?.state === 'offered' && file.callOffer.emergency ? file.callOffer : null;
     const answer = standing
       ? readOfferAnswer(turn.body, standing, {
-          emergency: true,
           callRead: asksForCall(turn.body),
           media: turn.media.length > 0,
           now: this.now(),

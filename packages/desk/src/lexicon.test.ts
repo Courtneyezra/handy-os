@@ -548,3 +548,38 @@ it.each([
 ])('keeps a repeated reference to our work attributed to us: %s', (text) => {
   expect(complaintMatch(text)).not.toBeNull();
 });
+
+it.each([
+  [
+    'You fitted my kitchen tap last week, the bathroom tap has cracked, could you quote to replace it?',
+    false,
+  ],
+  ['You fitted my kitchen tap last week, the kitchen tap has cracked.', true],
+  ['You fitted my kitchen tap last week, the tap has cracked.', true],
+  ['You fitted my tap last week, the tap is leaking again', true],
+  ['You fitted my kitchen tap last week the bathroom tap has cracked', false],
+  ['You fitted my kitchen tap last week a bathroom tap has cracked', false],
+  ['You fitted my kitchen tap last week my bathroom tap has cracked', false],
+  ['You fitted my kitchen tap last week, the bathroom tap is leaking again', false],
+  ['You fitted my kitchen tap last week, the bathroom tap has cracked', false],
+  ['You fitted my kitchen tap last week, the bathroom tap needs redoing', false],
+  ['You fitted my kitchen tap last week, the bathroom tap is damaged', false],
+  ['You fitted my kitchen tap last week, the bathroom tap has left me unhappy with it', false],
+  ['You fitted my kitchen tap last week and the bathroom tap is leaking again', false],
+  ['You fitted my kitchen tap last week and the bathroom tap has cracked', false],
+  ['You fitted my kitchen tap last week and the bathroom tap needs redoing', false],
+  ['You fitted my kitchen tap last week and the bathroom tap is damaged', false],
+  ['You fitted my kitchen tap last week and the bathroom tap has left me unhappy with it', false],
+  ['You fitted my kitchen tap last week but the bathroom tap is leaking again', false],
+  ['You fitted my kitchen tap last week but the bathroom tap has cracked', false],
+  ['You fitted my kitchen tap last week but the bathroom tap needs redoing', false],
+  ['You fitted my kitchen tap last week but the bathroom tap is damaged', false],
+  ['You fitted my kitchen tap last week but the bathroom tap has left me unhappy with it', false],
+  ['You fitted my kitchen tap last week, now the bathroom tap is leaking again', false],
+  ['You fitted my kitchen tap last week, now the bathroom tap has cracked', false],
+  ['You fitted my kitchen tap last week, now the bathroom tap needs redoing', false],
+  ['You fitted my kitchen tap last week, now the bathroom tap is damaged', false],
+  ['You fitted my kitchen tap last week, now the bathroom tap has left me unhappy with it', false],
+] as const)('preserves distinguishing qualifiers in complaint attribution: %s', (text, complaint) => {
+  expect(complaintMatch(text) !== null).toBe(complaint);
+});
