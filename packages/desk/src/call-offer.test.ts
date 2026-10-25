@@ -985,14 +985,15 @@ describe('saying when they are free is an answer to the offer (ranked fix 7)', (
 });
 
 describe('casual hour replies', () => {
-  it('reads about 10, 10am and 10 as the offered hour without ringing now', () => {
+  it('reads exact hours as offered slots and defers approximate hours', () => {
     const ten = slot('2026-09-29T09:00:00.000Z', 'Tuesday 29 September, 10:00am');
     const file = fileWith();
     recordOffer(file, { at: TUESDAY, turnId: 'outbound', nowOffered: true, slots: [ten] });
-    for (const answer of ['about 10', '10am', '10'])
+    for (const answer of ['10am', '10'])
       expect(readOfferAnswer(answer, file.callOffer!, { now: TUESDAY })).toEqual({ kind: 'slot', slot: ten });
-    for (const answer of ['ten', 'about ten', 'ten am'])
-      expect(readOfferAnswer(answer, file.callOffer!)).toBeNull();
+    for (const answer of ['about 10', 'about ten'])
+      expect(readOfferAnswer(answer, file.callOffer!)).toEqual({ kind: 'another_time' });
+    for (const answer of ['ten', 'ten am']) expect(readOfferAnswer(answer, file.callOffer!)).toBeNull();
   });
 });
 
@@ -1040,5 +1041,28 @@ describe('a call request with no offer standing', () => {
     expect(requestedSlot('Ring me at 3 on Monday', [today, monday], now)).toEqual(monday);
     expect(requestedSlot('Ring me at 5', [today, monday], now)).toBeNull();
     expect(requestedSlot('Ring me later', [today, monday], now)).toBeNull();
+  });
+});
+
+it.each([
+  'after 3',
+  'after 3pm',
+  'before 3pm',
+  'between 3pm and 4pm',
+  'around 3pm',
+  'about 3pm',
+  'not at 3pm',
+])('defers a qualified call time (%s) without selecting an exact slot', (timing) => {
+  const now = new Date('2026-10-23T09:15:00Z');
+  const today = slot('2026-10-23T14:00:00Z', 'Friday 23 October, 3pm');
+  const text = `Could you call me ${timing}?`;
+  expect(callRequestOf(text)).toBe('timed');
+  expect(requestedSlot(text, [today], now)).toBeNull();
+  expect(pickedSlot(text, [today], now)).toBeNull();
+  expect(readOfferAnswer(text, { slots: [today], nowOffered: true }, { now })).toEqual({
+    kind: 'another_time',
+  });
+  expect(readOfferAnswer(`Yes please. ${text}`, { slots: [today], nowOffered: true }, { now })).toEqual({
+    kind: 'later',
   });
 });

@@ -82,7 +82,7 @@ export const RE_COMPLAINT = new RegExp(
     String.raw`(?<=${WE_DID}[^.?!\n]{0,60})${NOT_REPEAT}\b(?:want|need|expect)(?:ing)? (?:it|this|that) (?:redone|redoing|put right)\b`,
     String.raw`${WE_DID}\s+(?:the|my|our)\s+(?<done>\w+)\b[^.?!\n]{0,60}?\b(?:${NOT_REPEAT}(?:want|need|expect)(?:ing)?\s+the\s+\k<done>\s+(?:redone|redoing|put right)|the\s+\k<done>\s+(?:needs|wants)\s+(?:redoing|to be redone|putting right))\b`,
     // Something we did, named as ours, that has since failed or left them unhappy: "the shelf you put up has fallen off, not happy".
-    String.raw`(?<=\b(?:you|ben)\s+(?:put up|fitted|fixed|installed|did|repaired|painted|replaced)\b[\s\S]{0,80}?)(?:${NOT_BEFORE}\b(?:fallen (?:off|down|apart)|broken|snapped|leaking|leaks|stopped working|came away|come away|come loose|cracked|peeling|not working)|\b(?:not happy|unhappy))\b`,
+    String.raw`(?<=\b(?:you|ben)\s+(?:put up|fitted|fixed|installed|did|repaired|painted|replaced)\b[^.?!\n]{0,80}?)(?:${NOT_BEFORE}\b(?:fallen (?:off|down|apart)|broken|snapped|leaking|leaks|stopped working|came away|come away|come loose|cracked|peeling|not working)|\b(?:not happy|unhappy))\b`,
     String.raw`\b${US}\b[^.?!\n]{0,20}\b(?:damaged|scratched|cracked|ruined|broke|wrecked|left (?:a|the) mess|never (?:turned|showed) up|didn'?t (?:turn|show) up|no[- ]showed)\b`,
     String.raw`\b(?:trading standards|ombudsman|small claims|citizens'? advice|(?:leave|leaving|give|giving|write|writing|post|posting|put|putting) (?:you )?(?:a )?(?:bad|one[- ]star|1[- ]star|negative) review)\b`,
   ].join('|'),

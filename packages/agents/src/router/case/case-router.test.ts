@@ -984,3 +984,23 @@ it('keeps a time-off attendance question on its booked-job route without escalat
   expect(route.belts.complaint).toBeNull();
   expect(route.escalations).toEqual([]);
 });
+
+it.each([
+  [
+    'Hi, you replaced my kitchen tap a while back. Now a bathroom tile has cracked, could you quote to replace it?',
+    false,
+  ],
+  ['Hi, you replaced my kitchen tap a while back and it has cracked.', true],
+  ['Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.', true],
+] as const)('attributes a returning customer fault to the correct work: %s', async (text, complaint) => {
+  const client = new FakeModelClient({
+    router: () => reading({ intent: 'new_enquiry' }),
+  });
+  const route = await routeCase(
+    input(text, { openCases: [open('case:completed', 'replace kitchen tap', 'done', 1)] }),
+    client,
+  );
+  expect(route.belts.complaint !== null).toBe(complaint);
+  expect(route.intent).toBe(complaint ? 'complaint' : 'new_enquiry');
+  expect(route.escalations).toEqual(complaint ? ['complaint'] : []);
+});

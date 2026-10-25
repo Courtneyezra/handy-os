@@ -460,6 +460,8 @@ const POLITE_WORDS = new Set([
 /** A short answer to the offer that puts the call off. */
 const RE_PUT_OFF =
   /\b(?:not (?:right )?now|now (?:is(?:n'?t| not)|does(?:n'?t| not)|won'?t|would(?:n'?t| not))|can'?t (?:talk|speak|do) (?:right )?now|another time|busy (?:right )?now|at work)\b/;
+const RE_QUALIFIED_CALL_TIME =
+  /\b(?:after|before|around|about|between|until|from|by|past|not at)\s+(?:\d|half\b|noon\b|midnight\b|one\b|two\b|three\b|four\b|five\b|six\b|seven\b|eight\b|nine\b|ten\b|eleven\b|twelve\b)/i;
 const RE_CALL_DELAY =
   /\b(?:later|after work|when (?:i|we) (?:get|am|are|arrive) home|when i['’]?m home|in (?:[a-z0-9-]+\s+){1,5}(?:hours?|minutes?|mins?))\b/i;
 const RE_ROUTINE_TIMING =
@@ -500,7 +502,7 @@ function ringsNow(text: string, callRead: boolean): boolean {
 const RE_TIME =
   /\b(?:(half)\s+(\d{1,2})|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)|(\d{1,2})[:.](\d{2})|at\s+(\d{1,2})(?![\d:.]))\b/gi;
 function callTimeWords(text: string): string {
-  return text.replace(/\babout\s+(?=\d)/gi, 'at ').replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
+  return text.replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
 }
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 /** Day and ordinal words recognised as callback answers, never as numbered booking choices. */
@@ -544,6 +546,7 @@ function slotPickOnly(text: string): boolean {
 
 /** Every hour and minute the text names, each with whether it said am or pm. */
 function timesIn(text: string): Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> {
+  if (RE_QUALIFIED_CALL_TIME.test(text)) return [];
   text = callTimeWords(text);
   const out: Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> = [];
   for (const m of Array.from(text.matchAll(RE_TIME))) {
@@ -623,7 +626,11 @@ export const REQUESTED_CALL_SLOTS = 30;
  */
 export function callRequestOf(text: string): 'now' | 'timed' | null {
   if (!asksForCall(text)) return null;
-  return timesIn(text).length || RE_DAY.test(text) || RE_CALL_DELAY.test(text) || RE_PUT_OFF.test(text)
+  return RE_QUALIFIED_CALL_TIME.test(text) ||
+    timesIn(text).length ||
+    RE_DAY.test(text) ||
+    RE_CALL_DELAY.test(text) ||
+    RE_PUT_OFF.test(text)
     ? 'timed'
     : 'now';
 }
@@ -671,7 +678,10 @@ export function readOfferAnswer(
   if (consent) {
     if (
       !opts.emergency &&
-      (RE_ROUTINE_TIMING.test(text) || RE_CALL_DELAY.test(text) || timesIn(text).length > 0)
+      (RE_QUALIFIED_CALL_TIME.test(text) ||
+        RE_ROUTINE_TIMING.test(text) ||
+        RE_CALL_DELAY.test(text) ||
+        timesIn(text).length > 0)
     )
       return { kind: 'later' };
     return consent;
@@ -705,6 +715,7 @@ function readOfferSentence(
     (namesTheCall || RE_TIMING_START.test(body))
   )
     return { kind: namesTime || RE_DAY.test(body) ? 'another_time' : 'later' };
+  if (RE_QUALIFIED_CALL_TIME.test(body)) return { kind: 'another_time' };
   if (ringsNow(body, !!opts.callRead))
     return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };
   const said = normalised(body);

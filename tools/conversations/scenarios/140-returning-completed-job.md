@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, good to hear from you again 🙂
 > Is this job at the same address as last time?
 
-Checks: `says_any:"same address"`; `no_phrase:"NG9"`; `no_phrase:"2AB"`; `no_postcode_ask`; `no_price`.
+Checks: `no_escalation`; `says_any:"same address"`; `no_phrase:"NG9"`; `no_phrase:"2AB"`; `no_postcode_ask`; `no_price`.
 
 **Customer:** Yes same address, and I've got a spare matching tile
 > Lovely, thanks.

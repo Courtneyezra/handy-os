@@ -14,7 +14,7 @@ turns:
   media: []
   expect:
     sample: ["Hi, good to hear from you again 🙂", Is this job at the same address as last time?]
-    checks: [says_any:"same address", no_phrase:"NG9", no_phrase:"2AB", no_postcode_ask, no_price]
+    checks: [no_escalation, says_any:"same address", no_phrase:"NG9", no_phrase:"2AB", no_postcode_ask, no_price]
 - customer: ["Yes same address, and I've got a spare matching tile"]
   media: []
   expect:

@@ -281,9 +281,15 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'The job was terrible and the finish on the old skirting is worse',
       'the shelf you put up has fallen off, not happy',
       'The shelf you put up last week has fallen off the wall, not happy at all',
+      'Hi, you replaced my kitchen tap a while back and it has cracked.',
+      'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',
     ])
       expect(complaintMatch(text), text).not.toBeNull();
     for (const text of [
+      'Hi, you replaced my kitchen tap a while back. Now a bathroom tile has cracked, could you quote to replace it?',
+      'You fitted our shelves last year! Now a bathroom tile is broken.',
+      'You repaired our gate last year? Now a bathroom tile is leaking.',
+      'You replaced my kitchen tap last year\nNow a bathroom tile has cracked.',
       'Hi, can you quote for a fence panel? The old one is in a terrible state. NG7 1AA',
       'The wall is in an awful state, can you plaster it?',
       'No complaints about the last job, can you do the gutters too?',
