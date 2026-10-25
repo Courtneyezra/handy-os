@@ -36,7 +36,7 @@ const withLink = (text = `Can you build this for me? ${LINK}`) =>
 
 function ports(html: string | null, searched: string[] = [], read: string[] = []): LeadPorts {
   return {
-    facts: () => [],
+    knowledge: () => [],
     readProductLink: async (url): Promise<ProductLinkRead> => {
       read.push(url);
       return html
@@ -135,7 +135,7 @@ describe('a product named without a link', () => {
     expect(shown).toMatch(/two-person build/);
     expect(renderLinkedProducts([{ ...named!, search: null }])).toBeNull();
     expect(
-      await readLinkedProducts(withLink('Can you fit a Velux GGL CK02 blind?'), { facts: () => [] }),
+      await readLinkedProducts(withLink('Can you fit a Velux GGL CK02 blind?'), { knowledge: () => [] }),
     ).toEqual([]);
   });
 });
@@ -197,7 +197,7 @@ describe('reading a linked product', () => {
   });
 
   it('reads nothing with no reader or no link', async () => {
-    expect(await readLinkedProducts(withLink(), { facts: () => [] })).toEqual([]);
+    expect(await readLinkedProducts(withLink(), { knowledge: () => [] })).toEqual([]);
     expect(await readLinkedProducts(withLink('Can you build a wardrobe?'), ports(ASSEMBLED))).toEqual([]);
   });
 
