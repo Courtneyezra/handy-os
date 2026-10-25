@@ -15,6 +15,8 @@ import { materialsSettingKey, MATERIALS_SETTING_NAMES } from './materials/settin
 import {
   DEFAULT_PRICE_CARD,
   DEFAULT_RATE_CARD,
+  PriceCardSchema,
+  RateCardSchema,
   loadDefaultRateCard,
   loadPriceCard,
   QUOTING_SETTING_KEYS,
@@ -64,6 +66,18 @@ describe('the materials markup', () => {
         minimumChargePence: 7000,
         materialsMarkupBps: 3000,
       });
+    });
+  });
+
+  it.each([0, 150, 200])('reads cards back at a supported %s percent markup', async (percent) => {
+    await inSecond(async (scope) => {
+      await writeSetting(scope, { key: 'pricing.materials_margin_percent', value: percent, by: TEST });
+      const priceCard = await loadPriceCard(scope);
+      const rateCard = await loadDefaultRateCard(scope);
+      expect(PriceCardSchema.parse(JSON.parse(JSON.stringify(priceCard)))).toEqual(priceCard);
+      expect(RateCardSchema.parse(JSON.parse(JSON.stringify(rateCard)))).toEqual(rateCard);
+      expect(priceCard.materialsMarkupBps).toBe(percent * 100);
+      expect(rateCard.materialsMarkupBps).toBe(percent * 100);
     });
   });
 

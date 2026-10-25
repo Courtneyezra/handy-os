@@ -586,7 +586,7 @@ export function QuoteCard({
                         checked={paymentOption === 'pay_in_full'}
                         onChange={() => setPaymentOption('pay_in_full')}
                       />{' '}
-                      Pay in full — save 3% ({pounds(fullPrice.discountPence)})
+                      Pay in full — save {pounds(fullPrice.discountPence)}
                     </label>
                   )}
                 </fieldset>

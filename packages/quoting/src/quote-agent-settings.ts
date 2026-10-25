@@ -92,7 +92,7 @@ export const DEFAULT_FLEX_CONFIG: FlexConfig = FlexConfigSchema.parse(flexTiersF
 export const RateCardSchema = z.strictObject({
   hourlyPence: z.number().int().positive(),
   minimumChargePence: z.number().int().min(0),
-  materialsMarkupBps: z.number().int().min(0).max(10_000),
+  materialsMarkupBps: z.number().int().min(0).max(20_000),
 });
 
 /**
@@ -320,7 +320,7 @@ const PriceCardObject = z.strictObject({
   version,
   hourlyPence: z.number().int().positive(),
   minimumChargePence: pence,
-  materialsMarkupBps: z.number().int().min(0).max(10_000),
+  materialsMarkupBps: z.number().int().min(0).max(20_000),
   categoryHourlyPence: z.partialRecord(z.enum(JOB_CATEGORIES), z.number().int().positive()),
   categoryMinimumPence: z.partialRecord(z.enum(JOB_CATEGORIES), pence),
   areas: z.strictObject({
