@@ -25,6 +25,7 @@ const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObser
   bookedFor: null,
   routerAttachments: [],
   routerReadings: [],
+  deskRuns: [],
   routedToHandyman: false,
   cards: [],
   held: [],

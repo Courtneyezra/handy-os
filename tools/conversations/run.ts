@@ -20,6 +20,8 @@ export interface TurnResult {
   replies: string[];
   /** The case router's reading of the burst, for reading a turn back. */
   router: string[];
+  /** What the desk recorded about the turn's runs. */
+  desk: string[];
   judge: { score: number; reason: string } | null;
   checks: CheckResult[];
   error: string | null;
@@ -198,6 +200,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
           action: happening(turn),
           replies,
           router: observation.routerReadings,
+          desk: observation.deskRuns,
           judge,
           checks,
           error: [error, judgeError].filter(Boolean).join('; ') || null,
