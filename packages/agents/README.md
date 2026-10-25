@@ -21,7 +21,7 @@ packages' services and never a table.
 | `src/gate.ts`                                       | The desk's side of the outbound gate: the only way a word leaves                                                                                                                                                                                                 |
 | `src/testing.ts`                                    | The stub door: the desk in process with scripted models, conversations in memory and a gate that records what it was asked to send                                                                                                                               |
 | `src/turn/`                                         | The lead agent's turn loop (WP3): the case read off the conversation, the state's entry from `state_config`, a bounded tool loop, one reply; see [the lead agent](#the-lead-agent-wp3) for brief extraction                                                      |
-| `src/tools/lead/`                                   | The lead agent's typed tools with their guards, and the business facts file's reader (`facts/business-facts.json`)                                                                                                                                               |
+| `src/tools/lead/`                                   | The lead agent's typed tools with their guards, and the knowledge base as the agents read it (`business-facts.ts`: the instructions block, citations and `business_facts`)                                                                                       |
 | `src/product-links/`                                | The safe fetcher and the extractor: a link a customer sent, read for its product facts; see [product links](#product-links)                                                                                                                                      |
 
 ## What runs, and what does not yet
@@ -280,13 +280,31 @@ below names the test or journey that proves it.
   a refusal it made (`declined`) is kept. A call the model already made on the turn, word for word,
   with nothing done since, and an `update_brief` that records nothing are refused before they run,
   with what to do next. Proved by [`loop.test.ts`](src/turn/loop.test.ts).
-- **Side intents** inside a turn: a business question from `business_facts` (approved answers only;
-  approval lives in [business-facts.json](facts/business-facts.json); unapproved answers need Ben
-  to confirm), a price question with no figure, availability
+- **Side intents** inside a turn: a business question from the knowledge base (below), a price
+  question with no figure, availability
   from `propose_slots` only, work the business does not do proposed as `not_serviceable`, new work
   once a job is done flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the
   stable system prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and
   adversarial suites.
+- **The knowledge base** (ruling 267). Every approved entry of the store Ben edits on his desk
+  (@handy-os/desk `knowledge-base.ts`) goes into the instructions, between the stable prompt and
+  the state's block (`knowledgeBlock`), read once a turn through the `knowledge` port; the block
+  changes only when an approval does, so it stays under the cache breakpoint. A draft, a retired
+  entry and one never approved are never in it. Beside the entries sits one built-in,
+  `services_scope`: the scope rule the prompt already holds, so declining gas work never waits on
+  the desk. A reply that states a business fact cites the entry with a `[kb:<key>]` marker in the
+  text; `send_message` refuses a key that is not an approved entry, refuses a claim about the
+  business (the desk's `RE_BUSINESS_CLAIM`, outside a question) that cites none, lets a figure or a
+  time the cited entry says stand, and takes the markers out before anything is staged. The
+  citation rides in the text because the lead's request is at the provider's compiled-grammar
+  limit, so no tool schema grows. A cited reply goes at the ladder's `business_facts` level too,
+  and at `never` it is refused. `business_facts` answers its unchanged topics from the same
+  entries; with no approved services entry it gives `SERVICES_SCOPE`. The decision log records the
+  cited keys (`kb`). The quote agent is handed the approved entries as a reference block of its own
+  instructions, with nothing to cite. Proved by [`tools.test.ts`](src/tools/lead/tools.test.ts),
+  [`ladder.test.ts`](src/turn/ladder.test.ts) and, over the database,
+  [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts); the golden
+  conversation `159-knowledge-base-answers` plays it live.
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;
   category selection follows the [taxonomy](../contracts/src/gate-taxonomy.json).
@@ -296,7 +314,7 @@ below names the test or journey that proves it.
   lists each job's fields and what scoping still needs. The job list is what the customer has
   described; it is never confirmed with "is that everything?" (the captain, 23 Oct 2026,
   superseding answer 187).
-  With no approved services answer, `business_facts` returns `SERVICES_SCOPE` rather than the
+  With no approved services entry, `business_facts` returns `SERVICES_SCOPE` rather than the
   general unapproved-fact fallback. `send_message` applies `internalMechanicsMatch` from
   @handy-os/desk. The worker's `enrich` reads call-offer state across the conversation's cases for
   the [product call policy](../../README.md). Proved by
