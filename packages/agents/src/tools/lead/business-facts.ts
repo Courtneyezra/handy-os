@@ -4,13 +4,9 @@
  * (`knowledge-base.ts`). It replaced the business facts file this module once read: there is one
  * source, and only an approved entry, in its approved words, ever reaches a model. A draft never does.
  *
- * Every approved entry goes into the agent's instructions (`knowledgeBlock`), one block that stays
- * the same from turn to turn until an approval changes it, so it sits under the prompt cache. A reply
- * that states a business fact cites the entry it came from with a `[kb:<key>]` marker in the text;
- * `send_message` checks each cited key is an approved entry, and refuses a claim about the business
- * that cites none, then takes the markers out before anything is staged (`citationsIn`,
- * `withoutCitations`). The citation rides in the text rather than in a new tool field: the lead's
- * request is at the provider's compiled-grammar limit, so its tool schemas do not grow.
+ * The instruction and send-acceptance contract is documented in packages/agents/README.md,
+ * “The knowledge base”. Citation markers stay in the text rather than a new tool field because
+ * the lead's request is at the provider's compiled-grammar limit.
  *
  * `business_facts` still answers a topic from the same entries (`approvedFacts`), with the same
  * topics it always took. The eval set beside this module (`business-facts.eval.json`) names the
@@ -39,7 +35,7 @@ export function approvedFacts(entries: readonly ApprovedKnowledge[], topic: stri
 
 /**
  * The knowledge base block of an agent's instructions. Stable for the same entries: ordered by key,
- * and nothing in it moves from turn to turn.
+ * resolved words determine its content, including changes to token values.
  */
 export function knowledgeBlock(entries: readonly ApprovedKnowledge[]): string {
   const shown = [...entries].sort((a, b) => a.key.localeCompare(b.key));

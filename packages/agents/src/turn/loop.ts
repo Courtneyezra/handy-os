@@ -12,7 +12,8 @@
  *   one reply   `send_message` stages at most one, of one to three bubbles: a second or third call
  *               adds its bubbles to it, in order, and a template is refused beside anything else.
  *   knowledge   the approved knowledge-base entries go into the instructions, one block that changes
- *               only when an approval does; a reply cites the entry a business fact came from.
+ *               when approvals, retirements or token values do; a reply cites the entry a business
+ *               fact came from.
  *   ladder      each action on the autonomy ladder is read at its level now, through the ports, when
  *               a tool decides it: at `never` the tool is refused; at `approve` the reply goes back
  *               marked for a person to approve (`replyAutonomy`) and the caller holds it for Ben
@@ -396,7 +397,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     return finish('error', 'silent', 'no tool loop', 'the model client cannot run a tool loop');
 
   // The knowledge base sits between the stable prompt and the state's block: the same for every state
-  // and every turn until an approval changes it, so it stays under the cache breakpoint.
+  // and every turn with the same approvals and resolved token values, under the cache breakpoint.
   let knowledge: string;
   try {
     knowledge = knowledgeBlock(await knowledgeFor(ctx));

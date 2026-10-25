@@ -287,17 +287,18 @@ below names the test or journey that proves it.
   stable system prompt (`src/turn/prompt.ts`) and the state blocks, and graded by the N+1 and
   adversarial suites.
 - **The knowledge base** (ruling 267). Every approved entry of the store Ben edits on his desk
-  (@handy-os/desk `knowledge-base.ts`) goes into the instructions, between the stable prompt and
-  the state's block (`knowledgeBlock`), read once a turn through the `knowledge` port; the block
-  changes only when an approval does, so it stays under the cache breakpoint. A draft, a retired
-  entry and one never approved are never in it. Beside the entries sits one built-in,
-  `services_scope`: the scope rule the prompt already holds, so declining gas work never waits on
-  the desk. A reply that states a business fact cites the entry with a `[kb:<key>]` marker in the
-  text; `send_message` refuses a key that is not an approved entry, refuses a claim about the
-  business (the desk's `RE_BUSINESS_CLAIM`, outside a question; what the case's own quote covers
-  stands once `read_quote` read it on the turn) that cites none, lets a figure or a
-  time the cited entry says stand, and takes the markers out before anything is staged. The
-  citation rides in the text because the lead's request is at the provider's compiled-grammar
+  ([store and editing guide](../desk/README.md#the-knowledge-base)) goes into the instructions,
+  between the stable prompt and the state's block (`knowledgeBlock`), read once a turn through the
+  `knowledge` port. The block changes when approvals, retirements or resolved token values do,
+  and sits under the cache breakpoint. A draft, a retired
+  entry and one never approved are never in it. A reply that states a business fact cites the
+  entry with a `[kb:<key>]` marker in the text; there is no built-in citation. `send_message`
+  matches the cited entry’s complete resolved words verbatim, normalizing whitespace across bubbles,
+  against the combined staged reply. It removes matched wording before checking the remaining
+  figures, times and business claims, including statements mixed with questions. Uncovered claims
+  are refused; the case’s own quote may support claims once `read_quote` read it on the turn.
+  Fixed safety lines and narrowly matched refusals of excluded work have their own exceptions.
+  Citation markers are removed before anything is staged. The citation rides in the text because the lead's request is at the provider's compiled-grammar
   limit, so no tool schema grows. A cited reply goes at the ladder's `business_facts` level too,
   and at `never` it is refused. `business_facts` answers its unchanged topics from the same
   entries; with no approved services entry it gives `SERVICES_SCOPE`. The decision log records the
@@ -320,8 +321,7 @@ below names the test or journey that proves it.
   lists each job's fields and what scoping still needs. The job list is what the customer has
   described; it is never confirmed with "is that everything?" (the captain, 23 Oct 2026,
   superseding answer 187).
-  With no approved services entry, `business_facts` returns `SERVICES_SCOPE` rather than the
-  general unapproved-fact fallback. `send_message` applies `internalMechanicsMatch` from
+  `send_message` applies `internalMechanicsMatch` from
   @handy-os/desk. The worker's `enrich` reads call-offer state across the conversation's cases for
   the [product call policy](../../README.md). Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts), the bench transcript in
