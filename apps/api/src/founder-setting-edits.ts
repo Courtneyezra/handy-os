@@ -23,6 +23,8 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { readRefundLimit, setRefundLimit } from '@handy-os/desk';
 import {
   flexTierPrices,
+  labourAtRate,
+  serviceOptionPence,
   PRICE_FACTOR_PIPELINE,
   replayPriceFactors,
   type PriceFactorBasis,
@@ -147,9 +149,23 @@ const priceCard: Editable<'price_card'> = {
         },
       }).totalPence,
     }));
+    const current = await this.current(scope);
+    if (edit.emergency) {
+      const before = current.emergency ?? current;
+      quotes.push({
+        title: 'Emergency attendance: 90 minutes of labour',
+        beforePence: Math.max(labourAtRate(90, before.hourlyPence), before.minimumChargePence),
+        afterPence: Math.max(labourAtRate(90, edit.emergency.hourlyPence), edit.emergency.minimumChargePence),
+      });
+    }
     return {
       quotes,
       notes: [
+        ...(!current.emergency && edit.emergency
+          ? [
+              'Emergency quoting is currently off; the emergency example compares with the current standard rate.',
+            ]
+          : []),
         'Recent quotes re-priced at the new card, before any date tier the customer picks. Quotes already sent keep their price.',
         ...(quotes.length
           ? []
@@ -379,6 +395,25 @@ const serviceOptions: Editable<'service_options'> = {
       ),
     );
   },
+  async effects(scope, edit) {
+    const current = await this.current(scope);
+    const was = new Map(current.options.map((option) => [option.option, option]));
+    const price = (option: FounderSettingEdit<'service_options'>['options'][number]) =>
+      serviceOptionPence(
+        { fixedPence: option.fixedPence, percentBps: option.percent * 100 },
+        EXAMPLE.totalPence,
+      );
+    return {
+      quotes: edit.options.map((option) => ({
+        title: `${option.option.replaceAll('_', ' ')} on a £240 quote`,
+        beforePence: price(was.get(option.option)!),
+        afterPence: price(option),
+      })),
+      notes: [
+        'These are option prices added to the quote; disabled options are not offered. Quotes already sent keep their options.',
+      ],
+    };
+  },
   async apply(scope, edit, by, reason) {
     const options = await loadServiceOptionsConfig(scope);
     await setQuotingSetting(
@@ -481,6 +516,9 @@ export async function saveSettingEdit<K extends FounderSettingEditId>(
 ): Promise<void> {
   const editable = EDITABLE[id] as Editable<K>;
   const edit = parsed(id, input.edit);
+  await scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${scope.businessId}), hashtext(${`founder-setting:${id}`}))`,
+  );
   const current = await editable.current(scope);
   const refused = editable.check(edit, current);
   if (refused.length) throw new SettingEditRefused(refused);

@@ -6,7 +6,7 @@
  */
 import type { FounderSettingEdit, FounderSettingEditId, FounderSettingPreview } from '@handy-os/contracts';
 import { Button, KeyValue } from '@handy-os/ui';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { ApiFailure } from '../api/client';
 import { usePost } from '../api/hooks';
 import { poundsLabel } from '../lib/format';
@@ -334,6 +334,7 @@ export function FounderSettingEditor({
   edit: unknown;
   onDone: () => void;
 }) {
+  const revision = useRef(0);
   const [form, setForm] = useState(() => initialForm(id, edit));
   const [previewed, setPreviewed] = useState<{ value: unknown; preview: FounderSettingPreview } | null>(null);
   const [reason, setReason] = useState('');
@@ -341,6 +342,7 @@ export function FounderSettingEditor({
   const save = usePost('founderSettingSave', { settingId: id }, ['founderSettings', 'founderView']);
   const value = valueOf(id, edit, form);
   const set = (change: (f: Form) => Form) => {
+    revision.current += 1;
     setForm(change);
     setPreviewed(null);
   };
@@ -352,8 +354,11 @@ export function FounderSettingEditor({
       onSubmit={(e) => {
         e.preventDefault();
         if (value === null) return;
+        const submittedRevision = revision.current;
         void preview.mutateAsync(value).then(
-          (answer) => setPreviewed({ value, preview: answer }),
+          (answer) => {
+            if (revision.current === submittedRevision) setPreviewed({ value, preview: answer });
+          },
           () => undefined,
         );
       }}

@@ -3497,6 +3497,49 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect((await read('deskExceptions', { as: 'operator', in: business })).refundLimitPence).toBe(40_000);
   });
 
+  it('works emergency rates and every service option into price previews', async () => {
+    const business = seeded.second;
+    const settings = await read('founderSettings', { as: 'owner', in: business });
+    const values = settings.groups.flatMap((group) => group.settings);
+    const card = values.find((setting) => setting.id === 'price_card')!.edit as {
+      hourlyPence: number;
+      minimumChargePence: number;
+      materialsMarkupPercent: number;
+      emergency: null;
+    };
+    const preview = async (id: string, body: unknown) => {
+      const response = await ask(`/v1/founder/settings/${id}/preview`, {
+        as: 'owner',
+        in: business,
+        method: 'POST',
+        body,
+      });
+      expect(response.status).toBe(200);
+      return API_ROUTES.founderSettingPreview.response.parse(await response.json());
+    };
+    const emergency = await preview('price_card', {
+      ...card,
+      emergency: { hourlyPence: 8_000, minimumChargePence: 15_000 },
+    });
+    expect(emergency.quotes).toContainEqual({
+      title: 'Emergency attendance: 90 minutes of labour',
+      beforePence: Math.max(Math.round(card.hourlyPence * 1.5), card.minimumChargePence),
+      afterPence: 15_000,
+    });
+    const options = values.find((setting) => setting.id === 'service_options')!.edit as {
+      options: { option: string; enabled: boolean; fixedPence: number; percent: number }[];
+    };
+    const next = options.options.map((option) => ({ ...option, fixedPence: 4_000, percent: 10 }));
+    const services = await preview('service_options', { options: next });
+    expect(services.quotes).toEqual(
+      options.options.map((option) => ({
+        title: `${option.option.replaceAll('_', ' ')} on a £240 quote`,
+        beforePence: option.fixedPence + Math.round((24_000 * option.percent) / 100),
+        afterPence: 6_400,
+      })),
+    );
+  });
+
   it('counts the last closed week and month for the owner, and does not invent a review', async () => {
     const view = await read('founderView', { as: 'owner' });
     expect(view.week.from).toBe('2026-09-28');

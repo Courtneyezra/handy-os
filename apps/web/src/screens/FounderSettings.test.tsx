@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The founder's settings, read only: grouped, where each value comes from, and its last change. */
 import type { FounderSettingsView } from '@handy-os/contracts';
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { meAs, minutesAgo } from '../test/fixtures';
@@ -111,12 +111,16 @@ describe('the founder’s settings', () => {
       quotes: [{ title: 'Hang a door', beforePence: 9_000, afterPence: 9_800 }],
       notes: ['Quotes already sent keep their price.'],
     };
+    let completePreview!: (value: typeof preview) => void;
+    const pendingPreview = new Promise<typeof preview>((resolve) => {
+      completePreview = resolve;
+    });
     const { calls } = renderApp({
       at: '/founder/settings',
       answers: {
         ...owner,
         ...answer('founderSettings', view),
-        ...answer('founderSettingPreview', preview, { settingId: 'price_card' }),
+        'POST /v1/founder/settings/price_card/preview': pendingPreview,
         ...answer(
           'founderSettingSave',
           { ...view.groups[1]!.settings[1]!, source: 'set' },
@@ -129,6 +133,14 @@ describe('the founder’s settings', () => {
     const form = screen.getByRole('form', { name: 'Change price card' });
     expect(within(form).queryByRole('button', { name: 'Make it live' })).not.toBeInTheDocument();
     const hourly = within(form).getByLabelText('Hourly rate (pounds)');
+    await userEvent.clear(hourly);
+    await userEvent.type(hourly, '50');
+    await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+    await waitFor(() => expect(calls.some((call) => call.path.endsWith('/preview'))).toBe(true));
+    await userEvent.clear(hourly);
+    await userEvent.type(hourly, '60');
+    await act(async () => completePreview(preview));
+    expect(within(form).queryByRole('button', { name: 'Make it live' })).not.toBeInTheDocument();
     await userEvent.clear(hourly);
     await userEvent.type(hourly, '50');
     await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
