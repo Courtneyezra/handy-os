@@ -25,7 +25,7 @@ import {
   loadWelcomeGiftConfig,
 } from '@handy-os/quoting';
 import { CONTACT_HOURS, OFFICE_HOURS, type WorkingClock } from '@handy-os/scheduling';
-import { and, count, eq, inArray, like } from 'drizzle-orm';
+import { and, count, eq, inArray, like, or } from 'drizzle-orm';
 
 const { businesses, parties, settings, settingVersions } = schema;
 
@@ -70,10 +70,7 @@ async function statements(
   const options = await loadServiceOptionsConfig(scope);
   const terms = await loadPaymentTerms(scope);
   const { settings: pricing } = await loadPricingSettings(scope);
-  const [autonomy] = await scope.tx
-    .select({ n: count() })
-    .from(settings)
-    .where(and(eq(settings.businessId, scope.businessId), like(settings.key, 'autonomy.level:%')));
+  const autonomy = [...stored.keys()].filter((key) => key.startsWith('autonomy.level:')).length;
   const callFirst = stored.get('call.first_enabled') !== false;
   const approved = (await approvedKnowledge(scope)).length;
   const told = await knowledgeTokenValues(scope);
@@ -183,10 +180,8 @@ async function statements(
     },
     refund_limit: { summary: `Ben decides refunds up to ${pounds(BEN_REFUND_LIMIT_PENCE)} on a job` },
     autonomy: {
-      summary: autonomy?.n
-        ? `${autonomy.n} action levels moved from launch`
-        : 'Every action at its launch level',
-      source: autonomy?.n ? 'set' : 'default',
+      summary: autonomy ? `${autonomy} action levels moved from launch` : 'Every action at its launch level',
+      source: autonomy ? 'set' : 'default',
     },
   };
 }
@@ -206,18 +201,21 @@ async function changedByLabel(scope: BusinessScope, actor: string): Promise<stri
 
 export async function founderSettings(scope: BusinessScope): Promise<FounderSettingsView> {
   const keys = FOUNDER_SETTINGS.flatMap((entry) => entry.keys);
-  const rows = keys.length
-    ? await scope.tx
-        .select({
-          id: settings.id,
-          key: settings.key,
-          value: settings.value,
-          changedBy: settings.changedBy,
-          changedAt: settings.changedAt,
-        })
-        .from(settings)
-        .where(and(eq(settings.businessId, scope.businessId), inArray(settings.key, keys)))
-    : [];
+  const rows = await scope.tx
+    .select({
+      id: settings.id,
+      key: settings.key,
+      value: settings.value,
+      changedBy: settings.changedBy,
+      changedAt: settings.changedAt,
+    })
+    .from(settings)
+    .where(
+      and(
+        eq(settings.businessId, scope.businessId),
+        or(inArray(settings.key, keys), like(settings.key, 'autonomy.level:%')),
+      ),
+    );
   const versions = rows.length
     ? await scope.tx
         .select({ settingId: settingVersions.settingId, n: count() })
@@ -238,7 +236,10 @@ export async function founderSettings(scope: BusinessScope): Promise<FounderSett
   const stated = await statements(scope, new Map(rows.map((row) => [row.key, row.value])));
 
   const view = async (entry: FounderSettingEntry): Promise<FounderSettingView> => {
-    const own = entry.keys.flatMap((key) => (byKey.has(key) ? [byKey.get(key)!] : []));
+    const own =
+      entry.id === 'autonomy'
+        ? rows.filter((row) => row.key.startsWith('autonomy.level:'))
+        : entry.keys.flatMap((key) => (byKey.has(key) ? [byKey.get(key)!] : []));
     const latest = own.sort((a, b) => b.changedAt.getTime() - a.changedAt.getTime())[0];
     const it = stated[entry.id]!;
     return {

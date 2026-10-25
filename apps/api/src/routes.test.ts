@@ -3359,6 +3359,10 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       summary: 'All of the materials and 30% of the labour; 3% off paid in full',
       lastChange: null,
     });
+    expect(setting(before, 'autonomy')).toMatchObject({
+      source: 'default',
+      lastChange: null,
+    });
     expect(setting(before, 'refund_limit')).toMatchObject({
       source: 'code',
       summary: 'Ben decides refunds up to £250 on a job',
@@ -3376,7 +3380,35 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       });
       await writeSetting(scope, { key: 'pricing.deposit_percent', value: 35, by: systemActor('test') });
     });
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      for (const [key, value, at] of [
+        ['autonomy.level:draft_quote:*', 1, '2026-10-20T09:00:00Z'],
+        ['autonomy.level:draft_quote:tv_mounting', 2, '2026-10-21T09:00:00Z'],
+        ['autonomy.level:draft_quote:*', 0, '2026-10-22T09:00:00Z'],
+      ] as const) {
+        await writeSetting(scope, {
+          key,
+          value,
+          by: partyActor(seeded.second.parties.operator),
+          at: new Date(at),
+        });
+      }
+    });
     const after = await read('founderSettings', { as: 'owner', in: seeded.second });
+    expect(setting(after, 'autonomy')).toMatchObject({
+      source: 'set',
+      summary: '2 action levels moved from launch',
+      lastChange: {
+        by: 'Test Operator',
+        at: '2026-10-22T09:00:00.000Z',
+        versions: 3,
+      },
+    });
+    const otherBusiness = await read('founderSettings', { as: 'owner' });
+    expect(setting(otherBusiness, 'autonomy')).toMatchObject({
+      source: 'default',
+      lastChange: null,
+    });
     expect(setting(after, 'deposit')).toMatchObject({
       source: 'set',
       summary: 'All of the materials and 35% of the labour; 3% off paid in full',
