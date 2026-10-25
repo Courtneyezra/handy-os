@@ -76,6 +76,20 @@ const allMatches = (re: RegExp, text: string): string[] =>
   );
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/**
+ * What the case's own quote includes or covers: "the quote covers both jobs", "the tap is included".
+ * Once read_quote has read that quote on the turn it is a fact of the quote, not of the business.
+ */
+const RE_QUOTE_CONTENT =
+  /\b(?:is|isn'?t|is not|are|aren'?t|are not|be|was|were|comes?|come)\s+(?:all |already |not |also |usually |normally |typically |generally )?(?:included|covered|extra|additional|part of the (?:quote|price|job|cost)|in the (?:quote|price)|on top)\b|\b(?:price|quote|cost|figure|total|that|this|it|which)\s+(?:only |also |just )?(?:covers|includes|excludes|doesn'?t (?:cover|include)|does not (?:cover|include)|won'?t (?:cover|include)|will not (?:cover|include))\b/i;
+
+/** The first claim about the business a sentence makes, or null; with the quote read, what it covers is the quote's. */
+function businessClaimIn(sentence: string, quoteRead: boolean): string | null {
+  for (const match of sentence.matchAll(new RegExp(RE_BUSINESS_CLAIM.source, 'gi')))
+    if (!(quoteRead && RE_QUOTE_CONTENT.test(match[0]))) return match[0];
+  return null;
+}
+
 const ok = (result: unknown): ToolRun => ({ ok: true, result });
 const refuse = (refused: string): ToolRun => ({ ok: false, refused });
 
@@ -1023,7 +1037,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       : sentencesOf(text)
           // A question asks rather than claims: "or should we supply one?" says nothing about the business.
           .filter((sentence) => !isQuestion(sentence))
-          .map((sentence) => RE_BUSINESS_CLAIM.exec(sentence)?.[0])
+          .map((sentence) => businessClaimIn(sentence, ctx.state.quotePence.length > 0))
           .find(Boolean);
     if (claim && !cited.length)
       return refuse(

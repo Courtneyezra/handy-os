@@ -1376,6 +1376,20 @@ describe('a business claim in a reply', () => {
     expect(other.refused).toMatch(/no price/);
   });
 
+  it('lets a sentence about what the customer’s own quote covers stand once read_quote read it', async () => {
+    const c = ctx();
+    c.state.quotePence = [12000];
+    expect(
+      (await runLeadTool('send_message', { text: 'The quote covers both jobs.', template: null }, ALL, c))
+        .refused,
+    ).toBeUndefined();
+    // Without the quote read on the turn, the same words are a claim needing an entry.
+    expect(
+      (await runLeadTool('send_message', { text: 'The quote covers both jobs.', template: null }, ALL, ctx()))
+        .refused,
+    ).toMatch(/claim about the business/);
+  });
+
   it('leaves a reply with no business claim alone', async () => {
     const c = ctx();
     const run = await runLeadTool(

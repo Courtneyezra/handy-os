@@ -294,7 +294,8 @@ below names the test or journey that proves it.
   `services_scope`: the scope rule the prompt already holds, so declining gas work never waits on
   the desk. A reply that states a business fact cites the entry with a `[kb:<key>]` marker in the
   text; `send_message` refuses a key that is not an approved entry, refuses a claim about the
-  business (the desk's `RE_BUSINESS_CLAIM`, outside a question) that cites none, lets a figure or a
+  business (the desk's `RE_BUSINESS_CLAIM`, outside a question; what the case's own quote covers
+  stands once `read_quote` read it on the turn) that cites none, lets a figure or a
   time the cited entry says stand, and takes the markers out before anything is staged. The
   citation rides in the text because the lead's request is at the provider's compiled-grammar
   limit, so no tool schema grows. A cited reply goes at the ladder's `business_facts` level too,
