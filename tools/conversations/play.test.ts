@@ -401,7 +401,12 @@ it('rechecks the messaging balance under the lock and closes a refused guard', a
       if (line.startsWith('spend: projected'))
         appendFileSync(
           ledger,
-          JSON.stringify({ t: 'spend', runId: 'earlier', at: MESSAGING_BUDGET.since, pence: 2400 }) + '\n',
+          JSON.stringify({
+            t: 'spend',
+            runId: 'earlier',
+            at: MESSAGING_BUDGET.since,
+            pence: MESSAGING_BUDGET.pence - 100,
+          }) + '\n',
         );
     },
   });
