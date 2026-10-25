@@ -925,11 +925,21 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       (key) => known.find((entry) => entry.key === key)!.words,
     );
     const entryTerms = citedWords
-      .flatMap((words) => [...allMatches(RE_FIGURE, words), ...allMatches(RE_DATE_TIME_DURATION, words)])
+      .flatMap((words) => [
+        ...allMatches(
+          new RegExp('(?:' + RE_FIGURE.source + ')(?:\\s+(?:million|billion|thousand))?', 'i'),
+          words,
+        ),
+        ...allMatches(RE_DATE_TIME_DURATION, words),
+      ])
       .sort((a, b) => b.length - a.length);
     const linkless = ctx.state.quoteLink ? text.replaceAll(ctx.state.quoteLink, '') : text;
     const checked = entryTerms.reduce(
-      (rest, term) => rest.replace(new RegExp(escapeRegExp(term), 'gi'), ' '),
+      (rest, term) =>
+        rest.replace(
+          new RegExp('(?<![a-z0-9_.,])' + escapeRegExp(term) + '(?![a-z0-9_]|[.,]\\d)', 'gi'),
+          ' ',
+        ),
       linkless,
     );
     const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
@@ -1037,6 +1047,12 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       : sentencesOf(text)
           // A question asks rather than claims: "or should we supply one?" says nothing about the business.
           .filter((sentence) => !isQuestion(sentence))
+          .filter(
+            (sentence) =>
+              !/^we (?:don't|do not|can't|cannot) (?:do|take on|carry out) (?:gas work|asbestos(?: work| removal)?|electrical installation(?: work)?|regulated work|structural work|outside-home work|work outside (?:the|a) home)[.!]?$/i.test(
+                sentence.trim(),
+              ),
+          )
           .map((sentence) => businessClaimIn(sentence, ctx.state.quotePence.length > 0))
           .find(Boolean);
     if (claim && !cited.length)

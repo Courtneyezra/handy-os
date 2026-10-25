@@ -449,7 +449,7 @@ export async function editKnowledgeEntry(
 export async function approveKnowledgeEntry(
   scope: BusinessScope,
   entryId: string,
-  versionId: string,
+  reviewed: Pick<KnowledgeVersion, 'versionId' | 'question' | 'words'>,
   by: Actor,
   canSign: (signs: KbSigner, topic: KbTopic) => boolean,
   at: Date = new Date(),
@@ -461,7 +461,12 @@ export async function approveKnowledgeEntry(
   const history = await versionsOf(scope, entryId);
   const draft = history.find((v) => v.status === 'draft');
   if (!draft) throw new KnowledgeBaseRefusedError('no_draft');
-  if (draft.id !== versionId) throw new KnowledgeBaseRefusedError('stale_draft');
+  if (
+    draft.id !== reviewed.versionId ||
+    draft.question !== reviewed.question ||
+    draft.words !== reviewed.words
+  )
+    throw new KnowledgeBaseRefusedError('stale_draft');
   const approved = history.find((v) => v.status === 'approved');
   if (approved) {
     await scope.tx
@@ -596,14 +601,7 @@ export async function loadKnowledgeBaseSeed(
       at,
     );
     if (item.approvedBy)
-      await approveKnowledgeEntry(
-        scope,
-        entry.id,
-        entry.draft!.versionId,
-        KNOWLEDGE_SEED_ACTOR,
-        () => true,
-        at,
-      );
+      await approveKnowledgeEntry(scope, entry.id, entry.draft!, KNOWLEDGE_SEED_ACTOR, () => true, at);
     added++;
   }
   return { added };

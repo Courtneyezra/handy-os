@@ -110,7 +110,16 @@ describe('the knowledge base routes', () => {
   it('approves a seeded draft only once its facts are checked, and only by its topic’s signer', async () => {
     const insurance = await seededEntry('insurance');
     const approve = (as: string) =>
-      ask('deskKnowledgeApprove', as, { entryId: insurance.id }, { versionId: insurance.draft!.versionId });
+      ask(
+        'deskKnowledgeApprove',
+        as,
+        { entryId: insurance.id },
+        {
+          versionId: insurance.draft!.versionId,
+          question: insurance.draft!.question,
+          words: insurance.draft!.words,
+        },
+      );
     expect((await approve('operator')).status).toBe(409);
     const checked = await entry(await ask('deskKnowledgeFactCheck', 'admin', { entryId: insurance.id }));
     expect(checked.factCheck).toBe('checked');
@@ -137,7 +146,12 @@ describe('the knowledge base routes', () => {
     );
     expect(made).toMatchObject({ key: 'do_you_cover_ruddington', status: 'draft', factCheck: 'not_needed' });
     await entry(
-      await ask('deskKnowledgeApprove', 'admin', { entryId: made.id }, { versionId: made.draft!.versionId }),
+      await ask(
+        'deskKnowledgeApprove',
+        'admin',
+        { entryId: made.id },
+        { versionId: made.draft!.versionId, question: made.draft!.question, words: made.draft!.words },
+      ),
     );
     const edited = await entry(
       await ask('deskKnowledgeEdit', 'admin', { entryId: made.id }, { words: 'Yes, Ruddington is fine.' }),
@@ -148,8 +162,14 @@ describe('the knowledge base routes', () => {
     expect(said?.words).toBe('Yes, we cover Ruddington.');
     // Approving words the page no longer shows is refused.
     expect(
-      (await ask('deskKnowledgeApprove', 'admin', { entryId: made.id }, { versionId: made.draft!.versionId }))
-        .status,
+      (
+        await ask(
+          'deskKnowledgeApprove',
+          'admin',
+          { entryId: made.id },
+          { versionId: made.draft!.versionId, question: made.draft!.question, words: made.draft!.words },
+        )
+      ).status,
     ).toBe(409);
     const retired = await entry(await ask('deskKnowledgeRetire', 'admin', { entryId: made.id }));
     expect(retired.status).toBe('retired');

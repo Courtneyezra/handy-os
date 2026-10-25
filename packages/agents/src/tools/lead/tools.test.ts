@@ -1369,6 +1369,52 @@ describe('a business claim in a reply', () => {
     expect(other.refused).toMatch(/no price/);
   });
 
+  it.each([
+    ['£2 million', '£250', /no price/],
+    ['£15', '£150', /no price/],
+    ['£15', '£15.50', /no price/],
+    ['24 hours', '124 hours', /date or time/],
+  ])('does not exempt %s inside %s', async (approved, sent, reason) => {
+    const c = toolContext(leadCase(), {
+      ports: {
+        knowledge: () => [{ ...INSURANCE, words: approved }],
+      },
+    });
+    const run = await runLeadTool(
+      'send_message',
+      { text: `It is ${sent}. [kb:insurance]`, template: null },
+      ALL,
+      c,
+    );
+    expect(run.refused).toMatch(reason);
+    expect(c.state.reply).toBeNull();
+  });
+
+  it.each([
+    'gas work',
+    'asbestos',
+    'electrical installation',
+    'regulated work',
+    'structural work',
+    'work outside the home',
+  ])('allows declining %s without a citation', async (work) => {
+    const c = toolContext(leadCase());
+    const text = `We don't do ${work}.`;
+    const run = await runLeadTool('send_message', { text, template: null }, ALL, c);
+    expect(run.refused).toBeUndefined();
+    expect(c.state.reply?.text).toBe(text);
+    expect(c.state.cited).toEqual([]);
+  });
+
+  it.each([
+    "We don't do gas work. We are fully insured.",
+    "We don't do plumbing.",
+    "We don't do gas work and we are fully insured.",
+  ])('still requires approval for unrelated claims: %s', async (text) => {
+    const run = await runLeadTool('send_message', { text, template: null }, ALL, toolContext(leadCase()));
+    expect(run.refused).toMatch(/claim about the business/);
+  });
+
   it('lets a sentence about what the customer’s own quote covers stand once read_quote read it', async () => {
     const c = ctx();
     c.state.quotePence = [12000];

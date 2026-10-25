@@ -108,10 +108,42 @@ describe('the knowledge base page', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Approve' }));
     expect(calls.find((call) => call.method === 'POST')).toMatchObject({
       path: expect.stringContaining(`/v1/desk/knowledge/${area.id}/approve`),
-      body: { versionId: area.draft!.versionId },
+      body: { versionId: area.draft!.versionId, question: area.draft!.question, words: area.draft!.words },
     });
     const insured = screen.getByRole('listitem', { name: 'Are you insured?' });
     expect(within(insured).getByRole('button', { name: 'Approve' })).toBeDisabled();
+  });
+
+  it('opens each edit with refreshed values and preserves an active edit', async () => {
+    const entries = [structuredClone(insurance), structuredClone(area)];
+    at('operator', {
+      ...answer('deskKnowledge', { entries }),
+      ...answer('deskKnowledgeFactCheck', insurance, { entryId: insurance.id }),
+    });
+    await screen.findByRole('listitem', { name: area.question });
+    entries[1] = {
+      ...area,
+      question: 'Do you cover Derby?',
+      draft: { ...area.draft!, question: 'Do you cover Derby?', words: 'Yes, Derby is covered.' },
+    };
+    const insured = screen.getByRole('listitem', { name: insurance.question });
+    await userEvent.click(within(insured).getByRole('button', { name: 'Facts checked' }));
+    const refreshed = await screen.findByRole('listitem', { name: 'Do you cover Derby?' });
+    await userEvent.click(within(refreshed).getByRole('button', { name: 'Edit' }));
+    const field = within(refreshed).getByRole('textbox', { name: 'The customer’s question' });
+    expect(field).toHaveValue('Do you cover Derby?');
+    expect(within(refreshed).getByRole('textbox', { name: 'Our answer' })).toHaveValue(
+      'Yes, Derby is covered.',
+    );
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Do you cover Arnold?');
+    await userEvent.click(within(insured).getByRole('button', { name: 'Facts checked' }));
+    expect(field).toHaveValue('Do you cover Arnold?');
+    await userEvent.click(within(refreshed).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(refreshed).getByRole('button', { name: 'Edit' }));
+    expect(within(refreshed).getByRole('textbox', { name: 'The customer’s question' })).toHaveValue(
+      'Do you cover Derby?',
+    );
   });
 
   it('adds a draft and says why a refusal came back', async () => {

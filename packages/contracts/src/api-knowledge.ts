@@ -88,7 +88,11 @@ export const KnowledgeEditRequest = z
 export type KnowledgeEditRequest = z.infer<typeof KnowledgeEditRequest>;
 
 /** The draft being approved, so a draft rewritten since the page was read is not approved unseen. */
-export const KnowledgeApproveRequest = z.strictObject({ versionId: id });
+export const KnowledgeApproveRequest = z.strictObject({
+  versionId: id,
+  question: z.string(),
+  words: z.string(),
+});
 export type KnowledgeApproveRequest = z.infer<typeof KnowledgeApproveRequest>;
 
 export const KNOWLEDGE_ROUTES = {

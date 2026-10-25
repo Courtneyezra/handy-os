@@ -260,13 +260,32 @@ function EntryCard({
               size="sm"
               block={false}
               disabled={busy || entry.factCheck === 'needed'}
-              onClick={() => approve.mutate({ versionId: entry.draft!.versionId }, { onError })}
+              onClick={() =>
+                approve.mutate(
+                  {
+                    versionId: entry.draft!.versionId,
+                    question: entry.draft!.question,
+                    words: entry.draft!.words,
+                  },
+                  { onError },
+                )
+              }
             >
               Approve
             </Button>
           ) : null}
           {canEdit ? (
-            <Button size="sm" variant="ghost" block={false} disabled={busy} onClick={() => setEditing(true)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              block={false}
+              disabled={busy}
+              onClick={() => {
+                setQuestion(entry.draft?.question ?? entry.approved?.question ?? entry.question);
+                setWords(entry.draft?.words ?? entry.approved?.words ?? '');
+                setEditing(true);
+              }}
+            >
               Edit
             </Button>
           ) : null}

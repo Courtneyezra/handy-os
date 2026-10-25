@@ -121,12 +121,12 @@ export function mountKnowledge(ctx: OpsContext): void {
 
   opsWrite(ctx, 'deskKnowledgeApprove', async ({ scope, principal, now, params, body }) => {
     const id = entryId(params);
-    const { versionId } = body as KnowledgeApproveRequest;
+    const reviewed = body as KnowledgeApproveRequest;
     const entry = await refused(() =>
       approveKnowledgeEntry(
         scope,
         id,
-        versionId,
+        reviewed,
         partyActor(principal.partyId),
         (_signs, topic) => can(principal, kbApproveCapability(topic)),
         now,

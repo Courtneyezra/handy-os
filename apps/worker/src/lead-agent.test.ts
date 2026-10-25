@@ -206,7 +206,7 @@ describe('the lead agent in the worker', () => {
     const approved = await withBusiness(t.db, business, async (scope) => {
       const area = (await listKnowledgeBase(scope)).find((e) => e.key === 'area_covered')!;
       await markKnowledgeFactChecked(scope, area.id, by);
-      return approveKnowledgeEntry(scope, area.id, area.draft!.versionId, by, () => true);
+      return approveKnowledgeEntry(scope, area.id, area.draft!, by, () => true);
     });
     const phone = mobile();
     const client = scriptedLead(['Is it a mixer tap with one lever?']);

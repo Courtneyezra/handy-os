@@ -856,7 +856,7 @@ async function preparePlay(
         const entry = entries.find((e) => e.key === key);
         if (!entry?.draft) throw new Error(`setup: no seeded knowledge-base draft "${key}" to approve`);
         if (entry.factCheck === 'needed') await markKnowledgeFactChecked(scope, entry.id, by);
-        await approveKnowledgeEntry(scope, entry.id, entry.draft.versionId, by, () => true);
+        await approveKnowledgeEntry(scope, entry.id, entry.draft, by, () => true);
       }
     });
     notes.push(`knowledge base: approved ${signed.join(', ')}`);

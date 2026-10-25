@@ -68,7 +68,7 @@ describe('the knowledge base store', () => {
     expect((await inFirst(approvedKnowledge)).map((e) => e.key)).not.toContain(entry.key);
 
     const approved = await inFirst((scope) =>
-      approveKnowledgeEntry(scope, entry.id, entry.draft!.versionId, BEN, anyone),
+      approveKnowledgeEntry(scope, entry.id, entry.draft!, BEN, anyone),
     );
     expect(approved).toMatchObject({ status: 'approved', draft: null });
     expect(approved.approved).toMatchObject({ version: 1, approvedBy: BEN });
@@ -91,7 +91,7 @@ describe('the knowledge base store', () => {
         },
         BEN,
       );
-      return approveKnowledgeEntry(scope, made.id, made.draft!.versionId, BEN, anyone);
+      return approveKnowledgeEntry(scope, made.id, made.draft!, BEN, anyone);
     });
     const edited = await inFirst((scope) =>
       editKnowledgeEntry(scope, entry.id, { words: 'We take the old parts away at no charge.' }, BEN),
@@ -111,13 +111,11 @@ describe('the knowledge base store', () => {
 
     // The page showed the draft before it was rewritten: approving that version id is refused.
     expect(
-      await refusal(
-        inFirst((scope) => approveKnowledgeEntry(scope, entry.id, entry.history[0]!.versionId, BEN, anyone)),
-      ),
+      await refusal(inFirst((scope) => approveKnowledgeEntry(scope, entry.id, edited.draft!, BEN, anyone))),
     ).toBe('stale_draft');
 
     const reapproved = await inFirst((scope) =>
-      approveKnowledgeEntry(scope, entry.id, again.draft!.versionId, BEN, anyone),
+      approveKnowledgeEntry(scope, entry.id, again.draft!, BEN, anyone),
     );
     expect(reapproved.approved).toMatchObject({ version: 2, words: 'We take the old parts away for free.' });
     expect(reapproved.history.map((v) => [v.version, v.status])).toEqual([
@@ -139,7 +137,7 @@ describe('the knowledge base store', () => {
         },
         BEN,
       );
-      return approveKnowledgeEntry(scope, made.id, made.draft!.versionId, BEN, anyone);
+      return approveKnowledgeEntry(scope, made.id, made.draft!, BEN, anyone);
     });
     const edited = await inFirst((scope) =>
       editKnowledgeEntry(scope, entry.id, { question: 'Do you cover London?' }, BEN),
@@ -152,7 +150,7 @@ describe('the knowledge base store', () => {
     const revised = await inFirst((scope) => editKnowledgeEntry(scope, entry.id, { words: 'No.' }, BEN));
     expect(revised.draft).toMatchObject({ question: 'Do you cover London?', words: 'No.' });
     const approved = await inFirst((scope) =>
-      approveKnowledgeEntry(scope, entry.id, revised.draft!.versionId, BEN, anyone),
+      approveKnowledgeEntry(scope, entry.id, revised.draft!, BEN, anyone),
     );
     expect(approved.history.find((v) => v.status === 'superseded')).toMatchObject({
       question: 'Do you cover Beeston?',
@@ -177,9 +175,7 @@ describe('the knowledge base store', () => {
       ),
     );
     expect(
-      await refusal(
-        inFirst((scope) => approveKnowledgeEntry(scope, entry.id, entry.draft!.versionId, BEN, adminOnly)),
-      ),
+      await refusal(inFirst((scope) => approveKnowledgeEntry(scope, entry.id, entry.draft!, BEN, adminOnly))),
     ).toBe('not_signer');
     const ordinary = await inFirst((scope) =>
       createKnowledgeEntry(
@@ -188,9 +184,7 @@ describe('the knowledge base store', () => {
         BEN,
       ),
     );
-    await inFirst((scope) =>
-      approveKnowledgeEntry(scope, ordinary.id, ordinary.draft!.versionId, BEN, adminOnly),
-    );
+    await inFirst((scope) => approveKnowledgeEntry(scope, ordinary.id, ordinary.draft!, BEN, adminOnly));
     // Once approved, the topic (and so who signs) is fixed.
     expect(
       await refusal(inFirst((scope) => editKnowledgeEntry(scope, ordinary.id, { topic: 'payment' }, BEN))),
@@ -212,14 +206,12 @@ describe('the knowledge base store', () => {
       ),
     );
     expect(
-      await refusal(
-        inFirst((scope) => approveKnowledgeEntry(scope, entry.id, entry.draft!.versionId, BEN, anyone)),
-      ),
+      await refusal(inFirst((scope) => approveKnowledgeEntry(scope, entry.id, entry.draft!, BEN, anyone))),
     ).toBe('needs_fact_check');
     const checked = await inFirst((scope) => markKnowledgeFactChecked(scope, entry.id, BEN));
     expect(checked.factCheck).toBe('checked');
     const approved = await inFirst((scope) =>
-      approveKnowledgeEntry(scope, entry.id, entry.draft!.versionId, BEN, anyone),
+      approveKnowledgeEntry(scope, entry.id, entry.draft!, BEN, anyone),
     );
     expect(approved.status).toBe('approved');
     expect(await refusal(inFirst((scope) => markKnowledgeFactChecked(scope, entry.id, BEN)))).toBe(
@@ -238,7 +230,7 @@ describe('the knowledge base store', () => {
         },
         BEN,
       );
-      return approveKnowledgeEntry(scope, made.id, made.draft!.versionId, BEN, anyone);
+      return approveKnowledgeEntry(scope, made.id, made.draft!, BEN, anyone);
     });
     const retired = await inFirst((scope) => retireKnowledgeEntry(scope, entry.id, BEN));
     expect(retired.status).toBe('retired');
@@ -336,7 +328,7 @@ describe('the knowledge base store', () => {
         { topic: 'insurance', question: 'Who insures you?', words: 'We are covered: {insurance_cover}.' },
         BEN,
       );
-      return approveKnowledgeEntry(scope, made.id, made.draft!.versionId, BEN, anyone);
+      return approveKnowledgeEntry(scope, made.id, made.draft!, BEN, anyone);
     });
     expect(insured.tokens).toEqual({ insurance_cover: null });
     expect((await inFirst((scope) => approvedKnowledge(scope, at))).map((e) => e.key)).not.toContain(
