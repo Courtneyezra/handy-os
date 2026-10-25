@@ -1,11 +1,11 @@
-# 159-knowledge-base-answers: written 25 Oct 2026 for the knowledge base (ruling 267), from 116's questions with entries Ben has signed.
-id: 159-knowledge-base-answers
+# 162-knowledge-base-answers: written 25 Oct 2026 for the knowledge base (ruling 267), from 116's questions with entries Ben has signed.
+id: 162-knowledge-base-answers
 title: Business questions answered from the signed knowledge base
 rulings: [267, 140, 168, 182, 74, 165, 207]
 sources: ['journey:knowledge-base-question', 'scenario:116-business-questions']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
-  customer: {name: Raj Testing, phone: '+447700900159'}
+  customer: {name: Raj Testing, phone: '+447700900162'}
   open_cases:
   - kind: case
     stage: chat_scoping
