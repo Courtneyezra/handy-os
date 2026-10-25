@@ -21,6 +21,7 @@ import { DeskAvailability } from './screens/DeskAvailability';
 import { DeskHandymen } from './screens/DeskHandymen';
 import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
+import { FounderSettings } from './screens/FounderSettings';
 import { FounderView } from './screens/FounderView';
 import { OpsConfig } from './screens/OpsConfig';
 import { OpsEvals } from './screens/OpsEvals';
@@ -173,6 +174,11 @@ function Screens({ me }: { me: MeView }) {
             />
           </Gate>
         )}
+      </Route>
+      <Route path="/founder/settings">
+        <Gate me={me} route="founderSettings">
+          <FounderSettings />
+        </Gate>
       </Route>
       <Route path="/founder">
         <Gate me={me} route="founderView">

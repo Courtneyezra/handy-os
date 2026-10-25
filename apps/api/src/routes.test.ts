@@ -264,6 +264,9 @@ describe('every route under /v1', () => {
       ['founderView', 'handyman'],
       ['founderView', 'operator'],
       ['founderView', 'customer'],
+      ['founderSettings', 'handyman'],
+      ['founderSettings', 'operator'],
+      ['founderSettings', 'customer'],
       ['jobFileUpload', 'operator'],
       ['jobFileUpload', 'customer'],
       ['jobFileStored', 'operator'],
@@ -3336,6 +3339,49 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     const appliedAt = people.findIndex((person) => person.partyId === fixtures.first.otherHandyman);
     expect(onboardedAt).toBeGreaterThanOrEqual(0);
     expect(onboardedAt).toBeLessThan(appliedAt);
+  });
+
+  it('shows the owner the settings as they stand, read only, with who changed what', async () => {
+    const before = await read('founderSettings', { as: 'owner', in: seeded.second });
+    expect(before.groups.map((group) => group.title)).toEqual([
+      'Voice and wording',
+      'Calls',
+      'Quotes and prices',
+      'Where we work and what we do',
+      'Customer policies',
+    ]);
+    const setting = (view: typeof before, id: string) =>
+      view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(18);
+    expect(setting(before, 'deposit')).toMatchObject({
+      source: 'default',
+      signer: 'ben',
+      summary: 'All of the materials and 30% of the labour; 3% off paid in full',
+      lastChange: null,
+    });
+    expect(setting(before, 'refund_limit')).toMatchObject({
+      source: 'code',
+      summary: 'Ben decides refunds up to £250 on a job',
+    });
+    expect(setting(before, 'price_card').facts).toContainEqual({
+      label: 'Emergency rate',
+      value: 'not set: emergency quoting is off',
+    });
+
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      await writeSetting(scope, {
+        key: 'pricing.deposit_percent',
+        value: 40,
+        by: partyActor(seeded.second.parties.operator),
+      });
+      await writeSetting(scope, { key: 'pricing.deposit_percent', value: 35, by: systemActor('test') });
+    });
+    const after = await read('founderSettings', { as: 'owner', in: seeded.second });
+    expect(setting(after, 'deposit')).toMatchObject({
+      source: 'set',
+      summary: 'All of the materials and 35% of the labour; 3% off paid in full',
+      lastChange: { by: 'The system', versions: 2 },
+    });
   });
 
   it('counts the last closed week and month for the owner, and does not invent a review', async () => {
