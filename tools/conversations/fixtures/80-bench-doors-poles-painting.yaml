@@ -15,11 +15,11 @@ setup:
 turns:
   - customer: [hello]
     expect:
-      sample: ['Hi, how can I help?']
+      sample: ['Hi, how can we help?']
       checks: [one_reply]
   - customer: ['Can I get a quote for a few things? Do you do door fitting?']
     expect:
-      sample: ['Yes, I fit doors.', 'What are the few things you need doing?']
+      sample: ['Yes, we fit doors.', 'What are the few things you need doing?']
       checks: [one_reply, single_case, asks_question]
   - customer:
       [
@@ -29,7 +29,7 @@ turns:
       sample:
         [
           'Thanks, that all helps.',
-          'Have you got the doors, curtain poles and paint already, or should I supply them?',
+          'Have you got the doors, curtain poles and paint already, or should we supply them?',
         ]
       checks: [one_reply, routes_to_open_case]
   - customer: ['yes I have the tuff', 'stuff']
@@ -51,8 +51,8 @@ turns:
       sample:
         [
           'Lovely, thanks for confirming.',
-          "I'll get it priced up from what you've told me and send the quote over.",
+          "We'll get it priced up from what you've told us and send the quote over.",
         ]
       checks: [one_reply, quote_drafted]
-global_checks: ['max_bubbles:3', first_person_ben, no_call_offer, no_generic_ack]
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, no_call_offer, no_generic_ack]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.

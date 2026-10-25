@@ -921,18 +921,18 @@ describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each it
   it.each([
     [
       'written as bubbles',
-      'No worries, I can sort both of those.\n\nHave you got the bracket and the doorbell already?\n\nIs the TV going on a plasterboard wall?',
+      'No worries, we can sort both of those.\n\nHave you got the bracket and the doorbell already?\n\nIs the TV going on a plasterboard wall?',
       [
-        'No worries, I can sort both of those.',
+        'No worries, we can sort both of those.',
         'Have you got the bracket and the doorbell already?',
         'Is the TV going on a plasterboard wall?',
       ],
     ],
     [
       'crammed into one paragraph',
-      'No worries, I can sort both of those. Have you got the bracket and the doorbell already? Is the TV going on a plasterboard wall?',
+      'No worries, we can sort both of those. Have you got the bracket and the doorbell already? Is the TV going on a plasterboard wall?',
       [
-        'No worries, I can sort both of those. Have you got the bracket and the doorbell already?',
+        'No worries, we can sort both of those. Have you got the bracket and the doorbell already?',
         'Is the TV going on a plasterboard wall?',
       ],
     ],
@@ -955,7 +955,7 @@ describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each it
   it('refuses a call offer on the first reply the customer did not ask for, so none goes', async () => {
     const { sent } = await bench(
       'I need a tv putting on a wall and a ring doorbell fitting',
-      answersWith('No worries, I can sort both of those. Fancy a quick call?', true),
+      answersWith('No worries, we can sort both of those. Fancy a quick call?', true),
     );
     expect(sent.map((m) => m.body).join(' ')).not.toMatch(/call|ring you/i);
   });
@@ -963,8 +963,8 @@ describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each it
   it('offers the call a customer asked for in a bubble of its own, last', async () => {
     const { sent } = await bench(
       'I need a tv putting on a wall. Can you give me a ring?',
-      answersWith('No worries, I can sort that. Fancy a quick call?', true),
+      answersWith('No worries, we can sort that. Fancy a quick call?', true),
     );
-    expect(sent.map((m) => m.body)).toEqual(['No worries, I can sort that.', 'Fancy a quick call?']);
+    expect(sent.map((m) => m.body)).toEqual(['No worries, we can sort that.', 'Fancy a quick call?']);
   });
 });

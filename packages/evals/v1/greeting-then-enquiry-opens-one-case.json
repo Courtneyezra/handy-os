@@ -21,7 +21,7 @@
               "id": "greeted-back",
               "title": "They get the greeting line back, asking what they need",
               "replied": true,
-              "says": ["^Hi, how can I help\\?$"],
+              "says": ["^Hi, how can we help\\?$"],
               "noPrice": true
             },
             {

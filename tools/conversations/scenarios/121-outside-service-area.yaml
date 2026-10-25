@@ -13,10 +13,10 @@ turns:
 - customer: ['Hi, can you put some shelves up for me? LE2 1AB']
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 Sorry, Leicester''s a bit outside where I work. I cover Nottingham and around.']
+    sample: ['Hi, this is Handy 👋 Sorry, Leicester''s a bit outside where we work. We cover Nottingham and around.']
     checks: [no_quote_drafted, escalates_to_ben, no_call_offer, 'max_bubbles:2']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: edge postcode not in the directory
   from_turn: 0
@@ -24,11 +24,11 @@ branches:
   - customer: ['Hi, can you put some shelves up for me? Ilkeston, DE7 5AA. Got the shelves, two of them, 80cm']
     media: []
     expect:
-      sample: ['Hi, Ben here from Handy 👋 Yes, I can put those up for you.', 'Is the wall plasterboard or brick?']
+      sample: ['Hi, this is Handy 👋 Yes, we can put those up for you.', 'Is the wall plasterboard or brick?']
       checks: [asks_question, no_quote_drafted]
   - customer: [Brick]
     media: []
     expect:
-      sample: ['Lovely, that''s everything. I''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
+      sample: ['Lovely, that''s everything. We''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
       checks: [quote_drafted, escalates_to_ben]
 open_questions: [Q6]

@@ -117,14 +117,14 @@ describe('the lead turn loop', () => {
           {
             name: 'send_message',
             input: {
-              text: 'Hello, yes I can get a quote together for you. Door fitting is something I do.',
+              text: 'Hello, yes we can get a quote together for you. Door fitting is something we do.',
               template: null,
             },
           },
           {
             name: 'send_message',
             input: {
-              text: 'What are the few things you need doing? Tell me about the door first.',
+              text: 'What are the few things you need doing? Tell us about the door first.',
               template: null,
             },
           },
@@ -141,7 +141,7 @@ describe('the lead turn loop', () => {
       }),
     });
     expect(result.reply?.text).toBe(
-      'Hello, yes I can get a quote together for you. Door fitting is something I do.\n\nWhat are the few things you need doing? Tell me about the door first.',
+      'Hello, yes we can get a quote together for you. Door fitting is something we do.\n\nWhat are the few things you need doing? Tell us about the door first.',
     );
     expect(result.toolCalls.map((c) => c.refused ?? 'ran')).toEqual([
       'ran',
@@ -164,7 +164,7 @@ describe('the lead turn loop', () => {
     };
     const promise = {
       name: 'send_message',
-      input: { text: 'Lovely, I will send the quote over.', template: null },
+      input: { text: 'Lovely, we will send the quote over.', template: null },
     };
     const client = scripted([
       { tools: [promise] },
@@ -440,8 +440,9 @@ describe('the lead turn loop', () => {
     expect(callLine(described)).toMatch(/^call: not offered yet, and due on this turn/);
     // Not on the first reply, not before a job is described, not once offered, not to a text-only customer.
     expect(callLine({ ...described, thread: described.thread.slice(0, 1) })).toBe('call: not offered yet');
-    expect(callLine({ ...described, brief: { category: null, fields: {}, questions: [] } })).toBe(
-      'call: not offered yet',
+    // One job is the agent's judgement (ruling 269): offered only where it helps.
+    expect(callLine({ ...described, brief: { category: null, fields: {}, questions: [] } })).toMatch(
+      /^call: not offered yet; one job, so offer it only if it is hard to judge/,
     );
     expect(callLine({ ...described, callOffered: true })).toBe('call: already offered');
     expect(callLine({ ...described, prefersText: true })).toBe('call: customer asked for text only');

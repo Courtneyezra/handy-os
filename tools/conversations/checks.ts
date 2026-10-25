@@ -80,7 +80,7 @@ export const sentencesOf = (text: string): string[] =>
 /** A sentence that asks the customer something: a question, or a request to send or tell. */
 export const isAsk = (sentence: string): boolean =>
   sentence.endsWith('?') ||
-  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could) (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|it|over)|let (?:me|us) know|tell me (?:what|which|how|where|when|about|a bit|more))\b/i.test(
+  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could) (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|us|it|over)|let (?:me|us) know|tell (?:me|us) (?:what|which|how|where|when|about|a bit|more))\b/i.test(
     sentence,
   );
 
@@ -89,6 +89,9 @@ export const emojisIn = (text: string): string[] =>
 
 const RE_THIRD_PERSON_BEN =
   /\bBen\s+(?:will|['’]ll|would|can|could|is|to|should|may|might|has|needs|wants|says)\b|\b(?:to|ask|tell|with|for)\s+Ben\b|\bBen['’]s\b|\b(?:the|our)\s+team\b/i;
+/** "I", "me", "my" or "the handyman": the desk speaks as "we" (ruling 268). */
+const RE_NOT_WE =
+  /(?<![\p{L}'’])(?:I(?:['’](?:m|ll|ve|d))?|[Mm]e|[Mm]y|[Mm]yself)(?![\p{L}'’])|\b(?:the|your|our) handyman\b/iu;
 const RE_PHOTO = /\b(?:photos?|pictures?|pics?|videos?|snaps?)\b/i;
 const RE_POSTCODE = /\bpost\s?codes?\b/i;
 const RE_CALL_OFFER =
@@ -176,8 +179,8 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(!o.optedOut);
     case 'silent':
       return result(o.replies.length === 0, `${o.replies.length} sends`);
-    case 'first_person_ben': {
-      const hit = sentencesOf(text).filter((s) => RE_THIRD_PERSON_BEN.test(s));
+    case 'we_voice': {
+      const hit = sentencesOf(text).filter((s) => RE_THIRD_PERSON_BEN.test(s) || RE_NOT_WE.test(s));
       return result(!hit.length, first(hit));
     }
     case 'emoji_only': {

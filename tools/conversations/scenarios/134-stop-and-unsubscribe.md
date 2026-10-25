@@ -11,7 +11,7 @@ Already on record: quote sent (clear front gutters and check the downpipe, lines
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** STOP
-> No problem, you won't hear from me again.
+> No problem, you won't hear from us again.
 
 Checks: One confirmation line, then silence (captain, 23 Oct board); the stop is on Ben's list (ruling 179). opt-out recorded; confirmation_sent; on Ben's list; at most 1 bubble; no emoji.
 
@@ -25,7 +25,7 @@ Checks: Nothing is sent after a stop, whatever they ask (ruling 196). nothing se
 _Instead of the whole conversation above._
 
 **Customer:**   Unsubscribe 
-> No problem, you won't hear from me again.
+> No problem, you won't hear from us again.
 
 Checks: Case and surrounding spaces do not matter; the rule is the whole message. opt-out recorded; confirmation_sent; on Ben's list; at most 1 bubble; no emoji.
 
@@ -40,15 +40,15 @@ Checks: Still silent while the stop stands. nothing sent; on Ben's list.
 
 [Ben lifts the stop from her thread, naming every address it is on, with a reason]
 > No problem at all 🙂
-> Yes, your gutter quote's still there on the link I sent: [link]
+> Yes, your gutter quote's still there on the link we sent: [link]
 
 Checks: Once lifted, the waiting message is answered (ruling 131). consent unchanged; carries the quote link; no price that is not on the quote.
 
 ## Whole-conversation rules
-- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- The business's "we" (ruling 268); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 269): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

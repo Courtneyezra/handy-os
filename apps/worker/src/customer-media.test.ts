@@ -423,7 +423,7 @@ it('keeps an unsupported voice note visible and sends the honest fallback once, 
   // One reply, its bubbles each a WhatsApp of their own: the answer, then the fallback, once.
   expect(sent.map((m) => m.body)).toEqual([
     'Thanks for what you sent. What is the postcode for the job?',
-    "I can't listen to voice notes here. Can you type it out for me?",
+    "We can't listen to voice notes here. Can you type it out for us?",
   ]);
   const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
   expect(held!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({

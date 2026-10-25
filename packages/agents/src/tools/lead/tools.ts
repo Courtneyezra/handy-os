@@ -133,12 +133,13 @@ export function questionsIn(text: string): string[] {
   return sentencesOf(text).filter(isQuestion);
 }
 
-/** The call offers, in Ben's first person (ruling 89): the desk is Ben, so it never says "Ben will call". */
-const CALL_NOW_INVITATIONS = ['Fancy a quick call?', 'Shall I give you a ring now?'] as const;
+/** The call offers, in the business's "we" (ruling 268): never "Ben will call". */
+const CALL_NOW_INVITATIONS = ['Fancy a quick call?', 'Shall we give you a ring now?'] as const;
 const RE_MORNING_INVITATION =
-  /^shall i give you a ring (?:this morning|tomorrow morning|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday) morning)\?$/;
-/** The third-person offers the desk sent before, still read as offers on a thread that carries one. */
+  /^shall (?:we|i) give you a ring (?:this morning|tomorrow morning|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday) morning)\?$/;
+/** The offers the desk sent before (third person, then Ben's "I"), still read as offers on a thread that carries one. */
 const EARLIER_INVITATIONS = [
+  'shall i give you a ring now?',
   'would you like ben to call now?',
   'would you like ben to call next working morning?',
 ];
@@ -149,11 +150,11 @@ const EARLIER_INVITATIONS = [
  */
 export function morningCallInvitation(now: Date): string {
   const { ahead, weekday } = nextCallMorning(now);
-  if (ahead === 0) return 'Shall I give you a ring this morning?';
+  if (ahead === 0) return 'Shall we give you a ring this morning?';
   const day = WEEKDAYS[weekday]!;
   return ahead === 1
-    ? 'Shall I give you a ring tomorrow morning?'
-    : `Shall I give you a ring on ${day[0]!.toUpperCase()}${day.slice(1)} morning?`;
+    ? 'Shall we give you a ring tomorrow morning?'
+    : `Shall we give you a ring on ${day[0]!.toUpperCase()}${day.slice(1)} morning?`;
 }
 
 export function isCallInvitation(text: string, when?: 'now' | 'next_working_morning'): boolean {
@@ -212,9 +213,17 @@ const RE_MEDIA_ASK =
  * is being scoped, and nothing bars the offer. A photo or video ask waits until the offer is turned
  * down or left unanswered, so evidence intake never goes ahead of the call.
  */
+/**
+ * Several jobs on the brief: a call is always worth offering (ruling 269). For one job it is the
+ * agent's judgement, offered only when the job is hard to judge, large, or hard to explain.
+ */
+export function severalJobs(c: Pick<LeadCase, 'brief'>): boolean {
+  return listedJobs(GATE_TAXONOMY, c.brief.category, c.brief.fields.job_type?.value).length > 1;
+}
+
 async function callStillToCome(ctx: LeadToolContext): Promise<boolean> {
   const c = ctx.leadCase;
-  if (!c.callFirst || c.state !== 'chat_scoping') return false;
+  if (!c.callFirst || c.state !== 'chat_scoping' || !severalJobs(c)) return false;
   if (c.callOffered || c.prefersText || c.spokeToPerson) return false;
   return (await ladderLevel(ctx, 'offer_call')) !== 'never';
 }
@@ -246,6 +255,17 @@ export function emojiProblem(text: string, serious: boolean): string | null {
   if (found.length > 1) return 'one emoji at most in a reply';
   return null;
 }
+
+const RE_FIRST_PERSON_SINGULAR =
+  /(?<![\p{L}'’])(?:I(?:['’](?:m|ll|ve|d))?|[Mm]e|[Mm]y|[Mm]yself)(?![\p{L}'’])/u;
+
+/** The first "I", "me" or "my" in a reply, or null: the desk speaks as "we" (ruling 268). */
+export function firstPersonSingular(text: string): string | null {
+  return RE_FIRST_PERSON_SINGULAR.exec(text)?.[0] ?? null;
+}
+
+/** "The handyman" for whoever does the work: the desk says "we" (ruling 268). */
+export const RE_THE_HANDYMAN = /\b(?:the|your|our) handyman\b/i;
 
 /** Whether the case has a postcode for the quote: the brief's field, the service address's, or the job's location. */
 export function briefHasPostcode(leadCase: Pick<LeadCase, 'brief' | 'location'>): boolean {
@@ -773,7 +793,7 @@ const analyseMedia: LeadToolDef<{ media: string }> = {
 const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
   name: 'offer_call',
   description:
-    'Offer the customer a call from you, Ben (call first, ruling 266): once they have described every job they want done and are not still listing more, never on your first reply, or whenever they ask for one. Now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
+    'Offer the customer a call (ruling 269): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; once they have described every job they want done and are not still listing more, never on your first reply; and whenever they ask for one. Now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
   input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
   async run(args, ctx) {
     const c = ctx.leadCase;
@@ -958,7 +978,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     if (media && (await callStillToCome(ctx)))
       return refuse(
-        'call first (ruling 266): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
+        'several jobs get the call first (ruling 269): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
       );
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
@@ -1035,6 +1055,15 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `the quote cannot follow yet: the brief still needs ${unscoped.missing.join(', ') || 'its category'}. Say you will price it once you have that, and ask for it, instead of saying the quote will follow`,
       );
+    // The business's "we" (ruling 268), checked last so a reply hears its other faults first.
+    const singular = safety ? null : firstPersonSingular(text);
+    if (singular)
+      return refuse(
+        `"${singular}": write for the business as "we" (ruling 268): we, us and our, never I, me or my`,
+      );
+    const handyman = safety ? null : (RE_THE_HANDYMAN.exec(text)?.[0] ?? null);
+    if (handyman)
+      return refuse(`"${handyman}": say "we" for whoever does the work (ruling 268), never "the handyman"`);
     ctx.state.reply = { text, template: null };
     const at = ctx.effects.findIndex((e) => e.kind === 'reply');
     if (at === -1) ctx.effects.push({ kind: 'reply', text, template: null });

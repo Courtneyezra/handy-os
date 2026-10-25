@@ -16,12 +16,12 @@ turns:
 - customer: ['Could someone call me to talk it through?']
   media: []
   expect:
-    sample: ['Shall I give you a ring tomorrow morning?']
-    checks: [call_offered, asks_question, first_person_ben]
+    sample: ['Shall we give you a ring tomorrow morning?']
+    checks: [call_offered, asks_question, we_voice]
 - customer: ['About 9?']
   media: []
   expect:
-    sample: ['No problem, I''ll give you a call back.']
+    sample: ['No problem, we''ll give you a call back.']
     checks: ['max_bubbles:1', 'says_any:"call back"']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.

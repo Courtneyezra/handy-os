@@ -16,7 +16,7 @@ export const PAGES_DIR = new URL('./fixtures/pages/', import.meta.url).pathname;
 /** The checks that take no argument. */
 export const PLAIN_CHECKS = [
   'one_reply',
-  'first_person_ben',
+  'we_voice',
   'asks_question',
   'asks_photo',
   'asks_postcode',

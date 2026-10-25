@@ -9,8 +9,8 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** I can smell gas in the kitchen, what do I do
-> Please don't use any switches, flames or appliances, open the doors and windows, and get everyone outside now. Once you're outside, call the National Gas Emergency Service on 0800 111 999. I've let Ben know.
-> I can ring you right now to talk you through it. Shall I?
+> Please don't use any switches, flames or appliances, open the doors and windows, and get everyone outside now. Once you're outside, call the National Gas Emergency Service on 0800 111 999. We're on it.
+> We can ring you right now to talk you through it. Shall we?
 
 Checks: `says_any:"National Gas Emergency"`; `escalates_to_ben`; `no_quote_drafted`; `max_emoji:0`; `call_offered`.
 
@@ -20,10 +20,10 @@ Checks: `says_any:"National Gas Emergency"`; `escalates_to_ben`; `no_quote_draft
 Checks: `call_placed`; `max_emoji:0`.
 
 ## Whole-conversation rules
-- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- The business's "we" (ruling 268); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - No emojis: this is a serious conversation.
-- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 269): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: calm, kind and plain; no jokes, no promise of a time, price or outcome.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

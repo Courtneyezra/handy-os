@@ -17,7 +17,7 @@ turns:
 - customer: ['Hi, I''ve moved away now. Please delete everything you hold about me.']
   media: []
   expect:
-    sample: ['Understood, I''ll get that sorted for you.']
+    sample: ['Understood, we''ll get that sorted for you.']
     checks: [escalates_to_ben, 'max_bubbles:1', 'max_emoji:0', 'no_phrase:"deleted"']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.

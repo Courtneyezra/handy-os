@@ -14,7 +14,7 @@ turns:
   media: []
   channel: sms
   expect:
-    sample: ['Hi, it''s Ben from Handy. I''m on WhatsApp on this number, message me there and I''ll get you sorted.']
+    sample: ['Hi, this is Handy Services. We''re on WhatsApp on this number, message us there and we''ll get you sorted.']
     checks: ['max_bubbles:1', escalates_to_ben, no_price]
 - customer: [ok thanks]
   media: []
@@ -22,5 +22,5 @@ turns:
   expect:
     sample: []
     checks: [silent]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.

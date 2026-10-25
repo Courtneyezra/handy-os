@@ -1,7 +1,7 @@
 # 108-hesitates-over-photo (drafted as 08): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 108-hesitates-over-photo
 title: Customer hesitates over a photo
-rulings: [3, 19, 167, captain-23oct, PRD-R10]
+rulings: [3, 19, 167, captain-23oct, PRD-R10, 268, 269]
 sources: ['data:golden-conversations/01-two-jobs-has-parts.md (no-photo branch)']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -12,18 +12,13 @@ turns:
 - customer: ['Hi, can you fix a sticking back door? It''s dropped and catches on the frame']
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 Yes, I can sort that.', 'Is it a wooden door or a uPVC one?']
+    sample: ['Hi, this is Handy 👋 Yes, we can sort that.', 'Is it a wooden door or a uPVC one?']
     checks: [asks_question, no_call_offer, call_task_raised]
 - customer: [uPVC]
   media: []
   expect:
-    sample: [Thanks., 'Fancy a quick call?']
-    # Ruling 266: the call offer goes on its own; the photo is asked once the call is turned down.
-    checks: [no_photo_ask, call_offered]
-- customer: ['I''d rather just text if that''s ok']
-  media: []
-  expect:
-    sample: ['No worries at all.', 'If you can send a quick video of the door catching, that''s best for pricing it.']
+    sample: [Thanks., 'If you can send a quick video of the door catching, that''s best for pricing it.']
+    # Ruling 269: one small clear job gets no call offer, so the photo ask comes once it is described.
     checks: [asks_photo, no_call_offer]
 - customer: ['Do I have to? Not great with my phone']
   media: []
@@ -38,7 +33,7 @@ turns:
 - customer: [NG4 2FF]
   media: []
   expect:
-    sample: [Cheers. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, no_photo_ask]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.

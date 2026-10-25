@@ -21,8 +21,8 @@
  *
  * No line of the DESK's own promises to come back to the customer (the captain's ruling, 18 Sep 2026:
  * "remove that line entirely"). That ruling governs what the desk writes, not Ben's signed lines: his
- * complaint, refund and trust lines end "I'll come back to you", and they stand as he wrote them
- * (answer 205). Where the desk cannot answer something (money, a date change, a question we have
+ * complaint, refund and trust lines end "come back to you", and they stand as he wrote them (answer
+ * 205), in the business's "we" (answer 268). Where the desk cannot answer something (money, a date change, a question we have
  * no source for, scoping that is not converging, a reply that could not be written) that part is
  * held for Ben and the desk says nothing about it: the item is on his card, and the customer hears
  * only what the reply can answer, or nothing (service/hold-reasons.ts `FIXED_LINE_FOR`, desk.ts).
@@ -37,12 +37,12 @@
  * the customer's value in them (answer 253; service/detail-change.ts `readBackLine`, `updatedLine`,
  * `leftLine`), which is why a `FixedLine` may also be a `read_back` or a `details_answer`.
  *
- * Every line is Ben's own voice, because the desk is Ben (brand-voice/whatsapp-comms.md, "Who you
- * are"): none names Ben, the office or the team in the third person. The five knowledge-base
+ * Every line speaks for the business as "we" (answer 268, superseding Ben's first person of answer
+ * 89): none names Ben, the office or the team in the third person, and none says "I". The five knowledge-base
  * defaults close with his "Thanks / Ben" sign-off, which is theirs to keep whatever the composer
  * does around them (answers 89, 190); the short lines are woven into a reply and carry none. What
  * the composer signs off itself is answer 190's rule, in `composer.ts`: a reply that closes
- * something, and nothing in the back-and-forth between. `first_contact_ack` introduces him in the first person ("Ben here"), which is not the third person.
+ * something, and nothing in the back-and-forth between. `first_contact_ack` introduces the business ("this is Handy Services").
  *
  * One line says what arrived and when, from the turns themselves, so no model is needed to write
  * it: a thanks for media that arrived well before the turn being answered says it is late and goes
@@ -72,18 +72,18 @@ export type FixedLineKind =
   | 'greeting';
 
 export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
-  voice_note_unavailable: "I can't listen to voice notes here. Can you type it out for me?",
-  customer_media_unavailable: "I couldn't open that. Can you send it again or type it out?",
+  voice_note_unavailable: "We can't listen to voice notes here. Can you type it out for us?",
+  customer_media_unavailable: "We couldn't open that. Can you send it again or type it out?",
   gas: "We don't do gas work. You'll need a Gas Safe registered engineer for this.\n\nThanks\nBen",
   asbestos: "We don't do asbestos work. You'll need an asbestos specialist for this.\n\nThanks\nBen",
   complaint:
-    "Sorry to hear that. I'll go through what's happened and come back to you myself.\n\nThanks\nBen",
-  refund: "I'll go through the job and the payment, then get back to you myself.\n\nThanks\nBen",
-  trust: "Fair question. I'll get you a proper answer and come back to you.\n\nThanks\nBen",
+    "Sorry to hear that. We'll go through what's happened and come back to you ourselves.\n\nThanks\nBen",
+  refund: "We'll go through the job and the payment, then get back to you ourselves.\n\nThanks\nBen",
+  trust: "Fair question. We'll get you a proper answer and come back to you.\n\nThanks\nBen",
   dates_with_quote: 'Dates come with your quote.',
   move_to_whatsapp: "You can WhatsApp us on this number too, if that's easier.",
-  first_contact_ack: 'Hi, Ben here from Handy Services.',
-  callback_to_ben: "No problem, I'll give you a call back.",
+  first_contact_ack: 'Hi, this is Handy Services.',
+  callback_to_ben: "No problem, we'll give you a call back.",
   late_media_ack: 'Thanks for what you sent earlier, sorry for the slow reply.',
   lead_time: "We're usually able to get to you within a few days, depending on the job and where you are.",
   // The missed-call text's own stem (channels/missed-call.ts fills the name and the job), until an
@@ -94,25 +94,25 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // The two lines after a bridged call that did not connect (bridge/bridge-follow-up.ts; the
   // captain's answer 250, 28 Sep 2026): Ben missed the ring and the one retry, so the customer is
   // told he is on a job and picks a time; Ben answered and the customer did not, so they are asked
-  // when suits, or to send photos. His ruling says "Ben is on a job"; the desk speaks as Ben (the
-  // rule above: no line names him in the third person), so the default says it as "I'm on a job",
-  // which tells the customer the same thing. The next three free call slots are numbered under
+  // when suits, or to send photos. His ruling says "Ben is on a job"; the desk speaks as "we" (the
+  // rule above, answer 268: no line names him in the third person), so the default says it as
+  // "we're on a job", which tells the customer the same thing. The next three free call slots are numbered under
   // either by the send path, never written into the stem. No timing word, by his ruling: never
   // "within the hour" or "shortly". Any-admin class, the default going until a row is reviewed
   // (`BRIDGE_BEN_MISSED_LINE_ID`, `BRIDGE_CUSTOMER_MISSED_LINE_ID`).
-  bridge_ben_missed: "Sorry, I'm on a job at the moment and couldn't pick up. When suits for a call back?",
+  bridge_ben_missed: "Sorry, we're on a job at the moment and couldn't pick up. When suits for a call back?",
   bridge_customer_missed: 'Sorry we missed you, when suits for a call? Or you can send photos here.',
   // The one reply a message the case router sent to Ben first gets (PRD requirement 2; WP1): an
   // acknowledgement and nothing beyond it. No timing word, no promise of a visit, and no promise to
   // come back (the captain's ruling, 18 Sep 2026): Ben's card is what keeps it.
-  escalation_ack: "Thanks, I've got your message and I'm looking at it now.",
+  escalation_ack: "Thanks, we've got your message and we're looking at it now.",
   // The one question the case router asks when a message could belong to more than one open case
   // and the words do not say which (WP1's still-ambiguous rule). A fixed line, so no model writes it.
   which_job: 'Which job is this about?',
   // The answer to a greeting and nothing else (the composer's own rule, `composer.ts`). The case
   // router sends it as the whole reply to a first contact that says only hello, so no model
   // writes it and no case is opened for a turn with nothing in it.
-  greeting: 'Hi, how can I help?',
+  greeting: 'Hi, how can we help?',
 };
 
 /** The five whose words are Ben's to review; a default for one of these sends in dry run only. The other kinds are Goal 1 wording and send live. */

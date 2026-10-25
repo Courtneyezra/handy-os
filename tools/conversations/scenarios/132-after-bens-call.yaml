@@ -18,10 +18,10 @@ turns:
   media:
   - {kind: photo, describe: two fence panels flat on the lawn next to a shed}
   expect:
-    sample: ['Cheers, I can see the two panels down by the shed.', That's everything I need. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ['Cheers, we can see the two panels down by the shed.', That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [no_postcode_ask, no_call_offer, quote_drafted, 'max_questions:0']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: photos never came up on the call
   from_turn: 0

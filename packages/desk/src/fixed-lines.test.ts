@@ -25,12 +25,12 @@ const entries = Object.entries(DEFAULT_FIXED_LINES) as Array<[FixedLineKind, str
 
 describe('the default fixed lines', () => {
   it.each([
-    ['first_contact_ack', 'Hi, Ben here from Handy Services.'],
-    ['voice_note_unavailable', "I can't listen to voice notes here. Can you type it out for me?"],
-    ['customer_media_unavailable', "I couldn't open that. Can you send it again or type it out?"],
+    ['first_contact_ack', 'Hi, this is Handy Services.'],
+    ['voice_note_unavailable', "We can't listen to voice notes here. Can you type it out for us?"],
+    ['customer_media_unavailable', "We couldn't open that. Can you send it again or type it out?"],
     [
       'complaint',
-      "Sorry to hear that. I'll go through what's happened and come back to you myself.\n\nThanks\nBen",
+      "Sorry to hear that. We'll go through what's happened and come back to you ourselves.\n\nThanks\nBen",
     ],
     ['move_to_whatsapp', "You can WhatsApp us on this number too, if that's easier."],
   ] as const)('returns the short customer wording for %s', async (kind, text) => {

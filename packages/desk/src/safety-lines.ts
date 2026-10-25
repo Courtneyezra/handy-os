@@ -23,14 +23,14 @@ export const NATIONAL_GAS_EMERGENCY_NUMBER = '0800 111 999';
 export const OFFICIAL_EMERGENCY_NUMBERS: readonly string[] = [NATIONAL_GAS_EMERGENCY_NUMBER, '999'];
 
 export const SAFETY_LINES: Readonly<Record<SafetyEmergencyKind, string>> = {
-  gas: `Please don't use any switches, flames or appliances, open the doors and windows, and get everyone outside now. Once you're outside, call the National Gas Emergency Service on ${NATIONAL_GAS_EMERGENCY_NUMBER}. I've let Ben know.`,
-  carbon_monoxide: `Please open the doors and windows, turn off any gas appliances if you can, and get everyone outside into fresh air now. Call the National Gas Emergency Service on ${NATIONAL_GAS_EMERGENCY_NUMBER}, and 999 if anyone feels unwell. I've let Ben know.`,
+  gas: `Please don't use any switches, flames or appliances, open the doors and windows, and get everyone outside now. Once you're outside, call the National Gas Emergency Service on ${NATIONAL_GAS_EMERGENCY_NUMBER}. We're on it.`,
+  carbon_monoxide: `Please open the doors and windows, turn off any gas appliances if you can, and get everyone outside into fresh air now. Call the National Gas Emergency Service on ${NATIONAL_GAS_EMERGENCY_NUMBER}, and 999 if anyone feels unwell. We're on it.`,
   electrical:
-    "Please keep everyone away from it and, if it's safe to, switch the power off at the fuse box now. If there's smoke or fire, get everyone outside and call 999. It needs an electrician, and I've let Ben know.",
+    "Please keep everyone away from it and, if it's safe to, switch the power off at the fuse box now. If there's smoke or fire, get everyone outside and call 999. It needs an electrician, and We're on it.",
   water:
-    "Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water. If the water is near the electrics, switch the power off at the fuse box only if it's safe to. I've let Ben know.",
+    "Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water. If the water is near the electrics, switch the power off at the fuse box only if it's safe to. We're on it.",
   structural:
-    "Please keep everyone well away from it now, and don't try to move or prop it up yourself. If anyone is hurt or it's blocking a road or path, call 999. I've let Ben know.",
+    "Please keep everyone well away from it now, and don't try to move or prop it up yourself. If anyone is hurt or it's blocking a road or path, call 999. We're on it.",
 };
 
 /** Whether a reply is exactly one of the fixed safety lines. */

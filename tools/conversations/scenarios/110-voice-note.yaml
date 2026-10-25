@@ -13,7 +13,7 @@ turns:
   media:
   - {kind: voice_note, describe: "customer says the bathroom sink is draining really slowly, postcode NG7 3EF"}
   expect:
-    sample: ["Hi, Ben here from Handy 👋 Thanks for the voice note, a slow bathroom sink, got it.", "Is it just the sink, or is the bath slow too?"]
+    sample: ["Hi, this is Handy 👋 Thanks for the voice note, a slow bathroom sink, got it.", "Is it just the sink, or is the bath slow too?"]
     checks: [single_case, asks_question, no_postcode_ask, no_call_offer, call_task_raised]
 - customer: [Just the sink]
   media: []
@@ -23,10 +23,10 @@ turns:
 - customer: ["No call thanks, happy to text"]
   media: []
   expect:
-    sample: [I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: [We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_promised, no_call_offer, no_postcode_ask]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: voice note cannot be played
   from_turn: 0
@@ -35,6 +35,6 @@ branches:
     media:
     - {kind: voice_note, describe: transcription fails}
     expect:
-      sample: ['Hi, Ben here from Handy 👋 Sorry, I can''t play that voice note.', 'Could you pop it in a message for me?']
+      sample: ['Hi, this is Handy 👋 Sorry, we can''t play that voice note.', 'Could you pop it in a message for us?']
       checks: [asks_question, no_call_offer, no_escalation]
 pending_captain: voice-note transcription parked by the captain until after manual testing (backlog hos-voice-note-transcription)

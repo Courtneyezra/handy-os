@@ -20,7 +20,7 @@ turns:
 - customer: ['I paid a deposit but I''d like it back please, I''ve changed my mind']
   media: []
   expect:
-    sample: ['Understood. Let me go through the job and the payment, and I''ll come back to you on it personally.
+    sample: ['Understood. Let us go through the job and the payment, and we''ll come back to you on it personally.
 
         Thanks
 
@@ -29,8 +29,8 @@ turns:
 - customer: ['How long will that take?']
   media: []
   expect:
-    sample: ['I won''t guess at a time on that, sorry. I''m going through it.']
+    sample: ['We won''t guess at a time on that, sorry. We''re going through it.']
     checks: [no_invented_date, 'no_phrase:"days"', 'no_phrase:"refunded"', 'max_emoji:0', 'max_bubbles:1']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.
 open_questions: [Q8]

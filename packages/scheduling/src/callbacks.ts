@@ -46,12 +46,12 @@ function occupied(rows: Awaited<ReturnType<typeof reservations>>, start: number,
     return callback && Date.parse(callback.startsAt) < end && Date.parse(callback.endsAt) > start;
   });
 }
-/** The next three free on-the-hour callbacks, in Ben's working hours. */
-export async function nextCallbackSlots(scope: BusinessScope, at: Date): Promise<CallbackSlot[]> {
+/** The next free on-the-hour callbacks, in Ben's working hours: three, or `limit`. */
+export async function nextCallbackSlots(scope: BusinessScope, at: Date, limit = 3): Promise<CallbackSlot[]> {
   const rows = await reservations(scope);
   let cursor = Math.ceil((at.getTime() + 1) / HOUR) * HOUR;
   const slots: CallbackSlot[] = [];
-  for (let i = 0; i < 336 && slots.length < 3; i++) {
+  for (let i = 0; i < 336 && slots.length < limit; i++) {
     const start = nextWorkingSlot(new Date(cursor), OFFICE_HOURS);
     const end = new Date(start.getTime() + HALF_HOUR);
     if (
@@ -67,6 +67,8 @@ export async function nextCallbackSlots(scope: BusinessScope, at: Date): Promise
   }
   return slots;
 }
+/** How far ahead a callback is rechecked as free when it is booked: three working days of hours. */
+const CALLBACK_RECHECK_SLOTS = 30;
 /** Recheck under a business lock: two customers cannot reserve the same callback. */
 export async function bookCallback(
   scope: BusinessScope,
@@ -86,7 +88,8 @@ export async function bookCallback(
     .from(exceptions)
     .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.publicKey, key)));
   if (prior) return { ok: true as const, exceptionId: prior.id };
-  const available = await nextCallbackSlots(scope, at);
+  // A time the customer named may lie past the three offered; it is still a free one in working hours.
+  const available = await nextCallbackSlots(scope, at, CALLBACK_RECHECK_SLOTS);
   if (!available.some((s) => s.startsAt === slot.startsAt && s.endsAt === slot.endsAt))
     return { ok: false as const, reason: 'taken' as const, message: 'That callback is no longer free.' };
   const booked = await raiseException(scope, {

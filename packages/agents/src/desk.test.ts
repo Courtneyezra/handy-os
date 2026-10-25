@@ -1198,7 +1198,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
         item.reason.startsWith('emergency: Ben could not be bridged immediately'),
       ),
     ).toBe(true);
-    expect(accepted.received.join(' ')).toContain("I'll pick this up as soon as I can");
+    expect(accepted.received.join(' ')).toContain("We'll pick this up as soon as we can");
   });
 
   it('waits while the customer is still listing what they want done', async () => {
@@ -1288,7 +1288,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       takenAs: 'slot',
       slotStartsAt: SLOTS[1]!.startsAt,
     });
-    expect(third.received.join('\n')).toMatch(/I'll ring you on Wednesday 7 October about 11am/);
+    expect(third.received.join('\n')).toMatch(/we'll ring you on Wednesday 7 October about 11am/);
     expect(third.file.requests!.filter((request) => request.turnId === third.turn.id)).toEqual([
       expect.objectContaining({ intent: 'quote_request', outcome: 'unresolved', evidenceId: null }),
     ]);
@@ -1306,7 +1306,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(
       reply.file.held.some((item) => item.exception === 'callback' && item.asked === '11am please'),
     ).toBe(true);
-    expect(reply.received.join('\n')).toContain("No problem, I'll give you a call back.");
+    expect(reply.received.join('\n')).toContain("No problem, we'll give you a call back.");
   });
 
   it('is made at ready while the quote request waits for the Quoting lane, once the job is described (ruling 258)', async () => {
@@ -1387,7 +1387,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(offer.booked).toEqual([SLOTS[1]]);
     expect(result.joined).toEqual(['turn_late']);
     expect(result.delivered).toBe(true);
-    expect(door.gate.sent.at(-1)!.body).toMatch(/I'll ring you on Wednesday 7 October about 11am/);
+    expect(door.gate.sent.at(-1)!.body).toMatch(/we'll ring you on Wednesday 7 October about 11am/);
   });
 
   it('holds the booked slot for a person to tell them when nothing can carry it', async () => {
