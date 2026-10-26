@@ -28,6 +28,9 @@ const plain = (text: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
+const evidence = (turn: Turn) =>
+  JSON.stringify([plain(turn.body), turn.media.map((media) => media.id).sort()]);
+
 /** Why the guard trips on this turn, or null for a conversation that is simply going on. */
 export function runawayIn(file: CaseFile, turn: Turn, now: Date): string | null {
   const latest = plain(turn.body);
@@ -35,13 +38,20 @@ export function runawayIn(file: CaseFile, turn: Turn, now: Date): string | null 
   const since = now.getTime() - RUNAWAY_WINDOW_MS;
   const recent = file.turns.filter((t) => Date.parse(t.at) >= since);
   const ours = file.turns.filter((t) => t.direction === 'outbound');
-  if (latest.length >= RUNAWAY_ECHO_MIN_LENGTH && ours.some((t) => plain(t.body) === latest))
+  if (
+    !turn.media.length &&
+    latest.length >= RUNAWAY_ECHO_MIN_LENGTH &&
+    ours.some((t) => plain(t.body) === latest)
+  )
     return 'our own words echoed back';
   const theirs = recent.filter((t) => t.direction === 'inbound' && t.partyId === turn.partyId);
-  if (latest && theirs.filter((t) => plain(t.body) === latest).length >= RUNAWAY_REPEATS)
+  if (
+    (latest || turn.media.length) &&
+    theirs.filter((t) => evidence(t) === evidence(turn)).length >= RUNAWAY_REPEATS
+  )
     return `the same message ${RUNAWAY_REPEATS} times in ${RUNAWAY_WINDOW_MS / 60_000} minutes`;
   const replies = recent.filter((t) => t.direction === 'outbound').length;
-  const distinct = new Set(theirs.map((t) => plain(t.body))).size;
+  const distinct = new Set(theirs.map(evidence)).size;
   if (replies >= RUNAWAY_REPLIES_IN_WINDOW && distinct <= RUNAWAY_MAX_DISTINCT_IN_BURST)
     return `${replies} replies in ${RUNAWAY_WINDOW_MS / 60_000} minutes to messages that bring nothing new`;
   return null;

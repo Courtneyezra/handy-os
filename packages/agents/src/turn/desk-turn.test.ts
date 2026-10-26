@@ -89,6 +89,22 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
+  it('answers a discount on the lead lane with the fixed line and no agent call', async () => {
+    const { door } = leadDoor([]);
+    const { file } = openConversation({
+      text: 'Please fix my tap',
+      personId: door.personOf(DRAMA_PHONE),
+      at: '2026-10-20T09:30:00Z',
+    });
+    file.stage = 'quoted';
+    file.job.quoteRef = 'quote-discount';
+    door.store.put(file);
+    const told = await door.message({ from: DRAMA_PHONE, text: 'Any discount?' });
+    expect(told.received.join(' ')).toContain('Flex and Relax');
+    expect(told.file.held).toEqual([]);
+    expect(agentCalls(door)).toEqual([]);
+  });
+
   it('with no number of its own, offers an emergency the call at once on the lead lane, at any hour, and rings Ben on their yes (ruling 256; the captain: offer then ring)', async () => {
     const rings: string[] = [];
     const { door } = leadDoor([], {}, () => false, {
@@ -2483,18 +2499,44 @@ describe('an emergency written to us (ruling 273)', () => {
     const { door, cards } = emergencyDoor([{ tools: [send(asked)] }, final()]);
     afterACall(
       door,
-      'Customer: There is a leak under the kitchen sink.\nBen: Turn the stopcock off and send us a photo.',
+      'Customer: Water is leaking under the kitchen sink.\nBen: Turn the stopcock off and send us a photo.',
       'leak under kitchen sink',
     );
     const chat = await door.message({
       from: DRAMA_PHONE,
-      text: 'The leak under the sink is back, water is pouring out again',
+      text: 'Water is leaking under the kitchen sink.',
     });
     expect(chat.received).toEqual([asked]);
     expect(chat.received.join(' ')).not.toMatch(/give us a ring|stopcock now/);
     expect(cards).toEqual([]);
     expect(chat.file.held).toEqual([]);
     expect(agentCalls(door).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    [
+      'Customer: The kitchen tap is leaking.',
+      'leaking tap',
+      'A different pipe has burst upstairs and water is coming through the ceiling',
+    ],
+    [
+      'Customer: There is no leak under the kitchen sink.',
+      'leak under kitchen sink',
+      'Water is leaking under the kitchen sink.',
+    ],
+    [
+      'Customer: There is a leak under the kitchen sink.',
+      'leak under kitchen sink',
+      'The leak under the sink is back, water is pouring out again',
+    ],
+  ])('answers a new or uncertain emergency after a call: %s', async (transcript, job, text) => {
+    const { door, cards } = emergencyDoor();
+    afterACall(door, transcript, job);
+    const told = await door.message({ from: DRAMA_PHONE, text });
+    expect(told.received.at(-1)).toBe(RING_US);
+    expect(cards).toHaveLength(1);
+    expect(told.file.held).toEqual([]);
+    expect(agentCalls(door)).toEqual([]);
   });
 
   it('a written enquiry with a leak, with no call before it, is pushed to ring us', async () => {

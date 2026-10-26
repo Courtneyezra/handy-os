@@ -194,7 +194,7 @@ export async function holdNotConversational(
       read.push(other.id);
   const named = row.channel === 'sms' ? emergencyIn(row.body) : null;
   const open = named ? await openCaseFileOf(scope, row.partyId) : null;
-  const emergency = named && !(open && coveredByCall(open.file, named)) ? named : null;
+  const emergency = named && !(open && coveredByCall(open.file, named, row.body)) ? named : null;
   if (emergency) await raiseEmergencyCard(scope, { turnId, emergency, by: CASE_ROUTER, at: now });
   return {
     partyId: row.partyId,

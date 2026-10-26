@@ -285,7 +285,13 @@ export function leadCaseOf(
   return {
     caseId: file.id,
     jobId: opts.jobId,
-    coveredEmergencies: emergenciesCoveredByCall(file),
+    coveredEmergencies: emergenciesCoveredByCall(
+      file,
+      file.turns
+        .slice(file.turns.findLastIndex((item) => item.direction !== 'inbound') + 1)
+        .map((item) => item.body)
+        .join('\n'),
+    ),
     jobType: file.job.type,
     location: file.job.location,
     requests: file.requests

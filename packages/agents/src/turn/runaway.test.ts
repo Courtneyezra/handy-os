@@ -46,6 +46,21 @@ describe('the runaway guard (no daily cap: the captain, 26 Oct 2026)', () => {
     expect(runawayIn(file, last, at)).toBeNull();
   });
 
+  it.each(['Here you go', ''])(
+    'treats different photos and videos as new evidence with caption %s',
+    (caption) => {
+      const { file, last, at } = conversation(
+        Array.from({ length: 8 }, (_, i): [string, string] => [caption, `Please send view ${i}`]),
+        1000,
+      );
+      for (const turn of file.turns.filter((turn) => turn.direction === 'inbound'))
+        turn.media = [
+          { id: `media-${turn.id}`, kind: turn.id.endsWith('0') ? 'video' : 'image' },
+        ] as Turn['media'];
+      expect(runawayIn(file, last, at)).toBeNull();
+    },
+  );
+
   it('trips on a bot echoing our words back', () => {
     const ours = 'Thanks, what is the wall made of: plasterboard, brick or block?';
     const { file, last, at } = conversation(

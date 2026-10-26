@@ -1449,6 +1449,27 @@ export class Desk implements DeskLike {
         'hold',
       );
 
+    if (asksForDiscount(turn.body) && !gasSafety) {
+      for (const request of file.requests?.filter(
+        (request) => request.turnId === turn.id && request.intent === 'paying',
+      ) ?? [])
+        request.outcome = 'action';
+      return this.offerLineAlone(
+        file,
+        party,
+        turn,
+        ctx,
+        await this.line('discount'),
+        this.nothing(
+          file,
+          party.personId,
+          runId,
+          calls,
+          'the price holds; cheaper Flex and Relax dates are on the quote',
+        ),
+      );
+    }
+
     // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
     if (this.deps.lead && !gasSafety) {
       if (turn.unopened?.includes('voice note'))
@@ -2380,22 +2401,6 @@ export class Desk implements DeskLike {
           }
           // R2 before any quote: price words about the job hold nothing (ruling 164); the price comes with the quote.
           if (e === 'money' && route.moneyBeforeQuote) continue;
-          // A discount ask is the desk's (answer 271): the price holds, the cheaper Flex and Relax
-          // dates are named, and nothing is held for Ben. Terms of payment stay his.
-          if (e === 'money' && asksForDiscount(turn.body)) {
-            const line = await this.line('discount');
-            fixedLines.push(line);
-            if (line.kbId) fixedLineKbIds.push(line.kbId);
-            for (const request of requestsForException('money')) request.outcome = 'action';
-            noteNet(
-              file,
-              turn,
-              route,
-              'R2',
-              `a discount ask ("${askedOf(e, m)}"): the price holds, the cheaper dates named, nothing held (answer 271)`,
-            );
-            continue;
-          }
           // Anger or stress already open on this file (ruling 238; R13): the open item stands for
           // the new words too, and no second item is raised for one temper.
           const openSentiment = SENTIMENT_HOLDS.has(e) ? file.held.find((i) => i.exception === e) : undefined;
@@ -4485,7 +4490,7 @@ export class Desk implements DeskLike {
     if (turn.channel !== 'whatsapp' && turn.channel !== 'sms' && turn.channel !== 'form') return null;
     if (party.role === 'internal') return null;
     const emergency = emergencyIn(turn.body);
-    const covered = !!emergency && coveredByCall(file, emergency);
+    const covered = !!emergency && coveredByCall(file, emergency, turn.body);
     if (covered) {
       ctx.escalation = ctx.escalation.filter((e) => e !== 'safety' && e !== 'urgent');
       this.log(
