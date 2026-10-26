@@ -242,7 +242,8 @@ function PayoutRecipientForm({ person }: { person: DeskHandyman }) {
 
 function MaskedNumberForm({ person, spare }: { person: DeskHandyman; spare: readonly string[] }) {
   const record = usePost('deskHandymanMaskedNumber', { partyId: person.partyId }, ['deskHandymen']);
-  const [number, setNumber] = useState(spare[0] ?? '');
+  const [heldNumber, setNumber] = useState(spare[0] ?? '');
+  const number = spare.includes(heldNumber) ? heldNumber : (spare[0] ?? '');
   const [said, setSaid] = useState<string | null>(null);
 
   const save = (maskedNumber: string | null) => {

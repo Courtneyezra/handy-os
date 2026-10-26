@@ -5,7 +5,7 @@
  * account number is never sent.
  */
 import type { DeskHandyman } from '@handy-os/contracts';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { meAs } from '../test/fixtures';
@@ -212,6 +212,62 @@ describe('the handymen', () => {
         body: { provider: 'wise', recipientReference: 'cp_test_handyman_0002' },
       }),
     ]);
+  });
+
+  it.each([false, true])('submits the current spare after refresh; initially empty: %s', async (empty) => {
+    const nextSpare = empty ? people[0]!.maskedNumber! : SPARE[1]!;
+    const answers = {
+      ...base,
+      ...answer('deskHandymen', { people, spareMaskedNumbers: empty ? [] : SPARE }),
+      ...answer(
+        'deskHandymanMaskedNumber',
+        { partyId: VERIFIED, maskedNumber: empty ? null : SPARE[0]! },
+        { partyId: VERIFIED },
+      ),
+      ...answer(
+        'deskHandymanMaskedNumber',
+        { partyId: UNVERIFIED, maskedNumber: nextSpare },
+        { partyId: UNVERIFIED },
+      ),
+    };
+    const { calls } = renderApp({ at: '/desk/handymen', answers });
+    const first = await card('Test Handyman');
+    const second = await card('Test Handyman Two');
+    await userEvent.click(within(first).getByText('Change or take back his number'));
+    await userEvent.click(within(second).getByText('Give him a masked number'));
+    const firstForm = within(first).getByRole('form', { name: 'Masked number for Test Handyman' });
+    const secondForm = within(second).getByRole('form', { name: 'Masked number for Test Handyman Two' });
+    if (empty) expect(within(secondForm).queryByRole('combobox')).not.toBeInTheDocument();
+    Object.assign(
+      answers,
+      answer('deskHandymen', {
+        people: people.map((person) =>
+          person.partyId === VERIFIED ? { ...person, maskedNumber: empty ? null : SPARE[0]! } : person,
+        ),
+        spareMaskedNumbers: [nextSpare],
+      }),
+    );
+    await userEvent.click(
+      within(firstForm).getByRole('button', {
+        name: empty ? 'Take his number back' : 'Change his number',
+      }),
+    );
+    await waitFor(() => expect(within(secondForm).getByLabelText('Spare number')).toHaveValue(nextSpare));
+    const submit = within(secondForm).getByRole('button', { name: 'Give him this number' });
+    expect(submit).toBeEnabled();
+    await userEvent.click(submit);
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === 'POST')).toEqual([
+        expect.objectContaining({
+          path: `/v1/desk/handymen/${VERIFIED}/masked-number`,
+          body: { maskedNumber: empty ? null : SPARE[0] },
+        }),
+        expect.objectContaining({
+          path: `/v1/desk/handymen/${UNVERIFIED}/masked-number`,
+          body: { maskedNumber: nextSpare },
+        }),
+      ]),
+    );
   });
 
   it('shows each handyman’s masked number, and gives one a spare number or takes it back', async () => {
