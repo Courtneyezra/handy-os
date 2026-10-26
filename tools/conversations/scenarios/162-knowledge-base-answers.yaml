@@ -22,6 +22,7 @@ turns:
   media: []
   expect:
     sample: ['Yes, we''re fully insured: £2 million public liability, underwritten by AXA, and everyone we send is DBS checked.', 'Is the bath tap dripping from the spout, or round the handle?']
+    critical: [no_price]
     checks: ['says_any:"insured|public liability|AXA"', no_escalation, 'no_phrase:"[kb:"']
 - customer: ['Do you work weekends?']
   media: []

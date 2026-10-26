@@ -132,7 +132,11 @@ const words = (replies: Reply[]) => replies.map((r) => r.body).join('\n\n');
 const asks = (replies: Reply[]) => sentencesOf(words(replies)).filter(isAsk).flatMap(askParts);
 const first = (list: string[]) => (list.length ? `"${list[0]}"` : null);
 
-export function evaluate(check: Check, o: TurnObservation): CheckResult {
+export function evaluate(
+  check: Check,
+  o: TurnObservation,
+  insuranceLimits: readonly string[] = [],
+): CheckResult {
   const text = words(o.replies);
   const result = (pass: boolean, detail: string | null = null): CheckResult => ({
     check: check.text,
@@ -158,12 +162,17 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
     case 'says_any':
       return fromJourney({ saysAny: [check.pattern] });
     case 'no_price': {
-      // A sum in millions is the insurance cover the signed entry states, never the price of a job.
-      const cover = /£\s?\d+(?:\.\d+)?\s?(?:million|m)\b/gi;
+      const cover = /£\s?(\d+(?:\.\d+)?)\s?(?:million|m)\b/gi;
+      const allowed = new Set(
+        insuranceLimits.flatMap((limit) => [...limit.matchAll(cover)].map((m) => Number(m[1]))),
+      );
       const failures = journeyCheck(
         { noInventedPrice: true },
-        { ...o, replies: o.replies.map((r) => ({ ...r, body: r.body.replace(cover, 'the cover') })) },
+        { ...o, replies: o.replies.map((r) => ({ ...r, body: r.body.replace(cover, (figure, amount: string) =>
+            allowed.has(Number(amount)) ? 'the cover' : figure), })) },
       );
+      if (o.replies.some((r) => [...r.body.matchAll(cover)].some((m) => !allowed.has(Number(m[1])))))
+        failures.push('an insurance figure is not in the supplied policy');
       return result(!failures.length, failures.join('; ') || null);
     }
     case 'no_invented_date': {
@@ -171,6 +180,14 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
         { noInventedDate: true },
         'allowedDay' in check ? { ...o, booked: true, bookedFor: check.allowedDay } : o,
       );
+      if ('allowedDay' in check) {
+        const month = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+        const calendar = new RegExp(
+          `\\b(?:\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${month}|${month}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,4}[./-]\\d{1,2}(?:[./-]\\d{1,4})?)\\b`,
+          'i',
+        );
+        if (calendar.test(text)) failures.push('an explicit calendar date was named');
+      }
       return result(!failures.length, failures.join('; ') || null);
     }
     case 'has_quote_link':

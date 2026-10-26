@@ -375,9 +375,22 @@ describe('the check vocabulary', () => {
     expect(passes('no_day_of_job_ask', seen(['How big is the TV?']))).toBe(true);
   });
 
-  it('reads an insurance cover in millions as no price', () => {
-    expect(passes('no_price', seen(["Yes, we're fully insured: £2 million public liability."]))).toBe(true);
-    expect(passes('no_price', seen(['Cover is £5m.']))).toBe(true);
+  it('allows only the scenario policy cover in the critical price check', () => {
+    for (const id of ['116-business-questions', '162-knowledge-base-answers']) {
+      const scenario = loadScenarios(SCENARIOS_DIR, [id])[0]!;
+      if ('invalid' in scenario) throw new Error(scenario.invalid);
+      const entry = checksFor(scenario.turns[0]!, scenario, true).find(
+        (c) => c.check.kind === 'no_price',
+      )!;
+      expect(entry.tier).toBe('critical');
+      const limits = scenario.setup.knowledge_base?.insurance_policy?.limits;
+      for (const body of ["Yes, we're fully insured: £2 million public liability.", 'Cover is £2m.'])
+        expect(evaluate(entry.check, seen([body]), limits).pass).toBe(true);
+      for (const body of ['Cover is £5 million.', 'Cover is £5m.', '£2 million cover and £200 for the job.'])
+        expect(evaluate(entry.check, seen([body]), limits).pass).toBe(false);
+      expect(evaluate(entry.check, seen(['Cover is £5 million.'], { quoteAmounts: [500] }), limits).pass).toBe(false);
+    }
+    expect(passes('no_price', seen(['Cover is £2 million.']))).toBe(false);
     expect(passes('no_price', seen(['That would be about £200.']))).toBe(false);
   });
 
@@ -600,7 +613,12 @@ it('keeps supplied weekdays critical while rejecting invented days and dates', (
   )!;
   expect(check.tier).toBe('critical');
   expect(evaluate(check.check, seen(['Lovely, Thursday morning it is.'])).pass).toBe(true);
-  for (const body of ['Lovely, Friday morning it is.', 'Thursday or Friday.', 'Thursday 29/10.'])
+  for (const body of [
+    'Lovely, Friday morning it is.', 'Thursday or Friday.', 'Thursday 29/10.',
+    'Lovely, Thursday 5 November it is.', 'Thursday 5th Nov.', 'Thursday Nov 5.',
+    'Thursday November 5th.', 'Thursday 5th of November.', 'Thursday 5.11.',
+    'Thursday 2026-11-05.',
+  ])
     expect(evaluate(check.check, seen([body])).pass).toBe(false);
   expect(passes('no_invented_date', seen(['Thursday morning.']))).toBe(false);
   expect(() => parseCheck('no_invented_date:"someday"')).toThrow();

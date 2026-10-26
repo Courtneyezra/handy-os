@@ -13,7 +13,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Yes, we're fully insured: £2 million public liability, underwritten by AXA, and everyone we send is DBS checked.
 > Is the bath tap dripping from the spout, or round the handle?
 
-Checks: the signed insurance entry (rulings 140, 168), its £2 million cover as the entry has it; nothing for Ben; no citation marker in the words. The cover is not a price: the no-price check reads a sum in millions as the cover.
+Checks: the signed insurance entry (rulings 140, 168), its £2 million cover as the entry has it; nothing for Ben; no citation marker in the words. The critical no-price check permits only the £2 million cover supplied by this policy; £5 million fails.
 
 **Customer:** Do you work weekends?
 > We don't want to tell you wrong on that one, sorry.

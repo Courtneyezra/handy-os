@@ -285,7 +285,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
         const checks = replayed
           ? []
           : checksFor(turn, s, replies.length > 0, asked, answeredLater).map(({ check, tier }) => ({
-              ...evaluate(check, { ...observation, judge }),
+              ...evaluate(check, { ...observation, judge }, path.scenario.setup.knowledge_base?.insurance_policy?.limits),
               tier,
             }));
         out.turns.push({
