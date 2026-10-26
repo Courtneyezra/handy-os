@@ -13,8 +13,8 @@
  *                its pass, the finish line, each measure's rate and each set's pass rate; on each
  *                item's span, its pass, and a sweep customer's quote, severe faults and tone
  *
- * Ids, outcomes, counts and the scoreboard's short failure labels only, never a transcript, a prompt
- * or a reply: every conversation here is synthetic, but none of its words is needed to score it.
+ * No full transcript; only a failure's short synthetic detail (at most 240 characters) for the
+ * scoreboard accompanies ids, outcomes and numbers.
  * The keys are never logged; a failed request says only its status.
  */
 import { createHash } from 'node:crypto';

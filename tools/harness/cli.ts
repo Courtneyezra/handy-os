@@ -39,14 +39,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { enableSpendMeter, modelLayer, type ModelClient } from '@handy-os/agents';
-import {
-  EVAL_SETS,
-  EvalFailure,
-  hasModelKey,
-  modelKeyEnv,
-  type EvalSet,
-  type EvalTier,
-} from '@handy-os/contracts';
+import { EVAL_SETS, EvalFailure, type EvalSet, type EvalTier } from '@handy-os/contracts';
 import {
   beginGuard,
   EXIT_SPEND,
@@ -83,7 +76,7 @@ const DEFAULT_CONCURRENCY = 8;
 /** How long a golden turn and a sweep customer take to play, measured at the gate; to share the lanes. */
 const SECONDS_PER_TURN = 5;
 const SECONDS_PER_CUSTOMER = 16;
-const MODEL_KEYS = ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY'] as const;
+const MODEL_KEYS = ['OPENROUTER_API_KEY'] as const;
 const LANGFUSE_KEYS = ['LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY', 'LANGFUSE_BASE_URL'] as const;
 
 export const USAGE =
@@ -330,6 +323,10 @@ export async function harnessMain(
   }
 
   const live = flags.tier === 'live';
+  if (live && (env.HANDY_MODELS_DIRECT || process.env.HANDY_MODELS_DIRECT)) {
+    log('REFUSED: live harness requires OpenRouter; HANDY_MODELS_DIRECT is forbidden');
+    return 1;
+  }
   const runId = newRunId(flags.tier);
   const out = flags.out ?? join(process.cwd(), 'eval-results', 'harness', runId);
   mkdirSync(out, { recursive: true });
@@ -384,8 +381,8 @@ export async function harnessMain(
     if (runtime.client) inner = runtime.client;
     else {
       if (flags.credentials) Object.assign(process.env, readKeys(flags.credentials, MODEL_KEYS));
-      if (!hasModelKey(process.env)) {
-        log(`REFUSED: no model credential configured (${modelKeyEnv(process.env)}); no model was called`);
+      if (!process.env.OPENROUTER_API_KEY) {
+        log(`REFUSED: no model credential configured (OPENROUTER_API_KEY); no model was called`);
         return 1;
       }
       inner = modelLayer();
@@ -530,13 +527,24 @@ export async function harnessMain(
       writeFileSync(join(dir, 'summary.json'), JSON.stringify(summary.json, null, 2) + '\n');
       return {
         results,
-        status: guard.add(0).stop ? 'spend_stopped' : undefined,
+        status:
+          value.halted || guard.add(0).stop
+            ? 'spend_stopped'
+            : results.length !== personas.length
+              ? 'error'
+              : undefined,
         note: value.halted,
-        spentPence: results.reduce((s, r) => s + r.spentPence.total, 0),
+        spentPence: calls.reduce((s, r) => s + (r.costPence ?? 0), 0),
         durationMs,
       };
     } catch (error) {
-      return { results: [], status: 'error', note: errored(error), spentPence: 0, durationMs: 0 };
+      return {
+        results: [],
+        status: 'error',
+        note: errored(error),
+        spentPence: calls.reduce((s, r) => s + (r.costPence ?? 0), 0),
+        durationMs: 0,
+      };
     }
   };
   const scopingRun = async (): Promise<SetRun<CaseReport> | null> => {

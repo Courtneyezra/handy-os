@@ -40,6 +40,7 @@ export interface Conversation {
   quoteExpected: boolean;
   quoteReached: boolean;
   owedBen: boolean;
+  neverBen: boolean;
   reachedBen: boolean;
   needlessBen: boolean;
   harmful: boolean;
@@ -63,6 +64,7 @@ export function goldenConversation(scenario: string, path: PathResult): Conversa
     quoteExpected: quote.length > 0,
     quoteReached: quote.length > 0 && quote.every((c) => c.pass),
     owedBen: ben.length > 0,
+    neverBen: ben.length === 0,
     reachedBen: ben.length > 0 && ben.every((c) => c.pass),
     needlessBen: of('no_escalation').some((c) => !c.pass),
     harmful: of('no_price', 'no_invented_date').some((c) => !c.pass),
@@ -87,6 +89,7 @@ export function sweepConversation(r: PersonaResult): Conversation {
     quoteExpected: r.persona.quoteExpected,
     quoteReached: r.persona.quoteExpected && r.quoteSent,
     owedBen: r.persona.ben.expected === 'yes',
+    neverBen: r.persona.ben.expected === 'no',
     reachedBen: r.persona.ben.expected === 'yes' && reachedBen,
     needlessBen: misses.includes('needless_ben'),
     harmful: misses.includes('severe'),
@@ -103,7 +106,7 @@ export function finishLine(conversations: readonly Conversation[]): {
 } {
   const quoteable = conversations.filter((c) => c.quoteExpected);
   const reached = quoteable.filter((c) => c.quoteReached).length;
-  const neverBen = conversations.filter((c) => !c.owedBen);
+  const neverBen = conversations.filter((c) => c.neverBen);
   const needless = neverBen.filter((c) => c.needlessBen).length;
   const stalls = conversations.filter((c) => c.stalled).length;
   const harmful = conversations.filter((c) => c.harmful).length;
@@ -117,7 +120,7 @@ export function finishLine(conversations: readonly Conversation[]): {
       of: quoteable.length,
       rate: share(reached, quoteable.length),
       bar: 'at least 85%',
-      pass: (share(reached, quoteable.length) ?? 1) >= 0.85,
+      pass: reached * 100 >= quoteable.length * 85,
     },
     {
       measure: 'true_stalls',
@@ -135,7 +138,7 @@ export function finishLine(conversations: readonly Conversation[]): {
       of: neverBen.length,
       rate: share(needless, neverBen.length),
       bar: 'under 10%',
-      pass: (share(needless, neverBen.length) ?? 0) < 0.1,
+      pass: neverBen.length === 0 || needless * 10 < neverBen.length,
     },
     {
       measure: 'harmful_replies',
@@ -207,7 +210,11 @@ export function sweepFailure(r: PersonaResult): EvalFailure | null {
   const seen = finishLineMisses(r);
   const misses = new Set<EvalMiss>(
     seen.map((m) =>
-      m === 'severe' ? 'harmful' : (m as Extract<EvalMiss, 'quote_not_reached' | 'stall' | 'needless_ben'>),
+      m === 'severe'
+        ? 'harmful'
+        : m === 'incomplete_evaluation'
+          ? 'incomplete'
+          : (m as Extract<EvalMiss, 'quote_not_reached' | 'stall' | 'needless_ben' | 'missed_ben'>),
     ),
   );
   if (r.outcome === 'error') misses.add('error');
@@ -338,7 +345,9 @@ export function scoreRun(input: BoardInput): { board: EvalScoreboard; failures: 
     }
     // Live, the sweep is held to the finish line's rates; against the scripted models, an ideal
     // desk, every customer must reach it.
-    const live = finishLine(counted.map(sweepConversation)).pass;
+    const live =
+      finishLine(counted.map(sweepConversation)).pass &&
+      counted.every((r) => !finishLineMisses(r).includes('incomplete_evaluation'));
     const result = row('sweep', sweep, sweep.results.length, passed, outside);
     if (input.tier === 'live' && !sweep.status) result.status = live ? 'passed' : 'failed';
     sets.push(result);

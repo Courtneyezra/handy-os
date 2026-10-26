@@ -65,11 +65,12 @@ The three sets play at once, and the conversations share `--concurrency` (defaul
 each on its own private PostgreSQL: about 140 MB a conversation, so eight at once fits beside other
 work on a 15 GB machine.
 
-`.github/workflows/evals-harness-live.yml` runs the live tier on main nightly and on demand (Actions,
-or `gh workflow run evals-harness-live.yml -f max_gbp=20`), for when a batch of messaging work lands.
+`.github/workflows/evals-harness-live.yml` runs the live tier on main on demand (Actions,
+or `gh workflow run evals-harness-live.yml -f max_gbp=3`), for when a batch of messaging work lands.
 It needs the repository secrets `OPENROUTER_API_KEY`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`,
-and the variable `LANGFUSE_BASE_URL` when Langfuse is not the EU cloud; `EVALS_LIVE_MAX_GBP` sets the
-nightly cap (£20 when unset). Without a model key it says so and spends nothing.
+and the variable `LANGFUSE_BASE_URL` when Langfuse is not the EU cloud. Each dispatch is capped by
+`max_gbp`, default £3. Nightly live runs return once the captain sets an ongoing monthly eval budget
+and there is a shared durable spend ledger. Without a model key it says so and spends nothing.
 
 ## Output
 
@@ -93,8 +94,8 @@ Langfuse ([`langfuse.ts`](langfuse.ts)) by the paths Langfuse keeps since it ret
 trace per run (`/api/public/otel/v1/traces`), its root span named `eval-harness`, tagged with its tier,
 its output the scoreboard, with a child span per scenario, customer and fixture; and score events on
 the ingestion API (which keeps them): the run, the finish line, each measure and each set on the
-trace, each item's pass on its span. Ids, outcomes and numbers only: no transcript, prompt or reply is
-sent, though every conversation here is synthetic. `pnpm evals --merge <run dir>` sends a finished
+trace, each item's pass on its span. No full transcript is sent; only a failure’s short synthetic detail (at most 240 characters) for the
+scoreboard accompanies ids, outcomes and numbers. `pnpm evals --merge <run dir>` sends a finished
 run again.
 
 The founder's scoreboard page (`/founder/scoreboard`, beside Settings, for the founder and Ben) reads
