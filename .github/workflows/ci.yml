@@ -76,15 +76,19 @@ jobs:
           path: eval-results/gate/
           retention-days: 14
 
-  harness-gate:
+  harness-gate-part:
     # The evaluation harness's gate (tools/harness/README.md): every golden conversation, every sweep
     # customer and every scoping fixture through the production desk path against the scripted
-    # models, held to one scoreboard against the finish line. Deterministic and free: no model key is
-    # read and nothing is spent. A push to main also sends its scoreboard to Langfuse when the
-    # LANGFUSE_* secrets are set, so the founder's scoreboard page shows the latest gate run.
-    name: evaluation harness gate
+    # models. Deterministic and free: no model key is read and nothing is spent. The set is split
+    # across six jobs, balanced by how long each item takes to play, so the whole of it runs in
+    # minutes; harness-gate merges the parts into one scoreboard and is the check that decides.
+    name: evaluation harness gate, part ${{ matrix.part }} of 6
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -93,7 +97,40 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm evals --tier gate --concurrency 6 --out eval-results/harness/gate
+      # A part's own verdict is in its scoreboard; the merge decides, so a failing part still uploads.
+      - run: pnpm evals --tier gate --concurrency 4 --shard ${{ matrix.part }}/6 --out eval-results/harness/part || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harness-gate-part-${{ matrix.part }}
+          path: |
+            eval-results/harness/part/results.json
+            eval-results/harness/part/golden/report.md
+            eval-results/harness/part/sweep/summary.md
+          if-no-files-found: error
+          retention-days: 14
+
+  harness-gate:
+    # One scoreboard from the six parts against the finish line: it fails when a part is missing or
+    # the merged run does not pass. A push to main also sends the scoreboard to Langfuse when the
+    # LANGFUSE_* secrets are set, so the founder's scoreboard page shows the latest gate run.
+    name: evaluation harness gate
+    needs: harness-gate-part
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: harness-gate-part-*
+          path: eval-results/harness/parts
+      - run: pnpm evals --merge eval-results/harness/parts --out eval-results/harness/gate
         env:
           LANGFUSE_PUBLIC_KEY: ${{ github.event_name == 'push' && secrets.LANGFUSE_PUBLIC_KEY || '' }}
           LANGFUSE_SECRET_KEY: ${{ github.event_name == 'push' && secrets.LANGFUSE_SECRET_KEY || '' }}
@@ -107,9 +144,6 @@ jobs:
           path: |
             eval-results/harness/gate/scoreboard.*
             eval-results/harness/gate/failures.json
-            eval-results/harness/gate/golden/report.md
-            eval-results/harness/gate/sweep/summary.md
-            eval-results/harness/gate/scoping/
           retention-days: 14
 
   iphone:
