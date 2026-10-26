@@ -320,6 +320,37 @@ describe('an inbound call goes through the case router before it is put on a job
     expect(tap!.file.turns.some((turn) => turn.channel === 'call')).toBe(false);
   });
 
+  it('sends separate follow-ups for two answered calls inside fifteen minutes', async () => {
+    const customer = await twoCases();
+    const tap = await rings(
+      customer.phone,
+      '[Customer]: I am Sam. The postcode is NG9 2AB. It is about the tap repair.\n[Ben]: Yes, we can do that in NG9 2AB. Send over photos here.',
+    );
+    await work(client({ name: 'Sam', job: 'tap repair', evidence: 'tap repair' }));
+    const sent = () =>
+      providers.messaging.sent.filter(
+        (message) => message.to === customer.phone || message.to === `whatsapp:${customer.phone}`,
+      );
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]!.body).toContain('tap repair');
+    const fence = await rings(
+      customer.phone,
+      '[Customer]: I am Sam. The postcode is NG9 2AB. It is about the fence repair.\n[Ben]: Yes, we can do that in NG9 2AB. Send over photos here.',
+    );
+    await work(client({ name: 'Sam', job: 'fence repair', evidence: 'fence repair' }));
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]!.body).toContain('fence repair');
+    expect(tap).not.toBe(fence);
+    const [tapFile, fenceFile] = await withBusiness(t.db, business, (scope) =>
+      Promise.all([loadCaseFile(scope, customer.tap.file.id), loadCaseFile(scope, customer.fence.file.id)]),
+    );
+    expect(tapFile!.file.stage).toBe('scoping');
+    expect(fenceFile!.file.stage).toBe('scoping');
+    expect(fenceFile!.file.sends).toHaveLength(1);
+    await work(client({ name: 'Sam', job: 'fence repair', evidence: 'fence repair' }));
+    expect(sent()).toHaveLength(2);
+  });
+
   it.each([false, true])(
     'reconciles a live job card after transcript routing, provisional=%s',
     async (provisional) => {
@@ -691,6 +722,12 @@ describe('an inbound call goes through the case router before it is put on a job
       customer.tap.jobId!,
       true,
     );
+    const callbackCards = () =>
+      t.admin<{ id: string }>(
+        'select id from exceptions where business_id=$1 and public_key=$2 and resolved_at is null',
+        [business.businessId, `call_back_now:${bridgeId}`],
+      );
+    expect(await callbackCards()).toHaveLength(1);
     const model = client({ name: 'Sam', job: 'three shelves put up', evidence: 'three shelves put up' });
     await work(model);
     expect(await decisionOf(bridgeId)).toMatchObject({ attachment: 'new' });
@@ -703,6 +740,7 @@ describe('an inbound call goes through the case router before it is put on a job
         "select context from exceptions where business_id=$1 and conversation_id=$2 and reason='call_task' and resolved_at is null",
         [business.businessId, bridge!.conversation_id],
       );
+    expect(await callbackCards()).toHaveLength(0);
     expect(await tasks()).toEqual([
       expect.objectContaining({
         context: {

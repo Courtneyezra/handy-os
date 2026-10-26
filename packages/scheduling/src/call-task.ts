@@ -9,9 +9,9 @@
  */
 import { EXCEPTION_CONTEXT, exceptionKey, systemActor, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { loadCallSettings } from '@handy-os/comms';
-import { raiseException } from '@handy-os/desk';
+import { raiseException, resolveException } from '@handy-os/desk';
 import { isEnglandBankHoliday } from './bank-holidays';
 import { addWorkingMinutes, isWithinClock, nextWorkingSlot, OFFICE_HOURS } from './working-hours';
 import { addDays, ukDay, ukParts } from './uk-time';
@@ -138,6 +138,28 @@ export async function raiseCallTask(
       occurredAt: input.at,
       ...(row!.jobId ? { jobId: row!.jobId } : {}),
     });
+  }
+  if (!row!.resolvedAt) {
+    const callbacks = await scope.tx
+      .select({ key: schema.exceptions.publicKey })
+      .from(schema.exceptions)
+      .where(
+        and(
+          eq(schema.exceptions.businessId, scope.businessId),
+          eq(schema.exceptions.conversationId, input.conversationId),
+          eq(schema.exceptions.kind, 'held'),
+          eq(schema.exceptions.reason, 'call_back_now'),
+          isNull(schema.exceptions.resolvedAt),
+        ),
+      )
+      .for('update');
+    for (const callback of callbacks)
+      await resolveException(scope, {
+        key: callback.key,
+        resolution: 'cleared',
+        by: input.by ?? CALL_TASK,
+        at: input.at,
+      });
   }
   return { dueAt: new Date(task.dueAt), outOfHours: task.outOfHours };
 }

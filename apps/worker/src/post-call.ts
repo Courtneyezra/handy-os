@@ -2,8 +2,7 @@
  * Completed Ben calls hand their confirmed facts to scoping once, after the fit and approved
  * acknowledgement. An answered inbound call that is not clear still gets the generic request that
  * claims no agreement (rulings 158, 173), unless it is not a fit, a complaint, about a booked job, a
- * sale, or a person has it; only a clear call is handed to scoping. A follow-up is not sent when the
- * call bridge has just messaged them (the missed-call line before a voicemail, a call minutes ago).
+ * sale, or a person has it; only a clear call is handed to scoping.
  */
 import { randomUUID } from 'node:crypto';
 import { readCompletedCall, type ModelClient } from '@handy-os/agents';
@@ -48,8 +47,6 @@ import type { IntakeOutcome } from './desk-intake';
 const ACTOR = systemActor('call_bridge');
 const LEASE_MS = 5 * 60_000;
 const keyFor = (id: string) => `call_record:${id}:post_call_decided`;
-/** A follow-up is not sent within this long of the call bridge's last message to them. */
-const RECENT_FOLLOW_UP_MS = 15 * 60_000;
 /** What the router read a call as that the generic request is never sent after (ruling 158's exclusions). */
 const NO_GENERIC_INTENTS: ReadonlySet<string> = new Set([
   'complaint',
@@ -409,37 +406,12 @@ export async function handleCallTurn(
         );
       return rows.length > 0;
     });
-    // The call bridge messaged them minutes ago (the missed-call line, an earlier call's follow-up):
-    // one message is enough. A stop covers messages: none is sent (the captain, 26 Oct 2026).
-    const { recentFollowUp, stopped } = await withBusiness(db, context, async (scope) => {
-      const recent = await scope.tx
-        .select({ id: schema.turns.id })
-        .from(schema.turns)
-        .innerJoin(
-          schema.events,
-          and(
-            eq(schema.events.businessId, schema.turns.businessId),
-            eq(schema.events.subjectId, schema.turns.id),
-          ),
-        )
-        .where(
-          and(
-            eq(schema.turns.businessId, scope.businessId),
-            eq(schema.turns.conversationId, held.conversationId),
-            eq(schema.turns.direction, 'outbound'),
-            inArray(schema.turns.status, ['sent', 'delivered']),
-            gt(schema.turns.occurredAt, new Date(deps.now().getTime() - RECENT_FOLLOW_UP_MS)),
-            eq(schema.events.type, 'turn.recorded'),
-            sql`${schema.events.payload}->>'sender' = 'system.call_bridge'`,
-            sql`${schema.events.idempotencyKey} not like ${`%${runId}%`}`,
-          ),
-        )
-        .limit(1);
-      return {
-        recentFollowUp: (prepared.voicemail && !!bridge.missedTextTurnId) || recent.length > 0,
-        stopped: !!(await optOutBarring(scope, held.partyId, 'service_reply')),
-      };
-    });
+    const missedFollowUp = prepared.voicemail && !!bridge.missedTextTurnId;
+    const stopped = await withBusiness(
+      db,
+      context,
+      async (scope) => !!(await optOutBarring(scope, held.partyId, 'service_reply')),
+    );
     const templatePurpose =
       prepared.voicemail || generic ? 'video_request' : followupPurpose(prepared.transcript);
     const first = greetingName(facts.name);
@@ -455,7 +427,7 @@ export async function handleCallTurn(
           jobPhrase(facts.job),
         );
     const sent =
-      control.control === 'human' || humanFollowedUp || recentFollowUp || stopped
+      control.control === 'human' || humanFollowedUp || missedFollowUp || stopped
         ? null
         : await sendMessage(
             db,
@@ -504,7 +476,7 @@ export async function handleCallTurn(
         contact?.control === 'handyman' &&
         (!held.jobId || (await liveJobsOf(scope, held.partyId)).some((job) => job.jobId === held.jobId));
       const canScope =
-        !!contact && !handymansJob && (sent?.outcome === 'sent' || humanFollowedUp || recentFollowUp);
+        !!contact && !handymansJob && (sent?.outcome === 'sent' || humanFollowedUp || missedFollowUp);
       if (
         sent?.outcome === 'sent' &&
         !held.file.parties[0]!.channels.some((channel) => channel.kind === sent.channel)
@@ -538,7 +510,7 @@ export async function handleCallTurn(
         const send = held.file.sends.find((s) => s.turnId === sent.turnId);
         if (send && !freeform) send.templateId = APPROVED_TEMPLATES[templatePurpose]!.id;
       }
-      if (recentFollowUp && !askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
+      if (missedFollowUp && !askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
       // Not clear: the generic request went, and Ben's fit card stands until he confirms the call.
       // Stopped: nothing is sent, and Ben has spoken to them. Neither is handed to scoping.
       const handOver = !generic && !stopped;

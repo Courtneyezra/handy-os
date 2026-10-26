@@ -71,6 +71,44 @@ describe('the call task on Ben’s list', () => {
     return row!.id;
   };
 
+  it.each([false, true])(
+    'supersedes callback cards when raising a task, existing task=%s',
+    async (existing) => {
+      const conversationId = await conversation();
+      const by = systemActor('test');
+      const key = exceptionKey.callTask(conversationId);
+      await withBusiness(t.db, business, async (scope) => {
+        await resolveException(scope, { key, resolution: 'cleared', by });
+        const input = {
+          conversationId,
+          jobId: business.jobId,
+          firstTurnId: randomUUID(),
+          mediaCount: 0,
+          at: at('2026-10-06T09:00:00Z'),
+          by,
+        };
+        if (existing) await raiseCallTask(scope, input);
+        for (let i = 0; i < 2; i++)
+          await raiseException(scope, {
+            kind: 'held',
+            reason: 'call_back_now',
+            key: `call_back_now:${randomUUID()}`,
+            conversationId,
+            jobId: business.jobId,
+            context: {},
+            by,
+          });
+        await raiseCallTask(scope, input);
+        const cards = (await listOpenExceptions(scope)).filter(
+          (card) => card.conversationId === conversationId,
+        );
+        expect(cards.filter((card) => card.reason === 'call_back_now')).toHaveLength(0);
+        expect(cards.filter((card) => card.reason === 'call_task')).toHaveLength(1);
+        await resolveException(scope, { key, resolution: 'cleared', by });
+      });
+    },
+  );
+
   it('carries when it is due, whether it came in out of hours, the opening message, its media count and the form’s field names, once per conversation', async () => {
     const conversationId = await conversation();
     const firstTurnId = randomUUID();
