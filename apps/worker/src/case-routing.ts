@@ -222,12 +222,20 @@ export async function openCasesOf(
   for (const job of live) {
     if (openCases.some((c) => c.ref === `case:${job.jobId}`)) continue;
     const [record] = await scope.tx
-      .select({ scope: schema.jobs.scope, stage: schema.jobs.stage })
+      .select({ scope: schema.jobs.scope, stage: schema.jobs.stage, title: schema.objectives.title })
       .from(schema.jobs)
+      .innerJoin(
+        schema.objectives,
+        and(
+          eq(schema.objectives.businessId, schema.jobs.businessId),
+          eq(schema.objectives.id, schema.jobs.objectiveId),
+        ),
+      )
       .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId)));
     openCases.push({
       ref: `case:${job.jobId}`,
-      label: JSON.stringify(record?.scope ?? {}),
+      // The job's title, as the which-job question names it, so "the tap one" finds it (ruling 271).
+      label: record?.title?.trim() || JSON.stringify(record?.scope ?? {}),
       stage: record?.stage ?? 'booked',
       lastActivityAt: null,
     });

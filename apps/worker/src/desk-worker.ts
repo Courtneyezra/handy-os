@@ -41,6 +41,7 @@ import {
   raiseQuoteReview,
   threadHoldOfParty,
   DEFAULT_FIXED_LINES,
+  whichJobLine,
   SAFETY_LINES,
   type SafetyEmergencyKind,
   type EnquiryLocation,
@@ -429,7 +430,12 @@ export async function workDeskQueue(
             kind: RouterReplyKind,
             safety?: SafetyEmergencyKind,
             claim?: DeskClaimGuard,
+            jobIds?: readonly string[],
           ) => {
+            const question =
+              kind === 'question' && jobIds?.length
+                ? whichJobLine(await withBusiness(db, context, (scope) => jobTitles(scope, jobIds)))
+                : DEFAULT_FIXED_LINES.which_job;
             await sendMessage(
               db,
               context,
@@ -441,7 +447,7 @@ export async function workDeskQueue(
                 channel: 'whatsapp',
                 body:
                   kind === 'question'
-                    ? DEFAULT_FIXED_LINES.which_job
+                    ? question
                     : kind === 'greeting'
                       ? DEFAULT_FIXED_LINES.greeting
                       : safety
@@ -471,4 +477,20 @@ export async function workDeskQueue(
       : {}),
   };
   return runDeskQueue(db, context, queueDeps);
+}
+
+/** Each job's display title, in the order asked, for the which-job question; null where a job has none. */
+async function jobTitles(scope: BusinessScope, jobIds: readonly string[]): Promise<(string | null)[]> {
+  const rows = await scope.tx
+    .select({ id: schema.jobs.id, title: schema.objectives.title })
+    .from(schema.jobs)
+    .innerJoin(
+      schema.objectives,
+      and(
+        eq(schema.objectives.businessId, schema.jobs.businessId),
+        eq(schema.objectives.id, schema.jobs.objectiveId),
+      ),
+    )
+    .where(and(eq(schema.jobs.businessId, scope.businessId), inArray(schema.jobs.id, [...jobIds])));
+  return jobIds.map((id) => rows.find((row) => row.id === id)?.title ?? null);
 }

@@ -226,6 +226,8 @@ export interface IntakeDeps {
     kind: RouterReplyKind,
     safety?: SafetyEmergencyKind,
     claim?: ClaimGuard,
+    /** The live jobs a `question` asks between, so the question can name them (ruling 271). */
+    jobIds?: readonly string[],
   ) => Promise<void>;
 }
 
@@ -251,6 +253,7 @@ type Prepared =
         turnId: string;
         kind: RouterReplyKind;
         safety?: SafetyEmergencyKind;
+        jobIds?: readonly string[];
       };
     }
   | {
@@ -428,6 +431,7 @@ async function readInboundTurn(
         prepared.routerReply.kind,
         prepared.routerReply.safety,
         deps.claim,
+        prepared.routerReply.jobIds,
       );
     return prepared.outcome;
   }
@@ -726,6 +730,7 @@ async function prepare(
           turnId: decisionTurnId,
           kind: classification.escalations.length ? 'acknowledgement' : 'question',
           ...(safety ? { safety } : {}),
+          jobIds: pending.jobIds,
         },
       };
     }
@@ -936,6 +941,7 @@ async function prepare(
           turnId: burst.at(-1)!.id,
           kind: classification.escalations.length ? 'acknowledgement' : 'question',
           ...(safety ? { safety } : {}),
+          jobIds,
         },
       };
     }
