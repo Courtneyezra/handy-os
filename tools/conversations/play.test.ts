@@ -138,7 +138,7 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
     main!.transcript.some((l) => l.from === 'customer' && l.text.includes('plasterboard wall at TV height')),
   ).toBe(true);
   expect(md).toContain('| 01-two-jobs-has-parts | passed |');
-  expect(md).toContain('> Hi, how can I help?');
+  expect(md).toContain('> Hi, how can we help?');
 }, 300_000);
 
 it('plays the same scripted conversation twice to the same result: the fake desk is deterministic', async () => {
