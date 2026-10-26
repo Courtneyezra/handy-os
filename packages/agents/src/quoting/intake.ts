@@ -558,15 +558,30 @@ async function quoteThrough(
     if (candidates.length !== 1 || candidates[0]!.length !== 1)
       return failed(`Scoping assumptions cannot be associated unambiguously: ${supported.task}`);
   }
-  // The gate passed with photo fields taken from the description: every line says so.
   const described = deps.gatePassed ? fromDescriptionAssumptions(file) : [];
+  const describedLines = described.map((supported) => {
+    const taskWords = jobWords(supported.task ?? '');
+    const candidates = intakeLines.flatMap((line, index) => {
+      const words = jobWords(line.title);
+      return supported.task &&
+        ((intakeLines.length === 1 && line.category === supported.category) ||
+          (words.size > 0 &&
+            words.size === taskWords.size &&
+            [...words].every((word) => taskWords.has(word))))
+        ? [index]
+        : [];
+    });
+    return { ...supported, line: candidates.length === 1 ? candidates[0] : null };
+  });
   const lines = intakeLines.map((line, index) => ({
     ...line,
     assumptions: [
       ...new Set([
         ...(line.assumptions ?? []),
         ...matches[index]!.flatMap((supported) => supported.assumptions),
-        ...described,
+        ...describedLines
+          .filter((item) => item.line === null || item.line === index)
+          .map((item) => item.assumption),
       ]),
     ],
   }));

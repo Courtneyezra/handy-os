@@ -23,7 +23,13 @@ import {
   type Turn,
 } from '@handy-os/desk';
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
-import { invalidatedJobFields, listedJobs, type GateBriefInput } from '@handy-os/domain';
+import {
+  acceptedFields,
+  invalidatedJobFields,
+  jobFieldKey,
+  listedJobs,
+  type GateBriefInput,
+} from '@handy-os/domain';
 import {
   evidenceAskSpent,
   questionAfterPostcode,
@@ -209,12 +215,46 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
  * What the quote assumes because no photo came after the one ask: each photo field the gate took
  * from the customer's description, as an assumption the handyman checks on arrival.
  */
-export function fromDescriptionAssumptions(file: CaseFile): string[] {
+export function fromDescriptionAssumptions(file: CaseFile): {
+  task: string | null;
+  category: string | null;
+  assumption: string;
+}[] {
   const { messages, byTurn } = leadThreadOf(file);
-  return scopedFromDescription({ brief: leadBriefOf(file, byTurn), thread: messages }).map(
-    (f) =>
-      `Quoted from your description, without a photo: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}. The handyman checks this on arrival.`,
-  );
+  const brief = leadBriefOf(file, byTurn);
+  const jobs = listedJobs(GATE_TAXONOMY, brief.category, brief.fields.job_type?.value);
+  const described = scopedFromDescription({ brief, thread: messages });
+  if (jobs.length > 1 && !brief.reopened?.fields.length) {
+    for (const job of jobs) {
+      if (!job.category) continue;
+      const category = job.category.id;
+      const fields = Object.fromEntries(
+        acceptedFields(GATE_TAXONOMY, { category, fields: {} }).flatMap((field) => {
+          const value = brief.fields[jobFieldKey(field.key, job.job, job.occurrence)];
+          return value ? [[field.key, value]] : [];
+        }),
+      );
+      for (const field of scopedFromDescription({
+        brief: { ...brief, category, fields },
+        thread: messages,
+      })) {
+        const key = jobFieldKey(field.key, job.job, job.occurrence);
+        if (!described.some((existing) => existing.key === key)) described.push({ ...field, key });
+      }
+    }
+  }
+  return described.map((f) => {
+    const owners = jobs.filter(
+      (job) =>
+        f.key.endsWith(jobFieldKey('', job.job, job.occurrence)) || f.key.endsWith(`__${job.position}`),
+    );
+    const owner = jobs.length > 1 && owners.length === 1 ? owners[0] : undefined;
+    return {
+      task: owner?.job ?? null,
+      category: owner?.category?.jobCategory ?? null,
+      assumption: `Quoted from your description, without a photo: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}. The handyman checks this on arrival.`,
+    };
+  });
 }
 
 const channelOf = (turn: Turn): LeadChannel =>
