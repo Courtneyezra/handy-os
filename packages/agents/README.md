@@ -597,6 +597,15 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), the worker's
   [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the journey
   [greeting-then-enquiry-opens-one-case](../evals/v1/greeting-then-enquiry-opens-one-case.json).
+  If that greeting goes unanswered, the worker sends one fixed follow-up on WhatsApp, two hours
+  after the recorded greeting reply, while the customer's 24-hour reply window is still open
+  (ruling 281). It sends nothing if another turn has arrived, a person holds the conversation,
+  or a greeting follow-up has already been sent in that conversation. There is no template or
+  SMS follow-up. The durable `greeting.follow_up` queue job retries while the greeting has no
+  send result and defers to the recorded reply's two-hour deadline if delivery was delayed.
+  [`greeting-follow-up.ts`](../../apps/worker/src/greeting-follow-up.ts) owns delivery;
+  [`greeting-follow-up.test.ts`](../../apps/worker/src/greeting-follow-up.test.ts) proves the
+  timing, suppression and retry behavior.
   A WhatsApp photo or video with no text and no open case bypasses low-confidence escalation
   when no human-review belt or urgency applies; an `unclear` intent becomes `new_enquiry`.
   The case reader is shown the last few messages on each open conversation's case, oldest first and

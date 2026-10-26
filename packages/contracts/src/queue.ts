@@ -70,6 +70,11 @@ export const QUEUE_REGISTRY = {
    * us, asked once per stop (ruling 277). `turnId` is the message that prompted it.
    */
   'communication.stop_resume_check': { payload: z.strictObject({ consentId: id, turnId: id }) },
+  /**
+   * Two hours after the greeting line answered a bare hello on WhatsApp: if nothing has been said
+   * since, the one follow-up goes, inside the 24-hour window (ruling 281). `turnId` is the hello.
+   */
+  'greeting.follow_up': { payload: z.strictObject({ turnId: id }) },
   /** Ben marked the case scoped: the lead agent's turn runs on it, so the gate passes and the draft starts. */
   'case.scoped': { payload: z.strictObject({ caseFileId: id }) },
   /** Unreviewed customer media reached its deadline: escalate to the founder. */

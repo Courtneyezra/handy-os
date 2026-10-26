@@ -70,7 +70,8 @@ export type FixedLineKind =
   | 'escalation_ack'
   | 'which_job'
   | 'discount'
-  | 'greeting';
+  | 'greeting'
+  | 'greeting_follow_up';
 
 export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   voice_note_unavailable: "We can't listen to voice notes here. Can you type it out for us?",
@@ -118,6 +119,9 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // router sends it as the whole reply to a first contact that says only hello, so no model
   // writes it and no case is opened for a turn with nothing in it.
   greeting: 'Hi, how can we help?',
+  // The one follow-up when that greeting has had no answer for two hours (ruling 281; the wording
+  // is Firstmate's, in the "we" voice, with no emoji). Free text on WhatsApp, never a template.
+  greeting_follow_up: 'Hi, just checking in. What can we help you with?',
 };
 
 /** How every which-job question starts, named or plain: what tells it apart from the router's other lines. */
