@@ -12,7 +12,13 @@
  * The desk's own lexicon (complaint, refund, gas and asbestos) is read first; the patterns here add
  * what a first message to the business says that a turn inside a conversation does not.
  */
-import { RE_COMPLAINT, RE_REFUND, regulatedMatch, type SafetyEmergencyKind } from '@handy-os/desk';
+import {
+  RE_COMPLAINT,
+  RE_COMPLAINT_STATED,
+  RE_REFUND,
+  regulatedMatch,
+  type SafetyEmergencyKind,
+} from '@handy-os/desk';
 import type { UrgencyLevel } from '@handy-os/contracts';
 import { RECENCY_WINDOW_MS } from './attach';
 import type { OpenCase } from './reading';
@@ -61,6 +67,15 @@ export interface CaseBelts {
   legal: string | null;
   /** The urgency the words carry on their own, and the words. */
   urgency: { level: Exclude<UrgencyLevel, 'none'>; words: string } | null;
+}
+
+/**
+ * Whether the words state a complaint in so many words, beyond naming work of ours and then something
+ * that failed ("you replaced my tap a while back. Now a tile has cracked"): that alone is the model's
+ * to read, a stated complaint never is.
+ */
+export function complaintStated(text: string): boolean {
+  return [RE_REFUND, RE_COMPLAINT_STATED, ...COMPLAINT].some((pattern) => pattern.test(text));
 }
 
 /** Every belt over one message's words. */

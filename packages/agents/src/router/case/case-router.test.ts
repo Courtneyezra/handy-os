@@ -472,6 +472,39 @@ describe('the belts', () => {
   });
 });
 
+// Golden conversation 140 and the sweep's batch notes: earlier work of ours named beside new work is
+// the model's to read; a complaint said in so many words, or a reading that is unsure, keeps the belt.
+describe('our earlier work, and something else that failed', () => {
+  const NEW_WORK =
+    'Hi, you replaced my kitchen tap a while back. Now a bathroom tile has cracked, could you quote to replace it?';
+  const FAILED = 'The shelf you put up has fallen down';
+  const routed = (text: string, over: Record<string, unknown>) =>
+    routeCase(input(text), new FakeModelClient({ router: () => reading(over) }));
+
+  it('a sure reading of new work stands over the failed-work words', async () => {
+    const r = await routed(NEW_WORK, { intent: 'new_enquiry', confidence: 0.92 });
+    expect(r.intent).toBe('new_enquiry');
+    expect(r.escalations).toEqual([]);
+  });
+
+  it('our work that failed stays a complaint when the model reads it so, or reads it unsure', async () => {
+    expect((await routed(FAILED, { intent: 'complaint', confidence: 0.9 })).escalations).toEqual(['complaint']);
+    for (const over of [
+      { intent: 'new_enquiry', confidence: 0.3 },
+      { intent: 'unclear', confidence: 0.9 },
+    ])
+      expect((await routed(NEW_WORK, over)).escalations, JSON.stringify(over)).toContain('complaint');
+  });
+
+  it('a complaint in so many words is never the model’s to unsay', async () => {
+    const r = await routed('The shelf you put up has fallen down and I want it redone', {
+      intent: 'new_enquiry',
+      confidence: 0.95,
+    });
+    expect(r.escalations).toEqual(['complaint']);
+  });
+});
+
 describe('the escalation rule', () => {
   const none = { complaint: null, safety: null, legal: null, urgency: null };
   it('low confidence, a complaint, safety, legal and urgency go to Ben, in that order; an ordinary enquiry does not', () => {

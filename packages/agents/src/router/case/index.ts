@@ -36,6 +36,7 @@ import { attachCase, NO_CASE_INTENTS } from './attach';
 import {
   acknowledgementContinuation,
   caseBelts,
+  complaintStated,
   contentFreeGreeting,
   higherUrgency,
   ordinaryFenceDamage,
@@ -191,8 +192,23 @@ async function readRoute(
       error: null,
     };
   const { reading, call, error } = await readCase(input, client);
-  const belts = caseBelts(input.text);
   const read: RouterIntent = reading?.intent ?? 'unclear';
+  const floor = options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE;
+  // Work of ours named, then something that failed, is the model's to read when that is all the words
+  // say: a sure reading of a customer's new work stands ("you replaced my kitchen tap a while back.
+  // Now a bathroom tile has cracked, could you quote?", golden conversation 140). A complaint stated
+  // in so many words, and an unsure or failed reading, keep the belt.
+  const found = caseBelts(input.text);
+  const belts =
+    found.complaint &&
+    reading &&
+    read !== 'complaint' &&
+    read !== 'unclear' &&
+    CUSTOMER_INTENTS.has(read) &&
+    reading.confidence >= floor &&
+    !complaintStated(input.text)
+      ? { ...found, complaint: null }
+      : found;
   const raisedToComplaint = !!belts.complaint;
   const intent: RouterIntent = raisedToComplaint
     ? 'complaint'
@@ -207,7 +223,6 @@ async function readRoute(
       : (reading?.urgency ?? 'none');
   const urgency = customer ? higherUrgency(readUrgency, belts.urgency?.level ?? 'none') : readUrgency;
   const confidence = reading?.confidence ?? 0;
-  const floor = options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE;
   const forBen = raisedToComplaint || !!belts.urgency || !!belts.safety || !!belts.legal;
   // A greeting alone on WhatsApp from someone with no open case is a first contact, however unsure
   // the reading. A web form is a lead whatever its message says, and is never answered this way.
