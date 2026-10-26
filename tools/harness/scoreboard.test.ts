@@ -148,6 +148,11 @@ describe('a golden path as the finish line reads it', () => {
     expect(goldenConversation('02', quiet).stalled).toBe(false);
   });
 
+  it('counts no stall where the turn allows no reply and every check passed', () => {
+    const thanks = path([turn(1, [check('max_bubbles:1'), check('no_quote_promise')], [], ['Great thanks'])]);
+    expect(goldenConversation('103', thanks).stalled).toBe(false);
+  });
+
   it('ignores replayed turns, which were checked on the main path', () => {
     const replayed = { ...turn(1, [check('no_price', false)]), replayed: true, checks: [] };
     expect(goldenConversation('03', path([replayed], 'branch')).harmful).toBe(false);
