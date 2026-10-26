@@ -79,3 +79,25 @@ it("leaves out a photo's fact the customer never said, so the gate can take it f
   expect(keys(true)).not.toContain('post_condition');
   expect(keys(true)).toContain('panel_count');
 });
+
+it.each([
+  ['', false],
+  [' [media: photo-1 image: A fence panel]', true],
+  [' [media: video-1 video: A fence panel]', true],
+  [' [media: photo-1 image; video-1 video: A fence panel]', true],
+])('plans photo evidence from the rendered attachments %s', (media, hasMedia) => {
+  const view = readCase(
+    [
+      '1. customer: "One fence panel blew down, a 5ft one. I have already got a new panel"',
+      '2. agent: "Can you send a photo?"',
+      `3. customer: "Please go ahead"${media}`,
+    ].join('\n'),
+    'State: chat_scoping',
+  );
+  const plan = planTurn({ checks: [{ kind: 'quote_drafted', text: 'quote_drafted' }], sample: [] }, view);
+  const brief = plan.tools.find((tool) => tool.name === 'update_brief');
+  expect(brief).toBeDefined();
+  const photoFact = expect.arrayContaining([expect.objectContaining({ key: 'post_condition' })]);
+  if (hasMedia) expect(brief!.input.fields).toEqual(photoFact);
+  else expect(brief!.input.fields).not.toEqual(photoFact);
+});

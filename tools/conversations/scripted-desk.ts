@@ -593,7 +593,16 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
     if (jobs.length && latest) {
       const postcode = view.hasPostcode ? null : postcodeIn(words);
       const spent = photoAskSpent(
-        view.thread.map((m) => ({ from: m.from, text: m.text, media: m.media ? [m.media] : [] })),
+        view.thread.map((m) => ({
+          from: m.from,
+          text: m.text,
+          // The photo-ask check needs attachment presence, not their descriptions.
+          media: [...m.media.matchAll(/(?:\[media: |; )(\S+) (image|video)\b/g)].map((match) => ({
+            id: match[1]!,
+            kind: match[2] === 'video' ? ('video' as const) : ('image' as const),
+            description: null,
+          })),
+        })),
       );
       // A photo's fact they never said is not recorded, unless the quote is due now and no photo
       // ask has run its course: then the ideal desk's quote would wait on nothing it could ask.
