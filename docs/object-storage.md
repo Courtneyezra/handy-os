@@ -79,9 +79,14 @@ opt-out classifier, the router and the desk read the burst: the worker reads the
 provider with the same media credentials, sends it to the model layer's transcribe route, and drops
 it. No audio is stored, so none outlives the provider's own copy; the words become the turn's text,
 marked as a voice note, and are kept and aged out like any typed message (`conversation`
-retention). The Deepgram minutes are metered on the turn as a `voice_note` run. A note that cannot be
-downloaded or transcribed logs `about: "voice note transcription"` with the turn id, the stage and a
-safe reason, stays named on the turn, and gets the honest ask to type it;
+retention). The Deepgram minutes are metered once per turn as a `voice_note` run. If a case file
+already holds the turn when transcription succeeds, the same transaction updates its saved words,
+unopened attachments and voice-note count, and records the metering run if absent.
+A note that cannot be downloaded or transcribed logs `about: "voice note transcription"`
+with the turn id, the stage and a
+safe reason. Its media entry is marked failed with a `turn.voice_note_failed` event in the same
+transaction; later intake passes and queue retries do not attempt it again. It stays named as
+unopened on the turn and gets the honest ask to type it;
 no transcript is invented. Failed voice notes do not open Ben's media-review card. On the lead
 path, the ask to type it is an extra bubble in the same send as any ordinary reply, date-picker
 reply or call-offer reply, including when text or a readable photo accompanies the note.

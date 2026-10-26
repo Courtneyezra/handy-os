@@ -388,7 +388,7 @@ export function meterVoiceNotes(file: CaseFile, row: typeof schema.turns.$inferS
 
 export interface VoiceNoteDeps {
   provider: CustomerMediaProvider;
-  /** The model layer's transcribe route (ruling 206); absent, voice notes stay unopened. */
+  /** The model layer's transcribe route (ruling 206). */
   transcribe: VoiceNoteTranscriber;
   /** Only ids, the failed stage and a safe reason: never the audio, the words, provider URLs or credentials. */
   onFailure?: (about: {
