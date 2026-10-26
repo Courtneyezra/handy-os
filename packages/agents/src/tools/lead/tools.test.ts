@@ -2267,6 +2267,9 @@ describe('the one photo ask', () => {
     "I'm not able to take photos tonight",
     'No, I will not send a video tomorrow',
     'No photos tonight',
+    "I'm not going to send photos tomorrow",
+    'Not gonna send a video later',
+    'I will not send a photo tonight',
     'Maybe tomorrow',
     "I'll get a price later",
   ])('allows description scoping after %s', (reply) => {
@@ -2282,6 +2285,10 @@ describe('the one photo ask', () => {
     'I will send a photo tomorrow',
     'Going to take a video later',
     'Will do later',
+    'will do',
+    "I'll send a photo tomorrow but not tonight",
+    "I can't tonight but I'll send a video tomorrow",
+    "No problem I'll send a photo tomorrow",
     'I’ll share some pictures tonight',
   ])('waits for an affirmative media promise: %s', (reply) => {
     const messages = thread(['customer', 'A fence panel'], ['agent', ask], ['customer', reply]);

@@ -248,9 +248,7 @@ export const RE_MEDIA_ASK =
 
 /** A customer saying photos or a video are on their way ("I'll send one tonight", "will do later"). */
 const RE_MEDIA_PROMISE =
-  /\bwill do\b|\b(?:i['’]?ll|i will|gonna|going to)\s+(?:send|share|attach|upload|get|grab|take|snap)\s+(?:(?:you|a|the|some|quick)\s+)*(?:photos?|pictures?|pics?|images?|videos?|one|some|them|it)\b/i;
-
-const RE_MEDIA_REFUSAL = /\b(?:can['’]?t|cannot|won['’]?t|not able|no|not)\b/i;
+  /\bwill do\b|(?<!\b(?:not|never)\s+)\b(?:i['’]?ll|i will|gonna|going to)\s+(?:send|share|attach|upload|get|grab|take|snap)\s+(?:(?:you|a|the|some|quick)\s+)*(?:photos?|pictures?|pics?|images?|videos?|one|some|them|it)\b/i;
 
 const isMediaAsk = (m: Pick<LeadMessage, 'from' | 'text'>) => m.from === 'agent' && RE_MEDIA_ASK.test(m.text);
 
@@ -271,9 +269,7 @@ export function photoAskSpent(thread: readonly Pick<LeadMessage, 'from' | 'text'
   const replies = thread.slice(ask + 1).filter((m) => m.from === 'customer');
   if (!replies.length || replies.some((m) => m.media.length > 0)) return false;
   const reply = replies[replies.length - 1]!.text;
-  return !reply
-    .split(/[.?!,;\n]+/)
-    .some((clause) => RE_MEDIA_PROMISE.test(clause) && !RE_MEDIA_REFUSAL.test(clause));
+  return !RE_MEDIA_PROMISE.test(reply);
 }
 
 /**
