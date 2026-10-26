@@ -1,6 +1,6 @@
 import { hasNewerInbound } from './inbound-currentness';
 import { customerContactHeld, lockContact } from './contact-lock';
-import { approvedSms, notOnWhatsApp, systemSms } from './sms-policy';
+import { approvedSms, emergencySms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
 import { takeThread, typingGap, withoutDashPunctuation, DEFAULT_FIXED_LINES } from '@handy-os/desk';
 /**
@@ -747,11 +747,17 @@ async function decide(
           )
           .limit(1)
       : [];
+  // An emergency's reply (ruling 273) goes to whoever has just written to us about it, by the form
+  // or by SMS: its copy is its evidence.
+  const emergency = channel === 'sms' && (await emergencySms(scope, body, message.sender));
   if (
     channel === 'sms' &&
     !masked &&
     (!smsApproved ||
-      (!systemSms(message.sender) && !inboundSms && !(await notOnWhatsApp(scope, target.identifierId))))
+      (!systemSms(message.sender) &&
+        !inboundSms &&
+        !emergency &&
+        !(await notOnWhatsApp(scope, target.identifierId))))
   )
     return refuse(
       'not_permitted',

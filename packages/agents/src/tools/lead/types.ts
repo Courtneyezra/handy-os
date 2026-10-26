@@ -143,6 +143,11 @@ export interface LeadCase {
   prefersText: boolean;
   /** The customer has already spoken to a person (Ben's call, or they rang in). */
   spokeToPerson: boolean;
+  /**
+   * The kinds of emergency the call that began this conversation already covered (the captain, 26 Oct
+   * 2026, on ruling 273): in the customer's words they are the job, not an emergency. Absent, none.
+   */
+  coveredEmergencies?: string[];
   quote: LeadQuoteRef | null;
   /** Replies the agent sent the customer in the last 24 hours. */
   repliesToday: number;

@@ -6,6 +6,7 @@ import {
   inboundHoldingBody,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { EMERGENCY_ADVICE, ringUsLineText, SAFETY_LINES } from '@handy-os/desk';
 import { and, desc, eq } from 'drizzle-orm';
 import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_MISSED_CALL_TEXT } from './call-settings';
 import type { SenderKey } from './sender-registry';
@@ -115,10 +116,39 @@ export const APPROVED_SMS_TEMPLATES = {
   },
 } as const;
 
+/**
+ * An emergency's reply by SMS (ruling 273): the fixed safety line or ruling 256's advice for it, the
+ * push to ring us on the business's own number for calls, and, on the holding reply, the pointer to
+ * WhatsApp, in that order. Each part is fixed copy and nothing else may ride with it. It goes from
+ * the desk to a web form or an SMS, and from the holding reply to an SMS, with no other evidence:
+ * the person has just written to us about an emergency.
+ */
+export async function emergencySms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
+  if (sender !== 'agent.desk' && sender !== 'system.inbound_holding') return false;
+  const said = (text: string) =>
+    text
+      .replace(/\n\s*---\s*\n/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const call = await senderIdentityFor(scope, 'call');
+  const whatsapp = sender === 'system.inbound_holding' ? await senderIdentityFor(scope, 'whatsapp') : null;
+  const advice = [...Object.values(SAFETY_LINES), ...Object.values(EMERGENCY_ADVICE)];
+  const ring = call ? ringUsLineText(call.address) : null;
+  const pointer = whatsapp ? inboundHoldingBody(whatsapp.address) : null;
+  const heard = said(body);
+  return [null, ...advice].some((first) =>
+    [null, pointer].some((last) => {
+      const parts = [first, ring, last].filter((part): part is string => !!part);
+      return (!!first || !!ring) && said(parts.join(' ')) === heard;
+    }),
+  );
+}
+
 export async function approvedSms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
   const own = await senderIdentityFor(scope, 'whatsapp');
   return (
     (!!own && APPROVED_SMS_TEMPLATES.inbound_holding.matches(body, own.address)) ||
+    (await emergencySms(scope, body, sender)) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
       (template) =>
         template.sender !== 'system.inbound_holding' && template.sender === sender && template.matches(body),

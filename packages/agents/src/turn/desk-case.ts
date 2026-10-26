@@ -38,6 +38,7 @@ import {
   scopingQuestionsIn,
   wordsOnlyOf,
 } from '../tools/lead/tools';
+import { emergenciesCoveredByCall } from '../emergency';
 import { categoryFields } from '../tools/lead/brief-schema';
 import type {
   BriefField,
@@ -284,6 +285,7 @@ export function leadCaseOf(
   return {
     caseId: file.id,
     jobId: opts.jobId,
+    coveredEmergencies: emergenciesCoveredByCall(file),
     jobType: file.job.type,
     location: file.job.location,
     requests: file.requests

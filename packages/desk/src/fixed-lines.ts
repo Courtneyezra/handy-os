@@ -252,6 +252,9 @@ export function isCallOfferLine(line: { kind: string }): boolean {
  * Running late, Arrived, Need access). It is his to send, not the desk's, so it is not a
  * `FixedLineKind` and the knowledge base is not read for it. The wording guards skip it, as they
  * skip Ben's lines; a figure or a date in it is still read, and it is not in `KB_BACKED`.
+ *
+ * `emergency` is the desk's whole reply to an emergency (ruling 273): the safety line or advice for
+ * it and the push to ring us on the business's own number (./safety-lines.ts).
  */
 export interface FixedLine {
   kind:
@@ -264,7 +267,8 @@ export interface FixedLine {
     | 'details_answer'
     | CallOfferLineKind
     | 'handyman_preset'
-    | 'safety';
+    | 'safety'
+    | 'emergency';
   text: string;
   kbId: string | null;
 }

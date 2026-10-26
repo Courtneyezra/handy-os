@@ -220,6 +220,11 @@ export interface RenderOptions {
    * he wrote them (answer 205; dashes.ts).
    */
   verbatim?: readonly string[];
+  /**
+   * An emergency's fixed safety reply (rulings 256, 273): it goes whole by SMS, past the two-segment
+   * ceiling, since safety advice is never shortened or cut.
+   */
+  safety?: boolean;
 }
 
 /**

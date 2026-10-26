@@ -311,11 +311,16 @@ below names the test or journey that proves it.
   classified once by `safetyEmergencyIn`, over the case router's belts; the
   loop escalates to Ben with reason `safety` and sends the fixed safety line for its kind
   (`SAFETY_LINES` in [`@handy-os/desk`](../desk/src/safety-lines.ts), ruling 256), through the same
-  tools and guards, with no brief update and no scoping. Before either lead or legacy intake,
-  `Desk.emergencyBridge` handles recognized safety emergencies
-  and `emergencyCallNeeded` (including a lock-out) under the
-  [product emergency call rules](../../README.md#notification-and-message-tone), with a hold for Ben
-  when the offer is made. A call that cannot be placed goes on a callback card.
+  tools and guards, with no brief update. Before either lead or legacy intake,
+  `Desk.emergencyTurn` answers an emergency written to us by WhatsApp, SMS or the web form
+  (`emergencyIn` in [`emergency.ts`](src/emergency.ts): a safety emergency, or ruling 256's,
+  including a lock-out) under the
+  [product emergency call rules](../../README.md#notification-and-message-tone): the safety line
+  and the push to ring us on the business's own number (`DeskDeps.ringUs`, ruling 273), with a card
+  for Ben that holds nothing (`DeskDeps.emergencyCard`), so the next message is scoped as any other.
+  The trouble a connected call already covered (`coveredByCall`) is the job, not an emergency, on
+  the desk and in the loop (`LeadCase.coveredEmergencies`). A call that cannot be placed goes on a
+  callback card.
   Proved by [`desk-turn.test.ts`](src/turn/desk-turn.test.ts). The fixed-line allowances are owned by
   [`safety-lines.ts`](../desk/src/safety-lines.ts). Proved by
   [`safety.test.ts`](src/tools/lead/safety.test.ts), [`loop.test.ts`](src/turn/loop.test.ts) and the
@@ -659,11 +664,13 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   holding the normal reply; an urgent reading with emergency words still holds. A failed reading counts as no
   confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
   desk honours it through `TurnOptions.escalation`: an escalated complaint gets the existing
-  reviewed `complaint` line; a safety emergency (`safetyEmergencyIn`) gets the fixed safety line
-  for its kind, through the desk's guards (see [`safety-lines.ts`](../desk/src/safety-lines.ts));
-  other escalated turns get `escalation_ack`. The worker's own router reply, for an
-  escalated message that names no one case, sends the fixed safety line for a safety emergency and
-  `escalation_ack` otherwise, including for a complaint. Each puts a
+  reviewed `complaint` line; an emergency written to us is answered first by `Desk.emergencyTurn`
+  (ruling 273), whose card holds nothing and which drops the router's safety and urgency for it; a
+  safety emergency it does not answer (an email) gets the fixed safety line for its kind, through the
+  desk's guards (see [`safety-lines.ts`](../desk/src/safety-lines.ts)); other escalated turns get
+  `escalation_ack`. The worker's own router reply, for an escalated message that names no one case,
+  sends the fixed safety line for a safety emergency with the push to ring us and the which-job
+  question, and `escalation_ack` otherwise, including for a complaint. Each puts a
   `router_escalation` hold on top of Ben's desk before any lane, specialist, picker or composer
   can answer. The complaint wording is also proved by the V1 `complaint` journey; the safety line
   by [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and

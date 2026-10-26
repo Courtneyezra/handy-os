@@ -1070,22 +1070,35 @@ including its variables, retain their punctuation.
   Call offers and their nudge ask only about a call, without a photos alternative.
   Ordinary calls bridge only after the customer agrees with no timing words beside the yes; timing
   words lead to arranging a callback. No call is offered on a bare greeting.
-  A routine offer is left when the next customer reply does not take it, so a later yes to a
-  scoping question does not accept that offer. An emergency offer remains open.
+  An offer is left when the next customer reply does not take it, so a later yes to a scoping
+  question does not accept that offer; an emergency's too, now that scoping goes on after it.
 - Once the facts support a draft, a price request produces the draft and queues handyman review
   or matching before the desk reports progress. If it cannot draft, the customer gets a plain
   explanation that Ben needs to check it, with a visible exception.
   No acknowledgement promises an unqueued price.
+<<<<<<< HEAD
 - The emergency implementation described here still follows the superseded call-offer flow;
   [ruling 279](docs/rulings.md) owns the current requirement, exercised by the
   [golden conversations](tools/conversations/README.md).
   In eligible new-enquiry intake it sends safety advice and the offer of a call with Ben
   now, at any hour, even with an existing call offer; their yes rings the recorded Ben bridge at
   any hour (the captain, 23 Oct 2026: "(a) Offer then ring"). Water leaks or flooding, electrical
+=======
+- An emergency written to us by WhatsApp, SMS or the web form gets its safety advice (the gas line
+  first) and a push to ring us now on the business's own number for calls, its sender identity
+  (ruling 273, the captain, 26 Oct 2026: "push user to call us just incase ... but still rpoceed with
+  messaging"), at any hour. Ben gets a card on top of his desk that holds nothing, and the
+  conversation carries on: the next message is scoped as any other. A web form's goes by SMS, and an
+  SMS's holding reply carries it before the pointer to WhatsApp. Their next message asking us to ring
+  them rings the recorded Ben bridge at any hour. With no number of its own, the business offers the
+  call with Ben now instead and rings on their yes (the captain, 23 Oct 2026: "(a) Offer then ring").
+  The trouble a connected call already covered (the post-call template's job) is no emergency; a
+  new one after it is. Water leaks or flooding, electrical
+>>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
   danger, inability to secure the home (a break-in, an outside door that will not lock), a lock-out
   (the captain: "(b) Treat a lock-out as an emergency with a call"), no water or the only toilet out
   of use, gas smell, carbon monoxide and structural danger are emergency categories (ruling 256);
-  a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
+  a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, a callback waits for Ben.
   A missed Ben bridge retries once after five minutes, then asks when a call would suit, in the
   business's "we", even when no slots are free (a time then goes to Ben). A customer who misses Ben's
   call has the offer reopened, so the time they reply with is read as a callback time.

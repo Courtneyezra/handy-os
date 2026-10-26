@@ -46,6 +46,7 @@ import {
   openCaseFileOf,
   openEnquiryJob,
   resolveException,
+  ringUsLineText,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
@@ -355,7 +356,7 @@ describe('production call-first', () => {
     expect(offeredEmergency.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
     expect(offeredEmergency.file.callOffer!.bridgeId).toBeNull();
     expect(voice.placed).toHaveLength(before);
-    const consent = await write(emergencyPhone, 'Yes please');
+    const consent = await write(emergencyPhone, 'Yes please ring me');
     await work(emergencyModels);
     const emergencyFile = (await withBusiness(t.db, seeded.first, (scope) =>
       openCaseFileOf(scope, emergency.partyId),
@@ -394,7 +395,7 @@ describe('production call-first', () => {
     expect(client.calls.filter((call) => call.role !== 'router')).toEqual([]);
   });
 
-  it('offers an emergency call outside normal hours and rings Ben only after consent', async () => {
+  it('pushes an emergency outside normal hours to ring us, and rings Ben only when they ask us to ring (rulings 256, 273)', async () => {
     const previous = at;
     at = new Date('2026-10-06T21:00:00Z');
     try {
@@ -405,13 +406,13 @@ describe('production call-first', () => {
       await work(client);
       expect(voice.placed.slice(before)).toEqual([]);
       expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
-        'We can ring you right now to talk you through it. Shall we?',
+        ringUsLineText(seeded.first.businessPhone),
       );
       expect(
         (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))?.file
           .callOffer,
       ).toMatchObject({ state: 'offered', emergency: true });
-      await write(phone, 'Yes please');
+      await write(phone, 'Yes please ring me');
       await work(client);
       expect(voice.placed.slice(before)).toMatchObject([{ to: '+441632960811', from: '+447700900996' }]);
       expect(
@@ -628,9 +629,9 @@ describe('production call-first', () => {
       expect(voice.placed).toHaveLength(beforeOffer);
       expect((await readFile())!.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
       expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
-        'We can ring you right now to talk you through it. Shall we?',
+        ringUsLineText(seeded.first.businessPhone),
       );
-      await write(phone, 'Yes please');
+      await write(phone, 'Yes please ring me');
       await work(client);
       const emergencyId = (await readFile())!.file.callOffer!.bridgeId!;
       expect(emergencyId).not.toBe(ordinaryId);

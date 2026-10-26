@@ -14,6 +14,7 @@ export * from './channel-lines';
 export * from './composer';
 export * from './composer-lines';
 export * from './desk';
+export * from './emergency';
 export * from './gate';
 export * from './models/balance';
 export * from './models/clients';

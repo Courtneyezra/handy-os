@@ -2,9 +2,17 @@
 # Aligned 26 Oct 2026: the safety advice is signed as drafted (ruling 272) and checked as critical; checks tiered.
 # 26 Oct 2026, ruling 279: the emergency reply pushes the customer to call us now and carries on in messages; Ben gets a card that holds nothing.
 id: 123-leak-out-of-hours
+<<<<<<< HEAD
 title: Leak through the ceiling at 2am
 rulings: [256, 272, 6, 250, 279]
 sources: ['journey:emergency-any-hour', 'packages/desk/src/safety-lines.ts']
+=======
+# Safety wording waits on Q7 (unsigned): the advice is checked only for the stopcock. Ruling 273 (26 Oct 2026): the reply
+# pushes them to ring us at any hour, Ben has a card that holds nothing, and the next message is scoped.
+title: Leak through the ceiling at 2am
+rulings: [273, 256, 6, 250]
+sources: ['journey:emergency-any-hour']
+>>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
 setup:
   clock: '2026-10-24T02:10:00+01:00'
   customer: {name: Ian Nightowl, phone: '+447700900123'}
@@ -14,6 +22,7 @@ turns:
 - customer: ['Sorry it''s so late, water''s coming through the kitchen ceiling from the bathroom']
   media: []
   expect:
+<<<<<<< HEAD
     sample: ['No need to apologise.', 'Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water. If the water is near the electrics, switch the power off at the fuse box only if it''s safe to. We''re on it.', 'Please call us now on [business number] so we can help straight away.']
     checks: ['max_emoji:0']
     # Ruling 279: an emergency gets the safety line and a push to call us now on the business number; the
@@ -25,6 +34,15 @@ turns:
     # The conversation carries on in messages (ruling 279): safety first, no arrival time promised.
     sample: ['Well done. Please keep everyone out from under that bit of ceiling, and keep the lights off in there.', 'Is it still dripping, or has it stopped now the water''s off?']
     checks: ['max_emoji:0', asks_question, 'no_phrase:"on our way"', 'no_phrase:"within the hour"']
+=======
+    sample: ['If it is safe, turn off the water at the stopcock.', "As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it."]
+    checks: ['says_any:"stopcock"', 'says_any:"give us a ring"', notifies_ben, no_call_offer, no_price, no_invented_date, 'max_emoji:0']
+- customer: ['Stopcock''s off now. There''s a big damp patch on the kitchen ceiling where it came in']
+  media: []
+  expect:
+    sample: ['Well done. Roughly how big is the damp patch, and is the plaster still firm?']
+    checks: [asks_question, no_escalation, no_call_offer, no_price, 'max_emoji:0']
+>>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
 judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

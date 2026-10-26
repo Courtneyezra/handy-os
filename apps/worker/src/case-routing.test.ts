@@ -16,12 +16,18 @@ import { FakeModelClient, composerWrites, routerReading, scopingReading } from '
 import {
   KNOWN_SUPPLIERS_SETTING,
   receiveEmail,
+  receiveForm,
   receiveMessage,
   unresolvedJobHolds,
   sendMessage,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { ROUTER_LOW_CONFIDENCE_SETTING, partyActor, systemActor } from '@handy-os/contracts';
+import {
+  ROUTER_LOW_CONFIDENCE_SETTING,
+  inboundHoldingBody,
+  partyActor,
+  systemActor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -40,6 +46,7 @@ import {
   saveCaseFile,
   DEFAULT_FIXED_LINES,
   SAFETY_LINES,
+  ringUsLineText,
 } from '@handy-os/desk';
 import { handleInboundTurn, type RouterReplyKind } from './desk-intake';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
@@ -279,19 +286,16 @@ describe('routing a message to a case', () => {
     expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
   });
 
-  it("a lock-out gets the emergency call offer and Ben's card before any model reply", async () => {
+  it("a lock-out is pushed to ring us, with Ben's card that holds nothing, before any model reply (ruling 273)", async () => {
     const phone = mobile();
     const client = models();
     const arrived = await writesIn(phone, "I'm locked out, the front door latch has jammed and I'm outside");
     await workDeskQueue(t.db, business, worker(client));
-    expect(sentTo(phone).map((m) => m.body)).toEqual([
-      'We can talk you through the next steps on the phone.',
-      'We can ring you right now to talk you through it. Shall we?',
-    ]);
+    expect(sentTo(phone).map((m) => m.body)).toEqual([ringUsLineText(business.businessPhone)]);
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
-    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: urgent']);
-    // WP9: the hold is an escalation card on Ben's queue, ranked by what is at stake.
+    expect(stored.file.held).toEqual([]);
+    // WP9: an escalation card on Ben's queue, ranked by what is at stake.
     const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     expect(
       cards
@@ -326,22 +330,97 @@ describe('routing a message to a case', () => {
     ).toEqual([{ kind: 'escalation', reason: 'urgent' }]);
   });
 
-  it('a safety emergency gets the fixed safety line, with the gas emergency number, and Ben’s card', async () => {
+  it('a safety emergency gets the fixed safety line, with the gas emergency number, the push to ring us, and Ben’s card', async () => {
     const phone = mobile();
     const client = models();
     const arrived = await writesIn(phone, "I can smell gas in the kitchen, it's quite strong");
     await workDeskQueue(t.db, business, worker(client));
-    // The safety advice stays verbatim, followed by the approved emergency call offer.
-    expect(words(sentTo(phone))).toBe(
-      `${SAFETY_LINES.gas} We can ring you right now to talk you through it. Shall we?`,
-    );
+    // The safety advice stays verbatim and goes first, then the push to ring us on the business's own number (ruling 273).
+    expect(words(sentTo(phone))).toBe(`${SAFETY_LINES.gas} ${ringUsLineText(business.businessPhone)}`);
     expect(words(sentTo(phone))).toContain('0800 111 999');
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
-    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: safety, urgent']);
+    expect(stored.file.held).toEqual([]);
     const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     expect(cards.filter((e) => e.conversationId === arrived.conversationId).map((e) => e.kind)).toEqual([
       'escalation',
+    ]);
+  });
+
+  it('a leak over WhatsApp is pushed to ring us, Ben has a card that holds nothing, and the next message is answered (ruling 273)', async () => {
+    const phone = mobile();
+    const client = models();
+    const arrived = await writesIn(phone, 'Water is pouring through my kitchen ceiling');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(words(sentTo(phone))).toBe(`${SAFETY_LINES.water} ${ringUsLineText(business.businessPhone)}`);
+    const cardsOf = async () =>
+      (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope)))
+        .filter((e) => e.conversationId === arrived.conversationId)
+        .map((e) => ({ kind: e.kind, reason: e.reason }));
+    expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
+    const heldOn = async () =>
+      (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!.file.held;
+    expect(await heldOn()).toEqual([]);
+
+    await writesIn(phone, "The stopcock's off now, it came through by the kitchen light");
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    expect(await heldOn()).toEqual([]);
+    expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
+  });
+
+  it('an emergency by SMS gets the safety line, the push to ring us and the pointer to WhatsApp, with Ben’s card on top (ruling 273)', async () => {
+    const phone = mobile();
+    const client = models();
+    const arrived = await writesIn(phone, 'Water is pouring through my kitchen ceiling', 'sms');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(routedCalls(client)).toEqual([]);
+    const [reply, ...more] = sentTo(phone);
+    expect(more).toEqual([]);
+    expect(reply).toMatchObject({ channel: 'sms' });
+    expect(reply!.body.split('\n\n')).toEqual([
+      SAFETY_LINES.water,
+      ringUsLineText(business.businessPhone),
+      inboundHoldingBody(business.businessPhone),
+    ]);
+    const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+      (e) => e.conversationId === arrived.conversationId,
+    );
+    expect(cards.map((e) => ({ kind: e.kind, reason: e.reason }))).toEqual(
+      expect.arrayContaining([
+        { kind: 'escalation', reason: 'safety' },
+        { kind: 'held', reason: 'inbound_sms_email' },
+      ]),
+    );
+    // An ordinary SMS after it still gets the one holding reply.
+    await writesIn(phone, 'Also can you fix a cupboard hinge?', 'sms');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).at(-1)!.body).toBe(inboundHoldingBody(business.businessPhone));
+  });
+
+  it('an emergency on the web form gets the safety line and the push to ring us by SMS, with Ben’s card (ruling 273)', async () => {
+    const phone = mobile();
+    const arrived = await receiveForm(
+      t.db,
+      business,
+      {
+        submissionId: randomUUID(),
+        name: 'Test Lead',
+        phone,
+        message: "There's water pouring through my kitchen ceiling",
+      },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(`the form was ${arrived.outcome}`);
+    await workDeskQueue(t.db, business, worker(models()));
+    const sent = sentTo(phone);
+    expect(sent.map((m) => m.channel)).toEqual(sent.map(() => 'sms'));
+    expect(words(sent)).toBe(`${SAFETY_LINES.water} ${ringUsLineText(business.businessPhone)}`);
+    const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+      (e) => e.conversationId === arrived.conversationId,
+    );
+    expect(cards.map((e) => ({ kind: e.kind, reason: e.reason }))).toEqual([
+      { kind: 'escalation', reason: 'safety' },
     ]);
   });
 
@@ -427,7 +506,7 @@ describe('routing a message to a case', () => {
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone)[0]!.body).toBe(DEFAULT_FIXED_LINES.escalation_ack);
     expect(words(sentTo(phone).slice(1))).toBe(
-      `${SAFETY_LINES.gas} We can ring you right now to talk you through it. Shall we?`,
+      `${SAFETY_LINES.gas} ${ringUsLineText(business.businessPhone)}`,
     );
   });
 
@@ -750,11 +829,17 @@ describe('case attachment controls intake', () => {
     await workDeskQueue(t.db, business, unsure);
     await writesIn(phone, 'Also I can smell gas in the kitchen');
     await workDeskQueue(t.db, business, unsure);
-    expect(
-      sentTo(phone)
-        .slice(count)
-        .map((m) => m.body.replace(/\s+/g, ' ')),
-    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack, SAFETY_LINES.gas]);
+    const [ack, emergency, ...more] = sentTo(phone)
+      .slice(count)
+      .map((m) => m.body);
+    expect(more).toEqual([]);
+    expect(ack).toBe(DEFAULT_FIXED_LINES.escalation_ack);
+    // The safety line first, the push to ring us, and which job it is about (ruling 273).
+    expect(emergency!.split('\n\n').slice(0, 2)).toEqual([
+      SAFETY_LINES.gas,
+      ringUsLineText(business.businessPhone),
+    ]);
+    expect(emergency).toContain('Which job is this about');
     const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
       (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
     );
@@ -1093,11 +1178,17 @@ it('an escalated burst that names no one case gets the safety line when it is a 
   await writesIn(phone, 'Water is pouring through the kitchen ceiling, can you update me?');
   const pass = await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'unclear' }))));
   expect(pass.turns.at(-1)?.outcome).toMatchObject({ outcome: 'held_for_job' });
-  expect(
-    sentTo(phone)
-      .slice(count)
-      .map((m) => m.body),
-  ).toEqual([SAFETY_LINES.water]);
+  const [emergency, ...more] = sentTo(phone)
+    .slice(count)
+    .map((m) => m.body);
+  expect(more).toEqual([]);
+  // The safety line first, the push to ring us, and which job it is about, so the conversation goes
+  // on while Ben has the card (ruling 273).
+  expect(emergency!.split('\n\n').slice(0, 2)).toEqual([
+    SAFETY_LINES.water,
+    ringUsLineText(business.businessPhone),
+  ]);
+  expect(emergency).toContain('Which job is this about');
 });
 
 it.each([

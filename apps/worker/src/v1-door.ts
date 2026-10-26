@@ -2862,9 +2862,9 @@ export function createV1Door(
       const before = await caseState();
       play.refused = null;
       await act(beat, journey);
-      // An emergency is offered the call at once on the lead lane, at any hour, and Ben is rung on
-      // the customer's yes (ruling 256; the captain, 23 Oct 2026: "(a) Offer then ring"). This
-      // partial play has no yes, so nothing rings.
+      // An emergency is pushed at once to ring us on the business's own number, at any hour, and Ben
+      // is rung only when the customer asks us to ring them (rulings 256, 273). This partial play has
+      // no such ask, so nothing rings.
       // A stop's one confirming line (the captain's Q15) is queued work, as the production worker runs it.
       if (
         journey.id === 'stop-and-opt-out' &&
@@ -2876,9 +2876,9 @@ export function createV1Door(
       }
       if (journey.id === 'emergency-any-hour' && beat.do === 'customer' && /pouring/.test(beat.text ?? '')) {
         if (voice.placed.length > voiceAt)
-          throw new Error('the emergency rang Ben before the customer said yes');
-        const offered = providers.messaging.sent.slice(sentAt).some((m) => /ring you right now/.test(m.body));
-        if (!offered) throw new Error('the emergency was not offered a call with Ben now');
+          throw new Error('the emergency rang Ben before the customer asked us to ring');
+        const pushed = providers.messaging.sent.slice(sentAt).some((m) => /give us a ring on/.test(m.body));
+        if (!pushed) throw new Error('the emergency was not pushed to ring us now');
       }
       if (
         journey.id === 'web-form-lead' &&

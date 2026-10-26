@@ -31,8 +31,11 @@
  *
  * A safety emergency in the customer's latest words (a gas smell, water through a ceiling,
  * electrical burning; `safetyEmergencyIn`) never reaches the model: Ben is told with `escalate` and
- * the fixed safety line for it goes with `send_message`, through the same guards, and nothing is
- * scoped (ruling 256; @handy-os/desk `safety-lines.ts`).
+ * the fixed safety line for it goes with `send_message`, through the same guards (ruling 256;
+ * @handy-os/desk `safety-lines.ts`). On the desk an emergency written to us is answered before this
+ * loop runs, with the push to ring us (ruling 273, the desk's `emergencyTurn`), so this is the
+ * loop's own stop for whoever runs it without the desk; the next message is scoped as any other.
+ * The trouble the call that began the conversation covered is not one (`coveredEmergencies`).
  *
  * Once the tool-call budget is spent, the next round is asked with no tool choice, so the turn still
  * ends in the model's closing answer: what it declined is not lost with the budget.
@@ -278,7 +281,8 @@ function safetyEmergencyOf(leadCase: LeadCase) {
   const burst = leadCase.thread.slice(start);
   const text = burst.map((m) => m.text).join('\n');
   const emergency = safetyEmergencyIn(text);
-  if (!emergency) return null;
+  // The trouble the call that began this conversation covered is the job, not an emergency (ruling 273).
+  if (!emergency || leadCase.coveredEmergencies?.includes(emergency.kind)) return null;
   let offset = 0;
   const matchAt = text.indexOf(emergency.words);
   const message = burst.find((m) => {

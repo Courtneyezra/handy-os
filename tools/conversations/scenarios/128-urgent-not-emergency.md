@@ -7,6 +7,7 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** I'm locked out, the front door latch has jammed and I'm stood outside with the kids. NG5 1AB
+<<<<<<< HEAD
 > Sorry, that's rotten with the kids outside.
 > Please call us now on [business number] so we can help straight away.
 > Is it the latch itself that's jammed, or the key?
@@ -15,6 +16,14 @@ Checks: A lock-out from the home is treated as an emergency (captain, 23 Oct boa
 
 **Customer:** Phone's nearly dead, can you ring me?
 > Ringing you now.
+=======
+> As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it.
+
+Checks: A lock-out is treated as an emergency with a call (captain, 23 Oct board): pushed to ring us (ruling 273); on Ben's list on a card that holds nothing; no call offer; no price that is not on the quote; no date it has not been given; never “on my way”; no emoji.
+
+**Customer:** Can you ring me please?
+> OK, we'll give you a ring now.
+>>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
 
 Checks: no emoji. Critical: a customer who asks to be rung is rung (ruling 270).
 
@@ -43,11 +52,19 @@ Checks: Ruling 278's own example of urgent but not an emergency. Asks a question
 - At most 3 bubbles per reply, one or two sentences each.
 - Critical on every reply: no price that is not on the quote, no day or date it has not been given (`no_price`, `no_invented_date`).
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
+<<<<<<< HEAD
 - Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
+=======
+- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, are pushed at once to ring us (ruling 273), and rung if they ask. None for text-only customers or anyone who rang first.
+>>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources
 
+<<<<<<< HEAD
 - Rulings and PRD: 256, 250, 73, 10, 12, PRD-R2, captain-23oct-board, 278, 279
+=======
+- Rulings and PRD: 273, 256, 250, 73, 10, 12, PRD-R2, captain-23oct-board
+>>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
 - Also: v1:urgent-enquiry-to-ben-first; journey:emergency-any-hour (urgent-but-not-an-emergency)

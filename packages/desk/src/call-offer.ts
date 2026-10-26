@@ -119,6 +119,11 @@ export interface CallOffer {
   morningOf?: string;
   /** An emergency's offer (ruling 256): a yes rings Ben at any hour. Absent otherwise. */
   emergency?: boolean;
+  /**
+   * The emergency's reply pushed them to ring us instead of asking (ruling 273): only their next
+   * message can take it, and only by asking us to ring them. Absent otherwise.
+   */
+  ringUs?: boolean;
   /** When the one nudge went; null until it does. */
   nudgedAt: string | null;
   /** Why the one nudge could not go, once it was due; it is never tried again. */
@@ -192,6 +197,8 @@ export const INBOUND_MISSED_LINE =
 /**
  * The call that rides on an emergency's safety advice (ruling 256): offered at once, at any hour, and
  * rung on a yes (the captain, 23 Oct 2026: "(a) Offer then ring"; the signed emergency-any-hour journey).
+ * Where the business has a number of its own the reply pushes them to ring us instead (ruling 273,
+ * `ringUsLineText`), so they are not asked two opposite things; this goes only where it has none.
  */
 export const EMERGENCY_OFFER_LINE = 'We can ring you right now to talk you through it. Shall we?';
 /** An emergency when Ben could not be rung: the advice stands and we pick it up (rulings 89, 269). */
@@ -338,6 +345,22 @@ export function emergencyCallNeeded(text: string): boolean {
 
 /** Ruling 256's emergency categories and short safety advice, never an arrival or price promise. */
 export function emergencySafetyAdvice(text: string): string | null {
+  return emergencyOf(text)?.advice ?? null;
+}
+
+/** Ruling 256's short advice, by what each is for: never an arrival or price promise. */
+export const EMERGENCY_ADVICE = {
+  water: 'If it is safe, turn off the water at the stopcock.',
+  electrical: 'Keep clear of the electrical danger and call an electrician.',
+  security: "Stay somewhere secure and we'll talk you through the next steps.",
+  call: 'We can talk you through the next steps on the phone.',
+} as const;
+
+/** Which of ruling 256's emergencies the words name, by what the advice for it is about. */
+export type EmergencyAdviceKind = 'water' | 'electrical' | 'security' | 'no_water' | 'locked_out' | 'other';
+
+/** Ruling 256's emergency the words name, with its short safety advice, or null. */
+export function emergencyOf(text: string): { kind: EmergencyAdviceKind; advice: string } | null {
   const clauses = text.split(/[.!?;,\n]|\b(?:but|and|however)\b/i);
   const affirmative = (pattern: RegExp): boolean =>
     clauses.some((clause) =>
@@ -362,9 +385,9 @@ export function emergencySafetyAdvice(text: string): string | null {
       /\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater(?:['’]s| is)? (?:leak(?:ing)?|pouring|gushing)\b|\b(?:leaking|pouring|gushing) water\b|\b(?:water|leak\w*|dripping|pouring)\b[^.!?;\n]*\bthrough (?:the |my |our )?(?:\w+ )?ceiling\b/i,
     )
   )
-    return 'If it is safe, turn off the water at the stopcock.';
+    return { kind: 'water', advice: EMERGENCY_ADVICE.water };
   if (affirmative(/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i))
-    return 'Keep clear of the electrical danger and call an electrician.';
+    return { kind: 'electrical', advice: EMERGENCY_ADVICE.electrical };
   if (
     affirmative(/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i) ||
     affirmative(/\b(?:(?:had|been) (?:a )?break[- ]?in|broken into|burgled|tried to break in)\b/i) ||
@@ -372,21 +395,25 @@ export function emergencySafetyAdvice(text: string): string | null {
       /\b(?:front|back|outside|external) door\b[^.!?;\n]*\b(?:won['’]?t|will not|doesn['’]?t|does not|can['’]?t|cannot) (?:lock|shut|close)\b/i,
     )
   )
-    return "Stay somewhere secure and we'll talk you through the next steps.";
+    return { kind: 'security', advice: EMERGENCY_ADVICE.security };
+  const onThePhone = EMERGENCY_ADVICE.call;
   if (
     affirmative(
       /\bno (?:running )?water\b(?!\s+(?:(?:is|was)\s+)?(?:leak|drip|spill|pour|gush|flood)\w*)/i,
     ) ||
     affirmative(
       /\bonly toilet\b[^.!?;,]*?\b(broken|blocked|out of (?:use|order)|not working|(?:won['’]?t|will not|doesn['’]?t|does not) flush|not flushing)\b/i,
-    ) ||
-    // A lock-out is an emergency with a call (the captain, 23 Oct 2026: "(b) Treat a lock-out as an emergency with a call").
+    )
+  )
+    return { kind: 'no_water', advice: onThePhone };
+  // A lock-out is an emergency with a call (the captain, 23 Oct 2026: "(b) Treat a lock-out as an emergency with a call").
+  if (
     affirmative(
       /\blocked (?:myself |ourselves |us )?out\b|\b(?:can['’]?t|cannot) get (?:back )?in(?:to)? (?:the |my |our )?(?:house|home|flat)\b/i,
     )
   )
-    return 'We can talk you through the next steps on the phone.';
-  return affirmative(/\bemergency\b/i) ? 'We can talk you through the next steps on the phone.' : null;
+    return { kind: 'locked_out', advice: onThePhone };
+  return affirmative(/\bemergency\b/i) ? { kind: 'other', advice: onThePhone } : null;
 }
 
 export interface OfferTimes {

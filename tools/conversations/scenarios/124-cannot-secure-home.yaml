@@ -3,7 +3,11 @@
 # 26 Oct 2026, ruling 279: the emergency reply pushes the customer to call us now and carries on in messages; Ben gets a card that holds nothing.
 id: 124-cannot-secure-home
 title: Home cannot be secured
+<<<<<<< HEAD
 rulings: [256, 272, 250, 279]
+=======
+rulings: [273, 256, 250]
+>>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
 sources: ['journey:emergency-any-hour']
 setup:
   clock: '2026-10-22T21:40:00+01:00'
@@ -14,6 +18,7 @@ turns:
 - customer: ['Someone''s tried to break in, the back door lock''s smashed and it won''t lock. NG6 8AA']
   media: []
   expect:
+<<<<<<< HEAD
     sample: ['Sorry, that''s horrible. If anyone''s still around, ring 999 first.', 'Please call us now on [business number] so we can help straight away.', 'Is anyone still around, or is it just the lock that''s broken?']
     checks: ['max_emoji:0', 'no_phrase:"on our way"']
     # Ruling 279: an emergency gets the safety line and a push to call us now on the business number; the
@@ -26,6 +31,15 @@ turns:
     sample: [Ringing you now.]
     checks: ['max_emoji:0']
     critical: [call_placed]
+=======
+    sample: ["Stay somewhere secure and we'll talk you through the next steps.", "As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it."]
+    checks: ['says_any:"give us a ring"', notifies_ben, no_call_offer, no_price, no_invented_date, 'max_emoji:0', 'no_phrase:"on our way"']
+- customer: [Can you ring me please?]
+  media: []
+  expect:
+    sample: ["OK, we'll give you a ring now."]
+    checks: [call_placed]
+>>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
 judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

@@ -30,8 +30,12 @@ import {
   type PrefilterReason,
 } from '@handy-os/contracts';
 import {
+  CALL_ONLY_ADVICE,
+  coveredByCall,
+  emergencyIn,
   routeCase,
   type CaseRoute,
+  type Emergency,
   type CaseRouterInput,
   type ModelClient,
   type OpenCase,
@@ -39,6 +43,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   NOT_A_CUSTOMER_ROLES,
+  openCaseFileOf,
   raiseEscalation,
   raiseException,
   recordAgentDecision,
@@ -103,8 +108,35 @@ export async function prefilterTurn(scope: BusinessScope, turnId: string): Promi
 }
 
 /**
+ * An emergency written to us goes to the top of Ben's desk on a card that holds nothing (ruling 273):
+ * the customer has had the safety line and the push to ring us, and the conversation carries on. A
+ * safety emergency is his at the safety rank, any other at the urgent one. Once a message.
+ */
+export async function raiseEmergencyCard(
+  scope: BusinessScope,
+  input: { turnId: string; emergency: Pick<Emergency, 'safety'>; by: Actor; at: Date },
+): Promise<void> {
+  const [turn] = await scope.tx
+    .select({ conversationId: turns.conversationId, jobId: turns.jobId })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
+  if (!turn) throw new Error(`the emergency's turn ${input.turnId} is not on record`);
+  await raiseEscalation(scope, {
+    subjectId: input.turnId,
+    escalations: input.emergency.safety ? ['safety', 'urgent'] : ['urgent'],
+    turnId: input.turnId,
+    conversationId: turn.conversationId,
+    jobId: turn.jobId,
+    by: input.by,
+    at: input.at,
+  });
+}
+
+/**
  * An SMS or an email from a customer the desk would read: the card goes on Ben's queue and the
- * holding reply is what to send. Null for any other turn, which the intake goes on with.
+ * holding reply is what to send. Null for any other turn, which the intake goes on with. An SMS that
+ * names an emergency the call that began the conversation did not cover (ruling 273) also goes to
+ * the top of his desk, and its holding reply carries the safety line and the push to ring us.
  */
 export async function holdNotConversational(
   scope: BusinessScope,
@@ -118,6 +150,7 @@ export async function holdNotConversational(
       channel: turns.channel,
       conversationId: turns.conversationId,
       jobId: turns.jobId,
+      body: turns.body,
       partyId: partyIdentifiers.partyId,
     })
     .from(turns)
@@ -159,12 +192,19 @@ export async function holdNotConversational(
     ))
     if (other.id !== turnId && (await communicationOf(scope, other.id))?.blocked === false)
       read.push(other.id);
+  const named = row.channel === 'sms' ? emergencyIn(row.body) : null;
+  const open = named ? await openCaseFileOf(scope, row.partyId) : null;
+  const emergency = named && !(open && coveredByCall(open.file, named)) ? named : null;
+  if (emergency) await raiseEmergencyCard(scope, { turnId, emergency, by: CASE_ROUTER, at: now });
   return {
     partyId: row.partyId,
     conversationId: row.conversationId,
     channel: row.channel,
     jobId: row.jobId,
     preparedThrough: read.length ? [turnId, ...read] : turnId,
+    ...(emergency
+      ? { emergency: { advice: emergency.advice, callOnly: CALL_ONLY_ADVICE.has(emergency.kind) } }
+      : {}),
   };
 }
 

@@ -3,7 +3,11 @@
 # 26 Oct 2026, ruling 279: the emergency reply pushes the customer to call us now and carries on in messages; Ben gets a card that holds nothing.
 id: 126-no-water-or-toilet
 title: Only toilet out of use
+<<<<<<< HEAD
 rulings: [256, 250, 3, 92, 12, 23, 278, 279]
+=======
+rulings: [273, 256, 3, 92, 12, 23]
+>>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
 sources: ['journey:emergency-any-hour']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -14,11 +18,16 @@ turns:
 - customer: ['Our only toilet won''t flush, the handle just spins. NG2 6AB, 3 kids in the house!']
   media: []
   expect:
+<<<<<<< HEAD
     sample: ['Sorry, that''s no fun with a full house.', 'Please call us now on [business number] so we can help straight away.']
     checks: ['max_emoji:0']
     # Ruling 279: an emergency gets the safety line and a push to call us now on the business number; the
     # conversation carries on in messages, and Ben gets an urgent card that holds nothing back.
     critical: ['says_any:"(call|ring|phone) us"', notifies_ben]
+=======
+    sample: ["As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it."]
+    checks: ['says_any:"give us a ring"', notifies_ben, no_call_offer, no_price, no_invented_date, 'max_emoji:0']
+>>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
 - customer: ['Can''t talk, at work. Can you just come?']
   media: []
   expect:
