@@ -2225,3 +2225,68 @@ it('keeps released evidence on the persisted thread and delivers the approver re
     }),
   );
 });
+
+// The sweep rerun (26 Oct 2026): the extraction pass took back the move to ready, and the reply
+// staged on it still told the customer the quote would follow; none was drafted.
+it('takes the quote promise out of a reply whose move to ready the extraction pass took back', async () => {
+  let passCalls = 0;
+  const { door } = leadDoor(
+    [
+      {
+        tools: [
+          {
+            name: 'update_brief',
+            input: {
+              category: 'shelving',
+              fields: [
+                { key: 'job_type', value: 'put up shelves', confidence: 0.95, evidence_message: 1 },
+                { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                { key: 'shelf_count', value: 3, confidence: 0.9, evidence_message: 1 },
+              ],
+            },
+          },
+          { name: 'transition', input: { to_stage: 'ready' } },
+          {
+            name: 'send_message',
+            input: {
+              text: "Lovely, three shelves it is. I'll get it priced up and send the quote over.",
+              template: null,
+            },
+          },
+        ],
+      },
+      final(),
+    ],
+    {
+      ports: () => ({
+        knowledge: () => [],
+        gate: (brief) => ({
+          pass: (brief.fields.shelf_count?.confidence ?? 0) >= 0.8,
+          missing: (brief.fields.shelf_count?.confidence ?? 0) >= 0.8 ? [] : ['shelf_count'],
+        }),
+      }),
+    },
+    () => false,
+    {
+      models: {
+        // The pass picks the category the case has none of yet, then reads the thread under it.
+        specialist: () =>
+          ++passCalls === 1
+            ? { category: 'shelving' }
+            : {
+                statements: [],
+                flags: [],
+                counts: [],
+                terms: [],
+                fields: [{ key: 'shelf_count', value: 3, basis: 'hedged', message: 1 }],
+              },
+      },
+    },
+  );
+  const { file, received } = await door.message({
+    from: DRAMA_PHONE,
+    text: 'About three shelves maybe, NG9 2AB',
+  });
+  expect(file.stage).not.toBe('ready');
+  expect(received).toEqual(['Lovely, three shelves it is.']);
+});
