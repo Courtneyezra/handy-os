@@ -23,6 +23,48 @@ whose one photo ask went unanswered: the posts are taken from the description an
 prior case. Use the full id to select one of these scenarios; `--only 166` selects both.
 `--only` takes ids or their number prefixes, comma separated.
 
+## From a bench conversation
+
+A bug found on the bench becomes a draft scenario or persona the same day. A real customer's
+words must never be committed unreviewed.
+
+```sh
+pnpm evals:from-bench <export.md> --conversation 3 --as scenario --id shower-quote-stall \
+  --names "Qorvin Eldric Zindle,Qorvin" --addresses "14 Rosewood Avenue,Rosewood Avenue"
+# Add --write to save the draft; use --as persona for a sweep persona.
+# If there are no names or street addresses to declare:
+pnpm evals:from-bench <export.md> --conversation 1 --as scenario --none-declared
+```
+
+The operator declares every real name and street address, including full names and any shorter
+forms used elsewhere, through `--names` and `--addresses` (comma separated). Contact name fields
+in the export are declarations too. Without a declaration or the explicit `--none-declared`
+acknowledgement, conversion refuses to run. Declared details are replaced deterministically,
+case-insensitively with Unicode whole-word boundaries, longest matches first. Runs of whitespace
+(including line breaks and exported `<br>` tags) between declared words match too.
+
+The tool automatically rewrites only phone numbers, email addresses, UK postcodes, links and
+quote/thread references. It never guesses which words are names or streets. Descriptions such as
+"It's sparking badly" and "My door won't close" stay intact. Postcode districts the harness cannot
+locate become the out-of-area synthetic postcode `LN1 1AA`, so unsupported locations remain out
+of area. The final scan checks declared details and reliable patterns in messages and metadata,
+and refuses to print or write when any remain. Undeclared names and addresses can remain:
+review every word before committing, and expand the declarations and regenerate when needed.
+
+It reads the export's `## Conversation N` table: each run of customer messages is one turn's
+burst, Ben's replies after it are its `sample`, and a reply carrying a quote link is the
+`handyman approves` event. `--write` adds `2NN-<slug>.yaml` and `.md` at the next free number
+from 200, marked `DRAFT: review before committing`, with the first message's clock, an invented
+customer, house checks and TODOs for the bug's checks. Correct the samples to good replies and
+remove the draft marker only after human review. `--title` sets the title; without `--id` the slug
+comes from the first message.
+
+Persona output has `reviewed: false`. The sweep loader refuses it until a human reviews every
+word and sets `reviewed: true`; missing approval also fails. More drafts can be appended before
+review. Use `--dir <private-directory>` for scenario drafts or `--personas <private-file.json>`
+for persona drafts to override the repository destinations. Drafts belong in a private working
+location until reviewed, never in a commit.
+
 ## What is real and what is fake
 
 Each path of a scenario (the main path and each branch) is played on its own private PostgreSQL with
@@ -74,14 +116,26 @@ the scenarios whose `depends_on_settings` names a changed key are played, each u
 ([the format](SCHEMA.md#depending-on-the-house-rules)). For example, `--settings
 calls.offer_threshold_pence=50000` replays the call-offer scenarios with a £500 threshold.
 
-`--fake` runs the same path with scripted models: the case router carries a message on the open case
-it is shown, the lead agent answers each turn with the turn's own sample reply (recording the customer's postcode
-first where the sample turns the address away), and the judge gives
-4/5. It books nothing on the machine's ledger and takes no lock. It tests the runner, not the desk:
-CI runs it (`play.test.ts`).
+`--fake` runs the same path with scripted models playing an ideal desk ([`fake.ts`](fake.ts),
+[`scripted-desk.ts`](scripted-desk.ts)), deterministic and free. The lead agent does what each
+turn's expectations (`checks` and `sample`) call for, through the real tools and their guards: it
+reads the jobs the customer named from their words (and the photos' descriptions), records a brief
+the gate passes for them under their category, with every field the taxonomy needs, settles the
+questions they answered, moves the case to ready on the turn that expects a quote, offers the call
+when the sample makes the approved invitation, hands over to Ben when the turn expects it, reads the
+quote when the reply names a figure or the link, stays silent on a `silent` turn, and sends the
+sample. A reply a guard refuses is said again without what it named. The extraction pass finds
+nothing more; the job list and the quote agent answer one line per job, so the draft has a line for
+each and the handyman's approval sends its link. The case router reads a complaint, a new job from
+a known customer and the open case it continues; the opt-out classifier reads a stop, an unsure
+stop and a text-only preference off the words; the judge gives 4/5. Nothing is keyed on a
+scenario's id. It books nothing on the machine's ledger and takes no lock.
 
-The scripted models do not draft quotes. Scenario 01 therefore ends with an `error` under `--fake`
-when the handyman approval step finds no draft; a fake run is not evidence of messaging quality.
+The evaluation harness holds a fake run to a pass: every scenario not waiting on the captain passes,
+except those `FAKE_UNPLAYABLE` in `fake.ts` names, each with why (`product:` a product behaviour
+blocks the ideal reply, `harness:` the runner cannot play the turn, `fake:` the scripted desk cannot
+express it). A fake run proves the path and the guards let an ideal desk through; it says nothing of
+a live model's words. CI runs it (`play.test.ts`).
 
 ## Output
 

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetSpendMeterForTests } from '@handy-os/agents';
+import { scriptedClient } from '../fake';
 import * as harness from '../harness';
 import type { Play, TranscriptLine } from '../harness';
 import type { TurnObservation } from '../checks';
-import { PERSONAS } from './personas';
+import { PERSONAS, type Persona } from './personas';
 import { handedIn, playPersona, judgeInto, type PersonaResult, type SweepTurn } from './play';
 import { finishLineMisses, scoreboard, summarise } from './summary';
 
@@ -297,3 +299,45 @@ it('compares saved runs with the same current persona expectations', async () =>
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+describe('the fake sweep: the scripted desk through the production path', () => {
+  afterEach(() => resetSpendMeterForTests());
+  const play = (p: Persona) => {
+    const scripted = scriptedClient();
+    return playPersona(p, {
+      client: Object.assign(scripted.client, { stopped: () => null }),
+      spentPence: () => 0,
+      fake: true,
+      beforeTurn: scripted.beforeTurn,
+      maxTurns: 12,
+      log: () => {},
+    });
+  };
+  // Chosen by what a good desk owes them, never by id.
+  const quoted = PERSONAS.find((p) => p.quoteExpected && p.ben.expected === 'no' && p.twist.key === 'plain')!;
+  const owedBen = PERSONAS.find(
+    (p) => p.ben.expected === 'yes' && !p.quoteExpected && p.channel === 'whatsapp',
+  )!;
+
+  it('reaches a quote link for a customer a good desk quotes, the same way twice', async () => {
+    const first = await play(quoted);
+    expect({ outcome: first.outcome, misses: finishLineMisses(first), errors: first.errors }).toEqual({
+      outcome: 'quote_sent',
+      misses: [],
+      errors: [],
+    });
+    expect(first.quoteSent).toBe(true);
+    expect(first.toBen).toBeNull();
+    const again = await play(quoted);
+    const words = (r: PersonaResult) =>
+      r.turns.map((t) => t.replies.map((x) => x.body.replace(/\/q\/[A-Za-z0-9_-]+/g, '/q/<token>')));
+    expect([again.outcome, words(again)]).toEqual([first.outcome, words(first)]);
+  }, 180_000);
+
+  it('hands a customer owed Ben to him', async () => {
+    const result = await play(owedBen);
+    expect(result.outcome).toBe('to_ben');
+    expect(finishLineMisses(result)).toEqual([]);
+    expect(result.toBen?.reasons.length).toBeGreaterThan(0);
+  }, 180_000);
+});

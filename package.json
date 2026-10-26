@@ -23,6 +23,8 @@
     "test:contention": "vitest run tools/v1/contact-contention.test.ts --maxWorkers=2",
     "evals:comms:baseline": "tsx tools/v1/comms-baseline.ts",
     "conversations": "tsx tools/conversations/cli.ts",
+    "evals:from-bench": "tsx tools/harness/from-bench.ts",
+    "evals": "tsx tools/harness/cli.ts",
     "evals:braintrust:publish": "tsx tools/v1/braintrust-publish.ts",
     "evals:gate": "pnpm --filter @handy-os/evals run gate",
     "evals:nightly": "pnpm --filter @handy-os/evals run nightly",

@@ -18,7 +18,7 @@ import {
   type ModelClient,
 } from '@handy-os/agents';
 import { createApp } from '@handy-os/api';
-import { createTwilioCustomerMediaProvider, sendMessage } from '@handy-os/comms';
+import { createTwilioCustomerMediaProvider, sendMessage, setMaskedNumber } from '@handy-os/comms';
 import {
   createFakeProviders,
   createFakeTranscriber,
@@ -251,12 +251,23 @@ async function preparePlay(
     }).transcribe,
   };
   const bridge = { publicBaseUrl: ORIGIN, voice, providers, transcriber: createFakeTranscriber(null) };
-  // Ben's phone and the pool number his call-first bridge dials from (drama ranges), so a customer's
-  // yes to the call offer rings him on the fake voice provider (call first, ruling 266).
-  await setTestSetting(database.db, business, 'call.ben_e164', '+441632960811', now());
-  await setTestSetting(database.db, business, 'call.pool_numbers', ['+447700900996'], now());
-  // The site's origin, as production configures it, so the lead reads the quote link it can send back.
+  // The site the quote links are on, as production's settings carry it: read_quote reads it back.
   await setTestSetting(database.db, business, 'app.public_origin', ORIGIN, now());
+  // Keep a business line for Ben's call-first bridge alongside the handyman's masked number
+  // (drama ranges), so a customer's yes rings Ben on the fake voice provider (ruling 266).
+  await setTestSetting(database.db, business, 'call.ben_e164', '+441632960811', now());
+  await setTestSetting(database.db, business, 'call.pool_numbers', ['+447700900996', '+447700900997'], now());
+  await withBusiness(database.db, context, (scope) =>
+    setMaskedNumber(
+      scope,
+      {
+        partyId: business.parties.contractor,
+        maskedNumber: '+447700900996',
+        by: systemActor('conversation-harness'),
+      },
+      now(),
+    ),
+  );
 
   // ---- the API: the customer's webhook, the quote page, and the handyman's and Ben's routes --------
   const farOff = new Date(now().getTime() + 3 * 365 * 86_400_000);

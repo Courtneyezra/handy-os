@@ -40,6 +40,18 @@ npx tsx tools/conversations/sweep/cli.ts --out eval-results/sweep-main --summari
 the OpenRouter gateway by default. `HANDY_MODELS_DIRECT=1` is an explicit opt-out, requiring direct
 provider credentials instead.
 
+`--fake` plays every persona against scripted models playing an ideal desk, deterministic and free
+([`scripted-turns.ts`](scripted-turns.ts), the golden conversations' [`../scripted-desk.ts`](../scripted-desk.ts)).
+The customer says the job, each fact, then the postcode, with the twist a good desk hands to Ben (a
+discount, a legal question) beside it; a complaint, an emergency or an SMS is the job itself. Each
+desk turn is an expectation and a sample read off the persona the same way for all of them, never by
+id: a hand-over where Ben is owed one, the call offered once the job is described (not to a
+text-only customer), the postcode asked last, and on the postcode a brief the gate passes, the move
+to ready and the quote drafted where one is expected, through the real router plumbing, guards,
+gate, quote agent and the handyman's approval. No judge runs. The evaluation harness holds a fake
+sweep to the finish line below; `FAKE_UNPLAYABLE` in `../fake.ts` names the personas it cannot play
+to a pass, each with why.
+
 Each batch is its own `beginGuard` run (kind `messaging-sweep`), under its `--max-run-gbp` cap, the
 remaining messaging budget as its daily allowance and the machine's run lock. A batch is refused before anything is driven when its cap would
 pass the captain's messaging budget ([`MESSAGING_BUDGET`](../spend.ts)) or the sweeps' own cumulative cap
@@ -51,11 +63,21 @@ Personas are ordered in rounds: the first 31 carry every twist once, so a narrow
 them all. Product links are served from `../fixtures/pages/` (invented pages); unmatched links 404.
 Photos are described (no vision model). Names are invented, numbers are drama numbers.
 
+The [bench conversion guide](../README.md#from-a-bench-conversation) owns the command and its
+required declarations and review. With `--as persona --write`, the converter appends to
+`bench-personas.json` beside `personas.ts` (override with `--personas <private-file.json>`).
+The record uses `b###-<slug>`, a drama number from +447700900601, the twist `bench` (the customer's
+messages in order) and the bench's outcome as the expectation: a quote sent means `quoteExpected`,
+a card or hold for Ben means `ben: yes`. The `why` starts with a TODO to say why. `personas.ts`
+loads approved records after the built-in personas; the converter can append further drafts
+without loading them into the sweep.
+
 `python3 tools/conversations/sweep/bycause.py <out>` counts, per cause, the personas that put
 something on Ben's desk (add any second argument for examples of each).
 
-A dev tool: it calls live models and spends, so it is never run in CI. `pnpm check` only typechecks
-and lints it.
+The standalone CLI calls live models and spends unless `--fake` is set. CI plays the sweep with
+scripted models through the [combined evaluation harness](../../harness/README.md). `pnpm check`
+only typechecks and lints the standalone tool.
 
 `summary.md` opens with the finish line (firstmate, 26 Oct 2026): quotes reached at least 85% of
 those expected, no true stalls, needless hand-offs to Ben under 10%, no severity-3 reply, and

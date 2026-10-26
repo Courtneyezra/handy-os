@@ -19,6 +19,7 @@ import {
   ServiceAreaDistricts,
 } from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
+import { EvalScoreboardView } from './api-eval-scoreboard';
 import { OPS_INSIGHT_ROUTES } from './api-ops-insight';
 import { OPS_LADDER_ROUTES } from './api-ops-ladder';
 import { OPS_MONEY_ROUTES } from './api-ops-money';
@@ -2717,6 +2718,12 @@ export const API_ROUTES = {
   deskHandymen: { path: '/v1/desk/handymen', anyOf: ['approvals.decide'], response: DeskHandymenView },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
+  /** The evaluation harness's latest run per tier, read only: the founder and Ben. */
+  founderEvals: {
+    path: '/v1/founder/evals',
+    anyOf: ['business.manage', 'desk.view_all'],
+    response: EvalScoreboardView,
+  },
   /** The founder's settings as they stand, read only: whoever may change settings. */
   founderSettings: {
     path: '/v1/founder/settings',

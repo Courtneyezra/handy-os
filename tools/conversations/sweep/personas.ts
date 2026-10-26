@@ -5,7 +5,19 @@
  * round shifts the pairing, so the first 30 cover every twist and a narrower run still has variety.
  *
  * Names are invented, numbers are Ofcom drama numbers and nothing here is a real person.
+ *
+ * After them come the bench's own customers, if any: `bench-personas.json` beside this file, written
+ * by `pnpm evals:from-bench --as persona` with every detail rewritten (../README.md). The file is
+ * read and checked when this module loads; without it the list is the built-in one alone.
  */
+import { BENCH_PERSONAS_FILE, readBenchPersonaRecords } from './bench-personas';
+
+export {
+  BENCH_PERSONAS_FILE,
+  BenchPersona,
+  readBenchPersonaRecords,
+  type BenchPersonaRecord,
+} from './bench-personas';
 
 export type BenExpectation = 'yes' | 'no' | 'either';
 
@@ -772,4 +784,24 @@ function build(): Persona[] {
   return out;
 }
 
-export const PERSONAS: Persona[] = build();
+const BUILT_IN: Persona[] = build();
+
+export function loadBenchPersonas(
+  path: string = BENCH_PERSONAS_FILE,
+  taken: Persona[] = BUILT_IN,
+): Persona[] {
+  const records = readBenchPersonaRecords(path, taken);
+  if (records.some((record) => !record.reviewed))
+    throw new Error(
+      `${path}: draft bench personas must be reviewed before loading; set reviewed: true after human review`,
+    );
+  return records;
+}
+
+/** The built-in personas, then the bench's from `path`. */
+export const personasWith = (path: string = BENCH_PERSONAS_FILE): Persona[] => [
+  ...BUILT_IN,
+  ...loadBenchPersonas(path),
+];
+
+export const PERSONAS: Persona[] = personasWith();

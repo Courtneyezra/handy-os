@@ -41,11 +41,11 @@ import {
   takeSpendFlag,
   type SpendFlags,
 } from '@handy-os/evals';
-import { scriptedClient } from '../fake';
 import type { Play } from '../harness';
-import { guardedClient, MESSAGING_BUDGET, messagingSpendFlags, type CallRecord } from '../spend';
+import { MESSAGING_BUDGET, messagingSpendFlags, type CallRecord } from '../spend';
+import { playBatch, PROJECTED_PENCE_PER_PERSONA, type BatchOutcome } from './batch';
 import { PERSONAS } from './personas';
-import { judgeInto, playPersona, type PersonaResult } from './play';
+import type { PersonaResult } from './play';
 import { finishLineMisses, summarise } from './summary';
 
 export const SWEEP_KIND = 'messaging-sweep';
@@ -62,8 +62,6 @@ export const SWEEP_BUDGET = {
   kinds: MESSAGING_BUDGET.kinds,
   sweepPence: 3000,
 } as const;
-/** Measured in the pilot and used to refuse a batch projected over its cap. */
-const PROJECTED_PENCE_PER_PERSONA = 25;
 
 function spentBy(dir: string, kinds: readonly string[]): number {
   const lines = readLedger(dir);
@@ -229,18 +227,6 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
   if (!guard) return EXIT_SPEND;
   enableSpendMeter();
   const calls: (CallRecord & { persona: string | null })[] = [];
-  // Each customer has its own client over the one guard, so what it spent and the calls it made are
-  // its own however many play at once; the scripted models keep their per-turn script per customer.
-  const clientFor = (id: string) => {
-    const scripted = fake ? scriptedClient() : null;
-    let spent = 0;
-    const client = guardedClient(scripted?.client ?? inner!, guard, (record) => {
-      spent += record.costPence ?? 0;
-      calls.push({ persona: id, ...record });
-    });
-    return { client, spent: () => spent, beforeTurn: scripted?.beforeTurn };
-  };
-  const stopped = () => guard.add(0).stop;
   const open = new Set<Play>();
   const stop = (signal: string) => {
     guard.finish(`interrupted (${signal})`);
@@ -250,81 +236,34 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
   const onTerm = () => stop('SIGTERM');
   process.once('SIGINT', onInt);
   process.once('SIGTERM', onTerm);
-  let played = 0;
-  let inFlight = 0;
-  let halted: string | null = null;
-  const queue = [...chosen];
-  const playOne = async (p: (typeof chosen)[number]) => {
-    const { client, spent, beforeTurn } = clientFor(p.id);
-    const kept = unjudged.find((r) => r.id === p.id);
-    if (kept) {
-      const before = spent();
-      const faults = kept.faults.filter((f) => f.by === 'check');
-      await judgeInto(kept, faults, client);
-      kept.faults = faults;
-      kept.spentPence.judge += spent() - before;
-      kept.spentPence.total += spent() - before;
-      writeFileSync(join(personaDir, `${p.id}.json`), JSON.stringify(kept, null, 2) + '\n');
-      log(`${p.id}: rejudged; ${kept.faults.length} faults${kept.judgeError ? `; ${kept.judgeError}` : ''}`);
-      return;
-    }
-    let mine: Play | null = null;
-    const result = await playPersona(p, {
-      client,
-      spentPence: spent,
-      fake,
-      beforeTurn,
-      onPlay: (play) => {
-        if (mine) open.delete(mine);
-        mine = play;
-        if (play) open.add(play);
-      },
+  let outcome: BatchOutcome;
+  try {
+    outcome = await playBatch({
+      chosen,
+      guard,
+      inner,
+      concurrency,
       maxTurns,
+      capPence,
+      personaDir,
+      calls,
+      callsFile: join(out, `calls-${runId}.json`),
+      rejudge: unjudged,
+      open,
       log,
     });
-    if (result.outcome === 'error' && /spend stopped/.test(result.outcomeDetail ?? '')) {
-      halted ??= `${p.id}: stopped by the spend guard; not kept`;
-      return;
-    }
-    writeFileSync(join(personaDir, `${p.id}.json`), JSON.stringify(result, null, 2) + '\n');
-    writeFileSync(join(out, `calls-${runId}.json`), JSON.stringify(calls, null, 2) + '\n');
-    played += 1;
-    log(
-      `${p.id}: ${result.outcome}${result.outcomeDetail ? ` (${result.outcomeDetail})` : ''}; ${result.turns.length} turns; ${result.faults.length} faults; ${gbp(result.spentPence.total)} (customer ${gbp(result.spentPence.customer)}, judge ${gbp(result.spentPence.judge)}); ${Math.round(result.durationMs / 1000)}s`,
-    );
-  };
-  const lane = async () => {
-    for (;;) {
-      if (halted || stopped()) return;
-      // A conversation cut off by the cap is not kept, so one that would not fit beside those
-      // already playing is not started: each in flight is held at the projected cost of one.
-      if (!fake && guard.spentPence + (inFlight + 1) * perPersona > capPence) {
-        halted ??= `${gbp(guard.spentPence)} spent leaves less than one more conversation under the ${gbp(capPence)} cap`;
-        return;
-      }
-      const p = queue.shift();
-      if (!p) return;
-      inFlight += 1;
-      try {
-        await playOne(p);
-      } finally {
-        inFlight -= 1;
-      }
-    }
-  };
-  try {
-    await Promise.all(Array.from({ length: Math.min(concurrency, chosen.length) }, lane));
-    if (halted ?? stopped()) log(`stopping: ${halted ?? stopped()}`);
+    if (outcome.halted) log(`stopping: ${outcome.halted}`);
   } finally {
-    guard.finish(stopped() ? 'spend_stopped' : 'done');
+    guard.finish(guard.add(0).stop ? 'spend_stopped' : 'done');
     process.removeListener('SIGINT', onInt);
     process.removeListener('SIGTERM', onTerm);
     if (privateDir) rmSync(privateDir, { recursive: true, force: true });
   }
+  const played = outcome.played;
   const results = rebuild();
   log(`played ${played} this batch for ${gbp(guard.spentPence)}; ${results.length} personas in ${out}`);
   log(`Summary: ${join(out, 'summary.md')}`);
-  return stopped() ? EXIT_SPEND : 0;
+  return guard.add(0).stop ? EXIT_SPEND : 0;
 }
 
 if (process.argv[1]?.endsWith('/sweep/cli.ts'))

@@ -1,6 +1,7 @@
 # @handy-os/evals
 
-The specification, and the harness it is run under.
+The specification, and the shared evaluation infrastructure. The combined messaging command
+`pnpm evals` is documented in the [evaluation harness guide](../../tools/harness/README.md).
 
 | Here                                        | What it is                                                                                                                                                                                                                                                                                   |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22,8 +23,14 @@ The specification, and the harness it is run under.
 | `baselines.json`, `src/baselines.ts`        | The pre-production floors, replaced by the production baseline after the first 100 real cases.                                                                                                                                                                                               |
 | `src/langfuse-export.ts`                    | The nightly export to Langfuse, configured by `LANGFUSE_*`.                                                                                                                                                                                                                                  |
 | `src/eval-history.ts`, `recorded-langfuse/` | The ops console's eval view (WP9): last live nightly run per suite and the ten-live-run trend, with label self-checks shown separately as no-model checks rather than evaluation evidence, read back from Langfuse; proved by `src/eval-history.test.ts` over invented recorded trace pages. |
+| `src/scoreboard-source.ts`                  | The founder's scoreboard reader (`GET /v1/founder/evals`), described below. Proved by `src/scoreboard-source.test.ts` over invented runs.                                                                                                                                                    |
 | `src/decision-log.ts`                       | The `agent.decided` field list, the review verdict, and the autonomy ladder's metrics (from `@handy-os/domain`) as a pure query.                                                                                                                                                             |
 | `calibration/`                              | The judge calibration sets (empty: no judge grades anything yet).                                                                                                                                                                                                                            |
+
+The scoreboard reader uses Langfuse's v2 observations API, selecting the latest ended `eval-harness`
+root span per tier from the last 14 days; a scoreboard that does not parse is passed over.
+When Langfuse is not configured, it reads
+`<HANDY_EVAL_RESULTS_DIR>/<run id>/scoreboard.json` instead.
 
 The conversation and call door lives in the worker. The payment and visit door lives in the API,
 where it drives the existing quote-page routes. Both play the V1 journeys in `pnpm test` on every PR,
