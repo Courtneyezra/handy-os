@@ -991,7 +991,8 @@ including its variables, retain their punctuation.
   natural, and none in a serious message (ruling 264).
 - Each lead-agent reply bubble needs at least two letters or digits, except for an allowed emoji
   on its own. Short greetings such as "Hi" pass; a lone "x", punctuation or a wordless second
-  bubble causes the whole reply to be refused before staging.
+  bubble causes the whole reply to be refused before staging. Placeholder words and unfilled tokens
+  also cause the reply to be refused.
 - Photo and video requests, their ordering after a call offer, and quoting without media follow the
   [lead-agent media policy](packages/agents/README.md#the-quote-agent-wp5).
 - One light detail from a photo, then move on (ruling 92). If an image or video turn is still
@@ -1009,7 +1010,8 @@ including its variables, retain their punctuation.
   call offer at its total. The [house-rule contract](packages/contracts/src/settings.ts) owns the
   shared enquiry/quote threshold and call line. Outside the messaging window, the approved quote
   template retains its approved copy.
-- A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
+- A holding line while the quote is prepared, then silence until the link (rulings 155 and 247).
+  Exceptions when drafting cannot proceed follow the [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3).
 - A stop gets one line, "No problem, you won't hear from us again.", once, and then silence (journey
   `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a

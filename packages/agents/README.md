@@ -490,7 +490,9 @@ customer's messages since anyone else last wrote.
   and instruction documents by title and address only.
 - **The search** runs beside each link read, for how the product is assembled or fitted, by the
   name the page gives or, when it cannot be read, the name its link carries; the query names the
-  product and nothing of the customer. It
+  product and nothing of the customer. Before searching, the query must pass the restricted
+  product-vocabulary check in `src/models/search-query.ts`; rejected queries are not searched.
+  This also applies to product names derived from link paths. It
   is one call in the model layer (`search`, [`layer.ts`](src/models/layer.ts)) on the router's Haiku:
   direct, Anthropic's `web_search_20250305` tool; through the gateway, the web plugin on its native
   engine, which is Anthropic's search for a Claude model, under `SEARCH_DATA_POLICY`: do-not-train

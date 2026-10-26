@@ -41,8 +41,10 @@ quote agent's draft and asks the customer only the reopened field.
 
 Listed fields, including generated per-job fields in a multi-job brief, accept `other` and
 `not_known` as well as their named values. These answers can use the customer's earlier evidence
-even after a reopen. Quoter questions about those answers resolve against the accepted field keys
-and become assumptions for the handyman to confirm on arrival, rather than reopening
+even after a reopen. Quoter questions about those answers resolve against the accepted field keys.
+When a question names a plain field held only under generated per-job keys, it is treated as open
+only when every stored per-job key with that base name is open-valued. These questions
+become assumptions for the handyman to confirm on arrival, rather than reopening
 scoping or withholding the draft notification. Proved by `src/gate.test.ts` and
 `apps/worker/src/quote-agent-journeys.test.ts`.
 

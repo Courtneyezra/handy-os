@@ -4,6 +4,8 @@ Examples of how a customer conversation should go, written as scenarios ([the fo
 played automatically through the production desk path and checked reply by reply. They exist so the
 desk's messaging can be iterated against expected flows instead of found wanting by hand.
 
+For simulated customers and a ranked report of failure types, use the [messaging sweep](sweep/README.md).
+
 ```sh
 pnpm conversations --fake                     # every scenario, scripted models: no spend
 pnpm conversations --only 01                  # live models, scenario 01, £1.50 cap
