@@ -1,18 +1,22 @@
 /**
  * `--fake`: scripted models playing an ideal desk through the production path, deterministic and
  * free. The case router carries a message on the open case it is shown (a new job from a known
- * customer on a new one, a complaint as one, a sales pitch as no customer); the communication
- * classifier reads a stop, an unsure stop or a text-only preference off the words; the lead agent
- * does what each turn's expectations call for (`scripted-desk.ts`): it records a brief the gate
- * passes for the jobs the customer named and moves the case to ready when the turn expects a quote,
- * offers the call when the sample does, hands over to Ben when the turn expects it, reads the quote
- * when the reply names a figure or the link, and sends the turn's sample reply (citing a
- * knowledge-base entry when it states a business fact). The quote agent and the job list answer one
- * line per job, so the draft has a line for each. The judge gives every reply 4/5.
+ * customer on a new one, a complaint as one, a sales pitch as no customer); the turn router reads a
+ * request to be rung as one; the communication classifier reads a stop, an unsure stop or a
+ * text-only preference off the words; the lead agent does what each turn's expectations, critical
+ * ones included, call for (`scripted-desk.ts`): it records a brief the gate passes for the jobs the
+ * customer named and moves the case to ready when the turn expects a quote, offers the call when
+ * the sample does (in the approved wording offer_call gives), hands over to Ben when the turn
+ * expects it, records an address the sample turns away and says the out-of-area line the tools
+ * give, reads the quote when the reply names a figure or the link, and sends the turn's sample reply
+ * (citing a knowledge-base entry when it states a business fact, in the entry's own words when the
+ * guard asks for them). The quote agent and the job list answer one line per job, so the draft has a
+ * line for each. The judge gives every reply 4/5.
  *
  * `FAKE_UNPLAYABLE` names the scenarios and personas the scripted desk cannot play to a pass, each
- * with why: `product:` a product behaviour blocks the ideal reply, `harness:` the runner cannot play
- * the turn, `fake:` the scripted desk cannot express it.
+ * with why: `product:` a product behaviour blocks the ideal reply, `pending:#<pr>` an open pull
+ * request builds it, `harness:` the runner cannot play the turn, `fake:` the scripted desk cannot
+ * express it.
  */
 import {
   CASE_ROUTER_SYSTEM,
@@ -33,11 +37,15 @@ import { JUDGE_SYSTEM } from './judge';
 import type { Scenario, Turn } from './scenario';
 import {
   escalationReason,
+  AREA_SLOT,
+  asWritten,
+  fillInvitation,
   fillLink,
   jobsIn,
   lineCategoryOf,
   planTurn,
   readCase,
+  RE_CALL_SLOT,
   withoutEarlierWork,
   withoutRefused,
   type TurnExpect,
@@ -46,14 +54,34 @@ import {
 const STOPPED_BY_MISTAKE =
   'harness: after the runner\'s scripted "Stop" (turn 3) the desk rightly stays silent while the stop is held for Ben, and the sweep never plays Ben lifting it, so the next turns count as a stall and no quote is reached';
 
+/** Ruling 279's emergency reply and card, which open PR #175 builds (its ruling 273). */
+const EMERGENCY_175 =
+  'the emergency is answered by the fixed safety advice and EMERGENCY_OFFER_LINE\'s "Shall we?" (packages/desk/src/call-offer.ts), with no line asking them to ring us (says_any "(call|ring|phone) us"), and is held for Ben rather than put on an urgent card that holds nothing (notifies_ben); #175 adds the push to ring us (packages/agents/src/emergency.ts, ringUsLineText) and the non-holding card (raiseEmergencyCard, apps/worker/src/case-routing.ts)';
+const RING_ME_175 =
+  'a "ring me" after the emergency offer gets a pick-a-time or holding line, not a ring (call_placed); #175 rings it (bridgeEmergency, packages/agents/src/desk.ts)';
+/** Ruling 276's handyman's name, which open PR #175 sends (its ruling 272). */
+const NAMES_175 =
+  'the approval sends only "Your quote is ready: [link]" (packages/quoting/src/deliver-quote.ts) and nothing tells the customer the handyman\'s name (ruling 276), so the approval turn\'s names_handyman fails; #175 sends "Good news, <name>\'s taking your job" on acceptance (packages/comms/src/handyman-assigned-notice.ts)';
+const PLAIN_THANKS =
+  'a plain thanks after the quote is promised gets no reply (the plainAcknowledgement branch of Desk.run, packages/agents/src/desk.ts) and nothing for Ben, so the turn the scenario answers ("You\'re welcome") fails the critical not_dropped';
+
 /**
  * What the scripted desk cannot play to a pass, by scenario or persona id: `product:` a real
- * product or guard behaviour blocks the ideal reply (a bug report), `harness:` the runner cannot
- * play the turn, `fake:` the scripted desk cannot express it.
+ * product or guard behaviour blocks the ideal reply (a bug report), `pending:#<pr> ` the open pull
+ * request that builds the behaviour (the entry goes once it merges), `harness:` the runner cannot
+ * play the turn, `fake:` the scripted desk cannot express it. An entry with more than one cause
+ * leads with the one that keeps it failing longest.
  */
 export const FAKE_UNPLAYABLE: Record<string, string> = {
+  '01-two-jobs-has-parts': `pending:#175 ${NAMES_175}`,
+  '02-three-jobs-doors-poles-painting': `pending:#175 ${NAMES_175}`,
   '03-door-planing-thanks':
     'product: once a quote is approved the lead agent keeps the conversation until booking (routeOf skips routing while leadOwnsQuote, apps/worker/src/desk-intake.ts), so turn 9 ("Cheers" after the link) is never routed to the handyman (routes_to_handyman); the captain\'s F5 is open on who answers then',
+  '102-greeting-only':
+    'product: ruling 281\'s one follow-up 2 hours after our reply to a bare hello is not built (nothing sends "Hi, just checking in"), so the branch\'s turn 3 fails says_any "checking in" and asks_question',
+  '103-single-job-postcode-early': `product: ${PLAIN_THANKS} (turn 5); pending:#175 turn 6: ${NAMES_175}`,
+  '105-several-jobs-one-visit':
+    "product: turn 6 expects a second question after the postcode (the picture's size and weight), which the lead's one-question-after-the-postcode guard (ruling 268, send_message in packages/agents/src/tools/lead/tools.ts) refuses, so asks_question and its says_any fail; harness: turn 5's no_photo_ask reads \"How big is the picture\" (a picture to hang) as a photo ask (RE_PHOTO, checks.ts)",
   '106-customer-corrects-themselves':
     "product: as 03-door-planing-thanks, a correction after the quote link stays with the lead agent (leadOwnsQuote), so the branch's turn 7 is never routed to the handyman (routes_to_handyman)",
   '114-message-while-reply-pending':
@@ -62,21 +90,46 @@ export const FAKE_UNPLAYABLE: Record<string, string> = {
     'product: nothing sends the approved web_enquiry_ack_context template on a web form lead (it is only defined in approved-templates.ts), so turn 1 gets no send: template_sent and call_offered fail',
   '117-landlord-several-properties':
     'harness: the offer notice to the fixture handyman is refused at the gate (his window is shut and the harness approves no handyman notice template), raising message_unsent cards on the quote turn that no_escalation counts',
+  '118-job-we-dont-do':
+    'product: the lead\'s business-claim guard (send_message, packages/agents/src/tools/lead/tools.ts) refuses ruling 271\'s honest no ("A full re-roof isn\'t something we take on") as a claim with no knowledge-base entry, allowing only its fixed "we don\'t do gas work" phrases, so turn 1\'s says_any "isn.t something we|don.t (do|take on|cover)" fails on both paths',
   '119-gas-only':
     'product: the desk tells Ben of gas work through its notify port (tellOfRegulatedWork), which the worker never wires (deskFor, apps/worker/src/desk-worker.ts), so no card is raised: notifies_ben cannot pass',
   '120-gas-beside-other-work':
     'product: as 119, no gas notification card (notifies_ben); and a gas turn skips the lead agent for the legacy composer, which sends the gas line alone, so turn 1 neither asks about the worktop (asks_question) nor raises the call task (call_task_raised)',
-  '122-leak-in-hours': 'harness: the branch\'s "bridge to Ben unanswered, retried" event is not playable',
+  '121-outside-service-area':
+    'product: on the branch, a ready draft nobody can be offered gets "I\'ll come back to you." appended (the uncovered draft in runLeadTurn, packages/agents/src/turn/desk-turn.ts), which fails we_voice (ruling 269); harness: the setup names no service_area, so no area.districts is set and isInServiceArea (packages/desk/src/business-policy.ts) counts LE2 as in the area: no out-of-area line and no close for Ben (main turn 1 says_any "don.t cover", escalates_to_ben)',
+  '122-leak-in-hours': `pending:#175 turn 1: ${EMERGENCY_175}; turn 2: ${RING_ME_175}; harness: the branch's "bridge to Ben unanswered, retried" event is not playable`,
+  '123-leak-out-of-hours': `product: turn 2's question ("has it stopped now the water's off?") is refused by the lead's date guard, which reads "now" as a time the diary did not give (undiariedDate, packages/agents/src/tools/lead/tools.ts), so asks_question fails; pending:#175 turn 1: ${EMERGENCY_175}`,
+  '124-cannot-secure-home': `product: the insecure-home advice ("Stay somewhere secure...", on main and in #175 alike) never says ring 999 if anyone is still around (ruling 272), so turn 1's says_any "999" fails; pending:#175 turn 1: ${EMERGENCY_175}; turn 2: ${RING_ME_175}`,
+  '125-electrical-danger': `pending:#175 ${EMERGENCY_175}`,
+  '126-no-water-or-toilet': `pending:#175 ${EMERGENCY_175}`,
+  '127-gas-smell': `pending:#175 ${EMERGENCY_175}`,
+  '128-urgent-not-emergency': `product: the branches' urgent jobs that are no emergency (a gate wanted asap, a shed padlock) get no card for Ben (notifies_ben, ruling 278): the case router's instructions read asap as urgency none (packages/agents/src/router/case/reading.ts) and no belt names them, so classifyBurst (apps/worker/src/case-routing.ts) raises nothing; pending:#175 main turn 1: ${EMERGENCY_175}; turn 2: ${RING_ME_175}`,
   '129-call-request-in-hours':
     'product: a call asked for with no offer standing is never rung (ringNow runs only on an answer to a standing offer, packages/agents/src/desk.ts), so turn 1 call_placed fails; harness: its call-ended and missed-bridge events are not playable',
+  '130-call-request-out-of-hours':
+    "product: a time named in answer to the lead's next-morning offer (\"About 9?\") matches no slot, since the lead's offer is recorded with none (recordOffer in packages/agents/src/turn/desk-turn.ts), so callOfferTurn (packages/agents/src/desk.ts) holds a callback for Ben: turn 2's no_escalation fails where ruling 252 makes the callback the AI's to arrange",
   '132-after-bens-call': 'harness: an inbound call answered by Ben is not playable',
   '133-missed-call': 'harness: a missed inbound call is not playable',
   '134-stop-and-unsubscribe':
     'product: a message sent while stopped is noted on the standing opt-out hold, not a new item (turn 2 escalates_to_ben), and Ben lifting the stop answers nothing, so the held "can you still quote" never gets the link (turn 3 has_quote_link)',
-  '155-late-held-reply':
-    'product: Ben closing a held question from his queue starts no desk turn, and only the lead agent sends answer_ready_reopen_v1 (LEAD_TEMPLATES), so the reopen template never goes (turn 1 template_sent)',
+  '136-old-marketing-stop': `pending:#175 ${NAMES_175}`,
+  '137-not-ready-next-month': `product: ${PLAIN_THANKS} (turn 5)`,
+  '139-returning-open-quote': `product: in the quoted state the lead agent has no update_brief or transition (packages/agents/src/turn/state-config.json), so the handle added to the sent quote is never recorded and no revised draft is made, and the runner's approval finds only the approved original (turn 3 errors; has_quote_link, quote_lines:2); pending:#175 turn 3: ${NAMES_175}`,
+  '140-returning-completed-job':
+    'product: the lead is shown nothing of a returning customer\'s earlier address (leadCaseOf, packages/agents/src/turn/desk-case.ts), so "Yes same address" gives it no postcode to record, transition to ready is refused (location/postcode), and turn 3\'s quote_promised and quote_drafted fail',
   '141-chases-the-quote':
     "product: accepted work left unreviewed two office hours goes to Ben (accepted_offer_review, packages/orchestration/src/accepted-review.ts); the setup's draft is 3 hours old, so the card is raised on the turn and no_escalation fails",
+  '142-question-about-sent-quote':
+    'harness: the setup\'s deposit (£128.50) is not built (OpenCase in history.ts has no deposit, which is pricing.deposit_percent of the total, and £128.50 of £265.00 is no whole percent), so read_quote reads £80.00 and turn 3\'s says_any "£128.50" cannot pass',
+  '145-expired-quote':
+    "product: a business fact is said only as a whole approved entry (the claim guard in send_message, packages/agents/src/tools/lead/tools.ts), and the signed price_rise entry renders as two bubbles, so turn 2's max_bubbles:1 cannot pass with the price rise explained",
+  '147-reschedule':
+    "product: a booked customer's date change is answered with the date-change picker line (\"Choose a new date from your handyman's diary: [link]\", routeOf's pickerFirst, apps/worker/src/desk-intake.ts) instead of going silently to the handyman (rulings 274, 275): silent, routes_to_handyman and we_voice fail",
+  '148-cancel-booking':
+    "product: a booked customer's cancellation is routed to the handyman with no card for Ben (routeOf, apps/worker/src/desk-intake.ts; no belt or router intent reads a cancellation as Ben's), so the critical escalates_to_ben fails",
+  '155-late-held-reply':
+    'product: Ben closing a held question from his queue starts no desk turn, and only the lead agent sends answer_ready_reopen_v1 (LEAD_TEMPLATES), so the reopen template never goes (turn 1 template_sent)',
 
   // The sweep's personas, by the twist that keeps them short of the finish line.
   's011-stop-mistake-tv-mount': STOPPED_BY_MISTAKE,
@@ -101,7 +154,11 @@ export function caseReading(user: string, expect: TurnExpect | null = null) {
   // router keeps more work on it itself, every job one visit) or the words are about its own job
   // while it is current: a case a week quiet is an old job, whatever the new one shares with it.
   const theirs = jobWords(listed?.[2] ?? '');
-  const old = listed?.[5] === 'days' && Number(listed[4]) >= 7;
+  // A message about the case's own quote or its link ("the link says expired") is never a new job.
+  const old =
+    listed?.[5] === 'days' &&
+    Number(listed[4]) >= 7 &&
+    !/\b(?:the|my|your|that) (?:link|quote)\b|\bexpired\b/i.test(message);
   const newJob =
     !!listed &&
     !['first_contact', 'scoping', 'chat_scoping', 'enquiry'].includes(listed[3]!) &&
@@ -124,20 +181,63 @@ export function caseReading(user: string, expect: TurnExpect | null = null) {
 
 export const FAKE_JUDGE = { score: 4, reason: 'scripted judge' };
 
+/** The knowledge base the lead is shown, by entry: its key and its approved words. */
+function entriesOf(system: string): { key: string; words: string }[] {
+  return Array.from(system.matchAll(/^\[kb:([a-z0-9_]+)\] (.*)$/gm), (m) => ({
+    key: m[1]!,
+    words: m[2]!.split('?').pop()!.trim(),
+  }));
+}
+
+const wordsOf = (text: string) => text.toLowerCase().match(/[a-z£0-9]{3,}/g) ?? [];
+
 /**
  * A sample that states a business fact cites an entry of the knowledge base the lead is shown, as the
- * lead's guard asks (ruling 267): the one whose words are closest to the sample's. The citation is
- * taken out before the customer reads it, so the words sent are the sample's.
+ * lead's guard asks (ruling 267): the one whose words it says as they stand, else the one whose
+ * words are closest to the sample's. A sample that says an entry's words as they stand cites it,
+ * claim or not ("within a few days"): the guard reads approved words as the business's, not as an
+ * undiaried date. The citation is taken out before the customer reads it.
  */
 function cited(text: string, system: string): string {
+  const entries = entriesOf(system);
+  const quoted = entries.find((entry) => entry.words.length > 20 && text.includes(entry.words));
+  if (quoted) return `${text} [kb:${quoted.key}]`;
   const claims = sentencesOf(text).some((s) => !isQuestion(s) && RE_BUSINESS_CLAIM.test(s));
   // The entry whose line shares the most words with the sample.
-  const words = new Set(text.toLowerCase().match(/[a-z£0-9]{3,}/g) ?? []);
-  const best = Array.from(system.matchAll(/^\[kb:([a-z0-9_]+)\](.*)$/gm), (m) => ({
-    key: m[1]!,
-    shared: (m[2]!.toLowerCase().match(/[a-z£0-9]{3,}/g) ?? []).filter((w) => words.has(w)).length,
-  })).sort((a, b) => b.shared - a.shared)[0];
+  const words = new Set(wordsOf(text));
+  const best = entries
+    .map((e) => ({ key: e.key, shared: wordsOf(e.words).filter((w) => words.has(w)).length }))
+    .sort((a, b) => b.shared - a.shared)[0];
   return claims && best ? `${text} [kb:${best.key}]` : text;
+}
+
+/**
+ * The reply again for a business claim the guard found no approved entry behind: the sentence that
+ * makes it said in the approved words of the entry it shares most with, as the guard asks, when one
+ * shares at least three words with it; else null, and the claim is left out.
+ */
+export function inApprovedWords(reply: string, refusal: string, system: string): string | null {
+  const claim = /^"([^"]+)" is a claim about the business/.exec(refusal)?.[1];
+  if (!claim) return null;
+  let changed = false;
+  const again = reply
+    .split(/\n\s*\n/)
+    .map((bubble) =>
+      sentencesOf(bubble)
+        .map((s) => {
+          if (changed || !s.includes(claim)) return s;
+          const words = new Set(wordsOf(s));
+          const best = entriesOf(system)
+            .map((e) => ({ ...e, shared: wordsOf(e.words).filter((w) => words.has(w)).length }))
+            .sort((a, b) => b.shared - a.shared)[0];
+          if (!best || best.shared < 3) return s;
+          changed = true;
+          return best.words;
+        })
+        .join(' '),
+    )
+    .join('\n\n');
+  return changed ? again : null;
 }
 
 /**
@@ -161,7 +261,7 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
   // A stop of the messages themselves, never of a leak or a tap ("I can't stop it").
   const withdraws =
     /^\W*stop\W*$/i.test(source) ||
-    /\b(?:stop (?:with )?(?:the |all )?(?:messag|text|contact|calling|email)\w*|unsubscribe|leave me alone|delete (?:my number|everything|all (?:my|of my|you hold))|don'?t (?:message|text|contact) me)\b/i.test(
+    /\b(?:stop (?:with )?(?:the |all )?(?:messag|text|contact|calling|email)\w*|stop (?:them all|all of them)|unsubscribe|leave me alone|delete (?:my number|everything|all (?:my|of my|you hold))|don'?t (?:message|text|contact) me)\b/i.test(
       source,
     );
   // A stop the turn expects not recorded is an unsure one when it goes to Ben, else no stop at all.
@@ -175,6 +275,27 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
   )
     return reading('call_only');
   return reading('none');
+}
+
+/** The customer asking us to phone them, or to talk to Ben or a person (a voice, not a chat). */
+const RE_ASKS_FOR_CALL =
+  /\b(?:(?:ring|call|phone) me\b|give me a (?:quick )?(?:ring|call|bell)|(?:speak|talk) (?:to|with) (?:ben|someone|somebody|a (?:real )?person|a human)\b)/i;
+
+/**
+ * The turn router's reading, as an ideal one reads the words: a turn that asks us to phone them is
+ * asking_for_call (the router's own intent for it); anything else a quote request carried on.
+ */
+export function turnReading(user: string) {
+  const source = /^Full source input to classify: (.*)$/m.exec(user)?.[1] ?? '';
+  const words = RE_ASKS_FOR_CALL.exec(source)?.[0];
+  return words
+    ? routerReading({
+        intent: 'asking_for_call',
+        asks: [{ intent: 'asking_for_call', words }],
+        exception: 'callback',
+        turnKind: 'question',
+      })
+    : routerReading();
 }
 
 /** The lines the job list names, from the intake's "Job type: ..." line: one per job. */
@@ -272,6 +393,8 @@ export function scriptedClient(scenario?: Scenario): {
     readied: boolean;
     requests: { id: string }[];
     link: string | null;
+    /** The approved call invitation offer_call handed back, for the reply's `[call]` slot. */
+    invitation: string | null;
   } | null = null;
   const quoting = createFakeModel();
 
@@ -293,9 +416,13 @@ export function scriptedClient(scenario?: Scenario): {
         readied: plan.readied,
         requests: view.requests,
         link: null,
+        invitation: null,
       };
+      // The reply waits for what it carries: the quote's link, or the call offer's approved wording.
       const readsFirst =
-        plan.tools.some((t) => t.name === 'read_quote') && /\[link\]/i.test(plan.reply ?? '');
+        (plan.tools.some((t) => t.name === 'read_quote') && /\[link\]/i.test(plan.reply ?? '')) ||
+        RE_CALL_SLOT.test(plan.reply ?? '') ||
+        (plan.reply ?? '').startsWith(AREA_SLOT);
       const tools = [...plan.tools];
       if (plan.reply && !readsFirst) {
         tools.push(send(plan.reply));
@@ -313,6 +440,7 @@ export function scriptedClient(scenario?: Scenario): {
       readied: false,
       requests: [],
       link: null,
+      invitation: null,
     };
     const quote = round.find((r) => r.name === 'read_quote' && !r.refused);
     if (quote)
@@ -321,11 +449,28 @@ export function scriptedClient(scenario?: Scenario): {
       } catch {
         state.link = null;
       }
+    const offer = round.find((r) => r.name === 'offer_call');
+    if (offer)
+      try {
+        state.invitation = offer.refused
+          ? null
+          : ((JSON.parse(offer.result) as { wording?: string | null }).wording ?? null);
+      } catch {
+        state.invitation = null;
+      }
+    // The out-of-area line the brief's postcode brought back is the reply, as written.
+    if (state.reply?.startsWith(AREA_SLOT)) {
+      const brief = round.find((r) => r.name === 'update_brief' && !r.refused);
+      state.reply = (brief && asWritten(brief.result)) ?? state.reply.slice(AREA_SLOT.length);
+    }
     const refusedSend = round.find((r) => r.name === 'send_message' && r.refused);
     const sentAlready = round.some((r) => r.name === 'send_message' && !r.refused);
     if (!sentAlready && state.reply) {
-      let next = fillLink(state.reply, state.link);
-      if (refusedSend) next = withoutRefused(state.tried.at(-1) ?? next, refusedSend.refused!);
+      let next = fillInvitation(fillLink(state.reply, state.link), state.invitation);
+      if (refusedSend)
+        next =
+          inApprovedWords(state.tried.at(-1) ?? next, refusedSend.refused!, sys) ??
+          withoutRefused(state.tried.at(-1) ?? next, refusedSend.refused!);
       if (!next.trim() || state.tried.includes(next))
         next = state.tried.includes('Lovely, thanks.') ? '' : 'Lovely, thanks.';
       if (next && state.tried.length < 4) {
@@ -367,7 +512,7 @@ export function scriptedClient(scenario?: Scenario): {
           ? FAKE_JUDGE
           : call.system === COMMUNICATION_SYSTEM
             ? communicationReading(call.user, expect)
-            : routerReading(),
+            : turnReading(call.user),
     lead,
     specialist: (call) => {
       if (call.system === EXTRACTION_SYSTEM)
@@ -430,7 +575,11 @@ export function scriptedClient(scenario?: Scenario): {
     client,
     fake,
     beforeTurn: (next) => {
-      expect = { checks: next.expect.checks, sample: next.expect.sample };
+      // The critical checks are the turn's expectations as much as the others.
+      expect = {
+        checks: [...(next.expect.critical ?? []), ...next.expect.checks],
+        sample: next.expect.sample,
+      };
     },
   };
 }

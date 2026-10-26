@@ -253,6 +253,8 @@ async function preparePlay(
   const bridge = { publicBaseUrl: ORIGIN, voice, providers, transcriber: createFakeTranscriber(null) };
   // Keep a business line for Ben's call-first bridge alongside the handyman's masked number
   // (drama ranges), so a customer's yes rings Ben on the fake voice provider (ruling 266).
+  // The site the quote links are on, as production's settings carry it: read_quote reads it back.
+  await setTestSetting(database.db, business, 'app.public_origin', ORIGIN, now());
   await setTestSetting(database.db, business, 'call.ben_e164', '+441632960811', now());
   await setTestSetting(database.db, business, 'call.pool_numbers', ['+447700900996', '+447700900997'], now());
   // The site's origin, as production configures it, so the lead reads the quote link it can send back.

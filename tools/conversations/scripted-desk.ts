@@ -80,8 +80,18 @@ const JOB_RULES: JobRule[] = [
     ),
   },
   {
+    // A gate named for what is wrong with it; "the side gate's unlocked" is access, not a job.
     re: /\bgate\b/i,
-    phrase: pick([[/\blatch\b/i, 'repair gate latch']], 'rehang sagging gate'),
+    phrase: pick(
+      [
+        [/\blatch\b/i, 'repair gate latch'],
+        [
+          /\b(?:hing\w*|sag\w*|hang\w*|drop\w*|broke\w*|fix\w*|repair\w*|rehang\w*|stuck|catch\w*|off)\b/i,
+          'rehang sagging gate',
+        ],
+      ],
+      '',
+    ),
   },
   {
     re: /\b(?:cupboard|kitchen) doors?\b|\bdoors?\b[^.?!]{0,40}\b(?:dropped|hinge)/i,
@@ -455,7 +465,7 @@ export const quoteDue = (e: TurnExpect) => expects(e, 'quote_drafted', 'quote_li
 /** The reason a hand-over to Ben is for, from the customer's latest words. */
 export function escalationReason(words: string): string {
   if (
-    /\b(?:refund|money back|not happy|unhappy|peeling|complain|disappoint|rubbish|joke|f\*+|terrible|leaking[^.?!]*(?:fitted|you did)|put (?:it )?right)\b/i.test(
+    /\b(?:refund|money back|(?:deposit|payment|it) back|not happy|unhappy|peeling|complain|disappoint|rubbish|joke|f\*+|terrible|leaking[^.?!]*(?:fitted|you did)|put (?:it )?right)\b/i.test(
       words,
     )
   )
@@ -482,6 +492,22 @@ export function invitationIn(sample: readonly string[]): 'now' | 'next_working_m
 
 const RE_LINK_SLOT = /\[link\]/i;
 
+/** A sample that tells the customer their address is not one we cover. */
+const RE_TURNS_ADDRESS_AWAY = /\bwe don'?t cover\b|\boutside (?:our|the) area\b/i;
+/** A reply that waits for the out-of-area line update_brief hands back, the sample after it if none. */
+export const AREA_SLOT = '[area]';
+
+/** The line update_brief's result says to reply with as written, or null. */
+export function asWritten(result: string): string | null {
+  let note = result;
+  try {
+    note = String((JSON.parse(result) as { note?: unknown }).note ?? '');
+  } catch {
+    // Not JSON: read the words as they are.
+  }
+  return /Reply with this line as written: "(.*?)" No call offer/.exec(note)?.[1] ?? null;
+}
+
 export interface Plan {
   tools: ToolUse[];
   /** The reply, or null for silence; `[link]` in it is filled from read_quote once it has read the link. */
@@ -501,6 +527,28 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
   const tools: ToolUse[] = [];
   const latest = view.thread.filter((m) => m.from === 'customer').at(-1);
   const latestWords = latest?.text ?? '';
+  // An address the sample turns away: its postcode recorded, the tools propose the close to Ben
+  // and hand back the business's out-of-area line, which the reply then says as written.
+  const away =
+    latest && !view.hasPostcode && RE_TURNS_ADDRESS_AWAY.test(e.sample.join(' '))
+      ? postcodeIn(latestWords)
+      : null;
+  if (away)
+    return {
+      tools: [
+        {
+          name: 'update_brief',
+          input: {
+            category: null,
+            fields: [{ key: 'postcode', value: away, confidence: 0.95, evidence_message: latest!.n }],
+            settled_questions: [],
+          },
+        },
+      ],
+      reply: `${AREA_SLOT}${e.sample.join('\n\n')}`,
+      escalated: false,
+      readied: false,
+    };
   let escalated = false;
   if (expects(e, 'escalates_to_ben')) {
     // A side question with no approved answer goes on Ben's list; anything else is handed to him.
@@ -556,7 +604,32 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
   // A call now is offered only in working hours; outside them the sample's invitation is left out.
   if (when === 'now' && !view.workingHours) reply = withoutInvitation(reply);
   else if (when && !view.callOffered) tools.push({ name: 'offer_call', input: { when } });
+  else if (!when && expects(e, 'call_offered') && !view.callOffered) {
+    // A call the sample offers in other words ("We can give you a ring now, shall we?") is offered
+    // in the approved wording offer_call hands back, in its place.
+    tools.push({ name: 'offer_call', input: { when: view.workingHours ? 'now' : 'next_working_morning' } });
+    reply = withInvitationSlot(reply);
+  }
   return { tools, reply: reply.trim() ? reply : 'Lovely, thanks.', escalated, readied };
+}
+
+const RE_OFFER_IN_OTHER_WORDS = /\b(?:give you a (?:quick )?(?:ring|call|bell)|call you|ring you)\b/i;
+/** Where the approved call invitation goes in a reply, once offer_call has given its wording. */
+export const RE_CALL_SLOT = /\[call\]/;
+
+/** The reply with its call offer in other words as a `[call]` slot, or the slot as a last bubble. */
+function withInvitationSlot(reply: string): string {
+  let slotted = false;
+  const bubbles = reply.split(/\n\s*\n/).map((b) =>
+    sentencesOf(b)
+      .map((s) => {
+        if (slotted || !RE_OFFER_IN_OTHER_WORDS.test(s)) return s;
+        slotted = true;
+        return '[call]';
+      })
+      .join(' '),
+  );
+  return slotted ? bubbles.join('\n\n') : [...bubbles, '[call]'].join('\n\n');
 }
 
 /** The reply without its call invitation. */
@@ -577,7 +650,14 @@ const RE_COUNT_AFTER_PREPOSITION =
 
 /** The reply again for a refusal: the words it named said another way, or left out with the kind it refused. */
 export function withoutRefused(reply: string, refusal: string): string {
-  const quoted = [...refusal.matchAll(/"([^"]{4,})"/g)].map((m) => m[1]!.trim());
+  const quoted = [...refusal.matchAll(/"([^"]{3,})"/g)].map((m) => m[1]!.trim());
+  // A short word the guard names ("now") is matched as a word, never inside another ("know").
+  const names = (s: string, q: string) =>
+    q.length > 3
+      ? s.includes(q)
+      : new RegExp(`\\b${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(s);
+  // A serious message carries no emoji: the reply again without them.
+  if (/no emoji/i.test(refusal)) return withoutEmoji(reply);
   // A count read as a time ("between two rooms" as "between 2") is said without the count, as a
   // person would put it again; anything else the date guard names is left out.
   if (
@@ -590,13 +670,13 @@ export function withoutRefused(reply: string, refusal: string): string {
   const bubbles = reply.split(/\n\s*\n/).map((b) =>
     sentencesOf(b)
       .filter((s) => {
-        if (quoted.some((q) => s.includes(q) || q.includes(s.trim()))) return false;
+        if (quoted.some((q) => names(s, q) || q.includes(s.trim()))) return false;
         if (/question|asks|ask at most|budget/i.test(refusal) && isQuestion(s)) return false;
         if (/quote (?:cannot follow|is promised)|promised/i.test(refusal) && /\b(?:quote|price)s?\b/i.test(s))
           return false;
         if (/no price/i.test(refusal) && /£/.test(s)) return false;
         if (/date or time/i.test(refusal))
-          return !quoted.some((q) => s.toLowerCase().includes(q.toLowerCase()));
+          return !quoted.some((q) => names(s.toLowerCase(), q.toLowerCase()));
         if (/photo or video/i.test(refusal) && /\b(?:photo|video|picture)s?\b/i.test(s)) return false;
         return true;
       })
@@ -604,6 +684,29 @@ export function withoutRefused(reply: string, refusal: string): string {
   );
   return bubbles.filter((b) => b.trim()).join('\n\n');
 }
+
+/** The reply with its emoji taken out, and the space they leave. */
+export function withoutEmoji(reply: string): string {
+  return reply
+    .split(/\n\s*\n/)
+    .map((b) =>
+      b
+        .replace(/\p{Extended_Pictographic}\uFE0F?/gu, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\s+([.,!?])/g, '$1')
+        .trim(),
+    )
+    .filter((b) => /\p{L}/u.test(b))
+    .join('\n\n');
+}
+
+/** The reply with the approved call invitation in its `[call]` slot; with no offer made, without the slot. */
+export const fillInvitation = (reply: string, invitation: string | null) =>
+  reply
+    .split(/\n\s*\n/)
+    .map((b) => b.replace(RE_CALL_SLOT, invitation ?? '').trim())
+    .filter(Boolean)
+    .join('\n\n');
 
 export const fillLink = (reply: string, link: string | null) =>
   link ? reply.replace(RE_LINK_SLOT, link) : reply;

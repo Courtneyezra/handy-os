@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { jobsIn, readCase } from './scripted-desk';
+import { asWritten, fillInvitation, jobsIn, planTurn, readCase, withoutRefused } from './scripted-desk';
 
 it.each(['customer', 'customer (voice note, transcribed)'])(
   'reads %s messages as customer evidence',
@@ -19,3 +19,46 @@ it.each(["My bathroom sink's draining really slowly", 'Please unblock the basin'
     expect(jobsIn(words)).toEqual(['unblock sink']);
   },
 );
+
+it('reads a gate as a job only for what is wrong with it, never as access', () => {
+  expect(jobsIn("I'll be at work but the side gate's unlocked, he can go straight round")).toEqual([]);
+  expect(jobsIn("My back gate's hanging off its hinges")).toEqual(['rehang sagging gate']);
+});
+
+it('says a refused reply again: without emoji, and without the sentence a short word was refused for', () => {
+  const emoji = 'no emoji in a serious message (a complaint, an emergency, a stop, a hand-over to Ben)';
+  expect(withoutRefused("Hi, this is Handy 👋 Sorry, we don't cover Leicester.", emoji)).toBe(
+    "Hi, this is Handy Sorry, we don't cover Leicester.",
+  );
+  const now =
+    '"now" is a date or time the diary did not give on this turn: a day is offered only from propose_slots';
+  expect(withoutRefused("Well done, we know it's a pain.\n\nHas it stopped now?", now)).toBe(
+    "Well done, we know it's a pain.",
+  );
+});
+
+it("reads the out-of-area line update_brief's result hands back", () => {
+  const note =
+    'This address is outside the area we cover. Reply with this line as written: "Sorry, we don\'t cover LE2, it\'s outside our area." No call offer, no promise to check or come back, no quote, no question about the job; Ben approves the close.';
+  expect(asWritten(JSON.stringify({ proposed: 'not_serviceable', note }))).toBe(
+    "Sorry, we don't cover LE2, it's outside our area.",
+  );
+  expect(asWritten(JSON.stringify({ recorded: ['postcode'] }))).toBeNull();
+});
+
+it('offers a call the sample makes in other words, in the wording offer_call hands back', () => {
+  const view = readCase('1. customer: "Can I speak to Ben please?"', 'State: chat_scoping');
+  const plan = planTurn(
+    {
+      checks: [{ kind: 'call_offered', text: 'call_offered' }],
+      sample: ['Hi, this is Handy.', 'We can give you a ring now, shall we?'],
+    },
+    { ...view, workingHours: true },
+  );
+  expect(plan.tools).toContainEqual({ name: 'offer_call', input: { when: 'now' } });
+  expect(plan.reply).toBe('Hi, this is Handy.\n\n[call]');
+  expect(fillInvitation(plan.reply!, 'Fancy a quick call?')).toBe(
+    'Hi, this is Handy.\n\nFancy a quick call?',
+  );
+  expect(fillInvitation(plan.reply!, null)).toBe('Hi, this is Handy.');
+});
