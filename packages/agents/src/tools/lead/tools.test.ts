@@ -2267,6 +2267,16 @@ describe('the one photo ask', () => {
     "I'm not able to take photos tonight",
     'No, I will not send a video tomorrow',
     'No photos tonight',
+    "I don't think I'll send a photo, just quote it",
+    'no photos sorry',
+    "I'll send a photo tomorrow but not tonight",
+    "I can't tonight but I'll send a video tomorrow",
+    "No problem I'll send a photo tomorrow",
+    "I’m unable to confirm I'll send a photo",
+    "I never said I'll send a video",
+    "I don’t think I’ll send a photo",
+    "I won't confirm, will do if possible",
+    "I cannot confirm I'll send one",
     "I'm not going to send photos tomorrow",
     'Not gonna send a video later',
     'I will not send a photo tonight',
@@ -2282,13 +2292,11 @@ describe('the one photo ask', () => {
 
   it.each([
     "I'll send one tonight",
+    "I'll grab a photo later",
     'I will send a photo tomorrow',
     'Going to take a video later',
     'Will do later',
     'will do',
-    "I'll send a photo tomorrow but not tonight",
-    "I can't tonight but I'll send a video tomorrow",
-    "No problem I'll send a photo tomorrow",
     'I’ll share some pictures tonight',
   ])('waits for an affirmative media promise: %s', (reply) => {
     const messages = thread(['customer', 'A fence panel'], ['agent', ask], ['customer', reply]);

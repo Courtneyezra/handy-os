@@ -248,7 +248,9 @@ export const RE_MEDIA_ASK =
 
 /** A customer saying photos or a video are on their way ("I'll send one tonight", "will do later"). */
 const RE_MEDIA_PROMISE =
-  /\bwill do\b|(?<!\b(?:not|never)\s+)\b(?:i['’]?ll|i will|gonna|going to)\s+(?:send|share|attach|upload|get|grab|take|snap)\s+(?:(?:you|a|the|some|quick)\s+)*(?:photos?|pictures?|pics?|images?|videos?|one|some|them|it)\b/i;
+  /\bwill do\b|\b(?:i['’]?ll|i will|gonna|going to)\s+(?:send|share|attach|upload|get|grab|take|snap)\s+(?:(?:you|a|the|some|quick)\s+)*(?:photos?|pictures?|pics?|images?|videos?|one|some|them|it)\b/i;
+
+const RE_MEDIA_NEGATION = /\b(?:not|no|never|cannot|unable)\b|n['’]t\b/i;
 
 const isMediaAsk = (m: Pick<LeadMessage, 'from' | 'text'>) => m.from === 'agent' && RE_MEDIA_ASK.test(m.text);
 
@@ -269,7 +271,8 @@ export function photoAskSpent(thread: readonly Pick<LeadMessage, 'from' | 'text'
   const replies = thread.slice(ask + 1).filter((m) => m.from === 'customer');
   if (!replies.length || replies.some((m) => m.media.length > 0)) return false;
   const reply = replies[replies.length - 1]!.text;
-  return !RE_MEDIA_PROMISE.test(reply);
+  // Negation anywhere deliberately spends the ask; phrase-scoped checks risk blocking a quote on a refusal.
+  return RE_MEDIA_NEGATION.test(reply) || !RE_MEDIA_PROMISE.test(reply);
 }
 
 /**
