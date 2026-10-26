@@ -40,7 +40,13 @@ function cited(text: string, system: string): string {
     key: m[1]!,
     shared: (m[2]!.toLowerCase().match(/[a-z£0-9]{3,}/g) ?? []).filter((w) => words.has(w)).length,
   })).sort((a, b) => b.shared - a.shared)[0];
-  return claims && best ? `${text} [kb:${best.key}]` : text;
+  if (claims && best) return `${text} [kb:${best.key}]`;
+  // A sample that quotes an entry's words as they stand cites it, claim or not ("within a few days").
+  const quoted = Array.from(system.matchAll(/^\[kb:([a-z0-9_]+)\]\s*(.*)$/gm), (m) => ({
+    key: m[1]!,
+    words: m[2]!.trim(),
+  })).find((entry) => entry.words.length > 20 && text.includes(entry.words.split('?').pop()!.trim()));
+  return quoted ? `${text} [kb:${quoted.key}]` : text;
 }
 
 export function scriptedClient(): {

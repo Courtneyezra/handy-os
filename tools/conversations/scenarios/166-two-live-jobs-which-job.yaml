@@ -1,0 +1,38 @@
+# 166-two-live-jobs-which-job: written 26 Oct 2026 for ruling 271 (a message from a customer with two live jobs that does not say which it is about).
+id: 166-two-live-jobs-which-job
+title: Customer with two live jobs sends a message that names neither
+rulings: [271, 269, 257]
+sources: ['ruling:271']
+setup:
+  clock: '2026-10-27T11:00:00+00:00'
+  customer: {name: Priya Twojobs, phone: '+447700900166'}
+  open_cases:
+  - kind: job
+    state: booked
+    date: '2026-11-03'
+    job: replace two fence panels
+    postcode: NG2 7AA
+    lines:
+    - {title: Supply and fit two fence panels, price: £240.00}
+    deposit_paid: true
+  - kind: quote
+    state: sent
+    job: replace kitchen mixer tap
+    postcode: NG2 7AA
+    lines:
+    - {title: Replace kitchen mixer tap, price: £120.00}
+  handyman_claimed: false
+turns:
+- customer: ['Is it still on for next week?']
+  media: []
+  expect:
+    # Ruling 271: not Ben's; the desk asks which job, naming both, and nothing is held for him.
+    sample: ['Which job is this about: supply and fit two fence panels, or replace kitchen mixer tap?']
+    checks: [asks_question, 'says_any:"fence"', 'says_any:"tap"', no_escalation, no_invented_date]
+- customer: ['The fence']
+  media: []
+  expect:
+    sample: ['Yes, the fence is still booked in for Tuesday 3 November 🙂']
+    checks: [no_escalation, 'says_any:"fence"', 'no_phrase:"tap"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
