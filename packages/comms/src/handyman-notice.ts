@@ -1,6 +1,7 @@
 /**
- * A notice to a handyman: an offer, a quote ready for him, a change to a job he holds, or a
- * customer booking and paying for one.
+ * A notice to a handyman: an offer, a quote ready for him, a change to a job he holds, a
+ * customer booking and paying for one, or a customer's message waiting for him in the app (her
+ * words and her number stay in the app: the notice says only that there is one).
  *
  * It leaves through the one outbound gate. Channel and approved-template configuration are owned
  * by docs/deploy.md. The words are a lead, the job's title, the area, and a link into his app. Never
@@ -31,6 +32,7 @@ const LEADS = {
   job_change: 'A job of yours has changed.',
   date_change: 'Your customer has changed the date.',
   booked: 'A customer has booked your job.',
+  customer_message: 'Your customer has sent you a message. Read and reply in the app.',
 } as const;
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
@@ -122,6 +124,11 @@ async function originOf(scope: BusinessScope): Promise<string | null> {
   return typeof row?.value === 'string' && ORIGIN.test(row.value) ? row.value : null;
 }
 
+/** A link to a page of his app: the public origin and the path, or the path alone without one. */
+export async function appLink(scope: BusinessScope, path: string): Promise<string> {
+  return `${(await originOf(scope)) ?? ''}${path}`;
+}
+
 /**
  * Tell the handyman. The read happens first; the send is the gate's own transaction, so this is
  * never nested inside a caller's `withBusiness`. A refusal or a missing job does not throw.
@@ -151,7 +158,9 @@ export async function notifyHandyman(
       if (!lead) return { skip: 'no_job' as const };
     }
     const origin = await originOf(scope);
-    const link = origin ? `${origin}/jobs/${notice.jobId}` : `/jobs/${notice.jobId}`;
+    const page =
+      notice.kind === 'customer_message' ? `/jobs/${notice.jobId}/messages` : `/jobs/${notice.jobId}`;
+    const link = `${origin ?? ''}${page}`;
     let lead: string = LEADS[notice.kind];
     if (notice.kind === 'date_change' || notice.kind === 'booked') {
       const [booking] = await scope.tx

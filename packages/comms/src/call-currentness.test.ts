@@ -36,7 +36,7 @@ beforeEach(async () => {
         jobId: seeded.first.jobId,
         customerPartyId: seeded.first.parties.customer,
         contractorPartyId: seeded.first.parties.contractor,
-        pool: ['+447700900996'],
+        number: '+447700900996',
         by: systemActor('test'),
       },
       new Date('2026-10-06T10:00:00Z'),

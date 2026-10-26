@@ -29,6 +29,7 @@ import {
   sendHandymanMessage,
 } from './handyman-thread';
 import { deliveryReported, sendMessage } from './gate';
+import { setMaskedNumber } from './masked-numbers';
 import { openJobMaskedSession } from './masked-relay';
 import { closeMaskedSession } from './masked-sessions';
 import { receiveMessage } from './inbound';
@@ -556,6 +557,9 @@ describe("the assigned handyman's message", () => {
 
     await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
     await withBusiness(t.db, business(), (scope) =>
+      setMaskedNumber(scope, { partyId: contractor(), maskedNumber: POOL, by: TEST }, openedAt),
+    );
+    await withBusiness(t.db, business(), (scope) =>
       openJobMaskedSession(
         scope,
         {
@@ -593,6 +597,9 @@ describe("the assigned handyman's message", () => {
     const fixed = await assignedCustomer([{ kind: 'phone_e164', value: line }]);
     providers.messaging.lineTypes.set(line, 'landline');
     await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
+    await withBusiness(t.db, business(), (scope) =>
+      setMaskedNumber(scope, { partyId: contractor(), maskedNumber: POOL, by: TEST }, openedAt),
+    );
     await withBusiness(t.db, business(), (scope) =>
       openJobMaskedSession(
         scope,
@@ -746,7 +753,7 @@ describe("the assigned handyman's message", () => {
           jobId: customer.jobId,
           customerPartyId: customer.partyId,
           contractorPartyId: contractor(),
-          pool: [POOL],
+          number: POOL,
           by: TEST,
         },
         openedAt,
@@ -819,7 +826,7 @@ describe("the assigned handyman's message", () => {
             jobId: customer.jobId,
             customerPartyId: customer.partyId,
             contractorPartyId: contractor(),
-            pool: [POOL],
+            number: POOL,
             by: TEST,
           },
           openedAt,
@@ -867,6 +874,9 @@ describe("the assigned handyman's message", () => {
     expect(wiresTo(unreachable.phone)).toEqual([]);
 
     await setTestSetting(t.db, business(), 'call.pool_numbers', [POOL]);
+    await withBusiness(t.db, business(), (scope) =>
+      setMaskedNumber(scope, { partyId: contractor(), maskedNumber: POOL, by: TEST }, openedAt),
+    );
     await withBusiness(t.db, business(), (scope) =>
       openJobMaskedSession(
         scope,
@@ -978,7 +988,7 @@ it.each(['person', 'automated'] as const)(
             jobId: customer.jobId,
             customerPartyId: customer.partyId,
             contractorPartyId: contractor(),
-            pool: [fallbackPool],
+            number: fallbackPool,
             by: TEST,
           },
           openedAt,

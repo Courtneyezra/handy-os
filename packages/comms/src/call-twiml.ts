@@ -187,9 +187,8 @@ export function benWhisper(input: {
 }
 
 /**
- * What the assignee hears on an inbound call before he accepts it: the business and where the job
- * is. A job with no area is named by its title, an enquiry's as it reads in a sentence. No phone
- * number is spoken.
+ * What the assignee hears on an inbound call before he accepts it: the business, the job by its
+ * title, and where it is, so a handyman with several jobs knows which one. No phone number is spoken.
  */
 export function bridgeScreen(input: {
   businessName: string;
@@ -197,10 +196,9 @@ export function bridgeScreen(input: {
   jobTitle: string | null;
 }): string {
   const title = input.jobTitle?.trim().slice(0, 60);
-  const about =
-    input.area?.trim().slice(0, 60) ||
-    (title && /^new enquiry$/i.test(title) ? 'a new enquiry' : title) ||
-    'a job';
+  const job = title && /^new enquiry$/i.test(title) ? 'a new enquiry' : title;
+  const area = input.area?.trim().slice(0, 60);
+  const about = job && area ? `${job} in ${area}` : job || area || 'a job';
   return `${input.businessName} call about ${about}, press 1 to accept.`;
 }
 

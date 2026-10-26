@@ -1,8 +1,11 @@
 /**
- * The masked relay (TECHNICAL-DECISIONS 10; PRD requirement 18, non-negotiable 6): a text or a call
- * to a job's pool number from its customer or its handyman reaches the other side from the same
- * number, and is on the job. Fakes only: the embedded database, invented people, Ofcom drama numbers
- * and the in-memory providers. Nothing is bought, dialled or sent.
+ * A handyman's masked number (TECHNICAL-DECISIONS 10; PRD requirement 18, non-negotiable 6): Ben
+ * gives each handyman one of the business's pool numbers, every job of his runs on it, and he reaches
+ * customers only from the app. A customer's text to it lands on her job and he is told in his app; her
+ * call rings him, then Ben. His own texts and calls to it reach nobody. Anyone with no live job with
+ * him reaches Ben; so does everyone once he has left. A new handyman on a job tells its customer from
+ * his own number. WhatsApp stays on the business number. Fakes only: the embedded database, invented
+ * people, Ofcom drama numbers and the in-memory providers. Nothing is bought, dialled or sent.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,98 +19,203 @@ import {
 } from '@handy-os/db/testing';
 import { openEnquiryJob } from '@handy-os/desk';
 import { priceTestJob } from '@handy-os/quoting/testing';
-import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
-import { beginInboundCall, placeAssignedCall, onAssigneeAnswered, onAssigneeStatus } from './call-bridge';
-import { sendMessage, deliveryReported } from './gate';
-import { closeMaskedSession } from './masked-sessions';
-import { receiveMessage } from './inbound';
-import { recordClassifiedOptOut } from './classified-opt-out';
+import { addIdentifier, assignRole, createParty, loadPrincipal, revokeRole } from '@handy-os/identity';
 import {
-  beginMaskedCall,
+  beginInboundCall,
+  onBridgeWhisper,
+  onInboundDialEnded,
+  onAssigneeAnswered,
+  onAssigneeStatus,
+  placeAssignedCall,
+  placeBenCall,
+} from './call-bridge';
+import { sendMessage, deliveryReported } from './gate';
+import { closeMaskedSession, maskedSessionForJob } from './masked-sessions';
+import { receiveMessage } from './inbound';
+import {
   endJobMaskedSession,
-  maskedCallNotice,
   openJobMaskedSession,
   relayMaskedTurn,
+  tellCustomerOfNewHandyman,
+  USE_THE_APP_CALL_LINE,
+  USE_THE_APP_LINE,
 } from './masked-relay';
-import { maskedSessionForJob, openMaskedSession } from './masked-sessions';
+import { businessLines, MaskedNumberError, maskedNumberOf, setMaskedNumber } from './masked-numbers';
 import { sendHandymanMessage } from './handyman-thread';
 import { createFakeVoiceProvider } from './providers/voice-fakes';
 import { and, eq, isNull } from 'drizzle-orm';
-import { poolLineFor, poolLineOf } from './pool-lines';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import { setTestSetting } from './test-settings';
+import { ensureConversation, setConversationControl } from './conversations';
 
 const TEST = systemActor('test');
-/** Drama-range mobiles, more than the live jobs the seeded handyman holds here. */
-const POOL = Array.from({ length: 20 }, (_, i) => `+4477009009${String(50 + i)}`);
+/** The business's own line, which Ben calls from: a drama-range mobile. */
+const BUSINESS_LINE = '+447700900950';
+/** The seeded handyman's masked number. */
+const HIS = '+447700900951';
+/** Spare numbers for a second handyman. */
+const SPARE = ['+447700900952', '+447700900953'];
+const POOL = [BUSINESS_LINE, HIS, ...SPARE];
+const BEN = '+447700900992';
 const BASE = 'https://api.handy.invalid';
+const ORIGIN = 'https://app.handy.invalid';
 const assignedVoice = createFakeVoiceProvider();
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 let providers: FakeProviders;
-const now = new Date();
+const now = new Date('2026-10-08T12:00:00Z');
 let serial = 300;
+let sessionSerial = 0;
 const mobile = () => `+447700900${serial++}`;
-
-beforeAll(async () => {
-  t = await createTestDatabase();
-  seeded = await seedTestBusinesses(t.db);
-  providers = createFakeProviders();
-  await setTestSetting(t.db, seeded.first, 'call.pool_numbers', POOL, now);
-});
-afterAll(() => t.close());
 
 const business = () => seeded.first;
 const handyman = () => business().parties.contractor;
 const inFirst = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, business(), work);
 
-/** A customer with her own mobile, a job placed with the seeded handyman, and the job's masked session. */
-async function placedJob() {
-  const phone = mobile();
-  return inFirst(async (scope) => {
-    const partyId = await createParty(scope, {
-      displayName: 'Robin Ashdown',
-      createdFrom: 'staff',
-      by: TEST,
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  providers = createFakeProviders();
+  await setTestSetting(t.db, business(), 'call.pool_numbers', POOL, now);
+  await setTestSetting(t.db, business(), 'call.ben_e164', BEN, now);
+  await setTestSetting(t.db, business(), 'app.public_origin', ORIGIN, now);
+  await release(business().jobId);
+  await inFirst((scope) => setMaskedNumber(scope, { partyId: handyman(), maskedNumber: HIS, by: TEST }, now));
+  // His WhatsApp is open, so the business's notices to him arrive there.
+  await receiveMessage(
+    t.db,
+    business(),
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${business().contractorPhone}`,
+      to: `whatsapp:${business().businessPhone}`,
+      body: 'Ready for job updates.',
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now: () => now },
+  );
+});
+afterAll(() => t.close());
+
+/** Put a job on a handyman as its lead, by an accepted offer when `accepted`. */
+async function lead(jobId: string, contractorPartyId: string, accepted: boolean, assignedAt?: Date) {
+  await inFirst(async (scope) => {
+    let offerId: string | null = null;
+    if (accepted) {
+      await priceTestJob(scope, jobId);
+      offerId = randomUUID();
+      await scope.tx.insert(schema.offers).values({
+        id: offerId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId,
+        rank: 1,
+        offeredAt: now,
+        response: 'accepted',
+        respondedAt: now,
+        expiresAt: new Date(now.getTime() + 1_800_000),
+      });
+      await appendEvent(scope, {
+        type: 'offer.made',
+        actor: TEST,
+        subjectId: offerId,
+        payload: { jobId, contractorPartyId, rank: 1 },
+        idempotencyKey: randomUUID(),
+        jobId,
+      });
+    }
+    const id = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId,
+      role: 'lead',
+      offerId,
+      ...(assignedAt ? { assignedAt } : {}),
     });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor: TEST,
+      subjectId: id,
+      payload: { jobId, contractorPartyId, role: 'lead' },
+      idempotencyKey: `test:assignment:${id}`,
+      jobId,
+    });
+  });
+}
+
+/** A customer with her own mobile, a job placed with a handyman, and the job's masked session. */
+async function placedJob(
+  options: { accepted?: boolean; partyId?: string; phone?: string; to?: string; assignedAt?: Date } = {},
+) {
+  const phone = options.phone ?? mobile();
+  const contractor = options.to ?? handyman();
+  const { partyId, jobId } = await inFirst(async (scope) => {
+    const partyId =
+      options.partyId ??
+      (await createParty(scope, { displayName: 'Robin Ashdown', createdFrom: 'staff', by: TEST }));
+    if (!options.partyId)
+      await addIdentifier(scope, {
+        partyId,
+        address: { kind: 'phone_e164', value: phone },
+        source: 'staff',
+        by: TEST,
+      });
+    const { jobId } = await openEnquiryJob(scope, { customerPartyId: partyId, by: TEST });
+    return { partyId, jobId };
+  });
+  await lead(jobId, contractor, options.accepted ?? false, options.assignedAt);
+  const session = await inFirst((scope) =>
+    openJobMaskedSession(
+      scope,
+      { jobId, contractorPartyId: contractor, by: TEST },
+      new Date(now.getTime() - 600_000 + sessionSerial++ * 1000),
+    ),
+  );
+  return { partyId, phone, jobId, session: session! };
+}
+
+/** A second handyman: his own phone, a profile, the handyman's role, and one of the spare numbers. */
+async function anotherHandyman(number: string | null) {
+  const phone = mobile();
+  const partyId = await inFirst(async (scope) => {
+    const partyId = await createParty(scope, { displayName: 'Sam Penrose', createdFrom: 'staff', by: TEST });
     await addIdentifier(scope, {
       partyId,
       address: { kind: 'phone_e164', value: phone },
       source: 'staff',
       by: TEST,
     });
-    const { jobId } = await openEnquiryJob(scope, { customerPartyId: partyId, by: TEST });
-    const assignmentId = randomUUID();
-    await scope.tx.insert(schema.assignments).values({
-      id: assignmentId,
+    await assignRole(scope, { partyId, role: 'contractor', by: TEST });
+    const id = randomUUID();
+    await scope.tx.insert(schema.contractorProfiles).values({
+      id,
       businessId: scope.businessId,
-      jobId,
-      contractorPartyId: handyman(),
-      role: 'lead',
+      partyId,
+      skills: ['plumbing'],
+      radiusMiles: 10,
+      updatedBy: TEST,
     });
     await appendEvent(scope, {
-      type: 'assignment.made',
+      type: 'contractor.profile_set',
       actor: TEST,
-      subjectId: assignmentId,
-      payload: { jobId, contractorPartyId: handyman(), role: 'lead' },
-      idempotencyKey: `test:assignment:${assignmentId}`,
-      jobId,
+      subjectId: id,
+      payload: { partyId },
+      idempotencyKey: `test:profile:${id}`,
     });
-    const session = await openJobMaskedSession(
-      scope,
-      { jobId, contractorPartyId: handyman(), by: TEST },
-      now,
-    );
-    return { partyId, phone, jobId, session: session! };
+    if (number) await setMaskedNumber(scope, { partyId, maskedNumber: number, by: TEST }, now);
+    return partyId;
   });
+  return { partyId, phone };
 }
 
-const text = (from: string, to: string, body: string) =>
+const text = (from: string, to: string, body: string, channel: 'sms' | 'whatsapp' = 'sms') =>
   receiveMessage(
     t.db,
     business(),
-    { channel: 'sms', from, to, body, providerMessageId: `SM${randomUUID().replace(/-/g, '')}` },
+    { channel, from, to, body, providerMessageId: `SM${randomUUID().replace(/-/g, '')}` },
     { now: () => now },
   );
 
@@ -117,90 +225,171 @@ const relayJobs = (turnId: string) =>
 const turnOf = async (turnId: string) =>
   (await t.admin<{ job_id: string | null }>(`select job_id from turns where id = $1`, [turnId]))[0]!;
 
-describe('a job placed with a handyman gets its masked number', () => {
-  it('opens on the number the customer was already shown for the job, and his texts leave from it', async () => {
-    const job = await placedJob();
-    expect(job.session.poolNumber).toBe(poolLineOf(POOL, job.jobId));
-    expect(await inFirst((scope) => poolLineFor(scope, job.jobId))).toBe(job.session.poolNumber);
+const release = (jobId: string) =>
+  inFirst(async (scope) => {
+    const [old] = await scope.tx
+      .update(schema.assignments)
+      .set({ releasedAt: now, releasedReason: 'reassigned' })
+      .where(
+        and(
+          eq(schema.assignments.businessId, scope.businessId),
+          eq(schema.assignments.jobId, jobId),
+          isNull(schema.assignments.releasedAt),
+        ),
+      )
+      .returning({ id: schema.assignments.id });
+    await appendEvent(scope, {
+      type: 'assignment.released',
+      actor: TEST,
+      subjectId: old!.id,
+      payload: {},
+      idempotencyKey: randomUUID(),
+      jobId,
+    });
+    await closeMaskedSession(scope, { jobId, reason: 'released', by: TEST }, now);
   });
 
-  it('with an empty pool opens nothing, and the job is not masked', async () => {
-    const other = seeded.second;
-    const session = await withBusiness(t.db, other, (scope) =>
-      openJobMaskedSession(
-        scope,
-        { jobId: other.jobId, contractorPartyId: other.parties.contractor, by: TEST },
-        now,
-      ),
+const ringing = (from: string, to: string) =>
+  beginInboundCall(
+    t.db,
+    business(),
+    { callSid: `CA${randomUUID().replace(/-/g, '')}`, from, to },
+    { publicBaseUrl: BASE, now: () => now },
+  );
+
+describe('Ben gives a handyman one of the business’s numbers', () => {
+  it('only a pool number, never another handyman’s, never someone without a profile; the record names no number', async () => {
+    const other = await anotherHandyman(null);
+    const refusal = (number: string | null, partyId = other.partyId) =>
+      inFirst((scope) => setMaskedNumber(scope, { partyId, maskedNumber: number, by: TEST }, now)).then(
+        () => null,
+        (error: unknown) => (error instanceof MaskedNumberError ? error.refusal : error),
+      );
+    expect(await refusal('+447700900999')).toBe('not_in_pool');
+    expect(await refusal(HIS)).toBe('taken');
+    expect(await refusal(SPARE[0]!, business().parties.customer)).toBe('no_profile');
+    expect(await refusal(SPARE[0]!)).toBeNull();
+    expect(await inFirst((scope) => maskedNumberOf(scope, other.partyId))).toBe(SPARE[0]);
+    // A number no handyman holds is the business's own line: Ben calls from it.
+    expect(await inFirst((scope) => businessLines(scope))).toEqual([BUSINESS_LINE, SPARE[1]]);
+    const events = await t.admin<{ payload: unknown }>(
+      `select payload from events where type = 'contractor.masked_number_set' and party_id = $1`,
+      [other.partyId],
     );
-    expect(session).toBeNull();
+    expect(events).toEqual([{ payload: { partyId: other.partyId, assigned: true } }]);
+    expect(await refusal(null)).toBeNull();
+    expect(await inFirst((scope) => businessLines(scope))).toEqual([BUSINESS_LINE, ...SPARE]);
+  });
+
+  it('giving a number recovers current lead jobs, including after withdrawal', async () => {
+    const other = await anotherHandyman(null);
+    const live = await placedJob({ to: other.partyId, accepted: true });
+    const released = await placedJob({ to: other.partyId });
+    await release(released.jobId);
+    const finished = await placedJob({ to: other.partyId });
+    await finishJob(finished.jobId);
+    for (const number of [SPARE[0]!, null, SPARE[0]!]) {
+      await inFirst((scope) =>
+        setMaskedNumber(scope, { partyId: other.partyId, maskedNumber: number, by: TEST }, now),
+      );
+      expect(await inFirst((scope) => maskedSessionForJob(scope, live.jobId, now))).toEqual(
+        number ? expect.objectContaining({ poolNumber: number, contractorPartyId: other.partyId }) : null,
+      );
+      expect(await inFirst((scope) => maskedSessionForJob(scope, released.jobId, now))).toBeNull();
+      expect(await inFirst((scope) => maskedSessionForJob(scope, finished.jobId, now))).toBeNull();
+      if (number) {
+        expect(await text(live.phone, number, 'Can you confirm the time?')).toMatchObject({
+          outcome: 'recorded',
+          masked: { from: 'customer', jobId: live.jobId },
+        });
+      }
+    }
+    await inFirst((scope) =>
+      setMaskedNumber(scope, { partyId: other.partyId, maskedNumber: null, by: TEST }, now),
+    );
+  });
+
+  it('Ben’s call to a new lead shows a business line, never a handyman’s number', async () => {
+    await setTestSetting(t.db, business(), 'call.pool_numbers', [HIS], now);
+    try {
+      const voice = createFakeVoiceProvider();
+      const refused = await placeBenCall(
+        t.db,
+        business(),
+        { conversationId: business().conversationId, runId: randomUUID() },
+        { voice, publicBaseUrl: BASE, now: () => now },
+      );
+      expect(refused).toMatchObject({ ok: false, reason: 'no_pool_number' });
+      expect(voice.placed).toEqual([]);
+    } finally {
+      await setTestSetting(t.db, business(), 'call.pool_numbers', POOL, now);
+    }
+  });
+});
+
+describe('a job placed with a handyman runs on his number', () => {
+  it('every job of his opens on the same number, which his texts and calls leave from', async () => {
+    const one = await placedJob();
+    const two = await placedJob();
+    expect([one.session.poolNumber, two.session.poolNumber]).toEqual([HIS, HIS]);
+    await Promise.all([one, two].map((job) => release(job.jobId)));
+  });
+
+  it('with no number for him opens nothing and holds the job for Ben; with no pool, nothing is masked', async () => {
+    const other = await anotherHandyman(null);
+    const job = await placedJob({ to: other.partyId });
+    expect(job.session).toBeNull();
+    expect(await t.admin('select reason from exceptions where job_id = $1', [job.jobId])).toContainEqual({
+      reason: 'masked_number_missing',
+    });
+    const second = seeded.second;
+    expect(
+      await withBusiness(t.db, second, (scope) =>
+        openJobMaskedSession(
+          scope,
+          { jobId: second.jobId, contractorPartyId: second.parties.contractor, by: TEST },
+          now,
+        ),
+      ),
+    ).toBeNull();
   });
 });
 
 describe('masked SMS needs a live session', () => {
-  it.each(['full', 'empty', 'closed'] as const)(
-    'refuses both senders and WhatsApp fallbacks when the session is %s',
+  it.each(['no number', 'closed'] as const)(
+    'refuses his SMS and lets WhatsApp go from the business number when the session is %s',
     async (state) => {
-      const pool = ['+447700900990'];
-      await setTestSetting(t.db, business(), 'call.pool_numbers', state === 'empty' ? [] : pool, now);
-      let holder: Awaited<ReturnType<typeof placedJob>> | undefined;
-      let job: Awaited<ReturnType<typeof placedJob>> | undefined;
+      const other = await anotherHandyman(null);
+      const job = state === 'no number' ? await placedJob({ to: other.partyId }) : await placedJob();
+      const contractor = state === 'no number' ? other.partyId : handyman();
       try {
-        if (state === 'full') holder = await placedJob();
-        job = await placedJob();
         if (state === 'closed')
           await inFirst((scope) =>
-            closeMaskedSession(scope, { jobId: job!.jobId, reason: 'released', by: TEST }, now),
+            closeMaskedSession(scope, { jobId: job.jobId, reason: 'released', by: TEST }, now),
           );
-        expect(await inFirst((scope) => maskedSessionForJob(scope, job!.jobId, now))).toBeNull();
-        if (state === 'full')
-          expect(
-            await t.admin('select reason from exceptions where job_id = $1', [job.jobId]),
-          ).toContainEqual({ reason: 'masked_pool_full' });
+        expect(await inFirst((scope) => maskedSessionForJob(scope, job.jobId, now))).toBeNull();
         const before = providers.messaging.sent.length;
-        for (const sender of ['contractor.message', 'system.masked_relay'] as const) {
-          const result = await sendMessage(
-            t.db,
-            business(),
-            {
-              sender,
-              approver:
-                sender === 'contractor.message' ? partyActor(handyman()) : systemActor('masked_relay'),
-              toPartyId: sender === 'contractor.message' ? job.partyId : handyman(),
-              channel: 'sms',
-              body: 'Running ten minutes late.',
-              jobId: job.jobId,
-              idempotencyKey: randomUUID(),
-            },
-            { providers, now: () => now },
-          );
-          expect(result).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
-        }
-        expect(providers.messaging.sent.length).toBe(before);
-        await receiveMessage(
-          t.db,
-          business(),
-          {
-            channel: 'whatsapp',
-            from: `whatsapp:${job.phone}`,
-            to: `whatsapp:${business().businessPhone}`,
-            body: 'Hello',
-            providerMessageId: randomUUID(),
-          },
-          { now: () => now },
-        );
         const message = {
           sender: 'contractor.message' as const,
-          approver: partyActor(handyman()),
+          approver: partyActor(contractor),
           toPartyId: job.partyId,
-          channel: 'whatsapp' as const,
           body: 'Running ten minutes late.',
           jobId: job.jobId,
         };
+        expect(
+          await sendMessage(
+            t.db,
+            business(),
+            { ...message, channel: 'sms', idempotencyKey: randomUUID() },
+            { providers, now: () => now },
+          ),
+        ).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+        expect(providers.messaging.sent.length).toBe(before);
+        await text(`whatsapp:${job.phone}`, `whatsapp:${business().businessPhone}`, 'Hello', 'whatsapp');
         const sent = await sendMessage(
           t.db,
           business(),
-          { ...message, idempotencyKey: randomUUID() },
+          { ...message, channel: 'whatsapp', idempotencyKey: randomUUID() },
           { providers, now: () => now },
         );
         expect(sent.outcome).toBe('sent');
@@ -213,123 +402,285 @@ describe('masked SMS needs a live session', () => {
             { providers, now: () => now },
           ),
         ).toMatchObject({ outcome: 'failed' });
-        providers.messaging.failNext('whatsapp', job.phone, 63003);
+        // WhatsApp stays on the business number, and a failure does not fall back to SMS without his number.
         expect(
-          await sendMessage(
-            t.db,
-            business(),
-            { ...message, idempotencyKey: randomUUID() },
-            { providers, now: () => now },
-          ),
-        ).toMatchObject({ outcome: 'failed' });
-        expect(providers.messaging.sent.slice(before).every((wire) => wire.channel === 'whatsapp')).toBe(
-          true,
-        );
+          providers.messaging.sent
+            .slice(before)
+            .every((wire) => wire.channel === 'whatsapp' && wire.from === business().businessPhone),
+        ).toBe(true);
       } finally {
-        for (const placed of [holder, job])
-          if (placed)
-            await inFirst((scope) =>
-              closeMaskedSession(scope, { jobId: placed.jobId, reason: 'released', by: TEST }, now),
-            );
-        await setTestSetting(t.db, business(), 'call.pool_numbers', POOL, now);
-      }
-    },
-  );
-});
-
-describe('assigned calls require their live session', () => {
-  it('refuses an app call and thread SMS when the pool is full, and routes an unmatched callback to Ben', async () => {
-    const pool = '+447700900991';
-    await setTestSetting(t.db, business(), 'call.pool_numbers', [pool], now);
-    const first = await placedJob();
-    const second = await placedJob();
-    const voice = createFakeVoiceProvider();
-    const principal = (await inFirst((scope) => loadPrincipal(scope, handyman())))!;
-    const deps = { voice, publicBaseUrl: BASE, now: () => now };
-    try {
-      await setTestSetting(t.db, business(), 'call.ben_e164', '+447700900992', now);
-      await inFirst(async (scope) => {
-        await priceTestJob(scope, second.jobId);
-        const id = randomUUID();
-        await scope.tx.insert(schema.offers).values({
-          id,
-          businessId: scope.businessId,
-          jobId: second.jobId,
-          contractorPartyId: handyman(),
-          rank: 1,
-          response: 'accepted',
-          respondedAt: now,
-          expiresAt: new Date(now.getTime() + 1800000),
-        });
-        await appendEvent(scope, {
-          type: 'offer.made',
-          actor: TEST,
-          subjectId: id,
-          payload: { jobId: second.jobId, contractorPartyId: handyman(), rank: 1 },
-          idempotencyKey: randomUUID(),
-          jobId: second.jobId,
-        });
-        const [assignment] = await scope.tx
-          .update(schema.assignments)
-          .set({ offerId: id })
-          .where(
-            and(
-              eq(schema.assignments.businessId, scope.businessId),
-              eq(schema.assignments.jobId, second.jobId),
-            ),
-          )
-          .returning({ id: schema.assignments.id });
-        await appendEvent(scope, {
-          type: 'assignment.made',
-          actor: TEST,
-          subjectId: assignment!.id,
-          payload: { jobId: second.jobId, contractorPartyId: handyman(), role: 'lead' },
-          idempotencyKey: randomUUID(),
-          jobId: second.jobId,
-        });
-      });
-      expect(await placeAssignedCall(t.db, principal, { jobId: second.jobId }, deps)).toMatchObject({
-        ok: false,
-        reason: 'no_pool_number',
-      });
-      expect(voice.placed).toEqual([]);
-      expect(
-        await sendHandymanMessage(
-          t.db,
-          business(),
-          {
-            jobId: second.jobId,
-            contractorPartyId: handyman(),
-            text: 'On my way.',
-            idempotencyKey: randomUUID(),
-          },
-          { providers, now: () => now },
-        ),
-      ).toMatchObject({ outcome: 'blocked' });
-      const callback = await beginInboundCall(
-        t.db,
-        business(),
-        { callSid: randomUUID(), from: second.phone, to: pool },
-        deps,
-      );
-      expect(callback).not.toContain(business().contractorPhone);
-      expect(callback).toContain('+447700900992');
-      const matched = await beginInboundCall(
-        t.db,
-        business(),
-        { callSid: randomUUID(), from: first.phone, to: pool },
-        deps,
-      );
-      expect(matched).toContain(business().contractorPhone);
-      expect(matched).toContain(`callerId="${pool}"`);
-    } finally {
-      for (const job of [first, second])
         await inFirst((scope) =>
           closeMaskedSession(scope, { jobId: job.jobId, reason: 'released', by: TEST }, now),
         );
-      await setTestSetting(t.db, business(), 'call.pool_numbers', POOL, now);
-      await setTestSetting(t.db, business(), 'call.ben_e164', '', now);
+      }
+    },
+  );
+
+  it('sends the line about his number only by SMS, from it, to him', async () => {
+    const job = await placedJob();
+    const line = (toPartyId: string, channel: 'sms' | 'whatsapp') =>
+      sendMessage(
+        t.db,
+        business(),
+        {
+          sender: 'system.masked_relay',
+          approver: systemActor('masked_relay'),
+          toPartyId,
+          channel,
+          body: `${USE_THE_APP_LINE} ${ORIGIN}/work`,
+          jobId: job.jobId,
+          idempotencyKey: randomUUID(),
+        },
+        { providers, now: () => now },
+      );
+    expect(await line(handyman(), 'whatsapp')).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+    expect(await line(job.partyId, 'sms')).toMatchObject({ outcome: 'refused', reason: 'not_permitted' });
+    expect(await line(handyman(), 'sms')).toMatchObject({ outcome: 'sent' });
+    expect(providers.messaging.sent.at(-1)).toMatchObject({ to: business().contractorPhone, from: HIS });
+    await release(job.jobId);
+  });
+});
+
+describe('a text to his number (PRD requirement 18)', () => {
+  it('from his customer is on her job, and he is told in his app with a link, never her words or her number', async () => {
+    const job = await placedJob();
+    const received = await text(job.phone, HIS, 'Is it fine to park on the drive tomorrow?');
+    expect(received).toMatchObject({ outcome: 'recorded', masked: { jobId: job.jobId, from: 'customer' } });
+    if (received.outcome !== 'recorded') return;
+    expect(await turnOf(received.turnId)).toEqual({ job_id: job.jobId });
+    expect(await relayJobs(received.turnId)).toEqual([{ type: 'masked.relay' }]);
+    const before = providers.messaging.sent.length;
+    const result = await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now });
+    expect(result).toMatchObject({ outcome: 'notified', send: { outcome: 'sent' } });
+    const [notice, ...rest] = providers.messaging.sent.slice(before);
+    expect(rest).toEqual([]);
+    expect(notice).toMatchObject({
+      to: business().contractorPhone,
+      channel: 'whatsapp',
+      from: business().businessPhone,
+    });
+    expect(notice!.body).toContain(`${ORIGIN}/jobs/${job.jobId}/messages`);
+    expect(notice!.body).not.toContain('park');
+    expect(notice!.body.replace(/\D/g, '')).not.toContain(job.phone.slice(-10));
+    // Once: the same turn again sends nothing more.
+    await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now });
+    expect(providers.messaging.sent.length).toBe(before + 1);
+    await release(job.jobId);
+  });
+
+  it('from the handyman’s own phone reaches nobody, is kept, and he is told once from his number to use the app', async () => {
+    const job = await placedJob();
+    const received = await text(
+      business().contractorPhone,
+      HIS,
+      'Yes, see you at nine. Ring me on 07700 900100.',
+    );
+    expect(received).toMatchObject({ outcome: 'recorded', masked: { jobId: job.jobId, from: 'handyman' } });
+    if (received.outcome !== 'recorded') return;
+    const before = providers.messaging.sent.length;
+    const result = await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now });
+    expect(result).toMatchObject({ outcome: 'redirected', send: { outcome: 'sent' } });
+    const wires = providers.messaging.sent.slice(before);
+    expect(wires).toEqual([
+      expect.objectContaining({
+        to: business().contractorPhone,
+        from: HIS,
+        channel: 'sms',
+        body: `${USE_THE_APP_LINE} ${ORIGIN}/jobs/${job.jobId}/messages`,
+      }),
+    ]);
+    expect(wires.some((wire) => wire.to === job.phone)).toBe(false);
+    await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now });
+    expect(providers.messaging.sent.length).toBe(before + 1);
+    await release(job.jobId);
+  });
+
+  it('from him with several live jobs links to his work, not to a guessed job', async () => {
+    const one = await placedJob();
+    const two = await placedJob();
+    const received = await text(business().contractorPhone, HIS, 'On my way.');
+    if (received.outcome !== 'recorded') throw new Error(received.outcome);
+    expect(received.masked).toEqual({ jobId: null, from: 'handyman' });
+    const before = providers.messaging.sent.length;
+    await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now });
+    expect(providers.messaging.sent.slice(before)).toEqual([
+      expect.objectContaining({ body: `${USE_THE_APP_LINE} ${ORIGIN}/work` }),
+    ]);
+    await Promise.all([one, two].map((job) => release(job.jobId)));
+  });
+
+  it('from a customer with two live jobs with him lands on the newest, and Ben is shown', async () => {
+    const first = await placedJob();
+    const second = await placedJob({ partyId: first.partyId, phone: first.phone });
+    const received = await text(first.phone, HIS, 'About the job.');
+    if (received.outcome !== 'recorded') throw new Error(received.outcome);
+    expect(received.masked).toEqual({ jobId: second.jobId, from: 'customer' });
+    expect(await t.admin('select reason from exceptions where job_id = $1', [second.jobId])).toContainEqual({
+      reason: 'masked_job_unclear',
+    });
+    await Promise.all([first, second].map((job) => release(job.jobId)));
+  });
+
+  it('saying STOP is the customer’s own opt-out, logged on her contact, and is not passed on', async () => {
+    const job = await placedJob();
+    const received = await text(job.phone, HIS, 'STOP');
+    expect(received).toMatchObject({ outcome: 'recorded', optOut: expect.any(String) });
+    if (received.outcome !== 'recorded') return;
+    expect(await relayJobs(received.turnId)).toEqual([]);
+    const consent = await t.admin<{ kind: string; turn: string }>(
+      `select kind, recorded_from_turn_id as turn from consents where recorded_from_turn_id = $1`,
+      [received.turnId],
+    );
+    expect(consent).toEqual([{ kind: 'opt_out', turn: received.turnId }]);
+    await release(job.jobId);
+  });
+
+  it('from someone with no live job with him is the business’s, and reaches nobody through his number', async () => {
+    const job = await placedJob();
+    const received = await text(mobile(), HIS, 'Hello, is this the plumber from last spring?');
+    expect(received).toMatchObject({ outcome: 'recorded' });
+    if (received.outcome !== 'recorded') return;
+    expect(received.masked).toBeUndefined();
+    expect(await turnOf(received.turnId)).toEqual({ job_id: null });
+    expect(await relayJobs(received.turnId)).toEqual([]);
+    await release(job.jobId);
+  });
+
+  it('by WhatsApp is refused: his number carries SMS and calls only', async () => {
+    expect(await text(`whatsapp:${mobile()}`, `whatsapp:${HIS}`, 'Hello', 'whatsapp')).toEqual({
+      outcome: 'refused',
+      reason: 'not_our_address',
+    });
+  });
+
+  it('after he has left, or Ben took the number back, is the business’s: nothing reaches him', async () => {
+    const other = await anotherHandyman(SPARE[1]!);
+    const job = await placedJob({ to: other.partyId });
+    expect(job.session.poolNumber).toBe(SPARE[1]);
+    await inFirst((scope) => revokeRole(scope, { partyId: other.partyId, role: 'contractor', by: TEST }));
+    const fromHer = await text(job.phone, SPARE[1]!, 'Are you still coming?');
+    const fromHim = await text(other.phone, SPARE[1]!, 'I am done with this job.');
+    for (const received of [fromHer, fromHim]) {
+      if (received.outcome !== 'recorded') throw new Error(received.outcome);
+      expect(received.masked).toBeUndefined();
+      expect(await relayJobs(received.turnId)).toEqual([]);
     }
+    expect(await ringing(job.phone, SPARE[1]!)).not.toContain(other.phone);
+    // Ben takes the number back: his sessions close, and the number is a business line again.
+    await inFirst((scope) =>
+      setMaskedNumber(scope, { partyId: other.partyId, maskedNumber: null, by: TEST }, now),
+    );
+    expect(await inFirst((scope) => maskedSessionForJob(scope, job.jobId, now))).toBeNull();
+    expect(await inFirst((scope) => businessLines(scope))).toContain(SPARE[1]);
+  });
+});
+
+describe('a call to his number (PRD requirement 18)', () => {
+  it.each([false, true])(
+    'rings him with the job whisper, then Ben, and records the job; finished in grace: %s',
+    async (finished) => {
+      const job = await placedJob({ accepted: true });
+      if (finished) await finishJob(job.jobId);
+      const callSid = `CA${randomUUID().replace(/-/g, '')}`;
+      const deps = { publicBaseUrl: BASE, now: () => now };
+      const twiml = await beginInboundCall(t.db, business(), { callSid, from: job.phone, to: HIS }, deps);
+      expect(twiml).toContain(`>${business().contractorPhone}</Number>`);
+      expect(twiml).toContain('record="record-from-answer-dual"');
+      expect(twiml).not.toContain(job.phone);
+      const [bridge] = await t.admin<{ id: string; job_id: string; contractor_party_id: string }>(
+        'select id, job_id, contractor_party_id from bridge_calls where parent_call_sid = $1',
+        [callSid],
+      );
+      expect(bridge).toMatchObject({ job_id: job.jobId, contractor_party_id: handyman() });
+      const [title] = await t.admin<{ title: string }>(
+        'select o.title from jobs j join objectives o on o.id = j.objective_id where j.id = $1',
+        [job.jobId],
+      );
+      expect((await onBridgeWhisper(t.db, business(), bridge!.id, deps)).toLowerCase()).toContain(
+        title!.title.trim().slice(0, 60).toLowerCase(),
+      );
+      const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
+      expect(await onInboundDialEnded(t.db, business(), bridge!.id, 'assignee', ended, deps)).toContain(BEN);
+      await onInboundDialEnded(t.db, business(), bridge!.id, 'business', ended, deps);
+      await release(job.jobId);
+    },
+  );
+
+  it('from the handyman’s own phone rings nobody: he is told to ring from the app', async () => {
+    const job = await placedJob({ accepted: true });
+    const twiml = await ringing(business().contractorPhone, HIS);
+    expect(twiml).toContain(USE_THE_APP_CALL_LINE);
+    expect(twiml).not.toContain('<Dial');
+    await release(job.jobId);
+  });
+
+  it('from someone with no live job with him rings Ben, not him', async () => {
+    const job = await placedJob({ accepted: true });
+    const twiml = await ringing(mobile(), HIS);
+    expect(twiml).not.toContain(business().contractorPhone);
+    expect(twiml).toContain(BEN);
+    await release(job.jobId);
+  });
+});
+
+describe('assigned calls need their live session', () => {
+  it('refuses his app call and thread SMS without a number, and her callback to the business line rings Ben', async () => {
+    const other = await anotherHandyman(null);
+    const job = await placedJob({ to: other.partyId, accepted: true });
+    const voice = createFakeVoiceProvider();
+    const principal = (await inFirst((scope) => loadPrincipal(scope, other.partyId)))!;
+    const deps = { voice, publicBaseUrl: BASE, now: () => now };
+    expect(await placeAssignedCall(t.db, principal, { jobId: job.jobId }, deps)).toMatchObject({
+      ok: false,
+      reason: 'no_pool_number',
+    });
+    expect(voice.placed).toEqual([]);
+    expect(
+      await sendHandymanMessage(
+        t.db,
+        business(),
+        {
+          jobId: job.jobId,
+          contractorPartyId: other.partyId,
+          text: 'On my way.',
+          idempotencyKey: randomUUID(),
+        },
+        { providers, now: () => now },
+      ),
+    ).toMatchObject({ outcome: 'blocked' });
+    const callback = await ringing(job.phone, BUSINESS_LINE);
+    expect(callback).not.toContain(other.phone);
+    expect(callback).toContain(BEN);
+  });
+
+  it('places his app call from his number: his phone first, then hers', async () => {
+    const job = await placedJob();
+    const principal = (await inFirst((scope) => loadPrincipal(scope, handyman())))!;
+    const deps = { voice: assignedVoice, publicBaseUrl: BASE, now: () => now };
+    const before = assignedVoice.placed.length;
+    const call = await placeAssignedCall(t.db, principal, { jobId: job.jobId }, deps);
+    if (!call.ok) throw new Error(`call refused: ${call.reason}`);
+    expect(assignedVoice.placed.slice(before)).toEqual([
+      expect.objectContaining({ from: HIS, to: business().contractorPhone }),
+    ]);
+    const dial = await onAssigneeAnswered(
+      t.db,
+      business(),
+      call.bridgeId,
+      { answeredBy: 'human', callSid: null },
+      deps,
+    );
+    expect(dial).toContain(`callerId="${HIS}"`);
+    expect(dial).toContain(job.phone);
+    expect(dial).not.toContain(business().contractorPhone);
+    await onAssigneeStatus(
+      t.db,
+      business(),
+      call.bridgeId,
+      { callStatus: 'completed', callSid: null, durationSeconds: null },
+      deps,
+    );
+    await release(job.jobId);
   });
 
   it.each([false, true])(
@@ -358,6 +709,59 @@ describe('assigned calls require their live session', () => {
   );
 });
 
+describe('a job reassigned to another handyman', () => {
+  it('tells its customer once, from the new handyman’s number, and her next text reaches him, not the old one', async () => {
+    const job = await placedJob();
+    const next = await anotherHandyman(SPARE[0]!);
+    await release(job.jobId);
+    await lead(job.jobId, next.partyId, false);
+    const session = await inFirst((scope) =>
+      openJobMaskedSession(scope, { jobId: job.jobId, contractorPartyId: next.partyId, by: TEST }, now),
+    );
+    expect(session?.poolNumber).toBe(SPARE[0]);
+    const [queued] = await t.admin<{ assignment: string }>(
+      `select payload->>'assignmentId' as assignment from queue.jobs where type = 'masked.reassigned' and business_id = $1`,
+      [business().businessId],
+    );
+    const before = providers.messaging.sent.length;
+    const told = await tellCustomerOfNewHandyman(t.db, business(), queued!.assignment, {
+      providers,
+      now: () => now,
+    });
+    expect(told).toMatchObject({ outcome: 'sent' });
+    expect(providers.messaging.sent.slice(before)).toEqual([
+      expect.objectContaining({
+        to: job.phone,
+        from: SPARE[0],
+        channel: 'sms',
+        body: expect.stringMatching(/is now with Sam, who will be in touch\./),
+      }),
+    ]);
+    await tellCustomerOfNewHandyman(t.db, business(), queued!.assignment, { providers, now: () => now });
+    expect(providers.messaging.sent.length).toBe(before + 1);
+    // The old handyman's number is no longer hers to reach him on; the new one is.
+    const toOld = await text(job.phone, HIS, 'Hello?');
+    const toNew = await text(job.phone, SPARE[0]!, 'Hello?');
+    if (toOld.outcome !== 'recorded' || toNew.outcome !== 'recorded') throw new Error('expected texts');
+    expect(toOld.masked).toBeUndefined();
+    expect(toNew.masked).toEqual({ jobId: job.jobId, from: 'customer' });
+    await inFirst((scope) =>
+      setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: null, by: TEST }, now),
+    );
+  });
+
+  it('does not tell the former handyman of her text when the job moves on mid-notice', async () => {
+    const job = await placedJob();
+    const incoming = await text(job.phone, HIS, 'Please use the side entrance.');
+    if (incoming.outcome !== 'recorded') throw new Error('expected inbound');
+    const before = providers.messaging.sent.length;
+    const db = afterTransaction(1, () => release(job.jobId));
+    const result = await relayMaskedTurn(db, business(), incoming.turnId, { providers, now: () => now });
+    expect(result).toMatchObject({ outcome: 'notified', send: { outcome: 'skipped', reason: 'no_job' } });
+    expect(providers.messaging.sent.length).toBe(before);
+  });
+});
+
 const afterTransaction = (number: number, change: () => Promise<void>): Database => {
   let count = 0;
   return new Proxy(t.db, {
@@ -376,283 +780,77 @@ const afterTransaction = (number: number, change: () => Promise<void>): Database
   });
 };
 
-describe('relay authority follows the live session', () => {
-  it.each([1, 2])(
-    'does not send to the former handyman when reassigned after transaction %s',
-    async (boundary) => {
-      const job = await placedJob();
-      const incoming = await text(job.phone, job.session.poolNumber, 'Please use the side entrance.');
-      if (incoming.outcome !== 'recorded') throw new Error('expected inbound');
-      const before = providers.messaging.sent.length;
-      const db = afterTransaction(boundary, async () => {
-        await inFirst(async (scope) => {
-          await scope.tx
-            .select({ id: schema.jobs.id })
-            .from(schema.jobs)
-            .where(eq(schema.jobs.id, job.jobId))
-            .for('no key update');
-          const [old] = await scope.tx
-            .update(schema.assignments)
-            .set({ releasedAt: now, releasedReason: 'reassigned' })
-            .where(
-              and(
-                eq(schema.assignments.businessId, scope.businessId),
-                eq(schema.assignments.jobId, job.jobId),
-                isNull(schema.assignments.releasedAt),
-              ),
-            )
-            .returning({ id: schema.assignments.id });
-          await appendEvent(scope, {
-            type: 'assignment.released',
-            actor: TEST,
-            subjectId: old!.id,
-            payload: {},
-            idempotencyKey: randomUUID(),
-            jobId: job.jobId,
-          });
-          await closeMaskedSession(scope, { jobId: job.jobId, reason: 'released', by: TEST }, now);
-          const next = await createParty(scope, {
-            displayName: 'Invented Replacement',
-            createdFrom: 'staff',
-            by: TEST,
-          });
-          await addIdentifier(scope, {
-            partyId: next,
-            address: { kind: 'phone_e164', value: mobile() },
-            source: 'staff',
-            by: TEST,
-          });
-          const id = randomUUID();
-          await scope.tx.insert(schema.assignments).values({
-            id,
-            businessId: scope.businessId,
-            jobId: job.jobId,
-            contractorPartyId: next,
-            role: 'lead',
-          });
-          await appendEvent(scope, {
-            type: 'assignment.made',
-            actor: TEST,
-            subjectId: id,
-            payload: { jobId: job.jobId, contractorPartyId: next, role: 'lead' },
-            idempotencyKey: randomUUID(),
-            jobId: job.jobId,
-          });
-          await openMaskedSession(
-            scope,
-            {
-              jobId: job.jobId,
-              customerPartyId: job.partyId,
-              contractorPartyId: next,
-              pool: POOL,
-              preferred: job.session.poolNumber,
-              by: TEST,
-            },
-            now,
-          );
-        });
-      });
-      const result = await relayMaskedTurn(db, business(), incoming.turnId, { providers, now: () => now });
-      expect(result).toMatchObject({
-        outcome: 'relayed',
-        send: { outcome: boundary === 1 ? 'refused' : 'failed' },
-      });
-      expect(providers.messaging.sent.length).toBe(before);
-    },
-  );
-});
-
-describe('a text to the masked number (PRD requirement 18)', () => {
-  it('from the handyman is on the job and reaches the customer from the same number, never his own', async () => {
-    const job = await placedJob();
-    const received = await text(
-      business().contractorPhone,
-      job.session.poolNumber,
-      'Running ten minutes late.',
-    );
-    expect(received).toMatchObject({ outcome: 'recorded', masked: { jobId: job.jobId, from: 'handyman' } });
-    if (received.outcome !== 'recorded') return;
-    expect(await turnOf(received.turnId)).toEqual({ job_id: job.jobId });
-    expect(await relayJobs(received.turnId)).toEqual([{ type: 'masked.relay' }]);
-
-    const relayed = await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now });
-    expect(relayed).toMatchObject({
-      outcome: 'relayed',
-      to: 'customer',
-      send: { outcome: 'sent', channel: 'sms' },
+async function finishJob(jobId: string) {
+  await inFirst(async (scope) => {
+    const [job] = await scope.tx
+      .select({ stage: schema.jobs.stage })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'done', closedAt: now })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { from: job!.stage, to: 'done' },
+      idempotencyKey: randomUUID(),
+      jobId,
     });
-    const wire = providers.messaging.sent.filter((m) => m.to === job.phone).at(-1);
-    expect(wire).toMatchObject({
-      channel: 'sms',
-      from: job.session.poolNumber,
-      body: 'Running ten minutes late.',
-    });
-    expect(JSON.stringify(wire)).not.toContain(business().contractorPhone);
-    // The words she got are on her conversation, on the job.
-    const kept = await t.admin<{ job_id: string; direction: string }>(
-      `select job_id, direction from turns where id = $1`,
-      [relayed.outcome === 'relayed' && relayed.send.outcome === 'sent' ? relayed.send.turnId : ''],
-    );
-    expect(kept).toEqual([{ job_id: job.jobId, direction: 'outbound' }]);
-
-    // Handed over again, nothing is sent twice.
-    const before = providers.messaging.sent.length;
-    await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now });
-    expect(providers.messaging.sent.length).toBe(before);
+    await endJobMaskedSession(scope, { jobId, by: TEST }, now);
   });
+}
 
-  it('from the customer reaches the handyman’s phone from the same number', async () => {
-    const job = await placedJob();
-    const received = await text(job.phone, job.session.poolNumber, 'The side gate is open.');
+describe('when the job is over', () => {
+  it('a text during grace stays on the finished job and notifies him in his app', async () => {
+    const job = await placedJob({ accepted: true });
+    await finishJob(job.jobId);
+    const received = await text(job.phone, HIS, 'Thank you. Could you check the repair?');
     expect(received).toMatchObject({ outcome: 'recorded', masked: { jobId: job.jobId, from: 'customer' } });
-    if (received.outcome !== 'recorded') return;
-    const relayed = await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now });
-    expect(relayed).toMatchObject({ outcome: 'relayed', to: 'handyman', send: { outcome: 'sent' } });
-    const wire = providers.messaging.sent.filter((m) => m.to === business().contractorPhone).at(-1);
-    expect(wire).toMatchObject({
-      channel: 'sms',
-      from: job.session.poolNumber,
-      body: 'The side gate is open.',
-    });
-    expect(JSON.stringify(wire)).not.toContain(job.phone);
-  });
-
-  it('that carries the sender’s own number is refused by the gate, and nothing leaves', async () => {
-    const job = await placedJob();
-    const received = await text(
-      business().contractorPhone,
-      job.session.poolNumber,
-      `Just ring me direct on ${business().contractorPhone}`,
-    );
-    if (received.outcome !== 'recorded') throw new Error('not recorded');
+    if (received.outcome !== 'recorded') throw new Error('expected recorded text');
+    expect(await turnOf(received.turnId)).toEqual({ job_id: job.jobId });
     const before = providers.messaging.sent.length;
-    const relayed = await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now });
-    expect(relayed).toMatchObject({
-      outcome: 'relayed',
-      send: { outcome: 'refused', reason: 'personal_contact' },
-    });
-    expect(providers.messaging.sent.length).toBe(before);
+    expect(
+      await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now }),
+    ).toMatchObject({ outcome: 'notified', send: { outcome: 'sent' } });
+    expect(providers.messaging.sent.slice(before)).toEqual([
+      expect.objectContaining({
+        to: business().contractorPhone,
+        body: expect.stringContaining(`/jobs/${job.jobId}/messages`),
+      }),
+    ]);
+    await release(job.jobId);
   });
 
-  it('saying STOP is the customer’s own opt-out, logged on her contact, and is not passed on', async () => {
-    const job = await placedJob();
-    const received = await text(job.phone, job.session.poolNumber, 'STOP');
-    expect(received).toMatchObject({ outcome: 'recorded', optOut: expect.any(String) });
-    if (received.outcome !== 'recorded') return;
-    expect(await relayJobs(received.turnId)).toEqual([]);
-    const consent = await t.admin<{ kind: string; turn: string }>(
-      `select kind, recorded_from_turn_id as turn from consents where recorded_from_turn_id = $1`,
-      [received.turnId],
-    );
-    expect(consent).toEqual([{ kind: 'opt_out', turn: received.turnId }]);
-  });
-
-  it('from someone outside the session is the business’s, and is relayed to nobody', async () => {
-    const job = await placedJob();
-    const received = await text(mobile(), job.session.poolNumber, 'Is this the handyman?');
-    expect(received).toMatchObject({ outcome: 'recorded' });
-    if (received.outcome !== 'recorded') return;
-    expect(received.masked).toBeUndefined();
-    expect(await turnOf(received.turnId)).toEqual({ job_id: null });
-    expect(await relayJobs(received.turnId)).toEqual([]);
-  });
-});
-
-describe('a call to the masked number (PRD requirement 18)', () => {
-  it('from the customer rings the handyman showing the job’s number, recorded, and is on the job', async () => {
-    const job = await placedJob();
+  it('after grace rings Ben and records the most recent job with the called handyman', async () => {
+    const older = await placedJob({ accepted: true });
+    await finishJob(older.jobId);
+    const latest = await placedJob({ accepted: true, partyId: older.partyId, phone: older.phone });
+    await finishJob(latest.jobId);
+    const later = new Date(now.getTime() + 15 * 86_400_000);
     const callSid = `CA${randomUUID().replace(/-/g, '')}`;
     const twiml = await beginInboundCall(
       t.db,
       business(),
-      { callSid, from: job.phone, to: job.session.poolNumber },
-      { publicBaseUrl: BASE, now: () => now },
+      { callSid, from: latest.phone, to: HIS },
+      {
+        publicBaseUrl: BASE,
+        now: () => later,
+      },
     );
-    expect(twiml).toContain(`callerId="${job.session.poolNumber}"`);
-    expect(twiml).toContain(`>${business().contractorPhone}</Number>`);
-    expect(twiml).toContain('record="record-from-answer-dual"');
-    expect(twiml).toContain(`${BASE}/webhooks/twilio/${business().businessId}/masked-notice`);
-    expect(twiml).not.toContain(job.phone);
-    const call = await t.admin<{ status: string; job_id: string | null }>(
-      `select c.status, tu.job_id from calls c join turns tu on tu.id = c.turn_id where c.provider_call_id = $1`,
-      [callSid],
-    );
-    expect(call).toEqual([{ status: 'ringing', job_id: job.jobId }]);
-    expect(await maskedCallNotice(t.db, business())).toContain('<Say');
+    expect(twiml).toContain(BEN);
+    expect(twiml).not.toContain(business().contractorPhone);
+    expect(
+      await t.admin('select job_id, contractor_party_id from bridge_calls where parent_call_sid = $1', [
+        callSid,
+      ]),
+    ).toEqual([{ job_id: latest.jobId, contractor_party_id: null }]);
+    await release(older.jobId);
+    await release(latest.jobId);
   });
 
-  it.each(['all_contact', 'call_only'] as const)(
-    'from the handyman rings the customer showing the job’s number, unless she asked not to be contacted (%s)',
-    async (kind) => {
-      const job = await placedJob();
-      const twiml = await inFirst((scope) =>
-        beginMaskedCall(
-          scope,
-          {
-            callSid: `CA${randomUUID().replace(/-/g, '')}`,
-            from: business().contractorPhone,
-            to: job.session.poolNumber,
-          },
-          { publicBaseUrl: BASE, now },
-        ),
-      );
-      expect(twiml).toContain(`callerId="${job.session.poolNumber}"`);
-      expect(twiml).toContain(`>${job.phone}</Number>`);
-      expect(twiml).not.toContain(business().contractorPhone);
-
-      const withdrawal = await receiveMessage(
-        t.db,
-        business(),
-        {
-          channel: 'sms',
-          from: job.phone,
-          to: job.session.poolNumber,
-          body: kind === 'all_contact' ? 'STOP' : 'Text only please',
-          providerMessageId: randomUUID(),
-        },
-        { now: () => now },
-      );
-      if (withdrawal.outcome !== 'recorded') throw new Error(withdrawal.outcome);
-      if (kind === 'call_only')
-        await inFirst((scope) =>
-          recordClassifiedOptOut(scope, {
-            partyId: withdrawal.partyId,
-            turnIds: [withdrawal.turnId],
-            kind,
-            at: now,
-          }),
-        );
-      const refused = await inFirst((scope) =>
-        beginMaskedCall(
-          scope,
-          {
-            callSid: `CA${randomUUID().replace(/-/g, '')}`,
-            from: business().contractorPhone,
-            to: job.session.poolNumber,
-          },
-          { publicBaseUrl: BASE, now },
-        ),
-      );
-      expect(refused).toContain('<Hangup/>');
-      expect(refused).not.toContain('<Dial');
-    },
-  );
-
-  it('from someone outside the session is the business’s call, not bridged to either side', async () => {
-    const job = await placedJob();
-    const twiml = await inFirst((scope) =>
-      beginMaskedCall(
-        scope,
-        { callSid: 'CA-stranger', from: mobile(), to: job.session.poolNumber },
-        { publicBaseUrl: BASE, now },
-      ),
-    );
-    expect(twiml).toBeNull();
-  });
-});
-
-describe('when the job is over', () => {
-  it('the number relays for the business’s grace, then stops', async () => {
+  it('the number reaches him for the business’s grace, then stops', async () => {
     const job = await placedJob();
     await setTestSetting(t.db, business(), 'call.masked_grace_days', 2, now);
     const ended = await inFirst((scope) => endJobMaskedSession(scope, { jobId: job.jobId, by: TEST }, now));
@@ -661,4 +859,185 @@ describe('when the job is over', () => {
     expect(await inFirst((scope) => maskedSessionForJob(scope, job.jobId, later))).toBeNull();
     await setTestSetting(t.db, business(), 'call.masked_grace_days', 14, now);
   });
+});
+
+describe('recovering jobs when a handyman gets a number', () => {
+  it('queues and sends the existing handover when a reassigned job first gets its new handyman’s number', async () => {
+    const job = await placedJob();
+    const next = await anotherHandyman(null);
+    await release(job.jobId);
+    await lead(job.jobId, next.partyId, false);
+    expect(
+      await inFirst((scope) =>
+        openJobMaskedSession(scope, { jobId: job.jobId, contractorPartyId: next.partyId, by: TEST }, now),
+      ),
+    ).toBeNull();
+    await inFirst((scope) =>
+      setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: SPARE[0]!, by: TEST }, now),
+    );
+    const queued = await t.admin<{ assignment: string }>(
+      `select q.payload->>'assignmentId' as assignment from queue.jobs q join assignments a on a.id = (q.payload->>'assignmentId')::uuid and a.business_id = q.business_id where q.type = 'masked.reassigned' and a.job_id = $1`,
+      [job.jobId],
+    );
+    expect(queued).toHaveLength(1);
+    const before = providers.messaging.sent.length;
+    expect(
+      await tellCustomerOfNewHandyman(t.db, business(), queued[0]!.assignment, { providers, now: () => now }),
+    ).toMatchObject({ outcome: 'sent' });
+    expect(providers.messaging.sent.slice(before)).toEqual([
+      expect.objectContaining({
+        to: job.phone,
+        from: SPARE[0],
+        body: expect.stringContaining('is now with Sam'),
+      }),
+    ]);
+    await inFirst((scope) =>
+      setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: null, by: TEST }, now),
+    );
+  });
+
+  it('recovers assignment chronology for texts and calls, including after withdrawing the number', async () => {
+    const next = await anotherHandyman(null);
+    const olderAt = new Date(now.getTime() - 120_000);
+    const newerAt = new Date(now.getTime() - 60_000);
+    const older = await placedJob({ to: next.partyId, accepted: true, assignedAt: olderAt });
+    const newer = await placedJob({
+      to: next.partyId,
+      accepted: true,
+      partyId: older.partyId,
+      phone: older.phone,
+      assignedAt: newerAt,
+    });
+    for (let round = 0; round < 2; round++) {
+      await inFirst((scope) =>
+        setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: SPARE[0]!, by: TEST }, now),
+      );
+      expect(
+        await t.admin(
+          'select job_id, opened_at from masked_sessions where contractor_party_id = $1 and state = $2 order by opened_at',
+          [next.partyId, 'open'],
+        ),
+      ).toEqual([
+        { job_id: older.jobId, opened_at: olderAt },
+        { job_id: newer.jobId, opened_at: newerAt },
+      ]);
+      expect(await text(older.phone, SPARE[0]!, 'About the latest job.')).toMatchObject({
+        outcome: 'recorded',
+        masked: { from: 'customer', jobId: newer.jobId },
+      });
+      const callSid = `CA${randomUUID().replace(/-/g, '')}`;
+      const deps = { publicBaseUrl: BASE, now: () => now };
+      expect(
+        await beginInboundCall(t.db, business(), { callSid, from: older.phone, to: SPARE[0]! }, deps),
+      ).toContain(next.phone);
+      const [bridge] = await t.admin<{ id: string; job_id: string }>(
+        'select id, job_id from bridge_calls where parent_call_sid = $1',
+        [callSid],
+      );
+      expect(bridge!.job_id).toBe(newer.jobId);
+      const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
+      await onInboundDialEnded(t.db, business(), bridge!.id, 'assignee', ended, deps);
+      await onInboundDialEnded(t.db, business(), bridge!.id, 'business', ended, deps);
+      await inFirst((scope) =>
+        setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: null, by: TEST }, now),
+      );
+    }
+  });
+});
+
+describe('masked notices recheck authority at delivery', () => {
+  it.each(['assignment', 'number'] as const)(
+    'does not deliver a prepared handover after its %s changes',
+    async (change) => {
+      const job = await placedJob();
+      const next = await anotherHandyman(SPARE[0]!);
+      await release(job.jobId);
+      await lead(job.jobId, next.partyId, false);
+      await inFirst((scope) =>
+        openJobMaskedSession(scope, { jobId: job.jobId, contractorPartyId: next.partyId, by: TEST }, now),
+      );
+      const [assignment] = await t.admin<{ id: string }>(
+        'select id from assignments where job_id = $1 and released_at is null',
+        [job.jobId],
+      );
+      let replacement: string | null = null;
+      const db = afterTransaction(2, async () => {
+        if (change === 'number') {
+          await inFirst((scope) =>
+            setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: SPARE[1]!, by: TEST }, now),
+          );
+        } else {
+          const other = await anotherHandyman(SPARE[1]!);
+          replacement = other.partyId;
+          await release(job.jobId);
+          await lead(job.jobId, other.partyId, false);
+          await inFirst((scope) =>
+            openJobMaskedSession(
+              scope,
+              { jobId: job.jobId, contractorPartyId: other.partyId, by: TEST },
+              now,
+            ),
+          );
+        }
+      });
+      const before = providers.messaging.sent.length;
+      expect(
+        await tellCustomerOfNewHandyman(db, business(), assignment!.id, { providers, now: () => now }),
+      ).toEqual({ outcome: 'skipped', reason: 'not_current' });
+      expect(providers.messaging.sent.length).toBe(before);
+      for (const partyId of [next.partyId, ...(replacement ? [replacement] : [])]) {
+        await inFirst((scope) => setMaskedNumber(scope, { partyId, maskedNumber: null, by: TEST }, now));
+      }
+    },
+  );
+
+  it.each(['role', 'session', 'hold'] as const)(
+    'does not deliver a customer-message notice after its %s authority changes',
+    async (change) => {
+      const next = await anotherHandyman(SPARE[0]!);
+      const job = await placedJob({ to: next.partyId });
+      await text(
+        `whatsapp:${next.phone}`,
+        `whatsapp:${business().businessPhone}`,
+        'Ready for messages.',
+        'whatsapp',
+      );
+      const incoming = await text(job.phone, SPARE[0]!, 'Please check the repair.');
+      if (incoming.outcome !== 'recorded') throw new Error('expected recorded message');
+      const db = afterTransaction(3, async () => {
+        if (change === 'role') {
+          await inFirst((scope) =>
+            revokeRole(scope, { partyId: next.partyId, role: 'contractor', by: TEST }),
+          );
+        } else if (change === 'session') {
+          await release(job.jobId);
+          await lead(job.jobId, handyman(), false);
+          await inFirst((scope) =>
+            openJobMaskedSession(scope, { jobId: job.jobId, contractorPartyId: handyman(), by: TEST }, now),
+          );
+        } else {
+          await inFirst(async (scope) => {
+            const conversation = await ensureConversation(scope, job.partyId, TEST);
+            await setConversationControl(scope, {
+              conversationId: conversation.conversationId,
+              control: 'human',
+              by: partyActor(business().parties.operator),
+              at: now,
+              jobId: job.jobId,
+            });
+          });
+        }
+      });
+      const before = providers.messaging.sent.length;
+      expect(await relayMaskedTurn(db, business(), incoming.turnId, { providers, now: () => now })).toEqual({
+        outcome: 'skipped',
+        reason: 'not_current',
+      });
+      expect(providers.messaging.sent.length).toBe(before);
+      await release(job.jobId);
+      await inFirst((scope) =>
+        setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: null, by: TEST }, now),
+      );
+    },
+  );
 });

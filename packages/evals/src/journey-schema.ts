@@ -170,15 +170,22 @@ export interface Checkpoint {
   /** What the handyman asked for on this beat was refused, and he was told why (true); or nothing was refused (false). */
   refusedWithReason?: boolean;
   /**
-   * Who the beat's text to the job's masked number reached, by SMS from that same number with nobody's
-   * own number on the wire: the other side of the job, or nobody (PRD requirement 18, non-negotiable 6).
+   * Who the beat's text to the handyman's masked number reached: the handyman, told it waits in his
+   * app with a link to the job's messages and neither her words nor anyone's own number on the wire;
+   * or nobody (PRD requirement 18, non-negotiable 6). His own texts never reach a customer.
    */
-  relayedTo?: 'customer' | 'handyman' | 'nobody';
+  relayedTo?: 'handyman' | 'nobody';
   /**
-   * The beat's call to the job's masked number rang the other side showing that number, both sides were
-   * told it is recorded, and the call with its recording is on the job (PRD requirement 18).
+   * The beat's call to the handyman's masked number rang him first, his phone hearing a whisper that
+   * names the job and the recording notice, with Ben behind him, and the call is on the job (true);
+   * or it rang neither him nor the customer through his number (false) (PRD requirement 18).
    */
   maskedCall?: boolean;
+  /**
+   * The handyman's own text or call to his masked number was answered, once, from it: customers are
+   * reached from the app, with a link for a text (true); or nothing told him so (false).
+   */
+  toldToUseApp?: boolean;
   /** The captain's answers the expectation is taken from, by number in docs/rulings.md. For the report; scored by nothing. */
   rulings?: number[];
   /** The handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5). */
@@ -279,10 +286,13 @@ export type Beat =
   | (BeatBase & { do: 'handyman_progress'; step: ProgressStep })
   /** The handyman rings the customer through the business number. */
   | (BeatBase & { do: 'handyman_call' })
-  /** The customer or the handyman texts the job's masked number from their own phone (PRD requirement 18). */
-  | (BeatBase & { do: 'masked_text'; from: 'customer' | 'handyman'; text: string })
-  /** The customer or the handyman rings the job's masked number from their own phone (PRD requirement 18). */
-  | (BeatBase & { do: 'masked_call'; from: 'customer' | 'handyman' })
+  /**
+   * The customer, the handyman, or a stranger with no live job with him texts the handyman's masked
+   * number from their own phone (PRD requirement 18).
+   */
+  | (BeatBase & { do: 'masked_text'; from: MaskedSide; text: string })
+  /** The customer, the handyman, or a stranger rings the handyman's masked number from their own phone. */
+  | (BeatBase & { do: 'masked_call'; from: MaskedSide })
   /** The customer rings the business number. */
   | (BeatBase & { do: 'inbound_call'; transcript?: string | null })
   /**
@@ -320,6 +330,10 @@ export const PERSONAL_RECORDS = [
 export type PersonalRecord = (typeof PERSONAL_RECORDS)[number];
 
 /** A step of a visit, in the order the job records them. */
+/** Who texts or rings a handyman's masked number: his customer, himself, or someone with no live job with him. */
+export const MASKED_SIDES = ['customer', 'handyman', 'stranger'] as const;
+export type MaskedSide = (typeof MASKED_SIDES)[number];
+
 export const PROGRESS_STEPS = ['on_my_way', 'arrived', 'photo', 'complete'] as const;
 export type ProgressStep = (typeof PROGRESS_STEPS)[number];
 
@@ -533,6 +547,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'refusedWithReason',
   'relayedTo',
   'maskedCall',
+  'toldToUseApp',
   'judge',
   'rulings',
   'handymanSeesDraft',
@@ -784,8 +799,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: handyman_message needs text`);
       if (b.do === 'masked_text' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: masked_text needs text`);
-      if ((b.do === 'masked_text' || b.do === 'masked_call') && !['customer', 'handyman'].includes(b.from))
-        problems.push(`${bat}: ${b.do} from must be customer or handyman`);
+      if ((b.do === 'masked_text' || b.do === 'masked_call') && !MASKED_SIDES.includes(b.from))
+        problems.push(`${bat}: ${b.do} from must be customer, handyman or stranger`);
       if (b.do === 'handyman_clarify' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: handyman_clarify needs his answer as text`);
       if (
@@ -880,14 +895,15 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: openCases must be a whole number from 0`);
           if (c.offersMade !== undefined && (!Number.isInteger(c.offersMade) || c.offersMade < 0))
             problems.push(`${cat}: offersMade must be a whole number from 0`);
-          if (c.relayedTo !== undefined && !['customer', 'handyman', 'nobody'].includes(c.relayedTo))
-            problems.push(`${cat}: relayedTo must be customer, handyman or nobody`);
+          if (c.relayedTo !== undefined && !['handyman', 'nobody'].includes(c.relayedTo))
+            problems.push(`${cat}: relayedTo must be handyman or nobody`);
           for (const f of [
             'offerOpen',
             'handymanHolds',
             'approvedByHandyman',
             'refusedWithReason',
             'maskedCall',
+            'toldToUseApp',
           ] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);

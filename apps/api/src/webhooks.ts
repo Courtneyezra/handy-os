@@ -39,7 +39,6 @@ import {
   beginInboundCall,
   deliveryReported,
   HANGUP_TWIML,
-  maskedCallNotice,
   noteBridgeRecording,
   onAssigneeAnswered,
   onAssigneeStatus,
@@ -131,7 +130,6 @@ const xml = (body: string): Response =>
 /** A voice route whose answer is TwiML. A throw hangs up, so Twilio does not retry into a connect. */
 const TWIML_ROUTES = new Set([
   'voice',
-  'masked-notice',
   'answer',
   'dialled',
   'inbound-result',
@@ -265,7 +263,6 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
         ),
       );
     }
-    if (route === 'masked-notice') return xml(await maskedCallNotice(deps.db, context));
     if (route === 'answer') {
       return xml(
         await onAssigneeAnswered(
@@ -597,7 +594,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
       /^\/webhooks\/twilio\/([^/]+)\/bridge\/([^/]+)\/(answer|status|customer|dialled|inbound-result|notice|whisper|accept|voicemail)$/.exec(
         url.pathname,
       );
-    const voice = /^\/webhooks\/twilio\/([^/]+)\/(voice|masked-notice)$/.exec(url.pathname);
+    const voice = /^\/webhooks\/twilio\/([^/]+)\/(voice)$/.exec(url.pathname);
     if (bridge || voice) {
       const businessId = (bridge ?? voice)![1]!;
       const bridgeId = bridge?.[2];

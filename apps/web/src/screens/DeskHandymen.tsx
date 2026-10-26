@@ -2,7 +2,9 @@
  * The handymen the desk can offer work to, and what the weekly run needs to pay each of them. A
  * profile is onboarded, and identity and insurance say "not on file" when this record does not hold
  * the document. Ben records HMRC's answer to verifying a handyman (PRD requirement 24) and the bank's
- * payee reference for him here: nothing is paid to a handyman without either.
+ * payee reference for him here: nothing is paid to a handyman without either. He also gives each
+ * handyman one of the business's spare numbers as his masked number, the one his customers see and
+ * reach him on (PRD requirement 18), and takes it back when he leaves.
  */
 import {
   BANK_PAYOUT_PROVIDERS,
@@ -42,6 +44,10 @@ export const PROVIDER_WORDS: Record<BankPayoutProvider, string> = {
 
 /** What the reads a verification or a payee changes: the handyman, and every payout waiting on him. */
 const CHANGES = ['deskHandymen', 'deskJobMoney', 'deskPayouts', 'deskPayoutRuns', 'deskJobs'] as const;
+
+/** A UK mobile in E.164 as Ben reads it: 07700 900123. */
+export const phoneWords = (e164: string): string =>
+  e164.startsWith('+44') ? `0${e164.slice(3, 7)} ${e164.slice(7)}` : e164;
 
 /** The UK date today, for the latest a verification can have been made. */
 const ukToday = (now: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
@@ -234,7 +240,76 @@ function PayoutRecipientForm({ person }: { person: DeskHandyman }) {
   );
 }
 
-function Handyman({ person }: { person: DeskHandyman }) {
+function MaskedNumberForm({ person, spare }: { person: DeskHandyman; spare: readonly string[] }) {
+  const record = usePost('deskHandymanMaskedNumber', { partyId: person.partyId }, ['deskHandymen']);
+  const [heldNumber, setNumber] = useState(spare[0] ?? '');
+  const number = spare.includes(heldNumber) ? heldNumber : (spare[0] ?? '');
+  const [said, setSaid] = useState<string | null>(null);
+
+  const save = (maskedNumber: string | null) => {
+    setSaid(null);
+    void record
+      .mutateAsync({ maskedNumber })
+      .then(() =>
+        setSaid(
+          maskedNumber
+            ? `His customers now see ${phoneWords(maskedNumber)} for him.`
+            : 'Number taken back. Calls and texts to it now reach the desk.',
+        ),
+      )
+      .catch((error: unknown) =>
+        setSaid(
+          refusalOf(error) === 'masked_number_taken'
+            ? 'Another handyman has that number. Pick another.'
+            : 'That number was not changed. Try again.',
+        ),
+      );
+  };
+
+  return (
+    <form
+      className="hs-stack"
+      noValidate
+      aria-label={`Masked number for ${person.name}`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!record.isPending && number) save(number);
+      }}
+    >
+      <Muted>
+        The number is the business&apos;s. His customers see it for him on every job, and he calls and texts
+        them from the app. Take it back when he leaves: it then reaches the desk.
+      </Muted>
+      {spare.length ? (
+        <>
+          <label className="hs-stack">
+            Spare number
+            <select className="hs-field" value={number} onChange={(event) => setNumber(event.target.value)}>
+              {spare.map((value) => (
+                <option key={value} value={value}>
+                  {phoneWords(value)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button variant="dark" type="submit" disabled={record.isPending || !number}>
+            {person.maskedNumber ? 'Change his number' : 'Give him this number'}
+          </Button>
+        </>
+      ) : (
+        <Muted>No spare numbers. The business needs another number before he can have one.</Muted>
+      )}
+      {person.maskedNumber && (
+        <Button variant="ghost" type="button" disabled={record.isPending} onClick={() => save(null)}>
+          Take his number back
+        </Button>
+      )}
+      {said && <p role="status">{said}</p>}
+    </form>
+  );
+}
+
+function Handyman({ person, spare }: { person: DeskHandyman; spare: readonly string[] }) {
   return (
     <li className="hs-card hs-stack">
       <div className="hs-row">
@@ -271,7 +346,22 @@ function Handyman({ person }: { person: DeskHandyman }) {
           <Chip tone="a">No bank payee</Chip> The weekly run leaves him out until one is recorded.
         </p>
       )}
+      {person.maskedNumber ? (
+        <p className="hs-tiny">His number for customers: {phoneWords(person.maskedNumber)}</p>
+      ) : person.stage === 'onboarded' ? (
+        <p className="hs-tiny">
+          <Chip tone="a">No masked number</Chip> His jobs are not masked until he has one.
+        </p>
+      ) : null}
       <Link href={`/desk/handymen/${person.partyId}/availability`}>Working days and days off</Link>
+      {person.stage === 'onboarded' && (
+        <details>
+          <summary>
+            {person.maskedNumber ? 'Change or take back his number' : 'Give him a masked number'}
+          </summary>
+          <MaskedNumberForm person={person} spare={spare} />
+        </details>
+      )}
       <details>
         <summary>Record HMRC verification</summary>
         {person.taxProfileOnFile ? (
@@ -293,19 +383,19 @@ export function DeskHandymen() {
 
   if (list.isPending) return <Loading label="Loading the handymen" />;
   if (list.isError) return <Failed what="the handymen" onRetry={() => void list.refetch()} />;
-  const { people } = list.data;
+  const { people, spareMaskedNumbers } = list.data;
 
   return (
     <div className="hs-stack hs-span">
       <DeskTabs />
       <PageTitle
         title="Handymen"
-        about="Who can be offered work, the days each works, and what the weekly run needs to pay each of them."
+        about="Who can be offered work, the days each works, the number customers reach each on, and what the weekly run needs to pay each of them."
       />
       {people.length ? (
         <ul aria-label="Handymen" className="hs-stack">
           {people.map((person) => (
-            <Handyman key={person.partyId} person={person} />
+            <Handyman key={person.partyId} person={person} spare={spareMaskedNumbers} />
           ))}
         </ul>
       ) : (

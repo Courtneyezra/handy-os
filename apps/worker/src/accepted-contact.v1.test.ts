@@ -19,6 +19,7 @@ import {
   onBridgeWhisper,
   onBridgeAccepted,
   onInboundDialEnded,
+  setMaskedNumber,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceProvider, setTestSetting } from '@handy-os/comms/testing';
 import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
@@ -56,7 +57,7 @@ import { handleInboundTurn } from './desk-intake';
 
 const TEST = systemActor('step8-test');
 const NOW = new Date('2026-10-09T16:30:00Z'); // Friday 17:30 UK: two office hours end Monday 09:30.
-/** The masked pool's one number here: a drama-range mobile, never a person's. */
+/** The business's one masked number here, given to each test's handyman: a drama-range mobile, never a person's. */
 const POOL = '+447700900997';
 const SID = `HX${'8'.repeat(32)}`;
 const step8Voice = createFakeVoiceProvider();
@@ -74,6 +75,21 @@ async function setting(key: string, value: unknown) {
     await writeSetting(scope, { key, value, by: TEST });
   });
 }
+/** Give this test's handyman the one masked number, taking it from whoever held it before. */
+async function giveNumber(handyman: string) {
+  await setTestSetting(t.db, business, 'call.pool_numbers', [POOL]);
+  await withBusiness(t.db, business, async (scope) => {
+    const holders = await scope.tx
+      .select({ partyId: schema.contractorProfiles.partyId })
+      .from(schema.contractorProfiles)
+      .where(eq(schema.contractorProfiles.maskedNumber, POOL));
+    for (const holder of holders)
+      if (holder.partyId !== handyman)
+        await setMaskedNumber(scope, { partyId: holder.partyId, maskedNumber: null, by: TEST }, NOW);
+    await setMaskedNumber(scope, { partyId: handyman, maskedNumber: POOL, by: TEST }, NOW);
+  });
+}
+
 async function fixture() {
   const phone = `+447700900${serial++}`;
   const customer = await inside(async (scope) => {
@@ -411,8 +427,8 @@ describe('V1: accepted contact has one voice and Ben can step in', () => {
       const f = await fixture();
       await f.writes('Here are the details.');
       await f.answer('accepted');
-      // His own words fall back to SMS only from the job's masked pool number (PRD requirement 18).
-      await setTestSetting(t.db, business, 'call.pool_numbers', [POOL]);
+      // His own words fall back to SMS only from his masked number (PRD requirement 18).
+      await giveNumber(f.handyman);
       await withBusiness(t.db, business, (scope) =>
         openJobMaskedSession(
           scope,
@@ -796,7 +812,7 @@ describe('V1: pending voice bridges retain current contact authorization', () =>
     for (const retry of [false, true]) {
       const f = await fixture();
       const turn = await f.writes('Please call about the job.');
-      await setTestSetting(t.db, business, 'call.pool_numbers', [POOL]);
+      await giveNumber(f.handyman);
       onTestFinished(() => setTestSetting(t.db, business, 'call.pool_numbers', []));
       await f.answer('accepted');
       const deps = {
