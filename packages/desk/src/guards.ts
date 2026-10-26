@@ -1092,7 +1092,10 @@ export function checkRegulated(input: GuardInput): GuardVerdict {
         `the reply engages with regulated work ("${engaged}", in "${sentence}"): only Ben's fixed line speaks of it`,
       );
   }
-  const subject = input.prompted === 'human_action' ? input.reply : input.turn.body;
+  const subject =
+    input.prompted === 'human_action' || input.prompted === 'emergency_callback'
+      ? input.reply
+      : input.turn.body;
   const match = regulatedMatch(subject);
   if (!match) return pass();
   const line = input.fixedLines.find((f) => f.kind === 'gas' || f.kind === 'asbestos');

@@ -27,6 +27,7 @@ import {
   sendHoldingReply,
   sendMessage,
   senderIdentityFor,
+  customerInputSequence,
   placeBenCall,
   type Providers,
   type BridgeDeps,
@@ -49,7 +50,8 @@ import {
   raiseException,
   DEFAULT_FIXED_LINES,
   whichJobLine,
-  ringUsLineText,
+  emergencyDelivery,
+  bookedLineText,
   type EnquiryLocation,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
@@ -405,7 +407,11 @@ export async function workDeskQueue(
   const placeEmergencyCallback = async (turnId: string, claim?: DeskClaimGuard) => {
     const [source] = await withBusiness(db, context, (scope) =>
       scope.tx
-        .select({ conversationId: schema.turns.conversationId, body: schema.turns.body })
+        .select({
+          conversationId: schema.turns.conversationId,
+          body: schema.turns.body,
+          channel: schema.turns.channel,
+        })
         .from(schema.turns)
         .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId))),
     );
@@ -423,7 +429,41 @@ export async function workDeskQueue(
         await claim?.assertCurrent(scope);
         return bookCallback(scope, source.conversationId, answer.slot, at, null, turnId);
       });
-      if (booked.ok) return;
+      if (booked.ok) {
+        const [conversation] = await withBusiness(db, context, (scope) =>
+          scope.tx
+            .select({ partyId: schema.conversations.partyId })
+            .from(schema.conversations)
+            .where(
+              and(
+                eq(schema.conversations.businessId, scope.businessId),
+                eq(schema.conversations.id, source.conversationId),
+              ),
+            ),
+        );
+        if (!conversation?.partyId) throw new Error('the callback conversation has no customer');
+        await sendMessage(
+          db,
+          context,
+          {
+            sender: 'system.case_router',
+            approver: systemActor('case_router'),
+            toPartyId: conversation.partyId,
+            preparedThrough: await withBusiness(db, context, (scope) =>
+              customerInputSequence(scope, conversation.partyId!),
+            ),
+            channel: emergencyDelivery({ channel: source.channel, advice: '' }).channel,
+            body: bookedLineText(booked.slot),
+            idempotencyKey: `emergency_callback:${turnId}:booked`,
+          },
+          {
+            providers: deps.providers,
+            now: deps.now,
+            ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+          },
+        );
+        return;
+      }
     }
     const immediate = answer?.kind === 'now' || answer?.kind === 'yes';
     const called =
@@ -521,12 +561,19 @@ export async function workDeskQueue(
             const ringUs = emergency
               ? await withBusiness(db, context, (scope) => senderIdentityFor(scope, 'call'))
               : null;
+            const [source] = await withBusiness(db, context, (scope) =>
+              scope.tx
+                .select({ channel: schema.turns.channel })
+                .from(schema.turns)
+                .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId))),
+            );
             const emergencyReply = emergency
-              ? [
-                  ...(!ringUs || !CALL_ONLY_ADVICE.has(emergency.kind) ? [emergency.advice] : []),
-                  ...(ringUs ? [ringUsLineText(ringUs.address)] : []),
-                  ...(jobIds && jobIds.length > 1 ? [question] : []),
-                ].join('\n\n')
+              ? emergencyDelivery({
+                  channel: source?.channel ?? 'whatsapp',
+                  advice: emergency.advice,
+                  callOnly: CALL_ONLY_ADVICE.has(emergency.kind),
+                  number: ringUs?.address,
+                })
               : null;
             await sendMessage(
               db,
@@ -536,9 +583,9 @@ export async function workDeskQueue(
                 preparedThrough: turnId,
                 approver: systemActor('case_router'),
                 toPartyId: partyId,
-                channel: 'whatsapp',
+                channel: emergencyReply?.channel ?? 'whatsapp',
                 body:
-                  emergencyReply ??
+                  emergencyReply?.body ??
                   (kind === 'question'
                     ? question
                     : kind === 'greeting'
@@ -552,6 +599,25 @@ export async function workDeskQueue(
                 ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
               },
             );
+            if (emergencyReply && jobIds && jobIds.length > 1)
+              await sendMessage(
+                db,
+                context,
+                {
+                  sender: 'system.case_router',
+                  approver: systemActor('case_router'),
+                  toPartyId: partyId,
+                  preparedThrough: turnId,
+                  channel: emergencyReply.channel,
+                  body: question,
+                  idempotencyKey: `case_question:${turnId}`,
+                },
+                {
+                  providers: deps.providers,
+                  now: deps.now,
+                  ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+                },
+              );
             if (emergency && callbackTurnId) await placeEmergencyCallback(callbackTurnId, claim);
           },
         }

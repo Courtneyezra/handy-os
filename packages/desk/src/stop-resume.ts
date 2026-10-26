@@ -156,7 +156,7 @@ export async function readStopResume(
   if (!('turnId' in asked) || !['sent', 'pending', 'unknown'].includes(asked.outcome)) return null;
   const askedSeq = await recordedSeq(scope, asked.turnId);
   if (askedSeq === null || seq <= askedSeq) return null;
-  if (input.stopping || !isClearYes(input.words)) {
+  if (!isClearYes(input.words)) {
     await answer('kept', "the answer to the stop's question was not a clear yes; the stop stands");
     return 'kept';
   }

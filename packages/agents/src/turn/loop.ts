@@ -64,7 +64,7 @@ import {
   type LeadTool,
   type StateConfigEntry,
 } from '@handy-os/contracts';
-import { SAFETY_LINES, type ModelCallRecord } from '@handy-os/desk';
+import { emergencyDelivery, SAFETY_LINES, type ModelCallRecord } from '@handy-os/desk';
 import { OPEN_FIELD_VALUES } from '@handy-os/domain';
 import { z } from 'zod';
 import { LEAD_MODEL, SEARCH_MODEL } from '../models/clients';
@@ -392,7 +392,15 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         config.tools,
         ctx,
       ),
-      await runLeadTool('send_message', { text: SAFETY_LINES[kind], template: null }, config.tools, ctx),
+      await runLeadTool(
+        'send_message',
+        {
+          text: emergencyDelivery({ channel: leadCase.channel, advice: SAFETY_LINES[kind] }).body,
+          template: null,
+        },
+        config.tools,
+        ctx,
+      ),
     );
     return finish(
       'answered',

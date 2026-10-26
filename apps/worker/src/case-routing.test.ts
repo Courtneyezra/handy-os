@@ -914,7 +914,7 @@ describe('case attachment controls intake', () => {
     await workDeskQueue(t.db, business, unsure);
     await writesIn(phone, 'Also I can smell gas in the kitchen');
     await workDeskQueue(t.db, business, unsure);
-    const [ack, emergency, ...more] = sentTo(phone)
+    const [ack, emergency, question, ...more] = sentTo(phone)
       .slice(count)
       .map((m) => m.body);
     expect(more).toEqual([]);
@@ -924,7 +924,8 @@ describe('case attachment controls intake', () => {
       SAFETY_LINES.gas,
       ringUsLineText(business.businessPhone),
     ]);
-    expect(emergency).toContain('Which job is this about');
+    expect(emergency).not.toContain('Which job is this about');
+    expect(question).toContain('Which job is this about');
     const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
       (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
     );
@@ -1290,10 +1291,11 @@ it.each([
   const replies = sentTo(phone)
     .slice(count)
     .map((message) => message.body);
-  expect(replies).toHaveLength(1);
+  expect(replies).toHaveLength(2);
   expect(replies[0]).toContain(ringUsLineText(business.businessPhone));
   if (text.includes('front door')) expect(replies[0]).toContain(emergencyIn(text)!.advice);
-  expect(replies[0]).toContain('Which job is this about');
+  expect(replies[0]).not.toContain('Which job is this about');
+  expect(replies[1]).toContain('Which job is this about');
   const cards = () =>
     withBusiness(t.db, business, async (scope) =>
       (await listOpenExceptions(scope)).filter(
@@ -1343,7 +1345,7 @@ it('an escalated burst that names no one case gets the safety line when it is a 
   await writesIn(phone, 'Water is pouring through the kitchen ceiling, can you update me?');
   const pass = await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'unclear' }))));
   expect(pass.turns.at(-1)?.outcome).toMatchObject({ outcome: 'held_for_job' });
-  const [emergency, ...more] = sentTo(phone)
+  const [emergency, question, ...more] = sentTo(phone)
     .slice(count)
     .map((m) => m.body);
   expect(more).toEqual([]);
@@ -1353,7 +1355,8 @@ it('an escalated burst that names no one case gets the safety line when it is a 
     SAFETY_LINES.water,
     ringUsLineText(business.businessPhone),
   ]);
-  expect(emergency).toContain('Which job is this about');
+  expect(emergency).not.toContain('Which job is this about');
+  expect(question).toContain('Which job is this about');
 });
 
 it.each([
@@ -1467,6 +1470,9 @@ it.each(['whatsapp', 'sms'] as const)(
       (card) => card.reason === 'callback_booked' && card.conversationId === incoming.conversationId,
     );
     expect(booked).toHaveLength(1);
+    const confirmation = sentTo(phone).filter((message) => message.body.startsWith("OK, we'll ring you on"));
+    expect(confirmation).toHaveLength(1);
+    expect(confirmation[0]!.body).not.toContain('stopcock');
     const start = (booked[0]!.context as { callback: { startsAt: string } }).callback.startsAt;
     const requestedDay = new Date(now().getTime() + 86_400_000).toISOString().slice(0, 10);
     expect(start.slice(0, 10)).toBe(requestedDay);
@@ -1479,6 +1485,42 @@ it.each(['whatsapp', 'sms'] as const)(
     );
     expect(hour).toBeGreaterThanOrEqual(12);
     expect(hour).toBeLessThan(17);
+  },
+);
+
+it.each([false, true])(
+  'delivers an ambiguous form gas emergency by SMS with a shut WhatsApp window=%s',
+  async (shut) => {
+    const phone = mobile();
+    await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    if (!shut) await writesIn(phone, 'We supply trade stock, would you like our catalogue?');
+    if (!shut)
+      await workDeskQueue(
+        t.db,
+        business,
+        worker(models(() => reading({ intent: 'supplier_or_spam', confidence: 1 }))),
+      );
+    const count = sentTo(phone).length;
+    const arrived = await receiveForm(
+      t.db,
+      business,
+      { submissionId: randomUUID(), name: 'Test Lead', phone, message: 'I smell gas' },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    const client = models(() => reading({ intent: 'unclear', confidence: 0.3 }));
+    await workDeskQueue(t.db, business, worker(client));
+    const replies = sentTo(phone).slice(count);
+    expect(replies.map((message) => message.channel)).toEqual(['sms', 'sms']);
+    expect(words([replies[0]!])).toBe(`${SAFETY_LINES.gas} ${ringUsLineText(business.businessPhone)}`);
+    expect(replies[1]!.body).toContain('Which job is this about');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).slice(count)).toEqual(replies);
   },
 );
 

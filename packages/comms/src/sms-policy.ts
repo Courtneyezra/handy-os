@@ -1,3 +1,4 @@
+import { unresolvedJobHolds } from './live-jobs';
 import {
   APPROVED_TEMPLATES,
   PROPOSED_TEMPLATES,
@@ -10,11 +11,13 @@ import {
   EMERGENCY_ADVICE,
   ringUsLineText,
   SAFETY_LINES,
+  emergencyDelivery,
+  whichJobLine,
   bookedLineText,
   CALL_NOW_LINE,
   EMERGENCY_UNBRIDGED_LINE,
 } from '@handy-os/desk';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_MISSED_CALL_TEXT } from './call-settings';
 import type { SenderKey } from './sender-registry';
 import { senderIdentityFor } from './sender-identities';
@@ -131,7 +134,8 @@ export const APPROVED_SMS_TEMPLATES = {
  * the person has just written to us about an emergency.
  */
 export async function emergencySms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
-  if (sender !== 'agent.desk' && sender !== 'system.inbound_holding') return false;
+  if (sender !== 'agent.desk' && sender !== 'system.inbound_holding' && sender !== 'system.case_router')
+    return false;
   const said = (text: string) =>
     text
       .replace(/\n\s*---\s*\n/g, ' ')
@@ -145,19 +149,24 @@ export async function emergencySms(scope: BusinessScope, body: string, sender?: 
   const heard = said(body);
   return [null, ...advice].some((first) =>
     [null, pointer].some((last) => {
-      const parts = [first, ring, last].filter((part): part is string => !!part);
-      return (!!first || !!ring) && said(parts.join(' ')) === heard;
+      return (
+        (!!first || !!ring) &&
+        said(
+          emergencyDelivery({ channel: 'sms', advice: first ?? '', number: call?.address, pointer: last })
+            .body,
+        ) === heard
+      );
     }),
   );
 }
 
-export async function emergencyCallbackSms(
+export async function emergencyFollowupSms(
   scope: BusinessScope,
   body: string,
   sender?: SenderKey,
   conversationId?: string,
 ): Promise<boolean> {
-  if (sender !== 'agent.desk') return false;
+  if (sender !== 'agent.desk' && sender !== 'system.case_router') return false;
   const cards = await scope.tx
     .select({
       reason: schema.exceptions.reason,
@@ -179,6 +188,37 @@ export async function emergencyCallbackSms(
   const said = normalize(body);
   const emergencies = cards.filter((card) => card.reason === 'urgent' || card.reason === 'safety');
   if (!emergencies.length) return false;
+  if (sender === 'system.case_router') {
+    for (const id of new Set(
+      emergencies.map((card) => card.conversationId).filter((id): id is string => !!id),
+    )) {
+      const holds = (
+        await Promise.all(
+          (['form', 'sms', 'whatsapp'] as const).map((channel) => unresolvedJobHolds(scope, id, channel)),
+        )
+      ).flat();
+      for (const hold of holds) {
+        const rows = await scope.tx
+          .select({ id: schema.jobs.id, title: schema.objectives.title })
+          .from(schema.jobs)
+          .innerJoin(
+            schema.objectives,
+            and(
+              eq(schema.objectives.businessId, schema.jobs.businessId),
+              eq(schema.objectives.id, schema.jobs.objectiveId),
+            ),
+          )
+          .where(and(eq(schema.jobs.businessId, scope.businessId), inArray(schema.jobs.id, hold.jobIds)));
+        if (
+          normalize(
+            whichJobLine(hold.jobIds.map((jobId) => rows.find((row) => row.id === jobId)?.title ?? null)),
+          ) === said
+        )
+          return true;
+      }
+    }
+  }
+
   if ([CALL_NOW_LINE, EMERGENCY_UNBRIDGED_LINE].some((line) => normalize(line) === said)) return true;
   return cards.some((card) => {
     if (
@@ -212,7 +252,7 @@ export async function approvedSms(scope: BusinessScope, body: string, sender?: S
   return (
     (!!own && APPROVED_SMS_TEMPLATES.inbound_holding.matches(body, own.address)) ||
     (await emergencySms(scope, body, sender)) ||
-    (await emergencyCallbackSms(scope, body, sender)) ||
+    (await emergencyFollowupSms(scope, body, sender)) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
       (template) =>
         template.sender !== 'system.inbound_holding' && template.sender === sender && template.matches(body),

@@ -8,7 +8,7 @@
 import { inboundHoldingBody, systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { sendMessage, type GateDeps, type SendResult, type PreparedThrough } from './gate';
-import { raiseException, ringUsLineText } from '@handy-os/desk';
+import { raiseException, emergencyDelivery } from '@handy-os/desk';
 import { senderIdentityFor } from './sender-identities';
 
 export interface HoldingReply {
@@ -49,13 +49,13 @@ export async function sendHoldingReply(
     reply.emergency ? await senderIdentityFor(scope, 'call') : null,
   ]);
   const emergency = reply.emergency
-    ? [
-        call && reply.emergency.callOnly ? null : reply.emergency.advice,
-        call ? ringUsLineText(call.address) : null,
-        whatsapp ? inboundHoldingBody(whatsapp.address) : null,
-      ]
-        .filter((line): line is string => !!line)
-        .join('\n\n')
+    ? emergencyDelivery({
+        channel: reply.channel,
+        advice: reply.emergency.advice,
+        callOnly: reply.emergency.callOnly,
+        number: call?.address,
+        pointer: whatsapp ? inboundHoldingBody(whatsapp.address) : null,
+      })
     : null;
   const result = emergency
     ? await sendMessage(
@@ -66,8 +66,8 @@ export async function sendHoldingReply(
           preparedThrough: reply.preparedThrough,
           approver: systemActor('inbound_holding'),
           toPartyId: reply.partyId,
-          channel: reply.channel,
-          body: emergency,
+          channel: emergency.channel,
+          body: emergency.body,
           idempotencyKey: `${holdingReplyKey(reply)}:emergency:${[reply.preparedThrough].flat().join(',')}`,
           ...(reply.jobId ? { jobId: reply.jobId } : {}),
         },

@@ -155,7 +155,7 @@ import {
   render,
   repeatedSentences,
   replyAsksWhere,
-  ringUsLineText,
+  emergencyDelivery,
   runGuards,
   safetyLine,
   saidSinceLastQuestion,
@@ -4449,10 +4449,13 @@ export class Desk implements DeskLike {
     | { ok: false; reason: string }
   > {
     const formEmergency = turn.channel === 'form' && !!emergencyIn(turn.body);
+    const emergencyChannel = formEmergency
+      ? emergencyDelivery({ channel: turn.channel, advice: emergencyIn(turn.body)!.advice }).channel
+      : null;
     const sms = party.channels.find((channel) => channel.kind === 'sms');
     const choice = formEmergency
       ? sms
-        ? { ok: true as const, channel: 'sms' as const, address: sms.address }
+        ? { ok: true as const, channel: emergencyChannel!, address: sms.address }
         : { ok: false as const, reason: 'no SMS address for the form emergency' }
       : chooseChannel(party, turn, this.now());
     if (!choice.ok) return { ok: false, reason: choice.reason };
@@ -4624,13 +4627,14 @@ export class Desk implements DeskLike {
       });
     const number = await this.ringUsNumber();
     const offered = !number && !!offerDeps && turn.channel !== 'form' && !asksForCall(turn.body);
-    const advice = number && CALL_ONLY_ADVICE.has(written.kind) ? null : written.advice;
-    const text = [advice, number ? ringUsLineText(number) : offered ? EMERGENCY_OFFER_LINE : null]
-      .filter(Boolean)
-      .join('\n\n');
-    const line: FixedLine = offered
-      ? callOfferLine('call_offer', text)
-      : { kind: number || !written.safety ? 'emergency' : 'safety', text, kbId: null };
+    const delivery = emergencyDelivery({
+      channel: turn.channel,
+      advice: written.advice,
+      callOnly: CALL_ONLY_ADVICE.has(written.kind),
+      number,
+    });
+    const text = delivery.body;
+    const line: FixedLine = { kind: number || !written.safety ? 'emergency' : 'safety', text, kbId: null };
     const told = number
       ? 'the safety advice and the push to ring us sent'
       : offered
@@ -4670,6 +4674,17 @@ export class Desk implements DeskLike {
       if (called) return called;
       this.holdFor(file, 'callback', 'emergency: the customer asked Ben to ring', { turn });
     }
+    if (offered)
+      return this.offerLineAlone(
+        file,
+        party,
+        turn,
+        { ...ctx, runId: `${ctx.runId}:emergency_offer` },
+        callOfferLine('call_offer', EMERGENCY_OFFER_LINE),
+        result,
+        [],
+        'emergency_callback',
+      );
     return result;
   }
 

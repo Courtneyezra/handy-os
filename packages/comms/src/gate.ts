@@ -1,6 +1,6 @@
 import { hasNewerInbound } from './inbound-currentness';
 import { customerContactHeld, lockContact } from './contact-lock';
-import { approvedSms, emergencySms, emergencyCallbackSms, notOnWhatsApp, systemSms } from './sms-policy';
+import { approvedSms, emergencySms, emergencyFollowupSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
 import { takeThread, typingGap, withoutDashPunctuation, DEFAULT_FIXED_LINES } from '@handy-os/desk';
 /**
@@ -750,10 +750,10 @@ async function decide(
   // An emergency's reply (ruling 273) goes to whoever has just written to us about it, by the form
   // or by SMS: its copy is its evidence.
   const emergency = channel === 'sms' && (await emergencySms(scope, body, message.sender));
-  const emergencyCallback =
+  const emergencyFollowup =
     channel === 'sms' &&
     !!conversation?.conversationId &&
-    (await emergencyCallbackSms(scope, body, message.sender, conversation.conversationId));
+    (await emergencyFollowupSms(scope, body, message.sender, conversation.conversationId));
   if (
     channel === 'sms' &&
     !masked &&
@@ -761,7 +761,7 @@ async function decide(
       (!systemSms(message.sender) &&
         !inboundSms &&
         !emergency &&
-        !emergencyCallback &&
+        !emergencyFollowup &&
         !(await notOnWhatsApp(scope, target.identifierId))))
   )
     return refuse(

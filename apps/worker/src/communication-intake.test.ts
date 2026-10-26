@@ -9,7 +9,7 @@ import {
   composerWrites,
   classifiedSource,
 } from '@handy-os/agents/testing';
-import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import {
   receiveMessage,
   receiveEmail,
@@ -654,6 +654,36 @@ it('asks a customer who writes again after a stop one question, once, and sends 
   expect(sentTo(stop.phone)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
   expect(await liveStops(stop.partyId)).toHaveLength(1);
   expect(await questionJobs(stop.partyId)).toHaveLength(1);
+});
+
+it('lifts a pending STOP recovery on YES without consulting a failing communication model', async () => {
+  const stop = await says('STOP');
+  await says('Sorry, my son sent that. Can you still quote for the gutters?', stop.phone);
+  expect(sentTo(stop.phone)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  const client = new FakeModelClient({
+    router: ({ system }) => {
+      if (system === COMMUNICATION_SYSTEM) throw new Error('communication model timed out');
+      return system === CASE_ROUTER_SYSTEM
+        ? {
+            intent: 'new_enquiry',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.99,
+            entities: { job: null, location: null, when: null },
+          }
+        : routerReading();
+    },
+    specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
+    composer: () => composerWrites('What work do you need?'),
+  });
+  await says('YES', stop.phone, client);
+  expect(await liveStops(stop.partyId)).toEqual([]);
+  expect(client.calls.filter((call) => call.system === COMMUNICATION_SYSTEM)).toEqual([]);
+  const decisions = await db.admin<{ payload: { arguments: { outcome: string } } }>(
+    "select payload from events where business_id=$1 and type='router.decided' and payload->>'action'='communication.stop_resume_answer' and payload->>'turnId' in (select id::text from turns where conversation_id=$2)",
+    [business.businessId, stop.conversationId],
+  );
+  expect(decisions.map((row) => row.payload.arguments.outcome)).toEqual(['lifted']);
 });
 
 it('lifts the stop when the answer to its question is a clear yes, and the desk answers again', async () => {
