@@ -229,12 +229,13 @@ export interface RunResults {
 
 const STATUS_WEIGHT = ['error', 'refused', 'spend_stopped'] as const;
 
-function mergeSet<T>(runs: (SetRun<T> | null)[]): SetRun<T> | null {
+function mergeSet<T extends { id: string }>(runs: (SetRun<T> | null)[]): SetRun<T> | null {
   const played = runs.filter((r): r is SetRun<T> => r !== null);
   if (!played.length) return null;
   const notes = played.flatMap((r) => (r.note ? [r.note] : []));
   return {
     results: played.flatMap((r) => r.results),
+    selectedIds: played.flatMap((r) => r.selectedIds ?? r.results.map((item) => item.id)),
     status: STATUS_WEIGHT.find((w) => played.some((r) => r.status === w)),
     note: notes.length ? notes.join('; ') : null,
     spentPence: played.reduce((n, r) => n + r.spentPence, 0),
@@ -312,6 +313,7 @@ export function goldenSetRun(
   const missing = value.results.length !== selected.length || selected.some((s) => !ids.has(s.id));
   return {
     results: value.results,
+    selectedIds: selected.map((s) => s.id),
     status:
       value.report.error !== null || missing
         ? 'error'
@@ -593,6 +595,10 @@ export async function harnessMain(
     process.removeListener('SIGTERM', onTerm);
     if (privateDir) rmSync(privateDir, { recursive: true, force: true });
   }
+
+  if (golden) golden.selectedIds = scenarios.map((s) => s.id);
+  if (sweep) sweep.selectedIds = personas.map((p) => p.id);
+  if (scoping) scoping.selectedIds = fixtures.map((f) => f.id);
 
   const results: RunResults = {
     version: 1,

@@ -269,6 +269,7 @@ export const rankFailures = (failures: EvalFailure[]): EvalFailure[] =>
 
 export interface SetRun<T> {
   results: T[];
+  selectedIds?: string[];
   status?: EvalSetResult['status'];
   note?: string | null;
   spentPence: number;
@@ -300,16 +301,24 @@ export function scoreRun(input: BoardInput): { board: EvalScoreboard; failures: 
   const sets: EvalSetResult[] = [];
   const row = (
     set: EvalSet,
-    run: SetRun<unknown> | null,
+    run: SetRun<{ id: string }> | null,
     items: number,
     passed: number,
     outside: number,
-  ): EvalSetResult =>
-    run
+  ): EvalSetResult => {
+    const returned = new Set(run?.results.map((r) => r.id));
+    const missing = [...new Set(run?.selectedIds ?? [])].filter((id) => !returned.has(id));
+    for (const id of missing)
+      failures.push({ set, id, misses: ['incomplete'], detail: 'selected item did not produce a result' });
+    return run
       ? {
           set,
-          status: run.status ?? (passed + outside === items ? 'passed' : 'failed'),
-          items,
+          status: missing.length
+            ? run.status === 'spend_stopped'
+              ? 'spend_stopped'
+              : 'error'
+            : (run.status ?? (passed + outside === items ? 'passed' : 'failed')),
+          items: items + missing.length,
           passed,
           outside,
           // The scripted models' records carry a notional cost; the gate spends nothing.
@@ -327,6 +336,7 @@ export function scoreRun(input: BoardInput): { board: EvalScoreboard; failures: 
           durationMs: 0,
           note: null,
         };
+  };
 
   const golden = input.golden;
   if (golden) {
@@ -365,7 +375,8 @@ export function scoreRun(input: BoardInput): { board: EvalScoreboard; failures: 
       finishLine(counted.map(sweepConversation)).pass &&
       counted.every((r) => !finishLineMisses(r).includes('incomplete_evaluation'));
     const result = row('sweep', sweep, sweep.results.length, passed, outside);
-    if (input.tier === 'live' && !sweep.status) result.status = live ? 'passed' : 'failed';
+    if (input.tier === 'live' && !sweep.status && result.status !== 'error')
+      result.status = live ? 'passed' : 'failed';
     sets.push(result);
   } else sets.push(row('sweep', null, 0, 0, 0));
 

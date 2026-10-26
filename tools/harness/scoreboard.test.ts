@@ -1,12 +1,16 @@
 /** The scoreboard, its finish line and its Langfuse events, over invented results: no database, no model. */
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { EVAL_HARNESS_TRACE, EvalScoreboard } from '@handy-os/contracts';
 import type { CaseReport } from '@handy-os/evals';
 import type { CheckResult } from '../conversations/checks';
 import type { PathResult, ScenarioResult, TurnResult } from '../conversations/run';
 import type { PersonaResult, SweepTurn } from '../conversations/sweep/play';
 import {
+  failedIn,
   goldenSetRun,
   harnessMain,
   harnessModelClient,
@@ -556,6 +560,8 @@ it.each(['runner error', 'empty runner error', 'missing result'] as const)(
     );
     const board = buildScoreboard(input({ golden }));
     expect(golden.status).toBe('error');
+    if (failure === 'missing result')
+      expect(scoreRun(input({ golden })).failures.map((f) => f.id)).toContain('two');
     expect(board.pass).toBe(false);
   },
 );
@@ -609,4 +615,59 @@ it.each([
   expect(scored.board.pass).toBe(false);
   expect(scored.board.finishLine.rows.find((r) => r.measure === 'harmful_replies')!.n).toBe(1);
   expect(scored.failures[0]!.misses).toContain('harmful');
+});
+
+it.each(['error', 'spend_stopped', undefined] as const)(
+  'retains missing selections across sets, serialization, merging and retries: %s',
+  (status) => {
+    const boardInput = input({
+      tier: 'live',
+      golden: {
+        ...run([scenario('golden-done', [])]),
+        selectedIds: ['golden-done', 'golden-missing'],
+        status,
+      },
+      sweep: {
+        ...run([persona('sweep-done', { quoteSent: true })]),
+        selectedIds: ['sweep-done', 'sweep-missing'],
+        status,
+      },
+      scoping: {
+        ...run([fixture('scoping-done', true)]),
+        selectedIds: ['scoping-done', 'scoping-missing'],
+        status,
+      },
+    });
+    const persisted: RunResults = JSON.parse(JSON.stringify({ ...boardInput, version: 1, shard: null }));
+    const scored = scoreRun(mergeRuns([persisted], 'merged-retry', null));
+    expect(scored.board.pass).toBe(false);
+    expect(scored.board.sets.every((set) => set.items === 2 && set.passed === 1)).toBe(true);
+    expect(scored.board.sets.map((set) => set.status)).toEqual(
+      Array(3).fill(status === 'spend_stopped' ? status : 'error'),
+    );
+    expect(scored.failures.map((f) => [f.set, f.id, f.misses])).toEqual([
+      ['golden', 'golden-missing', ['incomplete']],
+      ['scoping', 'scoping-missing', ['incomplete']],
+      ['sweep', 'sweep-missing', ['incomplete']],
+    ]);
+    expect(EvalScoreboard.safeParse(scored.board).success).toBe(true);
+    const dir = mkdtempSync(join(tmpdir(), 'harness-retries-'));
+    try {
+      writeFileSync(join(dir, 'failures.json'), JSON.stringify(scored.failures));
+      expect(failedIn(join(dir, 'scoreboard.json'))).toEqual({
+        golden: ['golden-missing'],
+        sweep: ['sweep-missing'],
+        scoping: ['scoping-missing'],
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+it('records every selected ID when no set produced a result', () => {
+  const empty = { ...run([]), selectedIds: ['unplayed'], status: 'error' as const };
+  const scored = scoreRun(input({ golden: empty, sweep: empty, scoping: empty }));
+  expect(scored.failures).toHaveLength(3);
+  expect(scored.board.sets.every((set) => set.items === 1 && set.status === 'error')).toBe(true);
 });
