@@ -149,7 +149,7 @@ describe('the follow-up to a bare hello (ruling 281)', () => {
     await queuePass();
     expect(sentTo(phone)).toEqual([]);
     const jobs = await t.admin(
-      "select status, attempts from queue.jobs where business_id=$1 and dedupe_key=$2",
+      'select status, attempts from queue.jobs where business_id=$1 and dedupe_key=$2',
       [business.businessId, `greeting_follow_up:${hi.turnId}`],
     );
     expect(jobs).toEqual([{ status: 'pending', attempts: 1 }]);
