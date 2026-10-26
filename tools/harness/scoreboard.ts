@@ -287,7 +287,8 @@ export function scoreRun(input: BoardInput): { board: EvalScoreboard; failures: 
           items,
           passed,
           outside,
-          spentPence: Math.round(run.spentPence * 100) / 100,
+          // The scripted models' records carry a notional cost; the gate spends nothing.
+          spentPence: input.tier === 'gate' ? 0 : Math.round(run.spentPence * 100) / 100,
           durationMs: Math.round(run.durationMs),
           note: run.note ?? null,
         }
