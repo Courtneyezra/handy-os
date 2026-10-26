@@ -2520,3 +2520,24 @@ it('the gate taxonomy and the reopen rule name the same open answers', async () 
   const { OPEN_FIELD_VALUES } = await import('@handy-os/domain');
   expect([...OPEN_FIELD_VALUES]).toEqual([...GATE_OPEN_VALUES]);
 });
+
+// The sweep rerun (26 Oct 2026): "missing wall_type" alone left the agent recording the same guess.
+it('names a field recorded too unsure to price on, and what to record when the customer cannot say', async () => {
+  const c = leadCase({
+    brief: {
+      category: 'shelving',
+      fields: {
+        job_type: { value: 'put up shelves', confidence: 0.95, evidence: 1 },
+        postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 },
+        wall_type: { value: 'plasterboard', confidence: 0.75, evidence: 1 },
+      },
+      questions: [],
+    },
+  });
+  const ctx = toolContext(c, {
+    ports: { knowledge: () => [], gate: () => ({ pass: false, missing: ['wall_type'] }) },
+  });
+  const run = await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx);
+  expect(run.refused).toMatch(/wall_type \(recorded "plasterboard" at 0\.75, too unsure to price on/);
+  expect(run.refused).toMatch(/record not_known/);
+});

@@ -607,6 +607,23 @@ function scopingVerdict(
 
 const RE_POSTCODE_ASK = /\bpost\s?code\b/i;
 
+/**
+ * The gate's missing fields with what the brief already holds for each: a field recorded too unsure
+ * to price on is named with its value and confidence, and what to do when the customer can say no
+ * more. Without it the agent read "missing wall_type", recorded the same guess again and looped
+ * (the sweep rerun, 26 Oct 2026: "plasterboard I reckon" at 0.75, twelve turns, no quote).
+ */
+function missingWhy(c: LeadCase, missing: readonly string[]): string {
+  return missing
+    .map((key) => {
+      const held = c.brief.fields[key];
+      return held
+        ? `${key} (recorded "${String(held.value)}" at ${held.confidence}, too unsure to price on: confirm it, or if the customer cannot say for sure, record not_known for the handyman to check on arrival)`
+        : key;
+    })
+    .join(', ');
+}
+
 /** The weekday a diary date falls on, in words. */
 function weekdayOf(date: string): string {
   return WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()]!;
@@ -1452,7 +1469,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         : undefined;
     if (unscoped && !unscoped.pass)
       return refuse(
-        `the quote cannot follow yet: the brief still needs ${unscoped.missing.join(', ') || 'its category'}. Say you will price it once you have that, and ask for it, instead of saying the quote will follow`,
+        `the quote cannot follow yet: the brief still needs ${missingWhy(c, unscoped.missing) || 'its category'}. Say you will price it once you have that, and ask for it, instead of saying the quote will follow`,
       );
     // A claim about the business stands only on an approved entry the reply cites (rulings 140, 267).
     const claim = safety
@@ -1553,7 +1570,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       const gate = ctx.ports.gate(c.brief, c);
       if (!gate.pass)
         return refuse(
-          `the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}${
+          `the gate does not pass yet: missing ${missingWhy(c, gate.missing) || 'fields'}${
             questionAfterPostcode(c)?.answered
               ? `. Your one question after the postcode is answered (ruling 268): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
               : ''

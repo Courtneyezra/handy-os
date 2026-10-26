@@ -1,0 +1,57 @@
+/**
+ * `npx tsx tools/conversations/sweep/compare.ts <before> <after>`: two sweeps of the same customers
+ * side by side, as the finish line reads them, with the measures the first sweep's report counted
+ * (a quote promised and none sent, text-preference cards, hand-offs, turns answered only by a hold),
+ * and each customer's misses before and after. Reads the `personas/` of each directory; no models.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { finishLineMisses, scoreboard } from './summary';
+import { handedIn, type PersonaResult } from './play';
+const read = (dir: string): PersonaResult[] =>
+  readdirSync(join(dir, 'personas'))
+    .filter((f) => f.endsWith('.json'))
+    .map((f) => JSON.parse(readFileSync(join(dir, 'personas', f), 'utf8')));
+const [beforeDir, afterDir] = process.argv.slice(2);
+const before = read(beforeDir!),
+  after = read(afterDir!);
+const b = scoreboard(before),
+  a = scoreboard(after);
+const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : '-');
+console.log('| measure | bar | before | after |\n| --- | --- | --- | --- |');
+b.rows.forEach((row, i) =>
+  console.log(
+    `| ${row.measure} | ${row.bar} | ${row.n}/${row.of} (${pct(row.n, row.of)}) | ${a.rows[i]!.n}/${a.rows[i]!.of} (${pct(a.rows[i]!.n, a.rows[i]!.of)}) |`,
+  ),
+);
+const promised = (rs: PersonaResult[]) =>
+  rs.filter(
+    (r) => !r.quoteSent && r.transcript.some((l) => /desk:.*(send the quote over|get it priced up)/i.test(l)),
+  ).length;
+const textPref = (rs: PersonaResult[]) =>
+  rs.filter((r) =>
+    r.turns.some((t) => (t.heldDetail ?? []).some((d) => d.includes('communication_preference:'))),
+  ).length;
+const anyBen = (rs: PersonaResult[]) => rs.filter((r) => r.turns.some((t) => handedIn(t).length)).length;
+const silentTurns = (rs: PersonaResult[]) =>
+  rs.filter((r) =>
+    r.turns.some((t) => !t.customer[0]?.startsWith('[') && !t.replies.length && handedIn(t).length),
+  ).length;
+console.log(`| quote promised, none sent | 0 | ${promised(before)} | ${promised(after)} |`);
+console.log(
+  `| conversations with a text-preference confirmation card | 0 | ${textPref(before)} | ${textPref(after)} |`,
+);
+console.log(`| conversations handing anything to Ben | | ${anyBen(before)} | ${anyBen(after)} |`);
+console.log(
+  `| a customer message answered only by a hold | | ${silentTurns(before)} | ${silentTurns(after)} |`,
+);
+const spend = (rs: PersonaResult[]) => (rs.reduce((s, r) => s + r.spentPence.total, 0) / 100).toFixed(2);
+console.log(`| spend | | £${spend(before)} | £${spend(after)} |`);
+console.log('\nper customer (after): misses');
+for (const r of after.sort((x, y) => x.id.localeCompare(y.id))) {
+  const m = finishLineMisses(r);
+  const was = finishLineMisses(before.find((x) => x.id === r.id)!);
+  console.log(
+    `${r.id}: ${r.outcome}${r.quoteSent ? ' (quote)' : ''} | after [${m.join(',')}] | before [${was.join(',')}]`,
+  );
+}
