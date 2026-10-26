@@ -1,0 +1,70 @@
+name: Evaluation harness, live
+
+# The evaluation harness against the real models (tools/harness/README.md): the golden conversations,
+# the sweep's first round (every twist once) and the scoping fixtures, played in parallel under one
+# spend guard and its per-run cap, the scoreboard sent to Langfuse. Nightly on main, and on demand
+# when a batch of messaging work lands (Actions > Evaluation harness, live > Run workflow, or
+# `gh workflow run evals-harness-live.yml -f max_gbp=20`). Needs the OPENROUTER_API_KEY secret (the
+# product's gateway route, so photo and video description works) and the LANGFUSE_PUBLIC_KEY and
+# LANGFUSE_SECRET_KEY secrets, with LANGFUSE_BASE_URL as a repository variable when it is not the EU
+# cloud. Without a model key it says so and spends nothing.
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      max_gbp:
+        description: The run's spend cap in pounds
+        default: '20'
+      sweep_limit:
+        description: How many sweep customers, from the first (31 is every twist once)
+        default: '31'
+      sets:
+        description: Which sets, comma separated
+        default: golden,sweep,scoping
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-harness-live
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: golden, sweep and scoping, live, in parallel
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: key
+        run: echo "present=${{ secrets.OPENROUTER_API_KEY != '' }}" >> "$GITHUB_OUTPUT"
+      - if: steps.key.outputs.present != 'true'
+        run: echo "No OPENROUTER_API_KEY secret; the live harness did not run and nothing was spent." >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.key.outputs.present == 'true'
+        run: >-
+          pnpm evals --tier live --concurrency 8 --out eval-results/harness/live
+          --sets "${SETS}" --sweep-limit "${SWEEP_LIMIT}" --max-run-gbp "${MAX_GBP}" --max-day-gbp "${MAX_GBP}"
+        env:
+          SETS: ${{ inputs.sets || 'golden,sweep,scoping' }}
+          SWEEP_LIMIT: ${{ inputs.sweep_limit || '31' }}
+          MAX_GBP: ${{ inputs.max_gbp || vars.EVALS_LIVE_MAX_GBP || '20' }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+          LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+          LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL }}
+      - if: always() && steps.key.outputs.present == 'true'
+        run: cat eval-results/harness/live/scoreboard.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.key.outputs.present == 'true'
+        with:
+          name: harness-live-scoreboard
+          path: eval-results/harness/live/
+          retention-days: 30

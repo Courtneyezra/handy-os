@@ -34,7 +34,8 @@ export const CONVERSATIONS_KIND = 'golden-conversations';
 export const MESSAGING_BUDGET = {
   pence: 10000,
   since: '2026-10-23T00:00:00Z',
-  kinds: [CONVERSATIONS_KIND, 'local-messaging-bench', 'messaging-sweep'],
+  // The evaluation harness's live runs (tools/harness, `pnpm evals --tier live`) draw on it too.
+  kinds: [CONVERSATIONS_KIND, 'local-messaging-bench', 'messaging-sweep', 'eval-harness'],
 } as const;
 
 /** What the runs that draw on the messaging budget have booked on the machine's ledger since it began. */

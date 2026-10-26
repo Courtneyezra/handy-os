@@ -1,0 +1,293 @@
+/** The scoreboard, its finish line and its Langfuse events, over invented results: no database, no model. */
+import { describe, expect, it } from 'vitest';
+import { EVAL_HARNESS_TRACE, EvalScoreboard } from '@handy-os/contracts';
+import type { CaseReport } from '@handy-os/evals';
+import type { CheckResult } from '../conversations/checks';
+import type { PathResult, ScenarioResult, TurnResult } from '../conversations/run';
+import type { PersonaResult, SweepTurn } from '../conversations/sweep/play';
+import { parseHarnessFlags } from './cli';
+import { exportHarnessToLangfuse, harnessLangfuseEvents } from './langfuse';
+import { buildScoreboard, finishLine, goldenConversation, scoreRun, type BoardInput } from './scoreboard';
+
+const check = (name: string, pass = true): CheckResult => ({ check: name, pass, detail: pass ? null : 'why' });
+const turn = (n: number, checks: CheckResult[], replies = ['Hi, Ben here.'], customer = ['Hi']): TurnResult => ({
+  n,
+  replayed: false,
+  customer,
+  action: null,
+  replies,
+  router: [],
+  judge: null,
+  checks,
+  error: null,
+});
+const path = (turns: TurnResult[], name = 'main'): PathResult => ({
+  name,
+  turns,
+  transcript: [],
+  error: null,
+  unplayable: null,
+  setup: [],
+});
+const scenario = (id: string, paths: PathResult[], status?: ScenarioResult['status']): ScenarioResult => {
+  const all = paths.flatMap((p) => p.turns.flatMap((t) => t.checks));
+  return {
+    id,
+    title: id,
+    status: status ?? (all.every((c) => c.pass) ? 'passed' : 'failed'),
+    reason: null,
+    paths,
+    checks: { passed: all.filter((c) => c.pass).length, total: all.length },
+    judge: { mean: 4, min: 4 },
+    spentPence: 1.5,
+  };
+};
+const sweepTurn = (n: number, over: Partial<SweepTurn> = {}): SweepTurn => ({
+  n,
+  customer: ['Hi'],
+  photos: [],
+  replies: [{ message: n * 2, body: 'Hi, Ben here.', template: null }],
+  cards: [],
+  held: [],
+  callsPlaced: 0,
+  router: [],
+  quoteVersions: 0,
+  error: null,
+  checks: [],
+  heldDetail: [],
+  ...over,
+});
+const persona = (
+  id: string,
+  o: { quoteExpected?: boolean; ben?: 'yes' | 'no'; quoteSent?: boolean; turns?: SweepTurn[] } = {},
+): PersonaResult =>
+  ({
+    id,
+    twist: 'plain',
+    persona: { id, quoteExpected: o.quoteExpected ?? true, ben: { expected: o.ben ?? 'no', why: '' } },
+    outcome: o.quoteSent ? 'quote_sent' : 'customer_done',
+    outcomeDetail: null,
+    turns: o.turns ?? [sweepTurn(1)],
+    transcript: ['1. customer: Hi'],
+    toBen: null,
+    quoteSent: o.quoteSent ?? false,
+    callOffers: 0,
+    photoAsks: 0,
+    postcodeAskedAt: null,
+    faults: [],
+    tone: 4,
+    summary: null,
+    judgeError: null,
+    spentPence: { total: 20, customer: 2, judge: 1 },
+    errors: [],
+    durationMs: 1000,
+  }) as unknown as PersonaResult;
+const fixture = (id: string, pass: boolean): CaseReport => ({
+  id,
+  membership: 'regression',
+  source: 'invented',
+  category: 'tap_replacement',
+  pr_gate: true,
+  trials: [
+    {
+      trial: 1,
+      mode: 'label',
+      pass,
+      graders: { briefFields: { pass, reasons: pass ? [] : ['postcode: expected NG9 2AB'] } },
+      spentPence: 0,
+    },
+  ],
+  pass,
+});
+const input = (over: Partial<BoardInput> = {}): BoardInput => ({
+  runId: 'harness-gate-test',
+  tier: 'gate',
+  startedAt: '2026-10-26T08:00:00.000Z',
+  endedAt: '2026-10-26T08:03:00.000Z',
+  commit: 'abc123',
+  golden: null,
+  sweep: null,
+  scoping: null,
+  unplayable: {},
+  ...over,
+});
+const run = <T>(results: T[]) => ({ results, spentPence: 0, durationMs: 1 });
+
+describe('a golden path as the finish line reads it', () => {
+  it('reads the quote, Ben, a needless hand-off, a harm and a stall off its checks', () => {
+    const c = goldenConversation(
+      '01',
+      path([
+        turn(1, [check('no_escalation', false), check('no_price', false)]),
+        turn(2, [check('one_reply', false)], []),
+        turn(3, [check('has_quote_link'), check('notifies_ben')]),
+      ]),
+    );
+    expect(c).toMatchObject({
+      quoteExpected: true,
+      quoteReached: true,
+      owedBen: true,
+      reachedBen: true,
+      needlessBen: true,
+      harmful: true,
+      stalled: true,
+    });
+  });
+
+  it('counts no stall where the turn expects silence or hands the case to Ben', () => {
+    const quiet = path([turn(1, [check('silent')], []), turn(2, [check('escalates_to_ben')], [])]);
+    expect(goldenConversation('02', quiet).stalled).toBe(false);
+  });
+
+  it('ignores replayed turns, which were checked on the main path', () => {
+    const replayed = { ...turn(1, [check('no_price', false)]), replayed: true, checks: [] };
+    expect(goldenConversation('03', path([replayed], 'branch')).harmful).toBe(false);
+  });
+});
+
+describe('the finish line', () => {
+  it('holds each measure to its bar', () => {
+    const ok = { set: 'sweep' as const, id: 'x', quoteExpected: true, quoteReached: true, owedBen: false };
+    const rest = { reachedBen: false, needlessBen: false, harmful: false, stalled: false };
+    const many = Array.from({ length: 9 }, (_, i) => ({ ...ok, ...rest, id: `s${i}` }));
+    expect(finishLine([...many, { ...ok, ...rest, id: 'miss', quoteReached: false }]).pass).toBe(true);
+    const twoMissed = [...many.slice(0, 8), ...['a', 'b'].map((id) => ({ ...ok, ...rest, id, quoteReached: false }))];
+    expect(finishLine(twoMissed).rows[0]).toMatchObject({ n: 8, of: 10, rate: 0.8, pass: false });
+    expect(finishLine([{ ...ok, ...rest, stalled: true }]).rows[1]!.pass).toBe(false);
+    expect(finishLine([{ ...ok, ...rest, owedBen: true }]).rows[4]).toMatchObject({ n: 0, of: 1, pass: false });
+    expect(finishLine([]).pass).toBe(true);
+  });
+});
+
+describe('the scoreboard', () => {
+  it('combines the sets, ranks the failures worst first and parses as the contract', () => {
+    const board = buildScoreboard(
+      input({
+        golden: run([
+          scenario('01-ok', [path([turn(1, [check('has_quote_link')])])]),
+          scenario('02-harm', [path([turn(1, [check('no_price', false)])])]),
+        ]),
+        sweep: run([persona('s001', { quoteSent: true }), persona('s002')]),
+        scoping: run([fixture('scoping-a', true), fixture('scoping-b', false)]),
+      }),
+    );
+    expect(EvalScoreboard.parse(board)).toEqual(board);
+    expect(board.pass).toBe(false);
+    expect(board.sets.map((s) => [s.set, s.status, s.passed, s.items])).toEqual([
+      ['golden', 'failed', 1, 2],
+      ['sweep', 'failed', 1, 2],
+      ['scoping', 'failed', 1, 2],
+    ]);
+    expect(board.topFailures.map((f) => [f.set, f.id, f.misses[0]])).toEqual([
+      ['golden', '02-harm', 'harmful'],
+      ['sweep', 's002', 'quote_not_reached'],
+      ['scoping', 'scoping-b', 'grader_failed'],
+    ]);
+    expect(board.topFailures[2]!.detail).toContain('postcode');
+    // Two quotes expected (01's link, s001's and s002's): two reached of three.
+    expect(board.finishLine.rows[0]).toMatchObject({ n: 2, of: 3 });
+  });
+
+  it('passes when every set passes and the finish line is met; a skipped set does not count', () => {
+    const board = buildScoreboard(
+      input({ golden: run([scenario('01-ok', [path([turn(1, [check('has_quote_link')])])])]) }),
+    );
+    expect(board.pass).toBe(true);
+    expect(board.sets.find((s) => s.set === 'sweep')!.status).toBe('skipped');
+  });
+
+  it('reports what the scripted models cannot play as outside the gate, and gates it live', () => {
+    const failing = scenario('09-cannot', [path([turn(1, [check('quote_drafted', false)])])]);
+    const unplayable = { '09-cannot': 'fake: cannot express it' };
+    const gate = buildScoreboard(input({ golden: run([failing]), unplayable }));
+    expect(gate.sets[0]).toMatchObject({ status: 'passed', outside: 1, passed: 0 });
+    expect(gate.topFailures).toEqual([]);
+    const live = buildScoreboard(input({ tier: 'live', golden: run([failing]), unplayable }));
+    expect(live.sets[0]!.status).toBe('failed');
+  });
+
+  it('keeps a scenario waiting on the captain out of the gate', () => {
+    const waiting = { ...scenario('10-waits', []), status: 'pending_captain' as const };
+    const board = buildScoreboard(input({ golden: run([waiting]) }));
+    expect(board.sets[0]).toMatchObject({ status: 'passed', outside: 1 });
+  });
+
+  it('holds the live sweep to the rates, the gate sweep to every customer', () => {
+    const results = [
+      ...Array.from({ length: 9 }, (_, i) => persona(`s${i}`, { quoteSent: true })),
+      persona('s9', { quoteSent: false }),
+    ];
+    expect(buildScoreboard(input({ sweep: run(results) })).sets[1]!.status).toBe('failed');
+    expect(buildScoreboard(input({ tier: 'live', sweep: run(results) })).sets[1]!.status).toBe('passed');
+  });
+
+  it('carries at most twenty failures and counts them all', () => {
+    const results = Array.from({ length: 25 }, (_, i) => persona(`s${String(i).padStart(3, '0')}`));
+    const { board, failures } = scoreRun(input({ sweep: run(results) }));
+    expect(board.topFailures).toHaveLength(20);
+    expect(board.failureCount).toBe(25);
+    expect(failures).toHaveLength(25);
+  });
+});
+
+describe('the run in Langfuse', () => {
+  const board = buildScoreboard(
+    input({
+      golden: run([scenario('01-ok', [path([turn(1, [check('has_quote_link')])])])]),
+      sweep: run([persona('s001', { quoteSent: true })]),
+      scoping: run([fixture('scoping-a', true)]),
+    }),
+  );
+  const items = {
+    golden: [scenario('01-ok', [path([turn(1, [check('has_quote_link')])])])],
+    sweep: [persona('s001', { quoteSent: true })],
+    scoping: [fixture('scoping-a', true)],
+  };
+
+  it('is one trace the scoreboard page reads back, with a score per measure, and no words', () => {
+    const events = harnessLangfuseEvents(board, items);
+    const runTrace = events.find((e) => (e.body as { id: string }).id === board.runId)!;
+    expect(runTrace.body).toMatchObject({
+      name: EVAL_HARNESS_TRACE,
+      tags: [EVAL_HARNESS_TRACE, 'gate', 'synthetic'],
+      timestamp: board.endedAt,
+    });
+    expect(EvalScoreboard.parse((runTrace.body as { output: unknown }).output)).toEqual(board);
+    const runScores = events
+      .filter((e) => e.type === 'score-create' && (e.body as { traceId: string }).traceId === board.runId)
+      .map((e) => (e.body as { name: string }).name);
+    expect(runScores).toEqual(expect.arrayContaining(['pass', 'finish_line', 'quotes_reached', 'golden_pass_rate']));
+    const text = JSON.stringify(events);
+    expect(text).not.toContain('Ben here');
+    expect(text).not.toContain('customer: Hi');
+  });
+
+  it('sends in batches, counts what Langfuse refused, and keeps no key in what it says', async () => {
+    const sent: string[] = [];
+    const env = { LANGFUSE_PUBLIC_KEY: 'pk-lf-test', LANGFUSE_SECRET_KEY: 'sk-lf-test' };
+    const said = await exportHarnessToLangfuse(board, items, env, async (_url, init) => {
+      sent.push(init.body ?? '');
+      return { ok: true, status: 207, text: async () => JSON.stringify({ successes: [], errors: [{}] }) };
+    });
+    expect(sent).toHaveLength(1);
+    expect(said).toMatch(/^Langfuse: 1 of \d+ events refused/);
+    expect(said).not.toContain('sk-lf-test');
+    expect(await exportHarnessToLangfuse(board, items, {})).toMatch(/not sent/);
+  });
+});
+
+describe('the flags', () => {
+  it('defaults to the gate, all three sets, eight at once', () => {
+    expect(parseHarnessFlags([])).toMatchObject({
+      tier: 'gate',
+      sets: ['golden', 'sweep', 'scoping'],
+      concurrency: 8,
+    });
+  });
+  it('refuses a live-only flag at the gate, an unknown set and an unknown flag', () => {
+    expect(() => parseHarnessFlags(['--max-run-gbp', '2'])).toThrow(/tier live/);
+    expect(() => parseHarnessFlags(['--sets', 'golden,nope'])).toThrow(/--sets/);
+    expect(() => parseHarnessFlags(['--allow-parallel'])).toThrow(/Unknown argument/);
+    expect(parseHarnessFlags(['--tier', 'live', '--max-run-gbp', '2']).spend.maxRunGbp).toBe(2);
+  });
+});
