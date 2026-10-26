@@ -151,7 +151,7 @@ query capabilities and cross-case preference transfer are not added here.
 Every model call goes through OpenRouter (`src/models/gateway.ts`) by default, and
 `OPENROUTER_API_KEY` is the one model key. That covers the case router, the lead agent's tool loop,
 the specialists, the composer, the quote agent, the opt-out classifier, brief extraction, call facts,
-and photo and video description, which goes to Gemini. Every gateway call carries `DATA_POLICY`.
+and photo and video description, which goes to Gemini. Customer-bearing gateway calls carry `DATA_POLICY`; [product searches](#product-links) have a restricted-query exception.
 Only the router and the specialists send the gateway a fallback model list. The composer and the
 lead agent never do, because their words reach the customer. A lead-agent round that called tools
 gets the model's reasoning back with the tool results, as the gateway requires.
@@ -280,6 +280,12 @@ below names the test or journey that proves it.
   ladder's launch level; every other move a person's or a payment's. A turn keeps the final value and evidence for each fact key, however many brief updates repeat it. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts), [`questions.test.ts`](src/tools/lead/questions.test.ts)
   and the bench transcripts in [`desk-turn.test.ts`](src/turn/desk-turn.test.ts).
+  A quote promise requires a successful move to `ready` on that turn. After drafting, the
+  worker's coverage port uses the existing matcher's eligibility (area, skill, engagement and
+  capacity). If nobody is eligible, the draft is held for Ben and the reply says the desk will
+  come back to the customer. Extraction that returns the case to scoping or a draft that cannot
+  proceed strips the quote promise; if nothing remains, the turn is held for Ben rather than
+  silently abandoned. Proved by `src/turn/desk-turn.test.ts` and the worker's `src/lead-agent.test.ts`.
 - **The house rules.** The business's own settings for its taste and policy
   (`HOUSE_RULE_SETTINGS` in `packages/contracts`, read each turn by `readHouseRules` in
   `packages/desk`, so a change holds from the next turn) are rendered as a block after the stable
@@ -489,8 +495,8 @@ customer's messages since anyone else last wrote.
   is one call in the model layer (`search`, [`layer.ts`](src/models/layer.ts)) on the router's Haiku:
   direct, Anthropic's `web_search_20250305` tool; through the gateway, the web plugin on its native
   engine, which is Anthropic's search for a Claude model, under `SEARCH_DATA_POLICY`: do-not-train
-  without zero retention only for queries accepted by the product-vocabulary check; other queries retain the full data policy. No endpoint that runs the web
-  plugin retains nothing (26 Oct 2026; every other call keeps `DATA_POLICY`); the standby takes it
+  without zero retention only for queries accepted by the product-vocabulary check; other queries retain the full data policy.
+  The standby takes it
   when the gateway cannot be reached. The direct route caps each call at one search; the gateway
   requests three results via its native plugin, without a provider search-use cap. Search tokens and the
   $10-a-thousand search fee are on its record, on the turn's calls and on the spend meter; a gateway
@@ -548,9 +554,10 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   ([`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts): every such fixture is routed
   with no model call).
 - **Belts.** A complaint, safety or legal content and an urgent job are read in code from the
-  message's own words (`belts.ts`). A belt only ever raises the reading: `complaint` over another
-  customer intent, the urgency to its own level. So recall on complaints and urgent jobs rests on
-  code. Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), including the
+  message's own words (`belts.ts`). A belt raises `complaint` over another customer intent and urgency to its own level.
+  A confident customer-intent reading can dismiss an implied complaint that only names earlier
+  work and a later failure; an explicitly stated complaint, or an unsure or failed reading, keeps
+  the complaint belt. Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), including the
   ordinary jobs a belt must not fire on (weather, the name Sue, insurance liability questions and
   positive attendance). The same outcome table covers contextual legal threats, including an
   instructed solicitor acting against the business, and accepted over-escalations. The binding test
@@ -643,8 +650,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   [fresh-enquiry-attaches-and-opens-a-case](../evals/v1/fresh-enquiry-attaches-and-opens-a-case.json).
 
 - **Escalation.** Low confidence outside the greeting, scoping-continuation and acknowledgement exceptions above,
-  a complaint, safety or legal content, and urgency go to Ben's queue before any reply beyond an
-  acknowledgement (`escalate.ts`). A failed reading counts as no
+  a complaint, safety or legal content, and emergencies go to Ben's queue before any reply beyond an
+  acknowledgement (`escalate.ts`). An urgent job without an emergency gets a card for Ben without
+  holding the normal reply; an urgent reading with emergency words still holds. A failed reading counts as no
   confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
   desk honours it through `TurnOptions.escalation`: an escalated complaint gets the existing
   reviewed `complaint` line; a safety emergency (`safetyEmergencyIn`) gets the fixed safety line
@@ -656,8 +664,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   can answer. The complaint wording is also proved by the V1 `complaint` journey; the safety line
   by [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and
   [`guards.test.ts`](../desk/src/guards.test.ts). While the case already has a `router_escalation`
-  hold open, a later escalated message joins it without `escalation_ack` again; a complaint or
-  safety line still goes. Between several open cases, while the conversation's escalation card is
+  hold open, a later escalated message joins it and gets `escalation_ack` again, except when
+  Ben last wrote himself or the already-acknowledged case only has low-confidence escalation.
+  A complaint or safety line still goes. Between several open cases, while the conversation's escalation card is
   open and its message still waits for a job, a later escalated message that names no one case joins
   the same hold and card without another acknowledgement. The card names the latest message and
   retains the highest urgency and its original raised time. A complaint or safety emergency gets
@@ -819,12 +828,13 @@ queue until the review is decided. The resolution event records the decision.
 Each newly recorded CALL withdrawal or call permission atomically queues
 `communication.confirm_preference`, deduplicated by its consent row, including Ben-confirmed
 withdrawals. The ordinary
-worker queue runs the existing composer and outbound gate independently of intake
-diversions. The original source, contact revision and scope version fence sends.
-The decision record links the consent, source and actual send receipt or block;
-blocked composition or delivery remains held with its actual reason. Human
-control suppresses automated replies. SMS template and channel-window rules
-remain in force, so a recorded preference does not imply a delivered confirmation.
+worker queue sends the fixed line directly through the outbound gate independently of intake
+diversions. A reply to an earlier call offer skips the separate confirmation. The original source,
+contact revision and scope version fence sends. The decision record links the consent, source and
+actual send receipt, skip or block. A blocked channel-preference line alone creates no recovery
+card; failed, pending or unknown delivery does, as does a blocked all-contact stop confirmation.
+Human control suppresses automated replies. SMS template and channel-window rules remain in force,
+so a recorded preference does not imply a delivered confirmation.
 Phrase examples are retained in `tools/v1/communication-fixtures.json`; deterministic
 tests exercise explicit structured verdicts and the carrier-keyword boundary.
 Guarded fixture accuracy and M1/M2 live replay, the outer full suite, independent

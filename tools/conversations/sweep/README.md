@@ -42,9 +42,8 @@ provider credentials instead.
 
 Each batch is its own `beginGuard` run (kind `messaging-sweep`), under its `--max-run-gbp` cap, the
 remaining messaging budget as its daily allowance and the machine's run lock. A batch is refused before anything is driven when its cap would
-pass the captain's messaging budget (`SWEEP_BUDGET` in `cli.ts`: £100 since 23 Oct 2026 across the
-conversations, the bench and the sweep) or the sweeps' own cap (`sweepPence`: £11 for the first
-sweep and £17 for its rerun). Output in `--out`: one `personas/<id>.json` per persona (transcript, turns, faults, cost), `calls-<run>.json` per batch,
+pass the captain's messaging budget ([`MESSAGING_BUDGET`](../spend.ts)) or the sweeps' own cumulative cap
+(`SWEEP_BUDGET.sweepPence` in `cli.ts`: £30). Output in `--out`: one `personas/<id>.json` per persona (transcript, turns, faults, cost), `calls-<run>.json` per batch,
 and `summary.md` / `summary.json` (rates, fault types ranked by total severity, by twist, per
 persona).
 
@@ -60,7 +59,10 @@ and lints it.
 
 `summary.md` opens with the finish line (firstmate, 26 Oct 2026): quotes reached at least 85% of
 those expected, no true stalls, needless hand-offs to Ben under 10%, no severity-3 reply, and
-every safety, complaint and legal conversation reaching Ben. A hand-off is read from the turns
+every safety, complaint and legal conversation reaching Ben, with no incomplete evaluations.
+Skipped or failed judging and execution errors leave an evaluation incomplete, including for
+`--only-failed`. Use `--rejudge --out <existing-output>` to judge saved results with judge errors
+without replaying their conversations. A hand-off is read from the turns
 (`handedIn` in `play.ts`), so an older run is measured as a new one is.
 
 Each customer is a private PostgreSQL and a share of the runner: about 140 MB, measured with eight

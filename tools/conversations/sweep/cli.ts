@@ -12,6 +12,7 @@
  *                          the batch holds one run lock and one spend guard
  *   --only-failed <summary.json>  only the customers that run missed the finish line on
  *   --fault t1,t2          with --only-failed, only those whose faults include one of these types
+ *   --rejudge              judge saved results with judge errors, without replaying conversations
  *   --summarise            only rebuild summary.md from the personas already in --out
  */
 import { randomUUID } from 'node:crypto';

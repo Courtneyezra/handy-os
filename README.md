@@ -300,7 +300,7 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   replied to it, nothing more is asked, what is still open is let go for the handyman to confirm on
   arrival, and the quote is drafted (ruling 268). Corrections to existing fields do not reset this
   allowance. See the [quoter guide](packages/agents/README.md#the-quote-agent-wp5) for reopen handling.
-  When the customer’s daily automated reply budget is spent, the request goes to Ben rather than
+  When the customer’s daily automated reply budget of 30 replies, including nudges, is spent, the request goes to Ben rather than
   receiving another automated reply, including for date changes and call acceptance.
   The [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns the one-reminder rule,
   question settlement and the guards on finishing scoping or promising a quote.
@@ -999,6 +999,8 @@ including its variables, retain their punctuation.
   the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.
   Opt-out, routing silence and human control still apply. The [media guide](docs/object-storage.md)
   owns automatic descriptions and the timed review fallback.
+- Simple practical safety or how-to advice can be answered without a knowledge-base entry.
+  Business claims, policy, timing and prices still need approved sources.
 - Prices come only from the customer’s quote, to the penny (ruling 35). Availability comes only
   from the diary and is offered without promising a booking; the customer books on the quote page.
 - No parking, keys, access or who will be in before the job is booked (V1 step 7). Volunteered details are kept.
@@ -1021,9 +1023,8 @@ including its variables, retain their punctuation.
 - An explicit text-only or no-call preference takes effect independently of which desk lane handles
   the message and remains effective on later turns of that case. A later explicit request for a call
   is read by the model: a confident reading records sourced consent allowing calls again before
-  the call path proceeds; uncertain readings follow the communication-review policy above. The fixed
-  preference confirmation also goes on handyman-controlled jobs; human takeover surfaces it for
-  the person to send. A no-call preference blocks calls from Handy; customers can still ring Handy.
+  the call path proceeds; uncertain readings follow the communication-review policy above. A declined call offer gets no separate preference confirmation. Other fixed
+  preference confirmations can also go on handyman-controlled jobs; human control suppresses them. A no-call preference blocks calls from Handy; customers can still ring Handy.
 - Corrections, withdrawal or replacement of quoted work go to human scope review before further
   quote or payment actions. Uncertain changes temporarily withhold those actions; the named owner's
   confirmation that the work is unchanged can restore an approved quote. Confirmed changes require

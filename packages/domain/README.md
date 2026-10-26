@@ -18,7 +18,7 @@ file reviewed like code; a draft until Ben confirms it, PRD.md section 11).
 | The question budget starts at five; once spent the next step is a call or a site visit                              | `src/gate.test.ts`; `fixtures/gate/gate-budget-exhausted.json`, `gate-flatpack-budget-spent.json`  |
 | A category the taxonomy does not know goes to Ben                                                                   | `src/gate.test.ts`                                                                                 |
 | On `odd_jobs` or any multi-job list, each job needs its own kind's `list_fields`; one more question per matched job | `src/gate.test.ts`; `fixtures/gate/gate-odd-jobs-list-*.json`                                      |
-| High-impact open questions reopen the gate with only their fields remaining; low-impact ones do not reopen          | `src/gate.test.ts`; `fixtures/gate/gate-tap-reopened-*.json`; `packages/desk/src/gate.test.ts`     |
+| High-impact questions reopen only their fields, except fields answered `other` or `not_known`; low-impact questions do not reopen          | `src/gate.test.ts`; `fixtures/gate/gate-tap-reopened-*.json`; `packages/desk/src/gate.test.ts`     |
 | A reopened field is met only by evidence recorded after the reopen; a reopen keeps the remaining case budget        | `src/gate.test.ts`                                                                                 |
 | A reopen clears Ben's mark                                                                                          | `src/gate.test.ts`                                                                                 |
 
@@ -38,6 +38,11 @@ owns when the ask is spent and how the quote carries the assumptions.
 The journey that proves the reopen end to end, `packages/evals/v1/gate-reopens-on-quoter-questions.json`,
 is played in `apps/worker/src/v1-journeys.test.ts`: the lead agent's turn reopens the gate on the
 quote agent's draft and asks the customer only the reopened field.
+
+Listed fields accept `other` and `not_known` as well as their named values. Quoter questions about
+those answers become assumptions for the handyman to confirm on arrival, rather than reopening
+scoping or withholding the draft notification. Proved by `src/gate.test.ts` and
+`apps/worker/src/quote-agent-journeys.test.ts`.
 
 Reopened fields retain canonical taxonomy keys. Other field names become slugs of at most 40
 characters, with a question-id suffix when a different question would collide with an existing
