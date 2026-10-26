@@ -183,7 +183,7 @@ function inventPostcode(area: string, district: string): string {
 /** Street suffixes that are not everyday words, matched in any case after a house number. */
 const PLAIN_SUFFIXES =
   'Road|Rd|Street|Lane|Avenue|Ave|Drive|Crescent|Cres|Grove|Gardens|Gdns|Terrace|Mews|Boulevard';
-/** Every suffix, matched only as a capitalised street name. */
+/** All suffixes: numbered streets ignore case; unnumbered streets require capitals. */
 const ALL_SUFFIXES = `${PLAIN_SUFFIXES}|Close|Way|Place|Court|Square|Parade|Vale|St|Dr|Rise|Hill|View|Walk|Row|Green|Park`;
 const RE_STREET_NUMBERED = new RegExp(
   `\\b(\\d{1,4}[a-zA-Z]?),?[ \\t]+((?:[A-Za-z][A-Za-z'-]*[ \\t]+){0,2}[A-Za-z][A-Za-z'-]*)[ \\t]+(${ALL_SUFFIXES})\\b\\.?`,

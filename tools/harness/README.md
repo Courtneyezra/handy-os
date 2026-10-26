@@ -51,11 +51,12 @@ which live is held to the finish line's rates and at the gate to every customer 
   scoreboard by `harness-gate` (`--merge`), the check that decides (`.github/workflows/ci.yml`). What the scripted desk cannot play is named, with why, in
   `FAKE_UNPLAYABLE` (`../conversations/fake.ts`): reported on the scoreboard as outside the gate, and
   held to the bar live.
-- **Live** (`--tier live`): the model layer as the environment configures it. Use the product's
-  gateway route, `OPENROUTER_API_KEY`, so photo and video description works; `--credentials` reads
-  only the model keys from a 0600 env file. One `beginGuard` run (kind `eval-harness`) covers the
-  three sets, under its `--max-run-gbp` cap (£5 unless raised), the machine's 24-hour cap and run
-  lock, and it draws on the captain's messaging budget (`MESSAGING_BUDGET` in
+- **Live** (`--tier live`): OpenRouter only, using `OPENROUTER_API_KEY`, including photo and video
+  description. `HANDY_MODELS_DIRECT` is refused, and gateway failures never fall back to a direct
+  provider. `--credentials` reads the gateway key from a 0600 env file. One `beginGuard` run
+  (kind `eval-harness`) covers the three sets, under its `--max-run-gbp` cap (£5 unless raised),
+  the machine's run lock and a 24-hour cap defaulting to the remaining messaging budget
+  (override with `--max-day-gbp`). It draws on the captain's messaging budget (`MESSAGING_BUDGET` in
   `../conversations/spend.ts`); a run whose cap would pass what is left of it is refused before
   anything is driven. Live, the sweep plays its first round (31 customers, every twist once) unless
   `--sweep-limit` says otherwise. A full live run (the golden set, the first round and the fixtures)
@@ -107,9 +108,3 @@ where Langfuse is not configured (`packages/evals/src/scoreboard-source.ts`).
 
 Every bug found on the bench or later becomes a golden scenario or a sweep customer the same day,
 with the real details rewritten: `pnpm evals:from-bench` ([how](../conversations/README.md#from-a-bench-conversation)).
-
-Use `--names "Qorvin Zindle,Another Name"` to supply names that the export did not introduce.
-They are rewritten case-insensitively wherever they occur. The final scan checks learned names,
-a built-in list of common UK first names and surnames, supplied names, and numbered street addresses
-case-insensitively in both scenario and persona output, including metadata. Unresolved matches block
-printing and writing; supply any additional identifying names before converting an export.

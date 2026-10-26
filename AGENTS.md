@@ -152,8 +152,8 @@ the existing spend guard; checks remain scripted. The model layer is built
 (`packages/agents`), the production worker process hosts the queue and starts it, and `pnpm check`
 calls no model. The separate CI eval gate’s modes are documented in `packages/evals/README.md`.
 Live runners start
-through `beginGuard` (`packages/evals`): £5 a run, £20 in any 24 hours across the machine, one run at
-a time. See `packages/evals/README.md`.
+through `beginGuard` (`packages/evals`); its defaults and runner-specific limits are documented in
+`packages/evals/README.md`.
 
 A phase is done when the journeys named for it are green. A rule a module claims to implement cites
 the journey that proves it.

@@ -74,8 +74,9 @@ ones; with no file the list is as before.
 `python3 tools/conversations/sweep/bycause.py <out>` counts, per cause, the personas that put
 something on Ben's desk (add any second argument for examples of each).
 
-A dev tool: it calls live models and spends, so it is never run in CI. `pnpm check` only typechecks
-and lints it.
+The standalone CLI calls live models and spends unless `--fake` is set. CI plays the sweep with
+scripted models through the [combined evaluation harness](../../harness/README.md). `pnpm check`
+only typechecks and lints the standalone tool.
 
 `summary.md` opens with the finish line (firstmate, 26 Oct 2026): quotes reached at least 85% of
 those expected, no true stalls, needless hand-offs to Ben under 10%, no severity-3 reply, and
