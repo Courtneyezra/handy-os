@@ -1,4 +1,3 @@
-import { OPEN_FIELD_VALUES } from '@handy-os/domain';
 /**
  * The worker's quoting lane: the job a conversation was opened for, and a draft of its quote.
  *
@@ -111,9 +110,7 @@ export async function draftScopedQuote(
           context,
           {
             jobId: input.jobId,
-            openFields: Object.entries(input.caseFile ? leadBriefOf(input.caseFile, new Map()).fields : {})
-              .filter(([, field]) => OPEN_FIELD_VALUES.includes(String(field.value)))
-              .map(([key]) => key),
+            briefFields: input.caseFile ? leadBriefOf(input.caseFile, new Map()).fields : {},
             intakeLines: input.lines.map((l) => ({ ...l, lineKey: l.lineId })),
             ...(input.gate
               ? {

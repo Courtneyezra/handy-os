@@ -506,7 +506,7 @@ describe('the gate on a list of jobs', () => {
       job_type: { value: 'fit shelves; fit door', confidence: 1 },
       [key]: { value, confidence: 1 },
     });
-    const question = { id: 'wall', field: key, question: 'What is the wall type?', impact: 'high' };
+    const question = { id: 'wall', field: 'wall_type', question: 'What is the wall type?', impact: 'high' };
     const open = reopenGate(rules, brief, [question], { revision: 2 });
     expect(open.reopened).toEqual([]);
     expect(open.ignored).toEqual([question]);
@@ -516,7 +516,20 @@ describe('the gate on a list of jobs', () => {
       [question],
       { revision: 2 },
     );
-    expect(confirmed.reopened.map((rule) => rule.key)).toEqual([key]);
+    expect(confirmed.reopened.map((rule) => rule.key)).toEqual(['wall_type']);
+    const mixed = reopenGate(
+      rules,
+      {
+        ...brief,
+        fields: {
+          ...brief.fields,
+          [jobFieldKey('wall_type', 'fit more shelves')]: { value: 'brick', confidence: 1 },
+        },
+      },
+      [question],
+      { revision: 2 },
+    );
+    expect(mixed.reopened).toHaveLength(1);
   });
 
   it('keeps evidence separate for jobs sharing a field, including jobs added later', () => {

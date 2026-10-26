@@ -139,6 +139,7 @@ export {
   gate,
   gateFieldSlug,
   resolveGateFieldKey,
+  isOpenGateField,
   listedJobs,
   questionBudgetOf,
   OPEN_FIELD_VALUES,

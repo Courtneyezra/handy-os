@@ -373,6 +373,18 @@ export function resolveGateFieldKey(field: string, keys: readonly string[]): str
   return keys.find((key) => key === exact) ?? keys.find((key) => key === gateFieldSlug(exact)) ?? null;
 }
 
+export function isOpenGateField(
+  field: string,
+  fields: Readonly<Record<string, Pick<GateBriefField, 'value'>>>,
+): boolean {
+  const keys = Object.keys(fields);
+  const exact = resolveGateFieldKey(field, keys);
+  const matching = exact ? [exact] : keys.filter((key) => key.startsWith(`${gateFieldSlug(field)}__`));
+  return (
+    matching.length > 0 && matching.every((key) => OPEN_FIELD_VALUES.includes(String(fields[key]?.value)))
+  );
+}
+
 /**
  * The key a quoter's question reopens: the category's field when it names one, else what it names
  * as a slug (the quote agent may name a line, "Fit three internal doors", where it means a field),
@@ -414,7 +426,7 @@ export function reopenGate(
   for (const q of reopening) {
     const base = reopenKey(accepted, q);
     const canonical = accepted.find((f) => f.key === base);
-    if (canonical && OPEN_FIELD_VALUES.includes(String(brief.fields[canonical.key]?.value))) {
+    if (isOpenGateField(q.field ?? '', brief.fields)) {
       ignored.push(q);
       continue;
     }

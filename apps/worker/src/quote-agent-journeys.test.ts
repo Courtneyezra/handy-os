@@ -507,7 +507,7 @@ describe('the WP5 journeys on the quote agent door', () => {
             client: new FakeModelClient({
               specialist: () => ({
                 ...FIRST,
-                open_questions: [{ question: 'What is the wall type?', impact: 'high', field: wallKey }],
+                open_questions: [{ question: 'What is the wall type?', impact: 'high', field: 'wall_type' }],
               }),
             }),
             now: () => NOW,

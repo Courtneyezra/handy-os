@@ -28,7 +28,7 @@ import {
   type QuoteAgentInput,
   type QuoteAgentTools,
 } from '@handy-os/agents';
-import { resolveGateFieldKey } from '@handy-os/domain';
+import { isOpenGateField } from '@handy-os/domain';
 import { isJobCategory, isUuid, type JobCategory } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { approvedKnowledge, loadCaseFile, type CaseFile } from '@handy-os/desk';
@@ -85,7 +85,7 @@ export interface QuoteAgentLaneInput {
    * again are written on its lines as assumptions instead (`assumeReopeningQuestions`).
    */
   assumeOpenQuestions?: boolean;
-  openFields?: readonly string[];
+  briefFields?: Readonly<Record<string, { value: unknown }>>;
   /** The customer's answers to the questions a reopened gate asked, for the redraft. */
   answers?: Array<{ question: string; answer: string }>;
 }
@@ -386,8 +386,7 @@ export async function draftWithQuoteAgent(
   const draft = assumeReopeningQuestions(
     run.draft,
     (question) =>
-      !!input.assumeOpenQuestions ||
-      resolveGateFieldKey(question.field ?? '', input.openFields ?? []) !== null,
+      !!input.assumeOpenQuestions || isOpenGateField(question.field ?? '', input.briefFields ?? {}),
   );
   const awaitingAnswers = !!input.holdForAnswers && reopensGate(draft);
   const drafted = await draftAgentQuote(
