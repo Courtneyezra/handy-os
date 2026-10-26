@@ -70,14 +70,20 @@ export interface RunHooks {
   log?: (line: string) => void;
 }
 
-/** The paths a scenario is played on: the main one, then each branch. */
-export function pathsOf(s: Scenario): { name: string; turns: Turn[]; replayed: number }[] {
+/**
+ * The paths a scenario is played on: the main one, then each branch, each with the scenario it is
+ * built from (a branch's own open cases in place of the setup's).
+ */
+export function pathsOf(
+  s: Scenario,
+): { name: string; turns: Turn[]; replayed: number; scenario: Scenario }[] {
   return [
-    { name: 'main', turns: s.turns, replayed: 0 },
+    { name: 'main', turns: s.turns, replayed: 0, scenario: s },
     ...s.branches.map((b) => ({
       name: `branch from turn ${b.from_turn}${b.name || b.title ? `: ${b.name ?? b.title}` : ''}`,
       turns: [...s.turns.slice(0, b.from_turn), ...b.turns],
       replayed: b.from_turn,
+      scenario: b.open_cases ? { ...s, setup: { ...s.setup, open_cases: b.open_cases } } : s,
     })),
   ];
 }
@@ -112,7 +118,9 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
     spentPence: 0,
   };
   if (s.pending_captain) return { ...result, status: 'pending_captain', reason: s.pending_captain };
-  const blocked = notRunnable(s, unbuildable);
+  const blocked = pathsOf(s)
+    .map((path) => notRunnable(path.scenario, unbuildable))
+    .find(Boolean);
   if (blocked) return { ...result, status: 'not_runnable', reason: blocked };
   for (const path of pathsOf(s)) {
     if (hooks.client.stopped()) break;
@@ -128,7 +136,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
     result.paths.push(out);
     let play: Play | null = null;
     try {
-      play = await openPlay(s, hooks.client);
+      play = await openPlay(path.scenario, hooks.client);
       hooks.onPlay?.(play);
       out.setup = [...play.setupNotes];
       for (const [i, turn] of path.turns.entries()) {
