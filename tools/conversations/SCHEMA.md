@@ -44,7 +44,7 @@ global_checks:
     no_phrase:"the handyman will price",
   ]
 judge: >
-  Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm.
+  Friendly local Nottingham handyman business texting as "we". Short, plain, warm.
   One question at a time. Never corporate or process language.
 branches: # optional alternative paths from a named turn
   - name: no photo
@@ -68,6 +68,10 @@ branches: # optional alternative paths from a named turn
 - `expect.sender` marks an outbound that is not the desk's own words: `template:<id>`, `ben` (typed by
   Ben) or `handyman`. The voice checks (`global_checks`) and the judge do not apply to it.
 - Silence is `sample: []` with the `silent` check.
+- `expect.one_question_first: true` allows a question in place of the quote: when the reply asks
+  a question, quote checks (`quote_promised`, `quote_drafted`, `quote_lines`, `rate_card_priced`)
+  are deferred and `max_questions:1` applies. A following customer turn with `if_asked: true`
+  runs only in that case; put the deferred quote checks on that turn.
 
 ### Waiting on the captain
 

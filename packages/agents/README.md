@@ -249,11 +249,9 @@ below names the test or journey that proves it.
   the thread or media already supplies it. This is a prompt instruction, not another readiness
   gate; [`prompt.ts`](src/turn/prompt.ts)'s `HIDDEN_DETAIL` owns the job-specific questions.
   On WhatsApp at most three short bubbles, with a call offer lifted into a bubble of its own,
-  last, and a paragraph of more than two sentences broken into bubbles of two; a call offer first
-  (ruling 266): never on the first reply unless the customer asked for one, not to a customer who has
-  already spoken to a person, once a conversation unless they turned it down and ask again, in Ben's
-  first person, naming the next working morning truly (rulings 2, 89, 93, 250, 258, 259); no photo or
-  video ask while the call is still to be offered or in the offer's own reply; at most one emoji, a wave, a smile or a laugh, and none in a serious message; `ready` only
+  last, and a paragraph of more than two sentences broken into bubbles of two. The
+  [product message rules](../../README.md#notification-and-message-tone) own call eligibility,
+  photo ordering and the business's "we" voice; at most one emoji, a wave, a smile or a laugh, and none in a serious message; `ready` only
   with a postcode on the brief or the job; a brief field only from a message a customer, a call or a person wrote, never a price;
   `read_quote` and `read_case_notes` only to a contact proven on the case's own number; `ready` only
   when the gate passes, no scoping question is still being asked (a validated optional call
@@ -364,6 +362,11 @@ below names the test or journey that proves it.
   low-confidence fields and deferred multi-task intake, and journey `scoping-to-gate-pass`.
 - **Muted while held.** Proved by journey `ben-takes-thread-agent-muted`, and
   [`desk.test.ts`](src/desk.test.ts) for the pipeline.
+  When Ben releases a held question, `case.released` runs a lead turn for that item using the
+  named approver's answer. Other held questions stay held. Stale input fails the queue attempt
+  so it retries with refreshed input, retaining ownership and STOP checks. The worker's
+  [`desk-currentness.test.ts`](../../apps/worker/src/desk-currentness.test.ts) covers overlapping
+  customer input during release.
 - **A sent quote.** The worker reads the case's state and quote from the job's record
   (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
   answered from `read_quote`, to a proven contact, with only the quote's own figures. The quoted-state instructions require the explanation, requested figures and exact acceptance link in the first staged reply; verified with the guarded live sent-quote worker probe (quote contents and deposit question). Proved by the

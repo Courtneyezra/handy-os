@@ -137,8 +137,8 @@ later rebook or recommend us.
    slot is held while the payment goes through. See [the money guide](packages/money/README.md) for deposit terms.
 6. **H6 Gets a confirmation** ([S3](docs/design/v1-screens.html#S3)). Who is coming and when, on WhatsApp
    and on the same link, now a tracker. The day-of questions appear here (ruling 257). Journey
-   `booked-job-questions`: questions about the day, what is included and how to pay are answered from
-   the booking and the quote, and a parking note is saved without involving Ben.
+   `booked-job-questions`: questions about the day, materials, payment and parking go to the assigned
+   handyman through the business thread; Ben handles exceptions.
 7. **H7 The day** ([S3](docs/design/v1-screens.html#S3), [S8](docs/design/v1-screens.html#S8A),
    [S9](docs/design/v1-screens.html#S9)). She is told when he is on the way, with a travel time, and when he
    has arrived. If he messages or calls, it follows the [contact paths](packages/comms/README.md).
@@ -298,8 +298,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   already hold it; no quote is drafted without it (ruling 264). Once the postcode is in and scoping
   needs nothing more, one more question about the job is allowed, and only one; once the customer has
   replied to it, nothing more is asked, what is still open is let go for the handyman to confirm on
-  arrival, and the quote is drafted (ruling 268). The quoter then asks nothing; before that question,
-  its reopen asks one question at most.
+  arrival, and the quote is drafted (ruling 268). Corrections to existing fields do not reset this
+  allowance. See the [quoter guide](packages/agents/README.md#the-quote-agent-wp5) for reopen handling.
   When the customer’s daily automated reply budget is spent, the request goes to Ben rather than
   receiving another automated reply, including for date changes and call acceptance.
   The [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns the one-reminder rule,
@@ -1027,7 +1027,7 @@ including its variables, retain their punctuation.
   scope and price review, preserving the old quote history. Before any quote exists, a correction
   ("two shelves not three") is ordinary scoping input and gets a reply; no scope review is opened.
   The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
-- A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
+- A complaint gets the fixed complaint line, including on complaint follow-ups. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
 - A new lead also puts a callback task on Ben's desk (out of hours, due the next working morning),
   with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)
@@ -1039,9 +1039,8 @@ including its variables, retain their punctuation.
   goes straight to the photo ask. Several jobs on the brief make the offer due; for one job it is
   the agent's judgement. When offered, it comes once the customer has described every job they want
   done and is not still listing more, never on the first reply to an enquiry (rulings 250, 258). A
-  customer who asks for a call is rung with no offer first: now inside call hours, or at the clock
-  time they name when it is free (“ring me at 3” books 3pm today), in one line; otherwise the lead
-  agent offers the next working morning. It offers a call when the scoping question budget is spent.
+  customer request uses the existing call-offer and callback path; it does not bypass the
+  standing-offer consent reader. It offers a call when the scoping question budget is spent.
   Text-only preference, a customer who has already spoken to a person (ruling 259), or an offer
   already made in the conversation, on any of its cases, suppresses another offer; a customer who
   turned the offer down is offered it again only when they ask. Inside working hours the offer is
@@ -1084,7 +1083,7 @@ including its variables, retain their punctuation.
   Ben-confirmed facts without a transcript, `video_request` asks for evidence without claiming
   it was discussed. Inside the customer's 24-hour WhatsApp window (their own last WhatsApp
   message under a day old; a phone call does not open it) the acknowledgement, and each
-  missed-call message, goes as Ben's own first-person words with the same meaning; the approved
+  missed-call message, speaks for the business as "we" with the same meaning; the approved
   template only when the window is shut (the captain, 23 Oct 2026).
   These acknowledgements have no SMS fallback, including delivery failures.
   Only a human Ben follow-up after the call suppresses that acknowledgement; automated replies
@@ -1203,7 +1202,7 @@ whole catalogue is expected to pass.
 | `quote-revision`              | Added work replaces the quote when the revision is sent                    |
 | `returning-customer`          | Known, and the address is not spoken back                                  |
 | `stop-and-opt-out`            | A stop gets one confirming line, then silence                              |
-| `booked-job-questions`        | Day, materials and payment are answered from the booking                   |
+| `booked-job-questions`        | See the [signed journey](packages/evals/journeys/booked-job-questions.json)                      |
 
 ### Later phases, so the design leaves room
 
