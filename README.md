@@ -1005,7 +1005,7 @@ including its variables, retain their punctuation.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
 - The quote link message ends "Any questions, happy to answer." (ruling 264).
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
-- A stop gets one line, "No problem, you won't hear from me again.", once, and then silence (journey
+- A stop gets one line, "No problem, you won't hear from us again.", once, and then silence (journey
   `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
   confidence score; an uncertain reading puts only the opt-out to Ben, without changing consent, and the rest
