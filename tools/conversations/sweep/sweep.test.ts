@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { exportSweepToLangfuse, sweepLangfuseEvents } from './langfuse';
 import { PERSONAS } from './personas';
 import { handedIn, type PersonaResult, type SweepTurn } from './play';
-import { finishLineMisses, scoreboard } from './summary';
+import { finishLineMisses, scoreboard, summarise } from './summary';
 
 const turn = (over: Partial<SweepTurn> = {}): SweepTurn => ({
   n: 1,
@@ -69,6 +69,36 @@ describe('the finish line', () => {
     expect(scoreboard([result(), missed]).pass).toBe(false);
     expect(scoreboard([result()]).pass).toBe(true);
   });
+});
+
+it.each([
+  { judgeError: 'judge unavailable' },
+  { outcome: 'error' as const },
+  { errors: ['execution failed'] },
+])('keeps incomplete evaluations out of passing results: %j', async (over) => {
+  const r = result(over);
+  expect(finishLineMisses(r)).toContain('incomplete_evaluation');
+  expect(scoreboard([r]).pass).toBe(false);
+  const summary = summarise([r]);
+  expect(summary.json.scoreboard.pass).toBe(false);
+  expect(summary.json.personas[0]!.misses).toContain('incomplete_evaluation');
+  expect(summary.markdown).toContain('## Finish line: not yet');
+  const scores = sweepLangfuseEvents('run', [r], 'now')
+    .filter((e) => e.type === 'score-create')
+    .map((e) => e.body as { name: string; value: number });
+  expect(scores.filter((s) => s.name === 'finish_line').map((s) => s.value)).toEqual([0, 0]);
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { failedIn } = await import('./cli');
+  const dir = mkdtempSync(join(tmpdir(), 'sweep-incomplete-'));
+  try {
+    mkdirSync(join(dir, 'personas'));
+    writeFileSync(join(dir, 'personas', `${r.id}.json`), JSON.stringify(r));
+    expect(failedIn(join(dir, 'summary.json'))).toEqual([r.id]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe('the Langfuse export', () => {

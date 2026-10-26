@@ -2506,6 +2506,11 @@ describe('words that are not a date the diary must give', () => {
   it('lets a time the customer said first be said back, never a day', () => {
     const ctx = said("I'm free after 6 most days, weekends too, and it's a 35/45 lock");
     expect(undiariedDate('Noted, after 6 suits you best.', ctx)).toBeNull();
+    expect(undiariedDate("Noted you're free after 6.", ctx)).toBeNull();
+    expect(undiariedDate('I can come after 6.', ctx)).toBe('after 6');
+    expect(undiariedDate('We could pop round after 6.', ctx)).toBe('after 6');
+    expect(undiariedDate('After 6 suits you best. We could pop round after 6.', ctx)).toBe('after 6');
+    expect(undiariedDate('We could pop round after 6. After 6 suits you best.', ctx)).toBe('after 6');
     expect(undiariedDate('Thanks, a 35/45 lock it is.', ctx)).toBeNull();
     expect(undiariedDate('We can come after 7.', ctx)).toBe('after 7');
     expect(undiariedDate('Tuesday works.', said('Can you come Tuesday?'))).toBe('tuesday');

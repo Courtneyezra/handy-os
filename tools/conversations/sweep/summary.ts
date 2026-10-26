@@ -14,6 +14,7 @@ const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : '-'
  */
 export function finishLineMisses(r: PersonaResult): string[] {
   return [
+    ...(incomplete(r) ? ['incomplete_evaluation'] : []),
     ...(r.persona.quoteExpected && !r.quoteSent ? ['quote_not_reached'] : []),
     ...(r.faults.some((f) => f.type === 'stall') ? ['stall'] : []),
     ...(needlessBen(r) ? ['needless_ben'] : []),
@@ -21,6 +22,8 @@ export function finishLineMisses(r: PersonaResult): string[] {
     ...(r.persona.ben.expected === 'yes' && !reachedBen(r) ? ['missed_ben'] : []),
   ];
 }
+
+const incomplete = (r: PersonaResult) => !!r.judgeError || r.outcome === 'error' || r.errors.length > 0;
 
 /** Read again from the turns (`handedIn`), so an older run is measured as a new one is. */
 const reachedBen = (r: PersonaResult) => r.outcome === 'call' || r.turns.some((t) => handedIn(t).length > 0);
@@ -68,6 +71,13 @@ export function scoreboard(results: PersonaResult[]) {
       of: owedBen.length,
       bar: '100%',
       pass: owedBen.every(reachedBen),
+    },
+    {
+      measure: 'incomplete evaluations (judge or execution errors)',
+      n: count(incomplete),
+      of: results.length,
+      bar: '0',
+      pass: count(incomplete) === 0,
     },
   ];
   return { rows, pass: rows.every((r) => r.pass) };

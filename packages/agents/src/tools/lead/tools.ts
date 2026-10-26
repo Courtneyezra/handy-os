@@ -648,6 +648,13 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     const found = diaryWordIn(rest, ctx);
     const said = found?.toLowerCase().replace(/\s+/g, ' ').trim();
     if (!found || !said || RE_DAY_WORDS.test(said) || !theirs.includes(said)) return found;
+    const escaped = found.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const acknowledgement = new RegExp(
+      `^(?:(?:noted|thanks|got it)[, :]+)?(?:${escaped} suits you(?: best)?|(?:noted[, :]+)?you(?:'|’)re (?:free|available) ${escaped})[.!?]?$`,
+      'i',
+    );
+    const sentence = sentencesOf(rest).find((part) => part.toLowerCase().includes(found.toLowerCase()));
+    if (!sentence || !acknowledgement.test(sentence.trim())) return found;
     const at = rest.toLowerCase().indexOf(found.toLowerCase());
     if (at === -1) return found;
     rest = `${rest.slice(0, at)} ${rest.slice(at + found.length)}`;
