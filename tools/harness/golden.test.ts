@@ -2,7 +2,15 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import type { ModelClient } from '@handy-os/agents';
+import {
+  beforeProviderCall,
+  emptyRecord,
+  enableSpendMeter,
+  noteModelCall,
+  resetSpendMeterForTests,
+  type ModelClient,
+} from '@handy-os/agents';
+import { z } from 'zod';
 import type { SpendGuard } from '@handy-os/evals';
 import type * as ConversationRun from '../conversations/run';
 import type * as ConversationScenario from '../conversations/scenario';
@@ -73,5 +81,85 @@ it('waits for other lanes and retains their results after a runner rejects', asy
     await run;
     rmSync(dir, { recursive: true, force: true });
     vi.resetAllMocks();
+  }
+});
+
+it.each([false, true])('attributes only golden calls, including cleanup rejection: %s', async (reject) => {
+  const dir = mkdtempSync(join(tmpdir(), 'golden-spend-'));
+  const chosen = [{ id: 'first' }, { id: 'second' }] as Scenario[];
+  let sharedSpent = 100;
+  enableSpendMeter();
+  const inner: ModelClient = {
+    structured: async (call) => {
+      beforeProviderCall();
+      noteModelCall({
+        provider: 'gateway',
+        model: call.model,
+        shape: 'structured',
+        usage: { inputTokens: 1000, outputTokens: 10 },
+      });
+      return {
+        output: null,
+        record: emptyRecord(call.role, call.model, call.effort ?? null),
+        error: null,
+        refused: false,
+      };
+    },
+  };
+  vi.mocked(loadScenarios).mockReturnValue(chosen);
+  vi.mocked(runScenario).mockImplementation(async (scenario, hooks) => {
+    await hooks.client.structured({
+      role: 'router',
+      model: 'claude-haiku-5-5',
+      system: 's',
+      user: 'u',
+      schema: z.object({ answer: z.string() }),
+    });
+    if (reject && scenario.id === 'first') throw new Error('cleanup failed');
+    return {
+      id: scenario.id,
+      title: scenario.id,
+      status: 'passed',
+      reason: null,
+      paths: [],
+      checks: { passed: 0, total: 0 },
+      judge: { mean: null, min: null },
+      spentPence: hooks.spentPence(),
+    };
+  });
+  try {
+    const value = await playGolden({
+      runId: 'spend',
+      guard: {
+        get spentPence() {
+          return sharedSpent;
+        },
+        add(pence: number) {
+          sharedSpent += pence;
+          return { stop: null };
+        },
+      } as unknown as SpendGuard,
+      inner,
+      only: chosen.map((s) => s.id),
+      concurrency: 2,
+      out: dir,
+      capPence: 1000,
+      open: new Set(),
+      log: () => {},
+    });
+    const calls = JSON.parse(readFileSync(join(dir, 'calls.json'), 'utf8')) as { costPence?: number }[];
+    const ownSpend = calls.reduce((sum, call) => sum + (call.costPence ?? 0), 0);
+    expect(calls.filter((call) => call.costPence !== undefined)).toHaveLength(2);
+    expect(ownSpend).toBeGreaterThan(0);
+    expect(value.report.spentPence).toBe(ownSpend);
+    expect(value.report.spentPence).toBeCloseTo(sharedSpent - 100);
+    expect(JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')).spentPence).toBe(ownSpend);
+    expect(goldenSetRun(value, chosen, 1).spentPence).toBe(ownSpend);
+    if (reject) expect(value.results).toHaveLength(1);
+    else expect(value.results).toHaveLength(2);
+  } finally {
+    resetSpendMeterForTests();
+    vi.resetAllMocks();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
