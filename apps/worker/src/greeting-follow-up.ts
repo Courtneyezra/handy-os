@@ -83,7 +83,27 @@ export async function sendGreetingFollowUp(
     // the gate answers from the record.
     if (await sendResultOf(scope, key)) return { partyId: hello.partyId };
     const greeting = await sendResultOf(scope, `case_greeting:${turnId}`);
-    if (greeting?.outcome !== 'sent' || greeting.channel !== 'whatsapp') return null;
+    if (!greeting) throw new Error('Greeting has no send result yet');
+    if (greeting.outcome !== 'sent' || greeting.channel !== 'whatsapp') return null;
+    const [greetingTurn] = await scope.tx
+      .select({ occurredAt: turns.occurredAt })
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, greeting.turnId)));
+    if (!greetingTurn) throw new Error('Sent greeting has no recorded turn');
+    const due = new Date(greetingTurn.occurredAt.getTime() + GREETING_FOLLOW_UP_MS);
+    if (now.getTime() < due.getTime()) {
+      await enqueueJob(
+        scope,
+        {
+          type: 'greeting.follow_up',
+          payload: { turnId },
+          dedupeKey: `${key}:${due.toISOString()}`,
+          runAt: due,
+        },
+        now,
+      );
+      return null;
+    }
     const [last] = await scope.tx
       .select({ id: turns.id })
       .from(turns)

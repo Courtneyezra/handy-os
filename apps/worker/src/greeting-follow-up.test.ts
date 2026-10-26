@@ -23,7 +23,7 @@ import {
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
-import { GREETING_FOLLOW_UP_MS } from './greeting-follow-up';
+import { GREETING_FOLLOW_UP_MS, queueGreetingFollowUp } from './greeting-follow-up';
 import { createHandymanNotifier } from './handyman-notifier';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
@@ -70,7 +70,12 @@ const desk = (): DeskWorkerDeps => ({
   holdingReply: true,
 });
 
-async function writesIn(from: string, body: string, channel: 'whatsapp' | 'sms' = 'whatsapp') {
+async function writesIn(
+  from: string,
+  body: string,
+  channel: 'whatsapp' | 'sms' = 'whatsapp',
+  process = true,
+) {
   const prefix = channel === 'whatsapp' ? 'whatsapp:' : '';
   const arrived = await receiveMessage(
     t.db,
@@ -85,7 +90,7 @@ async function writesIn(from: string, body: string, channel: 'whatsapp' | 'sms' 
     { now },
   );
   if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
-  await workDeskQueue(t.db, business, desk());
+  if (process) await workDeskQueue(t.db, business, desk());
   return arrived;
 }
 
@@ -131,6 +136,39 @@ describe('the follow-up to a bare hello (ruling 281)', () => {
     pass(GREETING_FOLLOW_UP_MS + MINUTE);
     await queuePass();
     expect(sentTo(phone)).toEqual([DEFAULT_FIXED_LINES.greeting, FOLLOW_UP, DEFAULT_FIXED_LINES.greeting]);
+  });
+
+  it('retries a pending greeting and waits two hours from its late delivery', async () => {
+    const phone = mobile();
+    const hi = await writesIn(phone, 'Hiya', 'whatsapp', false);
+    await withBusiness(t.db, business, (scope) =>
+      queueGreetingFollowUp(scope, { id: hi.turnId, channel: 'whatsapp' }, now()),
+    );
+
+    pass(GREETING_FOLLOW_UP_MS);
+    await queuePass();
+    expect(sentTo(phone)).toEqual([]);
+    const jobs = await t.admin(
+      "select status, attempts from queue.jobs where business_id=$1 and dedupe_key=$2",
+      [business.businessId, `greeting_follow_up:${hi.turnId}`],
+    );
+    expect(jobs).toEqual([{ status: 'pending', attempts: 1 }]);
+
+    pass(60 * MINUTE);
+    await workDeskQueue(t.db, business, desk());
+    expect(sentTo(phone)).toEqual([DEFAULT_FIXED_LINES.greeting]);
+    await queuePass();
+    expect(sentTo(phone)).toEqual([DEFAULT_FIXED_LINES.greeting]);
+
+    pass(GREETING_FOLLOW_UP_MS - 1);
+    await queuePass();
+    expect(sentTo(phone)).toEqual([DEFAULT_FIXED_LINES.greeting]);
+    pass(1);
+    await queuePass();
+    expect(sentTo(phone)).toEqual([DEFAULT_FIXED_LINES.greeting, FOLLOW_UP]);
+    pass(GREETING_FOLLOW_UP_MS);
+    await queuePass();
+    expect(sentTo(phone)).toHaveLength(2);
   });
 
   it('is not sent once the customer has written again', async () => {
