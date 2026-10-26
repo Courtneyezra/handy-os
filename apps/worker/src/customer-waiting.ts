@@ -14,7 +14,7 @@
  * Anything else is a stall, whatever caused it: the router read the answer as nobody's case, the
  * desk decided nothing, a guard refused, the pass keeps failing or never settles. The watch does not
  * ask which path dropped it; it raises one card per conversation (`raiseCustomerWaiting`) naming the
- * oldest turn still waiting and the intake's last word on it (`turn.intake_settled`, ./desk-queue.ts).
+ * latest stalled turn still waiting and the intake's last word on it (`turn.intake_settled`, ./desk-queue.ts).
  * A conversation with that card open gets no second one until Ben closes it. A card the desk's own
  * reply overtook is cleared on the next pass.
  *
@@ -35,7 +35,7 @@ import {
 import { DEFAULT_OFFER_CLOCK } from '@handy-os/orchestration';
 import { isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
 import { optOutsOfParty } from '@handy-os/identity';
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, lte, ne, or, sql } from 'drizzle-orm';
 import { roleOf } from './desk-intake';
 
 const { conversations, eventOutbox, events, exceptions, partyIdentifiers, turns } = schema;
@@ -44,9 +44,6 @@ export const STALL_WATCH = systemActor('stall_watch');
 
 /** How often production runs the watch. Well inside the bound, so a stall is carded soon after it. */
 export const STALL_WATCH_INTERVAL_MS = 20_000;
-
-/** How far back the watch looks: a turn older than this was settled, or carded, long ago. */
-export const STALL_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
 /** The intake's settlements that are a deliberate no-reply by the product's rules. */
 export const NO_REPLY_ALLOWED: ReadonlySet<string> = new Set([
@@ -66,7 +63,7 @@ export interface StallWatchPass {
   cleared: string[];
 }
 
-/** One pass of the watch over one business's recent inbound turns. */
+/** One pass of the watch over one business's inbound turns. */
 export async function watchCustomerWaiting(
   db: Database,
   context: BusinessContext,
@@ -85,7 +82,7 @@ export async function watchCustomerWaiting(
     const held = await heldForBen(scope);
     for (const [conversationId, pending] of byConversation) {
       if (open.some((row) => row.conversationId === conversationId && isStallCard(row))) continue;
-      const stalled = await firstStalled(scope, pending, { open, held }, now);
+      const stalled = await latestStalled(scope, pending, { open, held }, now);
       if (!stalled) continue;
       const files = await openCaseFilesOf(scope, stalled.partyId, true);
       const file = files.find((f) => f.conversationId === conversationId) ?? null;
@@ -150,7 +147,7 @@ interface Visible {
 }
 
 /**
- * Customer-channel inbound turns past the bound and inside the lookback, with nothing sent to the
+ * Customer-channel inbound turns past the bound, with nothing sent to the
  * conversation since, oldest first.
  */
 async function unanswered(scope: BusinessScope, now: Date): Promise<Waiting[]> {
@@ -186,7 +183,6 @@ async function unanswered(scope: BusinessScope, now: Date): Promise<Waiting[]> {
         ne(turns.channel, 'call'),
         isNotNull(turns.partyIdentifierId),
         lte(turns.occurredAt, new Date(now.getTime() - CUSTOMER_WAITING_MS)),
-        gte(turns.occurredAt, new Date(now.getTime() - STALL_LOOKBACK_MS)),
       ),
     )
     .orderBy(asc(events.seq));
@@ -218,10 +214,10 @@ async function unanswered(scope: BusinessScope, now: Date): Promise<Waiting[]> {
 }
 
 /**
- * The oldest of one conversation's unanswered turns that is a stall, with the intake's last word on
+ * The latest of one conversation's unanswered turns that is a stall, with the intake's last word on
  * it; null when every one is carded, deliberately silent, or not a customer's on an open case.
  */
-async function firstStalled(
+async function latestStalled(
   scope: BusinessScope,
   pending: readonly Waiting[],
   visible: Visible,
@@ -241,6 +237,7 @@ async function firstStalled(
     );
   // A turn answered with the burst before it carries that burst's settlement.
   let carried: string | null = null;
+  let latest: (Waiting & { lastReason: string }) | null = null;
   for (const turn of pending) {
     const settled = await lastSettlement(scope, turn.id);
     const reason = settled === 'already_handled' ? (carried ?? settled) : settled;
@@ -253,13 +250,14 @@ async function firstStalled(
         workingMillisBetween(turn.occurredAt, now, DEFAULT_OFFER_CLOCK) < HANDYMAN_WAITING_MS
       )
         continue;
-      return { ...turn, lastReason: 'with_the_handyman' };
+      latest = { ...turn, lastReason: 'with_the_handyman' };
+      continue;
     }
     const lastReason =
       conversation?.control === 'human' ? 'with_a_person' : (reason ?? (await queueState(scope, turn.id)));
-    return { ...turn, lastReason };
+    latest = { ...turn, lastReason };
   }
-  return null;
+  return latest;
 }
 
 /** The intake's last settlement of the turn: its skip reason, the desk's decision, or the outcome. */

@@ -29,6 +29,7 @@ import {
   CUSTOMER_WAITING_MS,
   GUARD_NAMES,
   listOpenExceptions,
+  readCommunicationRecovery,
   openCaseFileOf,
   saveCaseFile,
   type DeskResult,
@@ -50,7 +51,7 @@ afterAll(() => t.close());
 
 let clock = new Date('2026-10-06T12:00:00Z').getTime();
 const now = () => new Date(clock);
-/** A day on between tests: each starts outside the last one's lookback and quiet. */
+/** A day on between tests. */
 const nextDay = () => void (clock += 24 * 60 * 60 * 1000 + 60_000);
 let serial = 400;
 const mobile = () => `+447700900${serial++}`;
@@ -327,6 +328,11 @@ describe('the stall watch', () => {
       turnId: question.turnId,
       failureCode: 'with_the_handyman',
     });
+    const [card] = await stallCards(customer.conversationId);
+    const recovery = await withBusiness(t.db, business, (scope) => readCommunicationRecovery(scope, card!));
+    expect(recovery?.reason).toBe(
+      'No reply was sent after the handyman’s 30-minute allowance within offer hours (08:00–20:00 UK time).',
+    );
     expect((await watch(12 * 60 * 60_000 + 31 * 60_000)).raised).toEqual([]);
     expect(await stallCards(customer.conversationId)).toHaveLength(1);
   });
@@ -557,5 +563,22 @@ describe('the stall watch', () => {
     );
     expect((await watch(PAST_BOUND)).raised).toEqual([]);
     expect(await stallCards(customer.conversationId)).toEqual([]);
+  });
+  it('cards the latest stalled turn after a 25-hour outage, once per conversation', async () => {
+    nextDay();
+    const customer = await openCase();
+    const older = await writesIn(customer.phone, 'Can you confirm the date?');
+    clock += 60_000;
+    const latest = await writesIn(customer.phone, 'Please confirm the time too.');
+    expect(older.turnId).not.toBe(latest.turnId);
+    clock += 25 * 60 * 60_000;
+    const pass = await watch(0);
+    expect(pass.raised).toContain(latest.turnId);
+    expect(pass.raised).not.toContain(older.turnId);
+    const cards = await stallCards(customer.conversationId);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.context.recovery?.turnId).toBe(latest.turnId);
+    expect((await watch(20_000)).raised).toEqual([]);
+    expect(await stallCards(customer.conversationId)).toHaveLength(1);
   });
 });

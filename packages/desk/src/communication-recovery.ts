@@ -298,7 +298,9 @@ export async function readCommunicationRecovery(
       recovery.failureKind === 'inbound_exhausted'
         ? (source?.recoveryDiagnostic ?? null)
         : recovery.failureKind === 'customer_waiting'
-          ? `No reply was sent and no card raised within ${CUSTOMER_WAITING_MS / 60_000} minutes. Last known reason: ${(recovery.failureCode ?? 'unknown').replaceAll('_', ' ')}.`
+          ? recovery.failureCode === 'with_the_handyman'
+            ? 'No reply was sent after the handyman’s 30-minute allowance within offer hours (08:00–20:00 UK time).'
+            : `No reply was sent and no card raised within ${CUSTOMER_WAITING_MS / 60_000} minutes. Last known reason: ${(recovery.failureCode ?? 'unknown').replaceAll('_', ' ')}.`
           : (item?.reason ?? released?.reason ?? null),
     evidence: [
       ...new Set([
