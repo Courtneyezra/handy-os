@@ -46,13 +46,14 @@ import { summarise } from './summary';
 export const SWEEP_KIND = 'messaging-sweep';
 /**
  * The captain's messaging budget (£55 in all from 23 Oct 2026, raised from the £25 in ../spend.ts),
- * counted over every run that draws on it, and this sweep's own cap across all its batches (£11, firstmate 26 Oct 2026).
+ * counted over every run that draws on it, and the sweeps' own cap across all their batches: £11 for
+ * the first sweep and £11 for its rerun after the first batch of fixes (firstmate, 26 Oct 2026).
  */
 export const SWEEP_BUDGET = {
   pence: 5500,
   since: '2026-10-23T00:00:00Z',
   kinds: ['golden-conversations', 'local-messaging-bench', SWEEP_KIND],
-  sweepPence: 1100,
+  sweepPence: 2200,
 } as const;
 /** Measured in the pilot and used to refuse a batch projected over its cap. */
 const PROJECTED_PENCE_PER_PERSONA = 25;
