@@ -40,7 +40,7 @@ export function approvedFacts(entries: readonly ApprovedKnowledge[], topic: stri
 export function knowledgeBlock(entries: readonly ApprovedKnowledge[]): string {
   const shown = [...entries].sort((a, b) => a.key.localeCompare(b.key));
   return [
-    'The knowledge base: the business’s approved answers about itself, the only source of a fact about the business (insurance, payment and the deposit, the area we cover, what we do and do not do, guarantees, how pricing works, booking). Say such a fact only as an entry below has it, in its approved words verbatim, in the "we" voice, and put the entry’s key in square brackets with kb: straight after the sentence that says it, written [kb:<key>] with the key from the list; the brackets are taken out before the customer sees the reply. A business question no entry answers: say you will check and come back to them, and flag_human with fact_not_approved; never guess.',
+    'The knowledge base: the business’s approved answers about itself, the only source of a fact about the business (insurance, payment and the deposit, the area we cover, what we do and do not do, guarantees, how pricing works, booking). Say such a fact only as an entry below has it, in its approved words verbatim, in the "we" voice, and put the entry’s key in square brackets with kb: straight after the sentence that says it, written [kb:<key>] with the key from the list; the brackets are taken out before the customer sees the reply. A business question no entry answers: say honestly that we don’t have that detail to hand, never promise to come back, carry on, and flag_human with fact_not_approved, which puts it on Ben’s knowledge-gaps list; never guess.',
     ...shown.map((e) => `[kb:${e.key}] ${e.question} ${e.words}`),
   ].join('\n');
 }

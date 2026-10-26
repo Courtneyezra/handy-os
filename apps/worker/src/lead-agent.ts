@@ -33,6 +33,7 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import {
   approvedKnowledge,
   districtOf,
+  recordKnowledgeGap,
   isInServiceArea,
   readHouseRules,
   readServiceArea,
@@ -351,6 +352,10 @@ export function leadAgentFor(
             autonomyLevel(scope, action, await caseSegment(scope, file.id)),
           ),
         knowledge: () => withBusiness(db, context, approvedKnowledge),
+        knowledgeGap: ({ question }) =>
+          withBusiness(db, context, (scope) =>
+            recordKnowledgeGap(scope, { question }, systemActor('lead'), now()).then(() => undefined),
+          ),
         readProductLink: readLink,
         readQuote: (ref) => readQuote(db, context, ref),
         readCaseNotes: async (caseId) => {

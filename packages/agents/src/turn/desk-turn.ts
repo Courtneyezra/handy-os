@@ -517,8 +517,19 @@ export async function leadDeskTurn(
       if (!lead.openCase) throw new Error('the second-case operation is not configured');
       await lead.openCase(file, turn, effect.note);
     }
+    // A business question the knowledge base cannot answer goes on Ben's knowledge-gaps list, not
+    // his held list (ruling 271): the customer has had the honest line and the conversation goes on.
+    const gaps = new Set<LeadEffect>();
+    const knowledgeGap = lead.ports(file, c).knowledgeGap;
+    for (const effect of r.effects) {
+      if (effect.kind !== 'flag_human' || effect.reason !== 'fact_not_approved' || !knowledgeGap) continue;
+      const asked = c.thread.findLast((m) => m.from === 'customer')?.text.trim();
+      await knowledgeGap({ question: asked || effect.note, note: effect.note });
+      gaps.add(effect);
+    }
     let held = false;
     for (const effect of r.effects) {
+      if (gaps.has(effect)) continue;
       if (effect.kind === 'transition' && effect.to === 'ready')
         await lead.ports(file, c).transitionStage?.('scoping');
       if (effect.kind === 'transition' && effect.to === 'not_serviceable' && effect.autonomy === 'auto') {

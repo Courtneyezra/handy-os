@@ -36,7 +36,7 @@ import {
 } from '@handy-os/contracts';
 import { REISSUE_UPLIFT_BPS } from '@handy-os/domain';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import { OFFICE_HOURS } from './uk-clock';
 import { readCancellationPolicy, readServiceArea } from './business-policy';
 
@@ -403,6 +403,38 @@ export async function createKnowledgeEntry(
   });
   await insertDraft(scope, row.id, 1, input.question.trim(), input.words.trim(), by, at);
   return (await knowledgeEntry(scope, row.id))!;
+}
+
+/** Where a knowledge gap's draft came from: a customer's question no approved entry answered. */
+export const KNOWLEDGE_GAP_SOURCE = "a customer's question the knowledge base could not answer";
+
+/**
+ * A business question no approved entry answers, put on Ben's knowledge-gaps list (ruling 271): a
+ * draft entry with the customer's words as its question and no words yet, for him to write and
+ * approve. Nothing is held. A question already on the list, as a draft or an entry, is not added again.
+ */
+export async function recordKnowledgeGap(
+  scope: BusinessScope,
+  input: { question: string },
+  by: Actor,
+  at: Date = new Date(),
+): Promise<{ added: boolean }> {
+  const question = input.question.trim().slice(0, 300);
+  if (!question) return { added: false };
+  const same = (
+    await scope.tx
+      .select({ question: entries.question })
+      .from(entries)
+      .where(and(eq(entries.businessId, scope.businessId), ne(entries.status, 'retired')))
+  ).some((row) => row.question.trim().toLowerCase() === question.toLowerCase());
+  if (same) return { added: false };
+  await createKnowledgeEntry(
+    scope,
+    { topic: 'other', question, words: '', source: KNOWLEDGE_GAP_SOURCE },
+    by,
+    at,
+  );
+  return { added: true };
 }
 
 export interface KnowledgeEdit {

@@ -198,6 +198,12 @@ export interface LeadPorts {
   outOfAreaLine?(postcode: string): Promise<string | null>;
   /** Whether the matcher finds an eligible handyman for the drafted job. */
   coverage?(): Promise<boolean>;
+  /**
+   * A business question the knowledge base cannot answer yet, put on Ben's knowledge-gaps list as a
+   * draft entry for him to write (ruling 271): nothing is held and the conversation carries on.
+   * Absent, `flag_human` with `fact_not_approved` holds the question for Ben as before.
+   */
+  knowledgeGap?(input: { question: string; note: string }): Promise<void>;
   transitionStage?(to: JobStage): Promise<void>;
   /**
    * The action's level on the autonomy ladder now (`autonomyLevel`, @handy-os/desk), read at

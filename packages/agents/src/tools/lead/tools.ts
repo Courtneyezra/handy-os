@@ -1614,7 +1614,7 @@ const FLAG_REASONS = [
 const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   name: 'flag_human',
   description:
-    'Record a side matter without stopping current scoping: new_job opens a separate case for new work only once this job is done; other reasons put a question or photo on Ben’s list.',
+    'Record a side matter without stopping current scoping: new_job opens a separate case for new work only once this job is done; fact_not_approved puts a business question the knowledge base cannot answer on Ben’s knowledge-gaps list, holding nothing; other reasons put a question or photo on Ben’s list.',
   input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);

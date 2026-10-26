@@ -19,6 +19,7 @@ import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor, routerReading, scopingReading, composerWrites, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
+import type { LeadBrief, LeadCase } from '../tools/lead/types';
 import { withoutQuotePromise, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
 import type { LeadDecision } from './loop';
 import { DAILY_REPLY_CAP } from '../tools/lead';
@@ -2205,6 +2206,49 @@ it.each([true, false])(
     expect(door.gate.sent[0]!.template!.variables).not.toHaveProperty('3');
   },
 );
+
+describe('a business question the knowledge base cannot answer (ruling 271)', () => {
+  const steps = (): Step[] => [
+    {
+      tools: [
+        {
+          name: 'flag_human',
+          input: { reason: 'fact_not_approved', note: 'Asked whether we work weekends' },
+        },
+        {
+          name: 'send_message',
+          input: { text: "We don't have that detail to hand, sorry.", template: null },
+        },
+      ],
+    },
+    final(),
+  ];
+  const ports = (gaps: { question: string; note: string }[]) => () => ({
+    knowledge: () => [],
+    gate: (brief: LeadBrief, c: LeadCase) => {
+      const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+      return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+    },
+    knowledgeGap: async (gap: { question: string; note: string }) => {
+      gaps.push(gap);
+    },
+  });
+
+  it("puts the customer's question on Ben's knowledge-gaps list and holds nothing", async () => {
+    const gaps: { question: string; note: string }[] = [];
+    const { door } = leadDoor(steps(), { ports: ports(gaps) });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Do you work weekends?' });
+    expect(gaps).toEqual([{ question: 'Do you work weekends?', note: 'Asked whether we work weekends' }]);
+    expect(file.held).toEqual([]);
+    expect(door.gate.sent.map((m) => m.body)).toEqual(["We don't have that detail to hand, sorry."]);
+  });
+
+  it('holds the question for Ben where no knowledge-gaps list is wired', async () => {
+    const { door } = leadDoor(steps());
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Do you work weekends?' });
+    expect(file.held.map((item) => item.reason)).toEqual([expect.stringContaining('fact_not_approved')]);
+  });
+});
 
 it('keeps released evidence on the persisted thread and delivers the approver resolution to the model', async () => {
   const { door } = leadDoor([
