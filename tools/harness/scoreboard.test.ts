@@ -237,6 +237,12 @@ describe('the scoreboard', () => {
     expect(buildScoreboard(input({ tier: 'live', sweep: run(results) })).sets[1]!.status).toBe('passed');
   });
 
+  it('books nothing at the gate, whatever cost the scripted records carry', () => {
+    const spent = { results: [], spentPence: 12, durationMs: 1 };
+    expect(buildScoreboard(input({ golden: spent })).spentPence).toBe(0);
+    expect(buildScoreboard(input({ tier: 'live', golden: spent })).spentPence).toBe(12);
+  });
+
   it('carries at most twenty failures and counts them all', () => {
     const results = Array.from({ length: 25 }, (_, i) => persona(`s${String(i).padStart(3, '0')}`));
     const { board, failures } = scoreRun(input({ sweep: run(results) }));
