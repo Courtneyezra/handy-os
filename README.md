@@ -991,11 +991,8 @@ including its variables, retain their punctuation.
 - Each lead-agent reply bubble needs at least two letters or digits, except for an allowed emoji
   on its own. Short greetings such as "Hi" pass; a lone "x", punctuation or a wordless second
   bubble causes the whole reply to be refused before staging.
-- Once the job and roughly where it is are known, the lead agent asks once for a photo or a short
-  video of the spot to help price it, and never insists when the customer hesitates (ruling 3).
-  Where a call is offered (ruling 270), it comes first: on several jobs no photo or video is asked
-  for while the call is still to be offered, and the ask never rides on the offer itself; it comes
-  once the offer is turned down or left unanswered, or when no call is offered (rulings 250, 266, 270).
+- Photo and video requests, their ordering after a call offer, and quoting without media follow the
+  [lead-agent media policy](packages/agents/README.md#the-quote-agent-wp5).
 - One light detail from a photo, then move on (ruling 92). If an image or video turn is still
   waiting for a reply after five seconds, the desk can send one receipt acknowledgement before
   the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.
