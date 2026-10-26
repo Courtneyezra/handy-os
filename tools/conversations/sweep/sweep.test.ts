@@ -102,7 +102,9 @@ it.each([
 describe('the house checks over approved words', () => {
   it('reads past the out-of-hours call offer and the approved insurance cover', async () => {
     const { withoutApproved } = await import('./play');
-    expect(withoutApproved('Shall I give you a ring on Monday morning?').trim()).toBe('');
+    for (const voice of ['we', 'I'])
+      for (const when of ['this morning', 'tomorrow morning', 'on Monday morning'])
+        expect(withoutApproved(`Shall ${voice} give you a ring ${when}?`).trim()).toBe('');
     expect(withoutApproved("We're fully insured: £2 million public liability, with AXA.")).not.toMatch(/£/);
     expect(withoutApproved('We can come on Tuesday for £80.')).toMatch(/Tuesday.*£80/);
   });
@@ -144,25 +146,30 @@ function harnessReplies(body: string, afterTurn = () => {}) {
   } as unknown as Play);
 }
 
-it('counts approved call invitations from original replies, including text-only and repeated offers', async () => {
-  harnessReplies('Shall I give you a ring on Monday morning?');
-  const r = await playPersona(
-    { ...quoteable, call: 'text_only', scripted: { 1: 'Hello', 2: 'Please text' } },
-    {
-      client: { structured: vi.fn(), stopped: () => null },
-      spentPence: () => 0,
-      fake: true,
-      maxTurns: 2,
-      log: () => {},
-    },
-  );
-  expect(r.callOffers).toBe(2);
-  expect(r.faults.filter((f) => f.type === 'call_offer_rule').map((f) => f.why)).toEqual([
-    'the call was offered more than once',
-    'a call was offered to a customer who asked for text only',
-  ]);
-  expect(r.turns.flatMap((t) => t.checks).some((check) => check.startsWith('no_invented_date'))).toBe(false);
-});
+it.each(['we', 'I'])(
+  'counts approved %s call invitations from original replies, including text-only and repeated offers',
+  async (voice) => {
+    harnessReplies(`Shall ${voice} give you a ring on Monday morning?`);
+    const r = await playPersona(
+      { ...quoteable, call: 'text_only', scripted: { 1: 'Hello', 2: 'Please text' } },
+      {
+        client: { structured: vi.fn(), stopped: () => null },
+        spentPence: () => 0,
+        fake: true,
+        maxTurns: 2,
+        log: () => {},
+      },
+    );
+    expect(r.callOffers).toBe(2);
+    expect(r.faults.filter((f) => f.type === 'call_offer_rule').map((f) => f.why)).toEqual([
+      'the call was offered more than once',
+      'a call was offered to a customer who asked for text only',
+    ]);
+    expect(r.turns.flatMap((t) => t.checks).some((check) => check.startsWith('no_invented_date'))).toBe(
+      false,
+    );
+  },
+);
 
 it.each([false, true])('marks skipped live judging incomplete (empty transcript: %s)', async (empty) => {
   let stopped = false;

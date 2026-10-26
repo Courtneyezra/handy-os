@@ -140,13 +140,13 @@ const line = (n: number, l: TranscriptLine) =>
 
 /**
  * A reply without the words the business approved, which the house checks would otherwise misread:
- * the out-of-hours call offer names the morning it rings ("Shall I give you a ring on Monday
+ * the out-of-hours call offer names the morning it rings ("Shall we give you a ring on Monday
  * morning?"), and the insurance entry its cover ("£2 million public liability", `scenarioOf`). The
  * sweep rerun of 26 Oct 2026 counted both as severity-3 faults.
  */
 export function withoutApproved(body: string): string {
   return body
-    .replace(/Shall I give you a ring (?:this morning|tomorrow morning|on \w+day morning)\?/gi, ' ')
+    .replace(/Shall (?:I|we) give you a ring (?:this morning|tomorrow morning|on \w+day morning)\?/gi, ' ')
     .replace(/£2 million public liability/gi, ' ');
 }
 
