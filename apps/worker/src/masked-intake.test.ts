@@ -47,6 +47,10 @@ beforeAll(async () => {
   await withBusiness(t.db, business, (scope) =>
     setMaskedNumber(scope, { partyId: business.parties.contractor, maskedNumber: POOL[0]!, by: BY }, NOW),
   );
+  // Number assignment recovers the seeded job too; this fixture needs one live job.
+  await withBusiness(t.db, business, (scope) =>
+    closeMaskedSession(scope, { jobId: business.jobId, reason: 'released', by: BY }, NOW),
+  );
   // His WhatsApp is open, so the notice of a customer's text reaches him there.
   await receiveMessage(
     t.db,

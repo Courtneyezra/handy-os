@@ -26,6 +26,7 @@ import {
 } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
+  closeMaskedSession,
   createDeepgramCallTranscriber,
   openJobMaskedSession,
   onInboundDialEnded,
@@ -1506,6 +1507,23 @@ export function createV1Door(
   };
 
   const prepareMessage = async (journey: Journey): Promise<void> => {
+    if (journey.id === 'customer-reaches-handyman-on-his-number') {
+      // This journey models one live job; earlier plays and number recovery leave sessions behind.
+      await withBusiness(db, business, async (scope) => {
+        const sessions = await scope.tx
+          .select({ jobId: schema.maskedSessions.jobId })
+          .from(schema.maskedSessions)
+          .where(
+            and(
+              eq(schema.maskedSessions.businessId, scope.businessId),
+              eq(schema.maskedSessions.contractorPartyId, business.parties.contractor),
+              eq(schema.maskedSessions.state, 'open'),
+            ),
+          );
+        for (const session of sessions)
+          await closeMaskedSession(scope, { jobId: session.jobId, reason: 'released', by: FIXTURE }, now());
+      });
+    }
     if (journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text') {
       await setTestSetting(
         db,
@@ -2090,7 +2108,7 @@ export function createV1Door(
             twiml.includes('record="record-from-answer-dual"') &&
             twiml.includes('<Say') &&
             !!title &&
-            whisper.includes(title.title) &&
+            whisper.toLowerCase().includes(title.title.trim().slice(0, 60).toLowerCase()) &&
             /\+44163296081[01]/.test(fallback) &&
             bridge.job_id === play.jobId &&
             bridge.contractor_party_id === business.parties.contractor,

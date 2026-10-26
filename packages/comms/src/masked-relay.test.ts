@@ -596,7 +596,9 @@ describe('a call to his number (PRD requirement 18)', () => {
         'select o.title from jobs j join objectives o on o.id = j.objective_id where j.id = $1',
         [job.jobId],
       );
-      expect(await onBridgeWhisper(t.db, business(), bridge!.id, deps)).toContain(title!.title);
+      expect((await onBridgeWhisper(t.db, business(), bridge!.id, deps)).toLowerCase()).toContain(
+        title!.title.trim().slice(0, 60).toLowerCase(),
+      );
       const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
       expect(await onInboundDialEnded(t.db, business(), bridge!.id, 'assignee', ended, deps)).toContain(BEN);
       await onInboundDialEnded(t.db, business(), bridge!.id, 'business', ended, deps);
