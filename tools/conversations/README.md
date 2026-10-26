@@ -40,7 +40,8 @@ The operator declares every real name and street address, including full names a
 forms used elsewhere, through `--names` and `--addresses` (comma separated). Contact name fields
 in the export are declarations too. Without a declaration or the explicit `--none-declared`
 acknowledgement, conversion refuses to run. Declared details are replaced deterministically,
-case-insensitively with Unicode whole-word boundaries, longest matches first.
+case-insensitively with Unicode whole-word boundaries, longest matches first. Runs of whitespace
+(including line breaks and exported `<br>` tags) between declared words match too.
 
 The tool automatically rewrites only phone numbers, email addresses, UK postcodes, links and
 quote/thread references. It never guesses which words are names or streets. Descriptions such as
@@ -60,7 +61,9 @@ comes from the first message.
 
 Persona output has `reviewed: false`. The sweep loader refuses it until a human reviews every
 word and sets `reviewed: true`; missing approval also fails. More drafts can be appended before
-review. Drafts belong in a private working location until reviewed, never in a commit.
+review. Use `--dir <private-directory>` for scenario drafts or `--personas <private-file.json>`
+for persona drafts to override the repository destinations. Drafts belong in a private working
+location until reviewed, never in a commit.
 
 ## What is real and what is fake
 

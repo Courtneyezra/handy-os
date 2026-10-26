@@ -36,8 +36,8 @@ export const INVENTED_POSTCODES: Record<'NG' | 'DE', string[]> = {
 /** The scenario's customer when the conversation names no postcode. */
 export const FALLBACK_POSTCODE = 'NG1 1AA';
 /**
- * Where an original's area is not NG, DE or LE: an invented postcode outside the service area, so a
- * conversation about a customer out of area is still one.
+ * Where an original's district has no invented counterpart above: an out-of-area postcode, so an
+ * unsupported location stays out of area (including LE districts).
  */
 export const OUT_OF_AREA_POSTCODE = 'LN1 1AA';
 const ALLOWED_POSTCODES = new Set([

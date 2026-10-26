@@ -15,7 +15,9 @@ pnpm evals                                   # the gate: scripted models, free, 
 pnpm evals --only 01,s001,scoping-tap        # ids or prefixes, across the sets
 pnpm evals --sets golden,scoping --concurrency 4
 pnpm evals --only-failed eval-results/harness/<run>/scoreboard.json    # what that run left failing
-pnpm evals --shard 2/6 --out parts/2 && pnpm evals --merge parts         # the gate split, as CI runs it
+# Produce all six parts before merging (CI runs the parts in parallel).
+for k in 1 2 3 4 5 6; do pnpm evals --shard "$k/6" --out "parts/$k"; done
+pnpm evals --merge parts
 # live, on demand: the real models through the product's gateway (OpenRouter), under the spend guard
 pnpm evals --tier live --credentials /path/to/openrouter.env --max-run-gbp 20 --max-day-gbp 100 \
   --langfuse-credentials /path/to/langfuse.env
@@ -53,7 +55,10 @@ completed results from the other lanes are retained, but a successful subset can
   one outbound gate. What fails is the code, never the wording. It books nothing on the machine's
   ledger and takes no lock. CI runs it on every pull request, split across six jobs
   (`harness-gate-part`, each `--shard K/6`, balanced by how long each item takes) and merged into one
-  scoreboard by `harness-gate` (`--merge`), the check that decides (`.github/workflows/ci.yml`). What the scripted desk cannot play is named, with why, in
+  scoreboard by `harness-gate` (`--merge`), named **evaluation harness gate**
+  (`.github/workflows/ci.yml`). Configure that check as required in branch protection. CI publishes only
+  the merged run on a push to main to Langfuse. What the scripted desk cannot play is named, with
+  why, in
   `FAKE_UNPLAYABLE` (`../conversations/fake.ts`): reported on the scoreboard as outside the gate, and
   held to the bar live.
 - **Live** (`--tier live`): OpenRouter only, using `OPENROUTER_API_KEY`, including photo and video
@@ -117,11 +122,7 @@ tier; the [evals guide](../../packages/evals/README.md) owns its data-source con
 Every bug found on the bench or later becomes a draft golden scenario or sweep customer the same
 day through `pnpm evals:from-bench`
 ([how](../conversations/README.md#from-a-bench-conversation)). A real customer's words must never be
-committed unreviewed. Declare all names and street addresses with `--names` and `--addresses`,
-including shorter forms; contact name fields count as declarations. If there are none, explicitly
-pass `--none-declared`. The tool automatically rewrites only phones, emails, UK postcodes, links
-and references. It replaces declared names and addresses without guessing from job descriptions,
-and rejects remaining declared details or reliable patterns before output. Undeclared details
-require human review. Scenario files carry a draft marker; personas have `reviewed: false` and
-cannot load in the sweep until a human reviews them and sets `reviewed: true`. Review every word
-before committing any draft.
+committed unreviewed. The operator declares names and addresses; the tool automatically rewrites
+only phones, emails, UK postcodes, links and references. The
+[bench conversion guide](../conversations/README.md#from-a-bench-conversation) owns the declaration,
+scan and human-review requirements, including approval before a draft persona can load in the sweep.

@@ -63,13 +63,14 @@ Personas are ordered in rounds: the first 31 carry every twist once, so a narrow
 them all. Product links are served from `../fixtures/pages/` (invented pages); unmatched links 404.
 Photos are described (no vision model). Names are invented, numbers are drama numbers.
 
-`pnpm evals:from-bench <export.md> --conversation N --as persona [--id <slug>] --write` makes a bench
-conversation a persona instead ([how it rewrites](../README.md#from-a-bench-conversation)). It is
-appended to `bench-personas.json` beside `personas.ts` as `b###-<slug>`, a drama number from
-+447700900601, the twist `bench` (the customer's messages in order) and the bench's outcome as the
-expectation: a quote sent means `quoteExpected`, a card or hold for Ben means `ben: yes`. The `why`
-starts with a TODO to say why. `personas.ts` checks the file and puts its personas after the built-in
-ones; with no file the list is as before.
+The [bench conversion guide](../README.md#from-a-bench-conversation) owns the command and its
+required declarations and review. With `--as persona --write`, the converter appends to
+`bench-personas.json` beside `personas.ts` (override with `--personas <private-file.json>`).
+The record uses `b###-<slug>`, a drama number from +447700900601, the twist `bench` (the customer's
+messages in order) and the bench's outcome as the expectation: a quote sent means `quoteExpected`,
+a card or hold for Ben means `ben: yes`. The `why` starts with a TODO to say why. `personas.ts`
+loads approved records after the built-in personas; the converter can append further drafts
+without loading them into the sweep.
 
 `python3 tools/conversations/sweep/bycause.py <out>` counts, per cause, the personas that put
 something on Ben's desk (add any second argument for examples of each).
