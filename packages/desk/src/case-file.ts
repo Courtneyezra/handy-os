@@ -243,6 +243,11 @@ export interface Turn {
    * note", "document"), one entry each, so it is not mistaken for a photo that failed to arrive.
    */
   unopened?: string[];
+  /**
+   * Inbound only: how many voice notes the turn's words were transcribed from at intake (ruling
+   * 206). The words are in `body` like typed ones; this says they were spoken.
+   */
+  voiceNotes?: number;
 }
 
 /** A turn's failure fields from an adapter's failures: photos and videos that did not arrive are counted, anything else is named. */
@@ -284,6 +289,12 @@ export function mediaFailedNote(turn: Turn): string {
     notes.push(`[${counted.join(' and ')} sent, which you cannot open]`);
   }
   return notes.join(' ');
+}
+
+/** The thread's note on a turn whose words came from a voice note; empty for a typed one. */
+export function voiceNoteNote(turn: Pick<Turn, 'voiceNotes'>): string {
+  const n = turn.voiceNotes ?? 0;
+  return n > 0 ? `[sent as ${n > 1 ? `${n} voice notes` : 'a voice note'}: the words are transcribed]` : '';
 }
 
 /** The ids of the messages a turn the desk is answering carries: each message of a burst, or the turn itself. */
@@ -663,7 +674,7 @@ export interface Job {
 }
 
 export interface ModelCallRecord {
-  role: 'router' | 'specialist' | 'composer' | 'vision' | 'lead';
+  role: 'router' | 'specialist' | 'composer' | 'vision' | 'lead' | 'transcribe';
   model: string;
   /** The effort the call was asked for; Haiku 4.5 has no effort control, so it is the intent only. */
   effort: 'low' | 'medium' | 'high' | null;
@@ -699,6 +710,8 @@ export interface ModelCallRecord {
    * the desk's own model rulings (answers 30, 189) are written in. Null on any other route.
    */
   reportedModel?: string | null;
+  /** A transcription only: the seconds of audio the provider billed, which is what its cost is priced from. */
+  audioSeconds?: number;
 }
 
 /**
@@ -713,8 +726,8 @@ export interface RunRecord {
   /** The customer turn the run answered; null for a run off any turn (a background draft). */
   turnId: string | null;
   at: string;
-  /** `turn`: a customer turn through the desk. `call`: a call turn read, at hang-up or when its transcript lands later. `background_draft`: the quote drafted off the reply path. */
-  kind: 'turn' | 'call' | 'background_draft';
+  /** `turn`: a customer turn through the desk. `call`: a call turn read, at hang-up or when its transcript lands later. `background_draft`: the quote drafted off the reply path. `voice_note`: a turn's voice notes transcribed at intake, before the desk read it. */
+  kind: 'turn' | 'call' | 'background_draft' | 'voice_note';
   /** What the desk decided (DeskResult.decision); null for a run that decides nothing (a draft). */
   decision: 'send' | 'none' | 'hold' | null;
   /** Every model call the run made, each stamped with this conversation, turn and run. */

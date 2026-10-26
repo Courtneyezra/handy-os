@@ -57,7 +57,8 @@ branches: # optional alternative paths from a named turn
 
 - **A customer turn** is `customer:` (a list of messages, sent as one burst) with optional `media:`.
   - `media` items are `{kind: photo | video | voice_note, describe: ...}`. `describe` is what the
-    vision model says a photo or video shows, or what a voice note says.
+    vision model says a photo or video shows, or the words a voice note says, as its transcript
+    reads; `transcription fails` makes a voice note one that cannot be transcribed.
   - `after_seconds: N` makes the message arrive N seconds after the previous customer message, before
     that one is answered (a message while a reply is pending).
   - `channel:` overrides the scenario's channel for this turn.
@@ -107,7 +108,8 @@ nothing open).
   job queued for "now" by code that reads the wall clock is due now on this clock.
 - **Media.** Each `media` item arrives on the burst's last message as a WhatsApp attachment through
   the real media path. Photos and videos are described from `describe`. A voice note arrives as
-  audio; nothing transcribes voice notes today, so its `describe` is not handed in.
+  audio and goes through the worker's real voice-note intake; the transcriber is scripted and hears
+  its `describe` as the words, so the turn's text is that transcript, marked as a voice note.
 - **Setup is built, not faked.** What `setup` puts on record is built before `setup.clock`, on the
   same database, the way the product builds it: the earlier messages arrive through the webhook and
   the desk with scripted models (no spend), and the handyman's, Ben's and the customer's steps go

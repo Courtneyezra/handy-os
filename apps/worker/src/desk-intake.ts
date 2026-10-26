@@ -40,8 +40,11 @@ import {
   attributeTurnToJob,
   inboundDocumentIds,
   inboundUnopened,
+  inboundVoiceNotes,
   storeCustomerTurnMedia,
+  transcribeCustomerVoiceNotes,
   type CustomerMediaDeps,
+  type VoiceNoteDeps,
   conversationControl,
   setConversationControl,
   heldForJob,
@@ -94,6 +97,7 @@ import {
   openCaseFilesOf,
   openEnquiryJob,
   partyOf,
+  recordRun,
   saveCaseFile,
   type CaseFile,
   type DeskLike,
@@ -109,7 +113,12 @@ import {
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
-import { plainAcknowledgement, safetyEmergencyIn, type OpenCase } from '@handy-os/agents';
+import {
+  plainAcknowledgement,
+  recordFromTranscription,
+  safetyEmergencyIn,
+  type OpenCase,
+} from '@handy-os/agents';
 import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
@@ -196,6 +205,8 @@ export interface IntakeDeps {
   /** The quiet window. By default the signed eight seconds (ruling 91). */
   quietMs?: number;
   media?: CustomerMediaDeps;
+  /** Transcribes a customer's voice notes before routing, so their words are the turn's (ruling 206). Unset, they stay unopened. */
+  voiceNotes?: VoiceNoteDeps;
   /**
    * The case router (WP1, ./case-routing.ts): each burst the desk takes is read and the decision
    * recorded first, and an escalation reaches the desk as `TurnOptions.escalation`. Unset, the desk
@@ -300,6 +311,33 @@ export async function handleInboundTurn(
   });
 }
 
+/** A customer's turn and the unread turns of its burst; empty for a handyman's or anyone else who is not a customer. */
+async function customerBurstOf(db: Database, context: BusinessContext, turnId: string): Promise<string[]> {
+  return withBusiness(db, context, async (scope) => {
+    const [row] = await scope.tx
+      .select()
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+    if (!row || row.direction !== 'inbound' || !row.partyIdentifierId) return [];
+    const [from] = await scope.tx
+      .select({ partyId: partyIdentifiers.partyId })
+      .from(partyIdentifiers)
+      .where(
+        and(
+          eq(partyIdentifiers.businessId, scope.businessId),
+          eq(partyIdentifiers.id, row.partyIdentifierId),
+        ),
+      );
+    if (!from || NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, from.partyId))) return [];
+    return [
+      ...new Set([
+        turnId,
+        ...(await unreadOn(scope, row.conversationId, row.channel)).map((turn) => turn.id),
+      ]),
+    ];
+  });
+}
+
 async function readInboundTurn(
   db: Database,
   context: BusinessContext,
@@ -308,6 +346,11 @@ async function readInboundTurn(
 ): Promise<IntakeOutcome> {
   const now = deps.now ?? (() => new Date());
   const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
+  // A voice note's words are its turn's before anything reads the burst: the opt-out classifier, the
+  // router and the desk all read them like typed ones, so a stop said aloud is still a stop.
+  if (deps.voiceNotes)
+    for (const id of await customerBurstOf(db, context, turnId))
+      await transcribeCustomerVoiceNotes(db, context, id, deps.voiceNotes);
   if (deps.classifyCommunication && deps.claim) {
     try {
       const communication = await deps.classifyCommunication(turnId, deps.claim);
@@ -352,30 +395,8 @@ async function readInboundTurn(
   if (call) return call;
   if (deps.media) {
     // Copy the whole pending burst before preparing it; a text turn may claim a later photo too.
-    const turnIds = await withBusiness(db, context, async (scope) => {
-      const [row] = await scope.tx
-        .select()
-        .from(turns)
-        .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
-      if (!row || row.direction !== 'inbound' || !row.partyIdentifierId) return [];
-      const [from] = await scope.tx
-        .select({ partyId: partyIdentifiers.partyId })
-        .from(partyIdentifiers)
-        .where(
-          and(
-            eq(partyIdentifiers.businessId, scope.businessId),
-            eq(partyIdentifiers.id, row.partyIdentifierId),
-          ),
-        );
-      if (!from || NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, from.partyId))) return [];
-      return [
-        ...new Set([
-          turnId,
-          ...(await unreadOn(scope, row.conversationId, row.channel)).map((turn) => turn.id),
-        ]),
-      ];
-    });
-    for (const id of turnIds) await storeCustomerTurnMedia(db, context, id, deps.media);
+    for (const id of await customerBurstOf(db, context, turnId))
+      await storeCustomerTurnMedia(db, context, id, deps.media);
   }
   if (deps.holdingReply) {
     // SMS and email are not conversational (PRD.md requirement 4): Ben's card first, then the one holding reply.
@@ -1423,6 +1444,7 @@ function land(file: CaseFile, partyId: string, row: TurnRow, media: TurnMedia[])
     body: turnWords(row),
     media,
     unopened: inboundUnopened(row.media),
+    ...voiceNotesOf(row),
     mediaFailed: media.filter((item) => !item.path).length,
     runId: null,
     approver: null,
@@ -1430,6 +1452,35 @@ function land(file: CaseFile, partyId: string, row: TurnRow, media: TurnMedia[])
   });
   if (!landed.ok)
     throw new Error(`turn ${row.id} could not be put on conversation ${file.id}: ${landed.reason}`);
+  meterVoiceNotes(file, row);
+}
+
+/** How many voice notes a recorded turn's words were transcribed from, for the turn on the file. */
+function voiceNotesOf(row: TurnRow): Pick<Turn, 'voiceNotes'> {
+  const n = inboundVoiceNotes(row.media).length;
+  return n ? { voiceNotes: n } : {};
+}
+
+/**
+ * A turn's voice notes were transcribed at intake, before any desk run: their minutes are kept as a
+ * run of their own on the turn, once, so the conversation's cost counts them (ruling 206).
+ */
+function meterVoiceNotes(file: CaseFile, row: TurnRow): void {
+  const notes = inboundVoiceNotes(row.media);
+  const runId = `voice-note:${row.id}`;
+  if (!notes.length || file.runs?.some((run) => run.runId === runId)) return;
+  const kept = recordRun(
+    file,
+    {
+      runId,
+      turnId: row.id,
+      kind: 'voice_note',
+      decision: null,
+      calls: notes.map((note) => recordFromTranscription(note.model, note.seconds, note.durationMs)),
+    },
+    { now: () => row.occurredAt },
+  );
+  if (!kept.ok) throw new Error(`turn ${row.id}'s voice notes could not be metered: ${kept.reason}`);
 }
 
 /** Open a conversation on a person's first unread turn, with what the record already says of them. */
@@ -1476,6 +1527,7 @@ async function openFor(
         body: turnWords(first),
         media,
         unopened: inboundUnopened(first.media),
+        ...voiceNotesOf(first),
         mediaFailed: media.filter((item) => !item.path).length,
         ...(first.deliveryId ? { deliveryId: `${first.channel}:${first.deliveryId}` } : {}),
       },
@@ -1488,6 +1540,7 @@ async function openFor(
     },
   );
   if (!opened.ok) throw new Error(`no conversation could be opened for turn ${first.id}: ${opened.reason}`);
+  meterVoiceNotes(opened.value, first);
   const party = partyOf(opened.value, partyId)!;
   party.alreadyRung ||= await hasRungBefore(scope, first.conversationId);
   return opened.value;

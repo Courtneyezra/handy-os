@@ -80,6 +80,7 @@ export function leadThreadOf(file: CaseFile): { messages: LeadMessage[]; byTurn:
         kind: m.kind,
         description: m.description?.description ?? null,
       })),
+      ...(turn.voiceNotes ? { voiceNote: true as const } : {}),
     };
   });
   return { messages, byTurn };

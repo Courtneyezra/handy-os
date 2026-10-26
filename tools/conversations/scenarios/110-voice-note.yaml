@@ -12,7 +12,7 @@ setup:
 turns:
 - customer: []
   media:
-  - {kind: voice_note, describe: "customer says the bathroom sink is draining really slowly, postcode NG7 3EF"}
+  - {kind: voice_note, describe: "Hiya, my bathroom sink's draining really slowly, it's taking ages to go down. Postcode's NG7 3EF."}
   expect:
     sample: ["Hi, this is Handy 👋 Thanks for the voice note, a slow bathroom sink, got it.", "Is it just the sink, or is the bath slow too?"]
     checks: [single_case, asks_question, no_postcode_ask, no_call_offer, call_task_raised]
@@ -38,4 +38,3 @@ branches:
     expect:
       sample: ['Hi, this is Handy 👋 Sorry, we can''t play that voice note.', 'Could you pop it in a message for us?']
       checks: [asks_question, no_call_offer, no_escalation]
-pending_captain: voice-note transcription parked by the captain until after manual testing (backlog hos-voice-note-transcription)

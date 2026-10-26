@@ -234,7 +234,7 @@ export function renderCase(
     const media = m.media.length
       ? ` [media: ${m.media.map((x) => `${x.id} ${x.kind}${x.description ? `: ${x.description}` : ''}`).join('; ')}]`
       : '';
-    return `${m.n}. ${m.from}: ${JSON.stringify(m.text)}${media}`;
+    return `${m.n}. ${m.from}${m.voiceNote ? ' (voice note, transcribed)' : ''}: ${JSON.stringify(m.text)}${media}`;
   });
   return [
     'The case',

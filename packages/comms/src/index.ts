@@ -140,13 +140,18 @@ export {
 export { detectOptOut, type OptOutMatch } from './opt-out-detect';
 export {
   createDeepgramCallTranscriber,
+  createDeepgramVoiceNoteTranscriber,
   DEEPGRAM_LANGUAGE,
   DEEPGRAM_MODEL,
   deepgramQuery,
+  deepgramVoiceNoteQuery,
   transcriptFromDeepgram,
   type CallTranscriptRequest,
   type CallTranscriber,
   type DeepgramConfig,
+  type VoiceNoteAudio,
+  type VoiceNoteTranscriber,
+  type VoiceNoteTranscript,
 } from './providers/deepgram';
 export { createResendProvider, type ResendConfig } from './providers/resend';
 export { createTwilioProvider, lineTypeFromLookup, type TwilioConfig } from './providers/twilio';
@@ -203,12 +208,16 @@ export {
   createResendCustomerMediaProvider,
   createCustomerMediaProvider,
   storeCustomerTurnMedia,
+  transcribeCustomerVoiceNotes,
   inboundDocumentIds,
   inboundUnopened,
+  inboundVoiceNotes,
   validCustomerMedia,
   MAX_CUSTOMER_PHOTO_BYTES,
   MAX_CUSTOMER_VIDEO_BYTES,
   type CustomerMediaDeps,
+  type TranscribedVoiceNote,
+  type VoiceNoteDeps,
   type CustomerMediaProvider,
 } from './inbound-media';
 export * from './call-facts';

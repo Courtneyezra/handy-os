@@ -34,7 +34,14 @@ import {
 import { cannotRunToolLoop } from './layer';
 import { modelSetting } from './settings';
 
-export { emptyRecord, recordFromUsage, supportsEffort, audioExtFor, withContext } from './shape';
+export {
+  emptyRecord,
+  recordFromUsage,
+  supportsEffort,
+  audioExtFor,
+  withContext,
+  recordFromTranscription,
+} from './shape';
 export type {
   AgentMessage,
   AgentStepCall,

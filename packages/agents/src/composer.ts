@@ -44,6 +44,7 @@ import {
   type Turn,
   isTurnOf,
   mediaFailedNote,
+  voiceNoteNote,
   type TurnMedia,
   mediaCountLabel,
   isCallOfferLine,
@@ -799,7 +800,9 @@ function threadFor(file: CaseFile, turn: Turn, unmentioned: Set<string>): string
     .slice(-16)
     .map((t) => {
       const media = t.media.length ? mediaFor(t.media, unmentioned) : '';
-      const said = [`${t.body}${media}`.trim(), mediaFailedNote(t)].filter(Boolean).join(' ');
+      const said = [`${t.body}${media}`.trim(), voiceNoteNote(t), mediaFailedNote(t)]
+        .filter(Boolean)
+        .join(' ');
       return `${isTurnOf(t, turn) ? '>> ' : ''}${t.direction === 'inbound' ? (file.parties.find((p) => p.personId === t.partyId)?.name ?? 'customer') : 'you'}: ${said}`;
     })
     .join('\n');

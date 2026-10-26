@@ -1393,8 +1393,11 @@ export class Desk implements DeskLike {
     }
     if (this.deps.reviewCustomerMedia) {
       const incoming = new Set(messagesOf(turn));
+      // A voice note that could not be transcribed is asked for typed instead (golden conversation 110).
       for (const source of file.turns.filter(
-        (t) => incoming.has(t.id) && (t.media.some((media) => !media.description) || t.unopened?.length),
+        (t) =>
+          incoming.has(t.id) &&
+          (t.media.some((media) => !media.description) || t.unopened?.some((what) => what !== 'voice note')),
       )) {
         this.holdFor(
           file,
@@ -1498,6 +1501,18 @@ export class Desk implements DeskLike {
             );
         }
       }
+
+      // A voice note alone that could not be transcribed (ruling 206; golden conversation 110): the
+      // lead would read an empty message, so the customer is asked to type it, and nothing goes to Ben.
+      if (turn.unopened?.includes('voice note') && !turn.body.trim() && !turn.media.length)
+        return this.offerLineAlone(
+          file,
+          party,
+          turn,
+          ctx,
+          await this.line('voice_note_unavailable'),
+          this.nothing(file, party.personId, runId, calls, 'the voice note could not be transcribed'),
+        );
 
       // A plain thanks or ok needs no reply: no model is asked, nothing is held for Ben, and an open
       // question is not put again, since it is still on their screen (the golden conversation's

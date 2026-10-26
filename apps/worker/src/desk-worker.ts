@@ -27,6 +27,7 @@ import {
   type Providers,
   type BridgeDeps,
   type CustomerMediaDeps,
+  type VoiceNoteDeps,
 } from '@handy-os/comms';
 import {
   approvedKnowledge,
@@ -90,6 +91,8 @@ export interface DeskWorkerDeps {
   publicBaseUrl?: string;
   quietMs?: number;
   media?: CustomerMediaDeps;
+  /** Transcribes a customer's voice notes at intake (ruling 206); unset, each is answered as unopened. */
+  voiceNotes?: VoiceNoteDeps;
   onError?: QueueDeps['onError'];
   draining?: QueueDeps['draining'];
   /**
@@ -414,6 +417,7 @@ export async function workDeskQueue(
     now: deps.now,
     quietMs: deps.quietMs,
     media: deps.media,
+    voiceNotes: deps.voiceNotes,
     onError: deps.onError,
     draining: deps.draining,
     ...(deps.caseRouter

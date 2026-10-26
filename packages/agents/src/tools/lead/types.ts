@@ -39,6 +39,8 @@ export interface LeadMessage {
   text: string;
   at: string | null;
   media: LeadMedia[];
+  /** The text was transcribed from a voice note, not typed. */
+  voiceNote?: true;
 }
 
 export type BriefValue = string | number | boolean;

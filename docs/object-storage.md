@@ -74,8 +74,15 @@ media until a person answers or description succeeds. Closed or released reviews
 retries do not reset the deadline or duplicate the escalation. The deadline is shown on the desk.
 No dimensions or diagnosis are inferred when description fails. Download or validation failures
 remain unreadable provider pointers: the customer is asked to resend, type the details or choose a
-call. Unsupported voice notes are named on the turn and get an honest text-or-call alternative;
-no transcript is invented. After offer acceptance, the unsupported attachment is visible in his
+call. A customer's voice note is transcribed by Deepgram at intake (ruling 206), before the
+opt-out classifier, the router and the desk read the burst: the worker reads the audio from the
+provider with the same media credentials, sends it to the model layer's transcribe route, and drops
+it. No audio is stored, so none outlives the provider's own copy; the words become the turn's text,
+marked as a voice note, and are kept and aged out like any typed message (`conversation`
+retention). The Deepgram minutes are metered on the turn as a `voice_note` run. A note that cannot be
+downloaded or transcribed logs `about: "voice note transcription"` with the turn id, the stage and a
+safe reason, stays named on the turn, and gets the honest ask to type it;
+no transcript is invented. After offer acceptance, an untranscribed voice note is visible in his
 thread so he can choose how to follow up himself. Readable text accompanying an unavailable attachment
 continues through the existing subject handling, including refund, complaint and regulated-work holds
 and notifications, before the attachment fallback is added. A customer who sends no photo follows

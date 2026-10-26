@@ -137,6 +137,9 @@ export interface InboundMedia {
   ref: string;
 }
 
+/** An attachment the desk cannot open as it arrived; a voice note's carries the provider's pointer to its audio. */
+type UnopenedMedia = { unopened: 'document' } | { unopened: 'voice note'; ref: string; contentType: string };
+
 const mediaKind = (contentType: string): DocumentKind | null =>
   /^image\//i.test(contentType) ? 'customer_photo' : /^video\//i.test(contentType) ? 'customer_video' : null;
 
@@ -148,14 +151,19 @@ const mediaKind = (contentType: string): DocumentKind | null =>
 async function recordMedia(
   scope: BusinessScope,
   about: { partyId: string; jobId: string | null; media: readonly InboundMedia[] },
-): Promise<{ documentIds: string[]; unopened: { unopened: string }[]; skipped: number }> {
+): Promise<{ documentIds: string[]; unopened: UnopenedMedia[]; skipped: number }> {
   const documentIds: string[] = [];
   let skipped = 0;
-  const unopened: { unopened: string }[] = [];
+  const unopened: UnopenedMedia[] = [];
   for (const item of about.media) {
     const kind = mediaKind(item.contentType);
     if (!kind) {
-      unopened.push({ unopened: /^audio\//i.test(item.contentType) ? 'voice note' : 'document' });
+      // A voice note keeps where the provider holds it, so the worker can transcribe it (ruling 206).
+      unopened.push(
+        /^audio\//i.test(item.contentType)
+          ? { unopened: 'voice note', ref: item.ref, contentType: item.contentType }
+          : { unopened: 'document' },
+      );
       skipped += 1;
       continue;
     }

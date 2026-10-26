@@ -499,3 +499,23 @@ it('releases the held question rather than its older call task', async () => {
   expect(json.scenarios[0]!.status).toBe('passed');
   expect(exit).toBe(0);
 }, 180_000);
+
+it('plays the voice-note scenario: a transcript is answered as words, and a failed one is asked for typed', async () => {
+  const root = place('voice-note');
+  await conversationsMain(['--fake', '--only', '110'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  const [scenario] = json.scenarios;
+  expect(scenario!.paths.map((path) => [path.name, path.error, path.unplayable])).toEqual([
+    ['main', null, null],
+    ['branch from turn 0: voice note cannot be played', null, null],
+  ]);
+  const [main, failed] = scenario!.paths;
+  const unavailable = "I can't listen to voice notes here. Can you type it out for me?";
+  expect(main!.turns[0]!.replies.length).toBeGreaterThan(0);
+  expect(main!.turns[0]!.replies).not.toContain(unavailable);
+  expect(failed!.turns.at(-1)!.replies).toContain(unavailable);
+}, 180_000);
