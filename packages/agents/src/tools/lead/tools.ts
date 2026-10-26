@@ -737,8 +737,7 @@ const updateBrief: LeadToolDef<{
     const postcode = fields.postcode?.value;
     const outsideArea =
       typeof postcode === 'string' && ctx.ports.serviceArea && !(await ctx.ports.serviceArea(postcode));
-    if (outsideArea)
-      ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+    if (outsideArea) ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
     return ok({
       ...(outsideArea
         ? {

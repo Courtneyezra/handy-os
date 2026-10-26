@@ -279,7 +279,10 @@ export const ScenarioFile = z
             })
             .optional(),
           /** The service area setting (area.districts) the area entry's {area_summary} is filled from. */
-          service_area: z.array(z.string().regex(/^[A-Z]{1,2}[0-9][0-9A-Z]?$/)).min(1).optional(),
+          service_area: z
+            .array(z.string().regex(/^[A-Z]{1,2}[0-9][0-9A-Z]?$/))
+            .min(1)
+            .optional(),
           /** The cancellation terms setting (policy.cancellation) {cancellation_terms} is filled from. */
           cancellation: z
             .strictObject({
