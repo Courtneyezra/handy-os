@@ -1162,6 +1162,39 @@ export async function raiseCommunicationRecovery(
   return { ...raised, recoveryState: 'open' };
 }
 
+/**
+ * Default stall threshold; the worker's stall watch applies a separate offer-hours allowance
+ * to handyman-routed turns (apps/worker/src/customer-waiting.ts).
+ */
+export const CUSTOMER_WAITING_MS = 2 * 60 * 1000;
+
+/**
+ * A customer's turn passed its stall threshold with no reply and no card: the stall watch's one
+ * card for it, `failureCode` the intake's last word on the turn. One per turn, like every recovery.
+ */
+export const raiseCustomerWaiting = (
+  scope: BusinessScope,
+  input: ExceptionAbout & {
+    conversationId: string;
+    turnId: string;
+    caseFileId?: string;
+    lastReason: string;
+    by: Actor;
+    at?: Date;
+  },
+) =>
+  raiseCommunicationRecovery(scope, {
+    jobId: input.jobId,
+    conversationId: input.conversationId,
+    sourceId: input.turnId,
+    failureKind: 'customer_waiting',
+    turnId: input.turnId,
+    caseFileId: input.caseFileId,
+    failureCode: input.lastReason,
+    by: input.by,
+    at: input.at,
+  });
+
 /** The queue's dedicated producer owns this held item's projection. */
 export const INBOUND_EXHAUSTED_HOLD = 'inbound_queue_exhausted:';
 
