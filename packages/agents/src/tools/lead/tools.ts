@@ -332,13 +332,16 @@ export function questionAfterPostcode(
   // The postcode given in answer to our own ask for it: we judged scoping done, so it is the moment.
   const asked = c.thread.findLast((m) => m.from === 'agent' && m.n < postcodeAt);
   const answeredOurAsk = !!asked && scopingQuestionsIn(asked.text).some((q) => RE_POSTCODE_ASK.test(q));
-  if (!answeredOurAsk && scopingStillNeeded(c).length) return null;
-  const doneAt = answeredOurAsk
-    ? postcodeAt
-    : Math.max(
-        postcodeAt,
-        ...requiredFields(GATE_TAXONOMY, c.brief).map((rule) => at(c.brief.fields[rule.key])),
-      );
+  if (c.brief.completedAt === undefined && !answeredOurAsk && scopingStillNeeded(c).length) return null;
+  const doneAt =
+    c.brief.completedAt ??
+    (answeredOurAsk
+      ? postcodeAt
+      : Math.max(
+          postcodeAt,
+          ...requiredFields(GATE_TAXONOMY, c.brief).map((rule) => at(c.brief.fields[rule.key])),
+        ));
+  c.brief.completedAt ??= doneAt;
   const question = c.thread.find(
     (m) => m.from === 'agent' && m.n > doneAt && scopingQuestionsIn(m.text).length > 0,
   );

@@ -815,6 +815,32 @@ describe('the one question after the postcode', () => {
     );
   });
 
+  it('keeps the first completion boundary when an answer also corrects a required field', async () => {
+    const c = door();
+    c.thread = thread(
+      ['customer', 'Hang one internal door in the existing frame, supplied by me. NG11 8DR'],
+      ['agent', 'Is it a fire door?'],
+      ['customer', 'No. Actually two doors, not one.'],
+    );
+    for (const field of Object.values(c.brief.fields)) field.evidence = 1;
+    c.settledQuestions = [];
+    const ctx = toolContext(c, { ports });
+    const updated = await runLeadTool(
+      'update_brief',
+      {
+        category: null,
+        fields: [{ key: 'door_count', value: 2, confidence: 0.95, evidence_message: 3 }],
+        settled_questions: ['q2.1'],
+      },
+      ALL,
+      ctx,
+    );
+    expect(updated.refused).toBeUndefined();
+    expect(c.brief.fields.door_count?.evidence).toBe(3);
+    expect(questionAfterPostcode(c)).toEqual({ message: 2, answered: true });
+    expect(await send(c, 'Is the frame sound?')).toMatch(/you asked your one question/);
+  });
+
   it('asks nothing more once it has a reply, lets what is open go, and moves to ready', async () => {
     const c = door(['agent', 'Lovely. Is it a fire door?'], ['customer', 'Not sure to be honest']);
     expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: true });

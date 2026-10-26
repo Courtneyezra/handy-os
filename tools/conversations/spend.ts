@@ -26,11 +26,11 @@ export const CONVERSATIONS_KIND = 'golden-conversations';
 
 /**
  * The live-model budget for messaging iteration the captain approved on 23 Oct 2026 (£25, replacing
- * the £10 left of the earlier one), raised on 25 Oct 2026 ("yes raise to £35"), and the runs that
- * draw on it: these conversations and the local messaging bench, from 23 Oct.
+ * the £10 left of the earlier one), raised on 25 Oct 2026 ("yes raise to £35"), then topped up
+ * by £20 on 26 Oct 2026 ("yes i topped up by 20 pounds") to £55, and the runs that draw on it: these conversations and the local messaging bench, from 23 Oct.
  */
 export const MESSAGING_BUDGET = {
-  pence: 3500,
+  pence: 5500,
   since: '2026-10-23T00:00:00Z',
   kinds: [CONVERSATIONS_KIND, 'local-messaging-bench'],
 } as const;

@@ -13,7 +13,7 @@ import {
 import { receiveMessage, setConversationControl, notifyHandyman } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   snapshotTestDatabase,
@@ -33,10 +33,11 @@ import {
 } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { startDraftOfferChain } from '@handy-os/orchestration';
-import { openCaseFileOf, saveCaseFile, listOpenExceptions } from '@handy-os/desk';
+import { holdItem, releaseItem, openCaseFileOf, saveCaseFile, listOpenExceptions } from '@handy-os/desk';
 import { workDeskQueue } from './desk-worker';
 import { deskInputGuard } from './desk-currentness';
 import { leadScopedTurn } from './lead-agent';
+import { createWorker } from './queue';
 import type { Desk } from '@handy-os/agents';
 import { createDeskGate } from './desk-gate';
 
@@ -1106,3 +1107,64 @@ it.each(['effect', 'save'] as const)(
     expect(current!.file.job.type).not.toBe('obsolete scoped result');
   },
 );
+
+it('retries released work through the queue with fresh input after an overlapping message', async () => {
+  const { providers, writes } = fixture();
+  const lead = await writes('Can you fit one blind?');
+  await workDeskQueue(t.db, seeded.first, { providers, now, quietMs: 0, desk: { client: model() } });
+  const itemId = await withBusiness(t.db, seeded.first, async (scope) => {
+    const stored = (await openCaseFileOf(scope, lead.partyId))!;
+    const item = holdItem(stored.file, {
+      approver: { kind: 'human', id: 'ben' },
+      asked: 'Can you fit one blind?',
+      reason: 'confirm this work',
+      missing: { kind: 'row', name: 'services' },
+    });
+    if (!item.ok) throw new Error(item.reason);
+    const released = releaseItem(stored.file, item.value.id, item.value.approver, 'Yes, we can.', { now });
+    if (!released.ok) throw new Error(released.reason);
+    await saveCaseFile(scope, stored, { by: 'system:test', now: now() });
+    await enqueueJob(
+      scope,
+      {
+        type: 'case.released',
+        payload: { caseFileId: stored.file.id, itemId: item.value.id },
+        dedupeKey: `test-release:${item.value.id}`,
+      },
+      now(),
+    );
+    return item.value.id;
+  });
+  let attempts = 0;
+  const answered: string[] = [];
+  const run = leadScopedTurn(
+    t.db,
+    seeded.first,
+    (assertCurrent) =>
+      ({
+        released: async (file: Parameters<Desk['released']>[0], releasedId: string) => {
+          expect(releasedId).toBe(itemId);
+          if (++attempts === 1) await writes('Actually, fit two blinds please.');
+          await withBusiness(t.db, seeded.first, assertCurrent);
+          answered.push(file.turns.filter((turn) => turn.direction === 'inbound').at(-1)!.body);
+          return { runId: 'released-retry-test', delivered: true };
+        },
+      }) as unknown as Desk,
+    now,
+  );
+  const worker = createWorker({
+    db: t.db,
+    clock: now,
+    retryDelayMs: () => 1000,
+    handlers: {
+      'case.released': (work) => run(work.payload.caseFileId, work.payload.itemId),
+    },
+  });
+  expect((await worker.runDue()).retried).toBe(1);
+  expect(answered).toEqual([]);
+  await workDeskQueue(t.db, seeded.first, { providers, now, quietMs: 0, desk: { client: model() } });
+  at = new Date(at.getTime() + 1000);
+  expect((await worker.runDue()).done).toBe(1);
+  expect(attempts).toBe(2);
+  expect(answered).toEqual(['Actually, fit two blinds please.']);
+});

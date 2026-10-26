@@ -4,7 +4,7 @@ import { gate, jobFieldKey } from '@handy-os/domain';
 import { expect, it } from 'vitest';
 import { appendTurn, customerVisibleFacts, recordFact, reopenAnswers, reopenCaseGate } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
-import { runLeadTool } from '../tools/lead';
+import { questionAfterPostcode, runLeadTool } from '../tools/lead';
 import { leadCase, toolContext } from '../tools/lead/test-case';
 import { leadBriefOf, leadThreadOf, recordLeadBrief } from './desk-case';
 
@@ -333,4 +333,57 @@ it('requires both same-category TVs through recording, extraction, read-back and
   expect(
     (await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx)).refused,
   ).toBeUndefined();
+});
+
+it('persists the first complete brief boundary through corrected evidence and projection', () => {
+  const { file, turn } = openConversation({
+    text: 'Hang one internal door in the existing frame. I supply it. NG11 8DR',
+  });
+  let projected = leadThreadOf(file);
+  const values = {
+    job_type: 'hang door',
+    door_count: 1,
+    door_type: 'internal',
+    existing_frames: true,
+    customer_supplies_doors: true,
+    postcode: 'NG11 8DR',
+  };
+  const fields = Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, { value, confidence: 0.95, evidence: 1 }]),
+  );
+  expect(
+    recordLeadBrief(file, { category: 'door_fitting', fields }, projected.messages, () => turn.id, {}),
+  ).toEqual([]);
+  expect(file.briefCompletedAt).toBe(turn.id);
+  appendTurn(file, {
+    ...turn,
+    id: 'completion-question',
+    direction: 'outbound',
+    body: 'Is it a fire door?',
+    approver: 'agent:desk',
+    runId: 'completion-question',
+  });
+  const corrected = appendTurn(file, {
+    ...turn,
+    id: 'completion-correction',
+    body: 'No. Actually two doors.',
+  });
+  if (!corrected.ok) throw new Error(corrected.reason);
+  projected = leadThreadOf(file);
+  expect(
+    recordLeadBrief(
+      file,
+      { category: null, fields: { door_count: { value: 2, confidence: 0.95, evidence: 3 } } },
+      projected.messages,
+      (n) => file.turns[n - 1]?.id ?? null,
+      {},
+    ),
+  ).toEqual([]);
+  const brief = leadBriefOf(file, projected.byTurn);
+  expect(brief.fields.door_count?.evidence).toBe(3);
+  expect(brief.completedAt).toBe(1);
+  expect(questionAfterPostcode({ brief, thread: projected.messages, settledQuestions: [] })).toEqual({
+    message: 2,
+    answered: true,
+  });
 });

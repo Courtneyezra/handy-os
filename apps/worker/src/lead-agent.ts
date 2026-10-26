@@ -639,7 +639,8 @@ export function leadScopedTurn(
         await saveCaseFile(scope, held, { by: systemActor('lead-scoped'), runId: result.runId, now: now() });
       });
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'stale_desk_input') return 'skipped';
+      if (!releasedItemId && error instanceof Error && 'code' in error && error.code === 'stale_desk_input')
+        return 'skipped';
       throw error;
     }
     return 'ran';

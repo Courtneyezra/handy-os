@@ -818,6 +818,7 @@ export interface StageChange {
 }
 
 export interface CaseFile {
+  briefCompletedAt?: string;
   scopeReviewTurnId?: string;
   requests?: CustomerRequest[];
   /** Contact-control generation read before drafting; the gate rejects a draft from an earlier owner. */

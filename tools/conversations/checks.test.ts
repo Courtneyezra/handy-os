@@ -431,7 +431,7 @@ describe('the messaging budget', () => {
       ].join('\n') + '\n',
     );
     expect(messagingSpentPence(dir)).toBe(20);
-    expect(MESSAGING_BUDGET.pence).toBe(3500);
+    expect(MESSAGING_BUDGET.pence).toBe(5500);
   });
 });
 

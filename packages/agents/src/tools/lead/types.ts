@@ -65,6 +65,7 @@ export interface ReopenedField {
 
 /** The brief the agent builds while it scopes: a category and its fields. */
 export interface LeadBrief {
+  completedAt?: number;
   category: string | null;
   fields: Record<string, BriefField>;
   notes?: Record<string, BriefField>;
