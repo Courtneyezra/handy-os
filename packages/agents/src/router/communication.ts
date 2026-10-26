@@ -58,7 +58,8 @@ export function mayWithdrawContact(text: string): boolean {
 }
 
 /** Words naming a way of being contacted: an unsure channel preference needs one of them to be one. */
-const RE_CONTACT_CHANNEL = /\b(?:call\w*|ring|ringing|phon\w*|text\w*|whats ?app|messag\w*|e-?mail\w*|contact\w*)\b/i;
+const RE_CONTACT_CHANNEL =
+  /\b(?:call\w*|ring|ringing|phon\w*|text\w*|whats ?app|messag\w*|e-?mail\w*|contact\w*)\b/i;
 
 /**
  * Whether a classification holds the conversation for a person: no reading, a withdrawal of all

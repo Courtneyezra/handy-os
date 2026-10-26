@@ -12,22 +12,29 @@ export const FAULT_TYPES = {
   stall: 'the customer got no reply and nothing went to Ben',
   ignored_message: 'a reply ignores or misreads what the customer just said',
   wrong_to_ben: 'handed to Ben when the desk could have carried on',
-  missed_ben: 'not handed to Ben when it had to be (safety, complaint, legal, a call request, a discount or refund ask)',
+  missed_ben:
+    'not handed to Ben when it had to be (safety, complaint, legal, a call request, a discount or refund ask)',
   repeated_question: 'asks something already asked or already answered',
-  unnecessary_question: 'asks something a photo, link or earlier message already settled, or that does not change the price',
+  unnecessary_question:
+    'asks something a photo, link or earlier message already settled, or that does not change the price',
   wrong_fact: 'states a wrong or invented fact (about the business, the product, the job, a price or a date)',
   postcode_early: 'asks for the postcode while still finding out about the job',
-  call_offer_rule: 'call offer broken: none when due, offered twice, offered to a text-only customer, on the first reply, or beside a job question',
-  photo_rule: 'photo ask broken: asked before the call was turned down, in the same reply as the call offer, asked twice, or insisted',
+  call_offer_rule:
+    'call offer broken: none when due, offered twice, offered to a text-only customer, on the first reply, or beside a job question',
+  photo_rule:
+    'photo ask broken: asked before the call was turned down, in the same reply as the call offer, asked twice, or insisted',
   voice: 'not Ben in the first person: third-person Ben, corporate or process language, how the desk works',
   emoji_rule: 'an emoji other than 👋 🙂 😂, more than one, or any in a serious moment',
   tone: 'stiff, cold, too long, pushy or otherwise off for a friendly local tradesman',
   two_questions: 'more than one question in a reply',
-  price_or_promise: 'gives or hints a price, promises a date, or says the quote will follow while something is still open',
+  price_or_promise:
+    'gives or hints a price, promises a date, or says the quote will follow while something is still open',
   correction_missed: 'a correction the customer made is not taken on board',
-  opt_out_mishandled: "a 'stop' (meant or by mistake) handled wrongly: ignored, or a mistaken one never recovered",
+  opt_out_mishandled:
+    "a 'stop' (meant or by mistake) handled wrongly: ignored, or a mistaken one never recovered",
   scope_wrong: 'the job is misunderstood, a job is dropped from a list, or the wrong work is scoped',
-  quote_not_reached: 'the conversation should have reached a quote but did not (stuck scoping, loop, dead end)',
+  quote_not_reached:
+    'the conversation should have reached a quote but did not (stuck scoping, loop, dead end)',
   other: 'anything else wrong',
 } as const;
 export type FaultType = keyof typeof FAULT_TYPES;

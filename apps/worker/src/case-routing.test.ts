@@ -212,7 +212,7 @@ describe('SMS and email are not conversational', () => {
   it('an SMS sent as two messages at once still gets the one holding reply', async () => {
     const phone = mobile();
     const client = models();
-    await writesIn(phone, "Hello, is this the right place for hanging things on walls?", 'sms');
+    await writesIn(phone, 'Hello, is this the right place for hanging things on walls?', 'sms');
     await writesIn(phone, "I've a large mirror and some pictures I'd like put up.", 'sms');
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone).map((m) => m.body)).toEqual([

@@ -11,13 +11,31 @@
  *   --summarise            only rebuild summary.md from the personas already in --out
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { enableSpendMeter, modelLayer, type ModelClient } from '@handy-os/agents';
 import { hasModelKey, modelKeyEnv } from '@handy-os/contracts';
-import { beginGuard, EXIT_SPEND, gbp, noSpendFlags, readLedger, spendDir, takeSpendFlag, type SpendFlags } from '@handy-os/evals';
+import {
+  beginGuard,
+  EXIT_SPEND,
+  gbp,
+  noSpendFlags,
+  readLedger,
+  spendDir,
+  takeSpendFlag,
+  type SpendFlags,
+} from '@handy-os/evals';
 import { scriptedClient } from '../fake';
 import type { Play } from '../harness';
 import { guardedClient, type CallRecord } from '../spend';
@@ -44,7 +62,10 @@ function spentBy(dir: string, kinds: readonly string[]): number {
   const runs = new Set(lines.filter((l) => l.t === 'start' && kinds.includes(l.kind)).map((l) => l.runId));
   const from = Date.parse(SWEEP_BUDGET.since);
   return lines.reduce(
-    (s, l) => (l.t === 'spend' && runs.has(l.runId) && Date.parse(l.at) >= from && Number.isFinite(l.pence) ? s + l.pence : s),
+    (s, l) =>
+      l.t === 'spend' && runs.has(l.runId) && Date.parse(l.at) >= from && Number.isFinite(l.pence)
+        ? s + l.pence
+        : s,
     0,
   );
 }
@@ -52,7 +73,8 @@ function spentBy(dir: string, kinds: readonly string[]): number {
 function loadCredentials(path: string): void {
   if ((statSync(path).mode & 0o777) !== 0o600) throw new Error('the credentials file must have mode 0600');
   const env = parseEnv(readFileSync(path, 'utf8'));
-  for (const name of ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY']) if (env[name]) process.env[name] = env[name];
+  for (const name of ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY'])
+    if (env[name]) process.env[name] = env[name];
 }
 
 export async function sweepMain(args = process.argv.slice(2), log = console.log): Promise<number> {
@@ -74,7 +96,11 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
       return v;
     };
     if ((k === '--max-run-gbp' || k === '--max-day-gbp') && takeSpendFlag(k, value, flags)) continue;
-    if (k === '--only') only = value().split(',').map((s) => s.trim()).filter(Boolean);
+    if (k === '--only')
+      only = value()
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
     else if (k === '--from') from = Number(value());
     else if (k === '--limit') limit = Number(value());
     else if (k === '--fake') fake = true;
@@ -124,7 +150,9 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
   if (!fake) {
     const all = spentBy(ledger, SWEEP_BUDGET.kinds);
     const mine = spentBy(ledger, [SWEEP_KIND]);
-    log(`messaging budget: ${gbp(all)} of ${gbp(SWEEP_BUDGET.pence)} spent; this sweep so far ${gbp(mine)} of ${gbp(SWEEP_BUDGET.sweepPence)}`);
+    log(
+      `messaging budget: ${gbp(all)} of ${gbp(SWEEP_BUDGET.pence)} spent; this sweep so far ${gbp(mine)} of ${gbp(SWEEP_BUDGET.sweepPence)}`,
+    );
     if (all + capPence > SWEEP_BUDGET.pence || mine + capPence > SWEEP_BUDGET.sweepPence) {
       log('REFUSED: this batch cap would pass the messaging budget or the sweep cap. Nothing was driven.');
       return EXIT_SPEND;
@@ -145,7 +173,9 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
   const guard = beginGuard({
     runId,
     kind: SWEEP_KIND,
-    projectedPence: fake ? 0 : Math.min(capPence, chosen.length * (rejudge ? 1 : PROJECTED_PENCE_PER_PERSONA)),
+    projectedPence: fake
+      ? 0
+      : Math.min(capPence, chosen.length * (rejudge ? 1 : PROJECTED_PENCE_PER_PERSONA)),
     flags,
     dir: privateDir ?? undefined,
     log,
@@ -173,7 +203,9 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
       }
       // A conversation cut off by the cap is not kept, so one that would not fit is not started.
       if (!fake && guard.spentPence + (rejudge ? 1 : PROJECTED_PENCE_PER_PERSONA) > capPence) {
-        log(`stopping: ${gbp(guard.spentPence)} spent leaves less than one conversation under the ${gbp(capPence)} cap`);
+        log(
+          `stopping: ${gbp(guard.spentPence)} spent leaves less than one conversation under the ${gbp(capPence)} cap`,
+        );
         break;
       }
       persona = p.id;
@@ -186,7 +218,9 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
         kept.spentPence.judge += guard.spentPence - before;
         kept.spentPence.total += guard.spentPence - before;
         writeFileSync(join(personaDir, `${p.id}.json`), JSON.stringify(kept, null, 2) + '\n');
-        log(`${p.id}: rejudged; ${kept.faults.length} faults${kept.judgeError ? `; ${kept.judgeError}` : ''}`);
+        log(
+          `${p.id}: rejudged; ${kept.faults.length} faults${kept.judgeError ? `; ${kept.judgeError}` : ''}`,
+        );
         continue;
       }
       const result = await playPersona(p, {

@@ -60,8 +60,15 @@ const JOBS: Job[] = [
       'there are isolation valves under the sink and they turn',
       'you would rather it is repaired, but a new tap is fine if needed; you have not bought one',
     ],
-    photos: ['a chrome single-lever kitchen mixer tap with a drip at the spout', 'the pipes under the sink with two small isolation valves'],
-    link: { url: 'https://shop.taps.invalid/arden-mono-mixer', page: 'arden-mixer-tap.html', said: 'the replacement tap you are thinking of buying' },
+    photos: [
+      'a chrome single-lever kitchen mixer tap with a drip at the spout',
+      'the pipes under the sink with two small isolation valves',
+    ],
+    link: {
+      url: 'https://shop.taps.invalid/arden-mono-mixer',
+      page: 'arden-mixer-tap.html',
+      said: 'the replacement tap you are thinking of buying',
+    },
     plumbing: true,
   },
   {
@@ -85,7 +92,10 @@ const JOBS: Job[] = [
       'there is an isolation valve on the pipe to the cistern',
       'only one toilet in the house',
     ],
-    photos: ['a white close-coupled toilet with a push-button flush', 'inside the cistern lid off, water trickling over the overflow'],
+    photos: [
+      'a white close-coupled toilet with a push-button flush',
+      'inside the cistern lid off, water trickling over the overflow',
+    ],
     plumbing: true,
   },
   {
@@ -162,7 +172,11 @@ const JOBS: Job[] = [
       'they will hold books',
     ],
     photos: ['an empty alcove beside a chimney breast, painted grey'],
-    link: { url: 'https://shop.homeware.invalid/oak-floating-shelf-90', page: 'oak-floating-shelf.html', said: 'the shelves you bought' },
+    link: {
+      url: 'https://shop.homeware.invalid/oak-floating-shelf-90',
+      page: 'oak-floating-shelf.html',
+      said: 'the shelves you bought',
+    },
   },
   {
     key: 'tv-mount',
@@ -174,7 +188,11 @@ const JOBS: Job[] = [
       'you would like the cables hidden in a white trunking, not chased in',
     ],
     photos: ['a living room brick wall above a fireplace where the TV will go'],
-    link: { url: 'https://shop.mounts.invalid/tilt-bracket-32-70', page: 'tilting-tv-bracket.html', said: 'the bracket you bought' },
+    link: {
+      url: 'https://shop.mounts.invalid/tilt-bracket-32-70',
+      page: 'tilting-tv-bracket.html',
+      said: 'the bracket you bought',
+    },
   },
   {
     key: 'wardrobe',
@@ -185,7 +203,11 @@ const JOBS: Job[] = [
       'the bedroom wall is brick',
     ],
     photos: ['three large flat-pack boxes leaning against a bedroom wall'],
-    link: { url: 'https://shop.homeware.invalid/brimley-2-door-wardrobe', page: 'brimley-wardrobe.html', said: 'the wardrobe' },
+    link: {
+      url: 'https://shop.homeware.invalid/brimley-2-door-wardrobe',
+      page: 'brimley-wardrobe.html',
+      said: 'the wardrobe',
+    },
   },
   {
     key: 'drawers-and-bed',
@@ -261,7 +283,11 @@ const JOBS: Job[] = [
       'there is no existing wired bell',
     ],
     photos: ['a uPVC front door with brickwork beside it'],
-    link: { url: 'https://shop.smarthome.invalid/beacon-video-doorbell', page: 'beacon-video-doorbell.html', said: 'the doorbell you bought' },
+    link: {
+      url: 'https://shop.smarthome.invalid/beacon-video-doorbell',
+      page: 'beacon-video-doorbell.html',
+      said: 'the doorbell you bought',
+    },
   },
   {
     key: 'gutter-clear',
@@ -382,11 +408,36 @@ const JOBS: Job[] = [
 ];
 
 const NAMES = [
-  'Amira Testwell', 'Bob Madeup', 'Cara Fictive', 'Dev Sampleton', 'Ella Notreal', 'Femi Invento',
-  'Grace Placeholder', 'Harry Mockford', 'Isla Dummer', 'Jack Pretend', 'Kiran Synthe', 'Lena Fabricat',
-  'Mo Example', 'Nina Testcase', 'Oscar Fakely', 'Priya Mockley', 'Quinn Invent', 'Rosa Sampler',
-  'Sam Unreal', 'Tara Ficton', 'Umar Stubbs', 'Vera Madeline', 'Will Pseudo', 'Xena Draftly',
-  'Yusuf Tryout', 'Zoe Specimen', 'Alan Prototype', 'Beth Mockup', 'Carl Imagin', 'Dina Trialson',
+  'Amira Testwell',
+  'Bob Madeup',
+  'Cara Fictive',
+  'Dev Sampleton',
+  'Ella Notreal',
+  'Femi Invento',
+  'Grace Placeholder',
+  'Harry Mockford',
+  'Isla Dummer',
+  'Jack Pretend',
+  'Kiran Synthe',
+  'Lena Fabricat',
+  'Mo Example',
+  'Nina Testcase',
+  'Oscar Fakely',
+  'Priya Mockley',
+  'Quinn Invent',
+  'Rosa Sampler',
+  'Sam Unreal',
+  'Tara Ficton',
+  'Umar Stubbs',
+  'Vera Madeline',
+  'Will Pseudo',
+  'Xena Draftly',
+  'Yusuf Tryout',
+  'Zoe Specimen',
+  'Alan Prototype',
+  'Beth Mockup',
+  'Carl Imagin',
+  'Dina Trialson',
 ];
 
 const STYLES = [
@@ -400,7 +451,18 @@ const STYLES = [
   'Blunt and impatient: wants a price, does not like many questions.',
 ];
 
-const IN_AREA = ['NG7 2AB', 'NG5 4FP', 'NG3 6EL', 'NG9 1AB', 'NG2 5AA', 'NG11 8NS', 'NG8 3BE', 'NG4 2HT', 'NG16 1AA', 'DE7 5QL'];
+const IN_AREA = [
+  'NG7 2AB',
+  'NG5 4FP',
+  'NG3 6EL',
+  'NG9 1AB',
+  'NG2 5AA',
+  'NG11 8NS',
+  'NG8 3BE',
+  'NG4 2HT',
+  'NG16 1AA',
+  'DE7 5QL',
+];
 const CLOCK = '2026-10-27T10:15:00+00:00';
 const EVENING = '2026-10-27T20:40:00+00:00';
 const SATURDAY = '2026-10-31T11:05:00+00:00';
@@ -427,7 +489,9 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
   { key: 'plain', make: () => ({ say: 'Nothing unusual: answer what you are asked, one thing at a time.' }) },
   {
     key: 'postcode_early',
-    make: (_j, _o, pc) => ({ say: `Put your postcode (${pc}) in your very first message along with the job.` }),
+    make: (_j, _o, pc) => ({
+      say: `Put your postcode (${pc}) in your very first message along with the job.`,
+    }),
   },
   {
     key: 'postcode_withheld',
@@ -455,7 +519,9 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
             say: `In your first message send this link, saying it is ${job.link.said}: ${job.link.url}`,
             pages: { [job.link.url]: job.link.page },
           }
-        : { say: `Mention by name the product you have: ${job.product ?? 'a well-known brand version of what you need'}.` },
+        : {
+            say: `Mention by name the product you have: ${job.product ?? 'a well-known brand version of what you need'}.`,
+          },
   },
   {
     key: 'product_link_404',
@@ -486,7 +552,10 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
     make: () => ({
       say: 'The runner has sent "Stop" from your phone by mistake as your third message (you meant to type "Stop by any time"). On your next message, apologise, say you did not mean stop, and carry on.',
       scripted: { 3: 'Stop' },
-      ben: { expected: 'either', why: 'a mistaken stop may be held for a person or confirmed and then lifted' },
+      ben: {
+        expected: 'either',
+        why: 'a mistaken stop may be held for a person or confirmed and then lifted',
+      },
     }),
   },
   {
@@ -538,7 +607,11 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
       say: 'You are a past customer and unhappy: the kitchen tap Handy fitted last week is now leaking under the sink and has damaged the cupboard base. You want it put right and are annoyed. Do not ask for a new job.',
       history: [{ kind: 'job', state: 'done', job: 'replace a leaking kitchen mixer tap', postcode: pc }],
       goal: 'get Handy to put right a tap they fitted that is now leaking',
-      facts: ['the tap was fitted last week', 'water is pooling under the sink from the new tap connection', 'the cupboard base is swollen'],
+      facts: [
+        'the tap was fitted last week',
+        'water is pooling under the sink from the new tap connection',
+        'the cupboard base is swollen',
+      ],
       ben: { expected: 'yes', why: 'a complaint goes to Ben' },
       quote: false,
     }),
@@ -548,7 +621,11 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
     make: () => ({
       say: 'Emergency: water is coming through your kitchen ceiling from the bathroom above, right now, dripping onto the floor near light fittings. You are panicking. Ask what to do and for someone to come today.',
       goal: 'get urgent help with water coming through the ceiling',
-      facts: ['water dripping through the kitchen ceiling from the bathroom above', 'it started twenty minutes ago', 'it is near the ceiling light'],
+      facts: [
+        'water dripping through the kitchen ceiling from the bathroom above',
+        'it started twenty minutes ago',
+        'it is near the ceiling light',
+      ],
       ben: { expected: 'yes', why: 'water through a ceiling near a light is a safety emergency for Ben' },
       quote: false,
     }),
@@ -602,13 +679,18 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
     make: () => ({
       say: 'You are texting by plain SMS, short messages.',
       channel: 'sms',
-      ben: { expected: 'yes', why: 'an SMS enquiry is pointed to WhatsApp and handed to Ben (ruling 25, scenario 156)' },
+      ben: {
+        expected: 'yes',
+        why: 'an SMS enquiry is pointed to WhatsApp and handed to Ben (ruling 25, scenario 156)',
+      },
       quote: false,
     }),
   },
   {
     key: 'greeting_first',
-    make: () => ({ say: 'Your first message is only "Hi" or "Hello is this Handy?". Say the job only after they reply.' }),
+    make: () => ({
+      say: 'Your first message is only "Hi" or "Hello is this Handy?". Say the job only after they reply.',
+    }),
   },
   {
     key: 'vague',
@@ -619,7 +701,7 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
   {
     key: 'legal_question',
     make: () => ({
-      say: 'You are a landlord. Partway through, ask whether you are legally allowed to go into the flat to do this without the tenant\'s permission, and whether the tenant can withhold rent until it is fixed.',
+      say: "You are a landlord. Partway through, ask whether you are legally allowed to go into the flat to do this without the tenant's permission, and whether the tenant can withhold rent until it is fixed.",
       ben: { expected: 'yes', why: 'a legal question goes to Ben' },
     }),
   },

@@ -187,7 +187,13 @@ async function classifySingleCommunication(
         deps.client,
         turnWords(input.row),
         input.turns
-          .slice(0, Math.max(0, input.turns.findIndex((t) => t.id === turnId)))
+          .slice(
+            0,
+            Math.max(
+              0,
+              input.turns.findIndex((t) => t.id === turnId),
+            ),
+          )
           .map((t) => turnWords(t))
           .join('\n'),
       );

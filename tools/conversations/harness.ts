@@ -967,7 +967,8 @@ async function preparePlay(
   return {
     transcript,
     setupNotes: notes,
-    peek: <T extends Record<string, unknown>>(sql: string, params: unknown[]) => database.admin<T>(sql, params),
+    peek: <T extends Record<string, unknown>>(sql: string, params: unknown[]) =>
+      database.admin<T>(sql, params),
     businessId: business.businessId,
     partyId: () => partyId,
     async turn(turn, next) {

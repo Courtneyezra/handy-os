@@ -27,12 +27,29 @@ export function summarise(results: PersonaResult[]) {
     withSevere: count((r) => r.faults.some((f) => f.severity === 3)),
     errors: count((r) => r.outcome === 'error' || r.errors.length > 0),
     judgeErrors: count((r) => !!r.judgeError),
-    meanTone: Math.round((results.reduce((s, r) => s + (r.tone ?? 0), 0) / Math.max(1, count((r) => r.tone !== null))) * 10) / 10,
+    meanTone:
+      Math.round(
+        (results.reduce((s, r) => s + (r.tone ?? 0), 0) /
+          Math.max(
+            1,
+            count((r) => r.tone !== null),
+          )) *
+          10,
+      ) / 10,
     spentPence: Math.round(results.reduce((s, r) => s + r.spentPence.total, 0) * 10) / 10,
-    meanPencePerPersona: Math.round((results.reduce((s, r) => s + r.spentPence.total, 0) / Math.max(1, n)) * 10) / 10,
-    meanTurns: Math.round((results.reduce((s, r) => s + r.turns.filter((t) => !t.customer[0]?.startsWith('[')).length, 0) / Math.max(1, n)) * 10) / 10,
+    meanPencePerPersona:
+      Math.round((results.reduce((s, r) => s + r.spentPence.total, 0) / Math.max(1, n)) * 10) / 10,
+    meanTurns:
+      Math.round(
+        (results.reduce((s, r) => s + r.turns.filter((t) => !t.customer[0]?.startsWith('[')).length, 0) /
+          Math.max(1, n)) *
+          10,
+      ) / 10,
   };
-  const byType = new Map<FaultType, { personas: Set<string>; instances: number; severity: number; examples: string[] }>();
+  const byType = new Map<
+    FaultType,
+    { personas: Set<string>; instances: number; severity: number; examples: string[] }
+  >();
   for (const r of results)
     for (const f of r.faults) {
       const e = byType.get(f.type) ?? { personas: new Set(), instances: 0, severity: 0, examples: [] };
@@ -81,7 +98,9 @@ export function summarise(results: PersonaResult[]) {
     `| runner or desk errors | ${rates.errors} | ${pct(rates.errors, n)} |`,
     `| mean tone (judge, 1-5) | ${rates.meanTone} | |`,
     '',
-    `Outcomes: ${Object.entries(outcomes).map(([k, v]) => `${k} ${v}`).join(', ')}`,
+    `Outcomes: ${Object.entries(outcomes)
+      .map(([k, v]) => `${k} ${v}`)
+      .join(', ')}`,
     '',
     '## Fault types, ranked by frequency x severity',
     '',

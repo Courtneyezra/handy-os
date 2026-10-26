@@ -488,7 +488,9 @@ describe('our earlier work, and something else that failed', () => {
   });
 
   it('our work that failed stays a complaint when the model reads it so, or reads it unsure', async () => {
-    expect((await routed(FAILED, { intent: 'complaint', confidence: 0.9 })).escalations).toEqual(['complaint']);
+    expect((await routed(FAILED, { intent: 'complaint', confidence: 0.9 })).escalations).toEqual([
+      'complaint',
+    ]);
     for (const over of [
       { intent: 'new_enquiry', confidence: 0.3 },
       { intent: 'unclear', confidence: 0.9 },

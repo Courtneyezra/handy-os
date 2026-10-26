@@ -1427,8 +1427,14 @@ describe('a business claim in a reply', () => {
       words: "We can supply the materials, priced on your quote, or use ones you've already bought.",
     };
     const c = toolContext(leadCase(), { ports: { knowledge: () => [INSURANCE, materials] } });
-    for (const text of ['Yes, we can supply the tap if you like.', 'We are fully insured, so no worries there.'])
-      expect((await runLeadTool('send_message', { text, template: null }, ALL, c)).refused, text).toBeUndefined();
+    for (const text of [
+      'Yes, we can supply the tap if you like.',
+      'We are fully insured, so no worries there.',
+    ])
+      expect(
+        (await runLeadTool('send_message', { text, template: null }, ALL, c)).refused,
+        text,
+      ).toBeUndefined();
     expect(
       (await runLeadTool('send_message', { text: 'We stock most taps.', template: null }, ALL, c)).refused,
     ).toMatch(/claim about the business/);

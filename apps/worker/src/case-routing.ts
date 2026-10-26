@@ -156,7 +156,8 @@ export async function holdNotConversational(
         eq(turns.channel, row.channel),
       ),
     ))
-    if (other.id !== turnId && (await communicationOf(scope, other.id))?.blocked === false) read.push(other.id);
+    if (other.id !== turnId && (await communicationOf(scope, other.id))?.blocked === false)
+      read.push(other.id);
   return {
     partyId: row.partyId,
     conversationId: row.conversationId,

@@ -126,7 +126,8 @@ export async function confirmPreference(
           jobId: input.jobId,
           sourceId: key,
           turnId,
-          failureKind: outcome === 'failed' ? 'unresolved_hold' : delivery ? 'delivery_unknown' : 'unresolved_hold',
+          failureKind:
+            outcome === 'failed' ? 'unresolved_hold' : delivery ? 'delivery_unknown' : 'unresolved_hold',
           failureCode: reason,
           by: systemActor('desk-communication'),
           at: now,

@@ -96,7 +96,11 @@ const claimWords = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'"
  * words: "we can supply" stands on the materials entry's "We can supply the materials", cited or not
  * (the sweep, 26 Oct 2026). A claim no entry makes still needs one.
  */
-function businessClaimIn(sentence: string, quoteRead: boolean, approved: readonly string[] = []): string | null {
+function businessClaimIn(
+  sentence: string,
+  quoteRead: boolean,
+  approved: readonly string[] = [],
+): string | null {
   for (const match of sentence.matchAll(new RegExp(RE_BUSINESS_CLAIM.source, 'gi'))) {
     if (approved.some((words) => claimWords(words).includes(claimWords(match[0])))) continue;
     const prefix = sentence

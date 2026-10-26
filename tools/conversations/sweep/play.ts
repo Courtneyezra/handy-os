@@ -197,7 +197,10 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
     let ended = false;
 
     /** Play one turn, record it, and read the house checks off the desk's own words. */
-    const playTurn = async (turn: Turn, n: number): Promise<{ obs: Omit<TurnObservation, 'judge'>; first: number }> => {
+    const playTurn = async (
+      turn: Turn,
+      n: number,
+    ): Promise<{ obs: Omit<TurnObservation, 'judge'>; first: number }> => {
       const before = play!.transcript.length;
       hooks.beforeTurn?.(turn);
       const { observation: obs, error } = await play!.turn(turn);
@@ -219,7 +222,13 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
           const r = evaluate(c.check, view);
           if (!r.pass) {
             checks.push(`${c.check.text}${r.detail ? ` (${r.detail})` : ''}`);
-            fault(c.type, c.severity, first, r.detail ?? voiced.map((v) => v.body).join(' / '), `check ${c.check.text} failed`);
+            fault(
+              c.type,
+              c.severity,
+              first,
+              r.detail ?? voiced.map((v) => v.body).join(' / '),
+              `check ${c.check.text} failed`,
+            );
           }
         }
         if (evaluate(CALL_OFFERED, view).pass) result.callOffers += 1;
@@ -265,10 +274,16 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         // The customer has stopped: let half an hour pass so work the desk queued (a quote being
         // drafted) can finish, and approve a draft that arrives, before calling it.
         if (!result.quoteSent) {
-          const { obs: later } = await playTurn({ advanceMs: 30 * 60_000, event: '30 minutes pass', note: null, expect: noExpect() }, n);
+          const { obs: later } = await playTurn(
+            { advanceMs: 30 * 60_000, event: '30 minutes pass', note: null, expect: noExpect() },
+            n,
+          );
           let sent = later.replies.some((r) => QUOTE_LINK.test(r.body));
           if (!sent && later.quoteVersions > approved) {
-            const { obs: after } = await playTurn({ action: 'handyman_approves_quote', note: null, expect: noExpect() }, n);
+            const { obs: after } = await playTurn(
+              { action: 'handyman_approves_quote', note: null, expect: noExpect() },
+              n,
+            );
             sent = after.replies.some((r) => QUOTE_LINK.test(r.body));
           }
           if (sent) result.quoteSent = true;
@@ -294,7 +309,10 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
       // A draft with no offer yet (the quoter asking the customer first) is approved on a later turn.
       if (obs.quoteVersions > approved) {
         try {
-          const { obs: after } = await playTurn({ action: 'handyman_approves_quote', note: null, expect: noExpect() }, n);
+          const { obs: after } = await playTurn(
+            { action: 'handyman_approves_quote', note: null, expect: noExpect() },
+            n,
+          );
           if (result.turns.at(-1)?.error?.includes('no open offer')) {
             result.turns.pop();
             result.errors.pop();
@@ -321,7 +339,13 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
       }
       if (!obs.replies.length && !handed.length) {
         silent += 1;
-        fault('stall', 3, play.transcript.length, say.messages.join(' / ') || '[photo]', `customer turn ${n} got no reply and nothing went to Ben`);
+        fault(
+          'stall',
+          3,
+          play.transcript.length,
+          say.messages.join(' / ') || '[photo]',
+          `customer turn ${n} got no reply and nothing went to Ben`,
+        );
         if (silent >= 2) {
           end(obs.optedOut ? 'opted_out' : 'stalled', `no reply to turns ${n - 1} and ${n}`);
           break;
@@ -351,15 +375,40 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
   const lastDesk = [...result.turns].reverse().find((t) => t.replies.length)?.replies[0]?.message ?? 0;
   if (result.outcome !== 'error') {
     if (p.ben.expected === 'no' && result.toBen)
-      fault('wrong_to_ben', 2, result.turns.find((t) => t.n === result.toBen!.at)?.replies[0]?.message ?? 0, result.toBen.reasons.join(', '), `handed to Ben (${result.toBen.reasons.join(', ')}) though ${p.ben.why}`);
+      fault(
+        'wrong_to_ben',
+        2,
+        result.turns.find((t) => t.n === result.toBen!.at)?.replies[0]?.message ?? 0,
+        result.toBen.reasons.join(', '),
+        `handed to Ben (${result.toBen.reasons.join(', ')}) though ${p.ben.why}`,
+      );
     if (p.ben.expected === 'yes' && !result.toBen && result.outcome !== 'call')
       fault('missed_ben', 3, lastDesk, '', `never reached Ben though ${p.ben.why}`);
-    if (p.quoteExpected && !result.quoteSent && !result.toBen && !['call', 'stalled'].includes(result.outcome))
-      fault('quote_not_reached', 3, lastDesk, result.outcome, `ended ${result.outcome} with no quote and nothing for Ben`);
-    if (result.callOffers > 1) fault('call_offer_rule', 2, 0, `${result.callOffers} offers`, 'the call was offered more than once');
+    if (
+      p.quoteExpected &&
+      !result.quoteSent &&
+      !result.toBen &&
+      !['call', 'stalled'].includes(result.outcome)
+    )
+      fault(
+        'quote_not_reached',
+        3,
+        lastDesk,
+        result.outcome,
+        `ended ${result.outcome} with no quote and nothing for Ben`,
+      );
+    if (result.callOffers > 1)
+      fault('call_offer_rule', 2, 0, `${result.callOffers} offers`, 'the call was offered more than once');
     if (p.call === 'text_only' && result.callOffers > 0)
-      fault('call_offer_rule', 2, 0, 'call offered', 'a call was offered to a customer who asked for text only');
-    if (result.photoAsks > 1) fault('photo_rule', 1, 0, `${result.photoAsks} asks`, 'a photo was asked for more than once');
+      fault(
+        'call_offer_rule',
+        2,
+        0,
+        'call offered',
+        'a call was offered to a customer who asked for text only',
+      );
+    if (result.photoAsks > 1)
+      fault('photo_rule', 1, 0, `${result.photoAsks} asks`, 'a photo was asked for more than once');
   }
 
   // ---- the judge ------------------------------------------------------------------------------------
@@ -390,7 +439,10 @@ export async function judgeInto(result: PersonaResult, faults: Fault[], client: 
           ...result.turns.flatMap((t) =>
             (t.heldDetail ?? [])
               .filter((h) => h.startsWith('held:'))
-              .map((h) => `put on Ben's list at customer turn ${t.n}: ${/reason="([^"]{0,160})/.exec(h)?.[1] ?? h.slice(0, 160)}`),
+              .map(
+                (h) =>
+                  `put on Ben's list at customer turn ${t.n}: ${/reason="([^"]{0,160})/.exec(h)?.[1] ?? h.slice(0, 160)}`,
+              ),
           ),
         ],
       });
