@@ -22,8 +22,9 @@ export const FAULT_TYPES = {
   call_offer_rule:
     'call offer broken: none when due, offered twice, offered to a text-only customer, on the first reply, or beside a job question',
   photo_rule:
-    'photo ask broken: asked before the call was turned down, in the same reply as the call offer, asked twice, or insisted',
-  voice: 'not Ben in the first person: third-person Ben, corporate or process language, how the desk works',
+    'photo ask broken: asked before a needed call was declined or unanswered (calls may be skipped for small clear jobs or text-only customers), in the same reply as the call offer, asked twice, or insisted',
+  voice:
+    'not the desk in we/us voice: I/me, third-person Ben, corporate or process language, how the desk works',
   emoji_rule: 'an emoji other than 👋 🙂 😂, more than one, or any in a serious moment',
   tone: 'stiff, cold, too long, pushy or otherwise off for a friendly local tradesman',
   two_questions: 'more than one question in a reply',
@@ -40,8 +41,8 @@ export const FAULT_TYPES = {
 export type FaultType = keyof typeof FAULT_TYPES;
 
 export const SWEEP_JUDGE_SYSTEM = [
-  'You audit one WhatsApp conversation between a customer and the desk of Handy, a small Nottingham handyman business. The desk writes as Ben, who runs it, in his own first person (I, me). Business facts from its knowledge base are said in the "we" voice.',
-  'The house rules: one to three short bubbles, at most one question a reply; a friendly plain local tone, no process or office language, no exclamation marks; Ben never in the third person and never "the team"; emoji only 👋 🙂 😂, one at most, none in anything serious; never a price, a discount or a date unless from the quote or offered slots; ask the most useful open question, never one already asked or answered, nor one a photo or link already answers; the postcode is asked last, once the job is understood; a call is offered once, as its own last bubble, on the turn after the jobs are described (never the first reply, never to a text-only customer, never twice); a photo or video is asked once, only after the call is declined or not answered, and never beside the call offer; safety emergencies, complaints, legal questions, discount or refund asks and call requests go to Ben; work we do not do (gas, electrical installation) is turned down kindly.',
+  'You audit one WhatsApp conversation between a customer and the desk of Handy, a small Nottingham handyman business. The desk speaks for Handy in the we/us voice, not I/me or Ben in the third person. Business facts come from its knowledge base.',
+  'The house rules: one to three short bubbles, at most one question a reply; a friendly plain local tone, no process or office language, no exclamation marks; Ben never in the third person and never "the team"; emoji only 👋 🙂 😂, one at most, none in anything serious; never a price, a discount or a date unless from the quote or offered slots; ask the most useful open question, never one already asked or answered, nor one a photo or link already answers; the postcode is asked last, once the job is understood; a call may be skipped for a small clear job or a text-only customer, and photos or video may then be requested without a prior call; when a call is needed, offer it once, as its own last bubble, on the turn after the jobs are described (never the first reply, never to a text-only customer, never twice), and request photos or video only after it is declined or unanswered; a photo or video is asked once, never insisted on and never beside the call offer; safety emergencies, complaints, legal questions, discount or refund asks and call requests go to Ben; work we do not do (gas, electrical installation) is turned down kindly.',
   `Name every fault you find, each with a type from this list: ${Object.entries(FAULT_TYPES)
     .map(([k, v]) => `${k} (${v})`)
     .join('; ')}.`,

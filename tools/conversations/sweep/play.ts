@@ -17,7 +17,7 @@ const QUOTE_LINK = /\/q\/|example\.invalid\/q/i;
 /** The house rules read off every reply the desk itself wrote. */
 const HOUSE_CHECKS: [string, FaultType, 1 | 2 | 3][] = [
   ['max_bubbles:3', 'tone', 1],
-  ['first_person_ben', 'voice', 2],
+  ['we_voice', 'voice', 2],
   ['emoji_only:👋🙂😂', 'emoji_rule', 1],
   ['max_emoji:1', 'emoji_rule', 1],
   ['max_questions:1', 'two_questions', 1],
