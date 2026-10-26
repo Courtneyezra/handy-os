@@ -51,12 +51,14 @@ it('keeps door scoping before postcode and drafting', () => {
 it('plays the voice-note scenario from a transcript, with a branch whose transcription fails', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '110-voice-note.yaml'));
   expect(scenario.pending_captain).toBeUndefined();
-  expect(scenario.turns[0]!.media).toEqual([
+  const turn = scenario.turns[0]!;
+  const failedTurn = scenario.branches[0]!.turns[0]!;
+  if (!('customer' in turn) || !('customer' in failedTurn))
+    throw new Error('Voice-note scenarios must start with customer turns');
+  expect(turn.media).toEqual([
     expect.objectContaining({ kind: 'voice_note', describe: expect.stringContaining('NG7 3EF') }),
   ]);
-  expect(scenario.branches[0]!.turns[0]!.media).toEqual([
-    { kind: 'voice_note', describe: 'transcription fails' },
-  ]);
+  expect(failedTurn.media).toEqual([{ kind: 'voice_note', describe: 'transcription fails' }]);
 });
 
 it.each(['119-gas-only', '120-gas-beside-other-work', '127-gas-smell'])(

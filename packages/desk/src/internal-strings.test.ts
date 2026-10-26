@@ -300,6 +300,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     cacheWriteTokens: 1,
     costPence: 1,
     durationMs: 1,
+    audioSeconds: 1,
     caseId: x(`${n}.caseId`),
     turnId: x(`${n}.turnId`),
     runId: x(`${n}.runId`),
@@ -347,6 +348,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     twilioMessageSid: x('Turn.twilioMessageSid'),
     mediaFailed: 2,
     voicemail: true,
+    voiceNotes: 1,
     unopened: ['voice note', x('Turn.unopened')],
   };
   const party: Party = {
