@@ -44,7 +44,7 @@ import {
 } from '@handy-os/evals';
 import { scriptedClient } from '../fake';
 import type { Play } from '../harness';
-import { guardedClient, MESSAGING_BUDGET, type CallRecord } from '../spend';
+import { guardedClient, MESSAGING_BUDGET, messagingSpendFlags, type CallRecord } from '../spend';
 import { PERSONAS } from './personas';
 import { judgeInto, playPersona, type PersonaResult } from './play';
 import { exportSweepToLangfuse } from './langfuse';
@@ -61,7 +61,7 @@ export const SWEEP_KIND = 'messaging-sweep';
 export const SWEEP_BUDGET = {
   pence: MESSAGING_BUDGET.pence,
   since: '2026-10-23T00:00:00Z',
-  kinds: ['golden-conversations', 'local-messaging-bench', SWEEP_KIND],
+  kinds: MESSAGING_BUDGET.kinds,
   sweepPence: 3000,
 } as const;
 /** Measured in the pilot and used to refuse a batch projected over its cap. */
@@ -240,7 +240,7 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
     runId,
     kind: SWEEP_KIND,
     projectedPence: fake ? 0 : Math.min(capPence, chosen.length * perPersona),
-    flags,
+    flags: fake ? flags : messagingSpendFlags(flags, ledger),
     dir: privateDir ?? undefined,
     log,
   });

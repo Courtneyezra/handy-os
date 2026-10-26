@@ -8,7 +8,7 @@ import { evaluate, type TurnObservation } from './checks';
 import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR } from './scenario';
 import { categoryOf, unbuildable } from './history';
 import { pathsOf } from './run';
-import { MESSAGING_BUDGET, messagingSpentPence } from './spend';
+import { MESSAGING_BUDGET, messagingSpentPence, messagingSpendFlags } from './spend';
 
 const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObservation => ({
   replies: replies.map((body, i) => ({
@@ -470,7 +470,7 @@ describe('the messaging budget', () => {
       [
         start('a', 'golden-conversations'),
         spend('a', '2026-10-23T01:00:01Z', 12.5),
-        start('b', 'local-messaging-bench'),
+        start('b', 'messaging-sweep'),
         spend('b', '2026-10-22T22:00:00Z', 50),
         spend('b', '2026-10-23T02:00:00Z', 7.5),
         start('c', 'pr-gate'),
@@ -479,6 +479,10 @@ describe('the messaging budget', () => {
     );
     expect(messagingSpentPence(dir)).toBe(20);
     expect(MESSAGING_BUDGET.pence).toBe(10000);
+    const flags = { maxRunGbp: 1, maxDayGbp: null, allowParallel: false };
+    expect(messagingSpendFlags(flags, dir, new Date('2026-10-23T03:00:00Z')).maxDayGbp).toBe(109.5);
+    expect(messagingSpendFlags(flags, dir, new Date('2026-10-25T03:00:00Z')).maxDayGbp).toBe(99.8);
+    expect(messagingSpendFlags({ ...flags, maxDayGbp: 2 }, dir).maxDayGbp).toBe(2);
   });
 });
 

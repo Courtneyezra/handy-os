@@ -54,7 +54,7 @@ written. Product web searches use that live model layer; only page fetches are f
 
 - Every call, each round of the lead agent's tool loop included, is booked on `beginGuard` before
   the next can start, under a hard cap per run (`--max-run-gbp`, default £1.50) and the machine's
-  24-hour cap and run lock. A spent cap, an unpriced call or a missing meter stops the run. An
+  run lock, with the remaining messaging budget as the daily allowance. A spent cap, an unpriced call or a missing meter stops the run. An
   unusable model answer does not: it is product behaviour a scenario may need to see.
 - The run is refused before anything is driven when the messaging budget the captain approved
   ([`MESSAGING_BUDGET` in `spend.ts`](spend.ts)) has less left than the run's cap. That constant owns
