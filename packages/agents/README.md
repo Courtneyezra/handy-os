@@ -269,8 +269,13 @@ below names the test or journey that proves it.
   the quote total from which the quote message offers a call (`calls.quote_call_line`, the captain's
   answer D4). An address outside the service area gets the honest line the area setting makes
   (`outOfAreaWords`, Q6a): once `update_brief` or `transition` finds the postcode outside it, the
-  reply must say that line as written, and `offer_call` is refused. Proved by
-  [`house-rules.test.ts`](src/tools/lead/house-rules.test.ts).
+  reply must say that line as written, optionally preceded by a short thanks, with nothing else,
+  and `offer_call` is refused. Both detection sites and final brief extraction use
+  `reconcileOutOfAreaReply` to remove staged call offers and reconcile the reply. With the messaging
+  window shut, a staged approved template survives unchanged; free text is removed, and the
+  not-serviceable close proposal waits for Ben. Proved by
+  [`house-rules.test.ts`](src/tools/lead/house-rules.test.ts) and
+  [`loop.test.ts`](src/turn/loop.test.ts).
 - **Product lookup.** See [product links](#product-links) for the implementation and regression tests.
 - **A safety emergency is held in code.** A gas smell, carbon monoxide, electrical danger, water
   pouring or coming through a ceiling, or a structure giving way, in the customer's messages since
