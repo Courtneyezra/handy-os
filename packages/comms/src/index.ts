@@ -212,6 +212,7 @@ export {
   inboundDocumentIds,
   inboundUnopened,
   inboundVoiceNotes,
+  meterVoiceNotes,
   validCustomerMedia,
   MAX_CUSTOMER_PHOTO_BYTES,
   MAX_CUSTOMER_VIDEO_BYTES,

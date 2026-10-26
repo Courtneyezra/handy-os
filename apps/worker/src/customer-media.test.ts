@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createMediaDescriber, modelLayer } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
-import { receiveMessage, readHandymanThread, type InboundMedia } from '@handy-os/comms';
+import {
+  receiveMessage,
+  readHandymanThread,
+  transcribeCustomerVoiceNotes,
+  type InboundMedia,
+} from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceNoteTranscriber } from '@handy-os/comms/testing';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { systemActor } from '@handy-os/contracts';
@@ -788,3 +793,49 @@ it.each(['download', 'transcription', 'throw'])(
     expect(failures.map((event) => event.payload)).toEqual([{ notes: 1 }]);
   },
 );
+
+it('reconciles an already landed voice note and meters it once when transcription succeeds', async () => {
+  const received = await arrive([{ contentType: 'audio/ogg', ref: 'late-words' }]);
+  await expect(
+    handleInboundTurn(t.db, seeded.first, received.turnId, {
+      now: () => NOW,
+      quietMs: 0,
+      desk: {
+        handleTurn: async () => {
+          throw new Error('desk failed after landing');
+        },
+        clockPass: async () => {
+          throw new Error('unexpected clock');
+        },
+      },
+    }),
+  ).rejects.toThrow();
+  const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  expect(before!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
+    body: '',
+    unopened: ['voice note'],
+  });
+  const fake = createFakeVoiceNoteTranscriber(() => 'My kitchen tap is dripping.', 9);
+  const voiceNotes = { provider: { read: async () => voiceNote }, transcribe: fake.transcribe };
+  expect(await transcribeCustomerVoiceNotes(t.db, seeded.first, received.turnId, voiceNotes)).toBe(1);
+  expect(await transcribeCustomerVoiceNotes(t.db, seeded.first, received.turnId, voiceNotes)).toBe(0);
+  const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  const [row] = await withBusiness(t.db, seeded.first, (scope) =>
+    scope.tx.select().from(schema.turns).where(eq(schema.turns.id, received.turnId)),
+  );
+  expect(kept!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
+    body: row!.body,
+    unopened: [],
+    voiceNotes: 1,
+  });
+  expect(row!.body).toBe('My kitchen tap is dripping.');
+  expect(fake.heard).toHaveLength(1);
+  const runs = kept!.file.runs!.filter((run) => run.kind === 'voice_note');
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({
+    runId: `voice-note:${received.turnId}`,
+    turnId: received.turnId,
+    calls: [expect.objectContaining({ role: 'transcribe', audioSeconds: 9 })],
+  });
+  expect(runs[0]!.calls[0]!.costPence).toBeCloseTo((9 / 60) * 0.0056 * 0.78 * 100, 6);
+});

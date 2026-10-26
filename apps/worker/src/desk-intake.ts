@@ -41,6 +41,7 @@ import {
   inboundDocumentIds,
   inboundUnopened,
   inboundVoiceNotes,
+  meterVoiceNotes,
   storeCustomerTurnMedia,
   transcribeCustomerVoiceNotes,
   type CustomerMediaDeps,
@@ -97,7 +98,6 @@ import {
   openCaseFilesOf,
   openEnquiryJob,
   partyOf,
-  recordRun,
   saveCaseFile,
   type CaseFile,
   type DeskLike,
@@ -113,12 +113,7 @@ import {
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
-import {
-  plainAcknowledgement,
-  recordFromTranscription,
-  safetyEmergencyIn,
-  type OpenCase,
-} from '@handy-os/agents';
+import { plainAcknowledgement, safetyEmergencyIn, type OpenCase } from '@handy-os/agents';
 import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
@@ -1464,28 +1459,6 @@ function land(file: CaseFile, partyId: string, row: TurnRow, media: TurnMedia[])
 function voiceNotesOf(row: TurnRow): Pick<Turn, 'voiceNotes'> {
   const n = inboundVoiceNotes(row.media).length;
   return n ? { voiceNotes: n } : {};
-}
-
-/**
- * A turn's voice notes were transcribed at intake, before any desk run: their minutes are kept as a
- * run of their own on the turn, once, so the conversation's cost counts them (ruling 206).
- */
-function meterVoiceNotes(file: CaseFile, row: TurnRow): void {
-  const notes = inboundVoiceNotes(row.media);
-  const runId = `voice-note:${row.id}`;
-  if (!notes.length || file.runs?.some((run) => run.runId === runId)) return;
-  const kept = recordRun(
-    file,
-    {
-      runId,
-      turnId: row.id,
-      kind: 'voice_note',
-      decision: null,
-      calls: notes.map((note) => recordFromTranscription(note.model, note.seconds, note.durationMs)),
-    },
-    { now: () => row.occurredAt },
-  );
-  if (!kept.ok) throw new Error(`turn ${row.id}'s voice notes could not be metered: ${kept.reason}`);
 }
 
 /** Open a conversation on a person's first unread turn, with what the record already says of them. */

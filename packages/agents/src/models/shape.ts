@@ -1,3 +1,4 @@
+import { transcriptionCall } from '@handy-os/desk';
 /**
  * The one shape every model call in the product is made in.
  *
@@ -21,13 +22,7 @@
  */
 import type { ProviderToolDefinition } from './provider-tools';
 import type { ZodType } from 'zod';
-import {
-  computeCostUsd,
-  transcriptionCostPence,
-  USD_TO_GBP,
-  WEB_SEARCH_USD_PER_1000,
-  type CacheWriteTtl,
-} from './cost';
+import { computeCostUsd, USD_TO_GBP, WEB_SEARCH_USD_PER_1000, type CacheWriteTtl } from './cost';
 import { type ModelCallRecord } from '@handy-os/desk';
 
 export type Effort = 'low' | 'medium' | 'high';
@@ -400,9 +395,8 @@ export function recordFromTranscription(
   context?: CallContext,
 ): ModelCallRecord {
   return {
-    ...emptyRecord('transcribe', model, null, durationMs, context),
-    costPence: transcriptionCostPence(seconds),
-    audioSeconds: seconds,
+    ...transcriptionCall(model, seconds, durationMs),
+    ...withContext(context),
   };
 }
 

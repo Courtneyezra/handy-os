@@ -1,9 +1,17 @@
+import {
+  loadCaseFile,
+  saveCaseFile,
+  recordRun,
+  transcriptionCall,
+  turnWords,
+  type CaseFile,
+} from '@handy-os/desk';
 /** Customer files are copied only from recorded, authenticated inbound turns. */
 import { createHash } from 'node:crypto';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type Database, type BusinessContext } from '@handy-os/db';
 import type { ObjectStore } from '@handy-os/money';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { loadCallSettings } from './call-settings';
 import type { VoiceNoteTranscriber } from './providers/deepgram';
 
@@ -360,6 +368,24 @@ function pendingVoiceNotes(media: unknown): { ref: string; contentType: string }
     : [];
 }
 
+export function meterVoiceNotes(file: CaseFile, row: typeof schema.turns.$inferSelect): void {
+  const notes = inboundVoiceNotes(row.media);
+  const runId = `voice-note:${row.id}`;
+  if (!notes.length || file.runs?.some((run) => run.runId === runId)) return;
+  const kept = recordRun(
+    file,
+    {
+      runId,
+      turnId: row.id,
+      kind: 'voice_note',
+      decision: null,
+      calls: notes.map((note) => transcriptionCall(note.model, note.seconds, note.durationMs)),
+    },
+    { now: () => row.occurredAt },
+  );
+  if (!kept.ok) throw new Error(`turn ${row.id}'s voice notes could not be metered: ${kept.reason}`);
+}
+
 export interface VoiceNoteDeps {
   provider: CustomerMediaProvider;
   /** The model layer's transcribe route (ruling 206); absent, voice notes stay unopened. */
@@ -480,6 +506,28 @@ export async function transcribeCustomerVoiceNotes(
         channel: turn.channel,
         ...(turn.jobId ? { jobId: turn.jobId } : {}),
       });
+    if (done.length) {
+      const files = await scope.tx
+        .select({ id: schema.caseFiles.id })
+        .from(schema.caseFiles)
+        .where(
+          and(
+            eq(schema.caseFiles.businessId, scope.businessId),
+            sql`exists (select 1 from jsonb_array_elements(${schema.caseFiles.record}->'turns') as saved_turn where saved_turn->>'id' = ${turnId})`,
+          ),
+        );
+      for (const file of files) {
+        const held = await loadCaseFile(scope, file.id);
+        if (!held) continue;
+        const saved = held.file.turns.find((entry) => entry.id === turnId);
+        if (!saved) continue;
+        saved.body = turnWords({ ...turn, body });
+        saved.unopened = inboundUnopened(media);
+        saved.voiceNotes = inboundVoiceNotes(media).length;
+        meterVoiceNotes(held.file, { ...turn, body, media });
+        await saveCaseFile(scope, held, { by: systemActor('voice-notes') });
+      }
+    }
     if (unavailable.length)
       await appendEvent(scope, {
         type: 'turn.voice_note_failed',
