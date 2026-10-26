@@ -171,7 +171,7 @@ describe('every job the thread named is a line of the quote', () => {
       for (const [key, value] of [
         ['category', 'odd_jobs'],
         ['job_type', 'replace fence panel; replace kitchen mixer tap'],
-      ]) {
+      ] as const) {
         recordFact(file, {
           key,
           value,

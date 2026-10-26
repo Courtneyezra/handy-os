@@ -251,7 +251,8 @@ export function fromDescriptionAssumptions(file: CaseFile): {
     const owner = jobs.length > 1 && owners.length === 1 ? owners[0] : undefined;
     return {
       task: owner?.job ?? null,
-      category: owner?.category?.jobCategory ?? null,
+      category:
+        GATE_TAXONOMY.categories.find((category) => category.id === owner?.category?.id)?.jobCategory ?? null,
       assumption: `Quoted from your description, without a photo: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}. The handyman checks this on arrival.`,
     };
   });
