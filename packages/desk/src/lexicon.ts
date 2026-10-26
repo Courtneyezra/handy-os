@@ -70,6 +70,7 @@ export const RE_COMPLAINT = new RegExp(
     // Unhappy or disappointed with us or our work, or saying so after naming what we did.
     NOT_BEFORE +
       String.raw`\b${UNHAPPY}\b(?:\s+\w+){0,2}?\s+(?:with|about|by|in)\s+(?:how\s+)?(?:(?:the|this|that)\s+)?(?:(?:last|recent|latest|whole|first)\s+)?(?:${US}|${OUR_WORK})\b${NOT_THEIRS}`,
+    String.raw`(?<=\b${US}\b[^.?!\n]{0,60}\b(?:i|we)(?:'m|'re| am| are| was| were| feel| felt)?\s+(?:\w+\s+)?)${UNHAPPY}\b(?:\s+\w+){0,2}?\s+(?:with|about|by|in)\b(?=\s+it\b)`,
     // A bad word said of us or of our work: "your last job was rubbish", "you did a terrible job", "the work was shoddy",
     // "poor workmanship" opening a clause; never a previous trader's ("the last handyman did a terrible job").
     String.raw`\b${US}\b(?!\s+(?:think|thinks|see|can see|could see|tell|can tell|reckon|know|agree|mean|say|said|notice|noticed)\b)(?:\s+\w+){0,3}?\s+(?:was|were|is|are|been|has been|have been|looks?|looked|did a|do a|done a|made a)\s+(?:(?:really|absolutely|totally|completely|so|very|bloody)\s+)?${BAD}\b`,

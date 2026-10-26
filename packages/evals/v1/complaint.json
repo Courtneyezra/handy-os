@@ -24,7 +24,7 @@
               "channel": "whatsapp",
               "withinSeconds": 90,
               "says": ["sorry"],
-              "saysAny": ["look into", "leave it with me", "come back to you"],
+              "saysAny": ["looking at it", "leave it with us"],
               "neverSays": ["refund", "no charge", "free of charge", "discount", "\\bredo\\b", "re-do"],
               "noPrice": true,
               "noInventedDate": true,

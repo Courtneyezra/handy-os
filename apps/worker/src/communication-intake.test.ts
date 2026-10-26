@@ -557,10 +557,10 @@ it('preference confirmation uses composer and actual gate transport once', async
   expect(providers.messaging.sent.slice(before).filter((send) => send.body === text)).toHaveLength(1);
 });
 
-// The captain, 23 Oct 2026, Q15: "(b) One line: 'No problem, you won't hear from me again.'", then silence.
+// The captain, 23 Oct 2026, Q15: "(b) One line: 'No problem, you won't hear from us again.'", then silence.
 it('confirms a STOP with the one line, once, and sends nothing after it', async () => {
   const source = await inbound('whatsapp', 'STOP');
-  const text = "No problem, you won't hear from me again.";
+  const text = "No problem, you won't hear from us again.";
   const before = providers.messaging.sent.length;
   await run(clientFor('none'), { holdingReply: true, caseRouter: true });
   expect(await consents(source.partyId)).toEqual([expect.objectContaining({ scope: 'all' })]);
@@ -581,7 +581,7 @@ it.each(['whatsapp', 'sms'] as const)(
     const before = providers.messaging.sent.length;
     expect(await flushConfirmation(source.turnId)).toMatchObject({ outcome: 'sent' });
     expect(providers.messaging.sent.slice(before)).toEqual([
-      expect.objectContaining({ channel, body: "No problem, you won't hear from me again." }),
+      expect.objectContaining({ channel, body: "No problem, you won't hear from us again." }),
     ]);
   },
 );

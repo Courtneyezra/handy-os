@@ -277,6 +277,7 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'The work was shoddy, the paint is peeling on the old door you painted',
       'I am unhappy with the job, the tiles are coming off with the old grout',
       'The job was terrible and the finish on the old skirting is worse',
+      'The shelf you fitted last month fell down and I am not happy about it.',
       'the shelf you put up has fallen off, not happy',
       'The shelf you put up last week has fallen off the wall, not happy at all',
     ])
@@ -581,7 +582,6 @@ it.each([
 });
 
 it.each([
-  'The shelf you fitted last month fell down and I am not happy about it.',
   'The shelf you put up has fallen down, I want it redone',
   'Hi, you replaced my kitchen tap a while back and it has cracked.',
   'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',

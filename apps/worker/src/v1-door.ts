@@ -2912,7 +2912,7 @@ export function createV1Door(
       if (
         journey.id === 'web-form-lead' &&
         beat.do === 'customer' &&
-        beat.text === 'Could you call me?' &&
+        beat.text === 'Yes please, call me now.' &&
         beat.channel !== 'sms'
       ) {
         const call = voice.placed.slice(voiceAt)[0];

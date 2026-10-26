@@ -366,7 +366,8 @@ export async function resolveException(
       if (
         !input.by.startsWith('party:') ||
         item.approver.kind !== 'human' ||
-        (item.approver.id !== BEN.id && item.approver.id !== input.by.slice('party:'.length))
+        (item.approver.id !== BEN.id &&
+          item.approver.id.replace(/^party:/, '') !== input.by.slice('party:'.length))
       )
         throw new TypeError('the held item still needs its named approver');
       if (closure && input.resolution === 'approved') {
