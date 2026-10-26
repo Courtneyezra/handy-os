@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as harness from '../harness';
+import type { Play, TranscriptLine } from '../harness';
+import type { TurnObservation } from '../checks';
 import { PERSONAS } from './personas';
-import { handedIn, type PersonaResult, type SweepTurn } from './play';
+import { handedIn, playPersona, judgeInto, type PersonaResult, type SweepTurn } from './play';
 import { finishLineMisses, scoreboard, summarise } from './summary';
 
 const turn = (over: Partial<SweepTurn> = {}): SweepTurn => ({
@@ -103,4 +106,112 @@ describe('the house checks over approved words', () => {
     expect(withoutApproved("We're fully insured: £2 million public liability, with AXA.")).not.toMatch(/£/);
     expect(withoutApproved('We can come on Tuesday for £80.')).toMatch(/Tuesday.*£80/);
   });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+function harnessReplies(body: string, afterTurn = () => {}) {
+  const transcript: TranscriptLine[] = [];
+  vi.spyOn(harness, 'openPlay').mockResolvedValue({
+    transcript,
+    partyId: () => null,
+    close: async () => {},
+    turn: async () => {
+      transcript.push({ from: 'ben', text: body } as TranscriptLine);
+      afterTurn();
+      return {
+        error: null,
+        observation: {
+          replies: [{ body, template: null, lines: [], channel: 'whatsapp', turnId: 'reply' }],
+          openCases: 1,
+          quoteVersions: 0,
+          currentQuote: null,
+          quoteAmounts: [],
+          booked: false,
+          bookedFor: null,
+          routerAttachments: [],
+          routerReadings: [],
+          routedToHandyman: false,
+          cards: [],
+          held: [],
+          callsPlaced: 0,
+          callTask: false,
+          notServiceable: false,
+          optedOut: false,
+        } as Omit<TurnObservation, 'judge'>,
+      };
+    },
+  } as unknown as Play);
+}
+
+it('counts approved call invitations from original replies, including text-only and repeated offers', async () => {
+  harnessReplies('Shall I give you a ring on Monday morning?');
+  const r = await playPersona(
+    { ...quoteable, call: 'text_only', scripted: { 1: 'Hello', 2: 'Please text' } },
+    {
+      client: { structured: vi.fn(), stopped: () => null },
+      spentPence: () => 0,
+      fake: true,
+      maxTurns: 2,
+      log: () => {},
+    },
+  );
+  expect(r.callOffers).toBe(2);
+  expect(r.faults.filter((f) => f.type === 'call_offer_rule').map((f) => f.why)).toEqual([
+    'the call was offered more than once',
+    'a call was offered to a customer who asked for text only',
+  ]);
+  expect(r.turns.flatMap((t) => t.checks).some((check) => check.startsWith('no_invented_date'))).toBe(false);
+});
+
+it.each([false, true])('marks skipped live judging incomplete (empty transcript: %s)', async (empty) => {
+  let stopped = false;
+  harnessReplies('Here is your quote: https://quotes.example.invalid/q/test', () => {
+    stopped = true;
+  });
+  const structured = vi.fn();
+  const r = await playPersona(
+    { ...quoteable, scripted: { 1: 'Hello' } },
+    {
+      client: { structured, stopped: () => (stopped ? 'run cap reached' : null) },
+      spentPence: () => 0,
+      fake: false,
+      maxTurns: empty ? 0 : 1,
+      log: () => {},
+    },
+  );
+  expect(r.judgeError).toMatch(empty ? /empty transcript/ : /run cap reached/);
+  expect(finishLineMisses(r)).toContain('incomplete_evaluation');
+  expect(scoreboard([r]).pass).toBe(false);
+  expect(structured).not.toHaveBeenCalled();
+  if (empty) {
+    await judgeInto(r, r.faults, { structured });
+    expect(r.judgeError).toMatch(/empty transcript/);
+    expect(structured).not.toHaveBeenCalled();
+  }
+});
+
+it('keeps an empty unjudged result eligible for retry and rejudge', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { failedIn, sweepMain } = await import('./cli');
+  const dir = mkdtempSync(join(tmpdir(), 'sweep-skipped-'));
+  try {
+    mkdirSync(join(dir, 'personas'));
+    const path = join(dir, 'personas', `${quoteable.id}.json`);
+    writeFileSync(
+      path,
+      JSON.stringify(result({ transcript: [], judgeError: 'judging skipped: empty transcript' })),
+    );
+    expect(failedIn(join(dir, 'summary.json'))).toEqual([quoteable.id]);
+    const logs: string[] = [];
+    expect(await sweepMain(['--out', dir, '--fake', '--rejudge'], (line) => logs.push(line))).toBe(0);
+    expect(logs.some((line) => line.includes(`${quoteable.id}: rejudged`))).toBe(true);
+    const kept = JSON.parse(readFileSync(path, 'utf8')) as PersonaResult;
+    expect(kept.judgeError).toMatch(/empty transcript/);
+    expect(scoreboard([kept]).pass).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

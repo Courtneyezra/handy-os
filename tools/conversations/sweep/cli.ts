@@ -180,7 +180,7 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
     ? readdirSync(personaDir)
         .filter((f) => f.endsWith('.json'))
         .map((f) => JSON.parse(readFileSync(join(personaDir, f), 'utf8')) as PersonaResult)
-        .filter((r) => r.judgeError && r.transcript.length)
+        .filter((r) => r.judgeError)
     : [];
   const chosen = rejudge
     ? PERSONAS.filter((p) => unjudged.some((r) => r.id === p.id))

@@ -248,11 +248,17 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
       if (voiced.length) {
         const view = {
           ...obs,
-          replies: voiced.map((r) => ({ ...r, body: withoutApproved(r.body) })),
+          replies: voiced,
           judge: null,
         };
         for (const c of PARSED) {
-          const r = evaluate(c.check, view);
+          const exempted = c.check.text === 'no_price' || c.check.text === 'no_invented_date';
+          const r = evaluate(
+            c.check,
+            exempted
+              ? { ...view, replies: voiced.map((r) => ({ ...r, body: withoutApproved(r.body) })) }
+              : view,
+          );
           if (!r.pass) {
             checks.push(`${c.check.text}${r.detail ? ` (${r.detail})` : ''}`);
             fault(
@@ -453,6 +459,10 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
     const before = hooks.spentPence();
     await judgeInto(result, faults, hooks.client);
     judgePence = hooks.spentPence() - before;
+  } else if (!hooks.fake) {
+    result.judgeError = result.transcript.length
+      ? `judging skipped: ${hooks.client.stopped() ?? 'not assessed'}`
+      : 'judging skipped: empty transcript';
   }
   result.faults = faults;
   result.spentPence = { total: hooks.spentPence() - start, customer: customerPence, judge: judgePence };
@@ -462,6 +472,12 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
 
 /** Judge a played conversation and merge its faults into the deterministic ones, without double counting. */
 export async function judgeInto(result: PersonaResult, faults: Fault[], client: ModelClient): Promise<void> {
+  if (!result.transcript.length) {
+    result.judgeError = 'judging skipped: empty transcript';
+    result.tone = null;
+    result.summary = null;
+    return;
+  }
   const p = result.persona;
   {
     try {
