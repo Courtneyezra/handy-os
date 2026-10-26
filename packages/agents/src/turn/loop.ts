@@ -192,7 +192,9 @@ export function decisionArguments(call: LeadToolCall): Record<string, string | n
   if (call.name === 'send_message' && typeof call.args.text === 'string') {
     out.chars = call.args.text.length;
     const cited = citationsIn(call.args.text);
-    if (cited.length) out.kb = cited.join(',').slice(0, 80);
+    // Joined by '.', a character a decision argument may hold: a comma made the event invalid, so a
+    // reply citing two entries failed its turn five times and the customer got nothing (the sweep's s024).
+    if (cited.length) out.kb = cited.join('.').slice(0, 80);
   }
   return out;
 }
