@@ -54,14 +54,15 @@ export const SWEEP_KIND = 'messaging-sweep';
 /**
  * The captain's messaging budget (`MESSAGING_BUDGET` in ../spend.ts: £100 in all from 23 Oct 2026),
  * counted over every run that draws on it, the sweep included, and the sweeps' own cap across all
- * their batches: £11 for the first sweep and £17 for its rerun after the first batch of fixes
- * (firstmate, 26 Oct 2026: £11, raised to £17 when the fixes found mid-rerun needed re-plays).
+ * their batches: £11 for the first sweep, £17 for its rerun after the first batch of fixes
+ * (firstmate, 26 Oct 2026: £11, raised to £17 when the fixes found mid-rerun needed re-plays), and
+ * £2 for targeted re-plays of single customers within the messaging budget (firstmate, same day).
  */
 export const SWEEP_BUDGET = {
   pence: MESSAGING_BUDGET.pence,
   since: '2026-10-23T00:00:00Z',
   kinds: ['golden-conversations', 'local-messaging-bench', SWEEP_KIND],
-  sweepPence: 2800,
+  sweepPence: 3000,
 } as const;
 /** Measured in the pilot and used to refuse a batch projected over its cap. */
 const PROJECTED_PENCE_PER_PERSONA = 25;
