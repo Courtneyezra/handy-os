@@ -1349,7 +1349,10 @@ export function createV1Door(
         'comms.approved_templates':
           journey.fixture === 'cold-offer-approved'
             ? { handy_handyman_notice: { id: `HX${'8'.repeat(32)}`, approved: true } }
-            : {},
+            : journey.fixture === 'accepted-contact'
+              ? // Her window has shut: she hears his name by the approved template (ruling 272).
+                { handyman_assigned_v1: { id: `HX${'6'.repeat(32)}`, approved: true } }
+              : {},
       })) {
         await writeSetting(scope, { key, value, by: FIXTURE });
       }
@@ -1357,7 +1360,11 @@ export function createV1Door(
     });
     play.phone = phone;
     const skill = `v1_${randomUUID().slice(0, 8)}`;
-    const handyman = await addTestHandyman(db, business, { skills: [skill], now: now() });
+    const handyman = await addTestHandyman(db, business, {
+      skills: [skill],
+      now: now(),
+      ...(journey.fixture === 'accepted-contact' ? { displayName: 'Dave Example' } : {}),
+    });
     await giveLine(handyman);
     const workerPhone = nextPhone();
     await withBusiness(db, business, (scope) =>

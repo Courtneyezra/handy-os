@@ -94,9 +94,19 @@ export const QUEUE_REGISTRY = {
   /** Accepted work still awaits the handyman's quote review: tell Ben after two office hours. */
   'assignment.review': { payload: z.strictObject({ assignmentId: id }) },
   /**
+<<<<<<< HEAD
    * A text to a handyman's masked number (PRD requirement 18). From a customer of his live job:
    * tell him, with a link to the job's messages in his app, never her words or her number. From his
    * own phone: tell him once, from the same number, that texts reach customers only from the app.
+=======
+   * A handyman has taken the job, by accepting it or by Ben placing it with him: tell the customer
+   * his first name, once for the assignment (ruling 272).
+   */
+  'customer.handyman_assigned': { payload: z.strictObject({ assignmentId: id }) },
+  /**
+   * A text to a job's masked number from its customer or its handyman: relay it to the other side
+   * from the same number, through the outbound gate (PRD requirement 18).
+>>>>>>> 2219443a (feat(comms): tell the customer the handyman's name when he takes the job)
    */
   'masked.relay': { payload: z.strictObject({ turnId: id }) },
   /**

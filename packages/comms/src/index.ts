@@ -139,6 +139,12 @@ export {
   type InboundRefusal,
 } from './inbound';
 export {
+  HANDYMAN_ASSIGNED_TEMPLATE,
+  handymanAssignedWords,
+  notifyCustomerOfHandyman,
+  type HandymanAssignedResult,
+} from './handyman-assigned-notice';
+export {
   HANDYMAN_NOTICE_TEMPLATE,
   isSafeHandymanNotice,
   notifyHandyman,

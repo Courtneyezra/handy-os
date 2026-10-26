@@ -13,7 +13,7 @@ import type { TemplateRef } from './providers/types';
  * Callers name registry purposes, not ContentSids; configured invoice SIDs are the exception.
  * `comms.approved_templates` maps purposes to SID strings or `{ id }` overrides for the same
  * approved copy and slot mapping. Missing name/job/time slots use grammatical neutral values;
- * a link must be supplied. Marketing classification comes from the registry, not the sender.
+ * a link or a handyman's name must be supplied. Marketing classification comes from the registry, not the sender.
  */
 export async function resolveApprovedTemplate(scope: BusinessScope, ref: TemplateRef) {
   const rows = await scope.tx

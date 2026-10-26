@@ -72,6 +72,8 @@ export interface TestHandyman {
   days?: readonly number[];
   /** When his standing week was vouched for. */
   now: Date;
+  /** His name as the business holds it; "Test Handyman" unless given. */
+  displayName?: string;
 }
 
 /** An invented handyman: a party with the contractor role, a profile and a vouched standing week. */
@@ -86,7 +88,7 @@ export async function addTestHandyman(
       id: partyId,
       businessId: scope.businessId,
       kind: 'person',
-      displayName: 'Test Handyman',
+      displayName: handyman.displayName ?? 'Test Handyman',
       createdFrom: 'staff',
     });
     await appendEvent(scope, {

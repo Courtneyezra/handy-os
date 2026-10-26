@@ -396,6 +396,15 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ jobId: id, contractorPartyId: id, role: z.enum(ASSIGNMENT_ROLES) }),
   },
   'assignment.released': { subject: 'assignments', version: 1, payload: none },
+  /**
+   * The customer was not told the handyman's name for this assignment, and why: he has no first name
+   * on record, or his personal data was erased. Nothing stands in for a name (ruling 272).
+   */
+  'assignment.customer_notice_skipped': {
+    subject: 'assignments',
+    version: 1,
+    payload: z.strictObject({ jobId: id, reason: z.enum(['no_first_name', 'handyman_erased']) }),
+  },
   'contractor.profile_set': {
     subject: 'contractor_profiles',
     version: 1,

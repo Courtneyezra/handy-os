@@ -5,6 +5,7 @@
 import {
   escalateCallRecordingInScope,
   storeCallRecording,
+  notifyCustomerOfHandyman,
   notifyHandyman,
   relayMaskedTurn,
   tellCustomerOfNewHandyman,
@@ -207,6 +208,11 @@ export function queueHandlers({
         { providers: providers ?? null, now: () => now },
       );
     },
+    'customer.handyman_assigned': (work, now) =>
+      notifyCustomerOfHandyman(db, { businessId: work.businessId }, work.payload.assignmentId, {
+        providers: providers ?? null,
+        now: () => now,
+      }),
     'checkout.expire': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         expireCheckout(scope, work.payload.checkoutId, now),

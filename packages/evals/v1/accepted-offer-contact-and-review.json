@@ -8,7 +8,7 @@
     "about": "An invented homeowner with an offered job and no booking yet.",
     "style": "One short question."
   },
-  "note": "Acceptance transfers contact before customer quote acceptance or booking. The desk does not compose a competing reply. A single soft review reminder reaches Ben after two office hours, without a customer nudge or penalty.",
+  "note": "Acceptance transfers contact before customer quote acceptance or booking. The customer is told once, in the business's voice, the first name of the handyman taking her job (ruling 272); her WhatsApp window has shut, so it goes as the approved template. The desk does not compose a competing reply. A single soft review reminder reaches Ben after two office hours, without a customer nudge or penalty.",
   "stages": [
     {
       "id": "handover",
@@ -23,6 +23,14 @@
               "title": "The handyman gets the job update",
               "handymanNotified": true,
               "forBen": false
+            },
+            {
+              "id": "handyman-named",
+              "title": "She is told once who is taking her job",
+              "replied": true,
+              "channel": "whatsapp",
+              "template": "HX66666666666666666666666666666666",
+              "says": ["^Good news, Dave's taking your job and will be in touch on this number\\.$"]
             }
           ]
         },
@@ -41,7 +49,14 @@
         { "do": "clock", "minutes": 119 },
         {
           "do": "run",
-          "checkpoints": [{ "id": "before-deadline", "title": "Ben is not reminded early", "forBen": false }]
+          "checkpoints": [
+            {
+              "id": "before-deadline",
+              "title": "Ben is not reminded early, and she is not told again",
+              "forBen": false,
+              "replied": false
+            }
+          ]
         },
         { "do": "clock", "minutes": 1 },
         {

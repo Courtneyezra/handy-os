@@ -103,6 +103,21 @@ approved template or is held for Ben; it does not switch to email.
 Successful and uncertain sends retain their idempotency key; a definitive refusal or failure allows
 a fresh attempt. Proved by `src/handyman-thread.test.ts`.
 
+When a handyman takes a job, by accepting it or by Ben placing it with him, the customer is told his
+first name once for that assignment (ruling 272): "Good news, Dave's taking your job and will be in
+touch on this number." `assign` queues `customer.handyman_assigned`, and the worker sends it through
+the gate as `system.notification` on WhatsApp only, since his WhatsApp messages reach her from the
+business's WhatsApp number (`src/handyman-assigned-notice.ts`). Inside her window it goes as free
+text; once the window has shut it goes as the proposed utility template `handyman_assigned_v1`
+(`PROPOSED_TEMPLATES`, which needs Twilio approval and its ContentSid configured). Until then the
+gate refuses it and it is raised for Ben as a `message_unsent` card
+(`handyman_assigned_window_shut`), as is a send with no channel provider or any other refusal.
+Nothing is sent, and nothing raised, when the assignment was released or the job has ended, while
+Ben has taken her over, after her stop, or when she has no phone number. A handyman with no first
+name on record, or whose personal data was erased, is never stood in for: the skip is recorded as
+`assignment.customer_notice_skipped`. Proved by `apps/worker/src/handyman-assigned-notice.test.ts`
+and the V1 journey `accepted-offer-contact-and-review`.
+
 Job-specific thread writes and call facts select the recorded job or bridge's case, even when a newer
 case is open for the same person. Proved by `src/multiple-case-records.test.ts`. Unsuccessful holding
 replies reach Ben as `inbound_holding_failed` (`src/sms-policy.test.ts`).
