@@ -296,6 +296,7 @@ export interface CallOfferActs {
   bookSlot(
     file: CaseFile,
     slot: CallSlot,
+    sourceTurnId?: string,
   ): Promise<
     { ok: true; exceptionId?: string } | { ok: false; reason: 'taken' | 'conflict'; message: string }
   >;
@@ -582,7 +583,7 @@ export class Desk implements DeskLike {
       }
       if (a.kind === 'slot') {
         if (!deps.acts) return humanCallback('nothing to book the slot with');
-        const booked = await deps.acts.bookSlot(file, a.slot).catch((error: unknown) => {
+        const booked = await deps.acts.bookSlot(file, a.slot, turn.id).catch((error: unknown) => {
           rethrowObsoleteWork(error);
           return {
             ok: false as const,
@@ -4528,8 +4529,7 @@ export class Desk implements DeskLike {
           now: this.now(),
         })
       : null;
-    const accepted =
-      (answer?.kind === 'yes' || answer?.kind === 'now') && (!standing?.ringUs || asksForCall(turn.body));
+    const accepted = !!answer && answer.kind !== 'declined' && (!standing?.ringUs || asksForCall(turn.body));
     if (!accepted && standing?.ringUs)
       recordDeclined(standing, this.now(), 'left: they did not ask us to ring them', turn.id);
     if (!accepted && !fresh) return null;
@@ -4537,6 +4537,34 @@ export class Desk implements DeskLike {
     const at = this.now();
     const bridgeEmergency = async (): Promise<DeskResult | null> => {
       if (!offerDeps) return null;
+      const candidates = await offerDeps.times.nextSlots(at, true);
+      const requested = readOfferAnswer(
+        turn.body,
+        { slots: candidates.ok ? candidates.slots : [], nowOffered: true, slotMenuShown: true },
+        { callRead: asksForCall(turn.body), emergency: true, now: at },
+      );
+      if (requested && requested.kind !== 'yes' && requested.kind !== 'now') {
+        const offer =
+          file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: true, slots: [] });
+        offer.state = 'offered';
+        const taken = await this.callOfferTurn(file, turn, party, offerDeps, {
+          answer: requested,
+          scoping: null,
+          turnKind: 'question',
+          stillListing: false,
+          busy: false,
+        });
+        return taken.line
+          ? this.offerLineAlone(
+              file,
+              party,
+              turn,
+              ctx,
+              taken.line,
+              this.nothing(file, party.personId, runId, calls, taken.note ?? 'emergency callback handled'),
+            )
+          : null;
+      }
       if (ctx.escalation.length)
         this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
           turn,

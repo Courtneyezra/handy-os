@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 /**
  * The desk as the worker runs it: the turn loop of @handy-os/agents with the real gate behind it.
  *
@@ -45,6 +45,7 @@ import {
   raiseQuoteReview,
   threadHoldOfParty,
   asksForCall,
+  readOfferAnswer,
   raiseException,
   DEFAULT_FIXED_LINES,
   whichJobLine,
@@ -57,6 +58,7 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
+import { nextCallbackSlots, bookCallback } from '@handy-os/scheduling';
 import { dateChangeLane } from './date-change';
 import { createDeskGate } from './desk-gate';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
@@ -400,7 +402,7 @@ export async function workDeskQueue(
   await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
   await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
   const threshold = communicationThreshold(deps.desk?.communicationThreshold);
-  const placeEmergencyCallback = async (turnId: string, claim?: DeskClaimGuard, requested = false) => {
+  const placeEmergencyCallback = async (turnId: string, claim?: DeskClaimGuard) => {
     const [source] = await withBusiness(db, context, (scope) =>
       scope.tx
         .select({ conversationId: schema.turns.conversationId, body: schema.turns.body })
@@ -408,20 +410,36 @@ export async function workDeskQueue(
         .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId))),
     );
     if (!source) throw new Error('the emergency turn is missing');
-    if (!requested && !asksForCall(source.body)) return;
-    const called = deps.bridge?.voice
-      ? await placeBenCall(
-          db,
-          context,
-          { conversationId: source.conversationId, jobId: null, runId: `emergency:${turnId}:call_now` },
-          {
-            ...deps.bridge,
-            providers: deps.providers,
-            now: deps.now,
-            ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
-          },
-        )
-      : { ok: false };
+    if (!asksForCall(source.body)) return;
+    const at = deps.now?.() ?? new Date();
+    const slots = await withBusiness(db, context, (scope) => nextCallbackSlots(scope, at, 80));
+    const answer = readOfferAnswer(
+      source.body,
+      { slots, nowOffered: true, slotMenuShown: true },
+      { now: at, callRead: true, emergency: true },
+    );
+    if (answer?.kind === 'slot') {
+      const booked = await withBusiness(db, context, async (scope) => {
+        await claim?.assertCurrent(scope);
+        return bookCallback(scope, source.conversationId, answer.slot, at, null, turnId);
+      });
+      if (booked.ok) return;
+    }
+    const immediate = answer?.kind === 'now' || answer?.kind === 'yes';
+    const called =
+      immediate && deps.bridge?.voice
+        ? await placeBenCall(
+            db,
+            context,
+            { conversationId: source.conversationId, jobId: null, runId: `emergency:${turnId}:call_now` },
+            {
+              ...deps.bridge,
+              providers: deps.providers,
+              now: deps.now,
+              ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+            },
+          )
+        : { ok: false };
     if (!called.ok)
       await withBusiness(db, context, async (scope) => {
         await claim?.assertCurrent(scope);
@@ -492,7 +510,7 @@ export async function workDeskQueue(
             emergency?: Emergency,
             claim?: DeskClaimGuard,
             jobIds?: readonly string[],
-            callRequested?: boolean,
+            callbackTurnId?: string,
           ) => {
             const question =
               (kind === 'question' || emergency) && jobIds?.length
@@ -534,7 +552,7 @@ export async function workDeskQueue(
                 ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
               },
             );
-            if (emergency && callRequested) await placeEmergencyCallback(turnId, claim, true);
+            if (emergency && callbackTurnId) await placeEmergencyCallback(callbackTurnId, claim);
           },
         }
       : {}),
@@ -547,21 +565,9 @@ export async function workDeskQueue(
               ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
             });
             if (reply.emergency) {
-              const [source] = await withBusiness(db, context, (scope) =>
-                scope.tx
-                  .select({ id: schema.turns.id })
-                  .from(schema.turns)
-                  .where(
-                    and(
-                      eq(schema.turns.businessId, scope.businessId),
-                      eq(schema.turns.conversationId, reply.conversationId),
-                      eq(schema.turns.direction, 'inbound'),
-                    ),
-                  )
-                  .orderBy(desc(schema.turns.occurredAt), desc(schema.turns.id))
-                  .limit(1),
-              );
-              if (source) await placeEmergencyCallback(source.id, claim);
+              if (typeof reply.preparedThrough !== 'string')
+                throw new Error('an emergency holding reply must identify its source turn');
+              await placeEmergencyCallback(reply.preparedThrough, claim);
             }
           },
         }

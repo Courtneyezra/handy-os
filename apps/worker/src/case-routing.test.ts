@@ -1355,6 +1355,49 @@ it.each([
   expect(sentTo(phone)).toHaveLength(count + 1);
 });
 
+it.each(['whatsapp', 'sms'] as const)(
+  'books an emergency callback from its own source on %s despite a later address',
+  async (channel) => {
+    const phone = mobile();
+    await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    const incoming = await writesIn(
+      phone,
+      'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?',
+      channel,
+    );
+    clock += 1000;
+    await writesIn(phone, 'The address is 10 Example Street', channel);
+    const voice = createFakeVoiceProvider();
+    await workDeskQueue(t.db, business, {
+      ...worker(models(() => reading({ intent: 'unclear', confidence: 0.3 }))),
+      bridge: { voice, providers, now, publicBaseUrl: 'https://api.handy.example.invalid' },
+    });
+    expect(voice.placed).toEqual([]);
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    const booked = cards.filter(
+      (card) => card.reason === 'callback_booked' && card.conversationId === incoming.conversationId,
+    );
+    expect(booked).toHaveLength(1);
+    const start = (booked[0]!.context as { callback: { startsAt: string } }).callback.startsAt;
+    const requestedDay = new Date(now().getTime() + 86_400_000).toISOString().slice(0, 10);
+    expect(start.slice(0, 10)).toBe(requestedDay);
+    const hour = Number(
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/London',
+        hour: 'numeric',
+        hourCycle: 'h23',
+      }).format(new Date(start)),
+    );
+    expect(hour).toBeGreaterThanOrEqual(12);
+    expect(hour).toBeLessThan(17);
+  },
+);
+
 it('bridges an ambiguous emergency callback beside its safety reply and preserves the callback on replay', async () => {
   const phone = mobile();
   await writesIn(phone, 'Please fix my tap');

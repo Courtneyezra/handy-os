@@ -2,7 +2,7 @@
 import { systemActor } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raiseException } from '@handy-os/desk';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { isWithinClock, nextWorkingSlot, OFFICE_HOURS } from './working-hours';
 
 const { businesses, exceptions } = schema;
@@ -47,11 +47,11 @@ function occupied(rows: Awaited<ReturnType<typeof reservations>>, start: number,
   });
 }
 /** The next three free on-the-hour callbacks, in Ben's working hours. */
-export async function nextCallbackSlots(scope: BusinessScope, at: Date): Promise<CallbackSlot[]> {
+export async function nextCallbackSlots(scope: BusinessScope, at: Date, limit = 3): Promise<CallbackSlot[]> {
   const rows = await reservations(scope);
   let cursor = Math.ceil((at.getTime() + 1) / HOUR) * HOUR;
   const slots: CallbackSlot[] = [];
-  for (let i = 0; i < 336 && slots.length < 3; i++) {
+  for (let i = 0; i < 336 && slots.length < limit; i++) {
     const start = nextWorkingSlot(new Date(cursor), OFFICE_HOURS);
     const end = new Date(start.getTime() + HALF_HOUR);
     if (
@@ -74,19 +74,34 @@ export async function bookCallback(
   slot: CallbackSlot,
   at: Date,
   jobId: string | null,
+  sourceTurnId?: string,
 ) {
   await scope.tx
     .select({ id: businesses.id })
     .from(businesses)
     .where(eq(businesses.id, scope.businessId))
     .for('update');
-  const key = `callback:${conversationId}:${slot.startsAt}`;
+  const key = `callback:${conversationId}:${sourceTurnId ?? slot.startsAt}`;
   const [prior] = await scope.tx
     .select({ id: exceptions.id })
     .from(exceptions)
-    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.publicKey, key)));
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        or(
+          eq(exceptions.publicKey, key),
+          and(
+            eq(exceptions.conversationId, conversationId),
+            eq(exceptions.reason, 'callback_booked'),
+            sql`${exceptions.context}->'callback'->>'startsAt' = ${slot.startsAt}`,
+            sql`${exceptions.context}->'callback'->>'endsAt' = ${slot.endsAt}`,
+          ),
+        ),
+      ),
+    );
   if (prior) return { ok: true as const, exceptionId: prior.id };
-  const available = await nextCallbackSlots(scope, at);
+  const start = Date.parse(slot.startsAt);
+  const available = start > at.getTime() ? await nextCallbackSlots(scope, new Date(start - 1)) : [];
   if (!available.some((s) => s.startsAt === slot.startsAt && s.endsAt === slot.endsAt))
     return { ok: false as const, reason: 'taken' as const, message: 'That callback is no longer free.' };
   const booked = await raiseException(scope, {

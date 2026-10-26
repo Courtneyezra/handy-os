@@ -229,7 +229,7 @@ export interface IntakeDeps {
     claim?: ClaimGuard,
     /** The live jobs a `question` asks between, so the question can name them (ruling 271). */
     jobIds?: readonly string[],
-    callRequested?: boolean,
+    callbackTurnId?: string,
   ) => Promise<void>;
 }
 
@@ -256,7 +256,7 @@ type Prepared =
         kind: RouterReplyKind;
         emergency?: Emergency;
         jobIds?: readonly string[];
-        callRequested?: boolean;
+        callbackTurnId?: string;
       };
     }
   | {
@@ -435,7 +435,7 @@ async function readInboundTurn(
         prepared.routerReply.emergency,
         deps.claim,
         prepared.routerReply.jobIds,
-        prepared.routerReply.callRequested,
+        prepared.routerReply.callbackTurnId,
       );
     return prepared.outcome;
   }
@@ -740,7 +740,9 @@ async function prepare(
           partyId: from.partyId,
           turnId: decisionTurnId,
           kind: classification.escalations.length ? 'acknowledgement' : 'question',
-          ...(emergency ? { emergency, callRequested: asksForCall(held.map(turnWords).join('\n')) } : {}),
+          ...(emergency
+            ? { emergency, callbackTurnId: held.find((source) => asksForCall(turnWords(source)))?.id }
+            : {}),
           jobIds: pending.jobIds,
         },
       };
@@ -961,7 +963,9 @@ async function prepare(
           partyId: from.partyId,
           turnId: burst.at(-1)!.id,
           kind: classification.escalations.length ? 'acknowledgement' : 'question',
-          ...(emergency ? { emergency, callRequested: asksForCall(burst.map(turnWords).join('\n')) } : {}),
+          ...(emergency
+            ? { emergency, callbackTurnId: burst.find((source) => asksForCall(turnWords(source)))?.id }
+            : {}),
           jobIds,
         },
       };

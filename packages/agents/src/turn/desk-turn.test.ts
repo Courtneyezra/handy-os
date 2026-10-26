@@ -2418,6 +2418,38 @@ describe('an emergency written to us (ruling 273)', () => {
     door.store.put(file);
   }
 
+  it.each([false, true])(
+    'books a requested afternoon instead of ringing immediately, with a prior emergency=%s',
+    async (prior) => {
+      const bookSlot = vi.fn(async () => ({ ok: true as const }));
+      const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'should-not-ring' }));
+      const slot = {
+        startsAt: '2026-10-21T12:00:00Z',
+        endsAt: '2026-10-21T12:30:00Z',
+        label: 'Wednesday 21 October, 1pm',
+      };
+      const { door } = emergencyDoor([], {
+        callOffer: {
+          enabled: async () => null,
+          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [slot] }) },
+          acts: { ringNow, bookSlot },
+        },
+      });
+      if (prior) await door.message({ from: DRAMA_PHONE, text: 'Water is pouring through the ceiling' });
+      const told = await door.message({
+        from: DRAMA_PHONE,
+        text: 'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?',
+      });
+      expect(ringNow).not.toHaveBeenCalled();
+      expect(bookSlot).toHaveBeenCalledWith(expect.anything(), slot, told.turn.id);
+      expect(told.file.callOffer).toMatchObject({
+        state: 'taken',
+        takenAs: 'slot',
+        slotStartsAt: slot.startsAt,
+      });
+    },
+  );
+
   it('bridges an explicit call request on the first emergency beside the safety line and push', async () => {
     const { door, cards, rings } = emergencyDoor();
     const told = await door.message({

@@ -74,9 +74,9 @@ export function callFirst(
           return false;
         }
       },
-      nextSlots: async (at) => {
+      nextSlots: async (at, requested) => {
         try {
-          return { ok: true, slots: await read((scope) => nextCallbackSlots(scope, at)) };
+          return { ok: true, slots: await read((scope) => nextCallbackSlots(scope, at, requested ? 80 : 3)) };
         } catch {
           return { ok: false, reason: 'Ben’s diary could not be read' };
         }
@@ -95,12 +95,12 @@ export function callFirst(
         );
         return result.ok ? { ok: true, bridgeId: result.bridgeId } : { ok: false, detail: result.reason };
       },
-      bookSlot: async (file, slot) =>
+      bookSlot: async (file, slot, sourceTurnId) =>
         read(async (scope) => {
           const stored = await loadCaseFile(scope, file.id);
           if (!stored) return { ok: false, reason: 'conflict', message: 'Conversation not found' };
           await assertCurrent?.(scope);
-          return bookCallback(scope, stored.conversationId, slot, now(), stored.jobId);
+          return bookCallback(scope, stored.conversationId, slot, now(), stored.jobId, sourceTurnId);
         }),
     },
   };

@@ -71,7 +71,7 @@ export interface CallTimes {
   /** Whether a call can ring at this instant: call hours, and nobody already on a bridged call. Never throws; a failed read is false. */
   nowCanRing(at: Date): Promise<boolean>;
   /** The next free slots after `at`, oldest first. */
-  nextSlots(at: Date): Promise<NextCallSlots>;
+  nextSlots(at: Date, requested?: boolean): Promise<NextCallSlots>;
 }
 
 /** How long an unanswered offer waits before its one nudge (design choice: the same two quiet hours as R11's question). */
@@ -555,6 +555,9 @@ const SLOT_WORDS = new Set([
   'do',
   'take',
   'speak',
+  'morning',
+  'afternoon',
+  'evening',
   "i'll",
 ]);
 
@@ -635,6 +638,17 @@ export function pickedSlot(
   if (!allSlots.length) return null;
   const slots = slotsOnNamedDay(text, allSlots, now);
   const times = timesIn(text);
+  if (!times.length && /\b(?:morning|afternoon|evening)\b/i.test(text) && RE_DAY.test(text)) {
+    const period = slots.filter((slot) => {
+      const hour = ukParts(new Date(slot.startsAt)).hour;
+      return /\bmorning\b/i.test(text)
+        ? hour < 12
+        : /\bafternoon\b/i.test(text)
+          ? hour >= 12 && hour < 17
+          : hour >= 17;
+    });
+    return period[0] ?? null;
+  }
   if (times.length) {
     const matching = slots.filter((s) => times.some((t) => slotAt(s, t)));
     return matching.length === 1 ? matching[0]! : null;
@@ -675,6 +689,12 @@ export function readOfferAnswer(
     answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
     (explicitYes ? { kind: 'yes' as const } : null);
   if (consent) {
+    if (asksForCall(text)) {
+      const timed = answers.find(
+        (answer) => answer?.kind === 'slot' || answer?.kind === 'another_time' || answer?.kind === 'later',
+      );
+      if (timed) return timed;
+    }
     if (
       !opts.emergency &&
       (RE_ROUTINE_TIMING.test(text) || RE_CALL_DELAY.test(text) || timesIn(text).length > 0)
@@ -703,7 +723,9 @@ function readOfferSentence(
   const candidates =
     offer.slotMenuShown === false ? slotsOnNamedDay(body, offer.slots, now, true) : offer.slots;
   const slot =
-    pickOnly && (offer.slotMenuShown !== false || namesTime) ? pickedSlot(body, candidates, now) : null;
+    pickOnly && (offer.slotMenuShown !== false || namesTime || RE_DAY.test(body))
+      ? pickedSlot(body, candidates, now)
+      : null;
   if (slot) return { kind: 'slot', slot };
   if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };
   if (
