@@ -88,20 +88,9 @@ import type {
 const RE_QUOTE_CONTENT =
   /\b(?:is|isn'?t|is not|are|aren'?t|are not|be|was|were|comes?|come)\s+(?:all |already |not |also |usually |normally |typically |generally )?(?:included|covered|extra|additional|part of the (?:quote|price|job|cost)|in the (?:quote|price)|on top)\b|\b(?:price|quote|cost|figure|total|that|this|it|which)\s+(?:only |also |just )?(?:covers|includes|excludes|doesn'?t (?:cover|include)|does not (?:cover|include)|won'?t (?:cover|include)|will not (?:cover|include))\b/i;
 
-const claimWords = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ');
-
-/**
- * The first claim about the business a sentence makes, or null; with the quote read, what it covers
- * is the quote's. A claim an approved entry already makes in the same words stands, cited or not:
- * "we can supply" on the materials entry's "We can supply the materials" (the sweep, 26 Oct 2026).
- */
-function businessClaimIn(
-  sentence: string,
-  quoteRead: boolean,
-  approved: readonly string[] = [],
-): string | null {
+/** The first claim about the business a sentence makes, or null; with the quote read, what it covers is the quote's. */
+function businessClaimIn(sentence: string, quoteRead: boolean): string | null {
   for (const match of sentence.matchAll(new RegExp(RE_BUSINESS_CLAIM.source, 'gi'))) {
-    if (approved.some((words) => claimWords(words).includes(claimWords(match[0])))) continue;
     const prefix = sentence
       .slice(0, match.index)
       .split(/[,;:?!]|\b(?:and|but|or)\b/i)
@@ -179,26 +168,6 @@ export function figuresIn(text: string): number[] {
     const digits = Number(raw.replace(/[^0-9.]/g, ''));
     return raw.endsWith('p') && !raw.includes('£') ? Math.round(digits) : Math.round(digits * 100);
   });
-}
-
-const RE_MAGNITUDE = /^\s*(?:million|billion|thousand|bn|m|k)(?![a-z])/i;
-
-/** Every figure of money in a text as written, with its magnitude ("£2 million"), normalised. */
-function figureExpressionsIn(text: string): string[] {
-  return Array.from(text.matchAll(new RegExp(RE_FIGURE.source, 'gi'))).map((m) =>
-    `${m[0]}${RE_MAGNITUDE.exec(text.slice(m.index + m[0].length))?.[0] ?? ''}`
-      .toLowerCase()
-      .replace(/\s+/g, ' '),
-  );
-}
-
-/** A normalised figure expression as a pattern for it alone: "£2" never matches inside "£2 million". */
-function figurePattern(figure: string): RegExp {
-  return new RegExp(
-    figure.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+') +
-      `(?![a-z0-9]|[.,]\\d)(?!${RE_MAGNITUDE.source.slice(1)})`,
-    'i',
-  );
 }
 
 /** The questions a reply asks, one per sentence that asks. */
@@ -1279,16 +1248,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       text.replace(/\s+/g, ' '),
     );
     const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
-    // A figure an approved entry states, exactly as it states it ("£2 million"), is the business's
-    // own, cited or not: only a price the quote did not give is refused (the sweep's s024). "£2" or
-    // "£2M" for an approved "£2 million" is still a figure of the model's own.
-    const approvedFigures = new Set(known.flatMap((entry) => figureExpressionsIn(entry.words)));
-    const figures = figuresIn(
-      figureExpressionsIn(checked).reduce(
-        (rest, figure) => (approvedFigures.has(figure) ? rest.replace(figurePattern(figure), ' ') : rest),
-        checked,
-      ),
-    ).filter((p) => !ctx.state.quotePence.includes(p));
+    const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
     if (figures.length)
       return refuse(
         'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
@@ -1452,13 +1412,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
                 sentence.trim(),
               ),
           )
-          .map((sentence) =>
-            businessClaimIn(
-              sentence,
-              ctx.state.quotePence.length > 0,
-              known.map((entry) => entry.words),
-            ),
-          )
+          .map((sentence) => businessClaimIn(sentence, ctx.state.quotePence.length > 0))
           .find(Boolean);
     if (claim)
       return refuse(

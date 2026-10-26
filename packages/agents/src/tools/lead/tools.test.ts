@@ -1410,34 +1410,12 @@ describe('a business claim in a reply', () => {
     const c = ctx();
     const run = await runLeadTool(
       'send_message',
-      { text: "We're insured with AXA. [kb:insurance]", template: null },
+      { text: 'We are fully insured. [kb:insurance]', template: null },
       ALL,
       c,
     );
     expect(run.refused).toMatch(/claim about the business/);
     expect(c.state.reply).toBeNull();
-  });
-
-  // The sweep, 26 Oct 2026: "we can supply" and "we're fully insured" were refused while an approved
-  // entry said them in the same words.
-  it("lets a claim stand in an approved entry's own words, cited or not", async () => {
-    const materials = {
-      ...INSURANCE,
-      key: 'materials',
-      words: "We can supply the materials, priced on your quote, or use ones you've already bought.",
-    };
-    const c = toolContext(leadCase(), { ports: { knowledge: () => [INSURANCE, materials] } });
-    for (const text of [
-      'Yes, we can supply the tap if you like.',
-      'We are fully insured, so no worries there.',
-    ])
-      expect(
-        (await runLeadTool('send_message', { text, template: null }, ALL, c)).refused,
-        text,
-      ).toBeUndefined();
-    expect(
-      (await runLeadTool('send_message', { text: 'We stock most taps.', template: null }, ALL, c)).refused,
-    ).toMatch(/claim about the business/);
   });
 
   it('accepts two verbatim approved answers in appended bubbles', async () => {
@@ -1742,17 +1720,6 @@ describe('a business claim in a reply', () => {
     );
     expect(run.refused).toMatch(/no price/);
     expect(c.state.reply).toBeNull();
-  });
-
-  // The sweep's s024: the approved cover, said in the entry's own figure but not cited, lost the reply.
-  it("lets an approved entry's figure through as the entry states it, cited or not", async () => {
-    const c = toolContext(leadCase(), {
-      ports: { knowledge: () => [{ ...INSURANCE, words: 'We have £2 million public liability cover.' }] },
-    });
-    const send = async (text: string) =>
-      (await runLeadTool('send_message', { text, template: null }, ALL, c)).refused;
-    expect(await send("Yes, there's £2 million public liability cover.")).toBeUndefined();
-    expect(await send('And it covers up to £2M.')).toMatch(/no price/);
   });
 
   it.each([
