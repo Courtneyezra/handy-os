@@ -88,13 +88,18 @@ and 1 otherwise.
 ## Langfuse and the scoreboard page
 
 With `--langfuse-credentials`, or the `LANGFUSE_*` variables in the environment, the run goes to
-Langfuse ([`langfuse.ts`](langfuse.ts)): one trace per run named `eval-harness`, tagged with its tier,
-its output the scoreboard, with a score for the run, the finish line, each measure and each set; and a
-trace per scenario, customer and fixture with its pass. Ids, outcomes and numbers only: no transcript,
-prompt or reply is sent, though every conversation here is synthetic.
+Langfuse ([`langfuse.ts`](langfuse.ts)) by the paths Langfuse keeps since it retired its v3 APIs
+(refused to an organisation made after 16 Sep 2026, shut for all on 16 Nov 2026): one OpenTelemetry
+trace per run (`/api/public/otel/v1/traces`), its root span named `eval-harness`, tagged with its tier,
+its output the scoreboard, with a child span per scenario, customer and fixture; and score events on
+the ingestion API (which keeps them): the run, the finish line, each measure and each set on the
+trace, each item's pass on its span. Ids, outcomes and numbers only: no transcript, prompt or reply is
+sent, though every conversation here is synthetic. `pnpm evals --merge <run dir>` sends a finished
+run again.
 
 The founder's scoreboard page (`/founder/scoreboard`, beside Settings, for the founder and Ben) reads
-the latest run of each tier back from Langfuse, or from a results directory (`HANDY_EVAL_RESULTS_DIR`)
+the latest run of each tier back from Langfuse's v2 observations API (the root spans of the last
+fortnight), or from a results directory (`HANDY_EVAL_RESULTS_DIR`)
 where Langfuse is not configured (`packages/evals/src/scoreboard-source.ts`).
 
 ## A bug becomes a test
