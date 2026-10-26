@@ -150,7 +150,7 @@ describe("ruling 272: the customer hears the handyman's name", () => {
     expect(toHer(providers, f.phone)).toEqual([
       expect.objectContaining({
         channel: 'whatsapp',
-        body: "Good news, Dave's taking your job and will be in touch on this number.",
+        body: "Good news, Dave's taking your job and will be in touch shortly.",
       }),
     ]);
     expect(toHer(providers, f.phone)[0]).not.toHaveProperty('template');
@@ -185,7 +185,7 @@ describe("ruling 272: the customer hears the handyman's name", () => {
     const providers = createFakeProviders(randomUUID());
     await workerWith(providers).runDue();
     expect(toHer(providers, f.phone).map((wire) => wire.body)).toEqual([
-      "Good news, Sam's taking your job and will be in touch on this number.",
+      "Good news, Sam's taking your job and will be in touch shortly.",
     ]);
   });
 
@@ -202,23 +202,31 @@ describe("ruling 272: the customer hears the handyman's name", () => {
     const providers = createFakeProviders(randomUUID());
     await workerWith(providers).runDue();
     expect(toHer(providers, f.phone).map((wire) => wire.body)).toEqual([
-      "Good news, Sam's taking your job and will be in touch on this number.",
+      "Good news, Sam's taking your job and will be in touch shortly.",
     ]);
   });
 
-  it('holds the notice for Ben while her window is shut and the template is not approved', async () => {
+  it('records a quiet skip, and puts no card on Ben’s desk, while her window is shut and the template is not approved', async () => {
     await inside((scope) => writeSetting(scope, { key: 'comms.approved_templates', value: {}, by: TEST }));
     const f = await fixture();
-    await f.accept();
+    const assignmentId = await f.accept();
     const providers = createFakeProviders(randomUUID());
     await workerWith(providers).runDue();
     expect(toHer(providers, f.phone)).toEqual([]);
-    expect(await noticeCards(f.jobId)).toEqual([
-      expect.objectContaining({
-        reason: 'message_unsent',
-        context: { refusal: 'handyman_assigned_window_shut' },
-      }),
-    ]);
+    expect(await noticeCards(f.jobId)).toEqual([]);
+    const skipped = await inside((scope) =>
+      scope.tx
+        .select({ payload: schema.events.payload })
+        .from(schema.events)
+        .where(
+          and(
+            eq(schema.events.businessId, scope.businessId),
+            eq(schema.events.type, 'assignment.customer_notice_skipped'),
+            eq(schema.events.subjectId, assignmentId),
+          ),
+        ),
+    );
+    expect(skipped).toEqual([{ payload: { jobId: f.jobId, reason: 'template_not_approved' } }]);
   });
 
   it('sends the approved template with his first name once her window has shut', async () => {
@@ -237,7 +245,7 @@ describe("ruling 272: the customer hears the handyman's name", () => {
       expect.objectContaining({
         channel: 'whatsapp',
         template: { id: SID, variables: { '1': 'Dave' } },
-        body: "Good news, Dave's taking your job and will be in touch on this number.",
+        body: "Good news, Dave's taking your job and will be in touch shortly.",
       }),
     ]);
     expect(await noticeCards(f.jobId)).toEqual([]);

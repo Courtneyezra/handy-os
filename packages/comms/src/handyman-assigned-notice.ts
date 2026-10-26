@@ -37,7 +37,7 @@ export const HANDYMAN_ASSIGNED_TEMPLATE = 'handyman_assigned_v1';
 
 /** The words, with his first name in them. The template's copy is the same sentence. */
 export const handymanAssignedWords = (firstName: string): string =>
-  `Good news, ${firstName}'s taking your job and will be in touch on this number.`;
+  `Good news, ${firstName}'s taking your job and will be in touch shortly.`;
 
 const NOTIFIER = systemActor('notification');
 
@@ -171,6 +171,24 @@ export async function notifyCustomerOfHandyman(
   } catch (error) {
     if (error instanceof AssignmentNoLongerStandsError) return { outcome: 'skipped', reason: 'not_current' };
     throw error;
+  }
+  // The window is shut and the template not yet approved in Twilio: nothing can go, and that is
+  // no card for Ben on each assignment (firstmate's call, 26 Oct 2026): a quiet decision, with the
+  // template shown as awaiting approval on the ops console.
+  if (result.outcome === 'refused' && result.reason === 'window_shut') {
+    await withBusiness(db, context, (scope) =>
+      appendEvent(scope, {
+        type: 'assignment.customer_notice_skipped',
+        actor: NOTIFIER,
+        subjectId: assignmentId,
+        payload: { jobId: prepared.jobId, reason: 'template_not_approved' },
+        idempotencyKey: `assignment.customer_notice_skipped:${assignmentId}`,
+        ...(deps.now ? { occurredAt: deps.now() } : {}),
+        jobId: prepared.jobId,
+        partyId: prepared.customerPartyId,
+      }),
+    );
+    return result;
   }
   if (result.outcome === 'refused' && !QUIET_REFUSALS.has(result.reason)) await hold(result.reason);
   return result;

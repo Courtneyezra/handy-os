@@ -403,7 +403,10 @@ export const EVENT_REGISTRY = {
   'assignment.customer_notice_skipped': {
     subject: 'assignments',
     version: 1,
-    payload: z.strictObject({ jobId: id, reason: z.enum(['no_first_name', 'handyman_erased']) }),
+    payload: z.strictObject({
+      jobId: id,
+      reason: z.enum(['no_first_name', 'handyman_erased', 'template_not_approved']),
+    }),
   },
   'contractor.profile_set': {
     subject: 'contractor_profiles',

@@ -23,7 +23,7 @@ function Templates({ section }: { section: OpsConfigSection }) {
           <p>{template.body}</p>
           <Muted>
             Slots: {template.slots.length ? template.slots.join(', ') : 'none'} ·{' '}
-            {template.contentSid ?? 'no ContentSid'}
+            {template.contentSid ?? 'not yet approved in Twilio: nothing sends it'}
             {template.overridden ? ' (this business’s own)' : ''}
           </Muted>
         </li>

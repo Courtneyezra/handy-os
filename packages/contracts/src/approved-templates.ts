@@ -222,11 +222,12 @@ export const PROPOSED_TEMPLATES: Readonly<
   },
   /**
    * A handyman has taken the customer's job, by accepting it or by Ben placing it with him: his first
-   * name, in the business's "we" voice (rulings 269 and 272). "This number" is the business's WhatsApp
-   * number, which his messages to her come from. Inside the window the same words go as free text.
+   * name, in the business's "we" voice (rulings 269 and 272). "Shortly", never "on this number": his
+   * texts and calls come from the job's masked number, his WhatsApp from the business's (firstmate's
+   * call for the captain, 26 Oct 2026). Inside the window the same words go as free text.
    */
   handyman_assigned_v1: {
-    body: "Good news, {{1}}'s taking your job and will be in touch on this number.",
+    body: "Good news, {{1}}'s taking your job and will be in touch shortly.",
     category: 'utility',
     variables: { '1': 'handyman' },
   },

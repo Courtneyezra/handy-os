@@ -149,7 +149,7 @@ describe('approved templates at the outbound gate', () => {
     });
     expect(providers.messaging.sent.at(-1)).toMatchObject({
       template: { id: `HX${'5'.repeat(32)}`, variables: { '1': 'Dave' } },
-      body: "Good news, Dave's taking your job and will be in touch on this number.",
+      body: "Good news, Dave's taking your job and will be in touch shortly.",
     });
   });
 });

@@ -30,7 +30,7 @@
               "replied": true,
               "channel": "whatsapp",
               "template": "HX66666666666666666666666666666666",
-              "says": ["^Good news, Dave's taking your job and will be in touch on this number\\.$"]
+              "says": ["^Good news, Dave's taking your job and will be in touch shortly\\.$"]
             }
           ]
         },
