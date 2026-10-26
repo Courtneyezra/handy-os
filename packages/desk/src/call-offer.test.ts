@@ -267,6 +267,7 @@ describe('who is offered, and when', () => {
     "I'm not locked out, I just need a new key cut",
     // The sweep's s012: a negation reaches every hazard it lists.
     "Front plate's cracked, still works fine, not hot or sparking.",
+    "The front plate's cracked, socket still works, nothing hot or sparking.",
   ])('keeps an ordinary or negated emergency in normal intake: %s', (body) => {
     expect(emergencyCallNeeded(body)).toBe(false);
     expect(emergencySafetyAdvice(body)).toBeNull();

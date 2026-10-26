@@ -280,7 +280,11 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
       else if (hooks.fake) say = fakeCustomerTurn(p, n);
       else {
         const before = hooks.spentPence();
-        say = await nextCustomerTurn(hooks.client, p, play.transcript, n);
+        // One unusable answer from the customer's model (the gateway once returned text that was not
+        // JSON) is asked again before the conversation is given up as the runner's error.
+        say =
+          (await nextCustomerTurn(hooks.client, p, play.transcript, n)) ??
+          (await nextCustomerTurn(hooks.client, p, play.transcript, n));
         customerPence += hooks.spentPence() - before;
       }
       if (!say) {
