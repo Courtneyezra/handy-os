@@ -236,17 +236,22 @@ async function latestStalled(
     .where(
       and(eq(conversations.businessId, scope.businessId), eq(conversations.id, pending[0]!.conversationId)),
     );
-  // A turn answered with the burst before it carries that burst's settlement.
-  let carried: string | null = null;
+  const settlementsByRun = new Map<string, string>();
   let latest: (Waiting & { lastReason: string }) | null = null;
   for (const turn of pending) {
     const settled = await lastSettlement(scope, turn.id);
-    const savedHandoff = files.some((file) =>
-      file.file.turns.some((saved) => saved.id === turn.id && saved.handledBy?.startsWith('routed:')),
-    );
+    const handledBy = files
+      .flatMap((file) => file.file.turns)
+      .find((saved) => saved.id === turn.id)?.handledBy;
+    const savedHandoff = handledBy?.startsWith('routed:');
     const reason =
-      settled === 'already_handled' ? (carried ?? (savedHandoff ? 'routed' : settled)) : settled;
-    if (settled && settled !== 'already_handled') carried = settled;
+      settled === 'already_handled'
+        ? savedHandoff
+          ? 'routed'
+          : (handledBy && settlementsByRun.get(handledBy)) || settled
+        : settled;
+    if (handledBy && !savedHandoff && settled && settled !== 'already_handled')
+      settlementsByRun.set(handledBy, settled);
     if (reason && NO_REPLY_ALLOWED.has(reason)) continue;
     if (await carded(scope, turn, visible)) continue;
     if (reason === 'routed') {

@@ -185,7 +185,10 @@ const settlementOf = (turnId: string) =>
   );
 
 /** Historical dropped intake: current routing may now correctly answer the same words. */
-async function skippedIntake(turnId: string) {
+async function skippedIntake(
+  turnId: string,
+  reason: 'router_unattached' | 'acknowledgement' = 'router_unattached',
+) {
   await withBusiness(t.db, business, async (scope) => {
     const [event] = await scope.tx
       .select({ id: schema.events.id })
@@ -199,7 +202,7 @@ async function skippedIntake(turnId: string) {
       type: 'turn.intake_settled',
       actor: systemActor('desk-intake'),
       subjectId: turnId,
-      payload: { outcome: 'skipped', reason: 'router_unattached' },
+      payload: { outcome: 'skipped', reason },
       idempotencyKey: `test:skipped-intake:${turnId}`,
       occurredAt: now(),
     });
@@ -355,10 +358,12 @@ describe('the stall watch', () => {
     expect(await stallCards(customer.conversationId)).toHaveLength(1);
   });
 
-  it('preserves the handyman allowance after a handoff commits without its queue settlement', async () => {
+  it('preserves the handyman allowance after an acknowledgement and an interrupted handoff', async () => {
     nextDay();
     clock = new Date('2026-11-18T19:50:00Z').getTime();
     const customer = await openCase();
+    const thanks = await writesIn(customer.phone, 'Thanks');
+    await skippedIntake(thanks.turnId, 'acknowledgement');
     const [jobId] = await liveJobs(customer.partyId, 1);
     await withBusiness(t.db, business, async (scope) => {
       const stored = (await openCaseFileOf(scope, customer.partyId))!;
