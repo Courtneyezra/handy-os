@@ -14,8 +14,6 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: webOrigin,
-    // Functional journeys must not race entrance animations when scrolling to touch targets.
-    reducedMotion: 'reduce',
     actionTimeout: 15_000,
     navigationTimeout: 30_000,
     trace: 'retain-on-failure',

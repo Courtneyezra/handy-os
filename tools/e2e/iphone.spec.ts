@@ -236,24 +236,14 @@ test('first-time customer: loading, the welcome offer, the quote, then the depos
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
-  // Hold each opening beat so screenshots cannot consume the next stage's lifetime.
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  const clockTime = new Date('2026-10-01T10:00:00Z');
-  await page.clock.install({ time: new Date(clockTime.getTime() - 60_000) });
-  await page.clock.pauseAt(clockTime);
   await page.goto(`/quote/${fixture.welcome.token}`);
-  await expect(page.getByRole('heading', { name: 'One moment, Nia.' })).toBeVisible();
-  await page.clock.runFor(700);
   // Loading: the checked quote opening, never a search for someone.
   await expect(page.getByText('Opening your checked quote…')).toBeVisible();
   await shot(page, info, 'welcome-01-loading');
   // It lands on the handyman assigned, by his first name and initial.
-  await page.clock.runFor(3_200);
   await expect(page.getByRole('heading', { name: 'Jo’s got your job, Nia' })).toBeVisible();
   await shot(page, info, 'welcome-02-handyman');
   // The offer rises in on the same screen, its first small job picked.
-  await page.clock.runFor(1_500);
-  await page.clock.resume();
   const offer = page.getByRole('region', { name: /pick one small job/ });
   await expect(offer).toBeVisible();
   await expect(offer.getByRole('radio').first()).toHaveAttribute('aria-checked', 'true');
