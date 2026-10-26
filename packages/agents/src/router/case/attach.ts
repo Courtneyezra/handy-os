@@ -19,7 +19,7 @@ import type { OpenCase } from './reading';
 /** A case with a message inside this window is the recent one, when it is the only one. */
 export const RECENCY_WINDOW_MS = 48 * 60 * 60 * 1000;
 
-/** The intents that are no customer's, and so put a message on no case. */
+/** Non-customer intents; routeCase resolves open-case senders before attachment uses these. */
 export const NO_CASE_INTENTS: ReadonlySet<RouterIntent> = new Set<RouterIntent>([
   'handyman_ops',
   'recruitment',

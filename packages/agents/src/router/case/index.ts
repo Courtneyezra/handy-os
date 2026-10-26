@@ -10,9 +10,10 @@
  *   3. belts        a complaint, safety or legal content and an urgent job are read in code too, and
  *                   raise the reading; an urgent reading of ordinary fence damage is held at none; a
  *                   greeting and nothing else from someone with no open case is a first contact; a
- *                   message from the customer of the only case still being scoped carries on with
- *                   it whatever the reading, and so does more work read as a new enquiry; a message
- *                   from someone with an open case is never dropped as no one's (`./belts.ts`)
+ *                   message from the customer of the only case still being scoped can carry on
+ *                   despite an unsure or non-customer reading, and so does more work read as a new
+ *                   enquiry; a message from someone with an open case is never dropped as no one's
+ *                   (`./belts.ts`)
  *   4. attach       contact, recency and content put the message on a case, or ask (`./attach.ts`)
  *   5. escalate     low confidence, a complaint, safety, legal and urgency go to Ben's queue before
  *                   any reply beyond an acknowledgement (`./escalate.ts`)
