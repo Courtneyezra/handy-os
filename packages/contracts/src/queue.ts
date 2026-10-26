@@ -65,6 +65,11 @@ export const QUEUE_REGISTRY = {
       scopeVersion: z.number().int().nullable(),
     }),
   },
+  /**
+   * The customer wrote again after a stop: the one question whether they want to keep hearing from
+   * us, asked once per stop (ruling 271). `turnId` is the message that prompted it.
+   */
+  'communication.stop_resume_check': { payload: z.strictObject({ consentId: id, turnId: id }) },
   /** Ben marked the case scoped: the lead agent's turn runs on it, so the gate passes and the draft starts. */
   'case.scoped': { payload: z.strictObject({ caseFileId: id }) },
   /** Unreviewed customer media reached its deadline: escalate to the founder. */
@@ -94,19 +99,14 @@ export const QUEUE_REGISTRY = {
   /** Accepted work still awaits the handyman's quote review: tell Ben after two office hours. */
   'assignment.review': { payload: z.strictObject({ assignmentId: id }) },
   /**
-<<<<<<< HEAD
-   * A text to a handyman's masked number (PRD requirement 18). From a customer of his live job:
-   * tell him, with a link to the job's messages in his app, never her words or her number. From his
-   * own phone: tell him once, from the same number, that texts reach customers only from the app.
-=======
    * A handyman has taken the job, by accepting it or by Ben placing it with him: tell the customer
    * his first name, once for the assignment (ruling 272).
    */
   'customer.handyman_assigned': { payload: z.strictObject({ assignmentId: id }) },
   /**
-   * A text to a job's masked number from its customer or its handyman: relay it to the other side
-   * from the same number, through the outbound gate (PRD requirement 18).
->>>>>>> 2219443a (feat(comms): tell the customer the handyman's name when he takes the job)
+   * A text to a handyman's masked number (PRD requirement 18). From a customer of his live job:
+   * tell him, with a link to the job's messages in his app, never her words or her number. From his
+   * own phone: tell him once, from the same number, that texts reach customers only from the app.
    */
   'masked.relay': { payload: z.strictObject({ turnId: id }) },
   /**

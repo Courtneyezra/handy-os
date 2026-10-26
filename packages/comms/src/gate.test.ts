@@ -5,7 +5,15 @@ import { customerInputSequence } from './inbound-currentness';
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { agentActor, inboundHoldingBody, partyActor, systemActor, type Actor } from '@handy-os/contracts';
+import {
+  agentActor,
+  inboundHoldingBody,
+  partyActor,
+  PREFERENCE_CONFIRMATIONS,
+  STOP_RESUME_QUESTION,
+  systemActor,
+  type Actor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -966,6 +974,7 @@ describe('the sender registry: who may send what', () => {
           await reply(customer.partyId, {
             sender: 'system.opt_out_confirmation',
             approver: systemActor('opt_out_confirmation'),
+            body: PREFERENCE_CONFIRMATIONS.all_contact,
             runId: 'run-stop',
           }),
           seeded.second,
@@ -1027,7 +1036,17 @@ describe('the sender registry: who may send what', () => {
       ['system.opt_out_confirmation', systemActor('opt_out_confirmation')],
     ] as const)
       expectRefused(
-        await send(await reply(customer.partyId, { sender, approver, runId: 'run-held' }), seeded.second),
+        await send(
+          await reply(customer.partyId, {
+            sender,
+            approver,
+            runId: 'run-held',
+            ...(sender === 'system.opt_out_confirmation'
+              ? { body: PREFERENCE_CONFIRMATIONS.all_contact }
+              : {}),
+          }),
+          seeded.second,
+        ),
         'person_in_control',
       );
     expect((await send(await reply(customer.partyId, { approver: person }), seeded.second)).outcome).toBe(
@@ -1122,6 +1141,44 @@ describe('the opt-out ledger at the gate', () => {
       channel: 'whatsapp',
       purpose: 'marketing',
     });
+  });
+
+  // Rulings 214 and 271: a stop lets through its one line and its one question, as written, and the
+  // sender that passes it carries no other words, to a stopped person or anyone else.
+  it("a stop's sender carries only its two fixed lines", async () => {
+    const customer = await whatsappCustomer();
+    await optOut(customer, 'all');
+    const stopLine = (body: string, over: Partial<OutboundMessage> = {}) =>
+      reply(customer.partyId, {
+        sender: 'system.opt_out_confirmation',
+        approver: systemActor('opt_out_confirmation'),
+        body,
+        ...over,
+      });
+    for (const body of [
+      'Thanks for getting in touch. Is it dripping from the spout or the base?',
+      `${STOP_RESUME_QUESTION} Your quote is still there.`,
+      PREFERENCE_CONFIRMATIONS.call_only,
+      '',
+    ])
+      expectRefused(await send(await stopLine(body)), 'not_permitted');
+    expectRefused(
+      await send(
+        await stopLine(STOP_RESUME_QUESTION, {
+          template: { id: 'post_call_followup_v1', variables: { '1': '', '2': '' } },
+        }),
+      ),
+      'not_permitted',
+    );
+    expect(wires(customer.phone)).toEqual([]);
+    expect((await send(await stopLine(PREFERENCE_CONFIRMATIONS.all_contact))).outcome).toBe('sent');
+    expect((await send(await stopLine(STOP_RESUME_QUESTION))).outcome).toBe('sent');
+    expect(providers.messaging.sent.filter((m) => m.to === customer.phone).map((m) => m.body)).toEqual([
+      PREFERENCE_CONFIRMATIONS.all_contact,
+      STOP_RESUME_QUESTION,
+    ]);
+    // Nothing else reaches them.
+    expectRefused(await send(await reply(customer.partyId)), 'opted_out');
   });
 
   it('a do-not-contact bars everything, a person’s reply included', async () => {

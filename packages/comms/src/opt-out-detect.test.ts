@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectOptOut } from './opt-out-detect';
+import { detectOptOut, isBareAcknowledgement, isClearYes } from './opt-out-detect';
 import { optOutCovers } from '@handy-os/identity';
 
 describe('carrier keyword boundary', () => {
@@ -35,4 +35,33 @@ describe('carrier keyword boundary', () => {
     '',
     null,
   ])('leaves non-keyword %s to structured classification', (body) => expect(detectOptOut(body)).toBeNull());
+});
+
+// Ruling 271: a clear yes to the stop's one question lifts the stop; anything else leaves it.
+describe("the stop's question", () => {
+  it.each(['Yes', 'YES', 'yes please', 'Yes please!', 'Yeah', 'yep', 'Ok yes', 'Yes thanks 👍', 'Please do'])(
+    'reads %s as a clear yes',
+    (body) => expect(isClearYes(body)).toBe(true),
+  );
+  it.each([
+    'no thanks',
+    'No',
+    'Not really',
+    'yes but not now',
+    'yes stop',
+    'Yes. What was the price for the gutters?',
+    'maybe',
+    'ok',
+    '👍',
+    '',
+    null,
+  ])('does not read %s as a clear yes', (body) => expect(isClearYes(body)).toBe(false));
+  it.each(['Thanks', 'ok', 'Ok thanks.', 'Cheers!', '👍', 'thank you'])(
+    'reads %s as a bare acknowledgement',
+    (body) => expect(isBareAcknowledgement(body)).toBe(true),
+  );
+  it.each(['Sorry, my son sent that.', 'What was the price for the gutters again?', 'Yes', '', null])(
+    'does not read %s as a bare acknowledgement',
+    (body) => expect(isBareAcknowledgement(body)).toBe(false),
+  );
 });

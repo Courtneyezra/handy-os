@@ -1013,12 +1013,17 @@ including its variables, retain their punctuation.
 - A holding line while the quote is prepared, then silence until the link (rulings 155 and 247).
   Exceptions when drafting cannot proceed follow the [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3).
 - A stop gets one line, "No problem, you won't hear from us again.", once, and then silence (journey
-  `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026). Only whole-message STOP and UNSUBSCRIBE bypass
+  `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026), but for one question: when the customer
+  writes again after it (a bare "Thanks" or "Ok" is not writing again), they are asked once per stop,
+  "No problem. Do you want to keep hearing from us about your job? Reply YES if so." A clear yes in
+  their next message, read in code, lifts the stop, recorded on the contact with the reason
+  `customer_asked_to_resume`, and that message is answered as normal; anything else leaves the stop,
+  and nothing more is sent (ruling 271). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
   confidence score; an uncertain reading puts only the opt-out to Ben, without changing consent, and the rest
   of the message is answered (the captain's Q16 of 23 Oct 2026); a failed reading holds the turn. Except an unsure
   `none` whose source has no potential contact-withdrawal wording, or an unsure no-call reading
-  whose source has neither withdrawal wording nor a contact channel. A stop sent by
+  whose source has neither withdrawal wording nor a contact channel. Otherwise a stop sent by
   mistake or misread is lifted by Ben from the customer's thread, with a reason and a confirming
   tap, only when every address it is on is named (ruling 131, journey
   `ben-lifts-a-stop-messages-flow-again`). "I'll come back next month" means one acknowledgement

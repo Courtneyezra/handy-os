@@ -41,6 +41,7 @@ import {
   Actor,
   EXCEPTION_REASON,
   PREFERENCE_CONFIRMATIONS,
+  STOP_LINES,
   isUuid,
   SendLine,
   type LineType,
@@ -456,10 +457,11 @@ async function decide(
     (message.template || !Object.values(PREFERENCE_CONFIRMATIONS).some((text) => text === message.body))
   )
     return refuse('not_permitted', 'preference confirmation must use the fixed approved copy');
-  const stopConfirmation =
-    message.sender === 'system.opt_out_confirmation' &&
-    !message.template &&
-    message.body === PREFERENCE_CONFIRMATIONS.all_contact;
+  // A stop lets through its one line and its one question, as written, and nothing else (rulings
+  // 214 and 271): the sender that passes it may carry no other words.
+  const stopConfirmation = message.sender === 'system.opt_out_confirmation';
+  if (stopConfirmation && (message.template || !STOP_LINES.includes(message.body)))
+    return refuse('not_permitted', "a stop's line must be its fixed confirmation or its one question");
   const safety =
     (message.lines?.length ?? 0) > 0 &&
     message.lines!.every(

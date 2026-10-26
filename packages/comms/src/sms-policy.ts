@@ -2,6 +2,7 @@ import {
   APPROVED_TEMPLATES,
   PROPOSED_TEMPLATES,
   PREFERENCE_CONFIRMATIONS,
+  STOP_LINES,
   inboundHoldingBody,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
@@ -32,7 +33,7 @@ export const APPROVED_SMS_TEMPLATES = {
   },
   opt_out_confirmation: {
     sender: 'system.opt_out_confirmation',
-    matches: (body: string) => body === PREFERENCE_CONFIRMATIONS.all_contact,
+    matches: (body: string) => STOP_LINES.includes(body),
   },
   inbound_holding: {
     sender: 'system.inbound_holding',

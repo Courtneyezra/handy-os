@@ -23,10 +23,12 @@ customer reply since its source turn prevents sending and leaves the card open. 
 
 The [product communication policy](../../README.md#notification-and-message-tone) owns the STOP
 response. Its fixed line goes as `system.opt_out_confirmation`, registered for SMS as well as
-WhatsApp and email, without model composition. This sender alone bypasses the stop's consent
-and conversation-control barriers and newer-inbound staleness checks: a later ordinary reply does
-not cancel it. An explicit human thread hold still blocks it, and retry idempotency prevents a
-second send. See `apps/worker/src/communication-intake.test.ts` and `src/gate.test.ts`.
+WhatsApp and email, without model composition. The same sender carries the stop's one question when
+the customer writes again (ruling 271), and the gate refuses it any words but those two fixed lines.
+This sender alone bypasses the stop's consent and conversation-control barriers and newer-inbound
+staleness checks: a later ordinary reply does not cancel it. An explicit human thread hold still
+blocks it, and retry idempotency prevents a second send. See
+`apps/worker/src/communication-intake.test.ts` and `src/gate.test.ts`.
 
 ## Split WhatsApp replies
 

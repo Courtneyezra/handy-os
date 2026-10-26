@@ -21,6 +21,7 @@ import {
   recordAgentDecision,
   saveCaseFile,
   raiseCommunicationRecovery,
+  readStopResume,
   turnWords,
 } from '@handy-os/desk';
 import { contactInputGuard, type DeskClaimGuard } from './desk-currentness';
@@ -225,6 +226,15 @@ async function classifySingleCommunication(
         await saveCaseFile(scope, stored, { by: actor, now: deps.now() });
       }
     }
+    // After a stop: a later message is asked the stop's one question, and the answer to it is read
+    // here, before the desk sees the turn, so a clear yes is answered as normal (ruling 271).
+    await readStopResume(scope, {
+      partyId: input.partyId,
+      turnId,
+      words: turnWords(input.row),
+      stopping: flagged,
+      at: deps.now(),
+    });
     if (blocked || review) {
       const pending = await scope.tx
         .select({ context: schema.exceptions.context })

@@ -93,10 +93,12 @@ export const SENDER_REGISTRY = {
   /**
    * The one line confirming a stop, once, to the address that asked: "No problem, you won't hear
    * from me again." (the captain, 23 Oct 2026, Q15, superseding answer 179's silence for that one
-   * reply). It passes the stop it confirms; nothing else follows it.
+   * reply). It passes the stop it confirms; nothing else follows it but, when the customer writes
+   * again, one fixed question whether they want to keep hearing from us (ruling 271). The gate lets
+   * it carry those two lines and no other words.
    */
   'system.opt_out_confirmation': {
-    what: 'the one fixed line confirming a stop, sent once to the address that asked',
+    what: "the one fixed line confirming a stop, and the stop's one question when the customer writes again",
     actor: { is: 'system', name: 'opt_out_confirmation' },
     purpose: 'service_reply',
     kind: 'transactional',
