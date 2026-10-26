@@ -39,6 +39,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   NOT_A_CUSTOMER_ROLES,
+  raiseEscalation,
   raiseException,
   recordAgentDecision,
   type CaseFile,
@@ -357,5 +358,23 @@ export async function classifyBurst(
   if (prior) return prior;
   const route = await routeCase(input, router.client, { lowConfidence: await lowConfidenceFloor(scope) });
   await recordRouting(scope, { turnId, route, at });
+  // An urgent job that is no emergency is answered as any other, and Ben is told on a card that
+  // holds nothing (the captain, 26 Oct 2026). An emergency is an escalation and holds as before.
+  if (route.urgency === 'urgent' && !route.escalations.includes('urgent') && !route.prefiltered) {
+    const [turn] = await scope.tx
+      .select({ conversationId: turns.conversationId, jobId: turns.jobId })
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+    if (turn)
+      await raiseEscalation(scope, {
+        subjectId: turnId,
+        escalations: ['urgent'],
+        turnId,
+        conversationId: turn.conversationId,
+        jobId: turn.jobId,
+        by: CASE_ROUTER,
+        at,
+      });
+  }
   return { ...route, prefiltered: !!route.prefiltered };
 }

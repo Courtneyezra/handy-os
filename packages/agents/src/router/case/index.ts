@@ -29,7 +29,7 @@ import {
   type RouterIntent,
   type UrgencyLevel,
 } from '@handy-os/contracts';
-import type { ModelCallRecord } from '@handy-os/desk';
+import { emergencyCallNeeded, type ModelCallRecord } from '@handy-os/desk';
 import { span, tracing } from '@handy-os/telemetry';
 import type { ModelClient } from '../../models/clients';
 import { attachCase, NO_CASE_INTENTS } from './attach';
@@ -316,9 +316,11 @@ async function readRoute(
   const entities: CaseRoute['entities'] = {};
   for (const [k, v] of Object.entries(reading?.entities ?? {}))
     if (typeof v === 'string' && v.trim()) entities[k as keyof CaseReading['entities']] = v.trim();
+  // An urgent job in one of ruling 256's emergencies (a home that cannot be secured, water pouring,
+  // sparking) holds as an emergency does; any other urgent job is answered (the captain, 26 Oct 2026).
   const escalations = escalationsOf({
     intent: routed,
-    urgency,
+    urgency: urgency === 'urgent' && emergencyCallNeeded(input.text) ? 'emergency' : urgency,
     toHuman,
     belts: customer ? belts : NO_BELTS,
   });

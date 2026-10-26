@@ -151,8 +151,8 @@ export const MAX_QUESTIONS_PER_REPLY = 2;
 
 /** The most sentences one reply may carry: a WhatsApp message, not a letter. */
 export const MAX_REPLY_SENTENCES = 4;
-/** Replies a day to one customer, nudges included, before a person is asked to look. */
-export const DAILY_REPLY_CAP = 8;
+/** Replies a day to one customer, nudges included, before a person is asked to look: 30, well past a scoping conversation (the captain, 26 Oct 2026). */
+export const DAILY_REPLY_CAP = 30;
 
 /**
  * The approved templates the lead agent may send a customer when the window is shut: utility copy

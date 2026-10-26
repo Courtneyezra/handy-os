@@ -648,7 +648,11 @@ describe('the customer reply cap', () => {
   it('counts replies across cases for both inbound turns and nudges', async () => {
     const phone = mobile();
     const client = scriptedLead(Array.from({ length: 10 }, () => 'Thanks.'));
-    const deps = worker(client);
+    // A cap of 8 here keeps the test short; the business's own is DAILY_REPLY_CAP (30).
+    const deps = {
+      ...worker(client),
+      desk: { client, lead: { ...leadAgentFor(t.db, business, now), dailyReplyCap: 8 } },
+    };
     for (let i = 0; i < 7; i++) {
       await writesIn(phone, `Tap detail ${i}`);
       later(QUIET_MS);

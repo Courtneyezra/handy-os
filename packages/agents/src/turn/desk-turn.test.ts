@@ -21,6 +21,7 @@ import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
 import { withoutQuotePromise, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
 import type { LeadDecision } from './loop';
+import { DAILY_REPLY_CAP } from '../tools/lead';
 import type { DraftInput } from '../quoting/intake';
 import { gate } from '@handy-os/domain';
 import { DecisionArgumentValue, GATE_TAXONOMY } from '@handy-os/contracts';
@@ -1585,7 +1586,7 @@ describe('the lead agent on the desk', () => {
     }));
     const { door, decisions } = leadDoor(
       [],
-      { enrich: (_file, c) => ({ ...c, repliesToday: 8 }) },
+      { enrich: (_file, c) => ({ ...c, repliesToday: DAILY_REPLY_CAP }) },
       () => false,
       { dateChange },
     );

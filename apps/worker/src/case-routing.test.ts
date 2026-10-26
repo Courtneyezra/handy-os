@@ -306,6 +306,26 @@ describe('routing a message to a case', () => {
     });
   });
 
+  // The captain, 26 Oct 2026: an urgent job that is no emergency is answered as any other, and Ben
+  // is told on a card that holds nothing (the sweep's s008, s035 and s065 were held).
+  it('an urgent job that is no emergency is answered, and Ben gets a card that holds nothing', async () => {
+    const phone = mobile();
+    const client = models(() => reading({ urgency: 'urgent' }));
+    const arrived = await writesIn(phone, 'Our only toilet keeps running, can you fix it?');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).not.toContain(DEFAULT_FIXED_LINES.escalation_ack);
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    expect(stored.file.held).toEqual([]);
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    // Beside the call task call-first raises on every new enquiry.
+    expect(
+      cards
+        .filter((e) => e.conversationId === arrived.conversationId && e.reason !== 'call_task')
+        .map((e) => ({ kind: e.kind, reason: e.reason })),
+    ).toEqual([{ kind: 'escalation', reason: 'urgent' }]);
+  });
+
   it('a safety emergency gets the fixed safety line, with the gas emergency number, and Ben’s card', async () => {
     const phone = mobile();
     const client = models();
