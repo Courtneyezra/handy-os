@@ -619,7 +619,7 @@ describe('the supplied weekday allowance', () => {
   });
 
   it.each([
-    ['Thursday morning', true],
+    ['Thursday morning', true] as const,
     ...[
       'Friday morning',
       'Thursday or Friday',
