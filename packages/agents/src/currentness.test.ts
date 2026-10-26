@@ -932,11 +932,11 @@ it.each([false, true])('asks for failed audio typed beside readable content (pho
   expect(gate.asked).toHaveLength(1);
   expect(gate.sent).toHaveLength(1);
   expect(gate.sent[0]!.body).toContain('What is the postcode for the job?');
-  expect(gate.sent[0]!.body).toContain("I can't listen to voice notes here. Can you type it out for me?");
+  expect(gate.sent[0]!.body).toContain("We can't listen to voice notes here. Can you type it out for us?");
   expect(file.held.some((item) => item.reason.startsWith('send_refused:'))).toBe(false);
   expect(result.delivered).toBe(true);
   expect(result.bubbles.map((bubble) => bubble.text).join(' ')).toContain(
-    "I can't listen to voice notes here. Can you type it out for me?",
+    "We can't listen to voice notes here. Can you type it out for us?",
   );
   expect(file.held.some((item) => item.reason.startsWith('customer_media_review:'))).toBe(false);
   expect(source.body).toBe('My kitchen tap drips; details in the voice note.');
@@ -971,9 +971,9 @@ it.each(['date picker', 'call offer'])(
     expect(result.delivered).toBe(true);
     expect(gate.asked).toHaveLength(1);
     expect(gate.sent[0]!.body).toContain(
-      kind === 'date picker' ? 'Choose a new date' : "OK, I'll give you a ring now.",
+      kind === 'date picker' ? 'Choose a new date' : "OK, we'll give you a ring now.",
     );
-    expect(gate.sent[0]!.body).toContain("I can't listen to voice notes here. Can you type it out for me?");
+    expect(gate.sent[0]!.body).toContain("We can't listen to voice notes here. Can you type it out for us?");
     expect(gate.sent[0]!.lines.filter((line) => line.kind === 'voice_note_unavailable')).toHaveLength(1);
     expect(file.held.some((item) => item.reason.startsWith('send_refused:'))).toBe(false);
   },

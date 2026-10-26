@@ -514,7 +514,7 @@ it('plays the voice-note scenario: a transcript is answered as words, and a fail
     ['branch from turn 0: voice note cannot be played', null, null],
   ]);
   const [main, failed] = scenario!.paths;
-  const unavailable = "I can't listen to voice notes here. Can you type it out for me?";
+  const unavailable = "We can't listen to voice notes here. Can you type it out for us?";
   expect(main!.turns[0]!.replies.length).toBeGreaterThan(0);
   expect(main!.turns[0]!.replies).not.toContain(unavailable);
   expect(failed!.turns.at(-1)!.replies).toContain(unavailable);
