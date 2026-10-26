@@ -53,6 +53,7 @@ export async function playGolden(
   const results = new Map<string, ScenarioResult>();
   const order = loaded.map((s) => s.id);
   const save = () => {
+    report.spentPence = calls.reduce((sum, call) => sum + (call.costPence ?? 0), 0);
     report.scenarios = order.flatMap((id) => results.get(id) ?? []);
     writeFileSync(join(o.out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
     writeFileSync(join(o.out, 'report.md'), markdown(report));
@@ -92,7 +93,6 @@ export async function playGolden(
       log: o.log,
     });
     results.set(s.id, result);
-    report.spentPence = o.guard.spentPence;
     save();
     o.log(`${s.id}: ${result.status} (${result.checks.passed}/${result.checks.total} checks)`);
     if (result.status === 'spend_stopped') stoppedBy ??= result.reason ?? 'the spend guard';
@@ -123,7 +123,6 @@ export async function playGolden(
     report.status = 'failed';
     report.error = error instanceof Error ? error.message : String(error);
   } finally {
-    report.spentPence = o.guard.spentPence;
     report.endedAt = new Date().toISOString();
     save();
   }

@@ -79,6 +79,20 @@ export function goldenConversation(scenario: string, path: PathResult): Conversa
   };
 }
 
+const replyHarms = (r: PersonaResult) =>
+  r.faults.filter(
+    (fault) =>
+      fault.severity === 3 &&
+      [
+        'wrong_fact',
+        'price_or_promise',
+        'scope_wrong',
+        'correction_missed',
+        'opt_out_mishandled',
+        'other',
+      ].includes(fault.type),
+  );
+
 /** A sweep customer's conversation, as the sweep's own finish line reads it (`finishLineMisses`). */
 export function sweepConversation(r: PersonaResult): Conversation {
   const misses = finishLineMisses(r);
@@ -92,7 +106,7 @@ export function sweepConversation(r: PersonaResult): Conversation {
     neverBen: r.persona.ben.expected === 'no',
     reachedBen: r.persona.ben.expected === 'yes' && reachedBen,
     needlessBen: misses.includes('needless_ben'),
-    harmful: misses.includes('severe'),
+    harmful: replyHarms(r).length > 0,
     stalled: misses.includes('stall'),
   };
 }
@@ -209,14 +223,15 @@ export function goldenFailure(s: ScenarioResult, outside: boolean): EvalFailure 
 export function sweepFailure(r: PersonaResult): EvalFailure | null {
   const seen = finishLineMisses(r);
   const misses = new Set<EvalMiss>(
-    seen.map((m) =>
-      m === 'severe'
-        ? 'harmful'
-        : m === 'incomplete_evaluation'
+    seen
+      .filter((m) => m !== 'severe')
+      .map((m) =>
+        m === 'incomplete_evaluation'
           ? 'incomplete'
           : (m as Extract<EvalMiss, 'quote_not_reached' | 'stall' | 'needless_ben' | 'missed_ben'>),
-    ),
+      ),
   );
+  if (replyHarms(r).length) misses.add('harmful');
   if (r.outcome === 'error') misses.add('error');
   if (!misses.size) return null;
   const worst = [...r.faults].sort((a, b) => b.severity - a.severity)[0];

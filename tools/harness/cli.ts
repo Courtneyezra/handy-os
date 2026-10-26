@@ -319,7 +319,7 @@ export function goldenSetRun(
           ? 'spend_stopped'
           : undefined,
     note: value.report.error ?? (missing ? 'selected scenarios did not all produce results' : null),
-    spentPence: value.results.reduce((sum, r) => sum + r.spentPence, 0),
+    spentPence: value.report.spentPence,
     durationMs,
   };
 }
