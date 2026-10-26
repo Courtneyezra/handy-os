@@ -140,6 +140,33 @@ describe('an address outside the service area (Q6a)', () => {
     expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
   });
 
+  it.each(['update_brief', 'transition'] as const)(
+    'drops a staged call and rejects its invitation after %s finds the outside address',
+    async (detection) => {
+      const ctx = outside();
+      const offered = await runLeadTool('offer_call', { when: 'now' }, ALL, ctx);
+      expect(offered.refused).toBeUndefined();
+      const invitation = 'Shall we give you a ring now?';
+      expect(
+        (await runLeadTool('send_message', { text: invitation, template: null }, ALL, ctx)).refused,
+      ).toBeUndefined();
+      if (detection === 'update_brief') await recordPostcode(ctx);
+      else {
+        ctx.leadCase.brief.fields.postcode = { value: 'DE1 2AB', confidence: 0.95, evidence: 1 };
+        expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+      }
+      expect(ctx.effects.some((effect) => effect.kind === 'offer_call')).toBe(false);
+      expect(ctx.state.reply).toBeNull();
+      expect(
+        (await runLeadTool('send_message', { text: `${LINE}\n\n${invitation}`, template: null }, ALL, ctx))
+          .refused,
+      ).toMatch(/outside the area we cover/);
+      expect(
+        (await runLeadTool('send_message', { text: LINE, template: null }, ALL, ctx)).refused,
+      ).toBeUndefined();
+    },
+  );
+
   it('refuses a reply without the line, a promise to check, and a call offer', async () => {
     const ctx = outside();
     await recordPostcode(ctx);

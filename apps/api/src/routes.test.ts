@@ -3642,6 +3642,24 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     );
     expect((await post('call_offer', { policy: 'always', thresholdPence: 30_000 }, true)).status).toBe(400);
 
+    const quoteEdit = { enabled: true };
+    const quotePreview = API_ROUTES.founderSettingPreview.response.parse(
+      await (await post('quote_call', quoteEdit, true)).json(),
+    );
+    await change('call_offer', { policy: 'selective', thresholdPence: 60_000 });
+    expect((await post('quote_call', { edit: quoteEdit, previewKey: quotePreview.previewKey })).status).toBe(
+      409,
+    );
+
+    const offerEdit = { policy: 'selective', thresholdPence: 70_000 };
+    const offerPreview = API_ROUTES.founderSettingPreview.response.parse(
+      await (await post('call_offer', offerEdit, true)).json(),
+    );
+    await change('quote_call', { enabled: true });
+    expect((await post('call_offer', { edit: offerEdit, previewKey: offerPreview.previewKey })).status).toBe(
+      409,
+    );
+
     // Back to the defaults, for the tests after this one.
     await change('call_offer', { policy: 'selective', thresholdPence: 30_000 });
     await change('emoji', { style: 'friendly' });

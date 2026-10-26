@@ -92,6 +92,7 @@ type Quote = FounderSettingPreview['quotes'][number];
 
 interface Editable<K extends FounderSettingEditId> {
   current(scope: BusinessScope): Promise<FounderSettingEdit<K>>;
+  dependencies?(scope: BusinessScope): Promise<unknown>;
   /** Guardrails beyond the shape: what the value cannot be, given what it is now. */
   check(edit: FounderSettingEdit<K>, current: FounderSettingEdit<K>): string[];
   changes(before: FounderSettingEdit<K>, after: FounderSettingEdit<K>): Change[];
@@ -662,6 +663,9 @@ const callOffer: Editable<'call_offer'> = {
     const rules = await readHouseRules(scope);
     return { policy: rules.callOffer, thresholdPence: rules.callThresholdPence };
   },
+  async dependencies(scope) {
+    return (await readHouseRules(scope)).quoteCallLine;
+  },
   check: () => [],
   changes: (before, after) =>
     changed(
@@ -693,6 +697,9 @@ const callOffer: Editable<'call_offer'> = {
 const quoteCall: Editable<'quote_call'> = {
   async current(scope) {
     return { enabled: (await readHouseRules(scope)).quoteCallLine };
+  },
+  async dependencies(scope) {
+    return (await readHouseRules(scope)).callThresholdPence;
   },
   check: () => [],
   changes: (before, after) =>
@@ -754,8 +761,8 @@ function parsed<K extends FounderSettingEditId>(id: K, raw: unknown): FounderSet
   return result.data as FounderSettingEdit<K>;
 }
 
-const keyOf = (id: string, edit: unknown, current: unknown) =>
-  createHash('sha256').update(JSON.stringify({ id, edit, current })).digest('hex');
+const keyOf = (id: string, edit: unknown, current: unknown, dependencies: unknown) =>
+  createHash('sha256').update(JSON.stringify({ id, edit, current, dependencies })).digest('hex');
 
 /** What changing the setting to this would do, with nothing written. */
 export async function previewSettingEdit<K extends FounderSettingEditId>(
@@ -769,7 +776,11 @@ export async function previewSettingEdit<K extends FounderSettingEditId>(
   const refused = editable.check(edit, current);
   if (refused.length) throw new SettingEditRefused(refused);
   const effects = editable.effects ? await editable.effects(scope, edit) : { quotes: [], notes: [] };
-  return { previewKey: keyOf(id, edit, current), changes: editable.changes(current, edit), ...effects };
+  return {
+    previewKey: keyOf(id, edit, current, await editable.dependencies?.(scope)),
+    changes: editable.changes(current, edit),
+    ...effects,
+  };
 }
 
 const lockSetting = (scope: BusinessScope, id: string) =>
@@ -792,7 +803,8 @@ export async function saveSettingEdit<K extends FounderSettingEditId>(
   const current = await editable.current(scope);
   const refused = editable.check(edit, current);
   if (refused.length) throw new SettingEditRefused(refused);
-  if (input.previewKey !== keyOf(id, edit, current)) throw new StalePreviewError();
+  if (input.previewKey !== keyOf(id, edit, current, await editable.dependencies?.(scope)))
+    throw new StalePreviewError();
   const reason = input.reason?.trim() || null;
   const signer = cosignerOf(id);
   if (!signer) {
