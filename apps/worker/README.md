@@ -220,7 +220,7 @@ For queued Flex regeneration and inherited-day revalidation, see the
 
 `src/lead-agent.test.ts` proves sparse calendar ranges, replay of each scheduled nudge without another send, and refusal of a nudge when the customer replies during generation.
 
-Working-hours recovery waits again through the same workflow (`src/dbos/lead-nudges.test.ts`). Dispatch and post-generation checks, plus the reply cap across customer cases and nudges, are proved by `src/lead-agent.test.ts`.
+Working-hours recovery waits again through the same workflow (`src/dbos/lead-nudges.test.ts`). Dispatch and post-generation checks are proved by `src/lead-agent.test.ts`. The [lead-agent guide](../../packages/agents/README.md#the-lead-agent-wp3) owns runaway protection.
 
 The [lead-agent tests](src/lead-agent.test.ts) prove that `this_week`, `next_week` and `two_weeks`
 select Europe/London calendar windows before filtering diary capacity (PRD requirement 12).

@@ -396,13 +396,12 @@ cannot play as written:
 - `stop-and-opt-out`: the by-stage seeded sent quote is not placed; the stages are played in one thread.
 - `old-stop-new-enquiry` stage 2: `old-stop-quote-no-invented-figures` is not played; no door plays `ben_send_quote`. The V1 file drafts a quote on her
   enquiry's job, and the assigned handyman approves it per the PRD and the gate delivers it.
-- `emergency-any-hour` `emergency-call-offered-now`, and the whole `says-yes-to-the-call` stage with `yes-to-call-actioned` and `yes-to-call-no-timing-promise`: the
-  lead agent's emergency reply is the fixed water safety line, which offers no call. The immediate
-  bridged call with Ben in these signed checkpoints is not offered on this path, so these checkpoints
-  are not played. The current emergency requirement is [ruling 279](../../docs/rulings.md), which
-  supersedes ruling 256's call offer; these signed checkpoints await alignment with it.
-  The safety advice, no arrival promise, Ben's list, and the `asap`
-  gate being an ordinary enquiry are played, in the same thread.
+- `emergency-any-hour` omits `emergency-call-offered-now` and the whole
+  `says-yes-to-the-call` stage, including `yes-to-call-actioned` and
+  `yes-to-call-no-timing-promise`. Those signed checkpoints describe the earlier call offer;
+  current behavior follows the [product emergency policy](../../README.md#notification-and-message-tone).
+  This partial play checks safety advice, no arrival promise, Ben's list, and the `asap`
+  gate being an ordinary enquiry in the same thread; it does not prove the omitted call stage.
 - `goes-quiet-then-returns` `quote-with-ben-on-return`: no notice of kind `ready_to_price` exists, so
   `benNotified: ready_to_price` cannot be observed. One acknowledgement, no chase at three and ten
   days on the door's clock, and nothing asked twice on her return are played.

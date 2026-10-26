@@ -112,6 +112,11 @@ works it on the desk's Knowledge base page (`/desk/knowledge`, routes in
 [`apps/api/src/ops/knowledge.ts`](../../apps/api/src/ops/knowledge.ts)). Proved by
 [`knowledge-base.test.ts`](src/knowledge-base.test.ts).
 
+An unanswered business question becomes a draft on this same Knowledge base page, with the
+customer’s question and empty answer words (`recordKnowledgeGap`, ruling 271). An existing
+non-retired question is not added again. This records a knowledge gap without holding the
+conversation for Ben; he writes and approves the answer through the normal entry workflow.
+
 Not here yet: the inbox. Contact ownership is held by
 `@handy-os/comms`; see the [product guide](../../README.md#s9--messages-and-calls).
 
@@ -209,7 +214,7 @@ reads `sendProposed` with the words as `outgoingMessage`. The
 [comms guide](../comms/README.md#approved-agent-replies) owns approval delivery and claims.
 `resolveCommunicationRecovery` lands the approved send with its human approver; `isAgentTurn`
 still classifies it as an agent message for question history and repeated-question checks. The
-worker also includes it in the customer's daily agent reply count. Proved by
+worker preserves that classification when reloading the thread. Proved by
 [`lead-ladder.test.ts`](../../apps/worker/src/lead-ladder.test.ts).
 
 | Rule                                                                                                                                                        | Proof                                                                                                            |

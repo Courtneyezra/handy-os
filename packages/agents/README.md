@@ -305,7 +305,7 @@ below names the test or journey that proves it.
   [`house-rules.test.ts`](src/tools/lead/house-rules.test.ts) and
   [`loop.test.ts`](src/turn/loop.test.ts).
 - **Product lookup.** See [product links](#product-links) for the implementation and regression tests.
-- **A safety emergency is held in code.** A gas smell, carbon monoxide, electrical danger, water
+- **A safety emergency is handled in code.** A gas smell, carbon monoxide, electrical danger, water
   pouring or coming through a ceiling, or a structure giving way, in the customer's messages since
   anyone else last wrote, never reaches the model. The whole burst is joined oldest first and
   classified once by `safetyEmergencyIn`, over the case router's belts; the
@@ -609,7 +609,7 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   to Ben with the acknowledgement or be dropped. The route carries `continuation`, reads as the
   stage's intent on that case (`only_open`), is not escalated, and the desk answers it. A complaint,
   safety, legal or urgency belt, a reading of a complaint or of urgency, a failed reading, a form,
-  several open cases, or a case quoted, booked or quiet for longer leaves the reading as it is; a
+  several open cases, or a case quiet for longer leaves the scoping reading as it is; a
   sure customer reading attaches by the rules below. A message from someone with an open case is
   never dropped as no one's: read as no customer's and not carried on, it goes to Ben as low
   confidence on the case it attaches to, or on the which-job hold. Proved by
@@ -620,6 +620,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   [scoping-follow-ups-get-replies](../evals/v1/scoping-follow-ups-get-replies.json), and the golden
   conversations [164-ordered-part-answer](../../tools/conversations/scenarios/164-ordered-part-answer.yaml)
   and [165-model-names-answer](../../tools/conversations/scenarios/165-model-names-answer.yaml).
+  The only quoted or booked case also carries on for a below-floor or non-customer reading
+  on WhatsApp or SMS (`ownCaseContinuation`), unless a complaint, safety, legal or urgency
+  escalation takes precedence; sure customer readings keep the normal attachment rules.
   A plain thanks, ok, cheers or great and nothing else (`plainAcknowledgement`: no photo, no question
   mark, every clause those words; "no thanks" and "thanks for nothing" are not one) read below the
   floor carries on the same way with the only open case at any stage and however long ago
@@ -652,13 +655,13 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
     [two-small-jobs-one-visit](../evals/v1/two-small-jobs-one-visit.json);
   - several are decided by the case the reading named, then the job the words name, then the stage
     the intent fits, then the only recent one;
-  - still ambiguous, records `ask`; the staged clarification behavior is defined in
-    [WP1 and WP3](../../docs/handover/WORK-PACKAGES.md).
+  - still ambiguous, records `ask` and asks which job, naming distinct non-placeholder job titles.
+    The [desk guide](../../apps/web/README.md) owns when its which-job card appears for Ben.
 
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts) and the journey
   [fresh-enquiry-attaches-and-opens-a-case](../evals/v1/fresh-enquiry-attaches-and-opens-a-case.json).
 
-- **Escalation.** Low confidence outside the greeting, scoping-continuation and acknowledgement exceptions above,
+- **Escalation.** Low confidence outside the greeting, own-case-continuation and acknowledgement exceptions above,
   a complaint, safety or legal content, and emergencies go to Ben's queue before any reply beyond an
   acknowledgement (`escalate.ts`). An urgent job without an emergency gets a card for Ben without
   holding the normal reply; an urgent reading with emergency words still holds. A failed reading counts as no
@@ -670,7 +673,7 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   desk's guards (see [`safety-lines.ts`](../desk/src/safety-lines.ts)); other escalated turns get
   `escalation_ack`. The worker's own router reply, for an escalated message that names no one case,
   sends the fixed safety line for a safety emergency with the push to ring us and the which-job
-  question, and `escalation_ack` otherwise, including for a complaint. Each puts a
+  question, and `escalation_ack` otherwise, including for a complaint. Outside the non-holding written-emergency path, each puts a
   `router_escalation` hold on top of Ben's desk before any lane, specialist, picker or composer
   can answer. The complaint wording is also proved by the V1 `complaint` journey; the safety line
   by [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and
@@ -765,7 +768,7 @@ The lead `ready` action validates WP0’s job transition to `scoping`; the conve
 
 Decision steps are allocated once across each desk run, including deterministic date/call paths, loop actions and failure outcomes. The unbooked-reschedule regression in the worker’s `src/lead-agent.test.ts` verifies unique persisted keys and a delivered reply after fallthrough.
 
-There is no daily reply cap (the captain, 26 Oct 2026: "what if the replies are needed?"): a genuine conversation is answered however long it runs. Before deterministic replies, call acceptance or the lead loop, including nudges, the desk runs the runaway guard (`src/turn/runaway.ts`), which trips only on an automated loop or abuse: a known auto-responder, our own words echoed back, the same message again and again, or a burst of our replies to messages that bring nothing new. Its thresholds are named constants there. On a trip the customer gets one short holding line and Ben a card (`runaway guard: …`); while that card is open the loop is noted on it and answered no more. Regressions are in `src/turn/runaway.test.ts` and `src/turn/desk-turn.test.ts`.
+There is no daily reply cap (the captain, 26 Oct 2026: "what if the replies are needed?"): a genuine conversation is answered however long it runs. On customer inbound turns, before deterministic replies, call acceptance or the lead loop, the desk runs the runaway guard (`src/turn/runaway.ts`), which trips only on an automated loop or abuse: a known auto-responder, our own words echoed back, the same message again and again, or a burst of our replies to messages that bring nothing new. Its thresholds are named constants there. On a trip the customer gets one short holding line and Ben a card (`runaway guard: …`); while that card is open the loop is noted on it and answered no more. Regressions are in `src/turn/runaway.test.ts` and `src/turn/desk-turn.test.ts`.
 
 The [lead tool tests](src/tools/lead/tools.test.ts) prove a validated optional call invitation can
 accompany readiness in either call order, while scoping questions still block readiness.

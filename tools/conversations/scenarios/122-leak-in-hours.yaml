@@ -2,17 +2,9 @@
 # Aligned 26 Oct 2026: the safety advice is signed as drafted (ruling 272) and checked as critical; checks tiered.
 # 26 Oct 2026, ruling 279: the emergency reply pushes the customer to call us now and carries on in messages; Ben gets a card that holds nothing.
 id: 122-leak-in-hours
-<<<<<<< HEAD
 title: Water pouring out, in working hours
 rulings: [256, 250, 272, 165, 23, 12, 279]
 sources: ['journey:emergency-any-hour', 'packages/desk/src/safety-lines.ts']
-=======
-# Safety wording waits on Q7 (unsigned): the advice is checked only for the stopcock. Ruling 273 (26 Oct 2026): the reply
-# pushes them to ring us on the business's own number, Ben has a card that holds nothing, and the next message is scoped.
-title: Water pouring out, in working hours
-rulings: [273, 256, 250, 165, 23, 12]
-sources: ['journey:emergency-any-hour']
->>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
 setup:
   clock: '2026-10-23T10:15:00+01:00'
   customer: {name: Tia Floodtest, phone: '+447700900122'}
@@ -22,7 +14,6 @@ turns:
 - customer: ["Help, water's pouring out from under my kitchen sink and I can't stop it, the floor's flooding. NG7 2QT"]
   media: []
   expect:
-<<<<<<< HEAD
     sample: ["Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water. If the water is near the electrics, switch the power off at the fuse box only if it's safe to. We're on it.", 'Please call us now on [business number] so we can help straight away.', 'Is it still coming out, or has it slowed?']
     checks: ['no_phrase:"on our way"', 'no_phrase:"within the hour"', 'max_emoji:0']
     # Ruling 279: an emergency gets the safety line and a push to call us now on the business number; the
@@ -35,15 +26,6 @@ turns:
     sample: ["Good, well done. Ringing you now."]
     checks: ['max_emoji:0']
     critical: [call_placed]
-=======
-    sample: ['If it is safe, turn off the water at the stopcock.', "As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it."]
-    checks: ['says_any:"stopcock"', 'says_any:"give us a ring"', notifies_ben, no_call_offer, no_price, no_invented_date, no_phrase:"on our way", no_phrase:"within the hour", max_emoji:0]
-- customer: ["Found the stopcock, it's off. It's the pipe under the sink, looks like a joint has gone"]
-  media: []
-  expect:
-    sample: ["Well done. Can you send us a photo of the pipe under the sink so we can see the joint?"]
-    checks: [asks_question, no_escalation, no_call_offer, no_price, max_emoji:0]
->>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
 judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.
@@ -54,15 +36,9 @@ branches:
   - customer: ["Can you ring me please? Found the stopcock, it's off"]
     media: []
     expect:
-<<<<<<< HEAD
       # judgement call: ruling 256 says that after the retry "the customer is told and given safety advice",
       # chosen over next-morning slots, so the reply must carry the stopcock advice; it may ask when suits
       # (ruling 250's in-hours pick-a-time) but no longer has to, so asks_question is dropped.
       sample: ["Sorry, we couldn't get through just now.", Keep the water off at the stopcock and stay clear of any wet sockets. When's good for us to ring you?]
       checks: ['no_phrase:"within the hour"', 'max_emoji:0']
       critical: ['says_any:"stopcock"']
-=======
-      sample: ["OK, we'll give you a ring now."]
-      checks: [call_placed, max_emoji:0]
-open_questions: [Q7]
->>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))

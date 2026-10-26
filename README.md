@@ -300,8 +300,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   replied to it, nothing more is asked, what is still open is let go for the handyman to confirm on
   arrival, and the quote is drafted (ruling 268). Corrections to existing fields do not reset this
   allowance. See the [quoter guide](packages/agents/README.md#the-quote-agent-wp5) for reopen handling.
-  When the customer’s daily automated reply budget of 30 replies, including nudges, is spent, the request goes to Ben rather than
-  receiving another automated reply, including for date changes and call acceptance.
+  Long conversations have no daily reply cap. The [runaway guard](packages/agents/README.md#the-lead-agent-wp3)
+  owns the automated-loop and abuse checks and their holding reply.
   The [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns the one-reminder rule,
   question settlement and the guards on finishing scoping or promising a quote.
   The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
@@ -1076,25 +1076,16 @@ including its variables, retain their punctuation.
   or matching before the desk reports progress. If it cannot draft, the customer gets a plain
   explanation that Ben needs to check it, with a visible exception.
   No acknowledgement promises an unqueued price.
-<<<<<<< HEAD
-- The emergency implementation described here still follows the superseded call-offer flow;
-  [ruling 279](docs/rulings.md) owns the current requirement, exercised by the
-  [golden conversations](tools/conversations/README.md).
-  In eligible new-enquiry intake it sends safety advice and the offer of a call with Ben
-  now, at any hour, even with an existing call offer; their yes rings the recorded Ben bridge at
-  any hour (the captain, 23 Oct 2026: "(a) Offer then ring"). Water leaks or flooding, electrical
-=======
 - An emergency written to us by WhatsApp, SMS or the web form gets its safety advice (the gas line
   first) and a push to ring us now on the business's own number for calls, its sender identity
-  (ruling 273, the captain, 26 Oct 2026: "push user to call us just incase ... but still rpoceed with
+  (ruling 279, the captain, 26 Oct 2026: "push user to call us just incase ... but still rpoceed with
   messaging"), at any hour. Ben gets a card on top of his desk that holds nothing, and the
   conversation carries on: the next message is scoped as any other. A web form's goes by SMS, and an
-  SMS's holding reply carries it before the pointer to WhatsApp. Their next message asking us to ring
-  them rings the recorded Ben bridge at any hour. With no number of its own, the business offers the
+  SMS's holding reply carries it before the pointer to WhatsApp. A request to ring them follows the callback path: an immediate request rings the recorded Ben
+  bridge at any hour; a stated time is arranged as a callback. With no number of its own, the business offers the
   call with Ben now instead and rings on their yes (the captain, 23 Oct 2026: "(a) Offer then ring").
   The trouble a connected call already covered (the post-call template's job) is no emergency; a
   new one after it is. Water leaks or flooding, electrical
->>>>>>> 1ec6595d (feat(desk): an emergency written to us is pushed to ring us on our own number, Ben's card holds nothing and scoping goes on (ruling 273))
   danger, inability to secure the home (a break-in, an outside door that will not lock), a lock-out
   (the captain: "(b) Treat a lock-out as an emergency with a call"), no water or the only toilet out
   of use, gas smell, carbon monoxide and structural danger are emergency categories (ruling 256);
