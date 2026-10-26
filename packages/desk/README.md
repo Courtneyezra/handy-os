@@ -64,9 +64,9 @@ The journey `ben-marks-case-scoped` proves progression with scripted model round
 accuracy. `apps/api/src/ops/mark-scoped.test.ts` covers fresh events and queue keys after a reopen;
 `packages/agents/src/turn/desk-turn.test.ts` covers reopened questions and distinct scoped send keys.
 
-The reopen records both the fact count and the thread message count. A reopened field needs a
-new fact citing a customer, call or Ben message after that boundary; re-recording an old message
-cannot answer it. The lead's brief writer and gate reader enforce this, and `reopenAnswers` passes
+The reopen records both the fact count and the thread message count. The
+[domain gate guide](../domain/README.md#the-scoping-gate-srcgatets) owns the evidence boundary and
+open-answer exception. The lead's brief writer and gate reader enforce these rules, and `reopenAnswers` passes
 the fresh answers to the redraft using the brief's field names (including stored `location` as
 `postcode` and `brief_note:` keys). Regression coverage is in
 `packages/agents/src/turn/desk-case.test.ts` and `packages/agents/src/turn/desk-turn.test.ts`.

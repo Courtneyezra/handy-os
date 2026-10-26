@@ -85,6 +85,15 @@ export interface GateBriefField {
  */
 export const EXPLICIT_ANSWER_CONFIDENCE = 0.9;
 
+/**
+ * The answers every listed field takes besides its own terms: one outside the list, and the
+ * customer not knowing (contracts' `GATE_OPEN_VALUES`, which adds them to each listed field). The
+ * handyman confirms either on arrival, so the quoter's question about such a field is the quote's
+ * assumption and never sends it back to the customer (the sweep rerun, 26 Oct 2026: a wall the
+ * customer could not name was reopened, promised a quote on every turn and never drafted).
+ */
+export const OPEN_FIELD_VALUES: readonly string[] = ['other', 'not_known'];
+
 /** The fields the quoter's questions put back, at the brief revision the reopen was made at. */
 export interface GateReopen {
   fields: readonly GateFieldRule[];
@@ -359,15 +368,35 @@ export function gateFieldSlug(words: string): string {
     .replace(/_+$/, '');
 }
 
+export function resolveGateFieldKey(field: string, keys: readonly string[]): string | null {
+  const exact = field.trim();
+  return keys.find((key) => key === exact) ?? keys.find((key) => key === gateFieldSlug(exact)) ?? null;
+}
+
+export function isOpenGateField(
+  field: string,
+  fields: Readonly<Record<string, Pick<GateBriefField, 'value'>>>,
+): boolean {
+  const keys = Object.keys(fields);
+  const exact = resolveGateFieldKey(field, keys);
+  const matching = exact ? [exact] : keys.filter((key) => key.startsWith(`${gateFieldSlug(field)}__`));
+  return (
+    matching.length > 0 && matching.every((key) => OPEN_FIELD_VALUES.includes(String(fields[key]?.value)))
+  );
+}
+
 /**
  * The key a quoter's question reopens: the category's field when it names one, else what it names
  * as a slug (the quote agent may name a line, "Fit three internal doors", where it means a field),
  * else `open_question_<id>`. Never free text: the key is a brief field and a decision-log argument.
  */
-function reopenKey(category: GateCategoryRule | null, q: QuoterOpenQuestion): string {
+function reopenKey(fields: readonly GateFieldRule[], q: QuoterOpenQuestion): string {
   const named = gateFieldSlug(q.field ?? '');
-  const own = category?.fields.find((f) => f.key === q.field?.trim() || f.key === named);
-  if (own) return own.key;
+  const own = resolveGateFieldKey(
+    q.field ?? '',
+    fields.map((field) => field.key),
+  );
+  if (own) return own;
   return /^[a-z]/.test(named) ? named : gateFieldSlug(`open_question_${q.id}`);
 }
 
@@ -387,7 +416,7 @@ export function reopenGate(
   const reopening = questions.filter((q) => rules.reopenImpacts.includes(q.impact));
   const ignored = questions.filter((q) => !rules.reopenImpacts.includes(q.impact));
   if (!reopening.length) return { brief, reopened: [], ignored };
-  const category = categoryRule(rules, brief.category);
+  const accepted = acceptedFields(rules, brief);
   const fields = new Map<string, GateFieldRule>();
   const previous = brief.reopened;
   if (previous)
@@ -395,14 +424,18 @@ export function reopenGate(
       if (!fieldMet(rule, brief.fields[rule.key], previous.atRevision)) fields.set(rule.key, rule);
   const reopened: GateFieldRule[] = [];
   for (const q of reopening) {
-    const base = reopenKey(category, q);
-    const canonical = category?.fields.find((f) => f.key === base);
+    const base = reopenKey(accepted, q);
+    const canonical = accepted.find((f) => f.key === base);
+    if (isOpenGateField(q.field ?? '', brief.fields)) {
+      ignored.push(q);
+      continue;
+    }
     let key = base;
     if (!canonical) {
       let collision = 0;
       while (
         (fields.has(key) && fields.get(key)!.label !== q.question) ||
-        category?.fields.some((f) => f.key === key)
+        accepted.some((f) => f.key === key)
       ) {
         const id = gateFieldSlug(q.id).slice(0, 20) || 'question';
         const suffix = `_${id}${collision ? `_${collision}` : ''}`;

@@ -1,7 +1,7 @@
 {
-  "version": 5,
+  "version": 6,
   "status": "draft",
-  "note": "DRAFT for Ben to confirm (PRD.md section 11). Every field, evidence type and threshold here is the WP4 starting assumption, not Ben's answer. odd_jobs holds several small jobs for one visit and everyday work no other category names. Version 4 scopes each listed job against its own kind of work (job_match, list_fields) and adds painting, curtain poles and door fitting; version 5 asks the details of a listed job no kind matches (other_job_fields). A change bumps version and runs the gate suite.",
+  "note": "DRAFT for Ben to confirm (PRD.md section 11). Every field, evidence type and threshold here is the WP4 starting assumption, not Ben's answer. odd_jobs holds several small jobs for one visit and everyday work no other category names. Version 4 scopes each listed job against its own kind of work (job_match, list_fields) and adds painting, curtain poles and door fitting; version 5 asks the details of a listed job no kind matches (other_job_fields); version 6 adds the bib tap, and every listed field also takes other and not_known (GATE_OPEN_VALUES). A change bumps version and runs the gate suite.",
   "question_budget": 5,
   "reopen_impacts": ["high"],
   "reopen_min_confidence": 0.7,
@@ -22,10 +22,10 @@
         },
         {
           "key": "tap_type",
-          "label": "Mixer, pillar or monobloc",
+          "label": "Mixer, pillar, monobloc or bib (outside) tap",
           "evidence": "photo",
           "min_confidence": 0.7,
-          "values": ["mixer", "pillar", "monobloc"]
+          "values": ["mixer", "pillar", "monobloc", "bib"]
         },
         {
           "key": "under_sink_access",

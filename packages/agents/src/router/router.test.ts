@@ -1987,4 +1987,12 @@ describe('when an opt-out classification holds the conversation for a person', (
       expect(communicationBlocks(unsure('none'), 0.9, text), text).toBe(false);
     expect(communicationBlocks({ kind: 'none', confidence: 0.95 }, 0.9, 'stop by on Friday')).toBe(false);
   });
+
+  // The sweep's s016: an unsure no-call reading of a question about the job held it as a possible stop.
+  it('lets an unsure no-call preference through when its words name no way of being contacted', () => {
+    expect(communicationBlocks(unsure('call_only'), 0.9, 'Is that ok for satinwood over the top?')).toBe(
+      false,
+    );
+    expect(communicationBlocks(unsure('call_only'), 0.9, 'Would text be better than calls?')).toBe(true);
+  });
 });

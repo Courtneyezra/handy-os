@@ -32,6 +32,7 @@ import {
 } from '@handy-os/quoting';
 import {
   asEstimatorRunner,
+  leadBriefOf,
   asQuotingModel,
   type DraftedLines,
   type DraftInput,
@@ -109,6 +110,7 @@ export async function draftScopedQuote(
           context,
           {
             jobId: input.jobId,
+            briefFields: input.caseFile ? leadBriefOf(input.caseFile, new Map()).fields : {},
             intakeLines: input.lines.map((l) => ({ ...l, lineKey: l.lineId })),
             ...(input.gate
               ? {

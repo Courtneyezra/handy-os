@@ -32,6 +32,13 @@ export type GateEvidenceType = (typeof GATE_EVIDENCE_TYPES)[number];
 const slug = z.string().regex(/^[a-z][a-z0-9_]*$/, 'a lower-case snake_case slug');
 const confidence = z.number().min(0).max(1);
 
+/**
+ * The values every listed field takes besides its own: other (an answer outside the list, its words
+ * kept in notes) and not_known (the customer cannot say). The handyman confirms either on arrival, so
+ * neither holds the quote (the sweep, 26 Oct 2026: a bib tap and "mostly plasterboard" held it).
+ */
+export const GATE_OPEN_VALUES = ['other', 'not_known'] as const;
+
 const GateField = z
   .strictObject({
     key: slug,
@@ -45,7 +52,7 @@ const GateField = z
     label: f.label,
     evidence: f.evidence,
     minConfidence: f.min_confidence,
-    values: f.values,
+    values: f.values && [...f.values, ...GATE_OPEN_VALUES.filter((v) => !f.values!.includes(v))],
   }));
 
 const pattern = z.string().refine(

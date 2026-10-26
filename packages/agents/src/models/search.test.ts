@@ -4,7 +4,16 @@
  * meter. With an injected fetch, so nothing leaves the process and no key is read.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { DATA_POLICY, GatewayModelClient, gatewayCallShape } from './gateway';
+import {
+  DATA_POLICY,
+  GatewayModelClient,
+  gatewayCallShape,
+  searchBody,
+  SEARCH_DATA_POLICY,
+  stepBody,
+  structuredBody,
+} from './gateway';
+import { z } from 'zod';
 import { GatewayFirstClient, modelLayer, NO_SEARCH } from './layer';
 import { enableSpendMeter, resetSpendMeterForTests, spendSince } from './spend-meter';
 import { SEARCH_SYSTEM, withSearchFee, type ModelClient, type SearchCall } from './shape';
@@ -52,13 +61,68 @@ const ANSWER = {
 
 afterEach(() => resetSpendMeterForTests());
 
+// Firstmate, 26 Oct 2026: no gateway endpoint that runs the web plugin retains nothing, so every
+// product search was refused under zero retention. The search alone goes without it, because its
+// words are the product's and never the customer's; do-not-train holds on it too.
+describe("the search's own data policy", () => {
+  it('carries the fixed instructions and the product query, nothing else, under do-not-train without zero retention', () => {
+    const body = searchBody(call, 'anthropic/claude-haiku-5.5');
+    expect(body.provider).toEqual({ data_collection: 'deny' });
+    expect(body.provider).not.toHaveProperty('zdr');
+    expect(body.messages).toEqual([
+      { role: 'system', content: SEARCH_SYSTEM },
+      { role: 'user', content: call.query },
+    ]);
+    expect(JSON.stringify(body)).not.toMatch(/case-1|turn-1|run-1/);
+  });
+
+  it.each([
+    '12 Oak Lane house sign',
+    'NG9 2AB wardrobe assembly',
+    'person@example.invalid wardrobe assembly',
+    '+447700900123 wardrobe assembly',
+    'John Smith house sign',
+    'John Smith wardrobe assembly',
+  ])('keeps zero retention for an unclean search: %s', (query) => {
+    expect(searchBody({ ...call, query }, 'anthropic/claude-haiku-5.5').provider).toEqual(DATA_POLICY);
+  });
+
+  it('leaves zero retention on every call that can carry a customer’s words', () => {
+    const structured = structuredBody(
+      {
+        role: 'router',
+        model: 'claude-haiku-5-5',
+        effort: 'low',
+        system: 'route it',
+        user: 'my tap is leaking',
+        schema: z.object({ ok: z.boolean() }),
+      },
+      'anthropic/claude-haiku-5.5',
+    );
+    const step = stepBody(
+      {
+        role: 'lead',
+        model: 'claude-sonnet-5-5',
+        effort: 'medium',
+        system: 'be Ben',
+        messages: [{ role: 'user', text: 'my tap is leaking' }],
+        tools: [],
+        final: z.object({ ok: z.boolean() }),
+      },
+      'anthropic/claude-sonnet-5.5',
+    );
+    for (const body of [structured, step]) expect(body.provider).toEqual(DATA_POLICY);
+    expect(DATA_POLICY.zdr).toBe(true);
+  });
+});
+
 describe('a web search through the gateway', () => {
   it('asks for the web plugin on its native engine, under the data policy, with the query alone', async () => {
     const { f, seen } = answering(ANSWER);
     const out = await new GatewayModelClient({ fetch: f, apiKey: 'test-key' }).search(call);
     expect(seen[0]).toMatchObject({
       model: 'anthropic/claude-haiku-5.5',
-      provider: DATA_POLICY,
+      provider: SEARCH_DATA_POLICY,
       plugins: [{ id: 'web', engine: 'native', max_results: 3 }],
       messages: [
         { role: 'system', content: SEARCH_SYSTEM },

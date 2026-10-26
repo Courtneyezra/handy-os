@@ -346,8 +346,9 @@ export function emergencySafetyAdvice(text: string): string | null {
         const start = match.index + (match[1] ? match[0].lastIndexOf(hazard) : 0);
         const before = clause.slice(0, start);
         const after = clause.slice(start + hazard.length);
+        // A negation reaches every hazard it lists: "not hot or sparking" says neither (the sweep's s012).
         return (
-          !/\b(?:no|not|never|without|\w+n['’]t)\s+(?:(?:an?|any|currently|actually|really|longer|true|that|I|we|have|has|there|is|are)\s+)*$/i.test(
+          !/\b(?:no|not|never|nothing|without|\w+n['’]t)\s+(?:(?:an?|any|currently|actually|really|longer|true|that|I|we|have|has|there|is|are)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+)?)*$/i.test(
             before,
           ) &&
           !/^\s+(?:(?:is|are|was|were)\s+(?:not|never)|(?:isn|aren|wasn|weren)['’]t)\s+(?:happening|occurring|present|real|true|there)\b/i.test(

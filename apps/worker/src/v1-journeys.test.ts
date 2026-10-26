@@ -70,6 +70,18 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe('the V1 journeys on the stub door', () => {
+  it('drafts both small jobs with an eligible handyman', async () => {
+    const isolated = await createTestDatabase();
+    try {
+      const seeded = (await seedTestBusinesses(isolated.db)).first;
+      const journey = loadV1Journeys().journeys.find((item) => item.id === 'two-small-jobs-one-visit')!;
+      const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey);
+      expect(report.failures).toEqual([]);
+    } finally {
+      await isolated.close();
+    }
+  }, 120_000);
+
   it.each(['fresh-enquiry-job-pack', 'lead-to-handyman-approved-quote'])(
     'waits for delayed offer work in %s',
     async (id) => {

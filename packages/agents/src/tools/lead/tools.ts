@@ -1,4 +1,4 @@
-import { invalidatedJobFields, jobFieldKey, listedJobs } from '@handy-os/domain';
+import { invalidatedJobFields, jobFieldKey, listedJobs, OPEN_FIELD_VALUES } from '@handy-os/domain';
 /**
  * The lead agent's typed tools (docs/handover/WORK-PACKAGES.md WP3; EVALS.md section 2's closed
  * vocabulary). Each has a strict input schema (TECHNICAL-DECISIONS.md 7) and a guard in code: a call
@@ -140,8 +140,8 @@ export const MAX_QUESTIONS_PER_REPLY = 2;
 
 /** The most sentences one reply may carry: a WhatsApp message, not a letter. */
 export const MAX_REPLY_SENTENCES = 4;
-/** Replies a day to one customer, nudges included, before a person is asked to look. */
-export const DAILY_REPLY_CAP = 8;
+/** Replies a day to one customer, nudges included, before a person is asked to look: 30, well past a scoping conversation (the captain, 26 Oct 2026). */
+export const DAILY_REPLY_CAP = 30;
 
 /**
  * The approved templates the lead agent may send a customer when the window is shut: utility copy
@@ -170,6 +170,7 @@ export function figuresIn(text: string): number[] {
   });
 }
 
+/** The questions a reply asks, one per sentence that asks. */
 export function questionsIn(text: string): string[] {
   return sentencesOf(text).filter(isQuestion).flatMap(askParts);
 }
@@ -380,6 +381,13 @@ export function hasWords(bubble: string): boolean {
 }
 const RE_EMOJI = /\p{Extended_Pictographic}(?:\uFE0F)?/gu;
 
+/**
+ * Words standing in for a message, not a message: a staged "placeholder" bubble once reached a
+ * customer (the sweep's s011), as could an unfilled token or a bracketed gap.
+ */
+const RE_PLACEHOLDER =
+  /\bplaceholder\b|\bTODO\b|\bTBC\b|\blorem ipsum\b|\[(?:\.\.\.|…|insert\b[^\]]*|[A-Z][A-Z_ ]{2,})\]|\{\{?[a-z_]+\}?\}|<(?:insert|your|name|date)\b[^>]*>/i;
+
 /** What is wrong with a reply's emojis, or null. */
 export function emojiProblem(
   text: string,
@@ -567,6 +575,23 @@ function scopingVerdict(
 }
 
 const RE_POSTCODE_ASK = /\bpost\s?code\b/i;
+
+/**
+ * The gate's missing fields with what the brief already holds for each: a field recorded too unsure
+ * to price on is named with its value and confidence, and what to do when the customer can say no
+ * more. Without it the agent read "missing wall_type", recorded the same guess again and looped
+ * (the sweep rerun, 26 Oct 2026: "plasterboard I reckon" at 0.75, twelve turns, no quote).
+ */
+function missingWhy(c: LeadCase, missing: readonly string[]): string {
+  return missing
+    .map((key) => {
+      const held = c.brief.fields[key];
+      return held
+        ? `${key} (recorded "${String(held.value)}" at ${held.confidence}, too unsure to price on: confirm it, or if the customer cannot say for sure, record not_known for the handyman to check on arrival)`
+        : key;
+    })
+    .join(', ');
+}
 
 /** The weekday a diary date falls on, in words. */
 function weekdayOf(date: string): string {
@@ -894,6 +919,7 @@ const updateBrief: LeadToolDef<{
         const reopened = ctx.leadCase.brief.reopened;
         if (
           reopened?.fields.some((field) => field.key === f.key) &&
+          !OPEN_FIELD_VALUES.includes(String(f.value)) &&
           (source.n <= reopened.atMessage || !['customer', 'call', 'ben'].includes(source.from))
         )
           return refuse(`${f.key}: a reopened field needs evidence after the reopen`);
@@ -1159,10 +1185,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `one reply is at most ${BUBBLE_CEILING} bubbles and yours already has ${bubblesOf(staged.text).length}: stop calling tools and give your closing answer`,
       );
-    const thin = bubblesOf(text).find((bubble) => !hasWords(bubble));
+    const thin = bubblesOf(text).find((bubble) => !hasWords(bubble) || RE_PLACEHOLDER.test(bubble));
     if (thin !== undefined)
       return refuse(
-        `"${thin}" is not a message: every bubble needs words (a lone ${ALLOWED_EMOJIS.join(' ')} aside)`,
+        `"${thin}" is not a message: every bubble needs words of its own (a lone ${ALLOWED_EMOJIS.join(' ')} aside), never a placeholder; to change what is staged, send the whole reply again from its first bubble`,
       );
     if (sentencesOf(text).length > MAX_REPLY_SENTENCES)
       return refuse(`keep it to ${MAX_REPLY_SENTENCES} sentences or fewer`);
@@ -1181,10 +1207,16 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `"${mechanics}" tells the customer the desk's own mechanics: never say a job or case was opened or split, that something was flagged or passed on, or that someone will check whether we do ordinary work; say what happens next for them`,
       );
+    // A side question put on Ben's list ("I'll check and come back to you") is no hand-over: the
+    // ordinary reply around it keeps its tone (the sweep's s024 lost its reply here).
     const emoji = emojiProblem(
       text,
       safety ||
-        ctx.effects.some((e) => e.kind === 'escalate' || (e.kind === 'flag_human' && e.reason !== 'new_job')),
+        ctx.effects.some(
+          (e) =>
+            e.kind === 'escalate' ||
+            (e.kind === 'flag_human' && (e.reason === 'customer_request' || e.reason === 'other')),
+        ),
       rulesOf(c).emoji,
     );
     if (emoji) return refuse(emoji);
@@ -1347,6 +1379,16 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `the quote cannot follow yet: the customer has not answered ${listed(open)}. Ask the one that matters most, as a reminder, instead of saying the quote will follow; if their messages answer it, mark it with update_brief settled_questions first`,
       );
+    // The quote is promised only on the turn the case moved to ready: a move the gate refused, or a
+    // reply staged before the move, leaves the customer waiting on a quote that never comes (the
+    // sweep's s013). Where nobody can be offered the job, Ben comes back to them instead (s048).
+    const readied = ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
+    if (c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && !readied && RE_QUOTE_PROMISE.test(text)) {
+      if (ctx.ports.gate?.(c.brief, c).pass)
+        return refuse(
+          'the quote is promised only once the case has moved to ready on this turn: call transition to ready first, then send this; if transition is refused, ask for what it says is missing instead of saying the quote will follow',
+        );
+    }
     // The price is promised only when nothing is open: the gate too, whatever the questions asked so far.
     const unscoped =
       c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && RE_QUOTE_PROMISE.test(text)
@@ -1354,7 +1396,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         : undefined;
     if (unscoped && !unscoped.pass)
       return refuse(
-        `the quote cannot follow yet: the brief still needs ${unscoped.missing.join(', ') || 'its category'}. Say you will price it once you have that, and ask for it, instead of saying the quote will follow`,
+        `the quote cannot follow yet: the brief still needs ${missingWhy(c, unscoped.missing) || 'its category'}. Say you will price it once you have that, and ask for it, instead of saying the quote will follow`,
       );
     // A claim about the business stands only on an approved entry the reply cites (rulings 140, 267).
     const claim = safety
@@ -1449,7 +1491,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       const gate = ctx.ports.gate(c.brief, c);
       if (!gate.pass)
         return refuse(
-          `the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}${
+          `the gate does not pass yet: missing ${missingWhy(c, gate.missing) || 'fields'}${
             questionAfterPostcode(c)?.answered
               ? `. Your one question after the postcode is answered (ruling 268): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
               : ''
@@ -1608,7 +1650,7 @@ const escalate: LeadToolDef<{
 }> = {
   name: 'escalate',
   description:
-    'Hand a matter to a person: Ben for a complaint, a legal or safety question, a price or discount demand, abuse, a minor, or an identity doubt; the handyman only for a question about his quote.',
+    'Hand a matter to a person: Ben for a complaint, a legal question, real danger, a price or discount demand, abuse, a minor, or an identity doubt; the handyman only for a question about his quote.',
   input: z.strictObject({
     target: z.enum(ESCALATION_TARGETS),
     reason: z.enum(ESCALATION_REASONS),

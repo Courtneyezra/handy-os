@@ -49,6 +49,7 @@ import {
   type Turn,
   type WindowState,
 } from '@handy-os/desk';
+import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { isCallInvitation, questionAfterPostcode } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
 import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
@@ -446,6 +447,7 @@ export async function leadDeskTurn(
     });
   // The turn's decisions, in the order it made them, for the log once the turn has run its course.
   const logged: LeadLogEntry[] = [];
+  let uncovered = false;
   const flush = async () => {
     const entries = logged.splice(0);
     if (!entries.length) return;
@@ -544,6 +546,18 @@ export async function leadDeskTurn(
     if (!drafted) return { held, reopened: false, undrafted: false };
     try {
       const reopened = reopen(drafted, c);
+      if (!reopened.reopened && !reopened.held) {
+        const coverage = lead.ports(file, c).coverage;
+        uncovered = coverage ? !(await coverage()) : false;
+        if (uncovered) {
+          hooks.hold(
+            'lead_turn_failed',
+            'the ready draft is uncovered: nobody is eligible to be offered this job; come back to the customer',
+            true,
+          );
+          return { held: true, reopened: false, undrafted: true };
+        }
+      }
       return { held: reopened.held || held, reopened: reopened.reopened, undrafted: reopened.held };
     } catch (error) {
       rethrowObsoleteWork(error);
@@ -633,10 +647,23 @@ export async function leadDeskTurn(
           },
         }
       : null;
-  const text = undrafted ? withoutQuotePromise(result.reply.text) : result.reply.text;
+  // A reply staged on a move to ready that the turn then took back (the extraction pass's brief
+  // rechecked at the gate, loop.ts `recordBrief`) promises no quote either: the case is still scoping
+  // (the sweep rerun, 26 Oct 2026: s006 promised the quote on every turn and none was drafted).
+  const unbacked =
+    file.stage !== 'ready' &&
+    !result.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
+    RE_QUOTE_PROMISE.test(result.reply.text);
+  const corrected = undrafted || unbacked ? withoutQuotePromise(result.reply.text) : result.reply.text;
+  const text =
+    uncovered && RE_QUOTE_PROMISE.test(result.reply.text)
+      ? [corrected, "I'll come back to you."].filter(Boolean).join('\n\n')
+      : corrected;
   if (!template && !text) {
-    hooks.log('lead agent: the reply only said the quote would follow, and the draft waits for Ben');
-    return { result, sent: null, held, note: 'lead agent: the draft waits for Ben; nothing else to say' };
+    const why =
+      'the quote promise was removed: the case moved back to scoping or the draft could not proceed, and nothing else was said';
+    hooks.hold('lead_turn_failed', why, true);
+    return { result, sent: null, held: true, note: `lead agent: ${why}` };
   }
   const words = template ? filled(template.id, template.variables) : text;
   const rendered = template ? null : render(channel, words, { name: party.name });

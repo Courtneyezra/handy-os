@@ -25,6 +25,7 @@ import {
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import {
   acceptedFields,
+  OPEN_FIELD_VALUES,
   invalidatedJobFields,
   jobFieldKey,
   listedJobs,
@@ -189,8 +190,11 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
           {
             value: f.value,
             confidence: f.confidence,
+            // A field the customer could not answer in our terms counts whenever they said so: asking
+            // again cannot change it (`OPEN_FIELD_VALUES`, the sweep rerun of 26 Oct 2026).
             revision:
               leadCase.brief.reopened?.fields.some((field) => field.key === key) &&
+              !OPEN_FIELD_VALUES.includes(String(f.value)) &&
               !leadCase.thread.some(
                 (m) =>
                   m.n === f.evidence &&
@@ -375,6 +379,7 @@ export function recordLeadBrief(
     const fieldKey = key === 'location' ? 'postcode' : key.replace(/^brief_note:/, '');
     if (
       reopened?.fields.some((field) => field.key === fieldKey) &&
+      !OPEN_FIELD_VALUES.includes(value) &&
       !thread.some(
         (m) => m.n === evidence && m.n > reopened.atMessage && ['customer', 'call', 'ben'].includes(m.from),
       )

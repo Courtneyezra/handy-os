@@ -21,6 +21,7 @@ import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
 import { withoutQuotePromise, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
 import type { LeadDecision } from './loop';
+import { DAILY_REPLY_CAP } from '../tools/lead';
 import type { DraftInput } from '../quoting/intake';
 import { gate } from '@handy-os/domain';
 import { DecisionArgumentValue, GATE_TAXONOMY } from '@handy-os/contracts';
@@ -1585,7 +1586,7 @@ describe('the lead agent on the desk', () => {
     }));
     const { door, decisions } = leadDoor(
       [],
-      { enrich: (_file, c) => ({ ...c, repliesToday: 8 }) },
+      { enrich: (_file, c) => ({ ...c, repliesToday: DAILY_REPLY_CAP }) },
       () => false,
       { dateChange },
     );
@@ -1604,7 +1605,7 @@ describe('the lead agent on the desk', () => {
   it.each(['now', 'callback'] as const)(
     'holds %s acceptance at the cap before ringing or booking',
     async (mode) => {
-      let replies = 7;
+      let replies = DAILY_REPLY_CAP - 1;
       const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge-test' }));
       const bookSlot = vi.fn(async () => ({ ok: true as const }));
       const { door } = leadDoor(
@@ -1639,7 +1640,7 @@ describe('the lead agent on the desk', () => {
           label: 'Wednesday 21 October, 10am',
         },
       ];
-      replies = 8;
+      replies = DAILY_REPLY_CAP;
       const accepted = await door.message({ from: DRAMA_PHONE, text: mode === 'now' ? 'Now please' : '1' });
       expect(accepted.result.delivered).toBe(false);
       expect(accepted.received).toEqual([]);
@@ -1989,6 +1990,39 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(new Set(steps).size).toBe(steps.length);
   });
 
+  it.each([false, true])(
+    'checks eligibility after drafting before releasing a quote promise (eligible: %s)',
+    async (eligible) => {
+      let drafted = false;
+      const coverage = vi.fn(async () => {
+        expect(drafted).toBe(true);
+        return eligible;
+      });
+      const { door } = leadDoor([{ tools: [scoped, ready, send(PROMISE)] }, final()], {
+        onReady: async () => {
+          drafted = true;
+          return { versionId: 'draft', openQuestions: [], awaitingAnswers: false };
+        },
+        ports: () => ({
+          knowledge: () => [],
+          coverage,
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      });
+      const { file, received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+      expect(coverage).toHaveBeenCalledOnce();
+      if (eligible) expect(received.join(' ')).toContain('send the quote');
+      else {
+        expect(received.join(' ')).not.toContain('send the quote');
+        expect(received.join(' ')).toContain("I'll come back to you.");
+        expect(file.held.some((item) => item.reason.includes('nobody is eligible'))).toBe(true);
+      }
+    },
+  );
+
   it('sends the staged reply without its promise when the draft does not start, and holds the draft', async () => {
     const onReady = vi
       .fn<NonNullable<LeadDeskDeps['onReady']>>()
@@ -2224,3 +2258,75 @@ it('keeps released evidence on the persisted thread and delivers the approver re
     }),
   );
 });
+
+// The sweep rerun (26 Oct 2026): the extraction pass took back the move to ready, and the reply
+// staged on it still told the customer the quote would follow; none was drafted.
+it.each([false, true])(
+  'takes an unbacked quote promise out and holds an empty reply: %s',
+  async (onlyPromise) => {
+    let passCalls = 0;
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'shelving',
+                fields: [
+                  { key: 'job_type', value: 'put up shelves', confidence: 0.95, evidence_message: 1 },
+                  { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                  { key: 'shelf_count', value: 3, confidence: 0.9, evidence_message: 1 },
+                ],
+              },
+            },
+            { name: 'transition', input: { to_stage: 'ready' } },
+            {
+              name: 'send_message',
+              input: {
+                text: onlyPromise
+                  ? "We'll get it priced up and send the quote over."
+                  : "Lovely, three shelves it is. We'll get it priced up and send the quote over.",
+                template: null,
+              },
+            },
+          ],
+        },
+        final(),
+      ],
+      {
+        ports: () => ({
+          knowledge: () => [],
+          gate: (brief) => ({
+            pass: (brief.fields.shelf_count?.confidence ?? 0) >= 0.8,
+            missing: (brief.fields.shelf_count?.confidence ?? 0) >= 0.8 ? [] : ['shelf_count'],
+          }),
+        }),
+      },
+      () => false,
+      {
+        models: {
+          // The pass picks the category the case has none of yet, then reads the thread under it.
+          specialist: () =>
+            ++passCalls === 1
+              ? { category: 'shelving' }
+              : {
+                  statements: [],
+                  flags: [],
+                  counts: [],
+                  terms: [],
+                  fields: [{ key: 'shelf_count', value: 3, basis: 'hedged', message: 1 }],
+                },
+        },
+      },
+    );
+    const { file, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'About three shelves maybe, NG9 2AB',
+    });
+    expect(file.stage).not.toBe('ready');
+    expect(received).toEqual(onlyPromise ? [] : ['Lovely, three shelves it is.']);
+    if (onlyPromise)
+      expect(file.held.some((item) => item.reason.includes('nothing else was said'))).toBe(true);
+  },
+);

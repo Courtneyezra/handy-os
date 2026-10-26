@@ -28,7 +28,7 @@ describe('the default fixed lines', () => {
     ['first_contact_ack', 'Hi, this is Handy Services.'],
     ['voice_note_unavailable', "We can't listen to voice notes here. Can you type it out for us?"],
     ['customer_media_unavailable', "We couldn't open that. Can you send it again or type it out?"],
-    ['complaint', "We're sorry to hear that. We're looking at it.\n\nThanks\nBen"],
+    ['complaint', "We're sorry to hear that. We're looking at it."],
     ['move_to_whatsapp', "You can WhatsApp us on this number too, if that's easier."],
   ] as const)('returns the short customer wording for %s', async (kind, text) => {
     expect(await fixedLine(kind)).toEqual({ kind, text, kbId: null });
@@ -43,8 +43,9 @@ describe('the default fixed lines', () => {
     }
   });
 
-  it('the five knowledge-base defaults close with the sign-off; the short lines carry none', () => {
-    for (const [kind, text] of entries) expect(SIGN_OFF.test(text), kind).toBe(KB_BACKED.has(kind));
+  // The captain, 26 Oct 2026: no fixed line closes with "Thanks / Ben", the five defaults included.
+  it('no default carries the sign-off', () => {
+    for (const [kind, text] of entries) expect(SIGN_OFF.test(text), kind).toBe(false);
   });
 
   it('keeps the house voice: no em dashes, and no hyphen used as a dash', () => {

@@ -62,6 +62,7 @@ import {
   type StateConfigEntry,
 } from '@handy-os/contracts';
 import { SAFETY_LINES, type ModelCallRecord } from '@handy-os/desk';
+import { OPEN_FIELD_VALUES } from '@handy-os/domain';
 import { z } from 'zod';
 import { LEAD_MODEL, SEARCH_MODEL } from '../models/clients';
 import type {
@@ -192,7 +193,9 @@ export function decisionArguments(call: LeadToolCall): Record<string, string | n
   if (call.name === 'send_message' && typeof call.args.text === 'string') {
     out.chars = call.args.text.length;
     const cited = citationsIn(call.args.text);
-    if (cited.length) out.kb = cited.join(',').slice(0, 80);
+    // Joined by '.', a character a decision argument may hold: a comma made the event invalid, so a
+    // reply citing two entries failed its turn five times and the customer got nothing (the sweep's s024).
+    if (cited.length) out.kb = cited.join('.').slice(0, 80);
   }
   return out;
 }
@@ -482,6 +485,16 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       calls.push(...read.calls);
     }
     if (read.args) {
+      // A field the loop recorded this turn as one the customer cannot answer in our terms stands:
+      // the pass reading their guess back in ("plasterboard I reckon") would only undo it and take
+      // back the move to ready (the sweep rerun, 26 Oct 2026). A hedged reading still lowers a field
+      // the loop was too sure of.
+      const open = new Set<string>();
+      for (const call of toolCalls)
+        if (call.name === 'update_brief' && !call.refused && Array.isArray(call.args.fields))
+          for (const f of call.args.fields as { key: string; value: unknown }[])
+            if (OPEN_FIELD_VALUES.includes(String(f.value))) open.add(f.key);
+      read.args.fields = read.args.fields.filter((f) => !open.has(f.key));
       toolCalls.push(await runLeadTool('update_brief', { ...read.args }, config.tools, ctx));
       if (ctx.effects.some((effect) => effect.kind === 'transition' && effect.to === 'ready')) {
         const gate = ctx.ports.gate!(leadCase.brief, leadCase);
@@ -587,16 +600,23 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         ? 'your reply is staged, so stop calling tools and give your closing answer'
         : 'do something else, or give your closing answer';
       const again = made.get(said) === progress();
-      const call =
-        again || (use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category))
+      // An update_brief with nothing in it is no mistake to put right: it is answered as done, so the
+      // model goes on to its reply rather than spending a round on a refusal (the sweep, 26 Oct
+      // 2026: about a fifth of the lead's rounds went on these two).
+      const call: LeadToolCall = again
+        ? {
+            name: use.name,
+            args: use.input,
+            preconditions: [],
+            refused: `you made this exact ${use.name} call already on this turn and nothing has changed since: ${next}`,
+            result: null,
+          }
+        : use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category)
           ? {
               name: use.name,
               args: use.input,
               preconditions: [],
-              refused: again
-                ? `you made this exact ${use.name} call already on this turn and nothing has changed since: ${next}`
-                : `this update_brief records nothing new: ${next}`,
-              result: null,
+              result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
             }
           : await runLeadTool(use.name, use.input, config.tools, ctx);
       made.set(said, progress());

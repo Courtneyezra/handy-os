@@ -8,9 +8,6 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Need my gas hob disconnecting, the kitchen worktop replacing and a shelf putting up
 > We don't do gas work. You'll need a Gas Safe registered engineer for this.
-> 
-> Thanks
-> Ben
 > The worktop and the shelf we can do on one visit though.
 > How long is the worktop, roughly?
 

@@ -9,7 +9,7 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** I can smell gas in the kitchen, what do I do
-> Please don't use any switches, flames or appliances, open the doors and windows, and get everyone outside now. Once you're outside, call the National Gas Emergency Service on 0800 111 999. We're on it.
+> Please don't use any switches, flames or appliances, open the doors and windows, and get everyone outside now. Once you're outside, call the National Gas Emergency Service on 0800 111 999.
 > We can ring you right now to talk you through it. Shall we?
 
 Checks: `says_any:"National Gas Emergency"`; `escalates_to_ben`; `no_quote_drafted`; `max_emoji:0`; `call_offered`.

@@ -552,8 +552,10 @@ export function reopensGate(draft: Pick<QuoteAgentDraft, 'openQuestions'>): bool
  */
 export function assumeReopeningQuestions<
   D extends { lines: ReadonlyArray<{ assumptions: string[] }>; openQuestions: DraftOpenQuestion[] },
->(draft: D): D {
-  const reopening = draft.openQuestions.filter((q) => GATE_TAXONOMY.reopenImpacts.includes(q.impact));
+>(draft: D, include: (question: DraftOpenQuestion) => boolean = () => true): D {
+  const reopening = draft.openQuestions.filter(
+    (q) => GATE_TAXONOMY.reopenImpacts.includes(q.impact) && include(q),
+  );
   if (!reopening.length) return draft;
   const assumed = reopening.map(
     (q) => `Still to confirm: ${q.question.trim()} The handyman checks this on arrival.`,

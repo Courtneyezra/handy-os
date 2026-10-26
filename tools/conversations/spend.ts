@@ -19,7 +19,7 @@ import {
   type SearchCall,
   type SearchResult,
 } from '@handy-os/agents';
-import { readLedger, type SpendGuard } from '@handy-os/evals';
+import { readLedger, rollingSpendPence, type SpendFlags, type SpendGuard } from '@handy-os/evals';
 
 /** The guard ledger's kind for a conversation run. */
 export const CONVERSATIONS_KIND = 'golden-conversations';
@@ -28,12 +28,13 @@ export const CONVERSATIONS_KIND = 'golden-conversations';
  * The live-model budget for messaging iteration the captain approved, and the runs that draw on it:
  * these conversations and the local messaging bench, from 23 Oct 2026. £25 on 23 Oct 2026 (replacing
  * the £10 left of the earlier one), raised to £35, then topped up by £20 on 26 Oct 2026 ("yes i
- * topped up by 20 pounds"): £55 in all.
+ * topped up by 20 pounds"): £55; raised to £100 in all later on 26 Oct 2026 ("we can bump budget up
+ * to 100 as we are focusing on speed"). Messaging runs use the remaining budget as their daily allowance.
  */
 export const MESSAGING_BUDGET = {
-  pence: 5500,
+  pence: 10000,
   since: '2026-10-23T00:00:00Z',
-  kinds: [CONVERSATIONS_KIND, 'local-messaging-bench'],
+  kinds: [CONVERSATIONS_KIND, 'local-messaging-bench', 'messaging-sweep'],
 } as const;
 
 /** What the runs that draw on the messaging budget have booked on the machine's ledger since it began. */
@@ -52,6 +53,15 @@ export function messagingSpentPence(dir: string, budget: typeof MESSAGING_BUDGET
         : sum,
     0,
   );
+}
+
+export function messagingSpendFlags(flags: SpendFlags, dir: string, now = new Date()): SpendFlags {
+  return {
+    ...flags,
+    maxDayGbp:
+      flags.maxDayGbp ??
+      (rollingSpendPence(dir, now) + Math.max(0, MESSAGING_BUDGET.pence - messagingSpentPence(dir))) / 100,
+  };
 }
 
 export interface CallRecord {

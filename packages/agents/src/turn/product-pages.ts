@@ -15,6 +15,7 @@
  * system prompt and never on an event.
  */
 import { RE_CONTACT_DETAIL } from '../tools/lead/tools';
+import { cleanProductQuery } from '../models/search-query';
 import type { LeadCase, LeadPorts, WebSearchAnswer } from '../tools/lead/types';
 import type { ProductPage } from '../product-links';
 
@@ -46,13 +47,6 @@ export function linksIn(text: string): string[] {
 }
 
 const RE_UK_POSTCODE = /\b[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}\b/i;
-
-/** A search for the product alone: no contact detail or postcode, at most 200 characters. */
-function safeQuery(query: string): string | null {
-  const q = query.replace(/\s+/g, ' ').trim().slice(0, 200);
-  if (q.split(' ').length < 2 || RE_CONTACT_DETAIL.test(q) || RE_UK_POSTCODE.test(q)) return null;
-  return q;
-}
 
 /** The product a link names in its path (`/brimley-2-door-wardrobe` is "brimley 2 door wardrobe"), or null. */
 export function productNamedIn(url: string): string | null {
@@ -279,8 +273,8 @@ export async function readLinkedProducts(c: LeadCase, ports: LeadPorts): Promise
     if (!ports.webSearch || searches >= WEB_SEARCHES_PER_TURN) break;
     const name = product.named ?? product.page?.name ?? productNamedIn(product.url!);
     if (!name) continue;
-    const query = safeQuery(`${name} assembly or fitting instructions: time, people and fixings needed`);
-    if (!query) continue;
+    const query = `${name} assembly or fitting instructions: time, people and fixings needed`;
+    if (!cleanProductQuery(query)) continue;
     searches++;
     const found = await ports.webSearch(query).catch(() => null);
     if (found?.answer) product.search = { query, answer: found.answer, sources: found.sources };

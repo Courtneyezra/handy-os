@@ -2,6 +2,7 @@
  * The case router (WP1): attachment by contact, recency and content; the belts and what they never
  * fire on; the escalation rule; the confidence floor; and a reading that fails. Scripted models only.
  */
+import { emergencyCallNeeded } from '@handy-os/desk';
 import { describe, expect, it } from 'vitest';
 import type { UrgencyLevel } from '@handy-os/contracts';
 import { FakeModelClient } from '../../models/clients';
@@ -467,23 +468,62 @@ describe('the belts', () => {
       ...(complaint ? ['complaint'] : []),
       ...(safety ? ['safety'] : []),
       ...(legal ? ['legal'] : []),
-      ...(urgency ? ['urgent'] : []),
+      ...(urgency === 'emergency' || (urgency && emergencyCallNeeded(text)) ? ['urgent'] : []),
     ]);
+  });
+});
+
+// Golden conversation 140 and the sweep's batch notes: earlier work of ours named beside new work is
+// the model's to read; a complaint said in so many words, or a reading that is unsure, keeps the belt.
+describe('our earlier work, and something else that failed', () => {
+  const NEW_WORK =
+    'Hi, you replaced my kitchen tap a while back. Now a bathroom tile has cracked, could you quote to replace it?';
+  const FAILED = 'The shelf you put up has fallen down';
+  const routed = (text: string, over: Record<string, unknown>) =>
+    routeCase(input(text), new FakeModelClient({ router: () => reading(over) }));
+
+  it('a sure reading of new work stands over the failed-work words', async () => {
+    const r = await routed(NEW_WORK, { intent: 'new_enquiry', confidence: 0.92 });
+    expect(r.intent).toBe('new_enquiry');
+    expect(r.escalations).toEqual([]);
+  });
+
+  it('our work that failed stays a complaint when the model reads it so, or reads it unsure', async () => {
+    expect((await routed(FAILED, { intent: 'complaint', confidence: 0.9 })).escalations).toEqual([
+      'complaint',
+    ]);
+    for (const over of [
+      { intent: 'new_enquiry', confidence: 0.3 },
+      { intent: 'unclear', confidence: 0.9 },
+    ])
+      expect((await routed(NEW_WORK, over)).escalations, JSON.stringify(over)).toContain('complaint');
+  });
+
+  it('a complaint in so many words is never the model’s to unsay', async () => {
+    const r = await routed('The shelf you put up has fallen down and I want it redone', {
+      intent: 'new_enquiry',
+      confidence: 0.95,
+    });
+    expect(r.escalations).toEqual(['complaint']);
   });
 });
 
 describe('the escalation rule', () => {
   const none = { complaint: null, safety: null, legal: null, urgency: null };
-  it('low confidence, a complaint, safety, legal and urgency go to Ben, in that order; an ordinary enquiry does not', () => {
+  it('low confidence, a complaint, safety, legal and an emergency go to Ben, in that order; an ordinary enquiry does not', () => {
     expect(
       escalationsOf({
         intent: 'complaint',
-        urgency: 'urgent',
+        urgency: 'emergency',
         toHuman: true,
         belts: { ...none, safety: 'gas', legal: 'solicitor' },
       }),
     ).toEqual(['low_confidence', 'complaint', 'safety', 'legal', 'urgent']);
     expect(escalationsOf({ intent: 'new_enquiry', urgency: 'none', toHuman: false, belts: none })).toEqual(
+      [],
+    );
+    // An urgent job that is no emergency is answered; Ben's card holds nothing (the captain, 26 Oct 2026).
+    expect(escalationsOf({ intent: 'new_enquiry', urgency: 'urgent', toHuman: false, belts: none })).toEqual(
       [],
     );
   });
@@ -601,7 +641,11 @@ describe('routeCase', () => {
       });
       const r = await routeCase(input(text), client);
       expect(r.urgency).toBe(urgency);
-      expect(r.escalations.includes('urgent')).toBe(urgency !== 'none');
+      // Only an emergency holds for Ben, as do ruling 256's emergencies read urgent; any other urgent
+      // job is answered (the captain, 26 Oct 2026).
+      expect(r.escalations.includes('urgent')).toBe(
+        urgency === 'emergency' || (urgency === 'urgent' && emergencyCallNeeded(text)),
+      );
     },
   );
 
@@ -718,9 +762,9 @@ describe('routeCase', () => {
     ['a complaint', 'Your handyman was rude to me on the phone about the shelves', ['complaint']],
     ['safety', 'Also I can smell gas near the chimney breast wall', ['safety', 'urgent']],
     ['legal', 'If the shelves are not sorted I will take this to small claims court', ['legal']],
-    ['urgency', "I'm locked out so the shelves will have to wait", ['urgent']],
+    ['urgency', "I'm locked out so the shelves will have to wait", []],
   ])(
-    'on the case being scoped, %s still goes to Ben first, never as a continuation',
+    'on the case being scoped, %s is never a continuation, and all but an urgent job go to Ben first',
     async (_, text, expected) => {
       const client = new FakeModelClient({
         router: () => reading({ intent: 'new_enquiry', confidence: 0.5 }),
@@ -731,7 +775,7 @@ describe('routeCase', () => {
     },
   );
 
-  it('a reading of a complaint or of urgency, however unsure, still goes to Ben first', async () => {
+  it('a reading of a complaint, however unsure, still goes to Ben first; an unsure urgent one is low confidence', async () => {
     const complaint = new FakeModelClient({
       router: () => reading({ intent: 'complaint', confidence: 0.5 }),
     });
@@ -742,7 +786,7 @@ describe('routeCase', () => {
     expect(await routeCase(input('Need it today please', { openCases: [shelves] }), urgent)).toMatchObject({
       continuation: false,
       toHuman: true,
-      escalations: ['low_confidence', 'urgent'],
+      escalations: ['low_confidence'],
     });
   });
 
@@ -836,7 +880,7 @@ describe('routeCase', () => {
     expect(await routeCase(input(text, { openCases: [panel] }), urgent)).toMatchObject({
       continuation: false,
       toHuman: true,
-      escalations: ['low_confidence', 'urgent'],
+      escalations: ['low_confidence'],
     });
     // Someone with no open case is a supplier or spam as read, with no case.
     expect(await routeCase(input('Buy our SEO package', { openCases: [] }), spam)).toMatchObject({
@@ -1041,7 +1085,6 @@ describe('routeCase', () => {
 it.each([
   ['I want to complain about the visit', 'complaint'],
   ['I can smell gas', 'unclear'],
-  ["I'm locked out", 'unclear'],
   ['I will take this to small claims court', 'unclear'],
 ])('never asks which job for an escalated ambiguous message: %s', async (text, intent) => {
   const client = new FakeModelClient({ router: () => reading({ intent }) });
@@ -1087,13 +1130,16 @@ it('keeps a time-off attendance question on its booked-job route without escalat
 });
 
 it.each([
+  'You fitted my kitchen tap last week. It is leaking again',
+  'You fitted my kitchen tap last week. This is leaking again, could you quote?',
+  'You fitted my kitchen tap last week. The kitchen tap is leaking, can you replace it?',
+  'You fitted my kitchen tap last week. Now a bathroom tile has cracked.',
   'The shelf you put up has fallen down, I want it redone',
   'Hi, you replaced my kitchen tap a while back and it has cracked.',
   'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',
   'You fitted my tap last week, I want it redone',
   'The shelf you put up has fallen down, I also need the shelf put right',
   'The shelf you fitted last month fell down and I am not happy about it.',
-  'Hi, you replaced my kitchen tap a while back. Now a bathroom tile has cracked, could you quote to replace it?',
 ])('preserves the baseline complaint override: %s', async (text) => {
   const client = new FakeModelClient({ router: () => reading({ intent: 'new_enquiry' }) });
   const route = await routeCase(
@@ -1105,4 +1151,20 @@ it.each([
   expect(route.belts.complaint).not.toBeNull();
   expect(route.intent).toBe('complaint');
   expect(route.escalations).toEqual(['complaint']);
+});
+
+// Golden conversation 140: our earlier work named, then a different thing that failed and new work
+// asked for, is a quote. The override above stops short of it when the model reads new work.
+it('the baseline complaint override leaves new work beside our earlier work to the model', async () => {
+  const client = new FakeModelClient({ router: () => reading({ intent: 'new_enquiry' }) });
+  const route = await routeCase(
+    input(
+      'Hi, you replaced my kitchen tap a while back. Now a bathroom tile has cracked, could you quote to replace it?',
+      { openCases: [open('case:completed', 'replace kitchen tap', 'done', 1)] },
+    ),
+    client,
+  );
+  expect(route.belts.complaint).toBeNull();
+  expect(route.intent).toBe('new_enquiry');
+  expect(route.escalations).toEqual([]);
 });

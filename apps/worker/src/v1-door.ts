@@ -1024,7 +1024,9 @@ export function createV1Door(
             : { ok: false, reason: 'No scripted description for this attachment' },
       },
     },
-    locatePostcode: postcodeLocations(JSON.stringify({ 'NG1 1AA': milesNorth(0) })),
+    // The gate journeys' NG9 address is placed, so a passed gate tells the customer the quote will
+    // follow (an unplaced postcode is Ben's to come back on); fresh-enquiry-unplaced-location's is not.
+    locatePostcode: postcodeLocations(JSON.stringify({ 'NG1 1AA': milesNorth(0), 'NG9 2AB': milesNorth(0) })),
     // As the production worker runs it: each burst is put on a case first, and SMS and email are not conversational (WP1).
     ...PRODUCTION_DESK_FLAGS,
   };
@@ -2774,6 +2776,8 @@ export function createV1Door(
       else play.phone = PHONE[journey.id] ?? nextPhone();
       if (journey.start?.seed?.optOut === 'marketing') await prepareMarketingStop(journey);
       if (LEAD_OFFER_JOURNEYS.includes(journey.id)) await prepareLeadOffer();
+      if (journey.id === 'two-small-jobs-one-visit')
+        await addTestHandyman(db, business, { skills: ['general_fixing'], now: now() });
       // The business drafts with the quote agent for its journeys only, and with the engine for every
       // other: the quote agent is the default drafter, so the engine is named, not assumed.
       const quoteAgent = QUOTE_AGENT_JOURNEYS.includes(journey.id);

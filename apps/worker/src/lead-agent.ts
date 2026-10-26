@@ -54,6 +54,7 @@ import {
   syncStateConfig,
   transitionJobStage,
 } from '@handy-os/desk';
+import { matchJob } from '@handy-os/orchestration';
 import { loadQuoteForJob, loadQuoteVersion, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
 import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
 import { and, eq, gt, gte, isNull, isNotNull, inArray, count, desc, or, sql } from 'drizzle-orm';
@@ -327,6 +328,10 @@ export function leadAgentFor(
             if (districts === null || (await isInServiceArea(scope, postcode))) return null;
             return outOfAreaWords(districtOf(postcode), districts);
           }),
+        coverage: async () =>
+          !!c.jobId &&
+          (await withBusiness(db, context, (scope) => matchJob(scope, { jobId: c.jobId! }, now()))).length >
+            0,
         transitionStage: async (to) => {
           if (!c.jobId) throw new Error('the case has no job to transition');
           await withBusiness(db, context, async (scope) => {

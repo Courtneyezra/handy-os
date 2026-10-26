@@ -65,6 +65,7 @@ import {
   type ModelRoute,
 } from './shape';
 import { cacheWriteTtlOf, webSearchRequestsOf } from './cost';
+import { cleanProductQuery } from './search-query';
 import { GATEWAY_KEY_ENV } from './gateway-switch';
 import type { ProviderToolDefinition } from './provider-tools';
 import { tell, type BalanceSink } from './balance';
@@ -117,9 +118,11 @@ export function fallbacksFor(role: ModelCallRecord['role']): string[] {
  * The provider preferences every call carrying a customer's words is sent with (answer 199).
  * `data_collection: 'deny'` keeps the call away from any endpoint whose provider may collect it for
  * its own use; `zdr: true` keeps it to an endpoint that retains nothing. Sent on every call this
- * file makes, because every one of them carries a customer's words.
+ * file makes that carries a customer's words.
  */
 export const DATA_POLICY = { data_collection: 'deny', zdr: true } as const;
+
+export const SEARCH_DATA_POLICY = { data_collection: 'deny' } as const;
 
 // ---------------------------------------------------------------- the wire
 
@@ -433,12 +436,12 @@ export function stepBody<T>(call: AgentStepCall<T>, slug: string): Record<string
   };
 }
 
-/** One web search as the gateway takes it: the web plugin on its native engine, the data policy, low effort. */
+/** One web search as the gateway takes it: the web plugin on its native engine, the search's own data policy, low effort. */
 export function searchBody(call: SearchCall, slug: string): Record<string, unknown> {
   return {
     model: slug,
     max_tokens: 1500,
-    provider: DATA_POLICY,
+    provider: cleanProductQuery(call.query) ? SEARCH_DATA_POLICY : DATA_POLICY,
     ...(supportsEffort(call.model) ? { reasoning: { effort: 'low' } } : {}),
     plugins: [{ id: 'web', engine: 'native', max_results: Math.max(1, Math.min(5, call.maxSearches * 3)) }],
     messages: [

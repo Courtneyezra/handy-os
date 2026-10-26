@@ -37,6 +37,7 @@ import {
   guardedClient,
   MESSAGING_BUDGET,
   messagingSpentPence,
+  messagingSpendFlags,
   type CallRecord,
 } from './spend';
 
@@ -178,7 +179,7 @@ export async function conversationsMain(
     runId,
     kind: CONVERSATIONS_KIND,
     projectedPence: fake ? 0 : turns * PROJECTED_PENCE_PER_TURN,
-    flags,
+    flags: fake ? flags : messagingSpendFlags(flags, runtime.ledgerDir ?? spendDir()),
     dir: runtime.guardDir ?? privateDir ?? undefined,
     log,
   });

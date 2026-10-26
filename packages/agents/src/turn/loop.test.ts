@@ -263,8 +263,13 @@ describe('the lead turn loop', () => {
       'ran',
       'ran',
       'you made this exact update_brief call already on this turn and nothing has changed since: your reply is staged, so stop calling tools and give your closing answer',
-      'this update_brief records nothing new: your reply is staged, so stop calling tools and give your closing answer',
+      // An empty update_brief is answered as done, not refused.
+      'ran',
     ]);
+    expect(result.toolCalls.at(-1)?.result).toEqual({
+      recorded: [],
+      note: 'nothing new to record, and nothing was: your reply is staged, so stop calling tools and give your closing answer',
+    });
     // Every round was offered the same tools, the ones for the category the turn began with.
     const rounds = client.calls.filter((c) => c.role === 'lead');
     expect(rounds).toHaveLength(5);
@@ -770,4 +775,22 @@ it('delivers ordinary scoping instructions after a scoped case reopens', async (
   expect(reopened).toContain("The quoter's questions reopened the gate");
   expect(reopened).toContain('Which kind of tap is it?');
   expect(reopened).not.toContain('Ask nothing more: move the case to ready');
+});
+
+// The sweep's s024: a reply citing two entries wrote `kb` with a comma, the decision event was
+// refused, and the turn failed five times with nothing sent.
+it('logs a reply citing several knowledge-base entries as a decision argument the event accepts', async () => {
+  const { DecisionArgumentValue } = await import('@handy-os/contracts');
+  const { decisionArguments } = await import('./loop');
+  const args = decisionArguments({
+    name: 'send_message',
+    args: {
+      text: 'Yes, fully insured [kb:insurance] and the quote is free [kb:free_quote].',
+      template: null,
+    },
+    preconditions: [],
+    result: null,
+  });
+  expect(args.kb).toBe('insurance.free_quote');
+  expect(DecisionArgumentValue.safeParse(args.kb).success).toBe(true);
 });

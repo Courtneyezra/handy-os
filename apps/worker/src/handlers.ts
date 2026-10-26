@@ -40,7 +40,6 @@ import {
   type ScrewfixApify,
 } from '@handy-os/quoting';
 import { confirmPreference } from './preference-confirmation';
-import type { ModelClient } from '@handy-os/agents';
 import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
@@ -52,7 +51,6 @@ import type { DeadHandlers, QueueHandlers } from './queue';
 export interface HandlerDependencies {
   db: Database;
   leadNudges?: () => LeadNudges | undefined;
-  communicationClient?: ModelClient;
   recordings?: Parameters<typeof storeCallRecording>[3];
   /** What tells people. The outbound gate's adapter, when there is one; a fake in tests. */
   notifier: MatchingNotifier;
@@ -100,7 +98,6 @@ export function queueHandlers({
   completionEvidence,
   quoteAgent,
   leadNudges,
-  communicationClient,
   scopedCase,
   screwfix = null,
 }: HandlerDependencies): QueueHandlers {
@@ -113,10 +110,7 @@ export function queueHandlers({
     },
     'communication.confirm_preference': (work, now) => {
       if (!comms && !providers) throw new Error('preference confirmation transport is not configured');
-      return confirmPreference(db, work, now, {
-        client: communicationClient,
-        gate: comms ?? { providers: providers! },
-      });
+      return confirmPreference(db, work, now, { gate: comms ?? { providers: providers! } });
     },
     'case.released': async (work) => {
       const run = scopedCase?.();

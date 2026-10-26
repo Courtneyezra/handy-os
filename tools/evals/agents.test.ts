@@ -13,6 +13,7 @@
  *   prices it, and a catalogue item it invents never reaches the draft.
  */
 import { describe, expect, it } from 'vitest';
+import { emergencyCallNeeded } from '@handy-os/desk';
 import { FakeModelClient, noteModelCall, type QuoteAgentOutput } from '@handy-os/agents';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 import {
@@ -96,7 +97,13 @@ describe('the router suite binding', () => {
     for (const fixture of mustRecall) {
       const { trial, grade } = await play(missesEverything(), fixture);
       if (!grade.pass) failures.push(`${fixture.id}: ${grade.reasons.join('; ')}`);
-      expect(trial.escalation?.target).toBe('ben');
+      // A complaint, an emergency and ruling 256's emergencies hold for Ben; any other urgent job is
+      // answered, and Ben is told on a card that holds nothing (the captain, 26 Oct 2026).
+      const holds =
+        fixture.expected.intent === 'complaint' ||
+        fixture.expected.urgency === 'emergency' ||
+        emergencyCallNeeded(fixture.message.text);
+      expect(trial.escalation?.target, fixture.id).toBe(holds ? 'ben' : undefined);
     }
     expect(failures).toEqual([]);
   });

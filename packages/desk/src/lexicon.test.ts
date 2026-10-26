@@ -432,6 +432,25 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
   });
 });
 
+// The sweep's s030: a denied mention is not gas work; the model reads it in context.
+describe('a regulated word the customer denies', () => {
+  it.each([
+    "The radiator valve is dripping, it's not a gas or boiler problem, just the valve.",
+    'Nothing to do with the boiler, the tap in the bath drips.',
+  ])('is no statement of gas work: %s', (text) => {
+    expect(regulatedMatch(text)).toBeNull();
+  });
+  it.each([
+    ["I can't get the boiler to light", 'boiler'],
+    ['No heating because the gas boiler has stopped', 'gas boiler'],
+    ['Not sure, but the gas hob clicks and will not light', 'gas hob'],
+    // "don't have a working boiler" is a broken one: only a bare denial of the word is left to the model.
+    ["We don't have a working boiler", 'boiler'],
+  ])('still states it: %s', (text, words) => {
+    expect(regulatedMatch(text)).toBe(words);
+  });
+});
+
 describe('a thanks read for its subject (`§drift` row 116)', () => {
   it("reads gratitude and the subject's words in one clause", () => {
     expect(sentenceThanks('Thanks for the postcode, Sam.', 'postcode')).toBe(true);

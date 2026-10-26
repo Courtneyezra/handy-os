@@ -223,6 +223,25 @@ describe('the gate reopened on the quoter questions', () => {
     ]);
   });
 
+  // The sweep rerun (26 Oct 2026): a field the customer said they could not tell is the quote's
+  // assumption, confirmed on arrival; asking it again promised a quote that was never drafted.
+  it('never reopens a field the customer could not answer in our terms', () => {
+    for (const value of ['not_known', 'other']) {
+      const brief = tapBrief({
+        fields: { ...tapBrief().fields, tap_type: { value, confidence: 0.9, revision: 2 } },
+      });
+      const { reopened, ignored } = reopenGate(RULES, brief, questions, { revision: 3 });
+      expect(
+        reopened.map((r) => r.key),
+        value,
+      ).toEqual(['isolation_valve']);
+      expect(
+        ignored.map((q) => q.id),
+        value,
+      ).toEqual(['q3', 'q2']);
+    }
+  });
+
   it('passes again once the reopened fields are answered after the reopen, and asks for nothing else', () => {
     const { brief } = reopenGate(RULES, tapBrief(), questions, { revision: 3 });
     const answered: GateBriefInput = {
@@ -471,6 +490,46 @@ describe('the gate on a list of jobs', () => {
     expect(gate(LIST, picture).missing.map((m) => m.key)).toEqual([
       jobFieldKey('job_details', 'hang picture'),
     ]);
+  });
+
+  it.each(['other', 'not_known'])('keeps a per-job open field (%s) out of the reopen', (value) => {
+    const rules = {
+      ...LIST,
+      categories: [
+        ...LIST.categories,
+        { id: 'shelves', jobMatch: 'shelves', listFields: ['wall_type'], fields: [field('wall_type')] },
+        { id: 'door', jobMatch: 'door', listFields: ['door_type'], fields: [field('door_type')] },
+      ],
+    };
+    const key = jobFieldKey('wall_type', 'fit shelves');
+    const brief = listed({
+      job_type: { value: 'fit shelves; fit door', confidence: 1 },
+      [key]: { value, confidence: 1 },
+    });
+    const question = { id: 'wall', field: 'wall_type', question: 'What is the wall type?', impact: 'high' };
+    const open = reopenGate(rules, brief, [question], { revision: 2 });
+    expect(open.reopened).toEqual([]);
+    expect(open.ignored).toEqual([question]);
+    const confirmed = reopenGate(
+      rules,
+      { ...brief, fields: { ...brief.fields, [key]: { value: 'brick', confidence: 1 } } },
+      [question],
+      { revision: 2 },
+    );
+    expect(confirmed.reopened.map((rule) => rule.key)).toEqual(['wall_type']);
+    const mixed = reopenGate(
+      rules,
+      {
+        ...brief,
+        fields: {
+          ...brief.fields,
+          [jobFieldKey('wall_type', 'fit more shelves')]: { value: 'brick', confidence: 1 },
+        },
+      },
+      [question],
+      { revision: 2 },
+    );
+    expect(mixed.reopened).toHaveLength(1);
   });
 
   it('keeps evidence separate for jobs sharing a field, including jobs added later', () => {

@@ -9,18 +9,18 @@ described where they are used; this file records the rules WP4 added and what pr
 The gate reads a brief against the taxonomy (`GATE_TAXONOMY` in @handy-os/contracts, a versioned
 file reviewed like code; a draft until Ben confirms it, PRD.md section 11).
 
-| Rule (PRD.md requirement 12; WORK-PACKAGES.md WP4)                                                                  | Proved by                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Pass when every required field of the category is at or above its confidence threshold                              | `src/gate.test.ts`; `fixtures/gate/*-complete.json` in the gate suite                              |
-| Pass when Ben marks the case scoped, whatever the fields                                                            | `src/gate.test.ts`; `fixtures/gate/gate-ben-marked-scoped.json`                                    |
-| A fail names each missing field with the evidence that settles it (photo, measurement, answer)                      | `src/gate.test.ts`                                                                                 |
-| A photo field read from words alone needs the customer's explicit answer (0.9), whatever its threshold              | `src/gate.test.ts`; `fixtures/gate/gate-door-type-from-words.json`, `gate-door-type-answered.json` |
-| The question budget starts at five; once spent the next step is a call or a site visit                              | `src/gate.test.ts`; `fixtures/gate/gate-budget-exhausted.json`, `gate-flatpack-budget-spent.json`  |
-| A category the taxonomy does not know goes to Ben                                                                   | `src/gate.test.ts`                                                                                 |
-| On `odd_jobs` or any multi-job list, each job needs its own kind's `list_fields`; one more question per matched job | `src/gate.test.ts`; `fixtures/gate/gate-odd-jobs-list-*.json`                                      |
-| High-impact open questions reopen the gate with only their fields remaining; low-impact ones do not reopen          | `src/gate.test.ts`; `fixtures/gate/gate-tap-reopened-*.json`; `packages/desk/src/gate.test.ts`     |
-| A reopened field is met only by evidence recorded after the reopen; a reopen keeps the remaining case budget        | `src/gate.test.ts`                                                                                 |
-| A reopen clears Ben's mark                                                                                          | `src/gate.test.ts`                                                                                 |
+| Rule (PRD.md requirement 12; WORK-PACKAGES.md WP4)                                                                                | Proved by                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Pass when every required field of the category is at or above its confidence threshold                                            | `src/gate.test.ts`; `fixtures/gate/*-complete.json` in the gate suite                              |
+| Pass when Ben marks the case scoped, whatever the fields                                                                          | `src/gate.test.ts`; `fixtures/gate/gate-ben-marked-scoped.json`                                    |
+| A fail names each missing field with the evidence that settles it (photo, measurement, answer)                                    | `src/gate.test.ts`                                                                                 |
+| A photo field read from words alone needs the customer's explicit answer (0.9), whatever its threshold                            | `src/gate.test.ts`; `fixtures/gate/gate-door-type-from-words.json`, `gate-door-type-answered.json` |
+| The question budget starts at five; once spent the next step is a call or a site visit                                            | `src/gate.test.ts`; `fixtures/gate/gate-budget-exhausted.json`, `gate-flatpack-budget-spent.json`  |
+| A category the taxonomy does not know goes to Ben                                                                                 | `src/gate.test.ts`                                                                                 |
+| On `odd_jobs` or any multi-job list, each job needs its own kind's `list_fields`; one more question per matched job               | `src/gate.test.ts`; `fixtures/gate/gate-odd-jobs-list-*.json`                                      |
+| High-impact questions reopen only their fields, except fields answered `other` or `not_known`; low-impact questions do not reopen | `src/gate.test.ts`; `fixtures/gate/gate-tap-reopened-*.json`; `packages/desk/src/gate.test.ts`     |
+| A reopened field needs evidence after the reopen, except an open answer below; the remaining case budget is kept                  | `src/gate.test.ts`                                                                                 |
+| A reopen clears Ben's mark                                                                                                        | `src/gate.test.ts`                                                                                 |
 
 Listed jobs are separated by semicolons in `job_type`. A painting action at the start takes
 precedence over object matches; otherwise the first matching taxonomy category supplies the job's
@@ -38,6 +38,15 @@ owns when the ask is spent and how the quote carries the assumptions.
 The journey that proves the reopen end to end, `packages/evals/v1/gate-reopens-on-quoter-questions.json`,
 is played in `apps/worker/src/v1-journeys.test.ts`: the lead agent's turn reopens the gate on the
 quote agent's draft and asks the customer only the reopened field.
+
+Listed fields, including generated per-job fields in a multi-job brief, accept `other` and
+`not_known` as well as their named values. These answers can use the customer's earlier evidence
+even after a reopen. Quoter questions about those answers resolve against the accepted field keys.
+When a question names a plain field held only under generated per-job keys, it is treated as open
+only when every stored per-job key with that base name is open-valued. These questions
+become assumptions for the handyman to confirm on arrival, rather than reopening
+scoping or withholding the draft notification. Proved by `src/gate.test.ts` and
+`apps/worker/src/quote-agent-journeys.test.ts`.
 
 Reopened fields retain canonical taxonomy keys. Other field names become slugs of at most 40
 characters, with a question-id suffix when a different question would collide with an existing

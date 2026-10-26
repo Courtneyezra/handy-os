@@ -208,6 +208,18 @@ describe('SMS and email are not conversational', () => {
     ).toHaveLength(1);
   });
 
+  // The sweep, 26 Oct 2026 (s026, s057): two messages at once, and the second superseded the pointer.
+  it('an SMS sent as two messages at once still gets the one holding reply', async () => {
+    const phone = mobile();
+    const client = models();
+    await writesIn(phone, 'Hello, is this the right place for hanging things on walls?', 'sms');
+    await writesIn(phone, "I've a large mirror and some pictures I'd like put up.", 'sms');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).toEqual([
+      `Hi, this is Handy Services. We're on WhatsApp at ${business.businessPhone}, message us there and we'll get you sorted.`,
+    ]);
+  });
+
   it('an email gets the holding reply on its thread and lands on Ben’s queue', async () => {
     const address = `lead-${randomUUID().slice(0, 8)}@example.invalid`;
     const emailId = `em_${randomUUID()}`;
@@ -292,6 +304,26 @@ describe('routing a message to a case', () => {
       escalated: true,
       escalations: 'urgent',
     });
+  });
+
+  // The captain, 26 Oct 2026: an urgent job that is no emergency is answered as any other, and Ben
+  // is told on a card that holds nothing (the sweep's s008, s035 and s065 were held).
+  it('an urgent job that is no emergency is answered, and Ben gets a card that holds nothing', async () => {
+    const phone = mobile();
+    const client = models(() => reading({ urgency: 'urgent' }));
+    const arrived = await writesIn(phone, 'Our only toilet keeps running, can you fix it?');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).not.toContain(DEFAULT_FIXED_LINES.escalation_ack);
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    expect(stored.file.held).toEqual([]);
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    // Beside the call task call-first raises on every new enquiry.
+    expect(
+      cards
+        .filter((e) => e.conversationId === arrived.conversationId && e.reason !== 'call_task')
+        .map((e) => ({ kind: e.kind, reason: e.reason })),
+    ).toEqual([{ kind: 'escalation', reason: 'urgent' }]);
   });
 
   it('a safety emergency gets the fixed safety line, with the gas emergency number, and Ben’s card', async () => {
@@ -379,8 +411,9 @@ describe('routing a message to a case', () => {
   });
 
   // The local messaging bench (22 Oct 2026): each later message on an escalated case sent "looking at
-  // it now" again while Ben's card for the first was still open.
-  it('while the case has an escalation open, a later message joins Ben’s card without the acknowledgement again; a safety line still goes', async () => {
+  // it now" again while Ben's card for the first was still open. A message the router only could not
+  // read joins the card quietly; a safety line still goes.
+  it('while the case has an escalation open, a later message read at low confidence joins Ben’s card without the acknowledgement again; a safety line still goes', async () => {
     const client = models(() => ({ error: 'overloaded' }));
     const phone = mobile();
     const arrived = await writesIn(phone, 'Can you fix a gate?');
@@ -396,6 +429,20 @@ describe('routing a message to a case', () => {
     expect(words(sentTo(phone).slice(1))).toBe(
       `${SAFETY_LINES.gas} We can ring you right now to talk you through it. Shall we?`,
     );
+  });
+
+  // The sweep (26 Oct 2026): a later message on a held case met silence until the customer wrote
+  // "Hello?". One the router holds for something it read is acknowledged again.
+  it('while the case has an escalation open, a later message held for what it says is answered again', async () => {
+    const client = models(() => ({ error: 'overloaded' }));
+    const phone = mobile();
+    await writesIn(phone, 'Can you fix a gate?');
+    await workDeskQueue(t.db, business, worker(client));
+    await writesIn(phone, 'If it is not sorted I will take this to the small claims court');
+    await workDeskQueue(t.db, business, worker(client));
+    const sent = sentTo(phone).map((m) => m.body);
+    expect(sent[0]).toBe(DEFAULT_FIXED_LINES.escalation_ack);
+    expect(sent.length).toBeGreaterThan(1);
   });
 
   // The local messaging bench (22 Oct 2026): every follow-up to the case still being scoped was read
@@ -771,11 +818,8 @@ describe('case attachment controls intake', () => {
     const client = models(() => reading({ intent: 'complaint' }));
     await writesIn(phone, 'I want to complain about your last visit. Also please fit a new shelf.');
     await workDeskQueue(t.db, business, worker(client));
-    // Ben's sign-off is a bubble of its own, as his fixed line is written (answer 89).
-    expect(sentTo(phone).map((m) => m.body)).toEqual([
-      "We're sorry to hear that. We're looking at it.",
-      'Thanks\nBen',
-    ]);
+    // No sign-off on a fixed line (the captain, 26 Oct 2026).
+    expect(sentTo(phone).map((m) => m.body)).toEqual(["We're sorry to hear that. We're looking at it."]);
     expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
   });
 });

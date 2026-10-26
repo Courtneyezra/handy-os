@@ -29,13 +29,14 @@ import {
   type RouterIntent,
   type UrgencyLevel,
 } from '@handy-os/contracts';
-import type { ModelCallRecord } from '@handy-os/desk';
+import { emergencyCallNeeded, type ModelCallRecord } from '@handy-os/desk';
 import { span, tracing } from '@handy-os/telemetry';
 import type { ModelClient } from '../../models/clients';
 import { attachCase, NO_CASE_INTENTS } from './attach';
 import {
   acknowledgementContinuation,
   caseBelts,
+  complaintStated,
   contentFreeGreeting,
   higherUrgency,
   ordinaryFenceDamage,
@@ -191,8 +192,19 @@ async function readRoute(
       error: null,
     };
   const { reading, call, error } = await readCase(input, client);
-  const belts = caseBelts(input.text);
   const read: RouterIntent = reading?.intent ?? 'unclear';
+  const floor = options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE;
+  const found = caseBelts(input.text);
+  const belts =
+    found.complaint &&
+    reading &&
+    read !== 'complaint' &&
+    read !== 'unclear' &&
+    CUSTOMER_INTENTS.has(read) &&
+    reading.confidence >= floor &&
+    !complaintStated(input.text)
+      ? { ...found, complaint: null }
+      : found;
   const raisedToComplaint = !!belts.complaint;
   const intent: RouterIntent = raisedToComplaint
     ? 'complaint'
@@ -207,7 +219,6 @@ async function readRoute(
       : (reading?.urgency ?? 'none');
   const urgency = customer ? higherUrgency(readUrgency, belts.urgency?.level ?? 'none') : readUrgency;
   const confidence = reading?.confidence ?? 0;
-  const floor = options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE;
   const forBen = raisedToComplaint || !!belts.urgency || !!belts.safety || !!belts.legal;
   // A greeting alone on WhatsApp from someone with no open case is a first contact, however unsure
   // the reading. A web form is a lead whatever its message says, and is never answered this way.
@@ -301,9 +312,11 @@ async function readRoute(
   const entities: CaseRoute['entities'] = {};
   for (const [k, v] of Object.entries(reading?.entities ?? {}))
     if (typeof v === 'string' && v.trim()) entities[k as keyof CaseReading['entities']] = v.trim();
+  // An urgent job in one of ruling 256's emergencies (a home that cannot be secured, water pouring,
+  // sparking) holds as an emergency does; any other urgent job is answered (the captain, 26 Oct 2026).
   const escalations = escalationsOf({
     intent: routed,
-    urgency,
+    urgency: urgency === 'urgent' && emergencyCallNeeded(input.text) ? 'emergency' : urgency,
     toHuman,
     belts: customer ? belts : NO_BELTS,
   });

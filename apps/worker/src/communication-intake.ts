@@ -177,6 +177,9 @@ async function classifySingleCommunication(
   );
   await withBusiness(db, context, guard);
   const exact = detectOptOut(turnWords(input.row));
+  // The messages before this one, so a preference stated there is context, never read again as new.
+  const at = input.turns.findIndex((t) => t.id === turnId);
+  const earlier = input.turns.slice(0, at === -1 ? input.turns.length : at);
   const read = exact
     ? {
         verdict: { kind: 'all_contact', confidence: 1 } as CommunicationVerdict,
@@ -186,7 +189,7 @@ async function classifySingleCommunication(
     : await classifyCommunication(
         deps.client,
         turnWords(input.row),
-        input.turns.map((t) => `${t.id === turnId ? '>> ' : ''}${turnWords(t)}`).join('\n'),
+        earlier.map((t) => turnWords(t)).join('\n'),
       );
   const confident = read.verdict && read.verdict.confidence >= deps.threshold;
   // A failed reading or a sure stop holds the conversation; an unsure withdrawal or preference only
