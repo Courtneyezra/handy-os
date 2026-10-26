@@ -20,7 +20,7 @@ import {
   type LeadCase,
 } from '@handy-os/agents';
 import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
-import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
+import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
 import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { KNOWLEDGE_BASE_SEED, partyActor, systemActor } from '@handy-os/contracts';
@@ -593,7 +593,7 @@ describe('lead service boundaries', () => {
   it('counts a call offered on another case of the conversation, so the call is offered once', async () => {
     const phone = mobile();
     const client = new FakeModelClient({
-      router: readsEveryTurn,
+      router: callRepliesRead({ 'My tap drips. NG9 2AB. Can you give me a ring?': 'now' }, readsEveryTurn),
       lead: ({ messages }) =>
         messages?.at(-1)?.role === 'tool_results'
           ? final
@@ -1030,11 +1030,24 @@ describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each it
     expect(sent.map((m) => m.body).join(' ')).not.toMatch(/call|ring you/i);
   });
 
-  it('offers the call a customer asked for in a bubble of its own, last', async () => {
-    const { sent } = await bench(
-      'I need a tv putting on a wall. Can you give me a ring?',
-      answersWith('No worries, we can sort that. Fancy a quick call?', true),
-    );
+  it('offers the call a customer asked for in a bubble of its own, last, when Ben cannot be rung now', async () => {
+    const text = 'I need a tv putting on a wall. Can you give me a ring?';
+    const client = new FakeModelClient({
+      router: callRepliesRead({ [text]: 'now' }, readsEveryTurn),
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? final
+          : {
+              tools: [
+                { name: 'offer_call', input: { when: 'now' } },
+                {
+                  name: 'send_message',
+                  input: { text: 'No worries, we can sort that. Fancy a quick call?', template: null },
+                },
+              ],
+            },
+    });
+    const { sent } = await bench(text, client);
     expect(sent.map((m) => m.body)).toEqual(['No worries, we can sort that.', 'Fancy a quick call?']);
   });
 });

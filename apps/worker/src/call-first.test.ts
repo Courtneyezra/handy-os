@@ -5,6 +5,8 @@ import {
   boundedScope,
   StubDoor,
   FakeModelClient,
+  callRepliesRead,
+  callReplySource,
   composerWrites,
   routerReading,
   scopingReading,
@@ -101,7 +103,11 @@ async function write(phone: string, text: string, business = seeded.first) {
 }
 const models = () =>
   new FakeModelClient({
-    router: ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
+    // How the model reads a reply about a call (`readCallReply`); the lane router's reading otherwise.
+    router: callRepliesRead(
+      { 'The first one please': { answer: 'at_time', time: 'The first one' } },
+      ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
+    ),
     specialist: ({ n }) =>
       scopingReading({
         facts: [
@@ -296,12 +302,16 @@ describe('production call-first', () => {
   it('persists request action evidence for booked callbacks and emergency voice initiation', async () => {
     const phone = `+447700900${n++}`;
     const client = new FakeModelClient({
-      router: () =>
-        routerReading({
+      // The customer's pick of a day and time is read as the time they state for the call.
+      router: (call) => {
+        const said = callReplySource(call);
+        if (said !== null) return { answer: 'at_time', time: said };
+        return routerReading({
           intent: 'quote_request',
           exception: 'callback',
           asks: [{ intent: 'asking_for_call', words: 'Can you call me about a new repair job?' }],
-        }),
+        });
+      },
     });
     const lead = await write(phone, 'Can you call me about a new repair job?');
     await work(client);
@@ -1367,7 +1377,14 @@ it('replays a committed emergency callback using the durable slot for its record
   const proposed: string[] = [];
   const door = new StubDoor({
     now: () => replayAt,
-    models: { router: () => routerReading() },
+    models: {
+      router: callRepliesRead({
+        'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?': {
+          answer: 'at_time',
+          time: 'tomorrow afternoon',
+        },
+      }),
+    },
     ringUs: async () => seeded.first.businessPhone,
     emergencyCard: async () => {},
     callOffer: {

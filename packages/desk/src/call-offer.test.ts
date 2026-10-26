@@ -31,7 +31,8 @@ import {
   priceBeforeCall,
   pickLineText,
   pickedSlot,
-  readOfferAnswer,
+  offerAnswerOf,
+  plainCallReply,
   recordOffer,
   recordSlotBooked,
   recordTimesAgain,
@@ -497,63 +498,179 @@ describe('who is offered, and when', () => {
   });
 });
 
-describe('what an answer says', () => {
+/** What the model read, as `readCallReply` hands it over: the kind, and the customer's own words for when. */
+const read = (kind: 'now' | 'later' | 'at_time' | 'declined' | 'not_an_answer', time = '') => ({
+  kind,
+  time,
+});
+
+describe('the plain reply, the only one code reads (the captain, 26 Oct 2026)', () => {
+  it('reads an unambiguous yes or "ring me now" as now', () => {
+    for (const said of [
+      'yes please',
+      'Yes please',
+      'now please',
+      'now is good',
+      'ok go on',
+      'go ahead',
+      'Yes, go ahead',
+      'call me now',
+      'Can you call me now?',
+      'give me a ring',
+      'call me asap',
+      'No problem, ring me now',
+      "I'm free now",
+      'Ok, now',
+    ])
+      expect(plainCallReply(said, { offered: 'now' }), said).toEqual({ kind: 'now', time: '' });
+  });
+
+  it('reads an unambiguous no or text only as a decline, and photos with no words as photos instead', () => {
+    for (const said of [
+      'no',
+      'No.',
+      'nah',
+      'nope',
+      'No thank you',
+      'no, thanks!',
+      'not really',
+      'No calls please',
+      'Text is fine',
+      'text only',
+    ])
+      expect(plainCallReply(said, { offered: 'now' })?.kind, said).toBe('declined');
+    expect(plainCallReply('', { offered: 'now', media: true })).toMatchObject({
+      kind: 'declined',
+      why: 'they sent photos instead',
+    });
+  });
+
+  it('leaves everything else to the model, the replies eleven rounds of word rules misread among them', () => {
+    for (const said of [
+      'Yes ring me after I finish dinner',
+      'Give me a buzz. Found the stopcock',
+      "Yes please, it's not a good time",
+      'The leak is around the base',
+      "Yes please ring me. Found the stopcock, it's off",
+      "Can you ring me please? Found the stopcock, it's off",
+      'Yes ring me, I switched it off before messaging',
+      'This is a mixer tap',
+      'The stopcock works',
+      'Could you call me after 3?',
+      'Ring me at lunchtime',
+      'Yes please. In five minutes would be ideal.',
+      'Photos are easier',
+      'No worries',
+      'ok thanks',
+      'ok',
+      "The doorbell won't ring",
+    ])
+      expect(plainCallReply(said, { offered: 'now' }), said).toBeNull();
+  });
+
+  it('takes a bare yes for nothing where no call was offered: only words asking us to ring', () => {
+    for (const offered of ['none', 'ring_us'] as const) {
+      expect(plainCallReply('Yes please', { offered })).toBeNull();
+      expect(plainCallReply('no', { offered })).toBeNull();
+      expect(plainCallReply('', { offered, media: true })).toBeNull();
+      expect(plainCallReply('Can you ring me please?', { offered })).toEqual({ kind: 'now', time: '' });
+    }
+  });
+});
+
+describe('what a reply does to the offer', () => {
   const offer = { slots: slots(TUESDAY), nowOffered: true };
 
-  it.each([
-    ['Yes please. In five minutes would be ideal.', false],
-    ['Yes please. At 3pm if possible.', false],
-    ['Yes please. In five minutes if possible.', false],
-    ['Yes please. In an hour with whatever qualifier I add.', false],
-    ['Yes please. Tomorrow once I am free.', false],
-    ['Yes please. Tomorrow would be better because I was at work today.', false],
-    ['Yes please. Later please, I was busy.', false],
-    ['Yes please. Tonight would be ideal because it started this morning.', false],
-    ['Yes please. This evening please, it began earlier.', false],
-    ['Yes please. After work please because I was busy.', false],
-    ['Yes please. When I get home, since I was away.', false],
-    ['Yes please. In five minutes please because it started earlier.', false],
-    ['Yes please. At 3pm please because it began earlier.', false],
-    ['Yes please. Friday please because I was busy.', false],
-    ['Yes please. Another time, because I was busy.', false],
-    ['Yes please. Not now because I was busy.', false],
-
-    ['Yes please. The leak started this afternoon.', false],
-    ['Yes please. It began an hour ago.', false],
-    ['Yes please. It was dripping this afternoon.', false],
-    ['Yes please. Since this morning.', false],
-    ['Yes please', true],
-    ["Yes please. In five minutes since I'm at work.", false],
-  ])('reads routine consent conservatively: %s', (text, ring) => {
-    const answer = readOfferAnswer(text, offer, { now: TUESDAY });
-    expect(answer).not.toBeNull();
-    expect(answer?.kind === 'yes' || answer?.kind === 'now').toBe(ring);
+  it('leaves the offer standing on no answer, job information included', () => {
+    expect(offerAnswerOf(null, 'The leak is around the base', offer)).toBeNull();
+    expect(offerAnswerOf(read('not_an_answer'), 'The leak is around the base', offer)).toBeNull();
   });
 
-  it.each([
-    "Yes please. In five minutes since I'm at work.",
-    'Yes please. Tomorrow would be better because I was at work today.',
-  ])('does not accept an emergency call immediately when another time is stated: %s', (text) => {
-    expect(['yes', 'now']).not.toContain(readOfferAnswer(text, offer, { emergency: true })?.kind);
+  it('declines on a no', () => {
+    expect(offerAnswerOf(read('declined'), 'no thanks', offer)).toMatchObject({ kind: 'declined' });
   });
 
-  it.each(['No thanks', "Yes please. Don't call me, I'd rather text."])(
-    'honours an emergency decline: %s',
-    (text) => {
-      expect(readOfferAnswer(text, offer, { emergency: true })).toMatchObject({ kind: 'declined' });
-    },
-  );
+  it('rings now where the turn says now, else takes the call as offered', () => {
+    expect(offerAnswerOf(read('now'), 'yes please, now is good', offer)).toEqual({ kind: 'now' });
+    expect(offerAnswerOf(read('now'), 'Give me a buzz. Found the stopcock', offer)).toEqual({ kind: 'yes' });
+  });
 
-  it('hands unseen ordinal choices to Ben, but can book a customer-nominated free time', () => {
+  it('asks when suits on a deferral with no time it can book', () => {
+    expect(offerAnswerOf(read('later'), "Yes please, it's not a good time", offer)).toEqual({
+      kind: 'later',
+    });
+    expect(
+      offerAnswerOf(read('later', 'after I finish dinner'), 'Yes ring me after I finish dinner', offer),
+    ).toEqual({ kind: 'later' });
+  });
+
+  it('books the free slot a stated time names, and hands a time it cannot book to a person', () => {
+    expect(offerAnswerOf(read('at_time', '11am'), '11am works', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:00am' },
+    });
+    expect(offerAnswerOf(read('at_time', '10.30'), '10.30 please', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 10:30am' },
+    });
+    expect(offerAnswerOf(read('at_time', 'Tuesday at 11'), 'Tuesday at 11 works', offer)).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:00am' },
+    });
+    expect(offerAnswerOf(read('at_time', 'at 4'), 'can you call me at 4?', offer)).toEqual({
+      kind: 'another_time',
+    });
+    expect(offerAnswerOf(read('at_time', 'the last one'), 'the last one', offer)).toEqual({
+      kind: 'another_time',
+    });
+    expect(offerAnswerOf(read('at_time', '2'), '2', offer)).toEqual({ kind: 'another_time' });
+    const afternoon = {
+      ...offer.slots[0]!,
+      startsAt: '2026-09-29T13:00:00Z',
+      endsAt: '2026-09-29T13:30:00Z',
+    };
+    expect(
+      offerAnswerOf(read('at_time', '2'), '2', { ...offer, slots: [...offer.slots, afternoon] }),
+    ).toEqual({
+      kind: 'slot',
+      slot: afternoon,
+    });
+    expect(pickedSlot('at 4', offer.slots)).toBeNull();
+    expect(pickedSlot('2', offer.slots)).toBeNull();
+    expect(pickedSlot('the second one', offer.slots)).toBeNull();
+  });
+
+  it('picks a slot only on the day the customer names', () => {
+    const at = (time: string) => offerAnswerOf(read('at_time', time), time, offer, TUESDAY);
+    for (const said of ['Wednesday at 11am', 'tomorrow at 11am', 'Thursday at 1pm', '4pm'])
+      expect(at(said), said).toEqual({ kind: 'another_time' });
+    expect(at('today at 11am')).toMatchObject({
+      kind: 'slot',
+      slot: { label: 'Tuesday 29 September, 11:00am' },
+    });
+    const acrossTheWeekend = { slots: slots(FRIDAY), nowOffered: false };
+    expect(
+      offerAnswerOf(read('at_time', 'Monday at 5pm'), 'Monday at 5pm', acrossTheWeekend, FRIDAY),
+    ).toEqual({
+      kind: 'another_time',
+    });
+    expect(
+      offerAnswerOf(read('at_time', 'Monday at 8am'), 'Monday at 8am', acrossTheWeekend, FRIDAY),
+    ).toMatchObject({ kind: 'slot', slot: { label: 'Monday 5 October, 8:00am' } });
+  });
+
+  it('hands unseen ordinal choices to a person, but can book a customer-nominated free time', () => {
     const softOffer = { ...offer, slotMenuShown: false };
-    for (const body of ['second', 'the first one', 'third please'])
-      expect(readOfferAnswer(body, softOffer), body).toEqual({ kind: 'another_time' });
-    expect(readOfferAnswer('1', softOffer, { now: TUESDAY })).toEqual({ kind: 'another_time' });
-    expect(readOfferAnswer('11am please', softOffer, { now: TUESDAY })).toEqual({
+    for (const body of ['second', 'the first one', 'third please', '1'])
+      expect(offerAnswerOf(read('at_time', body), body, softOffer, TUESDAY), body).toEqual({
+        kind: 'another_time',
+      });
+    expect(offerAnswerOf(read('at_time', '11am'), '11am please', softOffer, TUESDAY)).toEqual({
       kind: 'slot',
       slot: offer.slots[1],
     });
   });
+
   it.each(['initial', 'refreshed', 'missed'] as const)(
     'requires a selected day for unseen future slots on a %s offer',
     (state) => {
@@ -566,294 +683,13 @@ describe('what an answer says', () => {
       });
       if (state === 'refreshed') recordTimesAgain(offer, FRIDAY, slots(FRIDAY), 'another time', 'reply');
       if (state === 'missed') recordBenMissed(offer, FRIDAY, slots(FRIDAY), 'reply');
-      for (const body of ['8am please', 'call me at 8am', 'today at 8am', 'tomorrow at 8am'])
-        expect(readOfferAnswer(body, offer, { now: FRIDAY }), body).toEqual({ kind: 'another_time' });
-      expect(readOfferAnswer('Monday at 8am please', offer, { now: FRIDAY })).toEqual({
-        kind: 'slot',
-        slot: slots(FRIDAY)[2],
-      });
-      expect(readOfferAnswer('5pm please', offer, { now: FRIDAY })).toEqual({
-        kind: 'slot',
-        slot: slots(FRIDAY)[0],
-      });
+      const at = (time: string) => offerAnswerOf(read('at_time', time), time, offer, FRIDAY);
+      for (const body of ['8am', 'at 8am', 'today at 8am', 'tomorrow at 8am'])
+        expect(at(body), body).toEqual({ kind: 'another_time' });
+      expect(at('Monday at 8am')).toEqual({ kind: 'slot', slot: slots(FRIDAY)[2] });
+      expect(at('5pm')).toEqual({ kind: 'slot', slot: slots(FRIDAY)[0] });
     },
   );
-  it('reads photos or a no as a decline', () => {
-    for (const said of [
-      'Photos are easier',
-      "I'll send some pictures",
-      'no thanks',
-      'Rather just send photos',
-      'no need to call',
-      "don't ring me, I'm at work",
-    ]) {
-      expect(readOfferAnswer(said, offer)?.kind, said).toBe('declined');
-    }
-    expect(readOfferAnswer('here you go', offer, { media: true })?.kind).toBe('declined');
-  });
-
-  it.each([false, true])('reads attached media across the whole message (emergency: %s)', (emergency) => {
-    const opts = { media: true, emergency };
-    expect(readOfferAnswer('Yes please ring me. Here is the leak.', offer, opts)).toMatchObject({
-      kind: 'yes',
-    });
-    expect(readOfferAnswer('Here is the leak. Yes please.', offer, opts)).toMatchObject({ kind: 'yes' });
-    expect(readOfferAnswer('Ring me. Here is the leak.', offer, opts)).toMatchObject({ kind: 'yes' });
-    expect(readOfferAnswer('Here you go', offer, opts)).toEqual({
-      kind: 'declined',
-      why: 'they sent photos instead',
-    });
-    expect(readOfferAnswer('Yes please ring me. No thanks.', offer, opts)).toMatchObject({
-      kind: 'declined',
-    });
-  });
-
-  it('books named times and leaves menu positions for a person', () => {
-    expect(readOfferAnswer('11am works', offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 11:00am' },
-    });
-    expect(readOfferAnswer('10.30 please', offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 10:30am' },
-    });
-    expect(readOfferAnswer('the last one', offer)).toEqual({ kind: 'another_time' });
-    expect(readOfferAnswer('2', offer)).toEqual({ kind: 'another_time' });
-    expect(pickedSlot('at 4', offer.slots)).toBeNull();
-    expect(pickedSlot('2', offer.slots)).toBeNull();
-    const afternoon = {
-      ...offer.slots[0]!,
-      startsAt: '2026-09-29T13:00:00Z',
-      endsAt: '2026-09-29T13:30:00Z',
-    };
-    expect(readOfferAnswer('2', { ...offer, slots: [...offer.slots, afternoon] })).toEqual({
-      kind: 'slot',
-      slot: afternoon,
-    });
-    expect(pickedSlot('the second one', offer.slots)).toBeNull();
-    expect(readOfferAnswer('11am please', offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 11:00am' },
-    });
-    expect(readOfferAnswer('11am works for me', offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 11:00am' },
-    });
-    expect(readOfferAnswer('Tuesday at 11 works', offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 11:00am' },
-    });
-    expect(readOfferAnswer('the first one', offer)).toEqual({ kind: 'another_time' });
-    expect(readOfferAnswer('call me at 11am', offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 11:00am' },
-    });
-    expect(readOfferAnswer('ring me at 11:30 please', offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 11:30am' },
-    });
-    for (const said of ['11am would be great', 'Can you do 11am?', 'Speak at 11am?']) {
-      expect(readOfferAnswer(said, offer), said).toMatchObject({
-        kind: 'slot',
-        slot: { label: 'Tuesday 29 September, 11:00am' },
-      });
-    }
-    expect(readOfferAnswer("I'll take the first one", offer)).toEqual({ kind: 'another_time' });
-  });
-
-  it('picks a slot only on the day the customer names', () => {
-    for (const said of ['Wednesday at 11am', 'tomorrow at 11am'])
-      expect(readOfferAnswer(said, offer, { now: TUESDAY })?.kind, said).not.toBe('slot');
-    expect(readOfferAnswer('today at 11am', offer, { now: TUESDAY })).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 11:00am' },
-    });
-    const friday = FRIDAY;
-    const acrossTheWeekend = { slots: slots(friday), nowOffered: false };
-    expect(readOfferAnswer('Monday at 5pm', acrossTheWeekend, { now: friday })?.kind).not.toBe('slot');
-    expect(readOfferAnswer('Monday at 8am', acrossTheWeekend, { now: friday })).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Monday 5 October, 8:00am' },
-    });
-    // A short pick of a day or time none of the slots fall on is answered with the slots again, never silence.
-    for (const said of [
-      'Thursday at 10:30am works',
-      'Thursday at 1pm',
-      'Wednesday at 11am',
-      'tomorrow at 11am',
-      '4pm please',
-    ]) {
-      expect(readOfferAnswer(said, offer, { now: TUESDAY })?.kind, said).toBe('another_time');
-    }
-    expect(readOfferAnswer('Monday at 5pm', acrossTheWeekend, { now: friday })?.kind).toBe('another_time');
-  });
-
-  it('books no slot and declines nothing from words about the job', () => {
-    for (const said of [
-      "Yes give me a ring, it's the first floor flat",
-      'Call me please, it started last week',
-      'Ring me, the leak started at 11am yesterday',
-      'Call me, the second radiator is cold too',
-    ]) {
-      expect(readOfferAnswer(said, offer)?.kind, said).not.toBe('slot');
-    }
-    for (const said of [
-      "It's the first floor flat",
-      'It started last week',
-      'The leak started at 11am yesterday',
-      'The leak started this afternoon',
-      'This afternoon the leak started',
-      'The leak started five minutes ago',
-      'The door broke after work',
-      'The second radiator is cold too',
-      'Is there no call out charge?',
-      'no callout fee I hope',
-      'Is there no call-out charge?',
-    ]) {
-      expect(['yes', 'now', 'slot'], said).not.toContain(readOfferAnswer(said, offer)?.kind);
-    }
-  });
-
-  it('reads now, a yes, and not now', () => {
-    expect(readOfferAnswer('yes please, now is good', offer)?.kind).toBe('now');
-    expect(readOfferAnswer('Yes please', offer)?.kind).toBe('yes');
-    expect(readOfferAnswer('can you ring me', offer, { callRead: true })?.kind).toBe('yes');
-    expect(readOfferAnswer("yes but not now, I'm out", offer)?.kind).toBe('later');
-    expect(readOfferAnswer('It is the kitchen one', offer)).toBeNull();
-    for (const said of ['now', 'Now please', 'now is good', "I'm free now", 'Ok, now'])
-      expect(readOfferAnswer(said, offer)?.kind, said).toBe('now');
-  });
-
-  it('reads neither now nor a yes from words about the job, so nobody is rung on them', () => {
-    for (const said of [
-      "It's leaking right now, water everywhere",
-      "I'm home now",
-      "Ok, it's 12 High Street NG5",
-      "Fine, it's under the sink",
-      "It's been dripping for a long time and now it's pouring",
-      'Fine, the phone socket in the hall is dead',
-      "Ok, it's been like that for a long time",
-    ]) {
-      expect(readOfferAnswer(said, offer), said).toBeNull();
-    }
-    expect(readOfferAnswer('Sent the photos now', offer, { media: true })).toMatchObject({
-      kind: 'declined',
-    });
-    expect(readOfferAnswer('sent these from my phone now', offer, { media: true })).toMatchObject({
-      kind: 'declined',
-    });
-    expect(readOfferAnswer("I'll take a picture on my phone now", offer)).toMatchObject({ kind: 'declined' });
-    for (const said of ["There's a ring of mould on the ceiling", 'the slot on the letterbox is stuck'])
-      expect(readOfferAnswer(said, offer), said).toBeNull();
-    for (const said of [
-      'Sorry, not a good time',
-      "No, it's not a good time for me",
-      'Can you call me after 6?',
-      'Ring me after lunch',
-      "call me when I'm home",
-      "don't ring now, I'm driving",
-    ]) {
-      expect(['later', 'another_time', 'declined'], said).toContain(readOfferAnswer(said, offer)?.kind);
-    }
-    for (const deferral of [
-      'in an hour',
-      'in five minutes',
-      'in five minutes if possible',
-      'in five minutes if you can',
-      'in five minutes if that works for you',
-      'in five minutes or so',
-      'in five minutes from now',
-      'could we do later',
-      'in twenty-five minutes',
-      'in forty minutes',
-      'later',
-      'when I get home',
-      'after work',
-      'tonight',
-      'this afternoon',
-      'In an hour, when I get home.',
-    ]) {
-      for (const text of [deferral, `Yes please. ${deferral}`])
-        expect(['later', 'another_time'], text).toContain(readOfferAnswer(text, offer)?.kind);
-    }
-    expect(readOfferAnswer('ok go on', offer)?.kind).toBe('yes');
-    expect(readOfferAnswer('give me a ring', offer)?.kind).toBe('yes');
-    expect(readOfferAnswer('yes please', offer, { media: true })).toMatchObject({ kind: 'yes' });
-    expect(readOfferAnswer('here are the photos, but ring me now', offer, { media: true })?.kind).toBe(
-      'later',
-    );
-  });
-
-  it('rings only on an unambiguous yes to a call now: a time, a day or a deferral with the call is answered with the slots, thanks alone or words about the job leave the offer standing', () => {
-    for (const said of [
-      'yes please',
-      'now please',
-      'now is good',
-      'ok go on',
-      'go ahead',
-      'Yes please, now is good',
-      'call me now',
-      'Can you call me now?',
-    ]) {
-      expect(['now', 'yes'], said).toContain(readOfferAnswer(said, offer)?.kind);
-    }
-    for (const said of [
-      'Ring me in an hour',
-      'Can you call me in 10 minutes?',
-      'call me around 3',
-      'call me before 5',
-      'Call me next week',
-      'ring me weds',
-      'Ring me at lunchtime',
-      'call me this eve',
-      "Ring me when my husband's home",
-    ]) {
-      expect(['later', 'another_time'], said).toContain(readOfferAnswer(said, offer)?.kind);
-    }
-    for (const said of [
-      'No worries',
-      'No worries, thanks',
-      'No problem, thanks',
-      'ok no worries',
-      'ok thanks',
-      'Great, thanks',
-      'lovely thank you',
-      'fine',
-      'ok',
-      "The doorbell won't ring",
-      "The phone line isn't working",
-      "Ok, it's not leaking any more",
-      'Can you fix the phone socket tomorrow?',
-      "Great, I'm off tomorrow so any time",
-    ]) {
-      expect(readOfferAnswer(said, offer), said).toBeNull();
-    }
-    for (const said of ['not now', 'yes but later', 'not a good time', 'maybe later'])
-      expect(readOfferAnswer(said, offer)?.kind, said).toBe('later');
-  });
-
-  it('reads a no as a decline only standing alone or with thanks, never "no problem" or "no worries"', () => {
-    for (const said of ['no', 'No.', 'nah', 'nope', 'No thank you', 'no, thanks!', 'not really']) {
-      expect(readOfferAnswer(said, offer)?.kind, said).toBe('declined');
-    }
-    expect(readOfferAnswer('No problem, ring me now', offer)?.kind).toBe('now');
-    expect(readOfferAnswer('No worries, 11am is fine', offer)).toMatchObject({
-      kind: 'slot',
-      slot: { label: 'Tuesday 29 September, 11:00am' },
-    });
-    expect(readOfferAnswer('No worries, 4pm is fine', offer, { callRead: true })?.kind).toBe('another_time');
-    expect(readOfferAnswer('No rush, whenever suits', offer)?.kind).not.toBe('declined');
-  });
-
-  it('reads a time or a day not among the slots shown as another time, never a yes to ring now', () => {
-    expect(readOfferAnswer('can you call me at 4?', offer)?.kind).toBe('another_time');
-    expect(readOfferAnswer('ring me tomorrow', offer)?.kind).toBe('another_time');
-    expect(readOfferAnswer('yes, friday please', offer)?.kind).toBe('another_time');
-    expect(readOfferAnswer('the house is at 5 Elm Road', offer)).toBeNull();
-    expect(readOfferAnswer('Yes, go ahead', offer)?.kind).toBe('yes');
-    expect(readOfferAnswer('No worries, go ahead', offer)?.kind).toBe('yes');
-    expect(readOfferAnswer('call me asap', offer)?.kind).toBe('yes');
-  });
 });
 
 describe('the one nudge', () => {
@@ -958,47 +794,20 @@ describe('the times an offer may put to the customer', () => {
   });
 });
 
-describe('saying when they are free is an answer to the offer (ranked fix 7)', () => {
-  const offer = {
-    nowOffered: false,
-    slots: [
-      {
-        startsAt: '2026-10-07T09:30:00.000Z',
-        endsAt: '2026-10-07T10:00:00.000Z',
-        label: 'Wednesday 7 October, 10:30am',
-      },
-    ],
-  };
-  it('reads "I\'m free this evening" as a time for the call that is not among the slots, never as silence', () => {
-    for (const words of [
-      "I'm free this evening",
-      'Tomorrow morning works for me',
-      'after 5pm is good for me',
-      "I'm around this afternoon",
-    ]) {
-      expect(readOfferAnswer(words, offer), words).toEqual({ kind: 'another_time' });
-    }
-  });
-  it('leaves the offer standing on words about the job that happen to name a day', () => {
-    expect(
-      readOfferAnswer(
-        'The tap has been dripping since Monday and the cupboard underneath is now soaked through',
-        offer,
-      ),
-    ).toBeNull();
-    expect(readOfferAnswer('It is the kitchen one', offer)).toBeNull();
-  });
-});
-
 describe('casual hour replies', () => {
   it('reads about 10, 10am and 10 as the offered hour without ringing now', () => {
     const ten = slot('2026-09-29T09:00:00.000Z', 'Tuesday 29 September, 10:00am');
     const file = fileWith();
     recordOffer(file, { at: TUESDAY, turnId: 'outbound', nowOffered: true, slots: [ten] });
     for (const answer of ['about 10', '10am', '10'])
-      expect(readOfferAnswer(answer, file.callOffer!, { now: TUESDAY })).toEqual({ kind: 'slot', slot: ten });
+      expect(offerAnswerOf(read('at_time', answer), answer, file.callOffer!, TUESDAY)).toEqual({
+        kind: 'slot',
+        slot: ten,
+      });
     for (const answer of ['ten', 'about ten', 'ten am'])
-      expect(readOfferAnswer(answer, file.callOffer!)).toBeNull();
+      expect(offerAnswerOf(read('at_time', answer), answer, file.callOffer!, TUESDAY)).toEqual({
+        kind: 'another_time',
+      });
   });
 });
 
@@ -1011,12 +820,13 @@ describe('unlisted callback hours', () => {
       ),
     );
     for (const answer of ['3', '3pm']) {
-      expect(readOfferAnswer(answer, { slots: hidden, nowOffered: false })).toEqual({ kind: 'another_time' });
-      const afternoon = slot('2026-09-29T14:00:00.000Z', 'Tuesday 29 September, 3:00pm');
-      expect(readOfferAnswer(answer, { slots: [...hidden, afternoon], nowOffered: false })).toEqual({
-        kind: 'slot',
-        slot: afternoon,
+      expect(offerAnswerOf(read('at_time', answer), answer, { slots: hidden, nowOffered: false })).toEqual({
+        kind: 'another_time',
       });
+      const afternoon = slot('2026-09-29T14:00:00.000Z', 'Tuesday 29 September, 3:00pm');
+      expect(
+        offerAnswerOf(read('at_time', answer), answer, { slots: [...hidden, afternoon], nowOffered: false }),
+      ).toEqual({ kind: 'slot', slot: afternoon });
     }
   });
 });

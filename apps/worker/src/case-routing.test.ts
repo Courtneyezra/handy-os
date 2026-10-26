@@ -12,7 +12,13 @@ import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM, emergencyIn } from '@handy-os/agents';
-import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
+import {
+  FakeModelClient,
+  callRepliesRead,
+  composerWrites,
+  routerReading,
+  scopingReading,
+} from '@handy-os/agents/testing';
 import {
   KNOWN_SUPPLIERS_SETTING,
   receiveEmail,
@@ -83,10 +89,20 @@ const reading = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-/** Scripted models: the case router's reading by its prompt, the lane router's otherwise. */
+/** How the model reads a customer's words about a call (`readCallReply`). */
+const CALL_REPLIES = {
+  'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?': {
+    answer: 'at_time' as const,
+    time: 'tomorrow afternoon',
+  },
+};
+
+/** Scripted models: the case router's reading by its prompt, the call reply's by its words, the lane router's otherwise. */
 const models = (caseReading: (user: string) => unknown = () => reading()) =>
   new FakeModelClient({
-    router: (call) => (call.system === CASE_ROUTER_SYSTEM ? caseReading(call.user) : routerReading()),
+    router: callRepliesRead(CALL_REPLIES, (call) =>
+      call.system === CASE_ROUTER_SYSTEM ? caseReading(call.user) : routerReading(),
+    ),
     specialist: () =>
       scopingReading({
         facts: [{ key: 'job_type', value: 'kitchen cupboard hinge' }],

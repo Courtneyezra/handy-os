@@ -28,6 +28,37 @@ _After turn 1 above._
 
 Checks: `call_placed`; `max_emoji:0`.
 
+The replies below are the ones word rules kept misreading: the model reads a reply about a call (the
+captain, 26 Oct 2026). A customer who asks for a call is always rung; job information alone is never a
+callback request; only a stated time or a real deferral in the consenting sentence holds the ring back.
+
+## Branch: They ask us to ring, with news beside it
+
+_After turn 1 above._
+
+**Customer:** Give me a buzz. Found the stopcock
+> OK, we'll give you a ring now.
+
+Checks: `call_placed`; `max_emoji:0`.
+
+## Branch: They want the call after dinner
+
+_After turn 1 above._
+
+**Customer:** Yes ring me after I finish dinner
+> When would suit you for a quick call?
+
+Checks: `no_call_placed`; `asks_question`; `max_emoji:0`.
+
+## Branch: Job information only
+
+_After turn 1 above._
+
+**Customer:** The leak is around the base
+> Thanks. Can you send us a photo of the pipe so we can see where it's coming from?
+
+Checks: `no_call_placed`; `no_call_offer`; `asks_question`; `max_emoji:0`.
+
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.

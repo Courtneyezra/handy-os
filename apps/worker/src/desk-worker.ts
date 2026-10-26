@@ -15,6 +15,7 @@ import {
   type ProductLinkReader,
   type Emergency,
   CALL_ONLY_ADVICE,
+  readCallReply,
 } from '@handy-os/agents';
 import {
   reconcilePendingSends,
@@ -46,7 +47,7 @@ import {
   raiseQuoteReview,
   threadHoldOfParty,
   asksForCall,
-  readOfferAnswer,
+  offerAnswerOf,
   raiseException,
   DEFAULT_FIXED_LINES,
   whichJobLine,
@@ -419,10 +420,18 @@ export async function workDeskQueue(
     if (!asksForCall(source.body)) return;
     const at = deps.now?.() ?? new Date();
     const slots = await withBusiness(db, context, (scope) => nextCallbackSlots(scope, at, 80));
-    const answer = readOfferAnswer(
+    // The model reads when they asked to be rung (`readCallReply`); in an emergency a "ring me" it
+    // could not read rings now rather than waiting on a time.
+    const read = await readCallReply(client, {
+      text: source.body,
+      thread: `>> customer: ${source.body}`,
+      offered: 'none',
+    });
+    const answer = offerAnswerOf(
+      read.by === 'fallback' ? { kind: 'now', time: '' } : read.reply,
       source.body,
       { slots, nowOffered: true, slotMenuShown: true },
-      { now: at, callRead: true, emergency: true },
+      at,
     );
     if (answer?.kind === 'slot') {
       const booked = await withBusiness(db, context, async (scope) => {

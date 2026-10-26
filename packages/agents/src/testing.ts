@@ -19,6 +19,7 @@ import {
   isClosed,
   open,
   type CaseFile,
+  type CallReplyKind,
   type ChannelKind,
   type DeskResult,
   type ModelCallRecord,
@@ -30,6 +31,7 @@ import { Desk, type DeskDeps, type DeskNotice, type DeskPage } from './desk';
 import type { GateMessage, GateResult, OutboundGate } from './gate';
 import { FakeModelClient } from './models/clients';
 import { COMMUNICATION_SYSTEM } from './router/communication';
+import { CALL_REPLY_SYSTEM } from './call-reply';
 
 export { FakeModelClient, FaultModelClient } from './models/clients';
 
@@ -72,6 +74,31 @@ export function classifiedSource(call: { system: string; user: string }): string
   return call.system === COMMUNICATION_SYSTEM
     ? (JSON.parse(call.user) as { currentSource: string }).currentSource
     : null;
+}
+
+/** The customer's words the call-reply reader was asked to read (its marked turn), or null for any other call. */
+export function callReplySource(call: { system: string; user: string }): string | null {
+  if (call.system !== CALL_REPLY_SYSTEM) return null;
+  const { thread } = JSON.parse(call.user) as { thread: string };
+  const marked = thread.split('\n').find((line) => line.startsWith('>> '));
+  return marked ? marked.replace(/^>> customer: /, '') : '';
+}
+
+/**
+ * A router handler that answers the call-reply reader from a table of the customer's words to the
+ * model's reading, and hands every other router call to `otherwise` (the case router's reading by
+ * default). Words not in the table read as not an answer.
+ */
+export function callRepliesRead(
+  replies: Record<string, CallReplyKind | { answer: CallReplyKind; time: string }>,
+  otherwise: (call: { system: string; user: string; n: number }) => unknown = () => routerReading(),
+) {
+  return (call: { system: string; user: string; n: number }) => {
+    const said = callReplySource(call);
+    if (said === null) return otherwise(call);
+    const reading = replies[said] ?? 'not_an_answer';
+    return typeof reading === 'string' ? { answer: reading, time: '' } : reading;
+  };
 }
 
 /** A reading the router is scripted to return; anything left out is a plain new quote request to the Scoping lane. */

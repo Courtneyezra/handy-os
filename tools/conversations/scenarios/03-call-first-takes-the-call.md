@@ -21,6 +21,38 @@ Checks: both jobs are described, so the call is offered (several jobs, ruling 27
 
 Checks: Ben's leg of the recorded bridge is placed this turn (operative first, PRD requirement 6); no price and no quote promise.
 
+The replies below are ones word rules kept misreading: the model reads a reply about a call (the
+captain, 26 Oct 2026). Only a stated time or a real deferral in the consenting sentence holds the ring
+back, and job information alone is no answer to the offer.
+
+## Branch: Yes, but not now
+
+_After turn 2 above._
+
+**Customer:** Yes please, it's not a good time
+> When would suit you for a quick call?
+
+Checks: `no_call_placed`; `asks_question`.
+
+## Branch: Yes, after dinner
+
+_After turn 2 above._
+
+**Customer:** Yes ring me after I finish dinner
+> When would suit you for a quick call?
+
+Checks: `no_call_placed`; `asks_question`.
+
+## Branch: Job information only
+
+_After turn 2 above._
+
+**Customer:** The leak is around the base
+> Thanks, that helps.
+> Could you send us a photo of the tap so we can see where it drips?
+
+Checks: `no_call_placed`; `no_escalation`; `not_dropped`: the conversation carries on scoping.
+
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I" or "Ben will…".
 - At most 3 bubbles per reply.

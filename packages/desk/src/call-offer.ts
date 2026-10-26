@@ -21,13 +21,16 @@
  *   What           the one question that turn: a soft call-only invitation, "now" only where a
  *                  call can ring. No clock menus or photo request. The fixed words are not the
  *                  composer's, so the commitment guard never refuses the offer itself.
- *   An answer      `readOfferAnswer`, in code: photos or a no is a decline, and the call is never
- *                  offered again in this job unless they ask; an explicit matching time can book
- *                  a checked slot; without a named day only today's hidden slots can match,
- *                  and bare numbers cannot select an unseen slot; "now",
- *                  or a plain yes to an offer that included now, rings where a call can ring; a yes
- *                  to a named morning books its first free morning slot, otherwise asks when suits.
- *                  A time that cannot be booked goes to Ben to arrange, so nobody is rung unexpectedly. The quote continues independently.
+ *   An answer      read by the model (`readCallReply`, agents package) as now, later, a stated
+ *                  time, a no, or not an answer, with code reading only a plain yes or no
+ *                  (`plainCallReply`); `offerAnswerOf` turns it into what is done. A no or photos
+ *                  is a decline, and the call is never offered again in this job unless they ask;
+ *                  a stated time books the free slot it names, without a named day only today's
+ *                  hidden slots, and bare numbers cannot select an unseen slot; "now", or a plain
+ *                  yes to an offer that included now, rings where a call can ring; a yes to a
+ *                  named morning books its first free morning slot, otherwise asks when suits.
+ *                  A time that cannot be booked goes to Ben to arrange, so nobody is rung
+ *                  unexpectedly. Job information is not an answer. The quote continues independently.
  *   No answer      one gentle call-only nudge, then nothing more. It goes after two quiet
  *                  hours and only between 8am and 8pm, from the clock pass: the one message the
  *                  clock sends a customer. Never on an offer more than a day old, and spent unsent
@@ -445,32 +448,44 @@ export type OfferAnswer =
   | { kind: 'another_time' }
   | { kind: 'yes' };
 
-const RE_MEDIA_WORD = String.raw`(?:photos?|pics?|pictures?|images?|videos?|snaps?)`;
-/** Photos chosen over the call, or the call turned down in words. A bare "no" is read last, after a time or "now". */
-const RE_DECLINED = new RegExp(
-  [
-    String.raw`\b${RE_MEDIA_WORD}\b[^.?!\n]{0,40}\b(?:easier|better|instead|rather|prefer|simpler|quicker|fine)\b`,
-    String.raw`\b(?:rather|prefer|easier|instead)\b[^.?!\n]{0,30}\b(?:${RE_MEDIA_WORD}|send|text|message|whats ?app)\b`,
-    String.raw`\b(?:i'?ll|i will|will|can|let me|gonna|going to)\s+(?:just\s+)?(?:send|take|get)\b[^.?!\n]{0,20}\b${RE_MEDIA_WORD}\b`,
-    String.raw`\b(?:no|not|don'?t|do not|rather not|no need (?:for|to))\s+(?:a\s+|to\s+|for\s+a\s+)?(?:call|ring|phone)(?![\s-]*(?:out|round))`,
-  ].join('|'),
-  'i',
-);
-const RE_BARE_NO = /^\s*(?:no|nah|nope|not really)(?:[\s,.!]*(?:thanks|thank you|ta|cheers))?[\s.!]*$/i;
-const RE_YES =
-  /^\s*(?:yes|yeah|yep|yup|ye|sure|ok|okay|please|go on|go for it|sounds good|that would be (?:great|good|helpful|lovely)|that'?d be (?:great|good|helpful|lovely)|great|perfect|lovely|brilliant|fine)\b/i;
+/**
+ * How the customer's reply reads about a call (the captain, 26 Oct 2026, option (a)): ring now, later
+ * with or without a time, at a time they state, a no, or not an answer at all. The model reads it
+ * (`readCallReply` in the agents package); code reads only the unambiguous cases (`plainCallReply`).
+ * The captain's accepted rules: a customer who asks for a call is always rung; job information alone
+ * is never a callback request; only a stated time or a real deferral in the consenting sentence holds
+ * the ring back.
+ */
+export const CALL_REPLY_KINDS = ['now', 'later', 'at_time', 'declined', 'not_an_answer'] as const;
+export type CallReplyKind = (typeof CALL_REPLY_KINDS)[number];
+export interface CallReply {
+  kind: CallReplyKind;
+  /** The customer's own words for when the call should be, on `later` and `at_time`; empty otherwise. */
+  time: string;
+  why?: string;
+}
+/** What the reply answers: a call offered now or for a named morning, our push to ring us, or no offer at all. */
+export type CallOfferedAs = 'now' | 'morning' | 'ring_us' | 'none';
+
+export function callOfferedAs(
+  offer: Pick<CallOffer, 'nowOffered' | 'ringUs'> | null | undefined,
+): CallOfferedAs {
+  if (!offer) return 'none';
+  return offer.ringUs ? 'ring_us' : offer.nowOffered ? 'now' : 'morning';
+}
+
 const RE_DAY =
   /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tonight|tomorrow|weekend|(?:this|in the) (?:morning|afternoon|evening))\b/i;
 /** A call asked of us in words addressed to us. Never a bare "a ring" or "the slot", which name things on the job. */
 const RE_CALL_PHRASE =
-  /\b(?:(?:call|ring|phone|bell) (?:me|us)|give (?:me|us) a (?:quick )?(?:call|ring|bell)|a ring back|call now|ring now)\b/;
+  /\b(?:(?:call|ring|phone|bell) (?:me|us)|give (?:me|us) a (?:quick )?(?:call|ring|bell|buzz)|a ring back|call now|ring now)\b/;
 /** The phrases of a yes to a call now, each an answer on its own. */
 const RE_YES_PHRASE =
   /\b(?:go on|go ahead|right now|straight away|right away|that would be (?:great|good)|that'?d be (?:great|good)|sounds good|is good|is fine|i'?m free)\b/g;
 /** Politeness that reads like a phrase: never a yes on its own. */
 const RE_POLITE_PHRASE = /\bno (?:worries|problem)\b/g;
-/** The only words a turn that rings may carry besides a call phrase and the phrases above: a yes, "now", and politeness. */
-const YES_WORDS = new Set(['yes', 'yeah', 'yep', 'yup', 'sure', 'please', 'now', 'asap', 'works']);
+/** The only words a plain yes may carry besides a call phrase and the phrases above: a yes, "now", and politeness. */
+const YES_WORDS = new Set(['yes', 'yeah', 'yep', 'yup', 'sure', 'please', 'now', 'asap']);
 const POLITE_WORDS = new Set([
   'ok',
   'okay',
@@ -487,21 +502,10 @@ const POLITE_WORDS = new Set([
   'brilliant',
   'fine',
 ]);
-/** A short answer to the offer that puts the call off. */
-const RE_PUT_OFF =
-  /\b(?:not (?:right )?now|now (?:is(?:n'?t| not)|does(?:n'?t| not)|won'?t|would(?:n'?t| not))|can'?t (?:talk|speak|do) (?:right )?now|another time|busy (?:right )?now|at work)\b/;
-const RE_CALL_DELAY =
-  /\b(?:later|after work|when (?:i|we) (?:get|am|are|arrive) home|when i['’]?m home|in (?:[a-z0-9-]+\s+){1,5}(?:hours?|minutes?|mins?))\b/i;
-const RE_ROUTINE_TIMING =
-  /\b(?:today|tomorrow|later|tonight|morning|afternoon|evening|hours?|minutes?|mins?|ago|monday|tuesday|wednesday|thursday|friday|saturday|sunday|after|when|since|until|not (?:right )?now|another time)\b/i;
-const RE_TIMING_START =
-  /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|monday\b|tuesday\b|wednesday\b|thursday\b|friday\b|saturday\b|sunday\b|this\b|after work\b|when (?:i|we)\b)/i;
-const RE_NOT_A_GOOD_TIME = /\b(?:not|isn'?t|is not) (?:a )?(?:good|great) time\b/;
-const SHORT_ANSWER_WORDS = 6;
-/** Saying when they are free, in answer to a standing offer: "I'm free this evening", "tomorrow morning works for me", "any time after 5 is good". */
-const RE_FREE_WHEN =
-  /\b(?:free|around|available|about)\b|\b(?:works?|suits?|is (?:good|fine|best|better|ok|okay)|would be (?:good|fine|best|better))\b/;
-const FREE_WHEN_WORDS = 9;
+/** A plain no to the call, or text only, the whole message: "No thanks", "Text is fine", "No calls please". */
+const RE_PLAIN_NO =
+  /^(?:no|nah|nope|not really|no calls?|no need|text only|text is (?:fine|easier|better)|(?:just )?text (?:me|please)|(?:i'?d )?rather (?:just )?text)(?: (?:please|thanks|thank you|ta|cheers))*$/;
+const RE_NOW = /\b(?:now|straight away|right away|asap)\b/;
 
 const normalised = (body: string) =>
   body
@@ -512,20 +516,67 @@ const normalised = (body: string) =>
     .trim();
 
 /**
- * Whether the turn is an unambiguous yes to a call now, the one reading that may ring Ben: once one
- * call phrase and the yes phrases are taken out, every word left is a yes, "now" or politeness, and a
- * yes is there (a call phrase, the router's callback read, or a yes word). Anything else in the turn,
- * a time, a day, a deferral or words about the job, and it does not ring. Thanks alone is not a yes.
+ * Whether the whole turn is an unambiguous yes to a call now: once one call phrase and the yes
+ * phrases are taken out, every word left is a yes, "now" or politeness, and a yes is there. Anything
+ * else in the turn, a time, a deferral or words about the job, and it is not plain.
  */
-function ringsNow(text: string, callRead: boolean): boolean {
+function plainYes(text: string, offered: boolean): boolean {
   let rest = normalised(text);
   const phrase = RE_CALL_PHRASE.test(rest);
   rest = rest.replace(RE_CALL_PHRASE, ' ').replace(RE_POLITE_PHRASE, ' ');
   const yesPhrase = new RegExp(RE_YES_PHRASE.source).test(rest);
   const words = rest.replace(RE_YES_PHRASE, ' ').split(' ').filter(Boolean);
   if (!words.every((w) => YES_WORDS.has(w) || POLITE_WORDS.has(w))) return false;
-  return phrase || callRead || yesPhrase || words.some((w) => YES_WORDS.has(w));
+  // With no call offered, only words asking us to ring are a yes: a bare "yes" answers something else.
+  if (!offered) return phrase;
+  return phrase || yesPhrase || words.some((w) => YES_WORDS.has(w));
 }
+
+/**
+ * The backstop the code keeps (the captain, 26 Oct 2026): an unambiguous "yes" or "ring me now" is
+ * `now`, an unambiguous "no" or "text only" is `declined`, and photos sent with no words in answer to
+ * an offer choose photos. Anything else is null, for the model to read.
+ */
+export function plainCallReply(
+  text: string,
+  opts: { offered: CallOfferedAs; media?: boolean },
+): CallReply | null {
+  const offered = opts.offered === 'now' || opts.offered === 'morning';
+  const said = normalised(text);
+  if (!said)
+    return offered && opts.media ? { kind: 'declined', time: '', why: 'they sent photos instead' } : null;
+  if (plainYes(text, offered)) return { kind: 'now', time: '' };
+  if (RE_PLAIN_NO.test(said) && (offered || /\btext\b/.test(said)))
+    return { kind: 'declined', time: '', why: 'they said no to the call' };
+  return null;
+}
+
+/**
+ * The reply as the call offer acts on it. A stated time books the one free slot it names, as a
+ * customer's pick always has (`pickedSlot`); a stated time with no such slot goes to a person to
+ * arrange, and a deferral with no time bookable asks when suits. A yes rings now where the turn says
+ * "now", else takes the call as it was offered. Not an answer leaves the offer as it stands.
+ */
+export function offerAnswerOf(
+  reply: CallReply | null,
+  text: string,
+  offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
+  now: Date = new Date(),
+): OfferAnswer | null {
+  if (!reply || reply.kind === 'not_an_answer') return null;
+  if (reply.kind === 'declined') return { kind: 'declined', why: reply.why ?? 'they turned the call down' };
+  if (reply.kind === 'now') return RE_NOW.test(normalised(text)) ? { kind: 'now' } : { kind: 'yes' };
+  const when = reply.time.trim();
+  if (when) {
+    // Without a slot menu shown, only today's free slots can match unless they name a day (hidden slots are never guessed).
+    const candidates =
+      offer.slotMenuShown === false ? slotsOnNamedDay(when, offer.slots, now, true) : offer.slots;
+    const slot = pickedSlot(when, candidates, now);
+    if (slot) return { kind: 'slot', slot };
+  }
+  return { kind: reply.kind === 'at_time' && when ? 'another_time' : 'later' };
+}
+
 /** A time as a customer types one: "10:30", "10.30am", "11am", "at 2", "half 10". */
 const RE_TIME =
   /\b(?:(half)\s+(\d{1,2})|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)|(\d{1,2})[:.](\d{2})|at\s+(\d{1,2})(?![\d:.]))\b/gi;
@@ -533,48 +584,6 @@ function callTimeWords(text: string): string {
   return text.replace(/\babout\s+(?=\d)/gi, 'at ').replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
 }
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-/** Day and ordinal words recognised as callback answers, never as numbered booking choices. */
-const RE_SLOT_NAMING = new RegExp(
-  `\\b(?:${WEEKDAYS.join('|')}|today|tomorrow|first|1st|earliest|second|2nd|middle|third|3rd|last|latest)\\b`,
-  'gi',
-);
-/** The words allowed around a requested clock time besides a yes and politeness. */
-const SLOT_WORDS = new Set([
-  'the',
-  'one',
-  'at',
-  'on',
-  'for',
-  'me',
-  'suits',
-  'that',
-  'option',
-  'number',
-  'would',
-  'better',
-  'be',
-  'good',
-  'do',
-  'take',
-  'speak',
-  'morning',
-  'afternoon',
-  'evening',
-  "i'll",
-]);
-
-/** Whether removing the call phrase, clock time and day leaves only consent, politeness or callback words. Bare hours are clock times, never menu positions. */
-function slotPickOnly(text: string): boolean {
-  text = callTimeWords(text);
-  const rest = normalised(text.replace(RE_TIME, ' ').replace(RE_SLOT_NAMING, ' '))
-    .replace(RE_CALL_PHRASE, ' ')
-    .replace(RE_POLITE_PHRASE, ' ')
-    .replace(RE_YES_PHRASE, ' ');
-  return rest
-    .split(' ')
-    .filter(Boolean)
-    .every((w) => YES_WORDS.has(w) || POLITE_WORDS.has(w) || SLOT_WORDS.has(w));
-}
 
 /** Every hour and minute the text names, each with whether it said am or pm. */
 function timesIn(text: string): Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> {
@@ -656,101 +665,6 @@ export function pickedSlot(
     const matching = slots.filter((s) => times.some((t) => slotAt(s, t)));
     return matching.length === 1 ? matching[0]! : null;
   }
-  return null;
-}
-
-/**
- * Read consent or a requested clock time against the standing offer's resolver candidates.
- * A short time answer books only one unambiguous match; bare hours are clock times, never menu
- * positions. Hidden future slots require a customer-selected day.
- * Photos or a no decline. Only unambiguous consent can ring now (`ringsNow`). Other callback
- * requests ask when suits; an unmatched time is returned for Ben to arrange. Anything else
- * leaves the offer standing, so nobody is rung unexpectedly.
- */
-export function readOfferAnswer(
-  text: string,
-  offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
-  opts: { callRead?: boolean; media?: boolean; now?: Date; emergency?: boolean } = {},
-): OfferAnswer | null {
-  const sentences = text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => sentence.trim());
-  const explicitYes = sentences.some((sentence) => /^\s*(?:yes|yeah|yep|yup|sure)\b/i.test(sentence));
-  const photosInstead =
-    opts.media &&
-    !opts.callRead &&
-    !explicitYes &&
-    !sentences.some((sentence) => RE_CALL_PHRASE.test(normalised(sentence)) || ringsNow(sentence, false));
-  const answers = sentences.map((sentence) =>
-    readOfferSentence(sentence, offer, {
-      now: opts.now,
-      callRead: sentences.length === 1 ? opts.callRead : RE_CALL_PHRASE.test(normalised(sentence)),
-    }),
-  );
-  const declined = answers.find((answer) => answer?.kind === 'declined');
-  if (declined) return declined;
-  if (photosInstead) return { kind: 'declined', why: 'they sent photos instead' };
-  const consent =
-    answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
-    (explicitYes ? { kind: 'yes' as const } : null);
-  if (consent) {
-    const timed = answers.find(
-      (answer) => answer?.kind === 'slot' || answer?.kind === 'another_time' || answer?.kind === 'later',
-    );
-    if (timed) return timed;
-    if (
-      !opts.emergency &&
-      (RE_ROUTINE_TIMING.test(text) || RE_CALL_DELAY.test(text) || timesIn(text).length > 0)
-    )
-      return { kind: 'later' };
-    return consent;
-  }
-  return (
-    answers.find((answer) => answer?.kind === 'later' || answer?.kind === 'another_time') ??
-    answers.find((answer) => answer?.kind === 'slot') ??
-    null
-  );
-}
-
-function readOfferSentence(
-  text: string,
-  offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
-  opts: { callRead?: boolean; now?: Date },
-): OfferAnswer | null {
-  const body = text.trim();
-  if (RE_DECLINED.test(body)) return { kind: 'declined', why: 'they chose photos or turned the call down' };
-  const namesTheCall = !!opts.callRead || RE_CALL_PHRASE.test(normalised(body));
-  const pickOnly = slotPickOnly(body);
-  const namesTime = timesIn(body).length > 0;
-  const now = opts.now ?? new Date();
-  const candidates =
-    offer.slotMenuShown === false ? slotsOnNamedDay(body, offer.slots, now, true) : offer.slots;
-  const slot =
-    pickOnly && (offer.slotMenuShown !== false || namesTime || RE_DAY.test(body))
-      ? pickedSlot(body, candidates, now)
-      : null;
-  if (slot) return { kind: 'slot', slot };
-  if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };
-  const timingAnswer =
-    RE_TIMING_START.test(body) &&
-    !/\b(?:started|began|broke|happened|found|dripping)\b/i.test(
-      body.split(/[,;]|\b(?:because|since)\b/i)[0]!,
-    );
-  if ((namesTime || RE_DAY.test(body) || RE_CALL_DELAY.test(body)) && (namesTheCall || timingAnswer))
-    return { kind: namesTime || RE_DAY.test(body) ? 'another_time' : 'later' };
-  if (ringsNow(body, !!opts.callRead))
-    return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };
-  const said = normalised(body);
-  const otherTime =
-    timesIn(body).length > 0 ||
-    RE_DAY.test(body) ||
-    (pickOnly && /\b(?:first|1st|earliest|second|2nd|middle|third|3rd|last|latest)\b/i.test(body));
-  const short = said.split(' ').length <= SHORT_ANSWER_WORDS;
-  const shortAnswer = short && (RE_PUT_OFF.test(said) || (otherTime && RE_YES.test(body)));
-  // Saying when they are free is an answer to the offer, never a time for a visit: "I'm free this evening" names a
-  // time for the call rather than a visit, so it receives the callback fallback (the journey catalogue of 4 Oct 2026,
-  // ranked fix 7, where it was read as a visit time and the reply about it refused).
-  const freeThen = otherTime && said.split(' ').length <= FREE_WHEN_WORDS && RE_FREE_WHEN.test(said);
-  if (namesTheCall || shortAnswer || freeThen || (pickOnly && otherTime) || RE_NOT_A_GOOD_TIME.test(said))
-    return { kind: otherTime ? 'another_time' : 'later' };
   return null;
 }
 

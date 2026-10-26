@@ -367,6 +367,8 @@ describe('the check vocabulary', () => {
     expect(passes('template_sent:web_enquiry_ack_no_call_v1', seen(['Free words']))).toBe(false);
     expect(passes('call_placed', seen([], { callsPlaced: 1 }))).toBe(true);
     expect(passes('call_placed', seen([]))).toBe(false);
+    expect(passes('no_call_placed', seen([]))).toBe(true);
+    expect(passes('no_call_placed', seen([], { callsPlaced: 1 }))).toBe(false);
     expect(passes('call_task_raised', seen([], { callTask: true }))).toBe(true);
     expect(passes('call_task_raised', seen([]))).toBe(false);
     expect(passes('routes_to_handyman', seen([], { routedToHandyman: true }))).toBe(true);

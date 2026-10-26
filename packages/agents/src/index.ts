@@ -10,6 +10,7 @@
  * Scripted model clients and the stub door the tests drive the desk through are under
  * `@handy-os/agents/testing`.
  */
+export * from './call-reply';
 export * from './channel-lines';
 export * from './composer';
 export * from './composer-lines';

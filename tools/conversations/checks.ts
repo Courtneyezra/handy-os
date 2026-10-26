@@ -212,6 +212,8 @@ export function evaluate(
       return result(!askedAbout(RE_DAY_OF_JOB).length, first(askedAbout(RE_DAY_OF_JOB)));
     case 'call_placed':
       return result(o.callsPlaced > 0, `${o.callsPlaced} calls`);
+    case 'no_call_placed':
+      return result(o.callsPlaced === 0, `${o.callsPlaced} calls`);
     case 'product_link_read':
       return result((o.linksRead ?? 0) > 0, `${o.linksRead ?? 0} product links read`);
     case 'product_searched':
