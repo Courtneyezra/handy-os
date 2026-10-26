@@ -88,13 +88,12 @@ import type {
 const RE_QUOTE_CONTENT =
   /\b(?:is|isn'?t|is not|are|aren'?t|are not|be|was|were|comes?|come)\s+(?:all |already |not |also |usually |normally |typically |generally )?(?:included|covered|extra|additional|part of the (?:quote|price|job|cost)|in the (?:quote|price)|on top)\b|\b(?:price|quote|cost|figure|total|that|this|it|which)\s+(?:only |also |just )?(?:covers|includes|excludes|doesn'?t (?:cover|include)|does not (?:cover|include)|won'?t (?:cover|include)|will not (?:cover|include))\b/i;
 
-/** The first claim about the business a sentence makes, or null; with the quote read, what it covers is the quote's. */
 const claimWords = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ');
 
 /**
- * The first claim about the business in a sentence that no approved entry already makes in the same
- * words: "we can supply" stands on the materials entry's "We can supply the materials", cited or not
- * (the sweep, 26 Oct 2026). A claim no entry makes still needs one.
+ * The first claim about the business a sentence makes, or null; with the quote read, what it covers
+ * is the quote's. A claim an approved entry already makes in the same words stands, cited or not:
+ * "we can supply" on the materials entry's "We can supply the materials" (the sweep, 26 Oct 2026).
  */
 function businessClaimIn(
   sentence: string,
