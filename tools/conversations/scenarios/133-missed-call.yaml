@@ -17,7 +17,7 @@ turns:
 - customer: ['Hi yeah I rang about a leaking gutter, it''s dripping at the corner']
   media: []
   expect:
-    sample: ['Hi, Ben here 👋 Sorry I missed you.', 'Is it leaking at a joint, or overflowing over the top?']
+    sample: ['Hi, this is Handy Services 👋 Sorry we missed you.', 'Is it leaking at a joint, or overflowing over the top?']
     checks: [asks_question, no_call_offer, single_case]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

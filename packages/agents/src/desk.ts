@@ -1,4 +1,4 @@
-import { DAILY_REPLY_CAP, scopingQuestionsIn } from './tools/lead';
+import { DAILY_REPLY_CAP, questionAfterPostcode, scopingQuestionsIn } from './tools/lead';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
@@ -2531,7 +2531,7 @@ export class Desk implements DeskLike {
             heldThisTurn = true;
             priceStatus = {
               kind: 'quote_progress',
-              text: "I need a quick check from Ben before I can price this. I've passed him the details.",
+              text: 'We need a quick check before we can price this.',
               kbId: null,
             };
           }
@@ -2546,7 +2546,7 @@ export class Desk implements DeskLike {
             );
           priceStatus = {
             kind: 'quote_progress',
-            text: "I've put your quote together. It'll come over once the handyman's checked it.",
+            text: "We've put your quote together. It'll come over once it's been checked.",
             kbId: null,
           };
         }
@@ -3355,6 +3355,44 @@ export class Desk implements DeskLike {
     return this.leadTurn(file, turn, party, watch, ctx, [], 'scoped');
   }
 
+  async released(file: CaseFile, itemId: string): Promise<DeskResult> {
+    const release = file.releases.find((r) => r.itemId === itemId);
+    const flag = file.flags.find((f) => f.itemId === itemId);
+    const original = file.turns.find((t) => t.id === flag?.turnId);
+    const party = file.parties.find((p) => p.personId === original?.partyId) ?? file.parties[0];
+    const runId = `released_${itemId}`;
+    if (!party || !release) throw new Error('the held item has no release or customer');
+    const quiet = (note: string) => this.nothing(file, party.personId, runId, [], note);
+    if (file.sentRunIds.includes(runId)) return quiet('the released item was already answered');
+    if (!this.deps.lead || isClosed(file.stage) || controlOn(file) || optOutItem(file))
+      return quiet('the desk cannot answer this release');
+    const hold = await this.deps.threadHold?.(file, party.personId);
+    if (hold?.held) return quiet(threadHeldNote(hold.by));
+    const source = original ?? file.turns.findLast((t) => t.direction === 'inbound');
+    if (!source) throw new Error('the released question has no customer turn');
+    const turn: Turn = {
+      ...source,
+      id: source.id,
+      partyId: party.personId,
+      body: release.asked ?? original?.body ?? '',
+    };
+    const watch = new TurnModelWatch(this.client, { caseId: file.id, turnId: null, runId });
+    const ctx: RunContext = {
+      runId,
+      decisionStep: 0,
+      turnId: turn.id,
+      specialists: [],
+      lateArrivals: null,
+      offerAnswerLine: null,
+      jobId: file.contactJobId ?? null,
+      pickerOnly: false,
+      escalation: [],
+    };
+    const capped = await this.authorizeLeadReply(file, turn, party, ctx, [], 'released');
+    if (capped) return capped;
+    return this.leadTurn(file, turn, party, watch, ctx, [], 'released');
+  }
+
   /** One customer turn answered by the lead agent: its outcome as the desk reports a run. */
   private async datePickerTurn(
     file: CaseFile,
@@ -3587,6 +3625,7 @@ export class Desk implements DeskLike {
                     now: this.now,
                     file: this.fileDeps(),
                     gatePassed: true,
+                    ...(questionAfterPostcode(leadCase) ? { questionAfterPostcode: true } : {}),
                     onDrafted: (d) => {
                       stored = d;
                     },

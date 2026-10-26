@@ -9,8 +9,8 @@ record is kept outside this repository and grows as new answers are given.
 | Source                      | `comms-expected-behaviour.md`, the live record kept by the fleet supervisor |
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
-| States of itself            | 267 answers, the highest being 267, as at 25 Oct 2026                       |
-| sha256 of `docs/rulings.md` | `c94e2f2d0a47f147046a97ee240cdacc498e6d800447efd3e62349236686508c`          |
+| States of itself            | 270 answers, the highest being 270, as at 25 Oct 2026                       |
+| sha256 of `docs/rulings.md` | `3c00328ee46042892471336dceddef6051f806b19069c75e4992402b627d492a`          |
 
 ## Is the copy current?
 
@@ -31,6 +31,7 @@ Answers 264, 265 and 266 (23 Oct 2026) were added to this copy from the captain'
 relayed them, ahead of the live record. Answer 266 supersedes only the call clause of 264, marked in place.
 Answer 267 (25 Oct 2026) was added the same way, from the captain's words on the knowledge base as firstmate
 relayed them.
+Answers 268, 269 and 270 (25 Oct 2026) were added the same way.
 
 ## Classification pass
 
@@ -74,3 +75,5 @@ numbers above still hold. A refresh from the live record carries these marks for
 | 255    | the follow-up after a call Ben answers waits 5 minutes (both cases) | PRD requirement 7, WP2's done-when: within two minutes of `call.ended`               |
 | 187    | one "is that everything?" when there is more than one job           | The captain, 23 Oct 2026, golden-conversation review Q12: "(b) Never ask it"         |
 | 264    | a call offered only when the customer asks for one                  | answer 266: call first, as the PRD has it                                            |
+| 89     | the fixed lines in Ben's first person "I"                           | answer 269: the desk speaks as "we"                                                  |
+| 266    | a call offered to every new enquiry once the jobs are described     | answer 270: a call only for several, unclear, large or hard-to-explain jobs          |

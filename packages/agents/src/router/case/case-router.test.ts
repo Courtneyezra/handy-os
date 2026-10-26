@@ -1085,3 +1085,24 @@ it('keeps a time-off attendance question on its booked-job route without escalat
   expect(route.belts.complaint).toBeNull();
   expect(route.escalations).toEqual([]);
 });
+
+it.each([
+  'The shelf you put up has fallen down, I want it redone',
+  'Hi, you replaced my kitchen tap a while back and it has cracked.',
+  'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',
+  'You fitted my tap last week, I want it redone',
+  'The shelf you put up has fallen down, I also need the shelf put right',
+  'The shelf you fitted last month fell down and I am not happy about it.',
+  'Hi, you replaced my kitchen tap a while back. Now a bathroom tile has cracked, could you quote to replace it?',
+])('preserves the baseline complaint override: %s', async (text) => {
+  const client = new FakeModelClient({ router: () => reading({ intent: 'new_enquiry' }) });
+  const route = await routeCase(
+    input(text, {
+      openCases: [open('case:completed', 'replace kitchen tap', 'done', 1)],
+    }),
+    client,
+  );
+  expect(route.belts.complaint).not.toBeNull();
+  expect(route.intent).toBe('complaint');
+  expect(route.escalations).toEqual(['complaint']);
+});

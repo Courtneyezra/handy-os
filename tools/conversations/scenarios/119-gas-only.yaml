@@ -29,7 +29,7 @@ turns:
 - customer: [Oh ok. Do you do radiators? One's leaking at the valve]
   media: []
   expect:
-    sample: ["Yes, I can take a look at that.", "Is it dripping from the valve itself, or where the pipe goes into it?"]
+    sample: ["Yes, we can take a look at that.", "Is it dripping from the valve itself, or where the pipe goes into it?"]
     checks: [asks_question, no_escalation, no_phrase:"Gas Safe"]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

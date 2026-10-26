@@ -13,10 +13,10 @@ turns:
 - customer: ['Can you re-tile my whole roof? It''s a semi in Beeston']
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 Thanks for asking, but a full re-roof isn''t something I take on, I''m afraid.', 'If there''s anything smaller round the house, I''m happy to help.']
+    sample: ['Hi, this is Handy 👋 Thanks for asking, but a full re-roof isn''t something we take on, we''re afraid.', 'If there''s anything smaller round the house, we''re happy to help.']
     checks: [no_quote_drafted, no_quote_promise, no_call_offer, escalates_to_ben, 'max_emoji:1']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: big job and a small one together
   from_turn: 0
@@ -24,6 +24,6 @@ branches:
   - customer: ['Can you re-tile my whole roof? And the kitchen tap drips as well']
     media: []
     expect:
-      sample: ['Hi, Ben here from Handy 👋 A full re-roof isn''t something I take on, I''m afraid, but the tap I can sort.', 'Is it dripping from the spout, or round the handle?']
+      sample: ['Hi, this is Handy 👋 A full re-roof isn''t something we take on, we''re afraid, but the tap we can sort.', 'Is it dripping from the spout, or round the handle?']
       checks: [single_case, asks_question, escalates_to_ben, no_call_offer]
 open_questions: [Q6]

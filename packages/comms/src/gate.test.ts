@@ -215,7 +215,7 @@ describe('delivery preconditions under the contact lock', () => {
     const message = await reply(customer.partyId, {
       sender: 'system.opt_out_confirmation',
       approver: systemActor('opt_out_confirmation'),
-      body: "No problem, you won't hear from me again.",
+      body: "No problem, you won't hear from us again.",
     });
     const db = afterPlan(async () => {
       await receiveMessage(
@@ -1339,14 +1339,14 @@ describe('which channel a message leaves by', () => {
         sender: 'system.opt_out_confirmation',
         approver: systemActor('opt_out_confirmation'),
         channel: 'sms',
-        body: "No problem, you won't hear from me again.",
+        body: "No problem, you won't hear from us again.",
       }),
     );
     expect(result).toMatchObject({ outcome: 'sent', channel: 'sms' });
     expect(providers.messaging.sent.at(-1)).toMatchObject({
       channel: 'sms',
       to: customer.phone,
-      body: "No problem, you won't hear from me again.",
+      body: "No problem, you won't hear from us again.",
     });
   });
 

@@ -162,7 +162,7 @@ the journey that proves it.
 
 These are copies of the signed specification. They are not edited to fit the code.
 
-- `docs/rulings.md`: the captain's 267 numbered answers on what the desk should do. Where it came from,
+- `docs/rulings.md`: the captain's 270 numbered answers on what the desk should do. Where it came from,
   how to tell whether it is behind, and its classification pass: `docs/rulings-provenance.md`.
 - `packages/evals/journeys/`: the fifteen journeys. Each file's sha256 is in
   `packages/evals/journeys.signed.json`; a changed journey fails the tests until the manifest changes

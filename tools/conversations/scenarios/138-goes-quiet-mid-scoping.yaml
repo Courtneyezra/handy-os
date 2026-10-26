@@ -16,7 +16,7 @@ setup:
 turns:
 - event: 20 hours pass with no reply (still inside the 24-hour window)
   expect:
-    sample: [No rush at all. Just give me a shout about the wardrobe doors when you've a minute 🙂]
+    sample: [No rush at all. Just give us a shout about the wardrobe doors when you've a minute 🙂]
     checks: ['max_bubbles:1', 'max_questions:0', no_call_offer]
 - event: 3 more days pass
   expect:
@@ -27,5 +27,5 @@ turns:
   expect:
     sample: [No worries at all., 'Is it just the one door, or both?']
     checks: [routes_to_open_case, asks_question, no_generic_ack]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

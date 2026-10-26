@@ -15,20 +15,19 @@ Each line of a Ben block is one WhatsApp bubble.
 **Customer:** I need a door planing after new carpets.
 
 I live in carlton
-> Hi, no problem, I can sort planing a door after new carpets.
+> Hi, no problem, we can sort planing a door after new carpets.
 > Is it just the one door, and is it an internal door?
 
 Checks: `one_reply`; `single_case`; `asks_question`; `no_quote_promise`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** yes just one door please. How much?
-> Lovely, just the one. I'll price it once I know a bit more about the door.
-> Fancy a quick call?
+> Lovely, just the one. We'll price it once we know a bit more about the door.
 
-Checks: `routes_to_open_case`; `no_generic_ack`; `call_offered`; `no_photo_ask`; `no_price`; `no_postcode_ask`; `no_phrase:"send the quote"`; `no_phrase:"quote over"`; `no_phrase:"from what you've told me"`.
+Checks: one small clear job gets no call offer (ruling 270): `routes_to_open_case`; `no_generic_ack`; `no_call_offer`; `no_price`; `no_postcode_ask`; `no_phrase:"send the quote"`; `no_phrase:"quote over"`; `no_phrase:"from what you've told us"`.
 
 **Customer:** Its just a normal door
 > No worries.
-> Just so I've got it right, is it an inside door, between two rooms?
+> Just so we've got it right, is it an inside door, between two rooms?
 
 Checks: `routes_to_open_case`; `no_generic_ack`; `asks_question`; `no_quote_promise`; `no_postcode_ask`; `no_call_offer`.
 
@@ -46,7 +45,12 @@ Checks: `asks_postcode`; `no_quote_drafted`; `no_call_offer`.
 
 **Customer:** NG3 3EG
 > Cheers, got the postcode.
-> I'll get it priced up and send the quote over to you.
+> We'll get it priced up and send the quote over to you.
+
+Checks: `quote_promised`; `quote_drafted`; `no_call_offer`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+
+**Customer (only if that reply asked one more question):** No, it's fine
+> Lovely. We'll get it priced up and send the quote over to you.
 
 Checks: `quote_promised`; `quote_drafted`; `no_call_offer`.
 
@@ -67,8 +71,8 @@ _(Nothing is sent back by the desk.)_
 Checks: `silent`; `routes_to_handyman`; `no_escalation`.
 
 ## Whole-conversation rules
-- Ben in the first person; never "Ben will…", a faceless "we/the team", or the generic "I've got
-  your message" on a clear message.
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", or
+  the generic "we've got your message" on a clear message.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply.
-- Call offer once after the job is described, never in the first reply; photos only after the call is turned down or left (ruling 266). Offer again only if the customer asks.
+- Call offer (ruling 270): only for several jobs, a job hard to judge, work likely over about £300, or a customer struggling to explain; this one door gets none. A customer who asks for a call is rung.

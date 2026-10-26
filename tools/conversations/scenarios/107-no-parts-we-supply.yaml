@@ -1,7 +1,7 @@
 # 107-no-parts-we-supply (drafted as 07): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 107-no-parts-we-supply
 title: Customer hasn't got the parts
-rulings: [140, 23, 164, 3, 92, 167, 265, captain-23oct]
+rulings: [140, 23, 164, 3, 92, 167, 265, 268, 269, 270, captain-23oct]
 sources: ['journey:quote-to-booking']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -12,14 +12,14 @@ turns:
 - customer: ['Hello, my bathroom extractor fan has packed up, can you replace it?']
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 Yes, I can replace that.', 'Have you got a new fan, or would you like me to supply one?']
+    sample: ['Hi, this is Handy 👋 Yes, we can replace that.', 'Have you got a new fan, or would you like us to supply one?']
     checks: [asks_question, no_postcode_ask, no_call_offer, call_task_raised]
 - customer: ['I haven''t got one, can you get one?']
   media: []
   expect:
-    sample: ['Yep, I can supply one.', 'Fancy a quick call?']
-    # Ruling 266: the call offer goes on its own; photos only once it is turned down or left.
-    checks: [no_photo_ask, call_offered, no_price, routes_to_open_case]
+    sample: ['Yep, we can supply one, and it goes on your quote.', 'If you can send a photo of the old fan, that helps us price it.']
+    # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
+    checks: [asks_photo, no_call_offer, no_price, routes_to_open_case]
 - customer: []
   media:
   - {kind: photo, describe: round white extractor fan high on a tiled bathroom wall}
@@ -34,10 +34,18 @@ turns:
 - customer: [NG8 1FP]
   media: []
   expect:
-    sample: [Thanks. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: [Thanks. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_promised]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
+    one_question_first: true
+- customer: ['No, nothing like that']
+  if_asked: true
+  media: []
+  expect:
+    sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_drafted, quote_promised, no_call_offer]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: asks the price of the part
   from_turn: 2

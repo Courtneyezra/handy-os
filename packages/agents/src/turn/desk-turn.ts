@@ -49,7 +49,7 @@ import {
   type Turn,
   type WindowState,
 } from '@handy-os/desk';
-import { isCallInvitation } from '../tools/lead/tools';
+import { isCallInvitation, questionAfterPostcode } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
 import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
 import { gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
@@ -334,6 +334,43 @@ export async function leadDeskTurn(
     callFirst: hooks.callFirst,
   });
   const leadCase = lead.enrich ? await lead.enrich(file, read) : read;
+  if (trigger === 'released') {
+    const release = file.releases.find((r) => `released_${r.itemId}` === hooks.runId);
+    if (!release?.itemId) throw new Error('the released question is missing');
+    const source = turnsAsRead(file).findIndex((t) => t.id === turn.id);
+    leadCase.releasedQuestion = {
+      itemId: release.itemId,
+      message: source < 0 ? null : source + 1,
+      asked: release.asked ?? turn.body,
+      answer: release.words,
+      approver: release.approver,
+      at: release.at,
+    };
+  }
+
+  if (trigger === 'released' && !leadCase.window.open) {
+    const channel: ReplyChannel =
+      turn.channel === 'sms' || turn.channel === 'email' ? turn.channel : 'whatsapp';
+    const window = windowOf(party, channel, hooks.now);
+    const template = {
+      id: 'answer_ready_reopen_v1',
+      variables: { '1': party.name ?? 'there', '2': turn.body },
+    };
+    const sent = await hooks.send({
+      channel,
+      window,
+      template,
+      key: hooks.runId,
+      bubbles: [{ text: filled(template.id, template.variables), gapMs: 0 }],
+    });
+    if (!sent.ok) throw new Error(`released reply was not sent: ${sent.reason}`);
+    return {
+      result: null,
+      sent: { ...sent, window },
+      held: false,
+      note: 'released question: reopening template sent',
+    };
+  }
   const config = await lead.config(leadCase.state);
   if (!config) {
     await lead.recordDecisions(
@@ -439,15 +476,17 @@ export async function leadDeskTurn(
     const { brief, reopened } = reopenGate(GATE_TAXONOMY, gateBriefOf(c), questions, {
       revision: file.facts.length,
     });
-    if (!reopened.length || quoterReopensSpent(file)) {
+    // The one question after the postcode was asked already (ruling 268): the quoter's are assumptions.
+    if (!reopened.length || quoterReopensSpent(file) || questionAfterPostcode(c)) {
       if (drafted.awaitingAnswers)
         hooks.hold('lead_turn_failed', 'the draft waits on questions the gate does not reopen', true);
       if (file.gateReopen) closeCaseGateReopen(file);
       return { reopened: false, held: !!drafted.awaitingAnswers };
     }
+    // One question after the postcode, and only one (ruling 268): the quoter's first; the rest are assumptions.
     const put = reopenCaseGate(
       file,
-      { versionId: drafted.versionId, fields: brief.reopened?.fields ?? reopened },
+      { versionId: drafted.versionId, fields: (brief.reopened?.fields ?? reopened).slice(0, 1) },
       hooks.fileDeps,
     );
     if (!put.ok) {
@@ -587,7 +626,11 @@ export async function leadDeskTurn(
     !undrafted && result.reply.template
       ? {
           id: result.reply.template,
-          variables: { '1': party.name ?? 'there', '2': file.job.type ?? 'your job' },
+          variables: {
+            '1': party.name ?? 'there',
+            '2':
+              result.reply.template === 'web_enquiry_ack_context' ? turn.body : (file.job.type ?? 'your job'),
+          },
         }
       : null;
   const text = undrafted ? withoutQuotePromise(result.reply.text) : result.reply.text;
@@ -605,9 +648,11 @@ export async function leadDeskTurn(
   // A scoped turn answers no new message: its key is Ben's mark, so a later mark sends again.
   const key = hooks.nudge
     ? `${hooks.nudge.fromTurnId}:lead:nudge:${hooks.nudge.nudge}`
-    : trigger === 'scoped'
-      ? `${turn.id}:lead:scoped:${scopedAt ?? 'unmarked'}`
-      : `${turn.id}:lead`;
+    : trigger === 'released'
+      ? hooks.runId
+      : trigger === 'scoped'
+        ? `${turn.id}:lead:scoped:${scopedAt ?? 'unmarked'}`
+        : `${turn.id}:lead`;
   if (result.replyAutonomy === 'approve') {
     const offer = result.effects.find((e) => e.kind === 'offer_call');
     hooks.hold(

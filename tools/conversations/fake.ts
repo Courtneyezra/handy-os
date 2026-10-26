@@ -69,9 +69,9 @@ export function scriptedClient(): {
         : []),
       ...(sample.some((b) => b.includes('£')) ? [{ name: 'read_quote', input: { quote_ref: null } }] : []),
       // A sample that offers the call makes the offer the lead's guard asks for (call first, ruling 266).
-      ...(sample.some((b) => /^(?:Fancy a quick call|Shall I give you a ring now)\?$/.test(b.trim()))
+      ...(sample.some((b) => /^(?:Fancy a quick call|Shall (?:I|we) give you a ring now)\?$/.test(b.trim()))
         ? [{ name: 'offer_call', input: { when: 'now' } }]
-        : sample.some((b) => /^Shall I give you a ring .*morning\?$/.test(b.trim()))
+        : sample.some((b) => /^Shall (?:I|we) give you a ring .*morning\?$/.test(b.trim()))
           ? [{ name: 'offer_call', input: { when: 'next_working_morning' } }]
           : []),
       leadSend(cited(sample.join('\n\n') || 'Thanks, noted.', system)),

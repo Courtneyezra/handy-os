@@ -66,6 +66,7 @@ export interface ReopenedField {
 
 /** The brief the agent builds while it scopes: a category and its fields. */
 export interface LeadBrief {
+  completedAt?: number;
   category: string | null;
   fields: Record<string, BriefField>;
   notes?: Record<string, BriefField>;
@@ -87,6 +88,14 @@ export type LeadChannel = 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
 
 /** The case as the lead agent reads it on one turn. */
 export interface LeadCase {
+  releasedQuestion?: {
+    itemId: string;
+    message: number | null;
+    asked: string;
+    answer: string;
+    approver: { kind: string; id: string };
+    at: string;
+  };
   requests?: { id: string; intent: string; words: string }[];
   caseId: string;
   jobId: string | null;
@@ -136,7 +145,7 @@ export interface LeadCase {
 }
 
 /** What starts a turn: a customer's message, a nudge falling due with no reply, or Ben marking the case scoped. */
-export type LeadTrigger = 'inbound' | 'nudge' | 'scoped';
+export type LeadTrigger = 'inbound' | 'nudge' | 'scoped' | 'released';
 
 export interface QuoteLineSummary {
   id: string;

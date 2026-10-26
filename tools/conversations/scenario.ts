@@ -16,7 +16,7 @@ export const PAGES_DIR = new URL('./fixtures/pages/', import.meta.url).pathname;
 /** The checks that take no argument. */
 export const PLAIN_CHECKS = [
   'one_reply',
-  'first_person_ben',
+  'we_voice',
   'asks_question',
   'asks_photo',
   'asks_postcode',
@@ -133,6 +133,12 @@ const expect = z.strictObject({
     .string()
     .regex(/^(?:template:[a-z0-9_]+|ben|handyman)$/)
     .optional(),
+  /**
+   * Ruling 268 (the captain, 25 Oct 2026: "One extra question after the postcode is fine"): a reply
+   * that asks one question in place of promising the quote defers this turn's quote checks to the
+   * `if_asked` turn after it.
+   */
+  one_question_first: z.boolean().optional(),
 });
 type Expect = z.infer<typeof expect>;
 export const MEDIA_KINDS = ['photo', 'video', 'voice_note'] as const;
@@ -158,6 +164,8 @@ export type Turn =
       afterSeconds: number | null;
       channel: string | null;
       note: string | null;
+      /** Played only when the turn before it asked one question in place of the quote (`one_question_first`). */
+      ifAsked: boolean;
       expect: Expect;
     }
   | { action: (typeof ACTIONS)[number]; note: string | null; expect: Expect }
@@ -194,6 +202,7 @@ const turn = z
     media: z.array(z.strictObject({ kind: z.enum(MEDIA_KINDS), describe: z.string().min(1) })).optional(),
     after_seconds: z.number().positive().optional(),
     channel: z.string().optional(),
+    if_asked: z.literal(true).optional(),
     action: z.enum(ACTIONS).optional(),
     event: z.string().min(1).optional(),
     note: z.string().optional(),
@@ -206,8 +215,11 @@ const turn = z
         code: 'custom',
         message: 'a turn is exactly one of customer messages, an action or an event',
       });
-    else if (t.customer === undefined && (t.media?.length || t.after_seconds || t.channel))
-      ctx.addIssue({ code: 'custom', message: 'media, after_seconds and channel belong to a customer turn' });
+    else if (t.customer === undefined && (t.media?.length || t.after_seconds || t.channel || t.if_asked))
+      ctx.addIssue({
+        code: 'custom',
+        message: 'media, after_seconds, channel and if_asked belong to a customer turn',
+      });
     else if (t.customer && !t.customer.length && !t.media?.length)
       ctx.addIssue({
         code: 'custom',
@@ -223,6 +235,7 @@ const turn = z
         afterSeconds: t.after_seconds ?? null,
         channel: t.channel ?? null,
         note,
+        ifAsked: t.if_asked ?? false,
         expect: t.expect,
       };
     if (t.action) return { action: t.action, note, expect: t.expect };
@@ -320,6 +333,15 @@ export const ScenarioFile = z
           message: 'a branch with its own open cases replays no turns: from turn 0',
         });
     }
+    const paths = [s.turns, ...s.branches.map((b) => [...s.turns.slice(0, b.from_turn), ...b.turns])];
+    for (const turns of paths)
+      turns.forEach((t, i) => {
+        if ('ifAsked' in t && t.ifAsked && !turns[i - 1]?.expect.one_question_first)
+          ctx.addIssue({
+            code: 'custom',
+            message: `turn ${i + 1}: an if_asked turn follows a turn whose expect has one_question_first`,
+          });
+      });
   });
 export type Scenario = z.infer<typeof ScenarioFile>;
 

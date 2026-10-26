@@ -244,7 +244,7 @@ it('books each round of the lead agent tool loop through the same guard, and a r
     dir: location,
   });
   const rounds: unknown[] = [
-    { tools: [{ name: 'send_message', input: { text: 'Hi, how can I help?', template: null } }] },
+    { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
     { final: { status: 'approved', payPence: 100, sent: true } },
     { final: null },
   ];

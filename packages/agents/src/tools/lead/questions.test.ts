@@ -6,7 +6,13 @@
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { gate, jobFieldKey } from '@handy-os/domain';
 import { describe, expect, it } from 'vitest';
-import { letGoQuestions, runLeadTool, scopingStillNeeded, unansweredQuestions } from '.';
+import {
+  letGoQuestions,
+  questionAfterPostcode,
+  runLeadTool,
+  scopingStillNeeded,
+  unansweredQuestions,
+} from '.';
 import { askParts, sameAsk } from './questions';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import type { LeadBrief, LeadCase } from './types';
@@ -574,13 +580,24 @@ describe('the guards over open questions', () => {
   });
 
   it('keeps the case out of ready while a question is open, until it is marked settled', async () => {
+    // The postcode comes after the question, so it is not the one question after the postcode (ruling 268).
     const c = leadCase({
-      thread: bench,
+      thread: thread(
+        ['customer', 'hi'],
+        ['customer', 'is it posible to get a quote for some jobs I have?'],
+        ['customer', 'Ive got a toilet seat that needs change and a picture I want putting on the wall'],
+        [
+          'agent',
+          'Happy to do both on one visit. Is that everything? Will you be supplying the new toilet seat?',
+        ],
+        ['customer', 'I want them doing together please'],
+        ['customer', 'NG9 2AB'],
+      ),
       brief: {
         category: 'odd_jobs',
         fields: {
           job_type: { value: 'replace toilet seat; hang picture', confidence: 0.95, evidence: 3 },
-          postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 3 },
+          postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 6 },
           customer_supplies_materials: { value: true, confidence: 0.95, evidence: 3 },
           [jobFieldKey('job_details', 'replace toilet seat')]: {
             value: 'a standard seat',
@@ -652,7 +669,7 @@ describe('a price asked while scoping is open', () => {
     questions: [],
   };
   const PROMISE =
-    "Lovely, just the one door then. I'll get it priced up from what you've told me and send the quote over.\n\nIf you can send a photo of the door, that'd help me price it.";
+    "Lovely, just the one door then. We'll get it priced up from what you've told us and send the quote over.\n\nIf you can send a photo of the door, that'd help us price it.";
   const gatePort = {
     knowledge: () => [],
     gate: (b: LeadBrief, lc: LeadCase) => {
@@ -718,7 +735,7 @@ describe('a price asked while scoping is open', () => {
         await runLeadTool(
           'send_message',
           {
-            text: "Lovely, just the one door. I'll price it up once I know a bit more.\n\nJust checking, is it an internal door?",
+            text: "Lovely, just the one door. We'll price it up once we know a bit more.\n\nJust checking, is it an internal door?",
             template: null,
           },
           ALL,
@@ -751,5 +768,154 @@ describe('a price asked while scoping is open', () => {
     expect(
       (await runLeadTool('send_message', { text: PROMISE, template: null }, ALL, done)).refused,
     ).toBeUndefined();
+  });
+});
+
+// Ruling 268 (the captain, 25 Oct 2026): "One extra question after the postcode is fine". The one
+// question asked once the postcode and every detail the gate needs are in, then nothing more.
+describe('the one question after the postcode', () => {
+  const door = (...more: Array<['customer' | 'agent', string]>) =>
+    leadCase({
+      thread: thread(
+        ['customer', 'Hi how much to hang a door? One internal door in the old frame, I have it already'],
+        ['agent', "No worries. What's your postcode?"],
+        ['customer', 'NG11 8DR'],
+        ...more,
+      ),
+      brief: {
+        category: 'door_fitting',
+        fields: {
+          job_type: { value: 'hang door', confidence: 0.95, evidence: 1 },
+          door_count: { value: 1, confidence: 0.95, evidence: 1 },
+          door_type: { value: 'internal', confidence: 0.95, evidence: 1 },
+          existing_frames: { value: true, confidence: 0.95, evidence: 1 },
+          customer_supplies_doors: { value: true, confidence: 0.95, evidence: 1 },
+          postcode: { value: 'NG11 8DR', confidence: 0.95, evidence: 3 },
+        },
+        questions: [],
+      },
+      questionsAsked: 1,
+      settledQuestions: ['q2.1'],
+    });
+  const ports = {
+    knowledge: () => [],
+    gate: (brief: LeadBrief, lc: LeadCase) => {
+      const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
+      return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+    },
+  };
+  const send = async (c: LeadCase, text: string) =>
+    (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c, { ports }))).refused;
+
+  it('allows one question once the postcode is in, never two', async () => {
+    const c = door();
+    if (scopingStillNeeded(c).length) throw new Error('the fixture should need nothing more');
+    expect(questionAfterPostcode(c)).toBeNull();
+    expect(await send(c, 'Lovely. Is it a fire door?')).toBeUndefined();
+    expect(await send(c, 'Lovely. Is it a fire door? Is it a standard size?')).toMatch(
+      /one more question at most before the quote \(ruling 268\)/,
+    );
+  });
+
+  it('keeps the first completion boundary when an answer also corrects a required field', async () => {
+    const c = door();
+    c.thread = thread(
+      ['customer', 'Hang one internal door in the existing frame, supplied by me. NG11 8DR'],
+      ['agent', 'Is it a fire door?'],
+      ['customer', 'No. Actually two doors, not one.'],
+    );
+    for (const field of Object.values(c.brief.fields)) field.evidence = 1;
+    c.settledQuestions = [];
+    const ctx = toolContext(c, { ports });
+    const updated = await runLeadTool(
+      'update_brief',
+      {
+        category: null,
+        fields: [{ key: 'door_count', value: 2, confidence: 0.95, evidence_message: 3 }],
+        settled_questions: ['q2.1'],
+      },
+      ALL,
+      ctx,
+    );
+    expect(updated.refused).toBeUndefined();
+    expect(c.brief.fields.door_count?.evidence).toBe(3);
+    expect(questionAfterPostcode(c)).toEqual({ message: 2, answered: true });
+    expect(await send(c, 'Is the frame sound?')).toMatch(/you asked your one question/);
+  });
+
+  it('asks nothing more once it has a reply, lets what is open go, and moves to ready', async () => {
+    const c = door(['agent', 'Lovely. Is it a fire door?'], ['customer', 'Not sure to be honest']);
+    expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: true });
+    expect(unansweredQuestions(c)).toEqual([]);
+    expect(letGoQuestions(c).map((q) => q.text)).toEqual(['Is it a fire door?']);
+    expect(await send(c, 'No worries. Is the door a standard size?')).toMatch(
+      /you asked your one question after the postcode in message 4 and they have replied/,
+    );
+    expect(await send(c, "No worries, we'll get your price over shortly.")).toBeUndefined();
+    const ctx = toolContext(c, { ports });
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+  });
+
+  // Golden conversation 01 (25 Oct 2026): the postcode came to our ask for it, the wall was asked
+  // after it, then another question; the gate's own field is let go as not known instead.
+  it('counts from the postcode given to our ask, even with a gate field still open', async () => {
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'Can you hang a door? One internal door in the old frame, I have it already'],
+        ['agent', "Lovely. What's the postcode for the job?"],
+        ['customer', 'NG11 8DR'],
+        ['agent', 'Is it a fire door?'],
+        ['customer', 'No'],
+      ),
+      brief: {
+        category: 'door_fitting',
+        fields: {
+          job_type: { value: 'hang door', confidence: 0.95, evidence: 1 },
+          door_count: { value: 1, confidence: 0.95, evidence: 1 },
+          existing_frames: { value: true, confidence: 0.95, evidence: 1 },
+          customer_supplies_doors: { value: true, confidence: 0.95, evidence: 1 },
+          postcode: { value: 'NG11 8DR', confidence: 0.95, evidence: 3 },
+        },
+        questions: [],
+      },
+      questionsAsked: 1,
+      settledQuestions: ['q2.1'],
+    });
+    expect(scopingStillNeeded(c).map((f) => f.key)).toEqual(['door_type']);
+    expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: true });
+    expect(await send(c, 'Is it internal or external?')).toMatch(/one question after the postcode/);
+    const ctx = toolContext(c, { ports });
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toMatch(
+      /record each of those the thread does not give as "not known"/,
+    );
+    expect(
+      (
+        await runLeadTool(
+          'update_brief',
+          {
+            category: null,
+            fields: [{ key: 'door_type', value: 'not known', confidence: 0.9, evidence_message: 5 }],
+            settled_questions: ['q4.1'],
+          },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+  });
+
+  it('does not count a reply that only asks what we meant as the answer, but does count a question back', () => {
+    const c = door(['agent', 'Lovely. Is it a fire door?'], ['customer', 'What do you mean?']);
+    expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: false });
+    // Golden conversation 136 (25 Oct 2026): "Can you supply the boarding?" answers a supply question.
+    const back = door(['agent', 'Lovely. Is it a fire door?'], ['customer', 'Can you check when you come?']);
+    expect(questionAfterPostcode(back)).toEqual({ message: 4, answered: true });
+  });
+
+  it('waits for the reply before letting the question go', () => {
+    const c = door(['agent', 'Lovely. Is it a fire door?']);
+    expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: false });
+    expect(unansweredQuestions(c).map((q) => q.text)).toEqual(['Is it a fire door?']);
   });
 });

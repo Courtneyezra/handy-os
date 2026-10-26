@@ -614,7 +614,7 @@ describe('the guards', () => {
 
   it('allows the authorized out-of-hours call wording without authorizing a job date', async () => {
     // The tool context's clock is a Tuesday morning: the next working morning is tomorrow.
-    const text = 'Shall I give you a ring tomorrow morning?';
+    const text = 'Shall we give you a ring tomorrow morning?';
     const make = () => toolContext(callAsked({ workingHours: false }));
     const authorized = make();
     const offered = await runLeadTool('offer_call', { when: 'next_working_morning' }, ALL, authorized);
@@ -637,16 +637,16 @@ describe('the guards', () => {
   it('offers the call in Ben’s first person, naming the next working morning truly (rulings 89, 2)', async () => {
     // UK wall clock: before opening on a working day, an evening before a working day, a Friday evening.
     expect(morningCallInvitation(new Date('2026-10-20T06:00:00Z'))).toBe(
-      'Shall I give you a ring this morning?',
+      'Shall we give you a ring this morning?',
     );
     expect(morningCallInvitation(new Date('2026-10-20T19:00:00Z'))).toBe(
-      'Shall I give you a ring tomorrow morning?',
+      'Shall we give you a ring tomorrow morning?',
     );
     expect(morningCallInvitation(new Date('2026-10-23T19:00:00Z'))).toBe(
-      'Shall I give you a ring on Monday morning?',
+      'Shall we give you a ring on Monday morning?',
     );
     expect(morningCallInvitation(new Date('2026-10-24T12:00:00Z'))).toBe(
-      'Shall I give you a ring on Monday morning?',
+      'Shall we give you a ring on Monday morning?',
     );
     const ctx = toolContext(callAsked({ workingHours: false }));
     await runLeadTool('offer_call', { when: 'next_working_morning' }, ALL, ctx);
@@ -655,12 +655,12 @@ describe('the guards', () => {
       (
         await runLeadTool(
           'send_message',
-          { text: 'Shall I give you a ring on Thursday morning?', template: null },
+          { text: 'Shall we give you a ring on Thursday morning?', template: null },
           ALL,
           ctx,
         )
       ).refused,
-    ).toMatch(/wrong day: say "Shall I give you a ring tomorrow morning\?" exactly/);
+    ).toMatch(/wrong day: say "Shall we give you a ring tomorrow morning\?" exactly/);
     expect(
       (
         await runLeadTool(
@@ -758,14 +758,19 @@ describe('the guards', () => {
     ).toBeUndefined();
   });
 
-  it('asks for photos only once the call is turned down or left, never ahead of it (rulings 250, 266)', async () => {
-    const photo = 'If you can send a photo of the tap, that would help me price it.';
+  it('asks for photos on several jobs only once the call is turned down or left, never ahead of it (rulings 250, 266, 270)', async () => {
+    const photo = 'If you can send a photo of the tap, that would help us price it.';
     const described = {
       thread: thread(
-        ['customer', 'My kitchen tap drips all the time. NG9 2AB'],
+        ['customer', 'My kitchen tap drips all the time and I need a picture hung. NG9 2AB'],
         ['agent', 'Is it a mixer tap?'],
         ['customer', 'Yes, a mixer'],
       ),
+      brief: {
+        category: 'odd_jobs',
+        fields: { job_type: { value: 'fix tap; hang picture', confidence: 0.95, evidence: 1 } },
+        questions: [],
+      },
       callFirst: true,
     };
     // The call still to come: no photo ask.
@@ -809,6 +814,17 @@ describe('the guards', () => {
           )
         ).refused,
       ).toBeUndefined();
+    // One small clear job gets no call (ruling 270): the photo ask goes once it is described.
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: photo, template: null },
+          ALL,
+          toolContext(leadCase({ ...described, brief: { category: null, fields: {}, questions: [] } })),
+        )
+      ).refused,
+    ).toBeUndefined();
     // A thanks for a photo they sent is no ask.
     expect(
       (
@@ -878,6 +894,30 @@ describe('the guards', () => {
     ).toBeUndefined();
   });
 
+  // Ruling 269: the desk speaks as "we", never "I" or "the handyman".
+  it('refuses a reply in the first person singular or naming "the handyman"', async () => {
+    for (const [text, said] of [
+      ["Lovely, I'll get that priced up.", "I'll"],
+      ['Could you send me a photo?', 'me'],
+      ['Sorry, my mistake.', 'my'],
+      ['The handyman will bring the parts.', 'The handyman'],
+    ] as const)
+      expect(
+        (await runLeadTool('send_message', { text, template: null }, ALL, toolContext())).refused,
+        text,
+      ).toContain(`"${said}"`);
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: "Lovely, we'll get that priced up for you.", template: null },
+          ALL,
+          toolContext(),
+        )
+      ).refused,
+    ).toBeUndefined();
+  });
+
   it('writes bubbles of one or two sentences, the call offer last on its own, and refuses a reply too long for three', async () => {
     expect(
       asBubbles('No worries, I can do both. Have you got the doorbell already? Fancy a quick call?'),
@@ -899,7 +939,7 @@ describe('the guards', () => {
         await runLeadTool(
           'send_message',
           {
-            text: 'No worries, I can do both. Have you got the doorbell already? Fancy a quick call?',
+            text: 'No worries, we can do both. Have you got the doorbell already? Fancy a quick call?',
             template: null,
           },
           ALL,
@@ -908,11 +948,11 @@ describe('the guards', () => {
       ).refused,
     ).toBeUndefined();
     expect(ctx.state.reply?.text).toBe(
-      'No worries, I can do both. Have you got the doorbell already?\n\nFancy a quick call?',
+      'No worries, we can do both. Have you got the doorbell already?\n\nFancy a quick call?',
     );
     const long = toolContext();
     const bubble =
-      'Lovely, I can sort that for you and get it all priced up properly from what you have told me so far today.';
+      'Lovely, we can sort that for you and get it all priced up properly from what you have told us so far today.';
     expect(
       (
         await runLeadTool(
@@ -971,11 +1011,11 @@ describe('the guards', () => {
     expect(services.note).toMatch(/toilet seat/);
     expect(services.note).toMatch(/do not tell the customer Ben will confirm/);
     expect(services.note).toMatch(/not_serviceable/);
-    // Another topic with no approved answer still says Ben will confirm.
     const insurance = (await runLeadTool('business_facts', { topic: 'insurance' }, ALL, ctx)).result as {
       note: string;
     };
-    expect(insurance.note).toMatch(/you will check and come back to them/);
+    expect(insurance.note).toMatch(/don't have that detail to hand/);
+    expect(insurance.note).toMatch(/never promise to come back/);
     expect(insurance.note).not.toMatch(/Ben will/);
   });
 
@@ -1017,14 +1057,14 @@ describe('the guards', () => {
     );
     const send = (text: string) => runLeadTool('send_message', { text, template: null }, ALL, ctx);
     const first = await send(
-      'Hello, yes I can get a quote together for you. Door fitting is something I do.',
+      'Hello, yes we can get a quote together for you. Door fitting is something we do.',
     );
     expect(first.result).toEqual({ staged: 'reply', bubbles: 1, questions: 0 });
     const second = await send('What are the few things you need doing?');
     expect(second.refused).toBeUndefined();
     expect(second.result).toEqual({ staged: 'reply', bubbles: 2, questions: 1 });
     expect(ctx.state.reply?.text).toBe(
-      'Hello, yes I can get a quote together for you. Door fitting is something I do.\n\nWhat are the few things you need doing?',
+      'Hello, yes we can get a quote together for you. Door fitting is something we do.\n\nWhat are the few things you need doing?',
     );
     // One reply effect, holding both bubbles: the desk sends them as one reply.
     expect(ctx.effects.filter((e) => e.kind === 'reply')).toEqual([
@@ -2076,6 +2116,91 @@ it('emits typed taxonomy scalars and notes and preserves them through update_bri
     }
   }
 });
+
+it.each([false, true])('acknowledges a new form without a call offer, text only: %s', async (prefersText) => {
+  const form = leadCase({
+    channel: 'form',
+    window: { open: false },
+    prefersText,
+    thread: thread(['customer', 'Please hang one picture; text only']),
+  });
+  const ctx = toolContext(form);
+  expect(
+    await runLeadTool('send_message', { text: '', template: 'web_enquiry_ack_context' }, ALL, ctx),
+  ).toMatchObject({ result: { staged: 'template', template: 'web_enquiry_ack_context' } });
+  expect(ctx.effects.map((effect) => effect.kind)).toEqual(['reply']);
+  for (const changed of [
+    { channel: 'whatsapp' as const },
+    { thread: thread(['customer', 'My tap drips'], ['agent', 'Can you send a photo?']) },
+  ]) {
+    const other = toolContext(leadCase({ ...form, ...changed }));
+    expect(
+      (await runLeadTool('send_message', { text: '', template: 'web_enquiry_ack_context' }, ALL, other))
+        .refused,
+    ).toBeTruthy();
+    expect(other.effects).toEqual([]);
+  }
+});
+
+it('applies the normal first-reply call rule to form enquiries', async () => {
+  const ctx = toolContext(leadCase({ channel: 'form', window: { open: false } }));
+  expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toMatch(/first reply/);
+  expect(ctx.effects).toEqual([]);
+});
+
+it('counts both asks in a compound question at the postcode limit', async () => {
+  const ctx = toolContext(
+    leadCase({
+      location: 'NG9 2AB',
+      brief: {
+        category: 'door_repair',
+        fields: {
+          job_type: { value: 'plane one internal door', confidence: 1, evidence: 1 },
+          door_type: { value: 'internal wooden door', confidence: 1, evidence: null },
+          fault: { value: 'sticking', confidence: 1, evidence: 1 },
+          postcode: { value: 'NG9 2AB', confidence: 1, evidence: 1 },
+        },
+        questions: [],
+      },
+    }),
+  );
+  const sent = await runLeadTool(
+    'send_message',
+    {
+      text: 'Is it a fire door, and is the frame sound?',
+      template: null,
+    },
+    ALL,
+    ctx,
+  );
+  expect(sent.refused).toMatch(/one more question at most/);
+  expect(ctx.state.reply).toBeNull();
+});
+
+it.each(['empty', 'disabled'] as const)(
+  'continues honestly without an extra call path when business facts are %s',
+  async (mode) => {
+    const ctx = toolContext(
+      leadCase({ thread: thread(['customer', 'Please hang a picture. Do you work weekends?']) }),
+      {
+        ports: {
+          knowledge: () => [],
+          autonomy: async (action) => (action === 'business_facts' && mode === 'disabled' ? 'never' : 'auto'),
+        },
+      },
+    );
+    const facts = await runLeadTool('business_facts', { topic: 'hours' }, ALL, ctx);
+    const guidance = mode === 'empty' ? (facts.result as { note: string }).note : facts.refused!;
+    expect(guidance).toContain("don't have that detail to hand");
+    expect(guidance).toContain('never promise to come back');
+    expect(guidance).not.toContain('offer a quick call');
+    expect((await runLeadTool('offer_call', { when: 'now' }, ALL, ctx)).refused).toMatch(/first reply/);
+    const text = "We don't have that detail to hand.";
+    expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+    expect(ctx.state.reply).toEqual({ text, template: null });
+    expect(ctx.effects.map((effect) => effect.kind)).toEqual(['reply']);
+  },
+);
 
 describe('policy durations are not diary offers', () => {
   it.each([

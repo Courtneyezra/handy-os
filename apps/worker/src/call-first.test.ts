@@ -331,7 +331,7 @@ describe('production call-first', () => {
       evidenceId: null,
     });
     expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
-      "I'll ring you",
+      "we'll ring you",
     );
     expect(
       await withBusiness(t.db, seeded.first, (scope) =>
@@ -405,7 +405,7 @@ describe('production call-first', () => {
       await work(client);
       expect(voice.placed.slice(before)).toEqual([]);
       expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
-        'I can ring you right now to talk you through it. Shall I?',
+        'We can ring you right now to talk you through it. Shall we?',
       );
       expect(
         (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))?.file
@@ -498,7 +498,7 @@ describe('production call-first', () => {
       sentTo()
         .slice(before)
         .map((message) => message.body),
-    ).toEqual(["Sorry, I'm on a job right now. When would suit you for a quick call?"]);
+    ).toEqual(["Sorry, we're on a job right now. When would suit you for a quick call?"]);
     expect(
       sentTo()
         .slice(before)
@@ -513,7 +513,7 @@ describe('production call-first', () => {
 
     await write(phone, 'The first one please');
     await work(client);
-    expect(sentTo().at(-1)?.body).toContain("No problem, I'll give you a call back.");
+    expect(sentTo().at(-1)?.body).toContain("No problem, we'll give you a call back.");
     const handed = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
     expect(handed?.file.callOffer).toMatchObject({ state: 'declined', takenAs: null });
     expect(
@@ -581,7 +581,7 @@ describe('production call-first', () => {
       // They wrote on WhatsApp within the day, so the missed-call text is Ben's own words, sent once.
       expect(
         providers.messaging.sent
-          .filter((message) => message.to === phone && message.body.startsWith('Sorry I missed you'))
+          .filter((message) => message.to === phone && message.body.startsWith('Sorry we missed you'))
           .map((message) => [
             message.channel,
             message.body,
@@ -590,7 +590,7 @@ describe('production call-first', () => {
       ).toEqual([
         [
           'whatsapp',
-          'Sorry I missed you, when suits for a call? Or send me some photos or a quick video here.',
+          'Sorry we missed you, when suits for a call? Or send us some photos or a quick video here.',
           null,
         ],
       ]);
@@ -628,7 +628,7 @@ describe('production call-first', () => {
       expect(voice.placed).toHaveLength(beforeOffer);
       expect((await readFile())!.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
       expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
-        'I can ring you right now to talk you through it. Shall I?',
+        'We can ring you right now to talk you through it. Shall we?',
       );
       await write(phone, 'Yes please');
       await work(client);

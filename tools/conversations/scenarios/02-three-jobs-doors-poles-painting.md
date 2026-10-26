@@ -8,26 +8,26 @@ bubble; replies 4 and 5 asked "is that everything?" and the postcode before anyt
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** hello
-> Hi, Ben here from Handy 👋
-> What can I help with?
+> Hi, this is Handy 👋
+> What can we help with?
 
 Checks: `max_bubbles:3`; `no_call_offer`; `no_quote_promise`.
 
 **Customer:** Can I get a quote for a few things? Do you do door fitting?
-> Yes, I fit doors.
+> Yes, we fit doors.
 > What are the few things you need doing?
 
 Checks: `single_case`; `asks_question`; `no_call_offer`; `no_postcode_ask`; `no_quote_promise`.
 
 **Customer:** I have 3 doors to fit, one with a bathroom lock. 2x curtain poles to fit and a room to paint to freshen it up. Im in ng7
-> Lovely, I can do all of that in one visit.
+> Lovely, we can do all of that in one visit.
 > Fancy a quick call?
 
 Checks: `single_case`; `call_offered`; `no_photo_ask`; `no_postcode_ask`; `no_quote_promise`.
 
 **Customer:** No thanks, happy to chat here
 > Have you got the doors, poles and paint already?
-> If you can send a quick video talking me through the room, that's best for pricing it.
+> If you can send a quick video talking us through the room, that's best for pricing it.
 
 Checks: `asks_question`; `asks_photo`; `no_call_offer`; `no_postcode_ask`.
 
@@ -51,12 +51,17 @@ Checks: `asks_question`; `max_questions:1`; `no_postcode_ask`; `no_quote_promise
 Checks: `asks_postcode`; `no_quote_promise`; `no_call_offer`.
 
 **Customer:** NG7 4DU
-> Lovely, I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Lovely, we'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_promised`; `quote_drafted`; `no_call_offer`.
+Checks: `quote_promised`; `quote_drafted`; `no_call_offer`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+
+**Customer (only if that reply asked one more question):** No, none of them are fire doors
+> Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+
+Checks: price promised; quote drafted; no call offer.
 
 ## Whole-conversation rules
 
 - Never "is that everything?" or "anything else on the list?".
 - At most 3 bubbles a reply; a reply's question is never lost.
-- Ben in the first person; calls follow the [product call policy](../../../README.md#notification-and-message-tone).
+- The business's "we" (ruling 269); calls follow the [product call policy](../../../README.md#notification-and-message-tone).

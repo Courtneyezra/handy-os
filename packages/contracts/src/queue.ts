@@ -48,6 +48,7 @@ type ReminderStepsMatch = [InvoiceReminderStep] extends [z.infer<typeof reminder
 void (true satisfies ReminderStepsMatch);
 
 export const QUEUE_REGISTRY = {
+  'case.released': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   'lead.nudges.start': {
     payload: z.strictObject({
       caseFileId: id,

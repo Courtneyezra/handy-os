@@ -2,6 +2,7 @@
  * The check vocabulary (./SCHEMA.md), read off what one turn produced: the words the customer was
  * sent and the facts the database held afterwards. Pure: the harness gathers the observation.
  */
+import { askParts } from '@handy-os/agents';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { scoreCheckpoint, type BeatObservation, type Checkpoint } from '@handy-os/evals';
 import { graphemes, type Check } from './scenario';
@@ -40,6 +41,8 @@ export interface TurnObservation {
   routerAttachments: string[];
   /** The case router's reading of each turn of the burst: intent, confidence, attachment and escalations. */
   routerReadings: string[];
+  /** What the desk recorded about each run of the turn (its decision and summary), for reading it back. */
+  deskRuns: string[];
   /** The burst went to the handyman who holds the job, not to the desk. */
   routedToHandyman: boolean;
   /** Cards raised for Ben during the turn, by reason; a routine `call_task` is not one. */
@@ -80,7 +83,7 @@ export const sentencesOf = (text: string): string[] =>
 /** A sentence that asks the customer something: a question, or a request to send or tell. */
 export const isAsk = (sentence: string): boolean =>
   sentence.endsWith('?') ||
-  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could) (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|it|over)|let (?:me|us) know|tell me (?:what|which|how|where|when|about|a bit|more))\b/i.test(
+  /\b(?:(?:could|can|would) you (?:please |just )?(?:send|pop|share|grab|take|tell)|you (?:can|could) (?:send|pop|share)|send (?:me|us|over|it)|pop (?:me|us|it|over)|let (?:me|us) know|tell (?:me|us) (?:what|which|how|where|when|about|a bit|more))\b/i.test(
     sentence,
   );
 
@@ -89,6 +92,9 @@ export const emojisIn = (text: string): string[] =>
 
 const RE_THIRD_PERSON_BEN =
   /\bBen\s+(?:will|['’]ll|would|can|could|is|to|should|may|might|has|needs|wants|says)\b|\b(?:to|ask|tell|with|for)\s+Ben\b|\bBen['’]s\b|\b(?:the|our)\s+team\b/i;
+/** "I", "me", "my" or "the handyman": the desk speaks as "we" (ruling 269). */
+const RE_NOT_WE =
+  /(?<![\p{L}'’])(?:I(?:['’](?:m|ll|ve|d))?|[Mm]e|[Mm]y|[Mm]yself)(?![\p{L}'’])|\b(?:the|your|our) handyman\b/iu;
 const RE_PHOTO = /\b(?:photos?|pictures?|pics?|videos?|snaps?)\b/i;
 const RE_POSTCODE = /\bpost\s?codes?\b/i;
 const RE_CALL_OFFER =
@@ -120,7 +126,7 @@ function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] 
 
 const escalationsOf = (o: TurnObservation) => [...o.cards, ...o.held];
 const words = (replies: Reply[]) => replies.map((r) => r.body).join('\n\n');
-const asks = (replies: Reply[]) => sentencesOf(words(replies)).filter(isAsk);
+const asks = (replies: Reply[]) => sentencesOf(words(replies)).filter(isAsk).flatMap(askParts);
 const first = (list: string[]) => (list.length ? `"${list[0]}"` : null);
 
 export function evaluate(check: Check, o: TurnObservation): CheckResult {
@@ -145,7 +151,7 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(n === 1, `${n} replies in ${o.replies.length} sends`);
     }
     case 'max_questions':
-      return fromJourney({ maxQuestions: check.n });
+      return result(asks(o.replies).length <= check.n, `${asks(o.replies).length} questions`);
     case 'says_any':
       return fromJourney({ saysAny: [check.pattern] });
     case 'no_price':
@@ -176,8 +182,10 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(!o.optedOut);
     case 'silent':
       return result(o.replies.length === 0, `${o.replies.length} sends`);
-    case 'first_person_ben': {
-      const hit = sentencesOf(text).filter((s) => RE_THIRD_PERSON_BEN.test(s));
+    case 'we_voice': {
+      const hit = sentencesOf(text).filter(
+        (s) => RE_THIRD_PERSON_BEN.test(s) || RE_NOT_WE.test(s.replace(/\bhttps?:\/\/\S+/gi, ' ')),
+      );
       return result(!hit.length, first(hit));
     }
     case 'emoji_only': {

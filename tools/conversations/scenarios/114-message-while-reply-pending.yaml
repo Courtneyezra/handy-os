@@ -1,7 +1,7 @@
 # 114-message-while-reply-pending (drafted as 14): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 114-message-while-reply-pending
 title: A message arrives while the reply is being written
-rulings: [2, 91, 4, PRD-R9]
+rulings: [2, 91, 4, PRD-R9, 269, 270]
 sources: ['README:notification-and-message-tone']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -18,10 +18,10 @@ turns:
   media: []
   after_seconds: 6
   expect:
-    sample: ['Hi, Ben here from Handy 👋 Yes, I can put that up for you, good that you''ve got the bracket.', 'What''s the wall like, plasterboard or brick?']
+    sample: ['Hi, this is Handy 👋 Yes, we can put that up for you, good that you''ve got the bracket.', 'What''s the wall like, plasterboard or brick?']
     checks: [one_reply, asks_question, 'no_phrase:"got the bracket?"', 'no_phrase:"how big"']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: second message after the first reply went
   from_turn: 0
@@ -29,16 +29,17 @@ branches:
   - customer: ["Hi, can you put a TV up on the wall for me?"]
     media: []
     expect:
-      sample: ["Hi, Ben here from Handy 👋 Yes, I can put that up for you.", Have you got a bracket for it?]
+      sample: ["Hi, this is Handy 👋 Yes, we can put that up for you.", Have you got a bracket for it?]
       checks: [asks_question]
   - customer: [Also it's a 65 inch and I've got the bracket]
     media: []
     after_seconds: 20
     expect:
-      sample: ["Lovely, thanks.", Fancy a quick call?]
-      checks: [one_reply, no_phrase:"bracket?", no_phrase:"how big", call_offered, no_photo_ask, no_postcode_ask]
+      sample: ["Lovely, thanks.", "If you can send a photo of the wall it's going on, that helps us price it."]
+      # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
+      checks: [one_reply, no_phrase:"bracket?", no_phrase:"how big", asks_photo, no_call_offer, no_postcode_ask]
   - customer: ["No thanks, happy to text"]
     media: []
     expect:
       sample: ["What's the wall like, plasterboard or brick?"]
-      checks: [asks_question, no_postcode_ask, no_call_offer]
+      checks: [asks_question, no_photo_ask, no_postcode_ask, no_call_offer]

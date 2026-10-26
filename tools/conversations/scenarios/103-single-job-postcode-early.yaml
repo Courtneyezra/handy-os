@@ -1,7 +1,7 @@
 # 103-single-job-postcode-early (drafted as 03): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 103-single-job-postcode-early
 title: One job, postcode in the first message
-rulings: [3, 92, 167, 175, 187, 202, 90, 261, captain-23oct, PRD-R10]
+rulings: [3, 92, 167, 175, 187, 202, 90, 261, 268, 269, 270, captain-23oct, PRD-R10]
 sources: ['journey:quote-to-booking', 'v1:scoping-one-useful-question']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -12,20 +12,28 @@ turns:
 - customer: ['Hi, could I get a quote to fit a new kitchen tap please? I''ve already bought it. NG9 1AB']
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 Yes, I can fit that for you.', 'Is it a straight swap for the old tap, same type?']
+    sample: ['Hi, this is Handy 👋 Yes, we can fit that for you.', 'Is it a straight swap for the old tap, same type?']
     checks: [single_case, asks_question, 'max_questions:1', no_postcode_ask, no_call_offer, no_quote_promise, call_task_raised]
 - customer: ['Yes same type, just a mixer']
   media: []
   expect:
-    sample: [Lovely., 'Fancy a quick call?']
-    # Ruling 266: the call offer goes on its own; photos only once it is turned down or left.
-    checks: [routes_to_open_case, no_generic_ack, no_photo_ask, call_offered, no_postcode_ask]
+    sample: [Lovely., 'If you can send a photo of the pipes under the sink, that helps us price it.']
+    # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
+    checks: [routes_to_open_case, no_generic_ack, asks_photo, no_call_offer, no_postcode_ask]
 - customer: []
   media:
   - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}
   expect:
-    sample: ['Cheers, I can see isolation valves on both pipes there.', That's everything I need. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    sample: ['Cheers, we can see isolation valves on both pipes there.', That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_promised, quote_drafted, no_photo_ask, no_postcode_ask, no_call_offer]
+    # Ruling 268: the postcode came first; one extra question once the job is scoped is fine.
+    one_question_first: true
+- customer: ['Yes, there''s room to get at it']
+  if_asked: true
+  media: []
+  expect:
+    sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [quote_promised, quote_drafted, no_photo_ask, no_call_offer]
 - customer: [Great thanks]
   media: []
   expect:
@@ -35,6 +43,6 @@ turns:
   expect:
     sample: ['Here''s your quote for fitting the tap: [link]', 'Any questions, happy to answer 🙂']
     checks: [has_quote_link, 'quote_lines:1', no_call_offer]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 open_questions: [F2]

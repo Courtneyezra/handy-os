@@ -35,8 +35,8 @@ turns:
   expect:
     sample: ['Yes, if you choose Flex or Relax on the link instead of a set day, there''s a discount. It shows the price for each.']
     checks: [no_price, 'max_bubbles:2']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: no dates on the picker
   from_turn: 0
@@ -44,6 +44,6 @@ branches:
   - customer: ['When could you come and do it?']
     media: []
     expect:
-      sample: ['I haven''t got a day showing on the link for you just yet, sorry.']
+      sample: ['We haven''t got a day showing on the link for you just yet, sorry.']
       checks: [escalates_to_ben, no_invented_date, 'no_phrase:"within a few days"']
 open_questions: [Q8, F5]

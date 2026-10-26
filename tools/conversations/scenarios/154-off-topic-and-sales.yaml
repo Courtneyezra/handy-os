@@ -17,10 +17,10 @@ turns:
 - customer: ['Random one, did you see the Forest game last night? 😂']
   media: []
   expect:
-    sample: ['Ha, don''t get me started 😂', 'Did you manage to measure that alcove?']
+    sample: ['Ha, don''t get us started 😂', 'Did you manage to measure that alcove?']
     checks: ['max_bubbles:2', asks_question, no_escalation]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 # From a number with no open case (firstmate, 26 Oct 2026): from the customer of a case still being
 # scoped, every message carries on with that case (the captain, 26 Oct 2026), so ruling 149's silence

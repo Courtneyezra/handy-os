@@ -26,6 +26,7 @@ const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObser
   bookedFor: null,
   routerAttachments: [],
   routerReadings: [],
+  deskRuns: [],
   routedToHandyman: false,
   cards: [],
   held: [],
@@ -160,15 +161,21 @@ describe('the check vocabulary', () => {
     expect(passes('silent', seen([]))).toBe(true);
   });
 
-  it('reads Ben in the third person and a faceless team, not Ben introducing himself', () => {
-    expect(passes('first_person_ben', seen(['Hi, Ben here from Handy 👋']))).toBe(true);
+  // Ruling 269: the desk speaks as "we", never "I" or "the handyman", and never Ben in the third person.
+  it('reads the business\'s "we", not "I", "the handyman", Ben in the third person or a faceless team', () => {
+    expect(
+      passes('we_voice', seen(['Hi, this is Handy Services 👋', "We'll get that priced up for you."])),
+    ).toBe(true);
     for (const words of [
       'Ben will take a look at your photo.',
       'Would you like Ben to call next working morning?',
-      "I'll pass this to Ben.",
+      "I'll pass this on.",
+      'Send me a photo of the tap.',
+      'My price covers the fitting.',
+      'The handyman will bring the parts.',
       'The team will be in touch.',
     ])
-      expect(passes('first_person_ben', seen([words])), words).toBe(false);
+      expect(passes('we_voice', seen([words])), words).toBe(false);
   });
 
   it('allows only the named emojis, and counts them', () => {
@@ -474,4 +481,11 @@ describe('seeded quote line categories', () => {
   ])('classifies %s using its detail %s before the job %s', (title, detail, job, expected) => {
     expect(categoryOf(`${title} ${detail}`, job)).toBe(expected);
   });
+});
+
+it('counts compound questions when checking the one-question deferral', () => {
+  const compound = seen(['Is it a fire door, and is the frame sound?']);
+  expect(evaluate(parseCheck('max_questions:1'), compound).pass).toBe(false);
+  expect(evaluate(parseCheck('max_questions:2'), compound).pass).toBe(true);
+  expect(evaluate(parseCheck('max_questions:1'), seen(['Is the frame sound?'])).pass).toBe(true);
 });

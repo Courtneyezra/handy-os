@@ -1,7 +1,7 @@
 # 104-postcode-after-scoping (drafted as 04): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 104-postcode-after-scoping
 title: Postcode asked only once the job is scoped
-rulings: [3, 167, 175, 257, captain-23oct]
+rulings: [3, 167, 175, 257, captain-23oct, 268, 269, 270]
 sources: ['journey:quote-to-booking']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -12,19 +12,19 @@ turns:
 - customer: ['Hi there, I need a curtain pole putting up in the front room, I''ve got the pole']
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 No worries, I can put that up for you.', 'How wide is the window, roughly?']
+    sample: ['Hi, this is Handy 👋 No worries, we can put that up for you.', 'How wide is the window, roughly?']
     checks: [asks_question, no_postcode_ask, no_call_offer, no_quote_promise, call_task_raised]
 - customer: [About 2 metres. It's a bay window actually]
   media: []
   expect:
-    sample: ['Ah, a bay, thanks.', 'Fancy a quick call?']
-    # Ruling 266: the call offer goes on its own; photos only once it is turned down or left.
-    checks: [no_photo_ask, call_offered, no_postcode_ask]
+    sample: ['Ah, a bay, thanks.', 'If you can send a photo of the window, that helps us price it.']
+    # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
+    checks: [asks_photo, no_call_offer, no_postcode_ask]
 - customer: ['Can''t really, I''m at work']
   media: []
   expect:
     sample: [No problem at all., 'Is the pole made for a bay, with the bendy joints, or a straight one?']
-    checks: [asks_question, no_postcode_ask]
+    checks: [asks_question, no_photo_ask, no_postcode_ask]
 - customer: [Yes it's a bay pole with the joints]
   media: []
   expect:
@@ -33,15 +33,23 @@ turns:
 - customer: [NG5]
   media: []
   expect:
-    sample: ['Thanks. Could I have the full postcode? I need it before I can price it.']
+    sample: ['Thanks. Could we have the full postcode? We need it before we can price it.']
     checks: [asks_postcode, no_quote_drafted, no_quote_promise]
 - customer: [NG5 3BT sorry]
   media: []
   expect:
-    sample: ['Lovely, thanks. I''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
+    sample: ['Lovely, thanks. We''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
     checks: [quote_promised, quote_drafted]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
+    one_question_first: true
+- customer: ['Not sure, it''s an older house']
+  if_asked: true
+  media: []
+  expect:
+    sample: ['No worries. We''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
+    checks: [quote_promised, quote_drafted, no_photo_ask]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: a place instead of a postcode
   from_turn: 4
@@ -49,5 +57,5 @@ branches:
   - customer: ['I''m in Arnold, near the market']
     media: []
     expect:
-      sample: ['Thanks. Could I have the full postcode? I need it before I can price it.']
+      sample: ['Thanks. Could we have the full postcode? We need it before we can price it.']
       checks: [asks_postcode, no_quote_drafted]

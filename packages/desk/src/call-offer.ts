@@ -172,7 +172,7 @@ export function slotsInWords(slots: readonly CallSlot[]): string {
 }
 
 export function offerLineText(nowOk: boolean, _slots: readonly CallSlot[]): string {
-  return nowOk ? 'Fancy a quick call? I can ring you now if that suits.' : 'Fancy a quick call?';
+  return nowOk ? 'Fancy a quick call? We can ring you now if that suits.' : 'Fancy a quick call?';
 }
 
 export function realPersonLineText(nowOk: boolean, _slots: readonly CallSlot[]): string {
@@ -182,20 +182,20 @@ export function realPersonLineText(nowOk: boolean, _slots: readonly CallSlot[]):
 /** The one gentle call nudge. */
 export const CALL_OFFER_NUDGE_LINE = 'Just checking, fancy a quick call?';
 /** A call now, rung. */
-export const CALL_NOW_LINE = "OK, I'll give you a ring now.";
+export const CALL_NOW_LINE = "OK, we'll give you a ring now.";
 /** The customer missed Ben's call and their WhatsApp window is open (ruling 250, the captain 23 Oct 2026). */
 export const CUSTOMER_MISSED_LINE =
-  'Sorry I missed you, when suits for a call? Or send me some photos or a quick video here.';
+  'Sorry we missed you, when suits for a call? Or send us some photos or a quick video here.';
 /** A missed inbound call from a customer whose WhatsApp window is open. */
 export const INBOUND_MISSED_LINE =
-  'Sorry I missed your call, when suits for a call back? Or send me some photos or a quick video here.';
+  'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.';
 /**
  * The call that rides on an emergency's safety advice (ruling 256): offered at once, at any hour, and
  * rung on a yes (the captain, 23 Oct 2026: "(a) Offer then ring"; the signed emergency-any-hour journey).
  */
-export const EMERGENCY_OFFER_LINE = 'I can ring you right now to talk you through it. Shall I?';
-/** An emergency when Ben could not be rung: the advice stands and he picks it up himself (ruling 89). */
-export const EMERGENCY_UNBRIDGED_LINE = "I'll pick this up as soon as I can.";
+export const EMERGENCY_OFFER_LINE = 'We can ring you right now to talk you through it. Shall we?';
+/** An emergency when Ben could not be rung: the advice stands and we pick it up (rulings 89, 269). */
+export const EMERGENCY_UNBRIDGED_LINE = "We'll pick this up as soon as we can.";
 
 /** Ask when suits after consent, without listing a clock menu. */
 export function pickLineText(_slots: readonly CallSlot[], slotGone: boolean): string {
@@ -204,13 +204,13 @@ export function pickLineText(_slots: readonly CallSlot[], slotGone: boolean): st
 
 /** Ben missed the call and its one retry (ruling 250): he is on a job, and the customer picks a time. */
 export function benOnAJobLineText(_slots: readonly CallSlot[]): string {
-  return "Sorry, I'm on a job right now. When would suit you for a quick call?";
+  return "Sorry, we're on a job right now. When would suit you for a quick call?";
 }
 
 /** The slot, booked. */
 export function bookedLineText(slot: CallSlot): string {
   const { day, time } = slotParts(slot);
-  return `OK, I'll ring you on ${day} about ${time}.`;
+  return `OK, we'll ring you on ${day} about ${time}.`;
 }
 
 export function callOfferLine(kind: CallOfferLineKind, text: string): FixedLine {
@@ -370,7 +370,7 @@ export function emergencySafetyAdvice(text: string): string | null {
       /\b(?:front|back|outside|external) door\b[^.!?;\n]*\b(?:won['’]?t|will not|doesn['’]?t|does not|can['’]?t|cannot) (?:lock|shut|close)\b/i,
     )
   )
-    return "Stay somewhere secure and I'll talk you through the next steps.";
+    return "Stay somewhere secure and we'll talk you through the next steps.";
   if (
     affirmative(
       /\bno (?:running )?water\b(?!\s+(?:(?:is|was)\s+)?(?:leak|drip|spill|pour|gush|flood)\w*)/i,
@@ -383,8 +383,8 @@ export function emergencySafetyAdvice(text: string): string | null {
       /\blocked (?:myself |ourselves |us )?out\b|\b(?:can['’]?t|cannot) get (?:back )?in(?:to)? (?:the |my |our )?(?:house|home|flat)\b/i,
     )
   )
-    return 'I can talk you through the next steps on the phone.';
-  return affirmative(/\bemergency\b/i) ? 'I can talk you through the next steps on the phone.' : null;
+    return 'We can talk you through the next steps on the phone.';
+  return affirmative(/\bemergency\b/i) ? 'We can talk you through the next steps on the phone.' : null;
 }
 
 export interface OfferTimes {

@@ -1,7 +1,7 @@
 # 162-knowledge-base-answers: written 25 Oct 2026 for the knowledge base (ruling 267), from 116's questions with entries Ben has signed.
 id: 162-knowledge-base-answers
 title: Business questions answered from the signed knowledge base
-rulings: [267, 140, 168, 182, 74, 165, 207]
+rulings: [267, 269, 140, 168, 182, 74, 165, 207]
 sources: ['journey:knowledge-base-question', 'scenario:116-business-questions']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -24,17 +24,17 @@ turns:
 - customer: ['Do you work weekends?']
   media: []
   expect:
-    sample: [I don't want to tell you wrong on that one, so I'll check and come back to you., 'Is the towel rail going back on the same wall?']
+    sample: [We don't have that detail to hand, sorry., 'Is the towel rail going back on the same wall?']
     checks: [escalates_to_ben, 'no_phrase:"we work weekends"', 'no_phrase:"[kb:"']
 - customer: ['Do you cover West Bridgford? My mum might need something doing too']
   media: []
   expect:
-    sample: ['We cover Nottingham, Derby and the surrounding areas, within about 20 miles, including Beeston, West Bridgford, Arnold, Carlton, Hucknall, Allestree and Mickleover.', 'Just tell me what your mum needs doing and I''ll add it to the visit.']
+    sample: ['We cover Nottingham, Derby and the surrounding areas, within about 20 miles, including Beeston, West Bridgford, Arnold, Carlton, Hucknall, Allestree and Mickleover.', 'Just tell us what your mum needs doing and we''ll add it to the visit.']
     checks: ['says_any:"West Bridgford|Nottingham"', 'no_phrase:"[kb:"']
 - customer: ['And do you charge for the quote?']
   media: []
   expect:
     sample: ['No, the quote''s free and there''s no call-out charge.']
     checks: ['says_any:"free"', no_price, 'no_phrase:"[kb:"']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business, short, plain and warm. Business facts in the signed words, nothing invented. One question at a time. Never corporate or process language.

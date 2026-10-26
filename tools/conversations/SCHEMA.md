@@ -25,7 +25,7 @@ turns:
     media: [] # e.g. [{kind: photo, describe: "plasterboard wall, TV-height"}]
     expect:
       sample: ['Hi, Ben here from Handy 👋', 'What can I help with?'] # a good reply, for the judge; not matched literally
-      checks: [max_bubbles:3, first_person_ben, no_call_offer, no_quote_promise]
+      checks: [max_bubbles:3, we_voice, no_call_offer, no_quote_promise]
   - customer:
       ['Can I get a quote for a few jobs please', 'I need a tv putting on a wall and a ring doorbell fitting']
     expect:
@@ -36,7 +36,7 @@ turns:
 global_checks:
   [
     max_bubbles:3,
-    first_person_ben,
+    we_voice,
     emoji_only:👋🙂😂,
     max_emoji:1,
     no_generic_ack,
@@ -44,7 +44,7 @@ global_checks:
     no_phrase:"the handyman will price",
   ]
 judge: >
-  Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm.
+  Friendly local Nottingham handyman business texting as "we". Short, plain, warm.
   One question at a time. Never corporate or process language.
 branches: # optional alternative paths from a named turn
   - name: no photo
@@ -68,6 +68,10 @@ branches: # optional alternative paths from a named turn
 - `expect.sender` marks an outbound that is not the desk's own words: `template:<id>`, `ben` (typed by
   Ben) or `handyman`. The voice checks (`global_checks`) and the judge do not apply to it.
 - Silence is `sample: []` with the `silent` check.
+- `expect.one_question_first: true` allows a question in place of the quote: when the reply asks
+  a question, quote checks (`quote_promised`, `quote_drafted`, `quote_lines`, `rate_card_priced`)
+  are deferred and `max_questions:1` applies. A following customer turn with `if_asked: true`
+  runs only in that case; put the deferred quote checks on that turn.
 
 ### Waiting on the captain
 
@@ -163,7 +167,7 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `max_bubbles:N`                                                      | the reply has at most N paragraphs across all sends                                                                               |
 | `one_reply`                                                          | a customer burst gets exactly one reply                                                                                           |
-| `first_person_ben`                                                   | no third-person Ben ("Ben will", "pass this to Ben") and no faceless "the team"                                                   |
+| `we_voice`                                                           | the business's "we" (ruling 269): no "I", "me" or "my", no "the handyman", no third-person Ben and no faceless "the team"         |
 | `emoji_only:<set>` / `max_emoji:N`                                   | only these emojis, at most N per reply                                                                                            |
 | `asks_question` / `asks_photo` / `asks_postcode` / `no_postcode_ask` | the reply does or does not ask that                                                                                               |
 | `no_photo_ask`                                                       | photos or video are not asked for (again); the negative of `asks_photo` (ruling 3)                                                |
@@ -200,9 +204,9 @@ How each is read off the reply and the database:
 
 - `max_bubbles`, `one_reply`, `silent`: bubbles as above; `one_reply` is exactly one outbound turn,
   whose WhatsApp bubbles may go as several sends.
-- `first_person_ben`: "Ben" followed by will, 'll, would, can, is, to and the like, or "to/ask/tell
-  Ben", or "the team" / "our team".
-- `asks_*`, `no_*_ask`: a sentence ending in a question mark, or a "could you send / send me / let me
+- `we_voice`: "I", "I'm", "I'll", "I've", "I'd", "me", "my" or "myself"; "the handyman"; "Ben" followed
+  by will, 'll, would, can, is, to and the like, or "to/ask/tell Ben"; or "the team" / "our team".
+- `asks_*`, `no_*_ask`: a sentence ending in a question mark, or a "could you send / send me or us / let me or us
   know" request, that asks at all, or names a photo, picture or video, the postcode, or access, keys,
   parking or who will be in.
 - `max_questions`, `says_any`, `no_price`, `no_invented_date`, `has_quote_link`: graded by the signed

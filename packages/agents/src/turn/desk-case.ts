@@ -24,7 +24,7 @@ import {
 } from '@handy-os/desk';
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import { invalidatedJobFields, listedJobs, type GateBriefInput } from '@handy-os/domain';
-import { scopingQuestionsIn, wordsOnlyOf } from '../tools/lead/tools';
+import { questionAfterPostcode, scopingQuestionsIn, wordsOnlyOf } from '../tools/lead/tools';
 import { categoryFields } from '../tools/lead/brief-schema';
 import type {
   BriefField,
@@ -148,7 +148,16 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
       ...(reopened && revisionOf.has(fact.id) ? { revision: revisionOf.get(fact.id)! } : {}),
     };
   }
-  return { category, fields, notes, questions: [], ...(reopened ? { reopened } : {}) };
+  return {
+    category,
+    fields,
+    notes,
+    questions: [],
+    ...(file.briefCompletedAt && byTurn.has(file.briefCompletedAt)
+      ? { completedAt: byTurn.get(file.briefCompletedAt)! }
+      : {}),
+    ...(reopened ? { reopened } : {}),
+  };
 }
 
 /**
@@ -273,6 +282,15 @@ export function recordLeadBrief(
   since = file.facts.length,
 ): string[] {
   const refused: string[] = [];
+  const rememberCompletion = () => {
+    if (file.briefCompletedAt) return;
+    const byTurn = new Map(thread.map((message) => [turnIdOf(message.n) ?? '', message.n]));
+    const snapshot = leadBriefOf(file, byTurn);
+    questionAfterPostcode({ brief: snapshot, thread, settledQuestions: [] });
+    if (snapshot.completedAt !== undefined)
+      file.briefCompletedAt = turnIdOf(snapshot.completedAt) ?? undefined;
+  };
+  rememberCompletion();
   const category =
     brief.category ?? customerVisibleFacts(file).findLast((f) => f.key === 'category')?.value ?? null;
   const keepJobHistory =
@@ -349,5 +367,6 @@ export function recordLeadBrief(
     .reverse()
     .find((m) => m.from === 'customer' || m.from === 'call' || m.from === 'ben');
   if (brief.category && lastCustomer) put('category', brief.category, lastCustomer.n, 1);
+  rememberCompletion();
   return refused;
 }

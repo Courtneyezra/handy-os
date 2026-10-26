@@ -97,13 +97,12 @@ export const APPROVED_TEMPLATES: Readonly<Record<string, ApprovedTemplate>> = {
     },
   },
   web_enquiry_ack_context: {
-    id: 'HX602a03e94bc0bda27cb4794135403fa5',
-    body: 'Hi {{1}}, thanks for getting in touch. We got your message: "{{2}}". Is it OK if we give you a quick call {{3}} to run through it? Or just reply here with the details and we will price it up.',
+    id: 'HXaefffe1e90087c478bb49baf5aa4b1ea',
+    body: 'Hi {{1}}, thanks for getting in touch. We got your message: "{{2}}". Reply here with anything else that helps and we will price it up for you.',
     category: 'utility',
     variables: {
       '1': 'name',
       '2': 'job',
-      '3': 'time',
     },
   },
   call_request: {

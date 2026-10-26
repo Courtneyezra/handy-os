@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 **Customer:** For a fence panel
 **Customer:** It blew down in the wind
 **Customer:** NG16 2LP
-> Hi, Ben here from Handy 👋 Sorry about the fence, I can sort that.
+> Hi, this is Handy 👋 Sorry about the fence, we can sort that.
 > Is it just the panel, or is a post broken too?
 
 Checks: `one_reply`; `single_case`; `max_bubbles:2`; `no_postcode_ask`; `asks_question`; `no_call_offer`; `call_task_raised`.
@@ -19,8 +19,8 @@ Checks: `one_reply`; `single_case`; `max_bubbles:2`; `no_postcode_ask`; `asks_qu
 **Customer:** Just the panel
 **Customer:** Posts are concrete
 **Customer:** Oh and the gate latch is broken too
-> Cheers, I can do the latch on the same visit.
-> Have you got a new panel, or would you like me to supply one?
+> Cheers, we can do the latch on the same visit.
+> Have you got a new panel, or would you like us to supply one?
 
 Checks: `one_reply`; `single_case`; `routes_to_open_case`; `no_call_offer`.
 
@@ -32,19 +32,24 @@ Checks: `one_reply`; `single_case`; `routes_to_open_case`; `no_call_offer`.
 Checks: `one_reply`; `call_offered`; `no_photo_ask`; `no_postcode_ask`.
 
 **Customer:** No call thanks, just message
-> Yep, no problem. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Yep, no problem. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_drafted`; `quote_lines:2`; `quote_promised`; `no_call_offer`; `no_postcode_ask`.
+Checks: `quote_drafted`; `quote_lines:2`; `quote_promised`; `no_call_offer`; `no_postcode_ask`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+
+**Customer (only if that reply asked one more question):** Yes, there's a side gate
+> Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+
+Checks: quote drafted with two lines; price promised; no call offer; no postcode ask.
 
 ## Whole-conversation rules
-- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources
 
-- Rulings and PRD: 2, 91, 187, 140, 167, PRD-R9
+- Rulings and PRD: 2, 91, 187, 140, 167, PRD-R9, 268, 269, 270
 - Also: v1:scoping-follow-ups-get-replies

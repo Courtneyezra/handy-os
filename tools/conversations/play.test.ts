@@ -101,10 +101,10 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(main!.turns).toHaveLength(7);
   const check = (turn: number, name: string) => main!.turns[turn - 1]!.checks.find((c) => c.check === name);
   // A bare hello gets the case router's fixed greeting, and no case is opened for it.
-  expect(main!.turns[0]!.replies).toEqual(['Hi, how can I help?']);
+  expect(main!.turns[0]!.replies).toEqual(['Hi, how can we help?']);
   // The burst of two messages is read as one turn and answered once, on one case.
   expect(main!.turns[1]!.replies).toEqual([
-    'No worries, I can sort both of those in one visit.',
+    'No worries, we can sort both of those in one visit.',
     'Have you already got the TV bracket and the Ring doorbell?',
   ]);
   expect(check(2, 'single_case')?.pass).toBe(true);
@@ -136,9 +136,9 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
     main!.transcript.some((l) => l.from === 'customer' && l.text.includes('plasterboard wall at TV height')),
   ).toBe(true);
   expect(scenario!.status).toBe('error');
-  expect(scenario!.reason).toMatch(/main: turn 7: .*no open offer/);
+  expect(scenario!.reason).toMatch(/main: turn 8: .*no open offer/);
   expect(md).toContain('| 01-two-jobs-has-parts | error |');
-  expect(md).toContain('> Hi, how can I help?');
+  expect(md).toContain('> Hi, how can we help?');
 }, 300_000);
 
 it('drafts a quote, has the handyman approve it and checks the link the customer is sent', async () => {
@@ -160,7 +160,7 @@ turns:
   - action: handyman_approves_quote
     expect:
       checks: [one_reply, has_quote_link, quote_lines:1]
-global_checks: [first_person_ben, judge_min:4]
+global_checks: [we_voice, judge_min:4]
 judge: Friendly.
 `,
   );
@@ -192,7 +192,7 @@ judge: Friendly.
           },
         },
         { name: 'transition', input: { to_stage: 'ready' } },
-        leadSend("Lovely, that's everything. I'll get your price over shortly."),
+        leadSend("Lovely, that's everything. We'll get your price over shortly."),
       ];
     }),
     composer: () => composerWrites('Thanks for the details.'),
@@ -484,5 +484,18 @@ it('plays the out-of-hours callback and claimed-job adversarial scenarios', asyn
   const { json } = reportIn(root);
   expect(json.scenarios).toHaveLength(2);
   expect(json.scenarios.map((scenario) => scenario.status)).toEqual(['passed', 'passed']);
+  expect(exit).toBe(0);
+}, 180_000);
+
+it('releases the held question rather than its older call task', async () => {
+  const root = place('held-question');
+  const exit = await conversationsMain(['--fake', '--only', '155'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  expect(json.scenarios).toHaveLength(1);
+  expect(json.scenarios[0]!.status).toBe('passed');
   expect(exit).toBe(0);
 }, 180_000);

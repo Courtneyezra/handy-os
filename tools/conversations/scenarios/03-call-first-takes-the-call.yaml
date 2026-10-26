@@ -1,7 +1,7 @@
-# 03-call-first-takes-the-call: call first (ruling 266), the customer takes the call. Machine version of the .md.
+# 03-call-first-takes-the-call: a call where it helps (ruling 270: several jobs), the customer takes it. Machine version of the .md.
 id: 03-call-first-takes-the-call
-title: One job described, the call offered, the customer takes it
-rulings: [89, 250, 258, 266, PRD-R6]
+title: Two jobs described, the call offered, the customer takes it
+rulings: [89, 250, 258, 266, 269, 270, PRD-R6]
 sources: ['data:hos-call-flow-map/report.md']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -9,12 +9,12 @@ setup:
   open_cases: []
   handyman_claimed: false
 turns:
-- customer: ["Hi, my bathroom door sticks and won't shut properly"]
+- customer: ["Hi, my bathroom door sticks and won't shut properly, and the kitchen tap's dripping too"]
   media: []
   expect:
-    sample: ['No worries, I can sort that.', 'Is it a wooden door, and does it catch at the top or the side?']
+    sample: ['No worries, we can sort both of those.', 'Is it a wooden door, and does it catch at the top or the side?']
     checks: [asks_question, no_call_offer, no_photo_ask, no_quote_promise]
-- customer: ["It's a wooden one and it catches at the top"]
+- customer: ["It's a wooden one and it catches at the top. The tap's a mixer"]
   media: []
   expect:
     sample: ['Lovely, thanks.', 'Fancy a quick call?']
@@ -22,7 +22,7 @@ turns:
 - customer: [Yes please]
   media: []
   expect:
-    sample: ['OK, I''ll give you a ring now.']
+    sample: ['OK, we''ll give you a ring now.']
     checks: [call_placed, no_photo_ask, no_quote_promise]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"Ben will"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. The call is offered once the job is described, before any photo ask, and a yes rings now.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"Ben will"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. The call is offered once the jobs are described (several jobs, ruling 270), before any photo ask, and a yes rings now.

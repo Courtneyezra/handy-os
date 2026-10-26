@@ -153,16 +153,14 @@ it('produces a real draft and starts an eligible handyman offer without the soft
   await handlers['offer.start'](work, NOW);
   await handlers['offer.start'](work, NOW);
   expect(await t.admin('select id from offers where job_id=$1', [kept.jobId])).toHaveLength(1);
-  expect(providers.messaging.sent.map((message) => message.body).join(' ')).toMatch(
-    /quote.*handyman.*checked/i,
-  );
+  expect(providers.messaging.sent.map((message) => message.body).join(' ')).toMatch(/quote.*checked/i);
   expect(kept.file.callOffer).toBeUndefined();
 });
 
 it('keeps a failed draft visible with Ben across saves until resolved', async () => {
   const { kept, providers } = await journey('+447700900831', false);
   expect(kept.file.job.quoteRef).toBeNull();
-  expect(providers.messaging.sent.map((message) => message.body).join(' ')).toMatch(/check.*Ben.*price/i);
+  expect(providers.messaging.sent.map((message) => message.body).join(' ')).toMatch(/quick check.*price/i);
   const exception = (await withBusiness(t.db, seeded.first, listOpenExceptions)).find(
     (row) => row.jobId === kept.jobId && row.reason === 'quote_needs_review',
   )!;

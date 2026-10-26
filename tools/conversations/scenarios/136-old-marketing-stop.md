@@ -8,19 +8,25 @@ Setup, consent: {"marketing": "opted_out", "since": "2026-05-12"}
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi, how much to box in the pipes in my bathroom? NG11 8DR
-> Hi, Ben here from Handy 👋 I can box those in for you.
+> Hi, this is Handy 👋 We can box those in for you.
 > Are they running along the floor, or up the wall?
 
 Checks: `asks_question`; `no_price`; `no_escalation`; `no_postcode_ask`; `no_call_offer`; `call_task_raised`.
 
 **Customer:** Along the floor behind the toilet, about a metre
 > Lovely, thanks.
-> Fancy a quick call?
+> If you can send a photo of the pipes, that helps us price it.
 
-Checks: `call_offered`; `no_photo_ask`; `no_postcode_ask`.
+Checks: one small clear job gets no call offer (ruling 270), so the photo is asked for: `asks_photo`; `no_call_offer`; `no_postcode_ask`.
 
-**Customer:** No call thanks, happy to text
-> I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+**Customer:** [photo: two copper pipes running along the floor behind a toilet]
+> We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+
+Checks: `quote_drafted`; `quote_promised`; `no_postcode_ask`; `no_call_offer`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+
+**Customer (only if that reply asked one more question):** Can you supply the boarding?
+> Yes, we can supply it.
+> We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
 Checks: `quote_drafted`; `quote_promised`; `no_postcode_ask`; `no_call_offer`.
 
@@ -31,16 +37,16 @@ Checks: `quote_drafted`; `quote_promised`; `no_postcode_ask`; `no_call_offer`.
 Checks: `has_quote_link`.
 
 ## Whole-conversation rules
-- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources
 
-- Rulings and PRD: 196, 213, 227, 23
+- Rulings and PRD: 196, 213, 227, 23, 268, 269, 270
 - Also: journey:old-stop-new-enquiry
 
 ## Open questions for the captain

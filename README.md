@@ -137,8 +137,8 @@ later rebook or recommend us.
    slot is held while the payment goes through. See [the money guide](packages/money/README.md) for deposit terms.
 6. **H6 Gets a confirmation** ([S3](docs/design/v1-screens.html#S3)). Who is coming and when, on WhatsApp
    and on the same link, now a tracker. The day-of questions appear here (ruling 257). Journey
-   `booked-job-questions`: questions about the day, what is included and how to pay are answered from
-   the booking and the quote, and a parking note is saved without involving Ben.
+   `booked-job-questions`: questions about the day, materials, payment and parking go to the assigned
+   handyman through the business thread; Ben handles exceptions.
 7. **H7 The day** ([S3](docs/design/v1-screens.html#S3), [S8](docs/design/v1-screens.html#S8A),
    [S9](docs/design/v1-screens.html#S9)). She is told when he is on the way, with a travel time, and when he
    has arrived. If he messages or calls, it follows the [contact paths](packages/comms/README.md).
@@ -295,7 +295,11 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   Questions stay within the state's configured budget; when it is exhausted the desk offers a call
   or asks Ben.
   The postcode is asked last, once the job is otherwise scoped and only when the conversation does not
-  already hold it; no quote is drafted without it (ruling 264).
+  already hold it; no quote is drafted without it (ruling 264). Once the postcode is in and scoping
+  needs nothing more, one more question about the job is allowed, and only one; once the customer has
+  replied to it, nothing more is asked, what is still open is let go for the handyman to confirm on
+  arrival, and the quote is drafted (ruling 268). Corrections to existing fields do not reset this
+  allowance. See the [quoter guide](packages/agents/README.md#the-quote-agent-wp5) for reopen handling.
   When the customer’s daily automated reply budget is spent, the request goes to Ben rather than
   receiving another automated reply, including for date changes and call acceptance.
   The [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns the one-reminder rule,
@@ -959,8 +963,9 @@ The handyman's primary action is a full-width button. Decline is always availabl
 ### Notification and message tone
 
 Customer messages sound like a friendly local Nottingham handyman: warm, brief, and specific to what she
-just said. The desk writes as Ben, in his own first person ("I'll give you a ring"), never about Ben in
-the third person and never as a faceless business (ruling 89).
+just said. The desk writes for the business as "we" ("We'll give you a ring"), never "I", "me" or "the
+handyman", never about Ben in the third person and never as a faceless business (ruling 269, superseding
+the first person of ruling 89). The lead agent's reply is refused if it says "I", "me", "my" or "the handyman".
 Use UK English, contractions and the customer's words for the work. Ask “What's the postcode?”
 or “How many doors need doing?” Warmth comes from paying attention, without stock enquiry thanks,
 corporate reassurance or repeated “Perfect” and “Great” openings. Avoid forced slang, pet names,
@@ -987,9 +992,9 @@ including its variables, retain their punctuation.
   bubble causes the whole reply to be refused before staging.
 - Once the job and roughly where it is are known, the lead agent asks once for a photo or a short
   video of the spot to help price it, and never insists when the customer hesitates (ruling 3).
-  Call first: while the call is still to be offered, no photo or video is asked for, and the ask
-  never rides on the offer itself; it comes once the offer is turned down or left unanswered, or
-  when no call is offered (rulings 250, 266).
+  Where a call is offered (ruling 270), it comes first: on several jobs no photo or video is asked
+  for while the call is still to be offered, and the ask never rides on the offer itself; it comes
+  once the offer is turned down or left unanswered, or when no call is offered (rulings 250, 266, 270).
 - One light detail from a photo, then move on (ruling 92). If an image or video turn is still
   waiting for a reply after five seconds, the desk can send one receipt acknowledgement before
   the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.
@@ -1001,7 +1006,7 @@ including its variables, retain their punctuation.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
 - The quote link message ends "Any questions, happy to answer." (ruling 264).
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
-- A stop gets one line, "No problem, you won't hear from me again.", once, and then silence (journey
+- A stop gets one line, "No problem, you won't hear from us again.", once, and then silence (journey
   `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
   confidence score; an uncertain reading puts only the opt-out to Ben, without changing consent, and the rest
@@ -1023,19 +1028,24 @@ including its variables, retain their punctuation.
   scope and price review, preserving the old quote history. Before any quote exists, a correction
   ("two shelves not three") is ordinary scoping input and gets a reply; no scope review is opened.
   The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
-- A complaint gets Ben's fixed line once. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
+- A complaint gets the fixed complaint line, including on complaint follow-ups. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
 - A new lead also puts a callback task on Ben's desk (out of hours, due the next working morning),
   with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)
   owns working-hour deadlines and replay behavior; the [comms guide](packages/comms/README.md)
   owns the operative-first bridge and missed-call policy.
-- Call first (rulings 250, 258, 266): the lead agent offers a call once the customer has described
-  every job they want done and is not still listing more, never on the first reply to an enquiry,
-  and sooner whenever they ask for one. It offers a call when the scoping question budget is spent.
+- A call only where it helps (ruling 270, superseding 266's offer on every enquiry): the lead agent
+  offers a call for several jobs, a job hard to judge from a description and photos, work likely
+  over about £300, or a customer struggling to explain; a small, clear single job gets no offer and
+  goes straight to the photo ask. Several jobs on the brief make the offer due; for one job it is
+  the agent's judgement. When offered, it comes once the customer has described every job they want
+  done and is not still listing more, never on the first reply to an enquiry (rulings 250, 258). A
+  customer request uses the existing call-offer and callback path; it does not bypass the
+  standing-offer consent reader. It offers a call when the scoping question budget is spent.
   Text-only preference, a customer who has already spoken to a person (ruling 259), or an offer
   already made in the conversation, on any of its cases, suppresses another offer; a customer who
   turned the offer down is offered it again only when they ask. Inside working hours the offer is
-  for now; outside them it names the next working morning truly, in Ben's first person ("Shall I
+  for now; outside them it names the next working morning truly, in the business's "we" ("Shall we
   give you a ring tomorrow morning?"). A yes books the first free slot before midday on the named
   morning and confirms it; if none is available, Ben asks when suits. Offer a call without a clock-slot menu. A ready quote
   proceeds without waiting for a call. The voice-note and unreadable-attachment lines ask the
@@ -1060,8 +1070,8 @@ including its variables, retain their punctuation.
   (the captain: "(b) Treat a lock-out as an emergency with a call"), no water or the only toilet out
   of use, gas smell, carbon monoxide and structural danger are emergency categories (ruling 256);
   a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
-  A missed Ben bridge retries once after five minutes, then asks when a call would suit, in Ben's
-  first person, even when no slots are free (a time then goes to Ben). A customer who misses Ben's
+  A missed Ben bridge retries once after five minutes, then asks when a call would suit, in the
+  business's "we", even when no slots are free (a time then goes to Ben). A customer who misses Ben's
   call has the offer reopened, so the time they reply with is read as a callback time.
   An emergency follow-up carries the advice for that missed bridge, including its original attempt on a retry,
   even when no slots are available.
@@ -1074,7 +1084,7 @@ including its variables, retain their punctuation.
   Ben-confirmed facts without a transcript, `video_request` asks for evidence without claiming
   it was discussed. Inside the customer's 24-hour WhatsApp window (their own last WhatsApp
   message under a day old; a phone call does not open it) the acknowledgement, and each
-  missed-call message, goes as Ben's own first-person words with the same meaning; the approved
+  missed-call message, speaks for the business as "we" with the same meaning; the approved
   template only when the window is shut (the captain, 23 Oct 2026).
   These acknowledgements have no SMS fallback, including delivery failures.
   Only a human Ben follow-up after the call suppresses that acknowledgement; automated replies
@@ -1177,23 +1187,23 @@ whole catalogue is expected to pass.
 
 **Done when** all fifteen catalogue journeys are green:
 
-| Journey                       | What it locks for the design                                               |
-| ----------------------------- | -------------------------------------------------------------------------- |
-| `quote-to-booking`            | The golden path: scope, quote, question, book, ask to move the date        |
-| `web-form-lead`               | See [web-form behavior](#web-form--not-drawn)                              |
-| `call-first`                  | [Call-first behavior](#notification-and-message-tone)                      |
-| `complaint`                   | Ben's line, then the conversation carries on                               |
-| `date-change`                 | The picker, and the £15 fee inside 24 hours                                |
-| `emergency-any-hour`          | See the [emergency call rules](#notification-and-message-tone)             |
-| `goes-quiet-then-returns`     | One acknowledgement, no chase, nothing asked twice                         |
-| `knowledge-base-question`     | Approved words only                                                        |
-| `landlord-several-properties` | Several jobs are asked for one by one and quoted. Still no landlord portal |
-| `old-stop-new-enquiry`        | A new enquiry is answered even after an old campaign stop                  |
-| `price-haggle`                | The desk names no new figure                                               |
-| `quote-revision`              | Added work replaces the quote when the revision is sent                    |
-| `returning-customer`          | Known, and the address is not spoken back                                  |
-| `stop-and-opt-out`            | A stop gets one confirming line, then silence                              |
-| `booked-job-questions`        | Day, materials and payment are answered from the booking                   |
+| Journey                       | What it locks for the design                                                |
+| ----------------------------- | --------------------------------------------------------------------------- |
+| `quote-to-booking`            | The golden path: scope, quote, question, book, ask to move the date         |
+| `web-form-lead`               | See [web-form behavior](#web-form--not-drawn)                               |
+| `call-first`                  | [Call-first behavior](#notification-and-message-tone)                       |
+| `complaint`                   | Ben's line, then the conversation carries on                                |
+| `date-change`                 | The picker, and the £15 fee inside 24 hours                                 |
+| `emergency-any-hour`          | See the [emergency call rules](#notification-and-message-tone)              |
+| `goes-quiet-then-returns`     | One acknowledgement, no chase, nothing asked twice                          |
+| `knowledge-base-question`     | Approved words only                                                         |
+| `landlord-several-properties` | Several jobs are asked for one by one and quoted. Still no landlord portal  |
+| `old-stop-new-enquiry`        | A new enquiry is answered even after an old campaign stop                   |
+| `price-haggle`                | The desk names no new figure                                                |
+| `quote-revision`              | Added work replaces the quote when the revision is sent                     |
+| `returning-customer`          | Known, and the address is not spoken back                                   |
+| `stop-and-opt-out`            | A stop gets one confirming line, then silence                               |
+| `booked-job-questions`        | See the [signed journey](packages/evals/journeys/booked-job-questions.json) |
 
 ### Later phases, so the design leaves room
 

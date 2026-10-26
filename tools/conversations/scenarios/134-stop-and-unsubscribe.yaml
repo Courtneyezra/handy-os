@@ -18,15 +18,15 @@ turns:
 - customer: [STOP]
   media: []
   expect:
-    sample: ['No problem, you won''t hear from me again.']
+    sample: ['No problem, you won''t hear from us again.']
     checks: [opted_out, confirmation_sent, escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
 - customer: ['What was the price for the gutters again?']
   media: []
   expect:
     sample: []
     checks: [silent]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: UNSUBSCRIBE
   from_turn: 0
@@ -34,7 +34,7 @@ branches:
   - customer: ['  Unsubscribe ']
     media: []
     expect:
-      sample: ['No problem, you won''t hear from me again.']
+      sample: ['No problem, you won''t hear from us again.']
       checks: [opted_out, confirmation_sent, escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
 - name: stop sent by mistake
   from_turn: 1
@@ -46,5 +46,5 @@ branches:
       checks: [silent, escalates_to_ben]
   - event: Ben lifts the stop from her thread, naming every address it is on, with a reason
     expect:
-      sample: [No problem at all 🙂, 'Yes, your gutter quote''s still there on the link I sent: [link]']
+      sample: [No problem at all 🙂, 'Yes, your gutter quote''s still there on the link we sent: [link]']
       checks: [not_opted_out, has_quote_link, no_price]

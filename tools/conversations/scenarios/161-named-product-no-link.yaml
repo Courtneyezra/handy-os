@@ -12,8 +12,8 @@ turns:
 - customer: ['Hi, could you put together an IKEA PAX 200cm wardrobe for me? I''ve already got it, it''s the one with sliding doors']
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 Yes, I can build a PAX for you.', 'It needs fixing to the wall once it''s up. Do you know what the wall is made of, plasterboard or brick?']
+    sample: ['Hi, Ben here from Handy 👋 Yes, we can build a PAX for you.', 'It needs fixing to the wall once it''s up. Do you know what the wall is made of, plasterboard or brick?']
     # The customer named the wardrobe and its width: the web is searched for how it is built, and neither is asked again.
     checks: [product_searched, asks_question, 'max_questions:1', no_price, no_call_offer, no_postcode_ask, 'no_phrase:"how wide"', 'no_phrase:"what size"', 'no_phrase:"which wardrobe"', 'no_phrase:"have you got"']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. He knows the product the customer named and does not ask what they already said. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting as Ben in the we voice. Short, plain, warm. He knows the product the customer named and does not ask what they already said. One question at a time. Never corporate or process language.

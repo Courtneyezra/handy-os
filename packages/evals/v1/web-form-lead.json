@@ -84,14 +84,14 @@
         },
         {
           "do": "customer",
-          "text": "Now please",
+          "text": "Yes please, call me now.",
           "checkpoints": [
             {
               "id": "call-now",
-              "title": "Ben is rung from the business number before the customer",
+              "title": "On acceptance, Ben is rung from the business number before the customer",
               "replied": true,
               "says": ["give you a ring now"],
-              "rulings": [250],
+              "rulings": [250, 270],
               "channel": "whatsapp"
             }
           ]

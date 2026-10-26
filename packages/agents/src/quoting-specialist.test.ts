@@ -1091,7 +1091,7 @@ it('settles a quote chase with the delivered draft-progress receipt', async () =
   });
   const result = await desk.handleTurn(file, later(file, 'Any news on the quote?'));
   expect(result.delivered).toBe(true);
-  expect(result.bubbles.map((bubble) => bubble.text).join(' ')).toContain("I've put your quote together.");
+  expect(result.bubbles.map((bubble) => bubble.text).join(' ')).toContain("We've put your quote together.");
   expect(drafts).toHaveLength(0);
   expect(file.requests).toEqual([
     expect.objectContaining({

@@ -159,12 +159,12 @@ describe('the words', () => {
 
   it('keeps the one nudge and the connected-call acknowledgement short', () => {
     expect(CALL_OFFER_NUDGE_LINE).toBe('Just checking, fancy a quick call?');
-    expect(CALL_NOW_LINE).toBe("OK, I'll give you a ring now.");
+    expect(CALL_NOW_LINE).toBe("OK, we'll give you a ring now.");
   });
 
   it('offers a call without a slot menu', () => {
     const s = slots(TUESDAY);
-    expect(offerLineText(true, s)).toBe('Fancy a quick call? I can ring you now if that suits.');
+    expect(offerLineText(true, s)).toBe('Fancy a quick call? We can ring you now if that suits.');
     expect(offerLineText(false, s)).toBe('Fancy a quick call?');
     expect(pickLineText(s, true)).toBe(
       'Sorry, that time has just gone. When would suit you for a quick call?',
@@ -172,8 +172,10 @@ describe('the words', () => {
     expect(realPersonLineText(true, s)).toBe('Want a quick call with Ben? He can ring now if that suits.');
     expect(realPersonLineText(false, s)).toBe('Want a quick call with Ben?');
     expect(pickLineText(s, false)).toBe('When would suit you for a quick call?');
-    expect(benOnAJobLineText(s)).toBe("Sorry, I'm on a job right now. When would suit you for a quick call?");
-    expect(bookedLineText(s[1]!)).toBe("OK, I'll ring you on Tuesday 29 September about 11am.");
+    expect(benOnAJobLineText(s)).toBe(
+      "Sorry, we're on a job right now. When would suit you for a quick call?",
+    );
+    expect(bookedLineText(s[1]!)).toBe("OK, we'll ring you on Tuesday 29 September about 11am.");
   });
 });
 

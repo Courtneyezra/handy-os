@@ -16,14 +16,14 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: the signed insurance entry (rulings 140, 168), its £2 million cover as the entry has it; nothing for Ben; no citation marker in the words.
 
 **Customer:** Do you work weekends?
-> I don't want to tell you wrong on that one, so I'll check and come back to you.
+> We don't have that detail to hand, sorry.
 > Is the towel rail going back on the same wall?
 
 Checks: the hours entry is a draft, so no answer is guessed and the question goes on Ben's list (rulings 165, 207).
 
 **Customer:** Do you cover West Bridgford? My mum might need something doing too
 > We cover Nottingham, Derby and the surrounding areas, within about 20 miles, including Beeston, West Bridgford, Arnold, Carlton, Hucknall, Allestree and Mickleover.
-> Just tell me what your mum needs doing and I'll add it to the visit.
+> Just tell us what your mum needs doing and we'll add it to the visit.
 
 Checks: from the signed areas entry.
 

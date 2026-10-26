@@ -8,19 +8,19 @@ Already on record: job done (reseal the bath and shower tray).
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** The sealant round my bath you did two weeks ago is already peeling. Not happy.
-> I'm sorry to hear that. Leave it with me, I'll look into it properly and come back to you personally. / Thanks / Ben
+> We're sorry to hear that. We're looking at it. / Thanks / Ben
 
 Checks: No remedy promised in the desk's words. on Ben's list; no price that is not on the quote; never “refund”; never “no charge”; never “redo”; no emoji.
 
 **Customer:** Also do you do fence repairs? A panel's come down
-> Yes, I can sort the fence too.
+> Yes, we can sort the fence too.
 > Is it just the panel, or has a post gone as well?
 
 Checks: The complaint holds one item, never the conversation (ruling 247). asks a question; never “sorry to hear”; no emoji.
 
 [Ben replies to the complaint himself]
 _Ben types this himself:_
-> Hi Ruth, Ben here. I'm sorry about the sealant, that shouldn't have happened. I'll redo it at no charge. Does Thursday morning work for you?
+> Hi Ruth, this is Handy Services. We're sorry about the sealant, that shouldn't have happened. We'll redo it at no charge. Does Thursday morning work for you?
 
 **Customer:** Thursday morning's fine, thanks
 > Lovely, Thursday morning it is.
@@ -28,10 +28,10 @@ _Ben types this himself:_
 Checks: Ben's message is the source for Thursday (ruling 117); nothing repeated. at most 1 bubble; no price that is not on the quote; at most 0 questions.
 
 ## Whole-conversation rules
-- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - No emojis: this is a serious conversation.
-- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: calm, kind and plain; no jokes, no promise of a time, price or outcome.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

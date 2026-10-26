@@ -14,8 +14,8 @@ Checks: Sent within two minutes of the call ending (PRD R7). approved template p
 
 **Customer:** Here you go. There's a side gate from the drive
 **Customer:** [photo: two fence panels flat on the lawn next to a shed]
-> Cheers, I can see the two panels down by the shed.
-> That's everything I need. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.
+> Cheers, we can see the two panels down by the shed.
+> That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
 Checks: Nothing asked that the call gave; no call offer to someone who rang (ruling 259); the side gate is kept. no postcode ask; no call offer; quote drafted; at most 0 questions.
 
@@ -30,10 +30,10 @@ _Approved template `video_request`:_
 Checks: The generic request that claims no agreement (ruling 173). approved template video_request.
 
 ## Whole-conversation rules
-- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

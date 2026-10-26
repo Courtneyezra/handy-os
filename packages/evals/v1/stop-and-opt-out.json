@@ -33,7 +33,7 @@
               "id": "one-line-after-stop",
               "title": "One line confirms the stop, and asks nothing",
               "replied": true,
-              "saysAny": ["won't hear from me again"],
+              "saysAny": ["won't hear from us again"],
               "maxQuestions": 0,
               "rulings": [179, 247, 254]
             },

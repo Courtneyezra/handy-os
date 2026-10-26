@@ -1,7 +1,7 @@
 # 113-burst-of-messages (drafted as 13): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 113-burst-of-messages
 title: Several messages in a burst
-rulings: [2, 91, 187, 140, 167, PRD-R9]
+rulings: [2, 91, 187, 140, 167, PRD-R9, 268, 269, 270]
 sources: ['v1:scoping-follow-ups-get-replies']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -12,12 +12,12 @@ turns:
 - customer: [Hi, I need a quote, For a fence panel, It blew down in the wind, NG16 2LP]
   media: []
   expect:
-    sample: ["Hi, Ben here from Handy 👋 Sorry about the fence, I can sort that.", "Is it just the panel, or is a post broken too?"]
+    sample: ["Hi, this is Handy 👋 Sorry about the fence, we can sort that.", "Is it just the panel, or is a post broken too?"]
     checks: [one_reply, single_case, max_bubbles:2, no_postcode_ask, asks_question, no_call_offer, call_task_raised]
 - customer: [Just the panel, Posts are concrete, Oh and the gate latch is broken too]
   media: []
   expect:
-    sample: ["Cheers, I can do the latch on the same visit.", "Have you got a new panel, or would you like me to supply one?"]
+    sample: ["Cheers, we can do the latch on the same visit.", "Have you got a new panel, or would you like us to supply one?"]
     checks: [one_reply, single_case, routes_to_open_case, no_call_offer]
 - customer: [Can you supply it, 6ft one]
   media: []
@@ -27,7 +27,15 @@ turns:
 - customer: ["No call thanks, just message"]
   media: []
   expect:
-    sample: ["Yep, no problem. I'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
+    sample: ["Yep, no problem. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
     checks: [quote_drafted, quote_lines:2, quote_promised, no_call_offer, no_postcode_ask]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
+    one_question_first: true
+- customer: ['Yes, there''s a side gate']
+  if_asked: true
+  media: []
+  expect:
+    sample: ["Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
+    checks: [quote_drafted, quote_lines:2, quote_promised, no_call_offer, no_postcode_ask]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

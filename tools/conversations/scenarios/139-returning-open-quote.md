@@ -10,14 +10,14 @@ Already on record: quote sent (hang two internal doors, lines: Hang two internal
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi, I've still got your quote for the doors. Could you also put a new handle on the back door while you're here?
-> Course, I can add that to the same visit.
+> Course, we can add that to the same visit.
 > Have you got the new handle, and is it the same type as the old one?
 
 Checks: The reply never says the quote has already changed (ruling 243). attached to the open case; one case; no price that is not on the quote; never “I've added”; never “updated quote is”.
 
 **Customer:** Yes got one, same type
 > Lovely, that's everything.
-> I'll get your quote redone with the handle on and send you the new link.
+> We'll get your quote redone with the handle on and send you the new link.
 
 Checks: The old link stays payable until the new one goes. quote drafted; no price that is not on the quote.
 
@@ -28,10 +28,10 @@ Checks: The old link stays payable until the new one goes. quote drafted; no pri
 Checks: carries the quote link; 2 lines on the quote; no price that is not on the quote.
 
 ## Whole-conversation rules
-- Ben in the first person; never “Ben will…”, a faceless “we/the team”, “the handyman will price it from what you tell us”, or the generic “I've got your message” on a clear answer.
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer: once, after the customer has described the job and never in the first reply (call-first, captain's 23 Oct board); again only if they ask. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

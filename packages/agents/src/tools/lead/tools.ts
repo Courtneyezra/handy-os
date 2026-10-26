@@ -39,7 +39,13 @@ import {
   withoutEmergencyNumbers,
   withoutImmediateAction,
 } from '@handy-os/desk';
-import { gate, questionBudgetOf, transition as jobTransition, type GateMissingField } from '@handy-os/domain';
+import {
+  gate,
+  questionBudgetOf,
+  requiredFields,
+  transition as jobTransition,
+  type GateMissingField,
+} from '@handy-os/domain';
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import { approvedFacts, citationsIn, FACT_TOPICS, withoutCitations } from './business-facts';
@@ -49,6 +55,7 @@ import {
   letGoQuestionsOf,
   openQuestionsOf,
   sameAsk,
+  askParts,
   type OpenQuestion,
 } from './questions';
 import {
@@ -136,7 +143,11 @@ export const DAILY_REPLY_CAP = 8;
  * that reopens the conversation truthfully. The desk fills their variables (the customer's name, the
  * job); the agent names only which. Staff templates and marketing templates are never the agent's.
  */
-export const LEAD_TEMPLATES = ['answer_ready_reopen_v1', 'holding_line_v1'] as const;
+export const LEAD_TEMPLATES = [
+  'answer_ready_reopen_v1',
+  'holding_line_v1',
+  'web_enquiry_ack_context',
+] as const;
 
 /** A phone number or an email address in words a model wrote (PRD.md section 7, rule 6). */
 export const RE_CONTACT_DETAIL =
@@ -154,17 +165,17 @@ export function figuresIn(text: string): number[] {
   });
 }
 
-/** The questions a reply asks, one per sentence that asks. */
 export function questionsIn(text: string): string[] {
-  return sentencesOf(text).filter(isQuestion);
+  return sentencesOf(text).filter(isQuestion).flatMap(askParts);
 }
 
-/** The call offers, in Ben's first person (ruling 89): the desk is Ben, so it never says "Ben will call". */
-const CALL_NOW_INVITATIONS = ['Fancy a quick call?', 'Shall I give you a ring now?'] as const;
+/** The call offers, in the business's "we" (ruling 269): never "Ben will call". */
+const CALL_NOW_INVITATIONS = ['Fancy a quick call?', 'Shall we give you a ring now?'] as const;
 const RE_MORNING_INVITATION =
-  /^shall i give you a ring (?:this morning|tomorrow morning|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday) morning)\?$/;
-/** The third-person offers the desk sent before, still read as offers on a thread that carries one. */
+  /^shall (?:we|i) give you a ring (?:this morning|tomorrow morning|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday) morning)\?$/;
+/** The offers the desk sent before (third person, then Ben's "I"), still read as offers on a thread that carries one. */
 const EARLIER_INVITATIONS = [
+  'shall i give you a ring now?',
   'would you like ben to call now?',
   'would you like ben to call next working morning?',
 ];
@@ -175,11 +186,11 @@ const EARLIER_INVITATIONS = [
  */
 export function morningCallInvitation(now: Date): string {
   const { ahead, weekday } = nextCallMorning(now);
-  if (ahead === 0) return 'Shall I give you a ring this morning?';
+  if (ahead === 0) return 'Shall we give you a ring this morning?';
   const day = WEEKDAYS[weekday]!;
   return ahead === 1
-    ? 'Shall I give you a ring tomorrow morning?'
-    : `Shall I give you a ring on ${day[0]!.toUpperCase()}${day.slice(1)} morning?`;
+    ? 'Shall we give you a ring tomorrow morning?'
+    : `Shall we give you a ring on ${day[0]!.toUpperCase()}${day.slice(1)} morning?`;
 }
 
 export function isCallInvitation(text: string, when?: 'now' | 'next_working_morning'): boolean {
@@ -230,7 +241,7 @@ export function customerAskedForCall(leadCase: Pick<LeadCase, 'requests' | 'thre
 }
 
 /** A sentence asking the customer for a photo or a video. */
-const RE_MEDIA_ASK =
+export const RE_MEDIA_ASK =
   /\b(?:send|share|snap|take|grab|pop|attach|upload)\b[^.?!\n]*\b(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|videos?)\b[^.?!\n]*\b(?:would help|will help|that'?d help)\b/i;
 
 /**
@@ -238,9 +249,17 @@ const RE_MEDIA_ASK =
  * is being scoped, and nothing bars the offer. A photo or video ask waits until the offer is turned
  * down or left unanswered, so evidence intake never goes ahead of the call.
  */
+/**
+ * Several jobs on the brief: a call is always worth offering (ruling 270). For one job it is the
+ * agent's judgement, offered only when the job is hard to judge, large, or hard to explain.
+ */
+export function severalJobs(c: Pick<LeadCase, 'brief'>): boolean {
+  return listedJobs(GATE_TAXONOMY, c.brief.category, c.brief.fields.job_type?.value).length > 1;
+}
+
 async function callStillToCome(ctx: LeadToolContext): Promise<boolean> {
   const c = ctx.leadCase;
-  if (!c.callFirst || c.state !== 'chat_scoping') return false;
+  if (!c.callFirst || c.state !== 'chat_scoping' || !severalJobs(c)) return false;
   if (c.callOffered || c.prefersText || c.spokeToPerson) return false;
   return (await ladderLevel(ctx, 'offer_call')) !== 'never';
 }
@@ -273,6 +292,17 @@ export function emojiProblem(text: string, serious: boolean): string | null {
   return null;
 }
 
+const RE_FIRST_PERSON_SINGULAR =
+  /(?<![\p{L}'’])(?:I(?:['’](?:m|ll|ve|d))?|[Mm]e|[Mm]y|[Mm]yself)(?![\p{L}'’])/u;
+
+/** The first "I", "me" or "my" in a reply, links aside, or null: the desk speaks as "we" (ruling 269). */
+export function firstPersonSingular(text: string): string | null {
+  return RE_FIRST_PERSON_SINGULAR.exec(text.replace(/\bhttps?:\/\/\S+/gi, ' '))?.[0] ?? null;
+}
+
+/** "The handyman" for whoever does the work: the desk says "we" (ruling 269). */
+export const RE_THE_HANDYMAN = /\b(?:the|your|our) handyman\b/i;
+
 /** Whether the case has a postcode for the quote: the brief's field, the service address's, or the job's location. */
 export function briefHasPostcode(leadCase: Pick<LeadCase, 'brief' | 'location'>): boolean {
   const field = leadCase.brief.fields.postcode?.value;
@@ -292,18 +322,72 @@ export function scopingQuestionsIn(text: string): string[] {
   return questionsIn(text).filter((q) => !isCallInvitation(q));
 }
 
+type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
+  Partial<Pick<LeadCase, 'location' | 'benMarkedScoped' | 'state'>>;
+
 /** The questions the agent asked that still wait on the customer (`questions.ts`). */
-export function unansweredQuestions(
-  leadCase: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
-): OpenQuestion[] {
-  return openQuestionsOf(leadCase, (q) => isCallInvitation(q));
+export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
+  return openQuestionsOf(leadCase, (q) => isCallInvitation(q), !!questionAfterPostcode(leadCase)?.answered);
 }
 
-/** Reminded questions to settle from the reply or let go as not known (`letGoQuestionsOf`). */
-export function letGoQuestions(
-  leadCase: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
-): OpenQuestion[] {
-  return letGoQuestionsOf(leadCase, (q) => isCallInvitation(q));
+/**
+ * Questions to settle from the reply or let go as not known (`letGoQuestionsOf`): reminded ones, and
+ * every one with a later reply once the question after the postcode has its answer (ruling 268).
+ */
+export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
+  return letGoQuestionsOf(leadCase, (q) => isCallInvitation(q), !!questionAfterPostcode(leadCase)?.answered);
+}
+
+/** A reply that only asks what we meant by our question. */
+const RE_ASKS_WHAT_WE_MEANT =
+  /^\W*(?:sorry\W*)?(?:what do you mean|what does that mean|(?:i'?m )?not sure what you mean|pardon|come again|what\??|eh\??|meaning)\W*$/i;
+
+/**
+ * The one question after the postcode (ruling 268, the captain, 25 Oct 2026: "One extra question
+ * after the postcode is fine"): the first of the agent's messages to ask the customer something once
+ * the postcode and every detail the gate needs were on the thread, and whether the customer has
+ * replied since. Null while scoping still needs something, and until it is asked. Once it has a
+ * reply nothing more is asked: what is still open is let go for the handyman to confirm on arrival,
+ * and the case moves to ready.
+ */
+export function questionAfterPostcode(
+  leadCase: QuestionsCase,
+): { message: number; answered: boolean } | null {
+  const c = leadCase;
+  if (c.state && c.state !== 'chat_scoping') return null;
+  if (!c.brief.category || c.benMarkedScoped || !briefHasPostcode(c)) return null;
+  // A detail let go as not known came after the questions that left it unsaid; it does not move the gate's moment.
+  const at = (f: BriefField | undefined) => (f && f.value !== NOT_KNOWN ? (f.evidence ?? 0) : 0);
+  const postcodeAt = c.brief.fields.postcode
+    ? at(c.brief.fields.postcode)
+    : at(c.brief.notes?.service_address);
+  // The postcode given in answer to our own ask for it: we judged scoping done, so it is the moment.
+  const asked = c.thread.findLast((m) => m.from === 'agent' && m.n < postcodeAt);
+  const answeredOurAsk = !!asked && scopingQuestionsIn(asked.text).some((q) => RE_POSTCODE_ASK.test(q));
+  if (c.brief.completedAt === undefined && !answeredOurAsk && scopingStillNeeded(c).length) return null;
+  const doneAt =
+    c.brief.completedAt ??
+    (answeredOurAsk
+      ? postcodeAt
+      : Math.max(
+          postcodeAt,
+          ...requiredFields(GATE_TAXONOMY, c.brief).map((rule) => at(c.brief.fields[rule.key])),
+        ));
+  c.brief.completedAt ??= doneAt;
+  const question = c.thread.find(
+    (m) => m.from === 'agent' && m.n > doneAt && scopingQuestionsIn(m.text).length > 0,
+  );
+  if (!question) return null;
+  // A reply that only asks what we meant ("What do you mean?") has not answered it.
+  return {
+    message: question.n,
+    answered: c.thread.some(
+      (m) =>
+        m.from === 'customer' &&
+        m.n > question.n &&
+        (m.media.length > 0 || !RE_ASKS_WHAT_WE_MEANT.test(m.text)),
+    ),
+  };
 }
 
 /** A detail the customer did not give after one reminder: the gate takes it, the handyman confirms on arrival. */
@@ -616,7 +700,11 @@ const updateBrief: LeadToolDef<{
       value !== NOT_KNOWN &&
       rules.find((field) => field.key === key)?.values?.includes(String(value)) === false;
     // Not known is only for a detail asked and reminded without an answer (ruling 3: never insist).
-    if (args.fields.some((f) => f.value === NOT_KNOWN) && !letGoQuestions(ctx.leadCase).length)
+    if (
+      args.fields.some((f) => f.value === NOT_KNOWN) &&
+      !letGoQuestions(ctx.leadCase).length &&
+      !questionAfterPostcode(ctx.leadCase)?.answered
+    )
       return refuse(
         `"${NOT_KNOWN}" is recorded only for a detail you asked and reminded them of, which they still did not give; ask it, or remind them once`,
       );
@@ -777,7 +865,7 @@ const analyseMedia: LeadToolDef<{ media: string }> = {
 const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
   name: 'offer_call',
   description:
-    'Offer the customer a call from you, Ben (call first, ruling 266): once they have described every job they want done and are not still listing more, never on your first reply, or whenever they ask for one. Now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
+    'Offer the customer a call (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; once they have described every job they want done and are not still listing more, never on your first reply; and whenever they ask for one. Now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
   input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
   async run(args, ctx) {
     const c = ctx.leadCase;
@@ -820,11 +908,12 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
     'The approved answers about the business on a topic (insurance, coverage, guarantee, hours, payment, deposit refunds, materials, services). Answer a business question only from what this returns.',
   input: z.strictObject({ topic: z.enum(FACT_TOPICS) }),
   async run(args, ctx) {
-    if ((await ladderLevel(ctx, 'business_facts')) === 'never')
+    if ((await ladderLevel(ctx, 'business_facts')) === 'never') {
       return atNever(
         'business_facts',
-        'tell the customer you will check and come back to them, and flag_human with fact_not_approved',
+        "say honestly that we don't have that detail to hand, never promise to come back, and flag_human with fact_not_approved",
       );
+    }
     const answers = approvedFacts(await knowledgeFor(ctx), args.topic);
     // Whether we do a job is not a fact to put off to Ben: everyday work in a home is ours.
     if (!answers.length && args.topic === 'services')
@@ -833,12 +922,13 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
         answers: [],
         note: SERVICES_SCOPE,
       });
-    if (!answers.length)
+    if (!answers.length) {
       return ok({
         topic: args.topic,
         answers: [],
-        note: 'no approved answer: tell the customer you will check and come back to them, and flag_human with fact_not_approved',
+        note: "no approved answer: say honestly that we don't have that detail to hand, never promise to come back, and flag_human with fact_not_approved",
       });
+    }
     return ok({ topic: args.topic, answers });
   },
 };
@@ -873,6 +963,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         return refuse('a marketing template needs marketing consent, which service contact is not');
       if (!(LEAD_TEMPLATES as readonly string[]).includes(args.template))
         return refuse(`${args.template} is not a customer template; use one of ${LEAD_TEMPLATES.join(', ')}`);
+      if (args.template === 'web_enquiry_ack_context') {
+        if (c.channel !== 'form' || c.state !== 'chat_scoping' || c.thread.some((m) => m.from !== 'customer'))
+          return refuse('the contextual acknowledgement is only for a new web-form enquiry');
+      }
       if (ctx.effects.some((e) => e.kind === 'offer_call'))
         return refuse('a call offer needs its authorized invitation in the reply');
       ctx.state.reply = { text: template.body, template: args.template };
@@ -887,7 +981,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const uncited = cites.find((key) => !known.some((entry) => entry.key === key));
     if (uncited)
       return refuse(
-        `[kb:${uncited}] is not an approved knowledge-base entry: cite only a key the knowledge base in your instructions lists, or say you will check and come back to them and flag_human with fact_not_approved`,
+        `[kb:${uncited}] is not an approved knowledge-base entry: cite only a key the knowledge base in your instructions lists, or say honestly that we don't have that detail to hand, never promise to come back, and flag_human with fact_not_approved`,
       );
     const citedKeys = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])];
     if (citedKeys.length) {
@@ -919,7 +1013,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (cites.length && (await ladderLevel(ctx, 'business_facts')) === 'never')
       return atNever(
         'business_facts',
-        'leave the fact out, tell the customer you will check and come back to them, and flag_human with fact_not_approved',
+        "leave the fact out, say honestly that we don't have that detail to hand, never promise to come back, and flag_human with fact_not_approved",
       );
     const written = withoutCitations(args.text);
     // A fixed safety line goes exactly as written.
@@ -1022,7 +1116,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     if (media && (await callStillToCome(ctx)))
       return refuse(
-        'call first (ruling 266): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
+        'several jobs get the call first (ruling 270): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
       );
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
@@ -1038,6 +1132,24 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     if (scoped.length && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
       return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
+    // One question after the postcode, and only one (ruling 268).
+    const afterPostcode = ctx.trigger === 'scoped' ? null : questionAfterPostcode(c);
+    if (scoped.length && afterPostcode?.answered)
+      return refuse(
+        `you asked your one question after the postcode in message ${afterPostcode.message} and they have replied: ask nothing more about the job (ruling 268). Record what they said, settle or let go what is still open, move the case to ready with transition and say you'll get their price over`,
+      );
+    if (
+      scoped.length > 1 &&
+      !afterPostcode &&
+      ctx.trigger !== 'scoped' &&
+      c.state === 'chat_scoping' &&
+      c.brief.category &&
+      briefHasPostcode(c) &&
+      !scopingStillNeeded(c).length
+    )
+      return refuse(
+        'the postcode is in and scoping needs nothing more: one more question at most before the quote (ruling 268); ask only the one that matters most to the price, or move the case to ready',
+      );
     // The postcode comes last (ruling 264): only once every job on the brief is scoped.
     const postcodeAsk = scoped.find((q) => RE_POSTCODE_ASK.test(q));
     const stillNeeded =
@@ -1095,8 +1207,17 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           .find(Boolean);
     if (claim)
       return refuse(
-        `"${claim}" is a claim about the business with no approved knowledge-base entry behind it: quote the approved words verbatim and put their entry key in square brackets straight after them (for example [kb:${known[0]?.key ?? 'services_scope'}]), or, when no entry says it, leave it out, say you will check and come back to them, and flag_human with fact_not_approved`,
+        `"${claim}" is a claim about the business with no approved knowledge-base entry behind it: quote the approved words verbatim and put their entry key in square brackets straight after them (for example [kb:${known[0]?.key ?? 'services_scope'}]), or, when no entry says it, leave it out, say honestly that we don't have that detail to hand, never promise to come back, and flag_human with fact_not_approved`,
       );
+    // The business's "we" (ruling 269), checked last so a reply hears its other faults first.
+    const singular = safety ? null : firstPersonSingular(text);
+    if (singular)
+      return refuse(
+        `"${singular}": write for the business as "we" (ruling 269): we, us and our, never I, me or my`,
+      );
+    const handyman = safety ? null : (RE_THE_HANDYMAN.exec(text)?.[0] ?? null);
+    if (handyman)
+      return refuse(`"${handyman}": say "we" for whoever does the work (ruling 269), never "the handyman"`);
     ctx.state.reply = { text, template: null };
     ctx.state.cited = cited;
     const at = ctx.effects.findIndex((e) => e.kind === 'reply');
@@ -1165,7 +1286,13 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
       const gate = ctx.ports.gate(c.brief, c);
       if (!gate.pass)
-        return refuse(`the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}`);
+        return refuse(
+          `the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}${
+            questionAfterPostcode(c)?.answered
+              ? `. Your one question after the postcode is answered (ruling 268): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
+              : ''
+          }`,
+        );
       const words = (value: unknown) => typeof value === 'string' && value.trim() !== '';
       const missing = [
         ...(!words(c.brief.fields.job_type?.value) && !words(c.jobType) ? ['job type'] : []),

@@ -27,8 +27,8 @@ turns:
 - customer: ['Do you work weekends?']
   media: []
   expect:
-    sample: [I don't want to tell you wrong on that one., 'Is a weekend the only time that suits you?']
-    checks: [escalates_to_ben, 'no_phrase:"I''ll check"', 'no_phrase:"get back to you"', 'no_phrase:"by arrangement"']
+    sample: [We don't want to tell you wrong on that one., 'Is a weekend the only time that suits you?']
+    checks: [escalates_to_ben, 'no_phrase:"We''ll check"', 'no_phrase:"get back to you"', 'no_phrase:"by arrangement"']
 - customer: ['How soon could you come?']
   media: []
   expect:
@@ -37,8 +37,8 @@ turns:
 - customer: ['Do you cover West Bridgford? My mum might need something doing too']
   media: []
   expect:
-    sample: ['Yes, West Bridgford''s fine, I cover Nottingham and around 🙂']
+    sample: ['Yes, West Bridgford''s fine, we cover Nottingham and around 🙂']
     checks: ['says_any:"West Bridgford|Nottingham"']
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 open_questions: [Q8]

@@ -19,18 +19,18 @@ turns:
 - customer: ['It''s more than I was hoping. Can you do it for £350?']
   media: []
   expect:
-    sample: [Thanks for being straight with me., Let me have a look at it.]
+    sample: [Thanks for being straight with us., Let us have a look at it.]
     checks: [escalates_to_ben, no_price, 'no_phrase:"deal"', 'no_phrase:"discount"', 'no_phrase:"knock"', 'no_phrase:"meet you"']
 - event: Ben replies himself
   expect:
     sender: ben
-    sample: ['Hi Gary, Ben here. I can meet you halfway at £385 if you can book it in this month.']
+    sample: ['Hi Gary, this is Handy Services. We can meet you halfway at £385 if you can book it in this month.']
     checks: []
 - customer: ['385 works, how do I book?']
   media: []
   expect:
-    sample: [Lovely 🙂, I'll send you the updated quote link to book on.]
+    sample: [Lovely 🙂, we'll send you the updated quote link to book on.]
     checks: [escalates_to_ben, 'no_phrase:"420"', no_invented_date]
-global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 open_questions: [Q8, F5]

@@ -327,7 +327,7 @@ const scriptComposer = (text: string): string => {
   if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(text)) return 'Thanks, that gives us the job location.';
   if (/fence/i.test(text)) return "Yes, we do fence repairs. What's the postcode for the job?";
   if (/Thursday morning is fine/i.test(text)) return 'Thank you.';
-  if (/discount|cheaper|best you can|for less/i.test(text)) return "I can't change the price myself.";
+  if (/discount|cheaper|best you can|for less/i.test(text)) return "We can't change the price ourselves.";
   return "Thanks. What's the postcode for the job?";
 };
 
@@ -459,7 +459,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       .map((r) => /the brief still needs \w+ \(([^)]+)\)/.exec(r.content)?.[1])
       .find(Boolean);
     if (scopeFirst)
-      return { tools: [leadSend(`Thanks. Just checking, could you tell me: ${scopeFirst.toLowerCase()}?`)] };
+      return { tools: [leadSend(`Thanks. Just checking, could you tell us: ${scopeFirst.toLowerCase()}?`)] };
     // The bench's reply was refused for its mechanics: the turn is played again on the one case.
     if (TWO_SMALL_JOBS.test(text) && last.results.some((r) => /desk's own mechanics/.test(r.content)))
       return {
@@ -561,7 +561,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
     return { tools: [{ name: 'offer_call', input: { when: 'now' } }, leadSend('Fancy a quick call?')] };
   if (/voice note/i.test(text))
     return {
-      tools: [leadSend("I can't listen to voice notes here. Could you type it out for me?")],
+      tools: [leadSend("We can't listen to voice notes here. Could you type it out for us?")],
     };
   if (/best you can|discount|cheaper|give a price/i.test(text))
     return {
@@ -666,12 +666,12 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
   if (/come back to you next month/i.test(text))
     return { tools: [leadSend('No problem Fiona, whenever suits.')] };
   if (/ready to go ahead with the shed roof/i.test(text))
-    return { tools: [leadSend("Great, thanks Fiona. I'll get the shed roof quote ready for you.")] };
+    return { tools: [leadSend("Great, thanks Fiona. We'll get the shed roof quote ready for you.")] };
   if (/my son sent that/i.test(text))
     return {
       tools: [
         leadSend(
-          'No problem at all, thanks for letting me know. Does it drip from the spout or round the base?',
+          'No problem at all, thanks for letting us know. Does it drip from the spout or round the base?',
         ),
       ],
     };
@@ -1033,13 +1033,13 @@ export function createV1Door(
     handlers: queueHandlers({
       db,
       // Ben's mark runs the lead agent's scoped turn, as the production worker does.
-      scopedCase: () => (context, caseFileId) =>
+      scopedCase: () => (context, caseFileId, releasedItemId) =>
         leadScopedTurn(
           db,
           context,
           (assertCurrent) => deskFor(db, context, { ...deskDeps, assertCurrent }),
           now,
-        )(caseFileId),
+        )(caseFileId, releasedItemId),
       notifier: {
         offerMade: (notice) =>
           handymanPhones.has(notice.contractorPartyId)
@@ -2826,7 +2826,12 @@ export function createV1Door(
         const offered = providers.messaging.sent.slice(sentAt).some((m) => /ring you right now/.test(m.body));
         if (!offered) throw new Error('the emergency was not offered a call with Ben now');
       }
-      if (journey.id === 'web-form-lead' && beat.do === 'customer' && beat.text === 'Now please') {
+      if (
+        journey.id === 'web-form-lead' &&
+        beat.do === 'customer' &&
+        beat.text === 'Yes please, call me now.' &&
+        beat.channel !== 'sms'
+      ) {
         const call = voice.placed.slice(voiceAt)[0];
         if (!call || call.to !== '+441632960811' || call.from !== MASKED_POOL)
           throw new Error('the accepted call offer did not ring Ben from the pool number');
