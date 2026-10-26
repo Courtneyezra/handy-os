@@ -101,7 +101,6 @@ import {
   saveCaseFile,
   type CaseFile,
   type DeskLike,
-  type SafetyEmergencyKind,
   type DeskResult,
   type Party,
   type Role,
@@ -112,8 +111,8 @@ import {
 } from '@handy-os/desk';
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
-import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
-import { plainAcknowledgement, safetyEmergencyIn, type OpenCase } from '@handy-os/agents';
+import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
+import { plainAcknowledgement, safetyEmergencyIn, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
 import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {
@@ -218,13 +217,13 @@ export interface IntakeDeps {
   /**
    * The case router's own reply where the desk does not run: the which-job question, the greeting
    * line to a greeting alone, or the acknowledgement of an escalation, which for a safety emergency
-   * is the fixed safety line of `safety`'s kind (@handy-os/desk `SAFETY_LINES`, ruling 256).
+   * carries its fixed advice and the push to ring us.
    */
   routerReply?: (
     partyId: string,
     turnId: string,
     kind: RouterReplyKind,
-    safety?: SafetyEmergencyKind,
+    emergency?: Emergency,
     claim?: ClaimGuard,
     /** The live jobs a `question` asks between, so the question can name them (ruling 271). */
     jobIds?: readonly string[],
@@ -252,7 +251,7 @@ type Prepared =
         partyId: string;
         turnId: string;
         kind: RouterReplyKind;
-        safety?: SafetyEmergencyKind;
+        emergency?: Emergency;
         jobIds?: readonly string[];
       };
     }
@@ -429,7 +428,7 @@ async function readInboundTurn(
         prepared.routerReply.partyId,
         prepared.routerReply.turnId,
         prepared.routerReply.kind,
-        prepared.routerReply.safety,
+        prepared.routerReply.emergency,
         deps.claim,
         prepared.routerReply.jobIds,
       );
@@ -715,13 +714,12 @@ async function prepare(
     const decisionTurnId = (raised ?? pending?.turnIds)?.at(-1);
     const classification = decisionTurnId ? await recordedRouting(scope, decisionTurnId) : null;
     if (pending && decisionTurnId && classification?.attachment === 'ambiguous') {
-      const held = classification.escalations.length
-        ? await scope.tx
-            .select()
-            .from(turns)
-            .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, pending.turnIds)))
-        : [];
-      const safety = safetyEmergencyIn(held.map(turnWords).join('\n'))?.kind;
+      const held = await scope.tx
+        .select()
+        .from(turns)
+        .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, pending.turnIds)))
+        .orderBy(asc(turns.occurredAt), asc(turns.id));
+      const emergency = emergencyIn(held.map(turnWords).join('\n')) ?? undefined;
       return {
         go: false,
         outcome: { outcome: 'held_for_job', turnIds: pending.turnIds, jobIds: pending.jobIds },
@@ -729,7 +727,7 @@ async function prepare(
           partyId: from.partyId,
           turnId: decisionTurnId,
           kind: classification.escalations.length ? 'acknowledgement' : 'question',
-          ...(safety ? { safety } : {}),
+          ...(emergency ? { emergency } : {}),
           jobIds: pending.jobIds,
         },
       };
@@ -896,14 +894,16 @@ async function prepare(
     if (classification.attachment === 'ambiguous') {
       const jobIds = openCases.map((c) => c.ref.slice(5));
       const turnIds = burst.map((t) => t.id);
-      const safety = classification.escalations.length
-        ? safetyEmergencyIn(burst.map(turnWords).join('\n'))?.kind
-        : undefined;
+      const emergency = emergencyIn(burst.map(turnWords).join('\n')) ?? undefined;
       // The customer was told when the conversation's escalation opened; until Ben closes it, a later
       // message that names no one case waits with the one he has, on his one card, without the
       // acknowledgement again, as a case's own escalation does (desk.ts). A complaint and a safety
       // emergency still go.
-      if (classification.escalations.length && !safety && !classification.escalations.includes('complaint')) {
+      if (
+        classification.escalations.length &&
+        !emergency &&
+        !classification.escalations.includes('complaint')
+      ) {
         const card = await openConversationEscalation(scope, row.conversationId);
         const heldTurnId = card?.context.turnId;
         if (
@@ -940,7 +940,7 @@ async function prepare(
           partyId: from.partyId,
           turnId: burst.at(-1)!.id,
           kind: classification.escalations.length ? 'acknowledgement' : 'question',
-          ...(safety ? { safety } : {}),
+          ...(emergency ? { emergency } : {}),
           jobIds,
         },
       };

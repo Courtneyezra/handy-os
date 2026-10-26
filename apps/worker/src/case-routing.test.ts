@@ -11,7 +11,7 @@ import { customerInputSequence } from '@handy-os/comms';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM, emergencyIn } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   KNOWN_SUPPLIERS_SETTING,
@@ -1164,6 +1164,55 @@ it('reuses a prior case-linked router decision without writing the idempotency k
   expect(await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, first.partyId))).toHaveLength(
     1,
   );
+});
+
+it.each([
+  ["The front door won't lock", false],
+  ["The front door won't lock", true],
+  ['I locked myself out of the house', false],
+  ['I locked myself out of the house', true],
+] as const)('answers an ambiguous emergency %s with an existing escalation=%s', async (text, prior) => {
+  const phone = mobile();
+  await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
+  await writesIn(phone, 'A separate fence enquiry please');
+  await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
+  const unsure = worker(models(() => reading({ intent: 'unclear', confidence: 0.3 })));
+  if (prior) {
+    await writesIn(phone, 'I want them doing together please');
+    await workDeskQueue(t.db, business, unsure);
+  }
+  const count = sentTo(phone).length;
+  const incoming = await writesIn(phone, text);
+  const pass = await workDeskQueue(t.db, business, unsure);
+  expect(pass.turns.at(-1)?.outcome).toMatchObject({ outcome: 'held_for_job' });
+  const replies = sentTo(phone)
+    .slice(count)
+    .map((message) => message.body);
+  expect(replies).toHaveLength(1);
+  expect(replies[0]).toContain(ringUsLineText(business.businessPhone));
+  if (text.includes('front door')) expect(replies[0]).toContain(emergencyIn(text)!.advice);
+  expect(replies[0]).toContain('Which job is this about');
+  const replayed: unknown[] = [];
+  await handleInboundTurn(t.db, business, incoming.turnId, {
+    now,
+    quietMs: 0,
+    caseRouter: { client: models() },
+    desk: {
+      handleTurn: async () => {
+        throw new Error('must remain ambiguous');
+      },
+      clockPass: async () => {
+        throw new Error('must remain ambiguous');
+      },
+    },
+    routerReply: async (_party, _turn, _kind, emergency) => {
+      replayed.push(emergency);
+    },
+  });
+  expect(replayed).toEqual([emergencyIn(text)]);
 });
 
 it('an escalated burst that names no one case gets the safety line when it is a safety emergency', async () => {

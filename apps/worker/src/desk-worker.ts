@@ -13,6 +13,8 @@ import {
   type DeskDeps,
   type ModelLayer,
   type ProductLinkReader,
+  type Emergency,
+  CALL_ONLY_ADVICE,
 } from '@handy-os/agents';
 import {
   reconcilePendingSends,
@@ -44,8 +46,6 @@ import {
   DEFAULT_FIXED_LINES,
   whichJobLine,
   ringUsLineText,
-  SAFETY_LINES,
-  type SafetyEmergencyKind,
   type EnquiryLocation,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
@@ -449,22 +449,22 @@ export async function workDeskQueue(
             partyId: string,
             turnId: string,
             kind: RouterReplyKind,
-            safety?: SafetyEmergencyKind,
+            emergency?: Emergency,
             claim?: DeskClaimGuard,
             jobIds?: readonly string[],
           ) => {
             const question =
-              (kind === 'question' || safety) && jobIds?.length
+              (kind === 'question' || emergency) && jobIds?.length
                 ? whichJobLine(await withBusiness(db, context, (scope) => jobTitles(scope, jobIds)))
                 : DEFAULT_FIXED_LINES.which_job;
             // A safety emergency is told to ring us beside its safety line (ruling 273), and asked which
             // job it is about, so the conversation is not left waiting on Ben.
-            const ringUs = safety
+            const ringUs = emergency
               ? await withBusiness(db, context, (scope) => senderIdentityFor(scope, 'call'))
               : null;
-            const emergency = safety
+            const emergencyReply = emergency
               ? [
-                  SAFETY_LINES[safety],
+                  ...(!ringUs || !CALL_ONLY_ADVICE.has(emergency.kind) ? [emergency.advice] : []),
                   ...(ringUs ? [ringUsLineText(ringUs.address)] : []),
                   ...(jobIds && jobIds.length > 1 ? [question] : []),
                 ].join('\n\n')
@@ -479,11 +479,12 @@ export async function workDeskQueue(
                 toPartyId: partyId,
                 channel: 'whatsapp',
                 body:
-                  kind === 'question'
+                  emergencyReply ??
+                  (kind === 'question'
                     ? question
                     : kind === 'greeting'
                       ? DEFAULT_FIXED_LINES.greeting
-                      : (emergency ?? DEFAULT_FIXED_LINES.escalation_ack),
+                      : DEFAULT_FIXED_LINES.escalation_ack),
                 idempotencyKey: `case_${kind}:${turnId}`,
               },
               {
