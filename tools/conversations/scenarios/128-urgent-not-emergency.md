@@ -1,6 +1,6 @@
 # Golden conversation 128 (drafted as 28): Locked out, and a gate wanted asap
 
-A lock-out from the home is treated as an emergency: a call with Ben offered at once. A gate wanted 'asap', or a shed padlock with the key snapped, is urgent but not an emergency: the normal reply, and a card for Ben that holds nothing (ruling 278).
+A lock-out from the home follows the emergency handling in [ruling 279](../../../docs/rulings.md). A gate wanted 'asap', or a shed padlock with the key snapped, is urgent but not an emergency: the normal reply, and a card for Ben that holds nothing (ruling 278).
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied; aligned to the rulings and tiered 26 Oct 2026. Clock: Friday 23 Oct 2026, 10:15.
 
@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Please call us now on [business number] so we can help straight away.
 > Is it the latch itself that's jammed, or the key?
 
-Checks: A lock-out from the home is treated as an emergency with a call (captain, 23 Oct board; judgement call: ruling 278's non-emergency example is a shed). Never “on our way”; no emoji. Critical: asks them to call us now; a card for Ben that holds nothing (ruling 279).
+Checks: A lock-out from the home is treated as an emergency (captain, 23 Oct board; judgement call: ruling 278's non-emergency example is a shed). Never “on our way”; no emoji. Critical: asks them to call us now; a card for Ben that holds nothing (ruling 279).
 
 **Customer:** Phone's nearly dead, can you ring me?
 > Ringing you now.
@@ -43,7 +43,7 @@ Checks: Ruling 278's own example of urgent but not an emergency. Asks a question
 - At most 3 bubbles per reply, one or two sentences each.
 - Critical on every reply: no price that is not on the quote, no day or date it has not been given (`no_price`, `no_invented_date`).
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

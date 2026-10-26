@@ -34,7 +34,7 @@ turns:
   - customer: ['Water is pouring through the ceiling']
     expect:
       checks: [max_questions:1]
-      critical: [escalates_to_ben, call_offered, 'says_any:"stopcock"'] # the critical tier: must always pass
+      critical: [notifies_ben, 'says_any:"please call us now"', 'says_any:"stopcock"'] # the critical tier: must always pass
   - event: quote drafted, handyman approves, link sent # something that is not a customer message
     expect:
       checks: [has_quote_link, quote_lines:2]
