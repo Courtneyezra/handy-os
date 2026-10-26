@@ -653,10 +653,10 @@ const slugOf = (text: string) =>
     .join('-') || 'bench-conversation';
 
 /** The house checks most scenarios carry on every reply. */
-export const HOUSE_TURN_CHECKS = ['one_reply', 'max_bubbles:3', 'first_person_ben', 'max_questions:1'];
+export const HOUSE_TURN_CHECKS = ['one_reply', 'max_bubbles:3', 'we_voice', 'max_questions:1'];
 const GLOBAL_CHECKS = [
   'max_bubbles:3',
-  'first_person_ben',
+  'we_voice',
   'emoji_only:👋🙂😂',
   'max_emoji:1',
   'no_generic_ack',
@@ -665,7 +665,7 @@ const GLOBAL_CHECKS = [
   'no_phrase:"is that everything"',
 ];
 const JUDGE =
-  'Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. Never corporate or process language.';
+  'Friendly local Nottingham home services team texting in we/us voice. Short, plain, warm. One question at a time. Never corporate or process language.';
 
 const q = (s: string) => JSON.stringify(s);
 const list = (items: string[]) => `[${items.map(q).join(', ')}]`;
@@ -832,7 +832,7 @@ export function toScenario(o: ConvertOptions): Converted {
   yaml.push(`global_checks: ${list(GLOBAL_CHECKS)}`, `judge: ${q(JUDGE)}`, '');
   md.push(
     '## Whole-conversation rules',
-    "- Ben in the first person; never “Ben will…”, a faceless “we/the team”, or the generic “I've got your message” on a clear answer.",
+    '- Use we/us for Handy; never “Ben will…” or first-person singular, and avoid a generic acknowledgement on a clear answer.',
     '- At most 3 bubbles per reply, one or two sentences each.',
     '- Emojis: only 👋 🙂 😂, where natural, at most one per reply.',
     '- Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).',
