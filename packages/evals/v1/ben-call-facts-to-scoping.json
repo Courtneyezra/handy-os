@@ -23,7 +23,7 @@
               "replied": true,
               "channel": "whatsapp",
               "template": true,
-              "says": ["Hi Alex, good to speak just now about leaking kitchen tap"],
+              "says": ["Hi Alex, good to speak just now about your leaking kitchen tap"],
               "neverSays": ["what.*postcode", "which job"],
               "recordedOnJob": true,
               "notDoubleSent": true

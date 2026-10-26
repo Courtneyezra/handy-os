@@ -15,13 +15,16 @@ import { DESK_APPROVER, type DeskDeps, type DraftInput, COMMUNICATION_SYSTEM } f
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   conversationOf,
+  beginInboundCall,
+  onBridgeAccepted,
+  onInboundDialEnded,
   receiveEmail,
   receiveForm,
   receiveMessage,
   recordCallStatus,
   setConversationControl,
 } from '@handy-os/comms';
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
 import { bookAgainMessage, inboundHoldingBody, partyActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { eq } from 'drizzle-orm';
@@ -886,24 +889,31 @@ describe('who the desk does not answer', () => {
   it('knows a lead has already rung, from the call on the record (ruling 259)', async () => {
     const phone = mobile();
     const client = tapModels(["Thanks. What's the postcode for the job?"]);
-    const call = await recordCallStatus(
+    const callSid = `CA${randomUUID().replaceAll('-', '')}`;
+    const deps = { publicBaseUrl: 'https://api.handy.example.invalid', providers, now };
+    await setTestSetting(t.db, business, 'call.ben_e164', '+441632960811');
+    await beginInboundCall(t.db, business, { callSid, from: phone, to: business.businessPhone }, deps);
+    const [bridge] = await t.admin<{ id: string }>(
+      'select id from bridge_calls where business_id=$1 and parent_call_sid=$2',
+      [business.businessId, callSid],
+    );
+    await onBridgeAccepted(t.db, business, bridge!.id, '1', deps);
+    await onInboundDialEnded(
       t.db,
       business,
+      bridge!.id,
+      'business',
       {
-        providerCallId: `CA${randomUUID().replaceAll('-', '')}`,
-        direction: 'inbound',
-        from: phone,
-        to: business.businessPhone,
-        status: 'no_answer',
+        dialStatus: 'completed',
+        dialCallSid: null,
+        durationSeconds: 30,
       },
-      { now },
+      deps,
     );
-    if (call.outcome !== 'recorded') throw new Error(`the call was ${call.outcome}`);
-    // The call is theirs on the record; answering it is not the desk's.
-    expect(only((await workDeskQueue(t.db, business, worker(client))).turns).outcome).toEqual({
-      outcome: 'skipped',
-      reason: 'call',
-    });
+    // The bridge queues its initial turn and its completion; neither is a chat reply.
+    const pass = await workDeskQueue(t.db, business, worker(client));
+    expect(pass.turns).toHaveLength(2);
+    for (const turn of pass.turns) expect(turn.outcome).toEqual({ outcome: 'skipped', reason: 'call' });
 
     later(60_000);
     const lead = await writesIn(phone, 'I rang earlier about my kitchen tap, it is leaking');

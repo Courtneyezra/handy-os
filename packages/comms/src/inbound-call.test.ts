@@ -157,7 +157,7 @@ describe('Ben on an inbound call', () => {
     expect(reasons.filter((r) => r.startsWith('call_'))).toEqual(['call_back_now']);
     // Their WhatsApp window is open: Ben's own words go, once.
     expect(sentTo(phone).map((m) => m.body)).toContain(
-      'Sorry I missed your call, when suits for a call back? Or send me some photos or a quick video here.',
+      'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
     );
   });
 });

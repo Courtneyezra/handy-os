@@ -394,7 +394,7 @@ describe('after a customer rings in', () => {
         .slice(before)
         .map((m) => m.body),
     ).toEqual([
-      'Sorry I missed your call, when suits for a call back? Or send me some photos or a quick video here.',
+      'Sorry we missed your call, when suits for a call back? Or send us some photos or a quick video here.',
     ]);
   });
 

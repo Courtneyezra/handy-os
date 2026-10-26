@@ -40,6 +40,7 @@ import {
 import { openConversation } from '@handy-os/desk/testing';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { workDeskQueue } from './desk-worker';
+import { PASS_LIMIT } from './desk-queue';
 import { routeCallTurn } from './call-case-routing';
 import { classifyBurst } from './case-routing';
 import { handleCallTurn } from './post-call';
@@ -283,8 +284,19 @@ async function rings(
   return bridge!.id;
 }
 
-const work = (model: FakeModelClient) =>
-  workDeskQueue(t.db, business, { providers, now, caseRouter: true, desk: { client: model } });
+// Earlier tests route calls directly, leaving their queue work pending. Run every full batch so
+// the call under test is reached even when those earlier turns fill the worker's bounded pass.
+const work = async (model: FakeModelClient) => {
+  const deps = { providers, now, caseRouter: true, desk: { client: model } };
+  const result = await workDeskQueue(t.db, business, deps);
+  let count = result.turns.length;
+  while (count === PASS_LIMIT) {
+    const next = await workDeskQueue(t.db, business, deps);
+    result.turns.push(...next.turns);
+    count = next.turns.length;
+  }
+  return result;
+};
 
 async function decisionOf(bridgeId: string) {
   const [row] = await t.admin<{ payload: { arguments: Record<string, unknown> } }>(

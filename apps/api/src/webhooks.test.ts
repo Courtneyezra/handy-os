@@ -1051,7 +1051,7 @@ describe('the call bridge webhooks', () => {
       { DialCallStatus: 'no-answer' },
       { business: seeded.second, search: '?leg=assignee' },
     );
-    expect(await missed.text()).toContain('sent you a text');
+    expect(await missed.text()).toContain('Sorry we missed you. We have sent you a message.');
     const after = providers.messaging.sent.filter((message) => message.to === seeded.second.customerPhone);
     // The seeded customer wrote on WhatsApp within the day: Ben's own words go, not the template.
     expect(after.slice(before.length)).toEqual([
