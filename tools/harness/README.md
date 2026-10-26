@@ -39,6 +39,8 @@ checks ([`scoreboard.ts`](scoreboard.ts) says how). The scoping fixtures measure
 count in their own row and not in the finish line. A run passes when the finish line is met and every
 set it played passed: every golden scenario's checks, every scoping fixture's graders, and the sweep,
 which live is held to the finish line's rates and at the gate to every customer reaching it.
+A golden runner exception or a missing selected scenario result marks the golden set `error`;
+completed results from the other lanes are retained, but a successful subset cannot pass the set.
 
 ## Two tiers
 
@@ -101,7 +103,7 @@ run again.
 
 The founder's scoreboard page (`/founder/scoreboard`, beside Settings, for the founder and Ben) reads
 the latest run of each tier back from Langfuse's v2 observations API (the root spans of the last
-fortnight), or from a results directory (`HANDY_EVAL_RESULTS_DIR`)
+fortnight), or from `<HANDY_EVAL_RESULTS_DIR>/<run id>/scoreboard.json`
 where Langfuse is not configured (`packages/evals/src/scoreboard-source.ts`).
 
 ## A bug becomes a test
