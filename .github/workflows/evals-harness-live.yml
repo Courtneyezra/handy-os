@@ -7,7 +7,9 @@ name: Evaluation harness, live
 # `gh workflow run evals-harness-live.yml -f max_gbp=3`). Needs the OPENROUTER_API_KEY secret (the
 # product's gateway route, so photo and video description works) and the LANGFUSE_PUBLIC_KEY and
 # LANGFUSE_SECRET_KEY secrets, with LANGFUSE_BASE_URL as a repository variable when it is not the EU
-# cloud. Without a model key it says so and spends nothing.
+# cloud. The default small live proof costs about £1.85 under the £3 cap. A wider run requires
+# an explicit dispatch with a wider selection and higher max_gbp (a full live run is about £16).
+# Without a model key it says so and spends nothing.
 # Nightly live runs return once the captain sets an ongoing monthly eval budget and there is a shared durable spend ledger.
 on:
   workflow_dispatch:
@@ -18,6 +20,9 @@ on:
       sweep_limit:
         description: How many sweep customers, from the first (31 is every twist once)
         default: '31'
+      only:
+        description: IDs or prefixes, comma separated (empty plays all of the chosen sets)
+        default: '102-greeting-only,109-photo-and-video,125-electrical-danger,151-complaint,160-tv-bracket-link,s001-,s009-,s018-,s019-,s029-,scoping-tap-swap,scoping-hole-in-wall,scoping-three-shelves'
       sets:
         description: Which sets, comma separated
         default: golden,sweep,scoping
@@ -50,8 +55,9 @@ jobs:
       - if: steps.key.outputs.present == 'true'
         run: >-
           pnpm evals --tier live --concurrency 8 --out eval-results/harness/live
-          --sets "${SETS}" --sweep-limit "${SWEEP_LIMIT}" --max-run-gbp "${MAX_GBP}" --max-day-gbp "${MAX_GBP}"
+          --only "${ONLY}" --sets "${SETS}" --sweep-limit "${SWEEP_LIMIT}" --max-run-gbp "${MAX_GBP}" --max-day-gbp "${MAX_GBP}"
         env:
+          ONLY: ${{ inputs.only }}
           SETS: ${{ inputs.sets || 'golden,sweep,scoping' }}
           SWEEP_LIMIT: ${{ inputs.sweep_limit || '31' }}
           MAX_GBP: ${{ inputs.max_gbp || '3' }}

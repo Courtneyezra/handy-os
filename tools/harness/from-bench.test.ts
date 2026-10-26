@@ -8,6 +8,7 @@ import {
   convert,
   fromBenchMain,
   isDramaNumber,
+  learnFieldName,
   londonIso,
   newRewriteState,
   parseExport,
@@ -471,4 +472,62 @@ describe('postcode district preservation', () => {
       expect(persona.persona.goal).toContain('LN1 1AA');
     },
   );
+});
+
+describe('explicit names in every case', () => {
+  const messages = [
+    'my name is qorvin zindle',
+    'qorvin zindle here',
+    'Thanks, qorvin zindle',
+    'Hi qorvin zindle, can you help?',
+  ];
+
+  it.each(messages)('rewrites and independently detects %s', (message) => {
+    for (const original of [message, message.toUpperCase()]) {
+      expect(scanForLeftovers(original).some((item) => item.kind === 'name')).toBe(true);
+      const rewritten = rewriteDetails(original, newRewriteState());
+      expect(rewritten.toLowerCase()).not.toMatch(/qorvin|zindle/);
+      expect(scanForLeftovers(rewritten)).toEqual([]);
+    }
+  });
+
+  it('learns contact fields regardless of case for later mentions', () => {
+    for (const field of ['qorvin zindle', 'QORVIN ZINDLE', 'Qorvin Zindle']) {
+      const state = newRewriteState();
+      learnFieldName(field, state);
+      expect(rewriteDetails('qorvin zindle needs a tap fixed', state)).toBe(
+        'amira testwell needs a tap fixed',
+      );
+    }
+  });
+
+  it.each(['scenario', 'persona'] as const)('writes only synthetic explicit names as %s', async (as) => {
+    const dir = tempDir();
+    const file = join(dir, 'bench-2026-10-26.md');
+    writeFileSync(file, EXPORT.replace('Hi, my kitchen tap is dripping.', messages.join(' ⏎ ')));
+    const lines: string[] = [];
+    expect(
+      await fromBenchMain(
+        [
+          file,
+          '--conversation',
+          '1',
+          '--as',
+          as,
+          '--dir',
+          dir,
+          '--personas',
+          join(dir, 'personas.json'),
+          '--write',
+        ],
+        (line) => lines.push(line),
+      ),
+    ).toBe(0);
+    const output = readdirSync(dir)
+      .filter((name) => name !== 'bench-2026-10-26.md')
+      .map((name) => readFileSync(join(dir, name), 'utf8'))
+      .join('\n');
+    expect(output).not.toBe('');
+    expect((lines.join('\n') + output).toLowerCase()).not.toMatch(/qorvin|zindle/);
+  });
 });

@@ -230,7 +230,7 @@ const NOT_NAMES = new Set(
 const STREET_WORDS = new Set(ALL_SUFFIXES.toLowerCase().split('|'));
 
 const looksLikeName = (word: string) =>
-  /^[A-Z][a-z'-]+$/.test(word) && !NOT_NAMES.has(word.toLowerCase().replace(/'s$/, ''));
+  /^[a-z][a-z'-]+$/i.test(word) && !NOT_NAMES.has(word.toLowerCase().replace(/'s$/, ''));
 
 /** The name in a candidate of one or two words, or null: capitalised words, not common ones, not a street. */
 function nameIn(candidate: string, after: string): string | null {
@@ -263,15 +263,17 @@ const RE_INTRO = new RegExp(
   'gi',
 );
 /** "X here", at the start of a message or after a greeting. */
-const RE_HERE = /([A-Z][a-z'-]+(?:[ \t]+[A-Z][a-z'-]+)?)[ \t]+here\b/g;
+const RE_HERE = /([A-Z][a-z'-]+(?:[ \t]+[A-Z][a-z'-]+)?)[ \t]+here\b/gi;
 /** A sign-off at the end of a message: "Thanks, X". */
 const RE_SIGN_OFF = new RegExp(
   `\\b(?:thanks|thank you|thankyou|many thanks|cheers|regards|kind regards|best wishes|best|ta|thx|speak soon|from)[ \\t]*[,!.-]*\\s+(${NAME_WORDS})[ \\t]*[.!]*\\s*$`,
   'gi',
 );
 /** Someone addressed by name: "Hi X", "Thanks X" (Ben greeting a customer by their profile name). */
-const RE_ADDRESSED =
-  /\b(?:hi|hello|hiya|hey|morning|afternoon|evening|thanks|thank you|cheers|dear|lovely|sorry)[ \t]*,?[ \t]+([A-Za-z][a-z'-]+)\b/gi;
+const RE_ADDRESSED = new RegExp(
+  `\\b(?:hi|hello|hiya|hey|morning|afternoon|evening|thanks|thank you|cheers|dear|lovely|sorry)[ \\t]*,?[ \\t]+(${NAME_WORDS})\\b`,
+  'gi',
+);
 
 /** Learn the personal names a text introduces, so they are replaced wherever they appear. */
 export function learnNames(text: string, state: RewriteState): void {
@@ -296,7 +298,7 @@ export function learnNames(text: string, state: RewriteState): void {
   }
   for (const m of text.matchAll(RE_ADDRESSED)) {
     const name = nameIn(m[1]!, text.slice(m.index + m[0].length));
-    if (name && !name.includes(' ')) learnName(state, name);
+    if (name) learnName(state, name);
   }
 }
 
@@ -305,7 +307,7 @@ export function learnFieldName(value: string, state: RewriteState): void {
   const words = value
     .replace(/[`"*\\]/g, ' ')
     .split(/\s+/)
-    .filter((w) => /^[A-Z][a-z'-]+$/.test(w) && !NOT_NAMES.has(w.toLowerCase()))
+    .filter(looksLikeName)
     .slice(0, 3);
   if (words.length) learnName(state, words.join(' '));
 }
@@ -419,6 +421,9 @@ const mask = (s: string) => `${s.slice(0, 2)}… (${s.length} characters)`;
  */
 export function scanForLeftovers(text: string, names: readonly string[] = []): Leftover[] {
   const found: Leftover[] = [];
+  const introduced = newRewriteState();
+  learnNames(text, introduced);
+  const introducedNames = [...introduced.map.keys()].map((key) => key.slice(5));
   text.split('\n').forEach((line, i) => {
     const add = (kind: Leftover['kind'], value: string) =>
       found.push({ kind, line: i + 1, masked: mask(value) });
@@ -438,9 +443,17 @@ export function scanForLeftovers(text: string, names: readonly string[] = []): L
     const normalized = line.replace(/[_-]/g, ' ');
     for (const name of new Set([
       ...COMMON_NAMES,
+      ...introducedNames,
       ...names.map((n) => n.toLowerCase().replace(/[_-]/g, ' ')),
     ])) {
-      if ([...FIRST_NAMES, ...SURNAMES].some((synthetic) => synthetic.toLowerCase() === name)) continue;
+      if (
+        name
+          .split(/\s+/)
+          .every((word) =>
+            [...FIRST_NAMES, ...SURNAMES].some((synthetic) => synthetic.toLowerCase() === word),
+          )
+      )
+        continue;
       const re = new RegExp(`(?<![a-z])${escapeRe(name).replace(/ /g, '[ \\t]+')}(?![a-z])`, 'gi');
       for (const m of normalized.matchAll(re)) add('name', m[0]);
     }

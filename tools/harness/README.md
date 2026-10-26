@@ -76,7 +76,10 @@ fixtures playing alongside the conversations.
 or `gh workflow run evals-harness-live.yml -f max_gbp=3`), for when a batch of messaging work lands.
 It needs the repository secrets `OPENROUTER_API_KEY`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`,
 and the variable `LANGFUSE_BASE_URL` when Langfuse is not the EU cloud. Each dispatch is capped by
-`max_gbp`, default £3. Nightly live runs return once the captain sets an ongoing monthly eval budget
+`max_gbp`, default £3. Its default `only` selection plays the small live proof (five goldens, five
+sweep personas and three scoping fixtures), projected about £1.85. A wider run is an explicit
+dispatch with a wider `only` selection and a higher `max_gbp`; an empty `only` plays all of the
+chosen sets, and a full live run is about £16. Nightly live runs return once the captain sets an ongoing monthly eval budget
 and there is a shared durable spend ledger. Without a model key it says so and spends nothing.
 
 ## Output
