@@ -90,7 +90,7 @@ export interface Route extends Omit<RouterOutput, 'exception'> {
   /** The intent the router named for this turn; null when it could not classify it (X30) or failed. */
   intent: Intent | null;
   /** Every subject the turn asked about, primary first. */
-  asks: Array<{ intent: Intent; asked: string; preference?: boolean }>;
+  asks: Array<{ intent: Intent; asked: string; preference?: boolean; priceNegotiation?: boolean }>;
   /**
    * The lanes this turn routes to, at most two, from the lane registry. Named `subjects` for the
    * specialists and the composer that read it.

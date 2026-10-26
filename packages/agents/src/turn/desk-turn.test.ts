@@ -89,21 +89,34 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
-  it('answers a discount on the lead lane with the fixed line and no agent call', async () => {
-    const { door } = leadDoor([]);
-    const { file } = openConversation({
-      text: 'Please fix my tap',
-      personId: door.personOf(DRAMA_PHONE),
-      at: '2026-10-20T09:30:00Z',
-    });
-    file.stage = 'quoted';
-    file.job.quoteRef = 'quote-discount';
-    door.store.put(file);
-    const told = await door.message({ from: DRAMA_PHONE, text: 'Any discount?' });
-    expect(told.received.join(' ')).toContain('Flex and Relax');
-    expect(told.file.held).toEqual([]);
-    expect(agentCalls(door)).toEqual([]);
-  });
+  it.each(['Any discount?', "It's more than I was hoping. Can you do it for £350?"])(
+    'answers a discount on the lead lane with the fixed line and no agent call: %s',
+    async (text) => {
+      const { door } = leadDoor([], {}, () => false, {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'paying',
+              turnKind: 'question',
+              exception: 'money',
+              asks: [{ intent: 'paying', words: text, priceNegotiation: true }],
+            }),
+        },
+      });
+      const { file } = openConversation({
+        text: 'Please fix my tap',
+        personId: door.personOf(DRAMA_PHONE),
+        at: '2026-10-20T09:30:00Z',
+      });
+      file.stage = 'quoted';
+      file.job.quoteRef = 'quote-discount';
+      door.store.put(file);
+      const told = await door.message({ from: DRAMA_PHONE, text });
+      expect(told.received.join(' ')).toContain('Flex and Relax');
+      expect(told.file.held).toEqual([]);
+      expect(agentCalls(door)).toEqual([]);
+    },
+  );
 
   it('with no number of its own, offers an emergency the call at once on the lead lane, at any hour, and rings Ben on their yes (ruling 256; the captain: offer then ring)', async () => {
     const rings: string[] = [];
@@ -2404,6 +2417,19 @@ describe('an emergency written to us (ruling 273)', () => {
     if (!recorded.ok) throw new Error(recorded.reason);
     door.store.put(file);
   }
+
+  it('bridges an explicit call request on the first emergency beside the safety line and push', async () => {
+    const { door, cards, rings } = emergencyDoor();
+    const told = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Water is pouring through the ceiling. Can you ring me?',
+    });
+    expect(told.received.join(' ')).toContain(SAFETY_LINES.water);
+    expect(told.received.join(' ')).toContain(RING_US);
+    expect(rings).toHaveLength(1);
+    expect(cards).toHaveLength(1);
+    expect(told.file.callOffer).toMatchObject({ state: 'taken' });
+  });
 
   it('a leak over WhatsApp: the stopcock and the push to ring us, a card that holds nothing, and the next message is scoped', async () => {
     const asked = 'Well done. Is it the pipe itself or a joint that is leaking?';

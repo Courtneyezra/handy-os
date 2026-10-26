@@ -92,6 +92,7 @@ import {
   hasQuotedOrInvoicedJob,
   noteScopingBegun,
   joinEscalation,
+  asksForCall,
   raiseEscalation,
   open,
   openConversationEscalation,
@@ -228,6 +229,7 @@ export interface IntakeDeps {
     claim?: ClaimGuard,
     /** The live jobs a `question` asks between, so the question can name them (ruling 271). */
     jobIds?: readonly string[],
+    callRequested?: boolean,
   ) => Promise<void>;
 }
 
@@ -254,6 +256,7 @@ type Prepared =
         kind: RouterReplyKind;
         emergency?: Emergency;
         jobIds?: readonly string[];
+        callRequested?: boolean;
       };
     }
   | {
@@ -432,6 +435,7 @@ async function readInboundTurn(
         prepared.routerReply.emergency,
         deps.claim,
         prepared.routerReply.jobIds,
+        prepared.routerReply.callRequested,
       );
     return prepared.outcome;
   }
@@ -736,7 +740,7 @@ async function prepare(
           partyId: from.partyId,
           turnId: decisionTurnId,
           kind: classification.escalations.length ? 'acknowledgement' : 'question',
-          ...(emergency ? { emergency } : {}),
+          ...(emergency ? { emergency, callRequested: asksForCall(held.map(turnWords).join('\n')) } : {}),
           jobIds: pending.jobIds,
         },
       };
@@ -957,7 +961,7 @@ async function prepare(
           partyId: from.partyId,
           turnId: burst.at(-1)!.id,
           kind: classification.escalations.length ? 'acknowledgement' : 'question',
-          ...(emergency ? { emergency } : {}),
+          ...(emergency ? { emergency, callRequested: asksForCall(burst.map(turnWords).join('\n')) } : {}),
           jobIds,
         },
       };

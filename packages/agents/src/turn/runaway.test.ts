@@ -93,6 +93,14 @@ describe('the runaway guard (no daily cap: the captain, 26 Oct 2026)', () => {
     expect(runawayIn(file, last, at)).toMatch(/replies in/);
   });
 
+  it('does not mistake availability and a callback request for an automatic reply', () => {
+    const { file, last, at } = conversation(
+      [["I'm out of the office until three; can you ring me after that?", '']],
+      1000,
+    );
+    expect(runawayIn(file, last, at)).toBeNull();
+  });
+
   it('trips on an out-of-office auto-responder at once', () => {
     const { file, last, at } = conversation(
       [['Automatic reply: I am out of the office until Monday.', '']],

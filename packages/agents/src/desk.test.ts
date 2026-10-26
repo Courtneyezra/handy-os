@@ -864,7 +864,12 @@ describe('canonical request dispositions', () => {
 });
 
 describe('a discount ask (ruling 271)', () => {
-  it.each(['Can you do it for £350?', 'Any discount on that?', "That's a bit steep, can you do it cheaper?"])(
+  it.each([
+    'Can you do it for £350?',
+    'Any discount on that?',
+    "That's a bit steep, can you do it cheaper?",
+    "It's more than I was hoping. Can you do it for £350?",
+  ])(
     'answers %s itself: the price holds, the cheaper dates are named, nothing is held for Ben',
     async (words) => {
       const door = tapDoor(['Thanks for asking.'], {
@@ -874,7 +879,9 @@ describe('a discount ask (ruling 271)', () => {
               intent: 'paying',
               exception: 'money',
               turnKind: 'question',
-              asks: [{ intent: 'paying', words }],
+              asks: [
+                { intent: 'paying', words, priceNegotiation: words.includes('instalments') ? false : true },
+              ],
             }),
         },
       });
@@ -897,7 +904,9 @@ describe('a discount ask (ruling 271)', () => {
             intent: 'paying',
             exception: 'money',
             turnKind: 'question',
-            asks: [{ intent: 'paying', words }],
+            asks: [
+              { intent: 'paying', words, priceNegotiation: words.includes('instalments') ? false : true },
+            ],
           }),
       },
     });

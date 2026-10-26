@@ -21,7 +21,7 @@ import {
   unresolvedJobHolds,
   sendMessage,
 } from '@handy-os/comms';
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { createFakeProviders, createFakeVoiceProvider, type FakeProviders } from '@handy-os/comms/testing';
 import {
   ROUTER_LOW_CONFIDENCE_SETTING,
   inboundHoldingBody,
@@ -1353,4 +1353,62 @@ it.each([
   ).toHaveLength(1);
   await workDeskQueue(t.db, business, worker(client));
   expect(sentTo(phone)).toHaveLength(count + 1);
+});
+
+it('bridges an ambiguous emergency callback beside its safety reply and preserves the callback on replay', async () => {
+  const phone = mobile();
+  await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
+  await writesIn(phone, 'A separate fence enquiry please');
+  await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
+  await withBusiness(t.db, business, async (scope) => {
+    await writeSetting(scope, { key: 'call.ben_e164', value: '+441632960811', by: systemActor('test') });
+    await writeSetting(scope, {
+      key: 'call.pool_numbers',
+      value: ['+447700900996'],
+      by: systemActor('test'),
+    });
+  });
+  const voice = createFakeVoiceProvider();
+  const count = sentTo(phone).length;
+  const incoming = await writesIn(phone, 'Water is pouring through the ceiling. Can you ring me?');
+  const client = models(() => reading({ intent: 'unclear', confidence: 0.3 }));
+  await workDeskQueue(t.db, business, {
+    ...worker(client),
+    bridge: { voice, providers, now, publicBaseUrl: 'https://api.handy.example.invalid' },
+  });
+  expect(
+    sentTo(phone)
+      .slice(count)
+      .map((message) => message.body)
+      .join(' '),
+  ).toContain(SAFETY_LINES.water);
+  expect(
+    sentTo(phone)
+      .slice(count)
+      .map((message) => message.body)
+      .join(' '),
+  ).toContain(ringUsLineText(business.businessPhone));
+  expect(voice.placed).toHaveLength(1);
+  expect(voice.placed[0]).toMatchObject({ to: '+441632960811' });
+  const requests: boolean[] = [];
+  await handleInboundTurn(t.db, business, incoming.turnId, {
+    now,
+    quietMs: 0,
+    caseRouter: { client },
+    desk: {
+      handleTurn: async () => {
+        throw new Error('must remain ambiguous');
+      },
+      clockPass: async () => {
+        throw new Error('must remain ambiguous');
+      },
+    },
+    routerReply: async (_party, _turn, _kind, _emergency, _claim, _jobs, callRequested) => {
+      requests.push(!!callRequested);
+    },
+  });
+  expect(requests).toEqual([true]);
 });

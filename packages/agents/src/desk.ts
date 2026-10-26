@@ -1450,13 +1450,15 @@ export class Desk implements DeskLike {
       );
 
     if (
-      asksForDiscount(turn.body) &&
+      (classifiedRoute?.asks.length
+        ? classifiedRoute.turnKind === 'question' &&
+          classifiedRoute.asks.every((ask) => ask.priceNegotiation === true)
+        : asksForDiscount(turn.body)) &&
       !gasSafety &&
       !asksIfRealPerson(turn.body) &&
       !turn.media.length &&
       !turn.unopened?.length &&
       (classifiedRoute?.exceptions ?? []).every((exception) => exception === 'money') &&
-      (classifiedRoute?.asks.length ?? 0) <= 1 &&
       !(
         file.callOffer?.state === 'offered' &&
         readOfferAnswer(turn.body, file.callOffer, {
@@ -4533,7 +4535,7 @@ export class Desk implements DeskLike {
     if (!accepted && !fresh) return null;
     const offerDeps = (await this.callOfferSwitch()).deps;
     const at = this.now();
-    if (accepted) {
+    const bridgeEmergency = async (): Promise<DeskResult | null> => {
       if (!offerDeps) return null;
       if (ctx.escalation.length)
         this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
@@ -4561,7 +4563,8 @@ export class Desk implements DeskLike {
           this.nothing(file, party.personId, runId, calls, 'emergency held for Ben', 'hold'),
         );
       }
-      recordRungNow(standing!, at, rung.bridgeId, turn.id);
+      const offer = file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: true, slots: [] });
+      recordRungNow(offer, at, rung.bridgeId, turn.id);
       this.recordCallAction(file, turn, rung.bridgeId);
       return this.offerLineAlone(
         file,
@@ -4571,7 +4574,8 @@ export class Desk implements DeskLike {
         callOfferLine('call_offer_now', CALL_NOW_LINE),
         this.nothing(file, party.personId, runId, calls, `emergency bridged to Ben: bridge ${rung.bridgeId}`),
       );
-    }
+    };
+    if (accepted && !fresh) return bridgeEmergency();
     const written = fresh!;
     await this.emergencyCard(file, turn, written);
     // The router's safety and urgency for it are answered here and on Ben's card; anything graver
@@ -4624,6 +4628,11 @@ export class Desk implements DeskLike {
       offer.emergency = true;
       if (number) offer.ringUs = true;
       else delete offer.ringUs;
+    }
+    if (asksForCall(turn.body)) {
+      const called = await bridgeEmergency();
+      if (called) return called;
+      this.holdFor(file, 'callback', 'emergency: the customer asked Ben to ring', { turn });
     }
     return result;
   }

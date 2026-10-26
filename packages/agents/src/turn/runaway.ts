@@ -20,7 +20,7 @@ export const RUNAWAY_ECHO_MIN_LENGTH = 20;
 
 /** The wording of an automatic reply: an out-of-office, an auto-responder, an unmonitored inbox. */
 export const RE_AUTO_RESPONDER =
-  /\b(?:auto(?:mated|matic)?[- ]?(?:reply|response|responder|message)|out of (?:the )?office|this is an automated|this (?:message|mailbox|inbox|number) is (?:not monitored|unmonitored)|do not reply to this|i am (?:currently )?(?:away|out of the office) (?:until|from|on))\b/i;
+  /\b(?:auto(?:mated|matic)?[- ]?(?:reply|response|responder|message)|this is an automated (?:message|reply|response)|this (?:message|mailbox|inbox|number) is (?:not monitored|unmonitored)|do not reply to this)\b/i;
 
 const plain = (text: string) =>
   text

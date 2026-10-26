@@ -24,7 +24,14 @@ export const routerOutputSchema = z.object({
   intent: z.enum(INTENTS).nullable(),
   /** Every subject the turn asks about, primary first, each with the customer's own words for it. */
   asks: z
-    .array(z.object({ intent: z.enum(INTENTS), words: z.string(), preference: z.boolean().optional() }))
+    .array(
+      z.object({
+        intent: z.enum(INTENTS),
+        words: z.string(),
+        preference: z.boolean().optional(),
+        priceNegotiation: z.boolean().optional(),
+      }),
+    )
     .max(6),
   proposedStage: z.enum(STAGES),
   party: z.enum(PARTIES),

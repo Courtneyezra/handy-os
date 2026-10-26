@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 /**
  * The desk as the worker runs it: the turn loop of @handy-os/agents with the real gate behind it.
  *
@@ -27,6 +27,7 @@ import {
   sendHoldingReply,
   sendMessage,
   senderIdentityFor,
+  placeBenCall,
   type Providers,
   type BridgeDeps,
   type CustomerMediaDeps,
@@ -43,6 +44,8 @@ import {
   approvedScopeJobIds,
   raiseQuoteReview,
   threadHoldOfParty,
+  asksForCall,
+  raiseException,
   DEFAULT_FIXED_LINES,
   whichJobLine,
   ringUsLineText,
@@ -397,6 +400,43 @@ export async function workDeskQueue(
   await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
   await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
   const threshold = communicationThreshold(deps.desk?.communicationThreshold);
+  const placeEmergencyCallback = async (turnId: string, claim?: DeskClaimGuard, requested = false) => {
+    const [source] = await withBusiness(db, context, (scope) =>
+      scope.tx
+        .select({ conversationId: schema.turns.conversationId, body: schema.turns.body })
+        .from(schema.turns)
+        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId))),
+    );
+    if (!source) throw new Error('the emergency turn is missing');
+    if (!requested && !asksForCall(source.body)) return;
+    const called = deps.bridge?.voice
+      ? await placeBenCall(
+          db,
+          context,
+          { conversationId: source.conversationId, jobId: null, runId: `emergency:${turnId}:call_now` },
+          {
+            ...deps.bridge,
+            providers: deps.providers,
+            now: deps.now,
+            ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+          },
+        )
+      : { ok: false };
+    if (!called.ok)
+      await withBusiness(db, context, async (scope) => {
+        await claim?.assertCurrent(scope);
+        await raiseException(scope, {
+          kind: 'held',
+          reason: 'callback',
+          key: `held:emergency_callback:${turnId}`,
+          conversationId: source.conversationId,
+          jobId: null,
+          context: {},
+          by: systemActor('case_router'),
+          at: deps.now?.() ?? new Date(),
+        });
+      });
+  };
   const queueDeps: QueueDeps = {
     classifyCommunication: (turnId, claim) =>
       classifyInboundCommunication(db, context, turnId, {
@@ -452,6 +492,7 @@ export async function workDeskQueue(
             emergency?: Emergency,
             claim?: DeskClaimGuard,
             jobIds?: readonly string[],
+            callRequested?: boolean,
           ) => {
             const question =
               (kind === 'question' || emergency) && jobIds?.length
@@ -493,6 +534,7 @@ export async function workDeskQueue(
                 ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
               },
             );
+            if (emergency && callRequested) await placeEmergencyCallback(turnId, claim, true);
           },
         }
       : {}),
@@ -504,6 +546,23 @@ export async function workDeskQueue(
               now: deps.now,
               ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
             });
+            if (reply.emergency) {
+              const [source] = await withBusiness(db, context, (scope) =>
+                scope.tx
+                  .select({ id: schema.turns.id })
+                  .from(schema.turns)
+                  .where(
+                    and(
+                      eq(schema.turns.businessId, scope.businessId),
+                      eq(schema.turns.conversationId, reply.conversationId),
+                      eq(schema.turns.direction, 'inbound'),
+                    ),
+                  )
+                  .orderBy(desc(schema.turns.occurredAt), desc(schema.turns.id))
+                  .limit(1),
+              );
+              if (source) await placeEmergencyCallback(source.id, claim);
+            }
           },
         }
       : {}),
