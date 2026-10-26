@@ -34,7 +34,7 @@ import {
   type DeskResult,
   type OpenException,
 } from '@handy-os/desk';
-import { watchCustomerWaiting } from './customer-waiting';
+import { HANDYMAN_WAITING_MS, watchCustomerWaiting } from './customer-waiting';
 import { MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
@@ -111,10 +111,13 @@ async function openCase() {
 }
 
 /** Two live jobs for her, each accepted and held by a handyman. */
-async function liveJobs(customerPartyId: string): Promise<string[]> {
+async function liveJobs(customerPartyId: string, count = 2): Promise<string[]> {
   return withBusiness(t.db, business, async (scope) => {
     const ids: string[] = [];
-    for (const contractorPartyId of [business.parties.contractor, business.parties.vatContractor]) {
+    for (const contractorPartyId of [business.parties.contractor, business.parties.vatContractor].slice(
+      0,
+      count,
+    )) {
       const jobId = randomUUID();
       await scope.tx.insert(schema.jobs).values({
         id: jobId,
@@ -244,6 +247,88 @@ describe('the stall watch', () => {
     const cleared = await watch(1_000);
     expect(cleared).toEqual({ raised: [], cleared: [answer.turnId] });
     expect(await stallCards(customer.conversationId)).toEqual([]);
+  });
+
+  it('keeps a pending send covered until the provider accepts it', async () => {
+    nextDay();
+    const customer = await openCase();
+    const answer = await writesIn(customer.phone, 'Can you confirm?');
+    const message = {
+      sender: 'system.case_router' as const,
+      preparedThrough: answer.turnId,
+      approver: systemActor('case_router'),
+      toPartyId: customer.partyId,
+      channel: 'whatsapp' as const,
+      body: 'Thanks, we will confirm.',
+      idempotencyKey: `test-pending:${answer.turnId}`,
+    };
+    await withBusiness(t.db, business, async (scope) => {
+      const turnId = randomUUID();
+      await scope.tx.insert(schema.turns).values({
+        id: turnId,
+        businessId: scope.businessId,
+        conversationId: customer.conversationId,
+        direction: 'outbound',
+        channel: 'whatsapp',
+        status: 'pending',
+        sendPendingAt: now(),
+        body: message.body,
+        approver: message.approver,
+        retentionClass: 'conversation',
+        occurredAt: now(),
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: message.approver,
+        subjectId: turnId,
+        payload: {
+          conversationId: customer.conversationId,
+          direction: 'outbound',
+          channel: 'whatsapp',
+          sender: message.sender,
+        },
+        idempotencyKey: message.idempotencyKey,
+      });
+    });
+    expect((await watch(PAST_BOUND)).raised).toEqual([answer.turnId]);
+    expect(await stallCards(customer.conversationId)).toHaveLength(1);
+    expect((await watch(PAST_BOUND + 1_000)).cleared).toEqual([]);
+    expect(await stallCards(customer.conversationId)).toHaveLength(1);
+    await sendMessage(
+      t.db,
+      business,
+      {
+        ...message,
+        idempotencyKey: `test-recovered:${answer.turnId}`,
+      },
+      { providers, now },
+    );
+    expect((await watch(PAST_BOUND + 2_000)).cleared).toEqual([answer.turnId]);
+  });
+
+  it('bounds a handyman handoff using offer hours and raises only one card', async () => {
+    nextDay();
+    clock = new Date('2026-11-15T19:50:00Z').getTime();
+    const customer = await openCase();
+    await liveJobs(customer.partyId, 1);
+    const question = await writesIn(customer.phone, 'What time will you arrive?');
+    const pass = await runDeskQueue(t.db, business, { desk: noDesk, now, quietMs: 0 });
+    expect(pass.turns).toContainEqual(
+      expect.objectContaining({
+        turnId: question.turnId,
+        outcome: expect.objectContaining({ outcome: 'routed' }),
+      }),
+    );
+    expect((await watch(HANDYMAN_WAITING_MS - 1_000)).raised).toEqual([]);
+    expect((await watch(12 * 60 * 60_000)).raised).toEqual([]);
+    expect((await watch(12 * 60 * 60_000 + 29 * 60_000)).raised).toEqual([]);
+    expect((await watch(12 * 60 * 60_000 + 30 * 60_000)).raised).toEqual([question.turnId]);
+    expect((await stallCards(customer.conversationId))[0]?.context.recovery).toMatchObject({
+      turnId: question.turnId,
+      failureCode: 'with_the_handyman',
+    });
+    expect((await watch(12 * 60 * 60_000 + 31 * 60_000)).raised).toEqual([]);
+    expect(await stallCards(customer.conversationId)).toHaveLength(1);
   });
 
   it('leaves a turn that was answered alone', async () => {

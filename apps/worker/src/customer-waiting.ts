@@ -8,8 +8,8 @@
  *   a card      a card on Ben's desk about the conversation raised after it, an open one that names
  *               it, or the message held for Ben to put on one of the customer's live jobs;
  *   a silence   a no-reply the product rules allow (`NO_REPLY_ALLOWED`): a plain thanks or ok, a known
- *               supplier's number or a system SMS (the contact pre-filter), a masked relay, a turn on a
- *               live job routed to its handyman, or a customer who has opted out of all contact.
+ *               supplier's number or a system SMS (the contact pre-filter), a masked relay, or a
+ *               customer who has opted out of all contact.
  *
  * Anything else is a stall, whatever caused it: the router read the answer as nobody's case, the
  * desk decided nothing, a guard refused, the pass keeps failing or never settles. The watch does not
@@ -32,6 +32,8 @@ import {
   raiseCustomerWaiting,
   resolveException,
 } from '@handy-os/desk';
+import { DEFAULT_OFFER_CLOCK } from '@handy-os/orchestration';
+import { isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
 import { optOutsOfParty } from '@handy-os/identity';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte, ne, or, sql } from 'drizzle-orm';
 import { roleOf } from './desk-intake';
@@ -46,18 +48,16 @@ export const STALL_WATCH_INTERVAL_MS = 20_000;
 /** How far back the watch looks: a turn older than this was settled, or carded, long ago. */
 export const STALL_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
-/**
- * The intake's settlements that are a deliberate no-reply by the product's rules. A routed turn is
- * the handyman's: the live job is theirs, and the desk does not answer for them.
- */
+/** The intake's settlements that are a deliberate no-reply by the product's rules. */
 export const NO_REPLY_ALLOWED: ReadonlySet<string> = new Set([
   'acknowledgement',
   'prefiltered',
   'masked_relay',
   'not_a_customer',
   'call',
-  'routed',
 ]);
+
+export const HANDYMAN_WAITING_MS = 30 * 60_000;
 
 export interface StallWatchPass {
   /** Turns a card was raised for, one per conversation. */
@@ -85,7 +85,7 @@ export async function watchCustomerWaiting(
     const held = await heldForBen(scope);
     for (const [conversationId, pending] of byConversation) {
       if (open.some((row) => row.conversationId === conversationId && isStallCard(row))) continue;
-      const stalled = await firstStalled(scope, pending, { open, held });
+      const stalled = await firstStalled(scope, pending, { open, held }, now);
       if (!stalled) continue;
       const files = await openCaseFilesOf(scope, stalled.partyId, true);
       const file = files.find((f) => f.conversationId === conversationId) ?? null;
@@ -110,6 +110,7 @@ interface Waiting {
   jobId: string | null;
   partyId: string;
   seq: number;
+  occurredAt: Date;
 }
 
 type OpenCard = Awaited<ReturnType<typeof listOpenExceptions>>[number];
@@ -156,6 +157,7 @@ async function unanswered(scope: BusinessScope, now: Date): Promise<Waiting[]> {
   const rows = await scope.tx
     .select({
       id: turns.id,
+      occurredAt: turns.occurredAt,
       conversationId: turns.conversationId,
       jobId: turns.jobId,
       partyId: partyIdentifiers.partyId,
@@ -204,6 +206,7 @@ async function unanswered(scope: BusinessScope, now: Date): Promise<Waiting[]> {
       and(
         eq(turns.businessId, scope.businessId),
         eq(turns.direction, 'outbound'),
+        inArray(turns.status, ['sent', 'delivered']),
         inArray(turns.conversationId, [...new Set(rows.map((row) => row.conversationId))]),
       ),
     )
@@ -222,6 +225,7 @@ async function firstStalled(
   scope: BusinessScope,
   pending: readonly Waiting[],
   visible: Visible,
+  now: Date,
 ): Promise<(Waiting & { lastReason: string }) | null> {
   const partyId = pending[0]!.partyId;
   if (NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, partyId))) return null;
@@ -243,6 +247,14 @@ async function firstStalled(
     if (settled && settled !== 'already_handled') carried = settled;
     if (reason && NO_REPLY_ALLOWED.has(reason)) continue;
     if (await carded(scope, turn, visible)) continue;
+    if (reason === 'routed') {
+      if (
+        !isWithinClock(now, DEFAULT_OFFER_CLOCK) ||
+        workingMillisBetween(turn.occurredAt, now, DEFAULT_OFFER_CLOCK) < HANDYMAN_WAITING_MS
+      )
+        continue;
+      return { ...turn, lastReason: 'with_the_handyman' };
+    }
     const lastReason =
       conversation?.control === 'human' ? 'with_a_person' : (reason ?? (await queueState(scope, turn.id)));
     return { ...turn, lastReason };
@@ -356,6 +368,7 @@ async function clearAnswered(scope: BusinessScope, now: Date): Promise<string[]>
           eq(turns.businessId, scope.businessId),
           eq(turns.conversationId, row.conversationId),
           eq(turns.direction, 'outbound'),
+          inArray(turns.status, ['sent', 'delivered']),
           gt(events.seq, source.seq),
         ),
       )
