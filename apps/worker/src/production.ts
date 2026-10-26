@@ -202,17 +202,18 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
   const system = openSystemPool(config.databaseUrl);
-  const { providers, bridge, media, voiceNotes, files, scoping, handlers, materialsImport } = workerComposition(
-    handle.db,
-    config,
-    undefined,
-    env,
-    () => deskDeps.leadNudges,
-    () => (context, caseFileId, releasedItemId) =>
-      leadScopedTurn(handle.db, context, (assertCurrent) =>
-        deskFor(handle.db, context, { ...deskDeps, assertCurrent }),
-      )(caseFileId, releasedItemId),
-  );
+  const { providers, bridge, media, voiceNotes, files, scoping, handlers, materialsImport } =
+    workerComposition(
+      handle.db,
+      config,
+      undefined,
+      env,
+      () => deskDeps.leadNudges,
+      () => (context, caseFileId, releasedItemId) =>
+        leadScopedTurn(handle.db, context, (assertCurrent) =>
+          deskFor(handle.db, context, { ...deskDeps, assertCurrent }),
+        )(caseFileId, releasedItemId),
+    );
   let started = false;
   const server = startHealthServer({
     port: config.workerPort,

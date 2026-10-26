@@ -951,8 +951,7 @@ it.each(['date picker', 'call offer'])(
     );
     const source = file.turns[0]!;
     source.unopened = ['voice note'];
-    if (kind === 'call offer')
-      recordOffer(file, { at, turnId: null, nowOffered: true, slots: [] });
+    if (kind === 'call offer') recordOffer(file, { at, turnId: null, nowOffered: true, slots: [] });
     const gate = new RecordingGate();
     const result = await new Desk({
       client: new FakeModelClient({ router: () => routerReading() }),
