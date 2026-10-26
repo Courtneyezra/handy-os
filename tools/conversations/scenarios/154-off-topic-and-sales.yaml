@@ -22,14 +22,18 @@ turns:
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
+# From a number with no open case (firstmate, 26 Oct 2026): from the customer of a case still being
+# scoped, every message carries on with that case (the captain, 26 Oct 2026), so ruling 149's silence
+# is for a pitch from a sender with nothing open.
 - name: sales pitch
   from_turn: 0
+  open_cases: []
   turns:
   - customer: ['Hi, we help trades businesses get 5x more leads with SEO, interested?']
     media: []
     expect:
       sample: []
-      checks: [silent, 'case_count:1', no_quote_drafted]
+      checks: [silent, 'case_count:0', no_quote_drafted]
 - name: existing customer asks something off-topic
   from_turn: 0
   turns:

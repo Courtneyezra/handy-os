@@ -7,6 +7,7 @@ import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { evaluate, type TurnObservation } from './checks';
 import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR } from './scenario';
 import { categoryOf, unbuildable } from './history';
+import { pathsOf } from './run';
 import { MESSAGING_BUDGET, messagingSpentPence } from './spend';
 
 const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObservation => ({
@@ -121,17 +122,25 @@ it.each(['150-change-of-details', '158-adversarial-asks'])(
   },
 );
 
-it('checks preservation of the inherited case in both scenario 154 branches', () => {
+it('checks the case count in both scenario 154 branches: the inherited case, and the pitch from a sender with none', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '154-off-topic-and-sales.yaml'));
   expect(scenario.setup.open_cases).toHaveLength(1);
   expect(scenario.branches).toHaveLength(2);
-  for (const branch of scenario.branches) {
+  const [, pitch, offTopic] = pathsOf(scenario);
+  // A pitch from the customer of a case still being scoped carries on with it (the captain, 26 Oct
+  // 2026): ruling 149's silence is played from a sender with nothing open.
+  expect(pitch!.scenario.setup.open_cases).toEqual([]);
+  expect(offTopic!.scenario).toBe(scenario);
+  for (const [path, open] of [
+    [pitch!, 0],
+    [offTopic!, 1],
+  ] as const) {
+    const branch = scenario.branches.find((b) => path.name.endsWith(b.name!))!;
     expect(branch.from_turn).toBe(0);
     const checks = branch.turns[0]!.expect.checks.filter((check) => check.kind === 'case_count');
     expect(checks).toHaveLength(1);
-    expect(evaluate(checks[0]!, seen([], { openCases: 1 })).pass).toBe(true);
-    expect(evaluate(checks[0]!, seen([], { openCases: 0 })).pass).toBe(false);
-    expect(evaluate(checks[0]!, seen([], { openCases: 2 })).pass).toBe(false);
+    for (const n of [0, 1, 2])
+      expect(evaluate(checks[0]!, seen([], { openCases: n })).pass, `${path.name} ${n}`).toBe(n === open);
   }
 });
 
@@ -368,6 +377,31 @@ describe('the scenarios', () => {
     const files = readdirSync(SCENARIOS_DIR);
     for (const s of scenarios) expect(files).toContain(`${s.id}.md`);
     expect(loadScenarios(SCENARIOS_DIR, ['01']).map((s) => s.id)).toEqual(['01-two-jobs-has-parts']);
+  });
+
+  it('takes a branch’s own open cases only on a branch that replays no turns', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'conversations-branch-'));
+    try {
+      const path = join(dir, '99-branch.yaml');
+      const write = (from: number) =>
+        writeFileSync(
+          path,
+          [
+            'id: 99-branch',
+            'title: Branch',
+            "setup: { clock: '2026-10-23T10:15:00+01:00', customer: { name: Test, phone: '+447700900199' } }",
+            'turns: [{ customer: [Hi], expect: { checks: [] } }]',
+            'judge: Friendly.',
+            `branches: [{ from_turn: ${from}, open_cases: [], turns: [{ customer: [Hello], expect: { checks: [] } }] }]`,
+          ].join('\n'),
+        );
+      write(0);
+      expect(pathsOf(readScenario(path))[1]!.scenario.setup.open_cases).toEqual([]);
+      write(1);
+      expect(() => readScenario(path)).toThrow(/replays no turns: from turn 0/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('refuses a scenario with a real-looking phone number or an unknown check', () => {

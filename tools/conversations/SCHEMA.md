@@ -82,7 +82,9 @@ exit code and the run's status) until the captain answers and the line is remove
 ### Branches
 
 `from_turn: N` plays turns 1 to N of the main path, then the branch's own turns in place of the rest;
-`from_turn: 0` replaces the whole conversation. Each branch has a `name`.
+`from_turn: 0` replaces the whole conversation. Each branch has a `name`. A branch from turn 0 may
+carry its own `open_cases`, built in place of `setup.open_cases` for that path (`[]` for a sender with
+nothing open).
 
 ## How the runner plays it
 

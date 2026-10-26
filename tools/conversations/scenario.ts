@@ -316,15 +316,23 @@ export const ScenarioFile = z
           from_turn: z.number().int().min(0),
           name: z.string().optional(),
           title: z.string().optional(),
+          /** What the customer already has on this path in place of `setup.open_cases`; only from turn 0. */
+          open_cases: z.array(z.unknown()).optional(),
           turns: z.array(turn).min(1),
         }),
       )
       .default([]),
   })
   .superRefine((s, ctx) => {
-    for (const b of s.branches)
+    for (const b of s.branches) {
       if (b.from_turn > s.turns.length)
         ctx.addIssue({ code: 'custom', message: `a branch from turn ${b.from_turn} is past the last turn` });
+      if (b.open_cases && b.from_turn !== 0)
+        ctx.addIssue({
+          code: 'custom',
+          message: 'a branch with its own open cases replays no turns: from turn 0',
+        });
+    }
     const paths = [s.turns, ...s.branches.map((b) => [...s.turns.slice(0, b.from_turn), ...b.turns])];
     for (const turns of paths)
       turns.forEach((t, i) => {

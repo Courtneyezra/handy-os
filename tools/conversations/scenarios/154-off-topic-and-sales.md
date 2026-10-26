@@ -15,12 +15,14 @@ Checks: A laughing emoji where it fits (captain, 23 Oct). at most 2 bubbles; ask
 
 ## Branch: sales pitch
 
-_Instead of the turn above, with the same alcove-shelves case already on record._
+_Instead of the turn above, from a number with nothing open. From the customer of a case still being
+scoped, every message carries on with that case (the captain, 26 Oct 2026), so the silence is for a
+pitch from a sender with no open case (firstmate, 26 Oct 2026)._
 
 **Customer:** Hi, we help trades businesses get 5x more leads with SEO, interested?
 _(Nothing is sent back.)_
 
-Checks: Send nothing; it joins Ben's one-tap close list (ruling 149). nothing sent; the existing open case is preserved (1 open case); no quote drafted.
+Checks: Send nothing; it joins Ben's one-tap close list (ruling 149). nothing sent; no case is opened (0 open cases); no quote drafted.
 
 ## Branch: existing customer asks something off-topic
 
