@@ -789,7 +789,8 @@ const drama = z
   .regex(/^\+44(?:7700900|1632960)\d{3}$/, 'test phone numbers are in Ofcom drama ranges only');
 
 /** A bench persona as the JSON file holds it: the Persona shape, with an id `b###-<slug>`. */
-export const BenchPersona: z.ZodType<Persona> = z.strictObject({
+export const BenchPersona = z.strictObject({
+  reviewed: z.boolean(),
   id: z.string().regex(/^b\d{3}(?:-[a-z0-9-]+)?$/, 'a bench persona id is b### or b###-<slug>'),
   name: z.string().min(1),
   phone: drama,
@@ -811,14 +812,16 @@ export const BenchPersona: z.ZodType<Persona> = z.strictObject({
   scripted: z.record(z.string().regex(/^\d+$/), z.string()),
 });
 
+export type BenchPersonaRecord = z.infer<typeof BenchPersona>;
+
 /**
  * The bench personas in a JSON file (an array); none when the file is missing. A file that does not
  * read as personas, or an id or number already taken, is refused rather than skipped.
  */
-export function loadBenchPersonas(
+export function readBenchPersonaRecords(
   path: string = BENCH_PERSONAS_FILE,
   taken: Persona[] = BUILT_IN,
-): Persona[] {
+): BenchPersonaRecord[] {
   if (!existsSync(path)) return [];
   const parsed = z.array(BenchPersona).safeParse(JSON.parse(readFileSync(path, 'utf8')));
   if (!parsed.success)
@@ -834,6 +837,18 @@ export function loadBenchPersonas(
     phones.add(p.phone);
   }
   return parsed.data;
+}
+
+export function loadBenchPersonas(
+  path: string = BENCH_PERSONAS_FILE,
+  taken: Persona[] = BUILT_IN,
+): Persona[] {
+  const records = readBenchPersonaRecords(path, taken);
+  if (records.some((record) => !record.reviewed))
+    throw new Error(
+      `${path}: draft bench personas must be reviewed before loading; set reviewed: true after human review`,
+    );
+  return records;
 }
 
 /** The built-in personas, then the bench's from `path`. */

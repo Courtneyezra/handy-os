@@ -25,36 +25,42 @@ prior case. Use the full id to select one of these scenarios; `--only 166` selec
 
 ## From a bench conversation
 
-A bug found on the bench becomes a scenario the same day:
+A bug found on the bench becomes a draft scenario or persona the same day. A real customer's
+words must never be committed unreviewed.
 
 ```sh
-pnpm evals:from-bench <export.md> --conversation 3 --as scenario --id shower-quote-stall   # print it
-pnpm evals:from-bench <export.md> --conversation 3 --as scenario --id shower-quote-stall --write
+pnpm evals:from-bench <export.md> --conversation 3 --as scenario --id shower-quote-stall \
+  --names "Qorvin Eldric Zindle,Qorvin" --addresses "14 Rosewood Avenue,Rosewood Avenue"
+# Add --write to save the draft; use --as persona for a sweep persona.
+# If there are no names or street addresses to declare:
+pnpm evals:from-bench <export.md> --conversation 1 --as scenario --none-declared
 ```
 
-It reads the export's `## Conversation N` table: each run of customer messages is one turn's burst,
-Ben's replies after it are its `sample`, and a reply carrying a quote link is the `handyman approves`
-event. Every phone number, email address, postcode, street address, personal name, reference and
-link is rewritten to an invented one first, the same original to the same invented value each time
-(`rewriteDetails` in `tools/harness/from-bench.ts`). The original is never printed, written or kept.
-Postcode districts the harness cannot locate become the out-of-area synthetic postcode `LN1 1AA`,
-so unsupported locations remain out of area.
+The operator declares every real name and street address, including full names and any shorter
+forms used elsewhere, through `--names` and `--addresses` (comma separated). Contact name fields
+in the export are declarations too. Without a declaration or the explicit `--none-declared`
+acknowledgement, conversion refuses to run. Declared details are replaced deterministically,
+case-insensitively with Unicode whole-word boundaries, longest matches first.
 
-Use `--names "Qorvin Zindle,Another Name"` to supply identifying names the export did not introduce,
-and `--addresses "Example House,Another Building"` for addresses needing an explicit replacement.
-Names in explicit introductions, greetings, sign-offs and contact fields are matched in any case,
-including Unicode letters. Street addresses are rewritten and scanned in any case, with or without
-a house number; descriptive clauses such as "It's sparking badly" stay intact.
-The final scan checks numbers, email addresses and postcodes, plus learned names, a built-in list of
-common UK first names and surnames, supplied names and numbered street addresses. Name and numbered
-street checks are case-insensitive and cover metadata as well as messages, for both scenario and
-persona output. Unresolved matches block printing and writing; the error identifies the kind and
-location without printing the original detail. Supply additional identifying names before converting.
+The tool automatically rewrites only phone numbers, email addresses, UK postcodes, links and
+quote/thread references. It never guesses which words are names or streets. Descriptions such as
+"It's sparking badly" and "My door won't close" stay intact. Postcode districts the harness cannot
+locate become the out-of-area synthetic postcode `LN1 1AA`, so unsupported locations remain out
+of area. The final scan checks declared details and reliable patterns in messages and metadata,
+and refuses to print or write when any remain. Undeclared names and addresses can remain:
+review every word before committing, and expand the declarations and regenerate when needed.
 
-`--write` adds `2NN-<slug>.yaml` and `.md` at the next free number from 200, with the clock of the
-first message, an invented customer, the house checks on every turn and a `# TODO` where the check
-that pins the bug goes. The samples are what the bench sent: correct them to good replies.
-`--title` sets the title; without `--id` the slug comes from the first message.
+It reads the export's `## Conversation N` table: each run of customer messages is one turn's
+burst, Ben's replies after it are its `sample`, and a reply carrying a quote link is the
+`handyman approves` event. `--write` adds `2NN-<slug>.yaml` and `.md` at the next free number
+from 200, marked `DRAFT: review before committing`, with the first message's clock, an invented
+customer, house checks and TODOs for the bug's checks. Correct the samples to good replies and
+remove the draft marker only after human review. `--title` sets the title; without `--id` the slug
+comes from the first message.
+
+Persona output has `reviewed: false`. The sweep loader refuses it until a human reviews every
+word and sets `reviewed: true`; missing approval also fails. More drafts can be appended before
+review. Drafts belong in a private working location until reviewed, never in a commit.
 
 ## What is real and what is fake
 

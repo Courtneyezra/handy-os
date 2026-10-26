@@ -114,5 +114,14 @@ tier; the [evals guide](../../packages/evals/README.md) owns its data-source con
 
 ## A bug becomes a test
 
-Every bug found on the bench or later becomes a golden scenario or a sweep customer the same day,
-with the real details rewritten: `pnpm evals:from-bench` ([how](../conversations/README.md#from-a-bench-conversation)).
+Every bug found on the bench or later becomes a draft golden scenario or sweep customer the same
+day through `pnpm evals:from-bench`
+([how](../conversations/README.md#from-a-bench-conversation)). A real customer's words must never be
+committed unreviewed. Declare all names and street addresses with `--names` and `--addresses`,
+including shorter forms; contact name fields count as declarations. If there are none, explicitly
+pass `--none-declared`. The tool automatically rewrites only phones, emails, UK postcodes, links
+and references. It replaces declared names and addresses without guessing from job descriptions,
+and rejects remaining declared details or reliable patterns before output. Undeclared details
+require human review. Scenario files carry a draft marker; personas have `reviewed: false` and
+cannot load in the sweep until a human reviews them and sets `reviewed: true`. Review every word
+before committing any draft.
