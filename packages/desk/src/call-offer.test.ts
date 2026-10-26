@@ -265,6 +265,8 @@ describe('who is offered, and when', () => {
     "The bathroom door won't lock",
     'The ceiling needs painting',
     "I'm not locked out, I just need a new key cut",
+    // The sweep's s012: a negation reaches every hazard it lists.
+    "Front plate's cracked, still works fine, not hot or sparking.",
   ])('keeps an ordinary or negated emergency in normal intake: %s', (body) => {
     expect(emergencyCallNeeded(body)).toBe(false);
     expect(emergencySafetyAdvice(body)).toBeNull();

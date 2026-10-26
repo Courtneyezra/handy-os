@@ -436,15 +436,11 @@ describe('the questions still open', () => {
 describe('the guards over open questions', () => {
   const benchCase = () =>
     leadCase({ thread: bench, brief: odd('replace toilet seat; hang picture'), questionsAsked: 2 });
-  const send = async (text: string, c = benchCase(), trigger?: 'scoped') =>
-    (
-      await runLeadTool(
-        'send_message',
-        { text, template: null },
-        ALL,
-        toolContext(c, trigger ? { trigger } : {}),
-      )
-    ).refused;
+  const send = async (text: string, c = benchCase(), trigger?: 'scoped', readied = false) => {
+    const ctx = toolContext(c, trigger ? { trigger } : {});
+    if (readied) ctx.effects.push({ kind: 'transition', to: 'ready', autonomy: 'auto' });
+    return (await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused;
+  };
 
   it('refuses to say the quote will follow while a question is open', async () => {
     expect(
@@ -462,9 +458,15 @@ describe('the guards over open questions', () => {
         'Yes, both together on one visit. Just checking, will you be supplying the new toilet seat?',
       ),
     ).toBeUndefined();
-    // Once nothing is open, or Ben marked it scoped, the quote may follow.
+    // Once nothing is open and the case has moved to ready on this turn, or Ben marked it scoped,
+    // the quote may follow.
     expect(
-      await send('Lovely, the quote will follow.', { ...benchCase(), settledQuestions: ['q4.1', 'q4.2'] }),
+      await send(
+        'Lovely, the quote will follow.',
+        { ...benchCase(), settledQuestions: ['q4.1', 'q4.2'] },
+        undefined,
+        true,
+      ),
     ).toBeUndefined();
     expect(await send('Lovely, the quote will follow.', benchCase(), 'scoped')).toBeUndefined();
   });
@@ -787,6 +789,11 @@ describe('a price asked while scoping is open', () => {
       }),
       { ports: gatePort },
     );
+    // The gate passes, but the quote is promised only once the case has moved to ready (the sweep's s013).
+    expect((await runLeadTool('send_message', { text: PROMISE, template: null }, ALL, done)).refused).toMatch(
+      /the quote is promised only once the case has moved to ready on this turn/,
+    );
+    done.effects.push({ kind: 'transition', to: 'ready', autonomy: 'auto' });
     expect(
       (await runLeadTool('send_message', { text: PROMISE, template: null }, ALL, done)).refused,
     ).toBeUndefined();

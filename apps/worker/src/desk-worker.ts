@@ -291,7 +291,15 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       ? {
           lead:
             deps.desk?.lead ??
-            leadAgentFor(db, context, deps.now, deps.leadNudges, deps.assertCurrent, deps.readProductLink),
+            leadAgentFor(
+              db,
+              context,
+              deps.now,
+              deps.leadNudges,
+              deps.assertCurrent,
+              deps.readProductLink,
+              deps.locatePostcode,
+            ),
         }
       : {}),
     threadHold: async (_file, partyId) =>

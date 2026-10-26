@@ -178,6 +178,27 @@ export function rankCandidates(candidates: readonly MatchCandidate[]): MatchCand
 }
 
 /**
+ * Whether a point is inside the area of anyone who still works here, whatever the work: where it is
+ * not, no job there can be offered to anybody, and the desk says Ben will come back to the customer
+ * rather than that a quote will follow.
+ */
+export async function anyoneCovers(scope: BusinessScope, location: LatLng): Promise<boolean> {
+  const profiles = await scope.tx
+    .select()
+    .from(contractorProfiles)
+    .where(eq(contractorProfiles.businessId, scope.businessId));
+  for (const profile of profiles) {
+    if (profile.baseLatitude === null || profile.baseLongitude === null) continue;
+    const distance = distanceMiles(location, {
+      latitude: profile.baseLatitude,
+      longitude: profile.baseLongitude,
+    });
+    if (distance <= profile.radiusMiles && (await isEngaged(scope, profile.partyId))) return true;
+  }
+  return false;
+}
+
+/**
  * The handymen a job could go to, best first. Empty when nobody fits or `jobNeeds` yields no skill:
  * a job nobody has scoped or placed cannot be matched to anybody. An unknown service location goes to the operator.
  */

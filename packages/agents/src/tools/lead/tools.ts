@@ -89,8 +89,16 @@ const RE_QUOTE_CONTENT =
   /\b(?:is|isn'?t|is not|are|aren'?t|are not|be|was|were|comes?|come)\s+(?:all |already |not |also |usually |normally |typically |generally )?(?:included|covered|extra|additional|part of the (?:quote|price|job|cost)|in the (?:quote|price)|on top)\b|\b(?:price|quote|cost|figure|total|that|this|it|which)\s+(?:only |also |just )?(?:covers|includes|excludes|doesn'?t (?:cover|include)|does not (?:cover|include)|won'?t (?:cover|include)|will not (?:cover|include))\b/i;
 
 /** The first claim about the business a sentence makes, or null; with the quote read, what it covers is the quote's. */
-function businessClaimIn(sentence: string, quoteRead: boolean): string | null {
+const claimWords = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ');
+
+/**
+ * The first claim about the business in a sentence that no approved entry already makes in the same
+ * words: "we can supply" stands on the materials entry's "We can supply the materials", cited or not
+ * (the sweep, 26 Oct 2026). A claim no entry makes still needs one.
+ */
+function businessClaimIn(sentence: string, quoteRead: boolean, approved: readonly string[] = []): string | null {
   for (const match of sentence.matchAll(new RegExp(RE_BUSINESS_CLAIM.source, 'gi'))) {
+    if (approved.some((words) => claimWords(words).includes(claimWords(match[0])))) continue;
     const prefix = sentence
       .slice(0, match.index)
       .split(/[,;:?!]|\b(?:and|but|or)\b/i)
@@ -380,6 +388,13 @@ export function hasWords(bubble: string): boolean {
 }
 const RE_EMOJI = /\p{Extended_Pictographic}(?:\uFE0F)?/gu;
 
+/**
+ * Words standing in for a message, not a message: a staged "placeholder" bubble once reached a
+ * customer (the sweep's s011), as could an unfilled token or a bracketed gap.
+ */
+const RE_PLACEHOLDER =
+  /\bplaceholder\b|\bTODO\b|\bTBC\b|\blorem ipsum\b|\[(?:\.\.\.|…|insert\b[^\]]*|[A-Z][A-Z_ ]{2,})\]|\{\{?[a-z_]+\}?\}|<(?:insert|your|name|date)\b[^>]*>/i;
+
 /** What is wrong with a reply's emojis, or null. */
 export function emojiProblem(
   text: string,
@@ -573,8 +588,33 @@ function weekdayOf(date: string): string {
   return WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()]!;
 }
 
-/** What a reply says about dates and times that the diary did not give this turn, or null. */
+/** Days, dates and day words: a reply never names one the diary did not give, even in the customer's words. */
+const RE_DAY_WORDS =
+  /\b(?:(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?|today|tomorrow|tonight|next|this|\d{1,2}(?:st|nd|rd|th)|january|february|march|april|may|june|july|august|september|october|november|december|\d{4}-\d{2}-\d{2})\b/i;
+
+/**
+ * What a reply says about dates and times that the diary did not give this turn, or null. A time,
+ * period or figure the customer said first ("after 6", "weekends", "35/45") may be said back to them;
+ * a day or date never is (the sweep, 26 Oct 2026).
+ */
 export function undiariedDate(text: string, ctx: LeadToolContext): string | null {
+  const theirs = ctx.leadCase.thread
+    .filter((m) => m.from === 'customer')
+    .map((m) => m.text.toLowerCase().replace(/\s+/g, ' '))
+    .join('\n');
+  let rest = text;
+  for (let tries = 0; tries < 8; tries++) {
+    const found = diaryWordIn(rest, ctx);
+    const said = found?.toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!found || !said || RE_DAY_WORDS.test(said) || !theirs.includes(said)) return found;
+    const at = rest.toLowerCase().indexOf(found.toLowerCase());
+    if (at === -1) return found;
+    rest = `${rest.slice(0, at)} ${rest.slice(at + found.length)}`;
+  }
+  return diaryWordIn(rest, ctx);
+}
+
+function diaryWordIn(text: string, ctx: LeadToolContext): string | null {
   const offer = ctx.effects.find((e) => e.kind === 'offer_call');
   const words = [
     'one',
@@ -605,7 +645,9 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
       (_match, part: string, direction: string, hour: string) =>
         `${direction === 'to' ? (Number(hour) + 11) % 12 || 12 : hour}:${direction === 'to' ? (part === 'quarter' ? '45' : '30') : part === 'quarter' ? '15' : '30'}`,
     )
-    .replace(/(?<=\d)\s*(?:to|till|until)\s*(?=\d)/g, '-');
+    .replace(/(?<=\d)\s*(?:to|till|until)\s*(?=\d)/g, '-')
+    // A greeting is not a time: "Morning, yes that's something we do".
+    .replace(/(^|[.!?\n]\s*)(?:good\s+)?(?:morning|afternoon|evening)\b(?=\s*[,!.\n-]|\s*$)/g, '$1');
   let remaining = sentencesOf(normalized.replace(new RegExp(RE_FIGURE.source, 'gi'), ''))
     .filter((sentence) => !(offer?.kind === 'offer_call' && isCallInvitation(sentence, offer.when)))
     .join(' ')
@@ -696,7 +738,9 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
   if (unsupportedMay) return unsupportedMay[0];
   return (
     RE_DATE_TIME_DURATION.exec(remaining)?.[0] ??
-    /\b(?:(?<!for )now|today|tomorrow|yesterday|tonight|mornings?|afternoons?|evenings?|noon|midnight|midday|lunchtime|weekends?|fortnight|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}|\d{1,2}:\d{2}|\d{1,2}(?:st|nd|rd|th))\b|\bo'?clock\b|\bhalf an hour\b/i.exec(
+    // "Now" is a time only for something done at once ("we could come round now", "leave the house
+    // now"), never in "I've got everything I need now".
+    /(?<=\b(?:come|coming|be (?:there|with you|round)|pop (?:round|over|by)|visit|start|arrive|leave|get out|evacuate|turn|switch|shut|open|call|ring|phone)\b[^.?!]{0,20})\bnow\b|\b(?:today|tomorrow|yesterday|tonight|mornings?|afternoons?|evenings?|noon|midnight|midday|lunchtime|fortnight|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|\d{4}-\d{2}-\d{2}|(?:0?[1-9]|[12]\d|3[01])[/.](?:0?[1-9]|1[0-2])(?![\d/.])|\d{1,2}:\d{2}|\d{1,2}(?:st|nd|rd|th))\b|\bo'?clock\b|\bhalf an hour\b/i.exec(
       remaining,
     )?.[0] ??
     null
@@ -1159,10 +1203,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `one reply is at most ${BUBBLE_CEILING} bubbles and yours already has ${bubblesOf(staged.text).length}: stop calling tools and give your closing answer`,
       );
-    const thin = bubblesOf(text).find((bubble) => !hasWords(bubble));
+    const thin = bubblesOf(text).find((bubble) => !hasWords(bubble) || RE_PLACEHOLDER.test(bubble));
     if (thin !== undefined)
       return refuse(
-        `"${thin}" is not a message: every bubble needs words (a lone ${ALLOWED_EMOJIS.join(' ')} aside)`,
+        `"${thin}" is not a message: every bubble needs words of its own (a lone ${ALLOWED_EMOJIS.join(' ')} aside), never a placeholder; to change what is staged, send the whole reply again from its first bubble`,
       );
     if (sentencesOf(text).length > MAX_REPLY_SENTENCES)
       return refuse(`keep it to ${MAX_REPLY_SENTENCES} sentences or fewer`);
@@ -1216,7 +1260,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       text.replace(/\s+/g, ' '),
     );
     const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
-    const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
+    // A figure an approved entry states ("£2 million public liability") is the business's own, cited
+    // or not: only a price the quote did not give is refused (the sweep's s024).
+    const approvedPence = new Set(known.flatMap((entry) => figuresIn(entry.words)));
+    const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p) && !approvedPence.has(p));
     if (figures.length)
       return refuse(
         'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
@@ -1347,6 +1394,20 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `the quote cannot follow yet: the customer has not answered ${listed(open)}. Ask the one that matters most, as a reminder, instead of saying the quote will follow; if their messages answer it, mark it with update_brief settled_questions first`,
       );
+    // The quote is promised only on the turn the case moved to ready: a move the gate refused, or a
+    // reply staged before the move, leaves the customer waiting on a quote that never comes (the
+    // sweep's s013). Where nobody can be offered the job, Ben comes back to them instead (s048).
+    const readied = ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
+    if (c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && !readied && RE_QUOTE_PROMISE.test(text)) {
+      if (ctx.ports.gate?.(c.brief, c).pass)
+        return refuse(
+          'the quote is promised only once the case has moved to ready on this turn: call transition to ready first, then send this; if transition is refused, ask for what it says is missing instead of saying the quote will follow',
+        );
+    }
+    if (readied && ctx.state.uncovered && RE_QUOTE_PROMISE.test(text))
+      return refuse(
+        'nobody can be offered work at this postcode yet, so the quote cannot follow on its own: say you have what you need and will come back to them, not that the quote will follow',
+      );
     // The price is promised only when nothing is open: the gate too, whatever the questions asked so far.
     const unscoped =
       c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && RE_QUOTE_PROMISE.test(text)
@@ -1366,7 +1427,13 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
                 sentence.trim(),
               ),
           )
-          .map((sentence) => businessClaimIn(sentence, ctx.state.quotePence.length > 0))
+          .map((sentence) =>
+            businessClaimIn(
+              sentence,
+              ctx.state.quotePence.length > 0,
+              known.map((entry) => entry.words),
+            ),
+          )
           .find(Boolean);
     if (claim)
       return refuse(
@@ -1470,6 +1537,8 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
         return refuse(
           'no postcode on the brief: ask for the postcode now, unless they gave it already, then record it with update_brief',
         );
+      if (typeof postcode === 'string' && ctx.ports.coverage && !(await ctx.ports.coverage(postcode)))
+        ctx.state.uncovered = true;
     }
     ctx.effects.push({ kind: 'transition', to: args.to_stage, autonomy });
     return ok(
@@ -1478,7 +1547,14 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
             proposed: args.to_stage,
             note: 'Ben approves this before the case closes; tell the customer kindly',
           }
-        : { moved: args.to_stage },
+        : {
+            moved: args.to_stage,
+            ...(ctx.state.uncovered
+              ? {
+                  note: 'Nobody can be offered work at this postcode yet, so Ben takes it from here. Tell the customer you have what you need and will come back to them; do not say the quote will follow.',
+                }
+              : {}),
+          },
     );
   },
 };

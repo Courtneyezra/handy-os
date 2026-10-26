@@ -36,6 +36,7 @@ import {
   isInServiceArea,
   readHouseRules,
   readServiceArea,
+  fullPostcodeIn,
   autonomyLevel,
   loadKnowledgeBaseSeed,
   isAgentTurn,
@@ -53,7 +54,9 @@ import {
   stateConfigFor,
   syncStateConfig,
   transitionJobStage,
+  type EnquiryLocation,
 } from '@handy-os/desk';
+import { anyoneCovers } from '@handy-os/orchestration';
 import { loadQuoteForJob, loadQuoteVersion, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
 import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
 import { and, eq, gt, gte, isNull, isNotNull, inArray, count, desc, or, sql } from 'drizzle-orm';
@@ -198,6 +201,7 @@ export function leadAgentFor(
   nudges?: LeadNudges,
   assertCurrent?: (scope: BusinessScope) => Promise<void>,
   readLink: ProductLinkReader = (url) => readProductLink(url),
+  locatePostcode?: (postcode: string) => EnquiryLocation | null,
 ): LeadDeskDeps {
   return {
     ...(nudges
@@ -327,6 +331,14 @@ export function leadAgentFor(
             if (districts === null || (await isInServiceArea(scope, postcode))) return null;
             return outOfAreaWords(districtOf(postcode), districts);
           }),
+        ...(locatePostcode
+          ? {
+              coverage: async (postcode: string) => {
+                const at = locatePostcode(fullPostcodeIn(postcode) ?? '');
+                return !!at && (await withBusiness(db, context, (scope) => anyoneCovers(scope, at)));
+              },
+            }
+          : {}),
         transitionStage: async (to) => {
           if (!c.jobId) throw new Error('the case has no job to transition');
           await withBusiness(db, context, async (scope) => {

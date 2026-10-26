@@ -12,7 +12,7 @@
  * The desk's own lexicon (complaint, refund, gas and asbestos) is read first; the patterns here add
  * what a first message to the business says that a turn inside a conversation does not.
  */
-import { RE_COMPLAINT, RE_REFUND, RE_REGULATED, type SafetyEmergencyKind } from '@handy-os/desk';
+import { RE_COMPLAINT, RE_REFUND, regulatedMatch, type SafetyEmergencyKind } from '@handy-os/desk';
 import type { UrgencyLevel } from '@handy-os/contracts';
 import { RECENCY_WINDOW_MS } from './attach';
 import type { OpenCase } from './reading';
@@ -76,7 +76,7 @@ export function caseBelts(text: string): CaseBelts {
   const urgent = emergency ? null : firstMatch(URGENT);
   return {
     complaint: firstMatch([RE_REFUND, RE_COMPLAINT, ...COMPLAINT]),
-    safety: firstMatch([...SAFETY, RE_REGULATED]),
+    safety: firstMatch(SAFETY) ?? regulatedMatch(text),
     legal: firstMatch([LEGAL]),
     urgency: emergency
       ? { level: 'emergency', words: emergency }

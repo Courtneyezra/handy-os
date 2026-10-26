@@ -14,9 +14,22 @@
 export const RE_REGULATED =
   /\b(?:gas(?:\s|-)?(?:boiler|hob|cooker|fire|meter|pipe|leak|safe|engineer|supply|work|appliance|heater)|boilers?\b(?![^.?!]*\b(?:cupboard|casing|box)\b)|(?<!\b(?:cupboard|casing|box)\s+(?:\w+\s+){0,3})combis?\b(?!\s+(?:ovens?|microwaves?|drills?))(?![^.?!]*\b(?:cupboard|casing|box)\b)|pilot\s+lights?|gas\b|asbestos|corgi)\b/i;
 
+/**
+ * What a clause says just before a regulated word when it denies it: "it's not a gas or boiler
+ * problem", "nothing to do with the boiler", "no gas". Such a mention is not a statement of gas work,
+ * so the match leaves it to the model's reading (the sweep's s030); "I can't get the boiler to light"
+ * still states it.
+ */
+const RE_REGULATED_DENIED =
+  /\b(?:no|not|never|without|nothing to do with|\w+n['’]t)\s+(?:(?:an?|any|the|my|our|really|actually|even)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+|the\s+)?)*$/i;
+
+/** The first regulated word the text states, a denied mention aside. */
 export function regulatedMatch(text: string): string | null {
-  const m = RE_REGULATED.exec(text);
-  return m ? m[0] : null;
+  for (const m of text.matchAll(new RegExp(RE_REGULATED.source, 'gi'))) {
+    const clause = text.slice(0, m.index).split(/[.!?;,\n]|\b(?:but|and|however|just)\b/i).at(-1)!;
+    if (!RE_REGULATED_DENIED.test(clause)) return m[0];
+  }
+  return null;
 }
 
 /**
