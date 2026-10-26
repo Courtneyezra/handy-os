@@ -623,9 +623,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   [scoping-follow-ups-get-replies](../evals/v1/scoping-follow-ups-get-replies.json), and the golden
   conversations [164-ordered-part-answer](../../tools/conversations/scenarios/164-ordered-part-answer.yaml)
   and [165-model-names-answer](../../tools/conversations/scenarios/165-model-names-answer.yaml).
-  The only quoted or booked case also carries on for a below-floor or non-customer reading
-  on WhatsApp or SMS (`ownCaseContinuation`), unless a complaint, safety, legal or urgency
-  escalation takes precedence; sure customer readings keep the normal attachment rules.
+  The only ready, quoted, accepted, booked or scheduled case also carries on at any age for a
+  below-floor or non-customer reading on WhatsApp or SMS (`ownCaseContinuation`), unless a complaint,
+  safety, legal or urgency escalation takes precedence; sure customer readings keep the normal attachment rules.
   A plain thanks, ok, cheers or great and nothing else (`plainAcknowledgement`: no photo, no question
   mark, every clause those words; "no thanks" and "thanks for nothing" are not one) read below the
   floor carries on the same way with the only open case at any stage and however long ago
