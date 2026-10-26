@@ -49,7 +49,23 @@ export async function reconcileInboundCallCard(
   )
     return;
   const key = `call_on_handyman_job:${bridge.id}`;
-  if (!jobId || !(await liveJobsOf(scope, bridge.customerPartyId, true)).some((job) => job.jobId === jobId)) {
+  const cards = await scope.tx
+    .select({
+      jobId: schema.exceptions.jobId,
+      resolvedAt: schema.exceptions.resolvedAt,
+      resolvedBy: schema.exceptions.resolvedBy,
+    })
+    .from(schema.exceptions)
+    .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.publicKey, key)))
+    .for('update');
+  const resolved = cards.some(
+    (card) => card.jobId === jobId && card.resolvedAt !== null && card.resolvedBy?.startsWith('party:'),
+  );
+  if (
+    !jobId ||
+    resolved ||
+    !(await liveJobsOf(scope, bridge.customerPartyId, true)).some((job) => job.jobId === jobId)
+  ) {
     if (await openException(scope, key))
       await resolveException(scope, { key, resolution: 'cleared', by: ACTOR, at: now });
     return;

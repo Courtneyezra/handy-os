@@ -10,6 +10,7 @@ import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
+  reconcileInboundCallCard,
   noteBridgeRecording,
   onBridgeAccepted,
   onInboundDialEnded,
@@ -230,6 +231,7 @@ async function rings(
   beforeTranscript?: (turnId: string) => Promise<unknown>,
   initialJobId: string | null = null,
   missed = false,
+  afterCompletion?: (bridgeId: string, turnId: string) => Promise<unknown>,
 ) {
   const callSid = `CA${randomUUID().replaceAll('-', '')}`;
   const deps = { publicBaseUrl: 'https://api.handy.example.invalid', providers, now };
@@ -269,6 +271,7 @@ async function rings(
     },
     deps,
   );
+  await afterCompletion?.(bridge!.id, bridge!.turn_id);
   await recordCallRecording(t.db, business, {
     providerCallId: callSid,
     recordingId: `RE${randomUUID().replaceAll('-', '')}`,
@@ -337,6 +340,67 @@ describe('an inbound call goes through the case router before it is put on a job
       if (provisional) expect(cards[0]!.id).toBe(initial[0]!.id);
       await work(client({ name: 'Sam', job: 'fence repair', evidence: 'fence repair' }));
       expect(await callCards(bridgeId)).toEqual(cards);
+    },
+  );
+
+  it.each([false, true])(
+    'preserves Ben’s resolution before transcription, corrected job=%s',
+    async (corrected) => {
+      const customer = await twoCases(true, true);
+      await assignFence(customer);
+      const settledJob = corrected ? customer.fence.jobId! : customer.tap.jobId!;
+      const words = corrected
+        ? '[Customer]: It is about the fence repair.'
+        : '[Customer]: It is about the tap repair.';
+      const bridgeId = await rings(
+        customer.phone,
+        words,
+        undefined,
+        customer.tap.jobId!,
+        false,
+        async (id) => {
+          expect(await callCards(id)).toEqual([{ id: expect.any(String), job_id: customer.tap.jobId }]);
+          await withBusiness(t.db, business, (scope) =>
+            resolveException(scope, {
+              key: `call_on_handyman_job:${id}`,
+              resolution: 'cleared',
+              by: partyActor(business.parties.operator),
+              at,
+            }),
+          );
+        },
+      );
+      const [bridge] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id=$1', [
+        bridgeId,
+      ]);
+      const model = client({ name: 'Sam', job: corrected ? 'fence repair' : 'tap repair', evidence: words });
+      for (let i = 0; i < 2; i++) {
+        await withBusiness(t.db, business, (scope) =>
+          routeCallTurn(scope, bridge!.turn_id, { client: model }, async () => 'known_customer', at),
+        );
+        expect(await callCards(bridgeId)).toEqual(
+          corrected ? [{ id: expect.any(String), job_id: settledJob }] : [],
+        );
+      }
+      await work(model);
+      expect(await callCards(bridgeId)).toEqual(
+        corrected ? [{ id: expect.any(String), job_id: settledJob }] : [],
+      );
+      if (corrected) {
+        await withBusiness(t.db, business, (scope) =>
+          reconcileInboundCallCard(scope, bridge!.turn_id, customer.tap.jobId, at),
+        );
+        expect(await callCards(bridgeId)).toHaveLength(0);
+      }
+      const history = await t.admin<{ job_id: string; resolved_by: string | null }>(
+        'select job_id, resolved_by from exceptions where public_key=$1',
+        [`call_on_handyman_job:${bridgeId}`],
+      );
+      expect(history).toHaveLength(corrected ? 2 : 1);
+      expect(history).toContainEqual({
+        job_id: customer.tap.jobId,
+        resolved_by: partyActor(business.parties.operator),
+      });
     },
   );
 
