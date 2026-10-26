@@ -28,6 +28,7 @@ import {
 import { JOURNEY_MEDIA_DIR, V1_MEDIA_DIR } from '@handy-os/evals';
 import { memoryObjectStore } from '@handy-os/money';
 import { workDeskQueue } from './desk-worker';
+import { handleInboundTurn } from './desk-intake';
 import { mediaReviewDue } from './media-review';
 
 const NOW = new Date('2026-10-09T09:00:00Z');
@@ -644,9 +645,7 @@ it('asks for a voice note typed when it cannot be transcribed, and keeps it unop
   };
   await workDeskQueue(t.db, seeded.first, deps);
   const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
-  expect(sent.map((m) => m.body)).toContain(
-    "I can't listen to voice notes here. Can you type it out for me?",
-  );
+  expect(sent.map((m) => m.body)).toContain(DEFAULT_FIXED_LINES.voice_note_unavailable);
   expect(failures).toEqual([
     {
       turnId: received.turnId,
@@ -714,5 +713,78 @@ it.each(['transcription', 'media'])(
     });
     const readings = client.calls.filter((call) => call.role === 'router');
     expect(readings.some((call) => call.user.includes('sent as a voice note'))).toBe(true);
+  },
+);
+
+it.each(['download', 'transcription', 'throw'])(
+  'keeps a failed %s attempt final when the desk retries a saved unopened turn',
+  async (stage) => {
+    const received = await arrive([{ contentType: 'audio/ogg', ref: 'failed-once' }]);
+    let retry = false;
+    const read = vi.fn(async () => {
+      if (!retry && stage === 'download') throw new Error('unavailable');
+      return voiceNote;
+    });
+    const fake = createFakeVoiceNoteTranscriber(() => (retry ? 'My kitchen tap is dripping.' : null));
+    const transcribe = vi.fn(async (input: Parameters<typeof fake.transcribe>[0]) => {
+      if (!retry && stage === 'throw') throw new Error('unavailable');
+      return fake.transcribe(input);
+    });
+    const voiceNotes = { provider: { read }, transcribe };
+    await expect(
+      handleInboundTurn(t.db, seeded.first, received.turnId, {
+        now: () => NOW,
+        quietMs: 0,
+        voiceNotes,
+        desk: {
+          handleTurn: async () => {
+            throw new Error('desk failed after preparation');
+          },
+          clockPass: async () => {
+            throw new Error('unexpected clock pass');
+          },
+        },
+      }),
+    ).rejects.toThrow();
+    const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+    expect(before!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
+      body: '',
+      unopened: ['voice note'],
+    });
+    retry = true;
+    const providers = createFakeProviders(randomUUID());
+    await workDeskQueue(t.db, seeded.first, {
+      providers,
+      now: () => NOW,
+      quietMs: 0,
+      voiceNotes,
+      desk: { client: models() },
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(transcribe).toHaveBeenCalledTimes(stage === 'download' ? 0 : 1);
+    const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+    const turn = kept!.file.turns.find((turn) => turn.id === received.turnId)!;
+    expect(turn).toMatchObject({ body: '', unopened: ['voice note'] });
+    expect(turn.voiceNotes).toBeUndefined();
+    expect(
+      providers.messaging.sent
+        .filter((message) => message.to === received.phone)
+        .map((message) => message.body),
+    ).toContain(DEFAULT_FIXED_LINES.voice_note_unavailable);
+    const [row] = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx.select().from(schema.turns).where(eq(schema.turns.id, received.turnId)),
+    );
+    expect(row!.media).toEqual([
+      { ref: 'failed-once', contentType: 'audio/ogg', voiceNote: 'failed', unopened: 'voice note' },
+    ]);
+    const failures = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select()
+        .from(schema.events)
+        .where(
+          and(eq(schema.events.subjectId, received.turnId), eq(schema.events.type, 'turn.voice_note_failed')),
+        ),
+    );
+    expect(failures.map((event) => event.payload)).toEqual([{ notes: 1 }]);
   },
 );

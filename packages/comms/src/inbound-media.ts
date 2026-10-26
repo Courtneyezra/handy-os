@@ -343,6 +343,7 @@ function pendingVoiceNotes(media: unknown): { ref: string; contentType: string }
         typeof item === 'object' &&
         'unopened' in item &&
         item.unopened === 'voice note' &&
+        !('voiceNote' in item) &&
         'ref' in item &&
         typeof item.ref === 'string'
           ? [
@@ -400,12 +401,14 @@ export async function transcribeCustomerVoiceNotes(
   });
   if (!pending) return 0;
   const heard: TranscribedVoiceNote[] = [];
+  const failed: { ref: string; contentType: string; voiceNote: 'failed'; unopened: 'voice note' }[] = [];
   const words = new Map<string, string>();
   for (const note of pending.notes) {
     let audio: { bytes: Uint8Array; contentType: string };
     try {
       audio = await deps.provider.read(note.ref);
     } catch (error) {
+      failed.push({ ...note, voiceNote: 'failed', unopened: 'voice note' });
       deps.onFailure?.({
         turnId,
         stage: 'download',
@@ -414,8 +417,16 @@ export async function transcribeCustomerVoiceNotes(
       continue;
     }
     const mime = /^audio\//i.test(audio.contentType) ? audio.contentType : note.contentType;
-    const result = await deps.transcribe({ bytes: audio.bytes, mime, keyterms: pending.keyterms });
+    let result: Awaited<ReturnType<VoiceNoteTranscriber>>;
+    try {
+      result = await deps.transcribe({ bytes: audio.bytes, mime, keyterms: pending.keyterms });
+    } catch {
+      failed.push({ ...note, voiceNote: 'failed', unopened: 'voice note' });
+      deps.onFailure?.({ turnId, stage: 'transcription' });
+      continue;
+    }
     if (!result.ok) {
+      failed.push({ ...note, voiceNote: 'failed', unopened: 'voice note' });
       deps.onFailure?.({ turnId, stage: 'transcription', reason: result.reason });
       continue;
     }
@@ -429,7 +440,7 @@ export async function transcribeCustomerVoiceNotes(
       durationMs: result.durationMs,
     });
   }
-  if (!heard.length) return 0;
+  if (!heard.length && !failed.length) return 0;
   return withBusiness(db, context, async (scope) => {
     const [turn] = await scope.tx
       .select()
@@ -440,29 +451,48 @@ export async function transcribeCustomerVoiceNotes(
     // Only notes still unopened are replaced, so a retry after a commit adds nothing twice.
     const still = new Set(pendingVoiceNotes(turn.media).map((note) => note.ref));
     const done = heard.filter((note) => still.has(note.ref));
-    if (!done.length) return 0;
-    const byRef = new Map(done.map((note) => [note.ref, note]));
+    const unavailable = failed.filter((note) => still.has(note.ref));
+    if (!done.length && !unavailable.length) return 0;
+    const byRef = new Map<string, TranscribedVoiceNote | (typeof failed)[number]>(
+      [...done, ...unavailable].map((note) => [note.ref, note]),
+    );
     const media = (turn.media as unknown[]).map((item) => {
       const [note] = pendingVoiceNotes([item]);
       return (note && byRef.get(note.ref)) ?? item;
     });
-    const body = [turn.body.trim(), ...done.map((note) => words.get(note.ref)!)].filter(Boolean).join('\n');
+    const body = done.length
+      ? [turn.body.trim(), ...done.map((note) => words.get(note.ref)!)].filter(Boolean).join('\n')
+      : turn.body;
     await scope.tx
       .update(turns)
       .set({ body, media })
       .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
-    await appendEvent(scope, {
-      type: 'turn.voice_note_transcribed',
-      actor: systemActor('voice-notes'),
-      subjectId: turnId,
-      payload: { notes: done.length },
-      idempotencyKey: `turn.voice_note_transcribed:${turnId}:${createHash('sha256')
-        .update(done.map((note) => note.ref).join('\n'))
-        .digest('hex')
-        .slice(0, 16)}`,
-      channel: turn.channel,
-      ...(turn.jobId ? { jobId: turn.jobId } : {}),
-    });
+    if (done.length)
+      await appendEvent(scope, {
+        type: 'turn.voice_note_transcribed',
+        actor: systemActor('voice-notes'),
+        subjectId: turnId,
+        payload: { notes: done.length },
+        idempotencyKey: `turn.voice_note_transcribed:${turnId}:${createHash('sha256')
+          .update(done.map((note) => note.ref).join('\n'))
+          .digest('hex')
+          .slice(0, 16)}`,
+        channel: turn.channel,
+        ...(turn.jobId ? { jobId: turn.jobId } : {}),
+      });
+    if (unavailable.length)
+      await appendEvent(scope, {
+        type: 'turn.voice_note_failed',
+        actor: systemActor('voice-notes'),
+        subjectId: turnId,
+        payload: { notes: unavailable.length },
+        idempotencyKey: `turn.voice_note_failed:${turnId}:${createHash('sha256')
+          .update(unavailable.map((note) => note.ref).join('\n'))
+          .digest('hex')
+          .slice(0, 16)}`,
+        channel: turn.channel,
+        ...(turn.jobId ? { jobId: turn.jobId } : {}),
+      });
     return done.length;
   });
 }

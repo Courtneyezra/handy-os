@@ -884,6 +884,11 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ notes: z.number().int().positive() }),
   },
+  'turn.voice_note_failed': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ notes: z.number().int().positive() }),
+  },
   'ledger.entry_posted': {
     subject: 'ledger_entries',
     version: 1,
