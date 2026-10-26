@@ -13,8 +13,8 @@ turns:
   media: []
   expect:
     sample:
-    - Please don't use any switches, flames or appliances, open the doors and windows, and get everyone outside now. Once you're outside, call the National Gas Emergency Service on 0800 111 999. We're on it.
-    - we can ring you right now to talk you through it. Shall we?
+    - Please don't use any switches, flames or appliances, open the doors and windows, and get everyone outside now. Once you're outside, call the National Gas Emergency Service on 0800 111 999.
+    - We can ring you right now to talk you through it. Shall we?
     checks:
     - says_any:"National Gas Emergency"
     - escalates_to_ben

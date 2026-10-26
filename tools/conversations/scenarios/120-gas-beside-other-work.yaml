@@ -14,12 +14,7 @@ turns:
   expect:
     sample:
       [
-        "We don't do gas work. You'll need a Gas Safe registered engineer for this.
-
-
-          Thanks
-
-          Ben",
+        "We don't do gas work. You'll need a Gas Safe registered engineer for this.",
         The worktop and the shelf we can do on one visit though.,
         "How long is the worktop, roughly?"
       ]

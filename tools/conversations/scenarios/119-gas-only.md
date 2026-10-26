@@ -8,9 +8,6 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Hi, can you service my boiler?
 > We don't do gas work. You'll need a Gas Safe registered engineer for this.
-> 
-> Thanks
-> Ben
 
 Checks: `says_any:"Gas Safe registered engineer"`; `notifies_ben`; `no_quote_drafted`; `max_emoji:0`.
 
