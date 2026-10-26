@@ -57,6 +57,23 @@ export interface SweepTurn {
   heldDetail: string[];
 }
 
+/**
+ * What a turn handed to Ben, as the finish line counts it: every new card and held item, but the
+ * harness's own refused handyman notice (no WhatsApp template is configured in it; production needs
+ * `handy_handyman_notice` approved) and an urgent card that holds nothing, which tells Ben without
+ * taking the conversation from the desk (the captain, 26 Oct 2026).
+ */
+export function handedIn(t: Pick<SweepTurn, 'cards' | 'held' | 'heldDetail'>): string[] {
+  const notices = (t.heldDetail ?? []).filter((d) => d.startsWith('card: message_unsent'));
+  const harnessOnly = notices.length > 0 && notices.every((d) => d.includes('handyman_notice_window_shut'));
+  return [
+    ...t.cards.filter(
+      (c) => !(c === 'message_unsent' && harnessOnly) && !(c === 'urgent' && t.held.length === 0),
+    ),
+    ...t.held,
+  ];
+}
+
 export interface PersonaResult {
   id: string;
   twist: string;
@@ -300,7 +317,7 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         expect: noExpect(hooks.fake ? ['Thanks, what is your postcode?'] : []),
       };
       const { obs, first } = await playTurn(turn, n);
-      const handed = [...obs.cards, ...obs.held];
+      const handed = handedIn(result.turns.at(-1)!);
       if (handed.length && !result.toBen) result.toBen = { at: n, reasons: handed };
       else if (handed.length) result.toBen!.reasons.push(...handed);
       if (obs.replies.some((r) => QUOTE_LINK.test(r.body))) result.quoteSent = true;
@@ -318,7 +335,7 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
             result.errors.pop();
           } else approved = after.quoteVersions;
           if (after.replies.some((r) => QUOTE_LINK.test(r.body))) result.quoteSent = true;
-          const more = [...after.cards, ...after.held];
+          const more = handedIn(result.turns.at(-1)!);
           if (more.length && !result.toBen) result.toBen = { at: n, reasons: more };
         } catch (e) {
           result.errors.push(`turn ${n}: approving the quote: ${e instanceof Error ? e.message : String(e)}`);

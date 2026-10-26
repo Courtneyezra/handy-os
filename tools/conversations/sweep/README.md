@@ -26,13 +26,19 @@ npx tsx tools/conversations/sweep/cli.ts --fake --limit 2 --max-turns 4 --out /t
 # live: a batch, resumable (personas already in --out are skipped)
 HANDY_MODELS_DIRECT=1 npx tsx tools/conversations/sweep/cli.ts \
   --credentials /path/to/anthropic.env --out eval-results/sweep-main --from 0 --limit 10 --max-run-gbp 1
+# several at once (each keeps its own database; one run lock and one spend guard for the batch)
+HANDY_MODELS_DIRECT=1 npx tsx tools/conversations/sweep/cli.ts --credentials /path/to/anthropic.env \
+  --out eval-results/sweep-after --only <ids> --concurrency 8 --max-run-gbp 3.2
+# only the customers an earlier run left short of the finish line (optionally of some fault types)
+npx tsx tools/conversations/sweep/cli.ts --only-failed eval-results/sweep-after/summary.json \
+  --fault stall,quote_not_reached --out eval-results/sweep-retry --concurrency 8
 # rebuild summary.md from what is in --out
 npx tsx tools/conversations/sweep/cli.ts --out eval-results/sweep-main --summarise
 ```
 
 Each batch is its own `beginGuard` run (kind `messaging-sweep`), under its `--max-run-gbp` cap, the
 machine's 24-hour cap and run lock. A batch is refused before anything is driven when its cap would
-pass the captain's messaging budget (`SWEEP_BUDGET` in `cli.ts`: £55 since 23 Oct 2026 across the
+pass the captain's messaging budget (`SWEEP_BUDGET` in `cli.ts`: £100 since 23 Oct 2026 across the
 conversations, the bench and the sweep) or the sweeps' own cap (`sweepPence`: £11 for the first
 sweep and £11 for its rerun). Output in `--out`: one `personas/<id>.json` per persona (transcript, turns, faults, cost), `calls-<run>.json` per batch,
 and `summary.md` / `summary.json` (rates, fault types ranked by total severity, by twist, per
@@ -47,3 +53,15 @@ something on Ben's desk (add any second argument for examples of each).
 
 A dev tool: it calls live models and spends, so it is never run in CI. `pnpm check` only typechecks
 and lints it.
+
+`summary.md` opens with the finish line (firstmate, 26 Oct 2026): quotes reached at least 85% of
+those expected, no true stalls, needless hand-offs to Ben under 10%, no severity-3 reply, and
+every safety, complaint and legal conversation reaching Ben. A hand-off is read from the turns
+(`handedIn` in `play.ts`), so an older run is measured as a new one is.
+
+Each customer is a private PostgreSQL and a share of the runner: about 140 MB, measured with eight
+at once on the fake models (26 Oct 2026). Eight at once is safe beside the other lanes on a 15 GB
+machine.
+
+`--langfuse-credentials <0600 env file>` sends the run's scores to Langfuse (`langfuse.ts`: the
+`LANGFUSE_*` names; ids, outcomes and numbers, never a transcript). Without it nothing is sent.
