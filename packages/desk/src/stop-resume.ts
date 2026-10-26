@@ -153,7 +153,7 @@ export async function readStopResume(
     );
     return enqueued ? 'asked' : null;
   }
-  if (!('turnId' in asked) || !['sent', 'pending', 'unknown'].includes(asked.outcome)) return null;
+  if (asked.outcome !== 'sent' && asked.outcome !== 'pending' && asked.outcome !== 'unknown') return null;
   const askedSeq = await recordedSeq(scope, asked.turnId);
   if (askedSeq === null || seq <= askedSeq) return null;
   if (!isClearYes(input.words)) {

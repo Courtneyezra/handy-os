@@ -52,7 +52,7 @@ async function heldMessage(from: string, body: string) {
 
 const onBensDesk = (turnId: string, at: Date) =>
   withBusiness(t.db, seeded.first, async (scope) =>
-    (await messagesForWhichJob(scope, at)).filter((item) => item.turnId === turnId),
+    (await messagesForWhichJob(scope, at)).filter((item) => item.kind === 'held' && item.turnId === turnId),
   );
 
 describe('the which-job card waits while the customer is asked (ruling 271)', () => {

@@ -694,10 +694,15 @@ it('lifts the stop when the answer to its question is a clear yes, and the desk 
   await says('Sorry, my son sent that. Can you still quote for the gutters?', stop.phone);
   expect(sentTo(stop.phone).slice(1)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
   const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
-    (row) => row.conversationId === stop.conversationId && row.context.recovery?.communicationReview,
+    (row) =>
+      row.conversationId === stop.conversationId &&
+      row.kind === 'held' &&
+      row.context.recovery?.communicationReview,
   );
   // The stop is still on Ben's list while it stands.
-  expect(card?.context.recovery?.communicationReview?.proposedKind).toBe('all_contact');
+  expect(card?.kind === 'held' ? card.context.recovery?.communicationReview?.proposedKind : undefined).toBe(
+    'all_contact',
+  );
   const answer = 'No problem at all, thanks for letting us know.';
   await says('Yes please', stop.phone, clientFor('none', 1, answer));
   expect(await liveStops(stop.partyId)).toEqual([]);
@@ -710,7 +715,10 @@ it('lifts the stop when the answer to its question is a clear yes, and the desk 
   ]);
   expect(
     (await withBusiness(db.db, business, listOpenExceptions)).filter(
-      (row) => row.conversationId === stop.conversationId && row.context.recovery?.communicationReview,
+      (row) =>
+        row.conversationId === stop.conversationId &&
+        row.kind === 'held' &&
+        row.context.recovery?.communicationReview,
     ),
   ).toEqual([]);
   expect(
