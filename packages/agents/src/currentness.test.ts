@@ -979,7 +979,6 @@ it.each(['date picker', 'call offer'])(
   },
 );
 
-
 it('includes failed audio in the original complaint acknowledgement send', async () => {
   const file = openedOn('The shelf you fitted has fallen down, I am not happy.', at.toISOString());
   const source = file.turns[0]!;
