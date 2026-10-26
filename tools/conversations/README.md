@@ -34,8 +34,15 @@ Ben's replies after it are its `sample`, and a reply carrying a quote link is th
 event. Every phone number, email address, postcode, street address, personal name, reference and
 link is rewritten to an invented one first, the same original to the same invented value each time
 (`rewriteDetails` in `tools/harness/from-bench.ts`). The original is never printed, written or kept.
-A final scan refuses to write anything that still looks like a real number, email address or postcode,
-and says what kind it found and where.
+Postcode districts the harness cannot locate become the out-of-area synthetic postcode `LN1 1AA`,
+so unsupported locations remain out of area.
+
+Use `--names "Qorvin Zindle,Another Name"` to supply identifying names the export did not introduce.
+The final scan checks numbers, email addresses and postcodes, plus learned names, a built-in list of
+common UK first names and surnames, supplied names and numbered street addresses. Name and numbered
+street checks are case-insensitive and cover metadata as well as messages, for both scenario and
+persona output. Unresolved matches block printing and writing; the error identifies the kind and
+location without printing the original detail. Supply additional identifying names before converting.
 
 `--write` adds `2NN-<slug>.yaml` and `.md` at the next free number from 200, with the clock of the
 first message, an invented customer, the house checks on every turn and a `# TODO` where the check

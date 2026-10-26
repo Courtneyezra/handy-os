@@ -1,6 +1,7 @@
 # @handy-os/evals
 
-The specification, and the harness it is run under.
+The specification, and the shared evaluation infrastructure. The combined messaging command
+`pnpm evals` is documented in the [evaluation harness guide](../../tools/harness/README.md).
 
 | Here                                        | What it is                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
