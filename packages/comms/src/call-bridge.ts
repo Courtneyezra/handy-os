@@ -2,7 +2,7 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
 /**
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
  *
- * The customer and the assigned handyman use the masked pool for bridged calls. A call is
+ * The assigned handyman's bridged calls show his masked number; Ben's show a business line. A call is
  * recorded, with a notice, and the transcript lands on the job. An
  * inbound call rings Ben until a scoped offer is accepted, then the live assignee with Ben as
  * fallback, then sends one missed-call text.
@@ -104,8 +104,8 @@ import {
 } from './conversations';
 import { customerWhatsappWindowOpen, lineTypeOf, sendMessage } from './gate';
 import { resolveApprovedTemplate } from './approved-templates';
-import { beginMaskedCall } from './masked-relay';
-import { assignedPoolLine, poolLineOf } from './pool-lines';
+import { placeOnMaskedLine, USE_THE_APP_CALL_LINE } from './masked-relay';
+import { assignedMaskedLine, businessLineFor, businessLines, handymanOnLine } from './masked-numbers';
 import type { CallTranscriber } from './providers/deepgram';
 import type { Providers } from './providers/types';
 import type { VoiceProvider } from './providers/voice';
@@ -236,14 +236,14 @@ const isBen = (row: Pick<Bridge, 'direction' | 'runId'>): boolean =>
   row.direction === 'outbound' && !!row.runId?.startsWith('ben:');
 
 /**
- * The number Ben's call shows: the pool number for the job, or the customer when there is none yet
- * (TECHNICAL-DECISIONS 11).
+ * The number Ben's call shows: a business line (a pool number no handyman holds), the same for the
+ * job, or the customer when there is none yet, every time (TECHNICAL-DECISIONS 11).
  */
 function benLine(
-  settings: CallSettings,
+  scope: BusinessScope,
   row: Pick<Bridge, 'jobId' | 'customerPartyId' | 'id'>,
-): string | null {
-  return poolLineOf(settings.poolNumbers, row.jobId ?? row.customerPartyId ?? row.id);
+): Promise<string | null> {
+  return businessLineFor(scope, row.jobId ?? row.customerPartyId ?? row.id);
 }
 
 /** `call.ended`, once, when a bridge reaches an end: what the post-call clock is timed from. */
@@ -309,13 +309,14 @@ async function bridgeContactAllowed(scope: BusinessScope, row: Bridge): Promise<
     .select({ customerPartyId: jobs.customerPartyId, stage: jobs.stage, closedAt: jobs.closedAt })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, row.jobId)));
-  if (
-    !job ||
-    job.customerPartyId !== row.customerPartyId ||
-    job.closedAt ||
-    FINISHED_STAGES.some((stage) => stage === job.stage)
-  )
-    return false;
+  if (!job || job.customerPartyId !== row.customerPartyId) return false;
+  if (job.closedAt || FINISHED_STAGES.some((stage) => stage === job.stage)) {
+    if (
+      row.direction !== 'inbound' ||
+      !(await assignedMaskedLine(scope, row.jobId, row.contractorPartyId, row.occurredAt))
+    )
+      return false;
+  }
   return (
     (await (row.direction === 'inbound' ? acceptedLead(scope, row.jobId) : liveLead(scope, row.jobId))) ===
       row.contractorPartyId && (await conversationOf(scope, row.customerPartyId))?.control !== 'human'
@@ -867,7 +868,7 @@ export async function placeAssignedCall(
       if (!staff && principal.partyId !== lead) return { ok: false, reason: 'forbidden' };
       const line = await businessLine(scope);
       if (!line) return { ok: false, reason: 'no_business_number' };
-      const poolNumber = await assignedPoolLine(scope, job.id, lead, now);
+      const poolNumber = await assignedMaskedLine(scope, job.id, lead, now);
       if (!poolNumber) return { ok: false, reason: 'no_pool_number' };
       const settings = await loadCallSettings(scope);
       if (!settings.enabled) return { ok: false, reason: 'switched_off' };
@@ -1038,7 +1039,7 @@ export async function placeBenCall(
     if (!settings.enabled) return { ok: false as const, reason: 'switched_off' as const };
     const line = await businessLine(scope);
     if (!line) return { ok: false as const, reason: 'no_business_number' as const };
-    if (!settings.poolNumbers.length) {
+    if (!(await businessLines(scope)).length) {
       await raiseException(scope, {
         kind: 'held',
         reason: 'call_pool_unconfigured',
@@ -1126,7 +1127,7 @@ export async function placeBenCall(
       bridgeId,
       to: settings.benPhone,
       // Operative-first from the pool (TECHNICAL-DECISIONS 11): Ben's leg shows the pool number too.
-      from: benLine(settings, { id: bridgeId, jobId, customerPartyId: conversation.partyId })!,
+      from: (await benLine(scope, { id: bridgeId, jobId, customerPartyId: conversation.partyId }))!,
     };
   });
   if (!prepared.ok || prepared.duplicate) return prepared;
@@ -1207,9 +1208,9 @@ async function connectCustomer(
     ? await optOutBarring(scope, row.customerPartyId, 'service_reply', { channel: 'call' })
     : null;
   const callerId = isBen(row)
-    ? benLine(settings, row)
+    ? await benLine(scope, row)
     : row.jobId
-      ? await assignedPoolLine(scope, row.jobId, row.contractorPartyId, now)
+      ? await assignedMaskedLine(scope, row.jobId, row.contractorPartyId, now)
       : null;
   if (!callerId) {
     await raiseException(scope, {
@@ -1277,9 +1278,9 @@ export async function onAssigneeAnswered(
       const line = await businessLine(scope);
       const customerPhone = row.customerPartyId ? await phoneOf(scope, row.customerPartyId) : null;
       const callerId = isBen(row)
-        ? benLine(settings, row)
+        ? await benLine(scope, row)
         : row.jobId
-          ? await assignedPoolLine(scope, row.jobId, row.contractorPartyId, now)
+          ? await assignedMaskedLine(scope, row.jobId, row.contractorPartyId, now)
           : null;
       if (!callerId) {
         await raiseException(scope, {
@@ -2050,19 +2051,23 @@ export async function beginInboundCall(
     if (!line) return { kind: 'hangup' as const };
     const to = parsePhone(inbound.to);
     const from = parsePhone(inbound.from);
-    // A call back to the number Ben rang from (a pool number) is a call to the business.
+    // A call to a pool number, a business line or a handyman's masked number, is a call to the business.
     const pool = (await loadCallSettings(scope)).poolNumbers;
     const ours = (phone: string | null) => !!phone && (phone === line.number || pool.includes(phone));
     if (!ours(to) || ours(from)) return { kind: 'hangup' as const };
-    // A call to a job's masked number from its customer or its handyman rings the other (WP6).
-    if (to && pool.includes(to)) {
-      const masked = await beginMaskedCall(scope, inbound, {
-        publicBaseUrl: deps.publicBaseUrl,
-        now,
-        ...(deps.dialAllowed ? { dialAllowed: deps.dialAllowed } : {}),
-      });
-      if (masked) return { kind: 'twiml' as const, twiml: masked };
-    }
+    const knownCustomer = from ? await findPartyByAddress(scope, { kind: 'phone_e164', value: from }) : null;
+    // A handyman's masked number (PRD requirement 18): from a customer of his live job, the call is
+    // about that job, and rings him first. He rings customers from the app, not his own number.
+    const place =
+      to && knownCustomer
+        ? await placeOnMaskedLine(scope, { to, fromPartyId: knownCustomer.partyId }, now)
+        : null;
+    if (place?.from === 'handyman')
+      return {
+        kind: 'twiml' as const,
+        twiml: sayThenHangup((await loadCallSettings(scope)).voice, USE_THE_APP_CALL_LINE),
+      };
+    const pinned = place?.from === 'customer' ? place.session : null;
     const existing = inbound.callSid ? await bridgeByParent(scope, inbound.callSid) : null;
     if (existing) {
       const current = await lockBridge(scope, existing.id);
@@ -2095,7 +2100,6 @@ export async function beginInboundCall(
       return { kind: 'hangup' as const };
     }
 
-    const knownCustomer = from ? await findPartyByAddress(scope, { kind: 'phone_e164', value: from }) : null;
     let customerPartyId: string | null = knownCustomer?.partyId ?? null;
     const customerJobs = customerPartyId
       ? await scope.tx
@@ -2138,11 +2142,55 @@ export async function beginInboundCall(
     const acceptedJobs = customerJobs.filter((candidate) => candidate.acceptedContractorPartyId);
     const unambiguous =
       new Set(acceptedJobs.map((candidate) => candidate.acceptedContractorPartyId)).size === 1;
-    // Nothing has been said yet, so no job is guessed: the one a handyman they ring has accepted,
-    // or their only open one. Otherwise the case router puts the call on a job from its transcript
-    // (PRD requirement 1; the worker's call-case-routing.ts).
-    const job = unambiguous ? acceptedJobs[0] : customerJobs.length === 1 ? customerJobs[0] : undefined;
-    const priorLead = !pool.includes(to!) && unambiguous && job ? job.acceptedContractorPartyId : null;
+    const calledHandyman = await handymanOnLine(scope, to!);
+    const [maskedJob] =
+      customerPartyId && calledHandyman
+        ? await scope.tx
+            .select({
+              id: jobs.id,
+              title: objectives.title,
+              address: properties.address,
+              postcode: properties.postcode,
+            })
+            .from(jobs)
+            .innerJoin(
+              objectives,
+              and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+            )
+            .leftJoin(
+              properties,
+              and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
+            )
+            .innerJoin(
+              assignments,
+              and(
+                eq(assignments.businessId, jobs.businessId),
+                eq(assignments.jobId, jobs.id),
+                eq(assignments.role, 'lead'),
+                eq(assignments.contractorPartyId, calledHandyman),
+              ),
+            )
+            .where(
+              and(
+                eq(jobs.businessId, scope.businessId),
+                eq(jobs.customerPartyId, customerPartyId),
+                ...(pinned ? [eq(jobs.id, pinned.jobId)] : []),
+              ),
+            )
+            .orderBy(desc(jobs.createdAt), desc(jobs.id))
+            .limit(1)
+        : [];
+    const job = calledHandyman
+      ? maskedJob
+      : unambiguous
+        ? acceptedJobs[0]
+        : customerJobs.length === 1
+          ? customerJobs[0]
+          : undefined;
+    const ringsLead = pinned
+      ? !!job && (await acceptedLead(scope, job.id)) === pinned.contractorPartyId
+      : !pool.includes(to!) && unambiguous && !!job;
+    const priorLead = ringsLead && job ? await acceptedLead(scope, job.id) : null;
     if (priorLead) await closeStale(scope, priorLead, now, job!.id);
     const priorConversation = customerPartyId ? await conversationOf(scope, customerPartyId) : null;
     await lockBridgeContact(scope, {
@@ -2170,8 +2218,7 @@ export async function beginInboundCall(
       });
     }
 
-    let contractorPartyId =
-      !pool.includes(to!) && unambiguous && job ? await acceptedLead(scope, job.id) : null;
+    let contractorPartyId = ringsLead && job ? await acceptedLead(scope, job.id) : null;
     if (customerPartyId && (await conversationOf(scope, customerPartyId))?.control === 'human')
       contractorPartyId = null;
     let assigneePhone = contractorPartyId ? await phoneOf(scope, contractorPartyId) : null;

@@ -50,7 +50,7 @@ const PLAYED = [
   'sequential-offers-with-expiry',
   'third-expiry-reaches-ben',
   'handyman-edits-times-and-materials-only',
-  'masked-call-and-message-land-on-the-case',
+  'customer-reaches-handyman-on-his-number',
   'stop-and-opt-out',
   'old-stop-new-enquiry',
   'emergency-any-hour',

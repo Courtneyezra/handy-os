@@ -5,7 +5,7 @@
  * No keys and no network.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { openJobMaskedSession } from '@handy-os/comms';
+import { openJobMaskedSession, setMaskedNumber } from '@handy-os/comms';
 import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
 import { API_ROUTES, BUSINESS_HEADER, HandymanMessageResult, systemActor } from '@handy-os/contracts';
 import { appendEvent, withBusiness } from '@handy-os/db';
@@ -110,7 +110,7 @@ describe('GET /v1/jobs/:jobId/thread', () => {
     expect(view).toMatchObject({
       jobId: seeded.first.jobId,
       customerName: 'Test Customer',
-      banner: 'She sees the business number, never yours. This thread is kept on the job.',
+      banner: 'She sees your Handy number, never your own. This thread is kept on the job.',
       window: { state: 'open', channel: 'whatsapp', notice: null },
     });
     expect(view.presets.map((preset: { id: string }) => preset.id)).toEqual([
@@ -366,8 +366,13 @@ describe('POST /v1/jobs/:jobId/messages', () => {
 
     const pool = '+447700900998';
     await setTestSetting(t.db, seeded.first, 'call.pool_numbers', [pool]);
-    await withBusiness(t.db, seeded.first, (scope) =>
-      openJobMaskedSession(
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await setMaskedNumber(
+        scope,
+        { partyId: seeded.first.parties.contractor, maskedNumber: pool, by: systemActor('test') },
+        new Date(),
+      );
+      await openJobMaskedSession(
         scope,
         {
           jobId: seeded.first.jobId,
@@ -375,8 +380,8 @@ describe('POST /v1/jobs/:jobId/messages', () => {
           by: systemActor('test'),
         },
         new Date(),
-      ),
-    );
+      );
+    });
     try {
       providers.messaging.failNext('whatsapp', seeded.first.customerPhone, 63003);
       const response = await post(

@@ -58,6 +58,7 @@ import {
   beginInboundCall,
   onAssigneeStatus,
   openJobMaskedSession,
+  setMaskedNumber,
 } from '@handy-os/comms';
 import {
   setTestSetting,
@@ -1645,7 +1646,15 @@ describe('POST /v1/jobs/:jobId/calls', () => {
       [seeded.first.businessId],
     );
     await setTestSetting(t.db, seeded.first, 'call.ben_e164', '+441632960811', NOW);
-    await setTestSetting(t.db, seeded.first, 'call.pool_numbers', ['+447700900996'], NOW);
+    // A business line Ben calls from, and the handyman's masked number.
+    await setTestSetting(t.db, seeded.first, 'call.pool_numbers', ['+447700900995', '+447700900996'], NOW);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setMaskedNumber(
+        scope,
+        { partyId: seeded.first.parties.contractor, maskedNumber: '+447700900996', by: systemActor('test') },
+        NOW,
+      ),
+    );
     const request = (person: Person, conversationId = conversation!.id) =>
       createApp({ auth, calls: { voice, publicBaseUrl: ORIGIN } }).request(
         `${ORIGIN}/v1/desk/conversations/${conversationId}/calls`,
@@ -1838,6 +1847,48 @@ describe('starting the api', () => {
       vi.unstubAllEnvs();
     }
     expect(() => createApp({ auth })).not.toThrow();
+  });
+});
+
+describe('POST /v1/desk/handymen/:partyId/masked-number', () => {
+  const post = (partyId: string, body: unknown, as: Person, business = seeded.first) =>
+    createApp({ auth }).request(`${ORIGIN}/v1/desk/handymen/${partyId}/masked-number`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${as}`,
+        [BUSINESS_HEADER]: business.businessId,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+  it('lets Ben give a handyman a spare pool number and take it back, and nobody else', async () => {
+    const spare = '+447700900941';
+    await setTestSetting(t.db, seeded.second, 'call.pool_numbers', [spare], NOW);
+    const handyman = seeded.second.parties.contractor;
+    expect((await post(handyman, { maskedNumber: spare }, 'handyman', seeded.second)).status).toBe(403);
+    expect((await post(handyman, { maskedNumber: '07700 900941' }, 'operator', seeded.second)).status).toBe(
+      400,
+    );
+    const outside = await post(handyman, { maskedNumber: '+447700900942' }, 'operator', seeded.second);
+    expect(outside.status).toBe(409);
+    expect(await outside.json()).toEqual({ error: 'masked_number_not_in_pool' });
+    // Another business's handyman is not found here.
+    expect(
+      (await post(seeded.first.parties.contractor, { maskedNumber: spare }, 'operator', seeded.second))
+        .status,
+    ).toBe(404);
+    const given = await post(handyman, { maskedNumber: spare }, 'operator', seeded.second);
+    expect(given.status).toBe(200);
+    expect(await given.json()).toEqual({ partyId: handyman, maskedNumber: spare });
+    const view = await read('deskHandymen', { as: 'operator', in: seeded.second });
+    expect(view.people.find((person) => person.partyId === handyman)?.maskedNumber).toBe(spare);
+    expect(view.spareMaskedNumbers).toEqual([]);
+    const back = await post(handyman, { maskedNumber: null }, 'operator', seeded.second);
+    expect(await back.json()).toEqual({ partyId: handyman, maskedNumber: null });
+    expect((await read('deskHandymen', { as: 'operator', in: seeded.second })).spareMaskedNumbers).toEqual([
+      spare,
+    ]);
   });
 });
 

@@ -45,7 +45,16 @@ export {
   loadCallSettings,
   type CallSettings,
 } from './call-settings';
-export { isPoolLine, poolLineFor, poolLineOf } from './pool-lines';
+export {
+  assignedMaskedLine,
+  businessLines,
+  handymanOnLine,
+  MaskedNumberError,
+  maskedNumberOf,
+  poolLineOf,
+  setMaskedNumber,
+  type MaskedNumberRefusal,
+} from './masked-numbers';
 export {
   HANDYMAN_MESSAGE_TEMPLATES,
   HANDYMAN_PHOTO_REQUEST,
@@ -244,19 +253,22 @@ export { proposedSendKey, sendProposedReply, type ProposedSendOutcome } from './
 export {
   closeMaskedSession,
   endMaskedSession,
-  maskedSessionAt,
   maskedSessionForJob,
-  NoPoolNumberError,
+  maskedSessionsAt,
   openMaskedSession,
+  renumberMaskedSessions,
   type MaskedSession,
 } from './masked-sessions';
 export {
-  beginMaskedCall,
   endJobMaskedSession,
-  MASKED_RING_SECONDS,
-  maskedCallNotice,
+  handoverLine,
   openJobMaskedSession,
+  placeOnMaskedLine,
   relayMaskedTurn,
+  tellCustomerOfNewHandyman,
+  USE_THE_APP_CALL_LINE,
+  USE_THE_APP_LINE,
+  type MaskedLinePlace,
   type RelayOutcome,
 } from './masked-relay';
 export { recordClassifiedOptOut } from './classified-opt-out';

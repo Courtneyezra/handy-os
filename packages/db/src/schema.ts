@@ -644,6 +644,12 @@ export const contractorProfiles = pgTable(
      */
     photoUrl: text('photo_url'),
     intro: text('intro'),
+    /**
+     * His masked number (PRD requirement 18): one of the business's pool numbers, E.164, that his
+     * customers see and reach him on. The business's, never his: null until Ben gives him one, and
+     * when Ben takes it back it is the business's again.
+     */
+    maskedNumber: text('masked_number'),
     updatedBy: text('updated_by').notNull(),
     updatedAt: at('updated_at').notNull().defaultNow(),
   },
@@ -651,6 +657,12 @@ export const contractorProfiles = pgTable(
     primaryKey({ columns: [t.businessId, t.id] }),
     within('contractor_profiles_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
     unique('contractor_profiles_party_key').on(t.businessId, t.partyId),
+    // A masked number is one handyman's at a time.
+    unique('contractor_profiles_masked_number_key').on(t.businessId, t.maskedNumber),
+    check(
+      'contractor_profiles_masked_number_check',
+      sql`${t.maskedNumber} is null or ${isE164(t.maskedNumber)}`,
+    ),
     isActor('contractor_profiles_updated_by_check', t.updatedBy),
     check('contractor_profiles_radius_check', sql`${t.radiusMiles} > 0`),
     check(
@@ -1185,7 +1197,7 @@ export const maskedSessions = pgTable(
     id: id(),
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
-    /** The pool number, E.164: the business's own, never a person's. */
+    /** The handyman's masked number, a pool number, E.164: the business's own, never a person's. */
     poolNumber: text('pool_number').notNull(),
     customerPartyId: uuid('customer_party_id').notNull(),
     contractorPartyId: uuid('contractor_party_id').notNull(),
@@ -1210,12 +1222,9 @@ export const maskedSessions = pgTable(
       [t.businessId, t.contractorPartyId],
       [parties.businessId, parties.id],
     ),
-    // A pool number names one open session for each participant: never two for the same person.
-    uniqueIndex('masked_sessions_open_customer_key')
+    // A handyman's number carries every live job of his: who wrote to it is found by the sender.
+    index('masked_sessions_open_number_idx')
       .on(t.businessId, t.poolNumber, t.customerPartyId)
-      .where(sql`${t.state} = 'open'`),
-    uniqueIndex('masked_sessions_open_contractor_key')
-      .on(t.businessId, t.poolNumber, t.contractorPartyId)
       .where(sql`${t.state} = 'open'`),
     // A job has one open session at a time.
     uniqueIndex('masked_sessions_open_job_key')

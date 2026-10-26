@@ -26,11 +26,9 @@ import {
 } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
+  closeMaskedSession,
   createDeepgramCallTranscriber,
-  maskedCallNotice,
-  maskedSessionForJob,
   openJobMaskedSession,
-  recordCallStatus,
   onInboundDialEnded,
   placeAssignedCall,
   placeBenCall,
@@ -38,6 +36,7 @@ import {
   onAssigneeStatus,
   onBridgeAccepted,
   onBridgeNotice,
+  onBridgeWhisper,
   onCustomerAnswered,
   onCustomerDialEnded,
   recordCallRecording,
@@ -47,6 +46,10 @@ import {
   conversationOf,
   sendHandymanMessage,
   sendMessage,
+  loadCallSettings,
+  setMaskedNumber,
+  USE_THE_APP_CALL_LINE,
+  USE_THE_APP_LINE,
 } from '@handy-os/comms';
 import {
   createFakeProviders,
@@ -130,12 +133,12 @@ import { createWorker, type Worker } from './queue';
 const DESK = systemActor('desk');
 const FIXTURE = systemActor('v1-journey');
 const TUESDAY = Date.parse('2026-10-06T09:00:00Z');
-/** The job's masked pool number in the plays that need one: a drama-range mobile, never a person's. */
+/** The business's own line in the plays, a pool number no handyman holds: a drama-range mobile, never a person's. */
 const MASKED_POOL = '+447700900996';
-/** The masked journey's own pool number: a drama-range mobile, never a person's. */
-const MASKED_JOURNEY_POOL = '+447700900995';
-const HANDYMAN_CALL_POOL = '+447700900994';
-const HANDYMAN_MESSAGE_POOL = '+447700900993';
+/** The seeded handyman's masked number in the plays, a pool number: a drama-range mobile, never a person's. */
+const HANDYMAN_LINE = '+447700900994';
+/** Someone with no live job with the handyman, who has his number from long ago: an invented drama-range mobile. */
+const STRANGER_PHONE = '+447700900991';
 
 const PHONE: Record<string, string> = {
   complaint: '+447700900810',
@@ -809,8 +812,8 @@ export function createV1Door(
   let play = fresh();
   /** What Ben's call on this beat showed, for the beat's checkpoints. */
   let lastCall: CallSeen | null = null;
-  /** What a text or a call to the job's masked number on this beat did (WP6). */
-  let masked: Pick<BeatObservation, 'relayedTo' | 'maskedCall'> | null = null;
+  /** What a text or a call to the handyman's masked number on this beat did (WP6). */
+  let masked: Pick<BeatObservation, 'relayedTo' | 'maskedCall' | 'toldToUseApp'> | null = null;
   const client = new FakeModelClient({
     router: (call) =>
       call.system === CASE_ROUTER_SYSTEM
@@ -1058,6 +1061,31 @@ export function createV1Door(
   });
 
   const nextPhone = () => `+447700900${phones++}`;
+  let extraLines = 0;
+  /**
+   * Give a handyman the door makes his own masked number, as Ben would: a drama-range mobile added to
+   * the business's numbers, taken back from whoever held it in an earlier journey.
+   */
+  const giveLine = (partyId: string) =>
+    withBusiness(db, business, async (scope) => {
+      const number = `+447700900${700 + (extraLines++ % 80)}`;
+      const { poolNumbers } = await loadCallSettings(scope);
+      if (!poolNumbers.includes(number))
+        await writeSetting(scope, { key: 'call.pool_numbers', value: [...poolNumbers, number], by: FIXTURE });
+      const holders = await scope.tx
+        .select({ partyId: schema.contractorProfiles.partyId })
+        .from(schema.contractorProfiles)
+        .where(
+          and(
+            eq(schema.contractorProfiles.businessId, scope.businessId),
+            eq(schema.contractorProfiles.maskedNumber, number),
+          ),
+        );
+      for (const holder of holders)
+        if (holder.partyId !== partyId)
+          await setMaskedNumber(scope, { partyId: holder.partyId, maskedNumber: null, by: FIXTURE }, now());
+      await setMaskedNumber(scope, { partyId, maskedNumber: number, by: FIXTURE }, now());
+    });
 
   // Delivery fixtures need a session because no handyman template is approved.
   const openHandymanSession = (phone: string) =>
@@ -1235,6 +1263,7 @@ export function createV1Door(
         base: milesNorth(distance),
         now: at,
       });
+      await giveLine(partyId);
       if (!reachable) continue;
       const phone = nextPhone();
       await withBusiness(db, business, (scope) =>
@@ -1283,6 +1312,7 @@ export function createV1Door(
         radiusMiles: 5,
         now: at,
       });
+      await giveLine(partyId);
       const phone = nextPhone();
       await withBusiness(db, business, (scope) =>
         addIdentifier(scope, {
@@ -1328,6 +1358,7 @@ export function createV1Door(
     play.phone = phone;
     const skill = `v1_${randomUUID().slice(0, 8)}`;
     const handyman = await addTestHandyman(db, business, { skills: [skill], now: now() });
+    await giveLine(handyman);
     const workerPhone = nextPhone();
     await withBusiness(db, business, (scope) =>
       addIdentifier(scope, {
@@ -1478,6 +1509,23 @@ export function createV1Door(
   };
 
   const prepareMessage = async (journey: Journey): Promise<void> => {
+    if (journey.id === 'customer-reaches-handyman-on-his-number') {
+      // This journey models one live job; earlier plays and number recovery leave sessions behind.
+      await withBusiness(db, business, async (scope) => {
+        const sessions = await scope.tx
+          .select({ jobId: schema.maskedSessions.jobId })
+          .from(schema.maskedSessions)
+          .where(
+            and(
+              eq(schema.maskedSessions.businessId, scope.businessId),
+              eq(schema.maskedSessions.contractorPartyId, business.parties.contractor),
+              eq(schema.maskedSessions.state, 'open'),
+            ),
+          );
+        for (const session of sessions)
+          await closeMaskedSession(scope, { jobId: session.jobId, reason: 'released', by: FIXTURE }, now());
+      });
+    }
     if (journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text') {
       await setTestSetting(
         db,
@@ -1507,7 +1555,7 @@ export function createV1Door(
       // Placed through the offer chain, so the job's masked session opens as it does live.
       if (
         journey.id === 'inbound-call-routed-to-assignee-then-missed-call-text' ||
-        journey.id === 'masked-call-and-message-land-on-the-case'
+        journey.id === 'customer-reaches-handyman-on-his-number'
       ) {
         await priceTestJob(scope, jobId);
         const version = (await loadCurrentQuoteVersions(scope, [jobId])).get(jobId);
@@ -1971,14 +2019,12 @@ export function createV1Door(
       }
       case 'masked_text': {
         if (!play.jobId) throw new Error('there is no job to text about');
-        const session = await withBusiness(db, business, (scope) =>
-          maskedSessionForJob(scope, play.jobId!, now()),
-        );
-        if (!session) throw new Error('the job has no masked number');
-        const [from, to] =
+        const from =
           beat.from === 'customer'
-            ? [play.phone, business.contractorPhone]
-            : [business.contractorPhone, play.phone];
+            ? play.phone
+            : beat.from === 'handyman'
+              ? business.contractorPhone
+              : STRANGER_PHONE;
         const sentBefore = providers.messaging.sent.length;
         play.messageText = beat.text;
         const received = await receiveMessage(
@@ -1987,7 +2033,7 @@ export function createV1Door(
           {
             channel: 'sms',
             from,
-            to: session.poolNumber,
+            to: HANDYMAN_LINE,
             body: beat.text,
             providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
           },
@@ -1996,73 +2042,79 @@ export function createV1Door(
         if (received.outcome !== 'recorded') throw new Error(`the text was ${received.outcome}`);
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
-        const relayed = providers.messaging.sent
-          .slice(sentBefore)
-          .find(
-            (wire) =>
-              wire.channel === 'sms' &&
-              wire.to === to &&
-              wire.from === session.poolNumber &&
-              wire.body.includes(beat.text) &&
-              ![play.phone, business.contractorPhone].some((own) =>
-                wire.body.replaceAll(/\D/g, '').includes(own.replaceAll(/\D/g, '').slice(-10)),
-              ),
+        const wires = providers.messaging.sent.slice(sentBefore);
+        const digits = (phone: string) => phone.replaceAll(/\D/g, '').slice(-10);
+        const clean = (body: string) =>
+          !body.includes(beat.text) &&
+          ![play.phone, business.contractorPhone, STRANGER_PHONE].some((own) =>
+            body.replaceAll(/\D/g, '').includes(digits(own)),
           );
-        masked = { relayedTo: relayed ? (beat.from === 'customer' ? 'handyman' : 'customer') : 'nobody' };
+        const toHim = wires.filter((wire) => wire.to === business.contractorPhone && clean(wire.body));
+        const notified = toHim.some(
+          (wire) =>
+            /sent you a message/.test(wire.body) && wire.body.includes(`/jobs/${play.jobId}/messages`),
+        );
+        const reachedCustomer = wires.some((wire) => wire.to === play.phone);
+        masked = {
+          ...(reachedCustomer ? {} : { relayedTo: notified ? 'handyman' : 'nobody' }),
+          toldToUseApp: toHim.some(
+            (wire) =>
+              wire.channel === 'sms' && wire.from === HANDYMAN_LINE && wire.body.startsWith(USE_THE_APP_LINE),
+          ),
+        };
         return;
       }
       case 'masked_call': {
         if (!play.jobId) throw new Error('there is no job to ring about');
-        const session = await withBusiness(db, business, (scope) =>
-          maskedSessionForJob(scope, play.jobId!, now()),
-        );
-        if (!session) throw new Error('the job has no masked number');
-        const [from, to] =
+        const from =
           beat.from === 'customer'
-            ? [play.phone, business.contractorPhone]
-            : [business.contractorPhone, play.phone];
+            ? play.phone
+            : beat.from === 'handyman'
+              ? business.contractorPhone
+              : STRANGER_PHONE;
+        const deps = { publicBaseUrl: 'https://api.handy.example.invalid', now, providers };
         const callSid = `CA${randomUUID().replaceAll('-', '')}`;
-        const twiml = await beginInboundCall(
-          db,
-          business,
-          { callSid, from, to: session.poolNumber },
-          { publicBaseUrl: 'https://api.handy.example.invalid', now, providers },
-        );
-        const answered = await maskedCallNotice(db, business);
-        await recordCallStatus(
-          db,
-          business,
-          {
-            providerCallId: callSid,
-            direction: 'inbound',
-            from,
-            to: session.poolNumber,
-            status: 'completed',
-            durationSeconds: 42,
-          },
-          { now },
-        );
-        await recordCallRecording(db, business, {
-          providerCallId: callSid,
-          recordingId: `RE${randomUUID().replaceAll('-', '')}`,
-        });
-        const [kept] = await admin<{ status: string; recording: string | null; job_id: string | null }>(
-          `select c.status, c.recording_document_id as recording, t.job_id
-           from calls c join turns t on t.business_id = c.business_id and t.id = c.turn_id
-           where c.business_id = $1 and c.provider_call_id = $2`,
+        const twiml = await beginInboundCall(db, business, { callSid, from, to: HANDYMAN_LINE }, deps);
+        const [bridge] = await admin<{
+          id: string;
+          job_id: string | null;
+          contractor_party_id: string | null;
+        }>(
+          'select id, job_id, contractor_party_id from bridge_calls where business_id = $1 and parent_call_sid = $2',
           [business.businessId, callSid],
         );
+        const ringsHim = twiml.includes(`>${business.contractorPhone}</Number>`);
+        const toldToUseApp = twiml.includes(USE_THE_APP_CALL_LINE) && !twiml.includes('<Dial');
+        if (!ringsHim || !bridge) {
+          masked = { maskedCall: false, toldToUseApp };
+          if (bridge) {
+            // A call that is the business's ends at the desk, as any other: Ben's leg, then a miss.
+            const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
+            await onInboundDialEnded(db, business, bridge.id, 'business', ended, deps);
+          }
+          return;
+        }
+        // He hears a whisper naming the job before he is joined; unanswered, Ben's phone rings next.
+        const whisper = await onBridgeWhisper(db, business, bridge.id, deps);
+        const [title] = await admin<{ title: string }>(
+          `select o.title from jobs j join objectives o on o.business_id = j.business_id and o.id = j.objective_id
+           where j.business_id = $1 and j.id = $2`,
+          [business.businessId, play.jobId],
+        );
+        const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
+        const fallback = await onInboundDialEnded(db, business, bridge.id, 'assignee', ended, deps);
+        await onInboundDialEnded(db, business, bridge.id, 'business', ended, deps);
         masked = {
           maskedCall:
-            twiml.includes(`callerId="${session.poolNumber}"`) &&
-            twiml.includes(`>${to}</Number>`) &&
             !twiml.includes(from) &&
             twiml.includes('record="record-from-answer-dual"') &&
             twiml.includes('<Say') &&
-            answered.includes('<Say') &&
-            kept?.job_id === play.jobId &&
-            kept.status === 'completed' &&
-            !!kept.recording,
+            !!title &&
+            whisper.toLowerCase().includes(title.title.trim().slice(0, 60).toLowerCase()) &&
+            /\+44163296081[01]/.test(fallback) &&
+            bridge.job_id === play.jobId &&
+            bridge.contractor_party_id === business.parties.contractor,
+          toldToUseApp,
         };
         return;
       }
@@ -2089,12 +2141,8 @@ export function createV1Door(
           [business.businessId, call.bridgeId],
         );
         if (!bridge) throw new Error('the bridge was not stored');
-        if (
-          legs.length !== 1 ||
-          legs[0]?.from !== HANDYMAN_CALL_POOL ||
-          legs[0]?.to !== business.contractorPhone
-        )
-          throw new Error('the assignee leg did not leave through the job masked number');
+        if (legs.length !== 1 || legs[0]?.from !== HANDYMAN_LINE || legs[0]?.to !== business.contractorPhone)
+          throw new Error('the assignee leg did not leave through his masked number');
         const dial = await onAssigneeAnswered(
           db,
           business,
@@ -2102,8 +2150,8 @@ export function createV1Door(
           { answeredBy: 'human', callSid: bridge.parent_call_sid },
           deps,
         );
-        if (!dial.includes(play.phone) || !dial.includes(`callerId="${HANDYMAN_CALL_POOL}"`))
-          throw new Error('the customer leg did not leave through the job masked number');
+        if (!dial.includes(play.phone) || !dial.includes(`callerId="${HANDYMAN_LINE}"`))
+          throw new Error('the customer leg did not leave through his masked number');
         await onCustomerDialEnded(
           db,
           business,
@@ -2742,22 +2790,15 @@ export function createV1Door(
         journey.id !== 'ben-lifts-a-stop-messages-flow-again',
         now(),
       );
-      // The masked journey has a number of its own: the seeded handyman already holds the shared one
-      // on jobs placed earlier in the run, and a number is his once while open.
-      await setTestSetting(
-        db,
-        business,
-        'call.pool_numbers',
-        [
-          journey.id === 'masked-call-and-message-land-on-the-case'
-            ? MASKED_JOURNEY_POOL
-            : journey.id === 'handyman-calls-through-bridge'
-              ? HANDYMAN_CALL_POOL
-              : journey.id === 'handyman-messages-through-business-number'
-                ? HANDYMAN_MESSAGE_POOL
-                : MASKED_POOL,
-        ],
-        now(),
+      // The business holds two numbers: its own line, which Ben calls from, and the handyman's
+      // masked number, which every customer of his sees for him.
+      await setTestSetting(db, business, 'call.pool_numbers', [MASKED_POOL, HANDYMAN_LINE], now());
+      await withBusiness(db, business, (scope) =>
+        setMaskedNumber(
+          scope,
+          { partyId: business.parties.contractor, maskedNumber: HANDYMAN_LINE, by: FIXTURE },
+          now(),
+        ),
       );
       clock.ms = TUESDAY;
       currentText = '';

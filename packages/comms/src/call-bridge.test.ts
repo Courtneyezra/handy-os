@@ -100,7 +100,7 @@ beforeAll(async () => {
           jobId: business.jobId,
           customerPartyId: business.parties.customer,
           contractorPartyId: business.parties.contractor,
-          pool: ['+447700900941'],
+          number: '+447700900941',
           by: TEST,
         },
         now,

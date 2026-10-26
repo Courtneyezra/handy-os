@@ -14,11 +14,16 @@ import { beginInboundCall } from './call-bridge';
 import { ensureConversation, setConversationControl } from './conversations';
 import { sendMessage, deliveryReported } from './gate';
 import { receiveMessage } from './inbound';
-import { openJobMaskedSession, relayMaskedTurn } from './masked-relay';
+import {
+  openJobMaskedSession,
+  relayMaskedTurn,
+  USE_THE_APP_CALL_LINE,
+  USE_THE_APP_LINE,
+} from './masked-relay';
+import { setMaskedNumber } from './masked-numbers';
 import { closeMaskedSession, endMaskedSession, openMaskedSession } from './masked-sessions';
 import { createFakeProviders } from './providers/fakes';
 import { setTestSetting } from './test-settings';
-import { REFUSED_LINE } from './call-twiml';
 
 const BY = systemActor('test');
 const NOW = new Date('2026-10-09T12:00:00Z');
@@ -30,6 +35,12 @@ beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   await setTestSetting(t.db, business, 'call.pool_numbers', POOL, NOW);
+  await withBusiness(t.db, business, (scope) =>
+    setMaskedNumber(scope, { partyId: business.parties.contractor, maskedNumber: POOL[0]!, by: BY }, NOW),
+  );
+  await withBusiness(t.db, business, (scope) =>
+    closeMaskedSession(scope, { jobId: business.jobId, reason: 'released', by: BY }, NOW),
+  );
 });
 afterAll(() => t.close());
 
@@ -108,65 +119,72 @@ const afterTransaction = (number: number, change: () => Promise<void>): Database
   });
 };
 
+it('rings Ben, not the handyman, when the customer calls his number while Ben holds her', async () => {
+  const f = await fixture();
+  await take(f);
+  const callSid = randomUUID();
+  const twiml = await beginInboundCall(
+    t.db,
+    business,
+    { callSid, from: f.phone, to: f.session.poolNumber },
+    { publicBaseUrl: 'https://api.example.invalid', now: () => NOW },
+  );
+  expect(twiml).not.toContain(business.contractorPhone);
+  expect(
+    await t.admin('select job_id, contractor_party_id from bridge_calls where parent_call_sid=$1', [callSid]),
+  ).toEqual([{ job_id: f.jobId, contractor_party_id: null }]);
+});
+
+it('tells the handyman to ring from the app when he calls his own number, and rings nobody', async () => {
+  const f = await fixture();
+  const twiml = await beginInboundCall(
+    t.db,
+    business,
+    { callSid: randomUUID(), from: business.contractorPhone, to: f.session.poolNumber },
+    { publicBaseUrl: 'https://api.example.invalid', now: () => NOW },
+  );
+  expect(twiml).toContain(USE_THE_APP_CALL_LINE);
+  expect(twiml).not.toContain('<Dial');
+});
+
 it.each(['customer', 'handyman'] as const)(
-  'records and refuses a masked %s call while Ben holds the customer',
+  'keeps a %s text on the job while Ben holds the customer, and never passes it to her',
   async (side) => {
     const f = await fixture();
     await take(f);
-    const callSid = randomUUID();
-    const twiml = await beginInboundCall(
+    const incoming = await receiveMessage(
       t.db,
       business,
-      { callSid, from: side === 'customer' ? f.phone : business.contractorPhone, to: f.session.poolNumber },
-      { publicBaseUrl: 'https://api.example.invalid', now: () => NOW },
+      {
+        channel: 'sms',
+        from: side === 'customer' ? f.phone : business.contractorPhone,
+        to: f.session.poolNumber,
+        body: 'Use the side entrance.',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => NOW },
     );
-    expect(twiml).not.toContain('<Dial');
-    expect(twiml).toContain(REFUSED_LINE);
-    expect(twiml).toContain('<Hangup/>');
-    expect(
-      await t.admin(
-        'select t.job_id from calls c join turns t on t.business_id=c.business_id and t.id=c.turn_id where c.provider_call_id=$1',
-        [callSid],
-      ),
-    ).toEqual([{ job_id: f.jobId }]);
+    if (incoming.outcome !== 'recorded') throw new Error('expected inbound SMS');
+    const providers = createFakeProviders(randomUUID());
+    const result = await relayMaskedTurn(t.db, business, incoming.turnId, { providers, now: () => NOW });
+    expect(providers.messaging.sent.filter((wire) => wire.to === f.phone)).toEqual([]);
+    if (side === 'customer') {
+      // Ben has her: the handyman is not told of her words.
+      expect(result).toEqual({ outcome: 'skipped', reason: 'contact_held' });
+      expect(providers.messaging.sent).toEqual([]);
+    } else {
+      // His own text reaches nobody; he is told, from his number, to use the app.
+      expect(result).toMatchObject({ outcome: 'redirected', send: { outcome: 'sent' } });
+      expect(providers.messaging.sent).toEqual([
+        expect.objectContaining({ to: business.contractorPhone, from: POOL[0], channel: 'sms' }),
+      ]);
+      expect(providers.messaging.sent[0]!.body).toContain(USE_THE_APP_LINE);
+    }
+    expect(await t.admin('select job_id, body from turns where id=$1', [incoming.turnId])).toEqual([
+      { job_id: f.jobId, body: 'Use the side entrance.' },
+    ]);
   },
 );
-
-it.each([
-  ['customer', 0],
-  ['customer', 1],
-  ['customer', 2],
-  ['handyman', 0],
-  ['handyman', 1],
-  ['handyman', 2],
-] as const)('stops %s SMS when Ben takes the customer at boundary %s', async (side, boundary) => {
-  const f = await fixture();
-  const incoming = await receiveMessage(
-    t.db,
-    business,
-    {
-      channel: 'sms',
-      from: side === 'customer' ? f.phone : business.contractorPhone,
-      to: f.session.poolNumber,
-      body: 'Use the side entrance.',
-      providerMessageId: randomUUID(),
-    },
-    { now: () => NOW },
-  );
-  if (incoming.outcome !== 'recorded') throw new Error('expected inbound SMS');
-  if (boundary === 0) await take(f);
-  const db = boundary ? afterTransaction(boundary, () => take(f)) : t.db;
-  const providers = createFakeProviders(randomUUID());
-  const result = await relayMaskedTurn(db, business, incoming.turnId, { providers, now: () => NOW });
-  expect(result).toMatchObject({
-    outcome: 'relayed',
-    send: { outcome: boundary === 2 ? 'failed' : 'refused' },
-  });
-  expect(providers.messaging.sent).toEqual([]);
-  expect(await t.admin('select job_id, body from turns where id=$1', [incoming.turnId])).toEqual([
-    { job_id: f.jobId, body: 'Use the side entrance.' },
-  ]);
-});
 
 it.each([
   ['sms', 'expired'],
@@ -212,8 +230,7 @@ it.each([
           jobId: f.jobId,
           customerPartyId: f.customer,
           contractorPartyId: business.parties.contractor,
-          pool: POOL,
-          preferred: POOL.find((number) => number !== f.session.poolNumber)!,
+          number: POOL.find((number) => number !== f.session.poolNumber)!,
           by: BY,
         },
         NOW,

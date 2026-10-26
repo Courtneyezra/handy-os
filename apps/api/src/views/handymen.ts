@@ -2,8 +2,11 @@
  * The handymen Ben can offer work to. A profile is what makes him onboarded. Identity documents and
  * insurance are not on this record, so the read never says they are on file. What the weekly run
  * needs to pay him is: his tax profile, HMRC's latest answer about him, and the banks that know him.
+ * His masked number is the business's number his customers see for him (PRD requirement 18), and
+ * the spare ones are the pool numbers Ben can still give a handyman.
  */
 import { ROLES, roleGrants, type DeskHandymenView } from '@handy-os/contracts';
+import { businessLines } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
@@ -23,6 +26,7 @@ export async function deskHandymen(scope: BusinessScope): Promise<DeskHandymenVi
       partyId: parties.id,
       name: parties.displayName,
       profileId: contractorProfiles.id,
+      maskedNumber: contractorProfiles.maskedNumber,
     })
     .from(roleAssignments)
     .innerJoin(
@@ -113,6 +117,7 @@ export async function deskHandymen(scope: BusinessScope): Promise<DeskHandymenVi
       payoutRecipients: recipients
         .filter((recipient) => recipient.partyId === row.partyId)
         .map((recipient) => ({ provider: recipient.provider, since: recipient.createdAt.toISOString() })),
+      maskedNumber: row.maskedNumber,
     };
   });
   people.sort(
@@ -121,5 +126,5 @@ export async function deskHandymen(scope: BusinessScope): Promise<DeskHandymenVi
       a.name.localeCompare(b.name) ||
       a.partyId.localeCompare(b.partyId),
   );
-  return { people };
+  return { people, spareMaskedNumbers: await businessLines(scope) };
 }

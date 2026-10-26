@@ -63,7 +63,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 
 **Build.**
 - Call-task eligibility follows the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2); context and deadlines follow the [scheduling guide](../../packages/scheduling/README.md). Offers follow the [product call policy](../../README.md#notification-and-message-tone).
-- Operative-first bridge: `calls.create` to Ben from the pool number (until WP6 builds the pool, a configured pool setting with a stable number per job) with `machineDetection`; whisper TwiML (`<Gather numDigits="1">` with job, customer, area, recording notice; press 1 to connect); `<Dial callerId="pool" record="record-from-answer-dual" recordingStatusCallback action="/after-dial">` the customer after a `<Say>` recording notice. On an inbound call, `DialCallStatus` no-answer or busy records the caller's voicemail; on Ben's bridge a customer no-answer follows the [missed-call delivery policy](../../packages/comms/README.md#the-call-first-flow-wp2).
+- Operative-first bridge: `calls.create` to Ben from the business line selected by the [comms masking rules](../../packages/comms/README.md#masked-numbers-wp6) with `machineDetection`; whisper TwiML (`<Gather numDigits="1">` with job, customer, area, recording notice; press 1 to connect); `<Dial callerId="pool" record="record-from-answer-dual" recordingStatusCallback action="/after-dial">` the customer after a `<Say>` recording notice. On an inbound call, `DialCallStatus` no-answer or busy records the caller's voicemail; on Ben's bridge a customer no-answer follows the [missed-call delivery policy](../../packages/comms/README.md#the-call-first-flow-wp2).
 - Recording callback: fetch dual-channel audio, Deepgram Nova-3 batch with `en-GB`, diarisation and keyterms, extraction step into the case file (facts only), `call.ended` event, follow-up under the [product call policy](../../README.md#notification-and-message-tone).
 - Template-first contact for web-form leads: outbound SMS is allowed only for approved templates when the number is not on WhatsApp (line type checked first, PRD requirement 4), so a web-form lead with no WhatsApp history gets an approved template rather than SMS free text.
 - Missed inbound calls: voicemail and the same transcript path; delivery follows the [comms policy](../../packages/comms/README.md#the-call-first-flow-wp2).
@@ -143,14 +143,14 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 - Matcher inputs: skills, territory (base plus radius), diary capacity from the resolver, route density from VROOM, rating, fairness rotation; sequential offers with 30-minute expiry in working hours as DBOS sleeps; three expiries escalate to Ben.
 - Offer pack: brief, media, call summary, draft quote, suggested days with route reason; accept takes the job lock; a second accept is refused with a reason.
 - Quote editor constraints: time per line and materials editable; rates and markup read-only from the profile; approval records `approved_by`.
-- Masked numbers: `masked_session` table (job, pool number, customer, handyman, expiry, state) with uniqueness on (pool number, participant) while open; UK mobile number pool from Twilio with the regulatory bundle; inbound calls and SMS to a pool number look up the pair and bridge or relay from the pool number; STOP passthrough logged on the contact; all messages recorded on the case.
+- Masked numbers and app-only customer contact follow the [comms masking rules](../../packages/comms/README.md#masked-numbers-wp6).
 - App surfaces: offers, quote editor, messages (masked), diary with holds and route, job start and completion with photos, earnings with weekly statement.
 
 **Where.** `packages/orchestration`, `packages/comms`, `packages/quoting`, `packages/db` (new table with guard migration), `apps/api`, `apps/web` (contractor app).
 
 **Depends on.** WP4; WP5 for route density and Flex (can start with straight-line density).
 
-**Done when.** Journeys "sequential offers with expiry", "third expiry reaches Ben", "handyman edits times and materials only", "masked call and message land on the case" green; adversarial case "personal number requested" refuses; the iPhone e2e covers the quote editor.
+**Done when.** Journeys "sequential offers with expiry", "third expiry reaches Ben", "handyman edits times and materials only", "customer reaches handyman on his number" green; adversarial case "personal number requested" refuses; the iPhone e2e covers the quote editor.
 
 ---
 

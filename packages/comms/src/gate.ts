@@ -75,6 +75,7 @@ import { ProviderSendError, type Providers, type TemplateRef } from './providers
 import { liveJobsOf, unendedJob } from './live-jobs';
 import { carriesSomeoneElsesContact } from './personal-contact';
 import { maskedSessionForJob } from './masked-sessions';
+import { handymanOnLine, maskedNumberOf } from './masked-numbers';
 import { senderIdentityFor } from './sender-identities';
 import {
   isSwitchable,
@@ -423,7 +424,7 @@ async function decide(
   const standing = await conversationOf(scope, message.toPartyId);
   const addressedJobId = message.jobId ?? standing?.jobId;
   const maskedCustomerHeld =
-    message.sender === 'system.masked_relay' &&
+    message.sender === 'system.masked_handover' &&
     (!message.jobId || (await customerContactHeld(scope, message.jobId)));
   await lockContact(scope, message.toPartyId, addressedJobId);
 
@@ -652,27 +653,35 @@ async function decide(
 
   const from: Plan['from'] = {};
   const channel: MessageChannel = requested;
-  // A handyman's own words never go by SMS from the business number: only from the job's masked
-  // pool number (PRD requirement 18), and with no pool number not by SMS at all.
+  // A handyman's own words never go by SMS from the business number: only from his masked number,
+  // on the job's live session (PRD requirement 18), and with none not by SMS at all. The two lines
+  // about his number go by SMS from it too: his reply to his own text, and her new handyman's line.
   const masked =
-    (message.sender === 'contractor.message' || message.sender === 'system.masked_relay') &&
-    requested !== 'email'
-      ? ((await maskedSessionForJob(scope, message.jobId ?? '', now))?.poolNumber ?? null)
-      : null;
+    requested === 'email'
+      ? null
+      : message.sender === 'contractor.message' || message.sender === 'system.masked_handover'
+        ? ((await maskedSessionForJob(scope, message.jobId ?? '', now))?.poolNumber ?? null)
+        : message.sender === 'system.masked_relay'
+          ? await ownMaskedLine(scope, message.toPartyId)
+          : null;
   if (message.sender === 'contractor.message' && requested === 'sms' && !masked)
-    return refuse('not_permitted', 'Handyman SMS requires the job’s masked pool number', {
+    return refuse('not_permitted', 'Handyman SMS requires the job’s masked number', {
       channel,
       purpose,
     });
-  // A relayed text goes by SMS from the job's own masked number, or not at all.
   if (
-    message.sender === 'system.masked_relay' &&
-    (requested !== 'sms' || !(await maskedRelayAllowed(scope, message.jobId, message.toPartyId, masked, now)))
+    (message.sender === 'system.masked_relay' || message.sender === 'system.masked_handover') &&
+    (requested !== 'sms' ||
+      !(await maskedLineAllowed(scope, message.sender, message.jobId, message.toPartyId, masked, now)))
   )
-    return refuse('not_permitted', 'a relayed text goes only by SMS from the job’s masked number', {
-      channel,
-      purpose,
-    });
+    return refuse(
+      'not_permitted',
+      'a masked-number line goes only by SMS from the handyman’s own masked number',
+      {
+        channel,
+        purpose,
+      },
+    );
   let subject: string | null = null;
   if (requested === 'email') {
     const own = await senderIdentityFor(scope, 'email');
@@ -1114,16 +1123,30 @@ async function remainsUnanswered(scope: BusinessScope, plan: Plan): Promise<bool
   return !inbound;
 }
 
-async function maskedRelayAllowed(
+/** A handyman's masked number, while it still reaches him; else null. */
+async function ownMaskedLine(scope: BusinessScope, partyId: string): Promise<string | null> {
+  const number = await maskedNumberOf(scope, partyId);
+  return number && (await handymanOnLine(scope, number)) === partyId ? number : null;
+}
+
+/**
+ * Whether a line about a masked number may go, from that number. His reply goes only to the
+ * handyman the number reaches. Her handover line goes only to the customer of the job's live
+ * session, from its number, while its handyman still leads the job.
+ */
+async function maskedLineAllowed(
   scope: BusinessScope,
+  sender: 'system.masked_relay' | 'system.masked_handover',
   jobId: string | null | undefined,
   toPartyId: string,
   from: string | null | undefined,
   now: Date,
 ): Promise<boolean> {
-  if (!jobId || !from) return false;
+  if (!from) return false;
+  if (sender === 'system.masked_relay') return (await ownMaskedLine(scope, toPartyId)) === from;
+  if (!jobId) return false;
   const session = await maskedSessionForJob(scope, jobId, now);
-  if (!session || session.contractorPartyId !== toPartyId || session.poolNumber !== from) return false;
+  if (!session || session.customerPartyId !== toPartyId || session.poolNumber !== from) return false;
   const [lead] = await scope.tx
     .select({ id: assignments.id })
     .from(assignments)
@@ -1131,7 +1154,7 @@ async function maskedRelayAllowed(
       and(
         eq(assignments.businessId, scope.businessId),
         eq(assignments.jobId, jobId),
-        eq(assignments.contractorPartyId, toPartyId),
+        eq(assignments.contractorPartyId, session.contractorPartyId),
         eq(assignments.role, 'lead'),
         isNull(assignments.releasedAt),
       ),
@@ -1169,6 +1192,7 @@ async function guardedDelivery(
   };
   if (
     plan.sender === 'system.masked_relay' ||
+    plan.sender === 'system.masked_handover' ||
     plan.bursts ||
     assertCurrent ||
     plan.inboundSequence !== undefined ||
@@ -1239,12 +1263,7 @@ async function contactMayDeliver(
         .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, plan.jobId)))
         .for('no key update')
     : [];
-  const people = [
-    ...new Set([
-      plan.partyId,
-      ...((plan.fallback || plan.sender === 'system.masked_relay') && work ? [work.customerPartyId] : []),
-    ]),
-  ];
+  const people = [...new Set([plan.partyId, ...(plan.fallback && work ? [work.customerPartyId] : [])])];
   await scope.tx
     .select({ id: parties.id })
     .from(parties)
@@ -1252,7 +1271,7 @@ async function contactMayDeliver(
     .orderBy(asc(parties.id))
     .for('update');
   if (
-    plan.sender === 'system.masked_relay' &&
+    plan.sender === 'system.masked_handover' &&
     (!plan.jobId || (await customerContactHeld(scope, plan.jobId)))
   )
     return false;
@@ -1268,8 +1287,8 @@ async function contactMayDeliver(
       return false;
   }
   if (
-    plan.sender === 'system.masked_relay' &&
-    !(await maskedRelayAllowed(scope, plan.jobId, plan.partyId, plan.from.sms, now()))
+    (plan.sender === 'system.masked_relay' || plan.sender === 'system.masked_handover') &&
+    !(await maskedLineAllowed(scope, plan.sender, plan.jobId, plan.partyId, plan.from.sms, now()))
   )
     return false;
   await scope.tx

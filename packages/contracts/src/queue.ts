@@ -94,10 +94,16 @@ export const QUEUE_REGISTRY = {
   /** Accepted work still awaits the handyman's quote review: tell Ben after two office hours. */
   'assignment.review': { payload: z.strictObject({ assignmentId: id }) },
   /**
-   * A text to a job's masked number from its customer or its handyman: relay it to the other side
-   * from the same number, through the outbound gate (PRD requirement 18).
+   * A text to a handyman's masked number (PRD requirement 18). From a customer of his live job:
+   * tell him, with a link to the job's messages in his app, never her words or her number. From his
+   * own phone: tell him once, from the same number, that texts reach customers only from the app.
    */
   'masked.relay': { payload: z.strictObject({ turnId: id }) },
+  /**
+   * A job's masked session opened for a new lead (the assignment) after another handyman had it:
+   * tell the customer, once, from his number, who has the job now and that he will be in touch.
+   */
+  'masked.reassigned': { payload: z.strictObject({ assignmentId: id }) },
   /** Tell the operator a job has nobody to do it. */
   'escalation.notify': {
     payload: z.strictObject({ jobId: id, reason: z.enum(ESCALATION_REASONS) }),

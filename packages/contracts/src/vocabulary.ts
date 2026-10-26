@@ -107,13 +107,16 @@ export const ESCALATION_REASONS = ['no_match', 'chain_exhausted', 'expiries_exha
 export type EscalationReason = (typeof ESCALATION_REASONS)[number];
 
 /**
- * A masked session (TECHNICAL-DECISIONS 10): a pool number tied to one job's customer and handyman,
- * open while they may reach each other through it, closed after (PRD requirement 18).
+ * A masked session (TECHNICAL-DECISIONS 10): one job's customer and handyman, on the handyman's own
+ * masked number, open while they may reach each other through it, closed after (PRD requirement 18).
  */
 export const MASKED_SESSION_STATES = ['open', 'closed'] as const;
 export type MaskedSessionState = (typeof MASKED_SESSION_STATES)[number];
-/** Why a masked session closed: the handyman let the job go, the job ended and its grace ran out, or it was replaced. */
-export const MASKED_SESSION_CLOSE_REASONS = ['released', 'expired', 'replaced'] as const;
+/**
+ * Why a masked session closed: the handyman let the job go, the job ended and its grace ran out, it
+ * was replaced (another handyman, or his number changed), or Ben took his number away.
+ */
+export const MASKED_SESSION_CLOSE_REASONS = ['released', 'expired', 'replaced', 'number_withdrawn'] as const;
 export type MaskedSessionCloseReason = (typeof MASKED_SESSION_CLOSE_REASONS)[number];
 
 export const CONSENT_KINDS = ['opt_out', 'consent'] as const;
