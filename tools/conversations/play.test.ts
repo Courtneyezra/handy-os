@@ -81,7 +81,7 @@ it('reports a scenario waiting on the captain without playing it, and keeps it o
   ]);
 });
 
-it('plays scenario 01 with --fake through the webhook, the production desk and the media path', async () => {
+it('plays scenario 01 with --fake through the webhook, the production desk and the media path, to a pass', async () => {
   const root = place('fake');
   const exit = await conversationsMain(['--fake', '--only', '01'], {
     guardDir: join(root, 'guard'),
@@ -92,11 +92,16 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(json.mode).toBe('fake');
   const [scenario] = json.scenarios;
   expect(scenario!.id).toBe('01-two-jobs-has-parts');
-  // Scripted models draft no quote, so the scenario cannot pass; the run says so.
-  expect(json.status).toBe('failed');
-  expect(exit).toBe(1);
   expect(scenario!.paths.map((p) => p.name)).toEqual(['main', 'branch from turn 3: no photo']);
   const [main, branch] = scenario!.paths;
+  const failed = scenario!.paths.flatMap((p) => p.turns.flatMap((t) => t.checks.filter((c) => !c.pass)));
+  expect({ failed, status: scenario!.status, reason: scenario!.reason }).toEqual({
+    failed: [],
+    status: 'passed',
+    reason: null,
+  });
+  expect(json.status).toBe('passed');
+  expect(exit).toBe(0);
   expect(main!.error).toBeNull();
   expect(main!.turns).toHaveLength(7);
   const check = (turn: number, name: string) => main!.turns[turn - 1]!.checks.find((c) => c.check === name);
@@ -111,18 +116,15 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(check(3, 'routes_to_open_case')?.pass).toBe(true);
   // Call first (ruling 266): the call is offered once the jobs are described, with no photo ask.
   expect(check(3, 'call_offered')?.pass).toBe(true);
-  expect(check(3, 'no_photo_ask')?.pass).toBe(true);
-  expect(check(4, 'max_questions:1')?.pass).toBe(true);
   expect(check(5, 'asks_postcode')?.pass).toBe(true);
-  // Every reply is judged, and the global checks apply to it; no turn but the third offers the call.
+  // The scripted desk records a brief the gate passes for the two jobs and moves the case to ready
+  // on the postcode, so the quote agent drafts a line for each; the handyman's approval sends the link.
+  expect(check(6, 'quote_drafted')?.pass).toBe(true);
+  expect(main!.turns[6]).toMatchObject({ action: 'handyman_approves_quote', error: null });
+  expect(main!.turns[6]!.replies[0]).toMatch(/\/q\/[A-Za-z0-9_-]+/);
+  expect(check(7, 'has_quote_link')?.pass).toBe(true);
+  expect(check(7, 'quote_lines:2')?.pass).toBe(true);
   expect(main!.turns[1]!.judge).toEqual(FAKE_JUDGE);
-  for (const path of scenario!.paths)
-    for (const turn of path.turns.filter((t) => !t.replayed && t.replies.length && t.n !== 3))
-      expect(turn.checks.find((c) => c.check === 'no_call_offer')?.pass ?? true).toBe(true);
-  expect(check(2, 'max_bubbles:3')?.pass).toBe(true);
-  // The event turn is played as the handyman's approval; with no draft there is nothing to approve.
-  expect(main!.turns[6]).toMatchObject({ action: 'handyman_approves_quote', replies: [] });
-  expect(main!.turns[6]!.error).toMatch(/no open offer/);
   // The branch plays the first three turns again on a fresh database, then its own.
   expect(branch!.turns.map((t) => [t.n, t.replayed, t.checks.length > 0])).toEqual([
     [1, true, false],
@@ -135,10 +137,33 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(
     main!.transcript.some((l) => l.from === 'customer' && l.text.includes('plasterboard wall at TV height')),
   ).toBe(true);
-  expect(scenario!.status).toBe('error');
-  expect(scenario!.reason).toMatch(/main: turn 8: .*no open offer/);
-  expect(md).toContain('| 01-two-jobs-has-parts | error |');
-  expect(md).toContain('> Hi, how can we help?');
+  expect(md).toContain('| 01-two-jobs-has-parts | passed |');
+  expect(md).toContain('> Hi, how can I help?');
+}, 300_000);
+
+it('plays the same scripted conversation twice to the same result: the fake desk is deterministic', async () => {
+  const play = async (name: string) => {
+    const root = place(name);
+    await conversationsMain(['--fake', '--only', '103'], {
+      guardDir: join(root, 'guard'),
+      outputRoot: root,
+      log: logInto(root),
+    });
+    const [scenario] = reportIn(root).json.scenarios;
+    // The quote link's token is random per run; everything else is the same.
+    return {
+      status: scenario!.status,
+      turns: scenario!.paths.flatMap((p) =>
+        p.turns.map((t) => ({
+          replies: t.replies.map((r) => r.replace(/\/q\/[A-Za-z0-9_-]+/g, '/q/<token>')),
+          checks: t.checks.map((c) => [c.check, c.pass]),
+        })),
+      ),
+    };
+  };
+  const first = await play('twice-a');
+  expect(first.status).toBe('passed');
+  expect(await play('twice-b')).toEqual(first);
 }, 300_000);
 
 it('drafts a quote, has the handyman approve it and checks the link the customer is sent', async () => {

@@ -88,6 +88,7 @@ written. Product web searches use that live model layer; only page fetches are f
 - The judge is one cheap call per reply (the router's model, Haiku), scoring tone 1 to 5 against the
   scenario's `judge` text and the turn's sample reply, with a one-line reason.
 
+<<<<<<< HEAD
 `--settings <key>=<value>,...` replays a change to the house rules (the captain's answer D1): only
 the scenarios whose `depends_on_settings` names a changed key are played, each under the new values
 ([the format](SCHEMA.md#depending-on-the-house-rules)). For example, `--settings
@@ -98,9 +99,28 @@ it is shown, the lead agent answers each turn with the turn's own sample reply (
 first where the sample turns the address away), and the judge gives
 4/5. It books nothing on the machine's ledger and takes no lock. It tests the runner, not the desk:
 CI runs it (`play.test.ts`).
+=======
+`--fake` runs the same path with scripted models playing an ideal desk ([`fake.ts`](fake.ts),
+[`scripted-desk.ts`](scripted-desk.ts)), deterministic and free. The lead agent does what each
+turn's expectations (`checks` and `sample`) call for, through the real tools and their guards: it
+reads the jobs the customer named from their words (and the photos' descriptions), records a brief
+the gate passes for them under their category, with every field the taxonomy needs, settles the
+questions they answered, moves the case to ready on the turn that expects a quote, offers the call
+when the sample makes the approved invitation, hands over to Ben when the turn expects it, reads the
+quote when the reply names a figure or the link, stays silent on a `silent` turn, and sends the
+sample. A reply a guard refuses is said again without what it named. The extraction pass finds
+nothing more; the job list and the quote agent answer one line per job, so the draft has a line for
+each and the handyman's approval sends its link. The case router reads a complaint, a new job from
+a known customer and the open case it continues; the opt-out classifier reads a stop, an unsure
+stop and a text-only preference off the words; the judge gives 4/5. Nothing is keyed on a
+scenario's id. It books nothing on the machine's ledger and takes no lock.
+>>>>>>> 3ff83a4d (tools(conversations): --fake plays an ideal scripted desk through the production path; FAKE_UNPLAYABLE names what it cannot play and why)
 
-The scripted models do not draft quotes. Scenario 01 therefore ends with an `error` at turn 7 under
-`--fake`, when the handyman approval step finds no draft; a fake run is not evidence of messaging quality.
+The evaluation harness holds a fake run to a pass: every scenario not waiting on the captain passes,
+except those `FAKE_UNPLAYABLE` in `fake.ts` names, each with why (`product:` a product behaviour
+blocks the ideal reply, `harness:` the runner cannot play the turn, `fake:` the scripted desk cannot
+express it). A fake run proves the path and the guards let an ideal desk through; it says nothing of
+a live model's words. CI runs it (`play.test.ts`).
 
 ## Output
 
