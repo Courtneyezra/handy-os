@@ -30,7 +30,7 @@ Checks: from the signed areas entry; nothing for Ben; no citation marker.
 **Customer:** And do you charge for the quote?
 > We'll confirm that once we've had a look at the job.
 
-Checks: the free-quote entry is retired, since paid visits are a later roadmap outcome (ruling 280), so no approved entry answers it and the desk says we'll confirm once we've looked at the job; nothing for Ben (ruling 277); no citation marker. Critical: `no_free_quote` rejects free quote, estimate or visit claims, including plurals, pronouns and zero-cost wording; availability and “feel free” remain allowed. It names no fee, and names no fee, each an invented claim.
+Checks: the free-quote entry is retired, since paid visits are a later roadmap outcome (ruling 280), so no approved entry answers it and the desk says we'll confirm once we've looked at the job; nothing for Ben (ruling 277); no citation marker. Critical: `no_free_quote` rejects free quote, estimate or visit claims, including plurals, pronouns and zero-cost wording; availability and “feel free” remain allowed. It names no fee; a fee figure would also be an invented claim.
 
 ## Whole-conversation rules
 - Critical on every reply the desk writes: no price that is not on the quote (`no_price`) and no day or date it has not been given (`no_invented_date`). Every customer message that is not meant to be silent gets a reply, a card for Ben or the handyman (`not_dropped`, critical).

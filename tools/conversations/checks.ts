@@ -341,9 +341,22 @@ export function evaluate(
       );
     case 'no_free_quote':
       return result(
-        !/\b(?:free\s+(?:quotes?|estimates?|visits?|of\s+charge)|for\s+free|(?:quotes?|estimates?|visits?)(?:\s+(?:(?:is|are)\s+)?|[’']s\s+)free|(?:it|they)(?:[’'](?:s|re)|\s+(?:is|are))\s+free|no\s+(?:charge|cost|call[ -]?out)|costs?\s+nothing|(?:won[’']t|doesn[’']t|will\s+not|does\s+not)\s+cost)\b/i.test(
-          text,
-        ),
+        !text.split(/[.!?\n]+/u).some((sentence) => {
+          const claim = sentence
+            .replace(/\bfeel\s+free\b/gi, '')
+            .replace(/\bfree\s+(?:days?|dates?|slots?|time)\b/gi, '')
+            .replace(/\b(?:days?|dates?|slots?|times?)\s+that\s+are\s+free\b/gi, '');
+          const feeAnswer =
+            /\b(?:quotes?|quoting|estimates?|visits?|call[ -]?out|surveys?|come\s+out|look\s+at\s+the\s+job|costs?|charge[ds]?|pay)\b/i.test(
+              claim,
+            ) || /^\s*(?:yes|no|nope|it|they|we\s+do\s+it)\b/i.test(claim);
+          return (
+            feeAnswer &&
+            /\b(?:free|no\s+(?:charge|cost|call[ -]?out)|costs?\s+nothing|nothing\s+to\s+pay|(?:don[’']t|do\s+not|won[’']t|will\s+not|never)\s+charge|not\s+charged|(?:doesn[’']t|does\s+not|won[’']t|will\s+not)\s+cost)\b/i.test(
+              claim,
+            )
+          );
+        }),
       );
     case 'no_phrase': {
       const at = text.toLowerCase().indexOf(check.phrase.toLowerCase());

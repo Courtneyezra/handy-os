@@ -396,6 +396,18 @@ describe('the check vocabulary', () => {
 
   it.each([
     'Yes, quotes are free.',
+    'The quote will be free.',
+    "We don't charge for quotes.",
+    "No, it's free.",
+    "There's no charge for a quote.",
+    'Quotes cost nothing.',
+    "It won't cost you anything to get a quote.",
+    'We never charge for a survey.',
+    'You are not charged for a visit.',
+    'There is nothing to pay for quoting.',
+    'We can come out at no cost.',
+    'We can look at the job for free.',
+    'Your quote has free days. The visit will be free.',
     "It's free.",
     "They're free.",
     'No charge for a quote.',
@@ -425,6 +437,12 @@ describe('the check vocabulary', () => {
       ).toBe(true);
       for (const reply of [
         'Feel free to send a photo.',
+        "We'll confirm that once we've had a look at the job.",
+        'You can pick the earliest free day on your quote.',
+        'The link shows the dates that are free.',
+        'Your quote will have the exact price.',
+        'Feel free to ask about your quote.',
+        'Your quote shows free slots and free time.',
         'Pick the earliest free day.',
         'Pick dates that are free.',
       ]) {
