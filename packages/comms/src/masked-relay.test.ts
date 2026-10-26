@@ -535,29 +535,33 @@ describe('a text to his number (PRD requirement 18)', () => {
 });
 
 describe('a call to his number (PRD requirement 18)', () => {
-  it('from his customer rings him first, with a whisper naming the job, then Ben, and is on the job', async () => {
-    const job = await placedJob({ accepted: true });
-    const callSid = `CA${randomUUID().replace(/-/g, '')}`;
-    const deps = { publicBaseUrl: BASE, now: () => now };
-    const twiml = await beginInboundCall(t.db, business(), { callSid, from: job.phone, to: HIS }, deps);
-    expect(twiml).toContain(`>${business().contractorPhone}</Number>`);
-    expect(twiml).toContain('record="record-from-answer-dual"');
-    expect(twiml).not.toContain(job.phone);
-    const [bridge] = await t.admin<{ id: string; job_id: string; contractor_party_id: string }>(
-      'select id, job_id, contractor_party_id from bridge_calls where parent_call_sid = $1',
-      [callSid],
-    );
-    expect(bridge).toMatchObject({ job_id: job.jobId, contractor_party_id: handyman() });
-    const [title] = await t.admin<{ title: string }>(
-      'select o.title from jobs j join objectives o on o.id = j.objective_id where j.id = $1',
-      [job.jobId],
-    );
-    expect(await onBridgeWhisper(t.db, business(), bridge!.id, deps)).toContain(title!.title);
-    const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
-    expect(await onInboundDialEnded(t.db, business(), bridge!.id, 'assignee', ended, deps)).toContain(BEN);
-    await onInboundDialEnded(t.db, business(), bridge!.id, 'business', ended, deps);
-    await release(job.jobId);
-  });
+  it.each([false, true])(
+    'rings him with the job whisper, then Ben, and records the job; finished in grace: %s',
+    async (finished) => {
+      const job = await placedJob({ accepted: true });
+      if (finished) await finishJob(job.jobId);
+      const callSid = `CA${randomUUID().replace(/-/g, '')}`;
+      const deps = { publicBaseUrl: BASE, now: () => now };
+      const twiml = await beginInboundCall(t.db, business(), { callSid, from: job.phone, to: HIS }, deps);
+      expect(twiml).toContain(`>${business().contractorPhone}</Number>`);
+      expect(twiml).toContain('record="record-from-answer-dual"');
+      expect(twiml).not.toContain(job.phone);
+      const [bridge] = await t.admin<{ id: string; job_id: string; contractor_party_id: string }>(
+        'select id, job_id, contractor_party_id from bridge_calls where parent_call_sid = $1',
+        [callSid],
+      );
+      expect(bridge).toMatchObject({ job_id: job.jobId, contractor_party_id: handyman() });
+      const [title] = await t.admin<{ title: string }>(
+        'select o.title from jobs j join objectives o on o.id = j.objective_id where j.id = $1',
+        [job.jobId],
+      );
+      expect(await onBridgeWhisper(t.db, business(), bridge!.id, deps)).toContain(title!.title);
+      const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
+      expect(await onInboundDialEnded(t.db, business(), bridge!.id, 'assignee', ended, deps)).toContain(BEN);
+      await onInboundDialEnded(t.db, business(), bridge!.id, 'business', ended, deps);
+      await release(job.jobId);
+    },
+  );
 
   it('from the handyman’s own phone rings nobody: he is told to ring from the app', async () => {
     const job = await placedJob({ accepted: true });
@@ -733,7 +737,76 @@ const afterTransaction = (number: number, change: () => Promise<void>): Database
   });
 };
 
+async function finishJob(jobId: string) {
+  await inFirst(async (scope) => {
+    const [job] = await scope.tx
+      .select({ stage: schema.jobs.stage })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await scope.tx
+      .update(schema.jobs)
+      .set({ stage: 'done', closedAt: now })
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: TEST,
+      subjectId: jobId,
+      payload: { from: job!.stage, to: 'done' },
+      idempotencyKey: randomUUID(),
+      jobId,
+    });
+    await endJobMaskedSession(scope, { jobId, by: TEST }, now);
+  });
+}
+
 describe('when the job is over', () => {
+  it('a text during grace stays on the finished job and notifies him in his app', async () => {
+    const job = await placedJob({ accepted: true });
+    await finishJob(job.jobId);
+    const received = await text(job.phone, HIS, 'Thank you. Could you check the repair?');
+    expect(received).toMatchObject({ outcome: 'recorded', masked: { jobId: job.jobId, from: 'customer' } });
+    if (received.outcome !== 'recorded') throw new Error('expected recorded text');
+    expect(await turnOf(received.turnId)).toEqual({ job_id: job.jobId });
+    const before = providers.messaging.sent.length;
+    expect(
+      await relayMaskedTurn(t.db, business(), received.turnId, { providers, now: () => now }),
+    ).toMatchObject({ outcome: 'notified', send: { outcome: 'sent' } });
+    expect(providers.messaging.sent.slice(before)).toEqual([
+      expect.objectContaining({
+        to: business().contractorPhone,
+        body: expect.stringContaining(`/jobs/${job.jobId}/messages`),
+      }),
+    ]);
+    await release(job.jobId);
+  });
+
+  it('after grace rings Ben and records the most recent job with the called handyman', async () => {
+    const older = await placedJob({ accepted: true });
+    await finishJob(older.jobId);
+    const latest = await placedJob({ accepted: true, partyId: older.partyId, phone: older.phone });
+    await finishJob(latest.jobId);
+    const later = new Date(now.getTime() + 15 * 86_400_000);
+    const callSid = `CA${randomUUID().replace(/-/g, '')}`;
+    const twiml = await beginInboundCall(
+      t.db,
+      business(),
+      { callSid, from: latest.phone, to: HIS },
+      {
+        publicBaseUrl: BASE,
+        now: () => later,
+      },
+    );
+    expect(twiml).toContain(BEN);
+    expect(twiml).not.toContain(business().contractorPhone);
+    expect(
+      await t.admin('select job_id, contractor_party_id from bridge_calls where parent_call_sid = $1', [
+        callSid,
+      ]),
+    ).toEqual([{ job_id: latest.jobId, contractor_party_id: null }]);
+    await release(older.jobId);
+    await release(latest.jobId);
+  });
+
   it('the number reaches him for the business’s grace, then stops', async () => {
     const job = await placedJob();
     await setTestSetting(t.db, business(), 'call.masked_grace_days', 2, now);

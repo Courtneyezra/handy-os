@@ -105,7 +105,7 @@ import {
 import { customerWhatsappWindowOpen, lineTypeOf, sendMessage } from './gate';
 import { resolveApprovedTemplate } from './approved-templates';
 import { placeOnMaskedLine, USE_THE_APP_CALL_LINE } from './masked-relay';
-import { assignedMaskedLine, businessLineFor, businessLines } from './masked-numbers';
+import { assignedMaskedLine, businessLineFor, businessLines, handymanOnLine } from './masked-numbers';
 import type { CallTranscriber } from './providers/deepgram';
 import type { Providers } from './providers/types';
 import type { VoiceProvider } from './providers/voice';
@@ -309,13 +309,14 @@ async function bridgeContactAllowed(scope: BusinessScope, row: Bridge): Promise<
     .select({ customerPartyId: jobs.customerPartyId, stage: jobs.stage, closedAt: jobs.closedAt })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, row.jobId)));
-  if (
-    !job ||
-    job.customerPartyId !== row.customerPartyId ||
-    job.closedAt ||
-    FINISHED_STAGES.some((stage) => stage === job.stage)
-  )
-    return false;
+  if (!job || job.customerPartyId !== row.customerPartyId) return false;
+  if (job.closedAt || FINISHED_STAGES.some((stage) => stage === job.stage)) {
+    if (
+      row.direction !== 'inbound' ||
+      !(await assignedMaskedLine(scope, row.jobId, row.contractorPartyId, row.occurredAt))
+    )
+      return false;
+  }
   return (
     (await (row.direction === 'inbound' ? acceptedLead(scope, row.jobId) : liveLead(scope, row.jobId))) ===
       row.contractorPartyId && (await conversationOf(scope, row.customerPartyId))?.control !== 'human'
@@ -2141,22 +2142,55 @@ export async function beginInboundCall(
     const acceptedJobs = customerJobs.filter((candidate) => candidate.acceptedContractorPartyId);
     const unambiguous =
       new Set(acceptedJobs.map((candidate) => candidate.acceptedContractorPartyId)).size === 1;
-    // Nothing has been said yet, so no job is guessed: the one a handyman they ring has accepted,
-    // or their only open one. Otherwise the case router puts the call on a job from its transcript
-    // (PRD requirement 1; the worker's call-case-routing.ts). A call to a handyman's number is about
-    // her newest live job with him; it rings him while that job is open and his by an accepted offer.
-    const pinnedJob = pinned ? customerJobs.find((candidate) => candidate.id === pinned.jobId) : undefined;
-    const job = pinned
-      ? pinnedJob
+    const calledHandyman = await handymanOnLine(scope, to!);
+    const [maskedJob] =
+      customerPartyId && calledHandyman
+        ? await scope.tx
+            .select({
+              id: jobs.id,
+              title: objectives.title,
+              address: properties.address,
+              postcode: properties.postcode,
+            })
+            .from(jobs)
+            .innerJoin(
+              objectives,
+              and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+            )
+            .leftJoin(
+              properties,
+              and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)),
+            )
+            .innerJoin(
+              assignments,
+              and(
+                eq(assignments.businessId, jobs.businessId),
+                eq(assignments.jobId, jobs.id),
+                eq(assignments.role, 'lead'),
+                eq(assignments.contractorPartyId, calledHandyman),
+              ),
+            )
+            .where(
+              and(
+                eq(jobs.businessId, scope.businessId),
+                eq(jobs.customerPartyId, customerPartyId),
+                ...(pinned ? [eq(jobs.id, pinned.jobId)] : []),
+              ),
+            )
+            .orderBy(desc(jobs.createdAt), desc(jobs.id))
+            .limit(1)
+        : [];
+    const job = calledHandyman
+      ? maskedJob
       : unambiguous
         ? acceptedJobs[0]
         : customerJobs.length === 1
           ? customerJobs[0]
           : undefined;
     const ringsLead = pinned
-      ? pinnedJob?.acceptedContractorPartyId === pinned.contractorPartyId
+      ? !!job && (await acceptedLead(scope, job.id)) === pinned.contractorPartyId
       : !pool.includes(to!) && unambiguous && !!job;
-    const priorLead = ringsLead && job ? job.acceptedContractorPartyId : null;
+    const priorLead = ringsLead && job ? await acceptedLead(scope, job.id) : null;
     if (priorLead) await closeStale(scope, priorLead, now, job!.id);
     const priorConversation = customerPartyId ? await conversationOf(scope, customerPartyId) : null;
     await lockBridgeContact(scope, {
