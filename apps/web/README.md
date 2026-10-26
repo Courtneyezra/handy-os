@@ -66,7 +66,7 @@ tracker and the web form:
   Offer photos swipe full width and open into a larger viewer. Customer videos on the job
   sheet open from thumbnails into a larger viewer.
   The sheet carries scope, tasks, materials, photos and customer videos, and, while the job is his and open,
-  his pay, the customer and the address, with directions, a call through the Handy number and
+  his pay, the customer and the address, with directions, a call through his masked number (see the [comms guide](../../packages/comms/README.md#masked-numbers-wp6)) and
   messages. On a booked job it carries his day: on my way, arrived, before and after photos, extra
   work described for pricing, finish, and a receipt for a material he bought, which goes to Ben to
   check. Finished work remains available with owed and paid amounts; the job sheet shows his pay.
@@ -82,7 +82,7 @@ tracker and the web form:
   The Messages tab counts conversations needing a reply; the Work tab uses the needs-you count above.
   Missing or failed data and zero counts have no badges. Team conversations and held-message previews
   stay hidden until their backend exists.
-- **The handyman's job messages** (`/jobs/:jobId/messages`): the job's thread through the Handy number,
+- **The handyman's job messages** (`/jobs/:jobId/messages`): the job's thread under the [comms contact rules](../../packages/comms/README.md#masked-numbers-wp6),
   with quick messages and visible labels for unsupported customer attachments. Messages and
   job event rows appear together in time order. Existing event records show customer photos and
   videos received, extra work proposed, quote approval, booking, payment received, on the way,
@@ -138,7 +138,9 @@ tracker and the web form:
   sit on Quality (`/desk/quality`) as well as the queue; their payout approval requirements are in
   [the money guide](../../packages/money/README.md#the-balance-invoice). Handymen
   (`/desk/handymen`) lists who can be offered work, their latest HMRC verification and recorded bank
-  payees. **Working days and days off** opens `/desk/handymen/:partyId/availability`:
+  payees. It also lets Ben give, change or take back a masked number from the spare-number list;
+  number lifecycle rules belong to the [comms guide](../../packages/comms/README.md#masked-numbers-wp6).
+  **Working days and days off** opens `/desk/handymen/:partyId/availability`:
   Ben ticks working weekdays, enters hours and chooses **Confirm working week** to vouch for them
   in his name. **Add a day** records a day off or a one-off working day with its own hours;
   **Take back** makes that date follow the standing week again. Dates can be changed from today

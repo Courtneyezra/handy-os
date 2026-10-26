@@ -141,7 +141,9 @@ Four safeguards hold for every handyman's number:
 1. **The number is the business's.** It reaches him only while he holds the handyman's role and
    keeps the number. Once he has left (his role revoked), everything on it is the business's; when
    Ben takes it back, his open sessions close (`number_withdrawn`) and it is a business line again,
-   to be given to someone else. When Ben changes it, his open sessions move to the new one.
+   to be given to someone else. When Ben changes it, his live sessions move to the new one, retaining their original opening
+   times and grace expiry. Giving him a number also opens missing sessions for his current live lead
+   jobs, ordered by their assignment times, and queues the same reassignment notice where applicable.
    (`handymanOnLine`, `setMaskedNumber`, `renumberMaskedSessions`; `src/masked-relay.test.ts`
    "after he has left, or Ben took the number back"; `src/masked-sessions.test.ts`.)
 2. **No live job with him, no him.** A text or a call from anyone with neither a live job nor a retained
