@@ -120,7 +120,7 @@ const video = (id: string): TurnMedia => ({
   description: null,
 });
 
-describe('the which-job question names the jobs (ruling 271)', () => {
+describe('the which-job question names the jobs (ruling 277)', () => {
   it('names each live job so the customer can answer in a word', () => {
     expect(whichJobLine(['Replace kitchen tap', 'Fix the garden fence.'])).toBe(
       'Which job is this about: replace kitchen tap, or fix the garden fence?',

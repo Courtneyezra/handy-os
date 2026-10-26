@@ -458,7 +458,7 @@ async function decide(
   )
     return refuse('not_permitted', 'preference confirmation must use the fixed approved copy');
   // A stop lets through its one line and its one question, as written, and nothing else (rulings
-  // 214 and 271): the sender that passes it may carry no other words.
+  // 214 and 277): the sender that passes it may carry no other words.
   const stopConfirmation = message.sender === 'system.opt_out_confirmation';
   if (stopConfirmation && (message.template || !STOP_LINES.includes(message.body)))
     return refuse('not_permitted', "a stop's line must be its fixed confirmation or its one question");
@@ -727,7 +727,15 @@ async function decide(
     }
   }
 
-  const smsApproved = await approvedSms(scope, body, message.sender);
+  const needsSmsApproval =
+    channel === 'sms' ||
+    (channel === 'whatsapp' &&
+      !message.mediaReplyRequired &&
+      message.sender !== 'contractor.message' &&
+      !!from.sms &&
+      (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId))));
+  const smsApproved =
+    needsSmsApproval && (await approvedSms(scope, body, message.sender, conversation?.conversationId));
   const [inboundSms] =
     channel === 'sms' &&
     message.sender === 'system.inbound_holding' &&
@@ -747,7 +755,7 @@ async function decide(
           )
           .limit(1)
       : [];
-  // An emergency's reply (ruling 273) goes to whoever has just written to us about it, by the form
+  // An emergency's reply (ruling 279) goes to whoever has just written to us about it, by the form
   // or by SMS: its copy is its evidence.
   const emergency = channel === 'sms' && (await emergencySms(scope, body, message.sender));
   const emergencyFollowup =
@@ -2283,7 +2291,8 @@ async function fallbackPlan(
     !to ||
     (sender === 'contractor.message' && !masked) ||
     (!sms && !masked) ||
-    (!masked && !(await approvedSms(scope, turn.body, sender as SenderKey))) ||
+    (!masked &&
+      !(await approvedSms(scope, turn.body, sender as SenderKey, turn.conversationId ?? undefined))) ||
     (!masked && !systemSms(sender as SenderKey) && !(await hasInboundSms(scope, turn.partyIdentifierId))) ||
     (!entry.smsWhenWhatsAppFails && !(await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)))
   )

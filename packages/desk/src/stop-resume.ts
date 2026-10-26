@@ -1,5 +1,5 @@
 /**
- * A stop sent by mistake (ruling 271, the captain: "'stop' requests sent by mistake ... doesnt need
+ * A stop sent by mistake (ruling 277, the captain: "'stop' requests sent by mistake ... doesnt need
  * to go to ben"). After a stop the desk sends nothing but its one line, except one question: when
  * the customer writes again, they are asked once, through the stop's own sender, whether they want
  * to keep hearing from us. Their next message is the answer. A clear yes, read in code, lifts the

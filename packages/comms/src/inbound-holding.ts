@@ -18,7 +18,7 @@ export interface HoldingReply {
   jobId?: string | null;
   preparedThrough: PreparedThrough;
   /**
-   * An emergency the SMS named (ruling 273): its safety line or advice goes first, then the push to
+   * An emergency the SMS named (ruling 279): its safety line or advice goes first, then the push to
    * ring us on the business's own number, then the holding reply. `callOnly`: the advice only says
    * we can talk them through it, which the push says better where there is a number.
    */
@@ -33,7 +33,7 @@ export const holdingReplyKey = (reply: Pick<HoldingReply, 'conversationId' | 'ch
  * Send the holding reply, or say why it could not go. With no WhatsApp number of its own the business
  * has nowhere to point the person, so nothing is sent; Ben's card is the answer then.
  *
- * An emergency by SMS (ruling 273) is not only pointed to WhatsApp: the safety line goes first and
+ * An emergency by SMS (ruling 279) is not only pointed to WhatsApp: the safety line goes first and
  * the push to ring us on the business's number for calls, once for that message, whatever holding
  * reply the conversation has had; the pointer to WhatsApp follows where there is one, so the
  * messaging goes on there.

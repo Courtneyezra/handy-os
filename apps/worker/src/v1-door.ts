@@ -1350,7 +1350,7 @@ export function createV1Door(
           journey.fixture === 'cold-offer-approved'
             ? { handy_handyman_notice: { id: `HX${'8'.repeat(32)}`, approved: true } }
             : journey.fixture === 'accepted-contact'
-              ? // Her window has shut: she hears his name by the approved template (ruling 272).
+              ? // Her window has shut: she hears his name by the approved template (ruling 276).
                 { handyman_assigned_v1: { id: `HX${'6'.repeat(32)}`, approved: true } }
               : {},
       })) {
@@ -2863,7 +2863,7 @@ export function createV1Door(
       play.refused = null;
       await act(beat, journey);
       // An emergency is pushed at once to ring us on the business's own number, at any hour, and Ben
-      // is rung only when the customer asks us to ring them (rulings 256, 273). This partial play has
+      // is rung only when the customer asks us to ring them (rulings 256, 279). This partial play has
       // no such ask, so nothing rings.
       // A stop's one confirming line (the captain's Q15) is queued work, as the production worker runs it.
       if (

@@ -316,7 +316,7 @@ below names the test or journey that proves it.
   (`emergencyIn` in [`emergency.ts`](src/emergency.ts): a safety emergency, or ruling 256's,
   including a lock-out) under the
   [product emergency call rules](../../README.md#notification-and-message-tone): the safety line
-  and the push to ring us on the business's own number (`DeskDeps.ringUs`, ruling 273), with a card
+  and the push to ring us on the business's own number (`DeskDeps.ringUs`, ruling 279), with a card
   for Ben that holds nothing (`DeskDeps.emergencyCard`), so the next message is scoped as any other.
   The trouble a connected call already covered (`coveredByCall`) is the job, not an emergency, on
   the desk and in the loop (`LeadCase.coveredEmergencies`). A call that cannot be placed goes on a
@@ -671,7 +671,7 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
   desk honours it through `TurnOptions.escalation`: an escalated complaint gets the existing
   reviewed `complaint` line; an emergency written to us is answered first by `Desk.emergencyTurn`
-  (ruling 273), whose card holds nothing and which drops the router's safety and urgency for it; a
+  (ruling 279), whose card holds nothing and which drops the router's safety and urgency for it; a
   safety emergency it does not answer (an email) gets the fixed safety line for its kind, through the
   desk's guards (see [`safety-lines.ts`](../desk/src/safety-lines.ts)); other escalated turns get
   `escalation_ack`. The worker's own router reply, for an escalated message that names no one case,
@@ -772,7 +772,7 @@ The lead `ready` action validates WP0’s job transition to `scoping`; the conve
 
 Decision steps are allocated once across each desk run, including deterministic date/call paths, loop actions and failure outcomes. The unbooked-reschedule regression in the worker’s `src/lead-agent.test.ts` verifies unique persisted keys and a delivered reply after fallthrough.
 
-There is no daily reply cap (the captain, 26 Oct 2026: "what if the replies are needed?"): a genuine conversation is answered however long it runs. On customer inbound turns, before deterministic replies, call acceptance or the lead loop, the desk runs the runaway guard (`src/turn/runaway.ts`), which trips only on an automated loop or abuse: a known auto-responder, our own words echoed back, the same message again and again, or a burst of our replies to messages that bring nothing new. Its thresholds are named constants there. On a trip the customer gets one short holding line and Ben a card (`runaway guard: …`); while that card is open the loop is noted on it and answered no more. Regressions are in `src/turn/runaway.test.ts` and `src/turn/desk-turn.test.ts`.
+There is no daily reply cap (ruling 278, the captain, 26 Oct 2026: "what if the replies are needed?"): a genuine conversation is answered however long it runs. On customer inbound turns, before deterministic replies, call acceptance or the lead loop, the desk runs the runaway guard (`src/turn/runaway.ts`), which trips only on an automated loop or abuse: a known auto-responder, our own words echoed back, the same message again and again, or a burst of our replies to messages that bring nothing new. Its thresholds are named constants there. On a trip the customer gets one short holding line and Ben a card (`runaway guard: …`); while that card is open the loop is noted on it and answered no more. Regressions are in `src/turn/runaway.test.ts` and `src/turn/desk-turn.test.ts`.
 
 The [lead tool tests](src/tools/lead/tools.test.ts) prove a validated optional call invitation can
 accompany readiness in either call order, while scoping questions still block readiness.

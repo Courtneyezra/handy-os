@@ -1,4 +1,4 @@
-/** The push to ring us (ruling 273): the business's own number, as people write it. Drama numbers only. */
+/** The push to ring us (ruling 279): the business's own number, as people write it. Drama numbers only. */
 import { describe, expect, it } from 'vitest';
 import { ringUsLineText, spokenPhone } from './safety-lines';
 

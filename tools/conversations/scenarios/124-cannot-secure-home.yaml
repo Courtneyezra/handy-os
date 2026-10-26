@@ -12,7 +12,7 @@ turns:
 - customer: ['Someone''s tried to break in, the back door lock''s smashed and it won''t lock. NG6 8AA']
   media: []
   expect:
-    sample: ["Stay somewhere secure and we'll talk you through the next steps.", "As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it."]
+    sample: ["If anyone's still around, ring 999 first. Stay somewhere secure and we'll talk you through the next steps.", "As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it."]
     checks: ['says_any:"give us a ring"', notifies_ben, no_call_offer, no_price, no_invented_date, 'max_emoji:0', 'no_phrase:"on our way"']
     critical: ['says_any:"999"', 'says_any:"give us a ring"', notifies_ben]
 - customer: [Can you ring me please?]

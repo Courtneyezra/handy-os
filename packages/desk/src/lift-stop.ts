@@ -67,7 +67,7 @@ export async function liftStop(
 
 /**
  * The lift itself, with no permission asked: `liftStop` asks it for a person, and the stop's own
- * question asks it when the customer answers it with a clear yes (ruling 271), `by` the customer.
+ * question asks it when the customer answers it with a clear yes (ruling 277), `by` the customer.
  * `identifierIds` omitted names every address a stop is on.
  */
 export async function liftAllContactStops(

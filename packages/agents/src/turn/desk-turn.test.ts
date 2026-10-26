@@ -2201,7 +2201,7 @@ it.each([true, false])(
   },
 );
 
-describe('a business question the knowledge base cannot answer (ruling 271)', () => {
+describe('a business question the knowledge base cannot answer (ruling 277)', () => {
   const steps = (): Step[] => [
     {
       tools: [
@@ -2369,12 +2369,12 @@ it.each([false, true])(
   },
 );
 /**
- * Ruling 273 (the captain, 26 Oct 2026): an emergency written to us by WhatsApp, SMS or the web form
+ * Ruling 279 (the captain, 26 Oct 2026): an emergency written to us by WhatsApp, SMS or the web form
  * gets its safety line and a push to ring us on the business's own number; Ben has a card that holds
  * nothing, and the conversation carries on. The trouble a connected call already covered is the job,
  * not an emergency; a new one after the call is answered as any written one.
  */
-describe('an emergency written to us (ruling 273)', () => {
+describe('an emergency written to us (ruling 279)', () => {
   const OUR_NUMBER = '+447700900273';
   const RING_US = ringUsLineText(OUR_NUMBER);
   const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });

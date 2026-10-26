@@ -127,7 +127,7 @@ export const APPROVED_SMS_TEMPLATES = {
 } as const;
 
 /**
- * An emergency's reply by SMS (ruling 273): the fixed safety line or ruling 256's advice for it, the
+ * An emergency's reply by SMS (ruling 279): the fixed safety line or ruling 256's advice for it, the
  * push to ring us on the business's own number for calls, and, on the holding reply, the pointer to
  * WhatsApp, in that order. Each part is fixed copy and nothing else may ride with it. It goes from
  * the desk to a web form or an SMS, and from the holding reply to an SMS, with no other evidence:
@@ -166,7 +166,7 @@ export async function emergencyFollowupSms(
   sender?: SenderKey,
   conversationId?: string,
 ): Promise<boolean> {
-  if (sender !== 'agent.desk' && sender !== 'system.case_router') return false;
+  if (!conversationId || (sender !== 'agent.desk' && sender !== 'system.case_router')) return false;
   const cards = await scope.tx
     .select({
       reason: schema.exceptions.reason,
@@ -177,7 +177,8 @@ export async function emergencyFollowupSms(
     .where(
       and(
         eq(schema.exceptions.businessId, scope.businessId),
-        ...(conversationId ? [eq(schema.exceptions.conversationId, conversationId)] : []),
+        eq(schema.exceptions.conversationId, conversationId),
+        inArray(schema.exceptions.reason, ['urgent', 'safety', 'callback_booked']),
       ),
     );
   const normalize = (text: string) =>
@@ -247,12 +248,17 @@ export async function emergencyFollowupSms(
   });
 }
 
-export async function approvedSms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
+export async function approvedSms(
+  scope: BusinessScope,
+  body: string,
+  sender?: SenderKey,
+  conversationId?: string,
+): Promise<boolean> {
   const own = await senderIdentityFor(scope, 'whatsapp');
   return (
     (!!own && APPROVED_SMS_TEMPLATES.inbound_holding.matches(body, own.address)) ||
     (await emergencySms(scope, body, sender)) ||
-    (await emergencyFollowupSms(scope, body, sender)) ||
+    (await emergencyFollowupSms(scope, body, sender, conversationId)) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
       (template) =>
         template.sender !== 'system.inbound_holding' && template.sender === sender && template.matches(body),

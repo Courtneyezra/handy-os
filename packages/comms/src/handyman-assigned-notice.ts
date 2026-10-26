@@ -1,5 +1,5 @@
 /**
- * The customer hears the handyman's name when he takes her job (ruling 272): one short message in
+ * The customer hears the handyman's name when he takes her job (ruling 276): one short message in
  * the business's "we" voice (ruling 269), once for each assignment, whether he accepted the offer or
  * Ben placed the job with him.
  *

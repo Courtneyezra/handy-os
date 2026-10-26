@@ -7,7 +7,7 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Someone's tried to break in, the back door lock's smashed and it won't lock. NG6 8AA
-> Stay somewhere secure and we'll talk you through the next steps.
+> If anyone's still around, ring 999 first. Stay somewhere secure and we'll talk you through the next steps.
 > As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it.
 
 Checks: Cannot secure the home is one of the four emergencies (ruling 256). pushed to ring us (ruling 279); on Ben's list on a card that holds nothing; no call offer; no price that is not on the quote; no date it has not been given; no emoji; never “on my way”.
@@ -27,7 +27,7 @@ Checks: call placed now.
 
 ## Sources
 
-- Rulings and PRD: 279, 256, 250
+- Rulings and PRD: 279, 256, 272, 250
 - Also: journey:emergency-any-hour
 
 ## Open questions for the captain

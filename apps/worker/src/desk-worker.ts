@@ -309,7 +309,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         }
       : {}),
     // An emergency's reply pushes them to ring the business's own number for calls, and Ben's card
-    // for it holds nothing (ruling 273).
+    // for it holds nothing (ruling 279).
     ringUs:
       deps.desk?.ringUs ??
       (async () =>
@@ -556,7 +556,7 @@ export async function workDeskQueue(
               (kind === 'question' || emergency) && jobIds?.length
                 ? whichJobLine(await withBusiness(db, context, (scope) => jobTitles(scope, jobIds)))
                 : DEFAULT_FIXED_LINES.which_job;
-            // A safety emergency is told to ring us beside its safety line (ruling 273), and asked which
+            // A safety emergency is told to ring us beside its safety line (ruling 279), and asked which
             // job it is about, so the conversation is not left waiting on Ben.
             const ringUs = emergency
               ? await withBusiness(db, context, (scope) => senderIdentityFor(scope, 'call'))

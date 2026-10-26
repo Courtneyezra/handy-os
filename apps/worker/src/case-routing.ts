@@ -110,7 +110,7 @@ export async function prefilterTurn(scope: BusinessScope, turnId: string): Promi
 }
 
 /**
- * An emergency written to us goes to the top of Ben's desk on a card that holds nothing (ruling 273):
+ * An emergency written to us goes to the top of Ben's desk on a card that holds nothing (ruling 279):
  * the customer has had the safety line and the push to ring us, and the conversation carries on. A
  * safety emergency is his at the safety rank, any other at the urgent one. Once a message.
  */
@@ -155,7 +155,7 @@ export async function raiseEmergencyCard(
 /**
  * An SMS or an email from a customer the desk would read: the card goes on Ben's queue and the
  * holding reply is what to send. Null for any other turn, which the intake goes on with. An SMS that
- * names an emergency the call that began the conversation did not cover (ruling 273) also goes to
+ * names an emergency the call that began the conversation did not cover (ruling 279) also goes to
  * the top of his desk, and its holding reply carries the safety line and the push to ring us.
  */
 export async function holdNotConversational(
@@ -300,7 +300,7 @@ export async function openCasesOf(
       .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId)));
     openCases.push({
       ref: `case:${job.jobId}`,
-      // The job's title, as the which-job question names it, so "the tap one" finds it (ruling 271).
+      // The job's title, as the which-job question names it, so "the tap one" finds it (ruling 277).
       label: record?.title?.trim() || JSON.stringify(record?.scope ?? {}),
       stage: record?.stage ?? 'booked',
       lastActivityAt: null,

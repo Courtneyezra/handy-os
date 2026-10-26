@@ -329,11 +329,11 @@ export interface DeskDeps extends CaseFileDeps {
   notify?: (notice: DeskNotice) => Promise<void>;
   /**
    * The business's own number for calls (its sender identity), in E.164, or null when it has none:
-   * an emergency's reply pushes the customer to ring it (ruling 273). Unset, no number is known.
+   * an emergency's reply pushes the customer to ring it (ruling 279). Unset, no number is known.
    */
   ringUs?: () => Promise<string | null>;
   /**
-   * Puts an emergency at the top of Ben's desk as a card that holds nothing (ruling 273): the reply
+   * Puts an emergency at the top of Ben's desk as a card that holds nothing (ruling 279): the reply
    * has gone and the conversation carries on. Unset, or when it fails, the emergency is held for him
    * instead, so he is told whatever.
    */
@@ -1541,7 +1541,7 @@ export class Desk implements DeskLike {
         // An offer is answered by the reply that follows it: a reply that does not take it leaves it
         // (ruling 266, "a no or no answer goes on to photos"), so a later "yes" to another question
         // never rings Ben (the final golden run, 24 Oct 2026). An emergency's offer too, now that the
-        // conversation is scoped after it (ruling 273).
+        // conversation is scoped after it (ruling 279).
         else if (!answer)
           recordDeclined(offer, this.now(), 'left: the customer replied without taking the call', turn.id);
         else if (answer) {
@@ -4491,7 +4491,7 @@ export class Desk implements DeskLike {
    * (ruling 247), and the slot or the ring it reports has already happened.
    */
   /**
-   * An emergency written to us (rulings 256, 273): by WhatsApp, SMS or the web form, a leak or flood,
+   * An emergency written to us (rulings 256, 279): by WhatsApp, SMS or the web form, a leak or flood,
    * a gas smell, electrical danger, a home that cannot be secured, read in code (`emergencyIn`). The
    * reply goes at once and alone, with no model writing it: the safety line for it (gas's first), and
    * the push to ring us now on the business's own number (the captain, 26 Oct 2026: "push user to
@@ -4700,7 +4700,7 @@ export class Desk implements DeskLike {
   }
 
   /**
-   * Ben's card for an emergency, at the top of his desk and holding nothing (ruling 273). With no
+   * Ben's card for an emergency, at the top of his desk and holding nothing (ruling 279). With no
    * card to raise, or when raising it fails, the emergency is held for him instead: he is told whatever.
    */
   private async emergencyCard(file: CaseFile, turn: Turn, emergency: Emergency): Promise<void> {

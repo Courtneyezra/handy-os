@@ -109,7 +109,7 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // The one question the case router asks when a message could belong to more than one open case
   // and the words do not say which (WP1's still-ambiguous rule). A fixed line, so no model writes it.
   which_job: 'Which job is this about?',
-  // A discount ask (answer 271, the captain: discount haggling "doesnt need to go to ben"): the
+  // A discount ask (answer 277, the captain: discount haggling "doesnt need to go to ben"): the
   // price holds, no figure and no discount is ever offered, and the cheaper dates on the quote are
   // named. A fixed line, so no model can soften it into a deal.
   discount:
@@ -125,7 +125,7 @@ export const WHICH_JOB_QUESTION_START = 'Which job is this about';
 
 /**
  * The which-job question naming the customer's live jobs, so they can answer in a word (ruling
- * 271, the captain: a message that "doesn't say which job it's about" need not go to Ben):
+ * 277, the captain: a message that "doesn't say which job it's about" need not go to Ben):
  * "Which job is this about: replace kitchen tap, or replace two fence panels?". A job with no
  * usable name (none, a placeholder, or one too long for a question), or two the same, and the plain
  * question stands.
@@ -253,7 +253,7 @@ export function isCallOfferLine(line: { kind: string }): boolean {
  * `FixedLineKind` and the knowledge base is not read for it. The wording guards skip it, as they
  * skip Ben's lines; a figure or a date in it is still read, and it is not in `KB_BACKED`.
  *
- * `emergency` is the desk's whole reply to an emergency (ruling 273): the safety line or advice for
+ * `emergency` is the desk's whole reply to an emergency (ruling 279): the safety line or advice for
  * it and the push to ring us on the business's own number (./safety-lines.ts).
  */
 export interface FixedLine {

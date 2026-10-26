@@ -289,7 +289,7 @@ describe('routing a message to a case', () => {
     expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
   });
 
-  it("a lock-out is pushed to ring us, with Ben's card that holds nothing, before any model reply (ruling 273)", async () => {
+  it("a lock-out is pushed to ring us, with Ben's card that holds nothing, before any model reply (ruling 279)", async () => {
     const phone = mobile();
     const client = models();
     const arrived = await writesIn(phone, "I'm locked out, the front door latch has jammed and I'm outside");
@@ -338,7 +338,7 @@ describe('routing a message to a case', () => {
     const client = models();
     const arrived = await writesIn(phone, "I can smell gas in the kitchen, it's quite strong");
     await workDeskQueue(t.db, business, worker(client));
-    // The safety advice stays verbatim and goes first, then the push to ring us on the business's own number (ruling 273).
+    // The safety advice stays verbatim and goes first, then the push to ring us on the business's own number (ruling 279).
     expect(words(sentTo(phone))).toBe(`${SAFETY_LINES.gas} ${ringUsLineText(business.businessPhone)}`);
     expect(words(sentTo(phone))).toContain('0800 111 999');
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
@@ -350,7 +350,7 @@ describe('routing a message to a case', () => {
     ]);
   });
 
-  it('a leak over WhatsApp is pushed to ring us, Ben has a card that holds nothing, and the next message is answered (ruling 273)', async () => {
+  it('a leak over WhatsApp is pushed to ring us, Ben has a card that holds nothing, and the next message is answered (ruling 279)', async () => {
     const phone = mobile();
     const client = models();
     const arrived = await writesIn(phone, 'Water is pouring through my kitchen ceiling');
@@ -397,7 +397,7 @@ describe('routing a message to a case', () => {
     expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
   });
 
-  it('an emergency by SMS gets the safety line, the push to ring us and the pointer to WhatsApp, with Ben’s card on top (ruling 273)', async () => {
+  it('an emergency by SMS gets the safety line, the push to ring us and the pointer to WhatsApp, with Ben’s card on top (ruling 279)', async () => {
     const phone = mobile();
     const client = models();
     const arrived = await writesIn(phone, 'Water is pouring through my kitchen ceiling', 'sms');
@@ -508,7 +508,7 @@ describe('routing a message to a case', () => {
     clock = previousClock;
   });
 
-  it('an emergency on the web form gets the safety line and the push to ring us by SMS, with Ben’s card (ruling 273)', async () => {
+  it('an emergency on the web form gets the safety line and the push to ring us by SMS, with Ben’s card (ruling 279)', async () => {
     const phone = mobile();
     const arrived = await receiveForm(
       t.db,
@@ -944,7 +944,7 @@ describe('case attachment controls intake', () => {
       .map((m) => m.body);
     expect(more).toEqual([]);
     expect(ack).toBe(DEFAULT_FIXED_LINES.escalation_ack);
-    // The safety line first, the push to ring us, and which job it is about (ruling 273).
+    // The safety line first, the push to ring us, and which job it is about (ruling 279).
     expect(emergency!.split('\n\n').slice(0, 2)).toEqual([
       SAFETY_LINES.gas,
       ringUsLineText(business.businessPhone),
@@ -1375,7 +1375,7 @@ it('an escalated burst that names no one case gets the safety line when it is a 
     .map((m) => m.body);
   expect(more).toEqual([]);
   // The safety line first, the push to ring us, and which job it is about, so the conversation goes
-  // on while Ben has the card (ruling 273).
+  // on while Ben has the card (ruling 279).
   expect(emergency!.split('\n\n').slice(0, 2)).toEqual([
     SAFETY_LINES.water,
     ringUsLineText(business.businessPhone),

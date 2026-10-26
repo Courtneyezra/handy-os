@@ -37,7 +37,7 @@ const BESIDE_YES = new Set([
 ]);
 
 /**
- * Whether a message is a clear yes to a stop's one question (ruling 271): a yes word with nothing
+ * Whether a message is a clear yes to a stop's one question (ruling 277): a yes word with nothing
  * beside it but "please", "ok" or thanks ("Yes", "Yes please", "Ok yes", "Yeah thanks 👍"), or just
  * "please do". Read in code, never by a model; anything else, "no" and "not" among it, is not a yes.
  */
@@ -66,7 +66,7 @@ const THANKS = new Set([
 
 /**
  * Whether a message only acknowledges ("Thanks", "Ok", "👍"). After a stop that is not the customer
- * writing again as if they did not mean it, so it is not asked the stop's question (ruling 271).
+ * writing again as if they did not mean it, so it is not asked the stop's question (ruling 277).
  */
 export function isBareAcknowledgement(text: string | null | undefined): boolean {
   if (!(text ?? '').trim()) return false;

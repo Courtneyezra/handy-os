@@ -207,7 +207,7 @@ it.each(['desk', 'handyman'] as const)(
   },
 );
 
-// Ruling 271: the customer's own clear yes lifts the stop through the same lift, unchecked, naming
+// Ruling 277: the customer's own clear yes lifts the stop through the same lift, unchecked, naming
 // every address it is on. A card already open when the stop took the thread lived beside the control
 // it goes back to; only one raised since the stop keeps the thread with a person.
 it.each([false, true])(

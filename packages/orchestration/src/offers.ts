@@ -566,7 +566,7 @@ async function assign(
     },
     now,
   );
-  // The customer hears who is taking the job, once for this assignment (ruling 272).
+  // The customer hears who is taking the job, once for this assignment (ruling 276).
   await enqueueJob(
     scope,
     {

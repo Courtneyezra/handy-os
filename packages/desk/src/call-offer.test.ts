@@ -148,6 +148,12 @@ const moment: OfferMoment = {
   busy: false,
 };
 
+it('keeps the signed 999 advice for a break-in emergency', () => {
+  expect(emergencySafetyAdvice("Someone's tried to break in and the back door won't lock")).toBe(
+    "If anyone's still around, ring 999 first. Stay somewhere secure and we'll talk you through the next steps.",
+  );
+});
+
 describe('the words', () => {
   it('names a day once and drops ":00" from a time on the hour', () => {
     expect(slotsInWords(slots(TUESDAY))).toBe('Tuesday 29 September about 10:30am, 11am or 11:30am');

@@ -234,7 +234,7 @@ const OWN_CASE_STAGES: ReadonlySet<string> = new Set(['ready', 'quoted', 'accept
 /**
  * The case a customer's own message carries on with: the only case still being scoped
  * (`scopingContinuation`), or the only ready, quoted or booked case, at any age (firstmate,
- * 26 Oct 2026, for ruling 271: a haggle on a sent quote read at 0.5 went to Ben before the desk
+ * 26 Oct 2026, for ruling 277: a haggle on a sent quote read at 0.5 went to Ben before the desk
  * could hold the price). Null with more than one open case, or a case that is done.
  */
 export function ownCaseContinuation(openCases: readonly OpenCase[], at: Date): OpenCase | null {

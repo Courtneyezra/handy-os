@@ -6,7 +6,7 @@
  * (UCS-2), and a reply over two segments is returned to the composer to shorten, never cut.
  * `asTyped` is a person's own words: their punctuation and line breaks go as typed, and only the
  * two-segment ceiling still refuses. `safety` is an emergency's fixed safety reply (rulings 256,
- * 273), which goes whole past the ceiling.
+ * 279), which goes whole past the ceiling.
  *
  * Lifted from handyservices-app `server/comms-v2/channels/sms-adapter.ts`, the outbound half. The
  * inbound half (Twilio's webhook shape) is the channel layer's (@handy-os/comms).

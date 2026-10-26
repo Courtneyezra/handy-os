@@ -227,7 +227,7 @@ export interface IntakeDeps {
     kind: RouterReplyKind,
     emergency?: Emergency,
     claim?: ClaimGuard,
-    /** The live jobs a `question` asks between, so the question can name them (ruling 271). */
+    /** The live jobs a `question` asks between, so the question can name them (ruling 277). */
     jobIds?: readonly string[],
     callbackTurnId?: string,
   ) => Promise<void>;

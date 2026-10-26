@@ -864,7 +864,7 @@ describe('canonical request dispositions', () => {
   });
 });
 
-describe('a discount ask (ruling 271)', () => {
+describe('a discount ask (ruling 277)', () => {
   it.each([
     'Can you do it for £350?',
     'Any discount on that?',

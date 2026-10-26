@@ -6,7 +6,7 @@
  * `router_escalation` branch and the worker's router reply), in place of the bare acknowledgement,
  * and on the lead agent's turn.
  *
- * Beside it goes the push to ring us (ruling 273, the captain, 26 Oct 2026: "push user to call us
+ * Beside it goes the push to ring us (ruling 279, the captain, 26 Oct 2026: "push user to call us
  * just incase ... but still proceed with messaging"): the business's own number, as its sender
  * identity for calls holds it, never written here. With no number of its own, nothing is said about
  * ringing us.
@@ -55,7 +55,7 @@ export function withoutImmediateAction(text: string): string {
 }
 
 /**
- * The push to ring us (ruling 273), after the safety line: gas's line says to get outside first, so
+ * The push to ring us (ruling 279), after the safety line: gas's line says to get outside first, so
  * it asks for the ring once they are safe. `number` is the business's own, in E.164.
  */
 export function ringUsLineText(number: string): string {

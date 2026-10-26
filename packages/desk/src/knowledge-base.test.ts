@@ -83,7 +83,7 @@ describe('the knowledge base store', () => {
     });
   });
 
-  it("puts a customer's unanswered question on the knowledge-gaps list once, as a draft for Ben to write (ruling 271)", async () => {
+  it("puts a customer's unanswered question on the knowledge-gaps list once, as a draft for Ben to write (ruling 277)", async () => {
     const question = 'Do you do bank holidays?';
     expect(await inFirst((scope) => recordKnowledgeGap(scope, { question }, BEN))).toEqual({ added: true });
     expect(

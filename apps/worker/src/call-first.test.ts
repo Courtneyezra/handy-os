@@ -397,7 +397,7 @@ describe('production call-first', () => {
     expect(client.calls.filter((call) => call.role !== 'router')).toEqual([]);
   });
 
-  it('pushes an emergency outside normal hours to ring us, and rings Ben only when they ask us to ring (rulings 256, 273)', async () => {
+  it('pushes an emergency outside normal hours to ring us, and rings Ben only when they ask us to ring (rulings 256, 279)', async () => {
     const previous = at;
     at = new Date('2026-10-06T21:00:00Z');
     try {

@@ -325,7 +325,7 @@ function lessLines(reply: string, lines: readonly FixedLine[]): string {
  * change of details (answer 253): the number in it is the customer's own house number or phone, and a
  * street named for a month is still their street. The call offer's lines are left out too: their days
  * and times are the free call slots this run read from the booked calls (desk/call-offer.ts), which is
- * the source the guards would otherwise ask for. So is an emergency's reply (ruling 273): its "now" and
+ * the source the guards would otherwise ask for. So is an emergency's reply (ruling 279): its "now" and
  * the business's own number are the safety line's and the business's.
  */
 function lessFixedLines(input: GuardInput): string {

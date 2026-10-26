@@ -19,7 +19,7 @@ whose expected words wait on an open captain question carry `pending_captain` an
 not played. 159 and 160 are a customer sending a product link, served from an invented page in
 `fixtures/pages/` (`setup.pages`); 161 names a product with no link. `166-fence-panel-no-photo` is the bench's fence panel
 whose one photo ask went unanswered: the posts are taken from the description and the quote says so.
-`166-two-live-jobs-which-job` covers ruling 271 but is not playable yet: the harness builds only one
+`166-two-live-jobs-which-job` covers ruling 277 but is not playable yet: the harness builds only one
 prior case. Use the full id to select one of these scenarios; `--only 166` selects both.
 `--only` takes ids or their number prefixes, comma separated.
 

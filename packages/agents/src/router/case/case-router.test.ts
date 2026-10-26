@@ -736,7 +736,7 @@ describe('routeCase', () => {
       toHuman: false,
       escalations: [],
     });
-    // Words or a form keep the rules as they stand. (The only quoted case is carried on: ruling 271's bench.)
+    // Words or a form keep the rules as they stand. (The only quoted case is carried on: ruling 277's bench.)
     for (const over of [{ text: 'hmm' }, { channel: 'form' as const }])
       expect(await routeCase({ ...input('', { mediaCount: 1 }), ...over }, client)).toMatchObject({
         toHuman: true,
@@ -817,7 +817,7 @@ describe('routeCase', () => {
     },
   );
 
-  // Firstmate, 26 Oct 2026, for ruling 271: a haggle on a sent quote read at 0.5 went to Ben as low
+  // Firstmate, 26 Oct 2026, for ruling 277: a haggle on a sent quote read at 0.5 went to Ben as low
   // confidence before the desk could hold the price. The only quoted or booked case is carried on too,
   // at any age; a complaint or urgent words still go to Ben.
   it.each([
@@ -1035,7 +1035,7 @@ describe('routeCase', () => {
         });
     }
     // Once quoted, the only case's own customer is carried on whatever the reading (firstmate, 26 Oct
-    // 2026, for ruling 271): the desk, not Ben, takes a photo or a word more on it.
+    // 2026, for ruling 277): the desk, not Ben, takes a photo or a word more on it.
     const quotedDoor = { ...door, stage: 'quoted' };
     for (const [text, mediaCount] of [
       ['Thanks', 1],

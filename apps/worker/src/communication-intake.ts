@@ -234,7 +234,7 @@ async function classifySingleCommunication(
       }
     }
     // After a stop: a later message is asked the stop's one question, and the answer to it is read
-    // here, before the desk sees the turn, so a clear yes is answered as normal (ruling 271).
+    // here, before the desk sees the turn, so a clear yes is answered as normal (ruling 277).
     if (read.verdict)
       await readStopResume(scope, {
         partyId: input.partyId,

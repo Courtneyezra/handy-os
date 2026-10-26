@@ -398,7 +398,7 @@ export const EVENT_REGISTRY = {
   'assignment.released': { subject: 'assignments', version: 1, payload: none },
   /**
    * The customer was not told the handyman's name for this assignment, and why: he has no first name
-   * on record, or his personal data was erased. Nothing stands in for a name (ruling 272).
+   * on record, or his personal data was erased. Nothing stands in for a name (ruling 276).
    */
   'assignment.customer_notice_skipped': {
     subject: 'assignments',

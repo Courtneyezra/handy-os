@@ -1,5 +1,5 @@
 /**
- * An emergency in a customer's words, and whether a call already covered it (rulings 256, 273).
+ * An emergency in a customer's words, and whether a call already covered it (rulings 256, 279).
  *
  * What counts is read in code, never by a model: a safety emergency of the case router's belts
  * (`safetyEmergencyIn`: a gas smell, carbon monoxide, electrical danger, water pouring or through a
@@ -8,7 +8,7 @@
  * cannot be secured, no water or the only toilet, a lock-out), which has its short advice.
  *
  * A conversation that began with a call that connected is not an emergency for the job that call
- * covered (the captain, 26 Oct 2026, on ruling 273: "if came from a call and sent a whatsapp
+ * covered (the captain, 26 Oct 2026, on ruling 279: "if came from a call and sent a whatsapp
  * tempplate to iniate conversation it would be appart that its not an emergency"): they have just
  * spoken to us. The rule is kept simple and errs towards safety. A call connected when a fact on the
  * conversation is call-confirmed (Ben's confirmed facts, or the post-call reading of a completed

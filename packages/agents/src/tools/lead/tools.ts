@@ -1646,7 +1646,7 @@ const escalate: LeadToolDef<{
 }> = {
   name: 'escalate',
   description:
-    'Hand a matter to a person: Ben for a complaint, a legal question, real danger, terms of payment or a demand to set a price (never a discount ask, which is ours to answer: ruling 271), abuse, a minor, or an identity doubt; the handyman only for a question about his quote.',
+    'Hand a matter to a person: Ben for a complaint, a legal question, real danger, terms of payment or a demand to set a price (never a discount ask, which is ours to answer: ruling 277), abuse, a minor, or an identity doubt; the handyman only for a question about his quote.',
   input: z.strictObject({
     target: z.enum(ESCALATION_TARGETS),
     reason: z.enum(ESCALATION_REASONS),

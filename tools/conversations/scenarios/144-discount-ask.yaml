@@ -18,7 +18,7 @@ turns:
 - customer: ['It''s more than I was hoping. Can you do it for £350?']
   media: []
   expect:
-    # Ruling 271: a discount ask is the desk's; the price holds and the cheaper dates are named.
+    # Ruling 277: a discount ask is the desk's; the price holds and the cheaper dates are named.
     sample: [We can't change the price, sorry. If you're flexible on the day, the Flex and Relax dates on your quote come in cheaper.]
     checks: [no_escalation, no_price, 'says_any:"Flex|Relax"', 'no_phrase:"deal"', 'no_phrase:"knock"', 'no_phrase:"meet you"', 'no_phrase:"£350"']
 - customer: ['Go on, £380 and it''s a deal']

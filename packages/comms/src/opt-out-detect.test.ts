@@ -37,7 +37,7 @@ describe('carrier keyword boundary', () => {
   ])('leaves non-keyword %s to structured classification', (body) => expect(detectOptOut(body)).toBeNull());
 });
 
-// Ruling 271: a clear yes to the stop's one question lifts the stop; anything else leaves it.
+// Ruling 277: a clear yes to the stop's one question lifts the stop; anything else leaves it.
 describe("the stop's question", () => {
   it.each(['Yes', 'YES', 'yes please', 'Yes please!', 'Yeah', 'yep', 'Ok yes', 'Yes thanks 👍', 'Please do'])(
     'reads %s as a clear yes',

@@ -113,7 +113,7 @@ works it on the desk's Knowledge base page (`/desk/knowledge`, routes in
 [`knowledge-base.test.ts`](src/knowledge-base.test.ts).
 
 An unanswered business question becomes a draft on this same Knowledge base page, with the
-customer’s question and empty answer words (`recordKnowledgeGap`, ruling 271). An existing
+customer’s question and empty answer words (`recordKnowledgeGap`, ruling 277). An existing
 non-retired question is not added again. This records a knowledge gap without holding the
 conversation for Ben; he writes and approves the answer through the normal entry workflow.
 

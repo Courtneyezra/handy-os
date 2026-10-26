@@ -409,7 +409,7 @@ export async function createKnowledgeEntry(
 export const KNOWLEDGE_GAP_SOURCE = "a customer's question the knowledge base could not answer";
 
 /**
- * A business question no approved entry answers, put on Ben's knowledge-gaps list (ruling 271): a
+ * A business question no approved entry answers, put on Ben's knowledge-gaps list (ruling 277): a
  * draft entry with the customer's words as its question and no words yet, for him to write and
  * approve. Nothing is held. A question already on the list, as a draft or an entry, is not added again.
  */

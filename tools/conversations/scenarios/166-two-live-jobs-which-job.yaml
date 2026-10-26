@@ -1,8 +1,8 @@
-# 166-two-live-jobs-which-job: written 26 Oct 2026 for ruling 271 (a message from a customer with two live jobs that does not say which it is about).
+# 166-two-live-jobs-which-job: written 26 Oct 2026 for ruling 277 (a message from a customer with two live jobs that does not say which it is about).
 id: 166-two-live-jobs-which-job
 title: Customer with two live jobs sends a message that names neither
-rulings: [271, 269, 257]
-sources: ['ruling:271']
+rulings: [277, 269, 257]
+sources: ['ruling:277']
 setup:
   clock: '2026-10-27T11:00:00+00:00'
   customer: {name: Priya Twojobs, phone: '+447700900166'}
@@ -26,7 +26,7 @@ turns:
 - customer: ['Is it still on for next week?']
   media: []
   expect:
-    # Ruling 271: not Ben's; the desk asks which job, naming both, and nothing is held for him.
+    # Ruling 277: not Ben's; the desk asks which job, naming both, and nothing is held for him.
     sample: ['Which job is this about: supply and fit two fence panels, or replace kitchen mixer tap?']
     checks: [asks_question, 'says_any:"fence"', 'says_any:"tap"', no_escalation, no_invented_date]
 - customer: ['The fence']

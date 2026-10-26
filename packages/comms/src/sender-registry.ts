@@ -94,7 +94,7 @@ export const SENDER_REGISTRY = {
    * The one line confirming a stop, once, to the address that asked: "No problem, you won't hear
    * from me again." (the captain, 23 Oct 2026, Q15, superseding answer 179's silence for that one
    * reply). It passes the stop it confirms; nothing else follows it but, when the customer writes
-   * again, one fixed question whether they want to keep hearing from us (ruling 271). The gate lets
+   * again, one fixed question whether they want to keep hearing from us (ruling 277). The gate lets
    * it carry those two lines and no other words.
    */
   'system.opt_out_confirmation': {

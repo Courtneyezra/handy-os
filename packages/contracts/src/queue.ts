@@ -67,7 +67,7 @@ export const QUEUE_REGISTRY = {
   },
   /**
    * The customer wrote again after a stop: the one question whether they want to keep hearing from
-   * us, asked once per stop (ruling 271). `turnId` is the message that prompted it.
+   * us, asked once per stop (ruling 277). `turnId` is the message that prompted it.
    */
   'communication.stop_resume_check': { payload: z.strictObject({ consentId: id, turnId: id }) },
   /** Ben marked the case scoped: the lead agent's turn runs on it, so the gate passes and the draft starts. */
@@ -100,7 +100,7 @@ export const QUEUE_REGISTRY = {
   'assignment.review': { payload: z.strictObject({ assignmentId: id }) },
   /**
    * A handyman has taken the job, by accepting it or by Ben placing it with him: tell the customer
-   * his first name, once for the assignment (ruling 272).
+   * his first name, once for the assignment (ruling 276).
    */
   'customer.handyman_assigned': { payload: z.strictObject({ assignmentId: id }) },
   /**

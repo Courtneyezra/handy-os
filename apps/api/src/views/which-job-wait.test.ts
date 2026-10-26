@@ -1,5 +1,5 @@
 /**
- * A message that names neither of a customer's live jobs (ruling 271): while the desk has asked the
+ * A message that names neither of a customer's live jobs (ruling 277): while the desk has asked the
  * customer which job it is about, the message waits for their answer and is not on Ben's desk; an
  * unanswered one reaches him after a day.
  */
@@ -55,7 +55,7 @@ const onBensDesk = (turnId: string, at: Date) =>
     (await messagesForWhichJob(scope, at)).filter((item) => item.kind === 'held' && item.turnId === turnId),
   );
 
-describe('the which-job card waits while the customer is asked (ruling 271)', () => {
+describe('the which-job card waits while the customer is asked (ruling 277)', () => {
   it('keeps an asked message off his desk for a day, then puts it there', async () => {
     const arrival = await heldMessage('+447700900271', 'Is it still on for Thursday?');
     const [card] = await onBensDesk(arrival.turnId, NOW);

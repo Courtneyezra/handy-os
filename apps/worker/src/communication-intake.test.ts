@@ -564,7 +564,7 @@ it('confirms a STOP with the one line, once, and sends nothing after it but its 
   expect(await consents(source.partyId)).toEqual([expect.objectContaining({ scope: 'all' })]);
   await flushConfirmation(source.turnId);
   expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([text]);
-  // A later message gets only the stop's one question (ruling 271), and no second confirmation.
+  // A later message gets only the stop's one question (ruling 277), and no second confirmation.
   await inbound('whatsapp', 'What was the price for the gutters again?', source.phone);
   await run(clientFor('none'), { holdingReply: true, caseRouter: true });
   await queuePass();
@@ -604,7 +604,7 @@ it('keeps an explicit human thread hold on the STOP acknowledgement', async () =
   expect(providers.messaging.sent.length).toBe(before);
 });
 
-// Ruling 271: a stop sent by mistake. After the stop's one line, the customer who writes again is
+// Ruling 277: a stop sent by mistake. After the stop's one line, the customer who writes again is
 // asked one question, once per stop; a clear yes in their next message lifts the stop, and anything
 // else leaves it, with nothing more sent.
 const STOP_LINE = PREFERENCE_CONFIRMATIONS.all_contact;

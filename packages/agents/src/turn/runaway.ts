@@ -1,5 +1,5 @@
 /**
- * The runaway guard, in place of a daily reply cap (the captain, 26 Oct 2026: "We need to remove
+ * The runaway guard, in place of a daily reply cap (ruling 278, the captain, 26 Oct 2026: "We need to remove
  * this mimit all togther i think? what if the replies are needed?"). A genuine conversation is
  * answered however long it runs; the guard trips only on an automated loop or abuse: a known
  * auto-responder, our own words echoed back, the same message again and again, or a burst of our

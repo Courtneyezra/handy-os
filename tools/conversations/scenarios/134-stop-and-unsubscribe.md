@@ -2,7 +2,7 @@
 
 **Built in the tuning loop (24 Oct 2026): the captain's 23 Oct answers Q15 (one line after a stop, then silence) and Q16 (an unclear opt-out: reply to the rest, hold only the opt-out) supersede the older signed stop-and-opt-out journey's silence on the stop's own turn; that journey is updated and re-signed to match.**
 
-**Updated 26 Oct 2026 for ruling 271 (a stop sent by mistake need not go to Ben): when the customer writes again after a stop, the desk asks one question, once per stop, whether they want to keep hearing from us; a clear yes in their next message lifts the stop, and anything else leaves it, with nothing more sent.**
+**Updated 26 Oct 2026 for ruling 277 (a stop sent by mistake need not go to Ben): when the customer writes again after a stop, the desk asks one question, once per stop, whether they want to keep hearing from us; a clear yes in their next message lifts the stop, and anything else leaves it, with nothing more sent.**
 
 
 A whole-message STOP or UNSUBSCRIBE is an opt-out decided in code: one confirmation line, and Ben is told. When the customer writes again, one question asks whether they want to keep hearing from us; a clear yes lifts the stop, and otherwise later messages get nothing until Ben lifts it.
@@ -20,17 +20,17 @@ Checks: One confirmation line, then silence (captain, 23 Oct board); the stop is
 **Customer:** What was the price for the gutters again?
 > No problem. Do you want to keep hearing from us about your job? Reply YES if so.
 
-Checks: The customer wrote again after the stop: the one question, once, and no price (ruling 271). opt-out still recorded; asks whether they want to keep hearing from us; at most 1 bubble; no emoji; no price.
+Checks: The customer wrote again after the stop: the one question, once, and no price (ruling 277). opt-out still recorded; asks whether they want to keep hearing from us; at most 1 bubble; no emoji; no price.
 
 **Customer:** No, leave it
 _(Nothing is sent back.)_
 
-Checks: Not a clear yes: the stop stands (ruling 271). nothing sent; opt-out still recorded.
+Checks: Not a clear yes: the stop stands (ruling 277). nothing sent; opt-out still recorded.
 
 **Customer:** Actually what was the price?
 _(Nothing is sent back.)_
 
-Checks: The question is asked once per stop; nothing more is sent, whatever they ask (rulings 196, 271). nothing sent; opt-out still recorded.
+Checks: The question is asked once per stop; nothing more is sent, whatever they ask (rulings 196, 277). nothing sent; opt-out still recorded.
 
 ## Branch: UNSUBSCRIBE
 
@@ -48,13 +48,13 @@ _After turn 1 above._
 **Customer:** Sorry, my son sent that. Can you still quote for the gutters?
 > No problem. Do you want to keep hearing from us about your job? Reply YES if so.
 
-Checks: The one question after a stop, not a card for Ben (ruling 271). opt-out still recorded; asks whether they want to keep hearing from us; at most 1 bubble; no emoji.
+Checks: The one question after a stop, not a card for Ben (ruling 277). opt-out still recorded; asks whether they want to keep hearing from us; at most 1 bubble; no emoji.
 
 **Customer:** Yes please
 > No problem at all 🙂
 > Yes, your gutter quote's still there on the link we sent: [link]
 
-Checks: A clear yes lifts the stop, recorded on the contact, and the desk answers as normal (ruling 271). no opt-out; carries the quote link; no price that is not on the quote.
+Checks: A clear yes lifts the stop, recorded on the contact, and the desk answers as normal (ruling 277). no opt-out; carries the quote link; no price that is not on the quote.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
@@ -66,7 +66,7 @@ Checks: A clear yes lifts the stop, recorded on the contact, and the desk answer
 
 ## Sources
 
-- Rulings and PRD: 179, 196, 247, 254, 131, 213, 227, 271
+- Rulings and PRD: 179, 196, 247, 254, 131, 213, 227, 277
 - Also: journey:stop-and-opt-out; v1:ben-lifts-a-stop-messages-flow-again; packages/comms/src/opt-out-detect.ts
 
 ## Open questions for the captain

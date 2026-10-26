@@ -24,7 +24,7 @@ customer reply since its source turn prevents sending and leaves the card open. 
 The [product communication policy](../../README.md#notification-and-message-tone) owns the STOP
 response. Its fixed line goes as `system.opt_out_confirmation`, registered for SMS as well as
 WhatsApp and email, without model composition. The same sender carries the stop's one question when
-the customer writes again (ruling 271), and the gate refuses it any words but those two fixed lines.
+the customer writes again (ruling 277), and the gate refuses it any words but those two fixed lines.
 This sender alone bypasses the stop's consent and conversation-control barriers and newer-inbound
 staleness checks: a later ordinary reply does not cancel it. An explicit human thread hold still
 blocks it, and retry idempotency prevents a second send. See
@@ -113,7 +113,7 @@ Successful and uncertain sends retain their idempotency key; a definitive refusa
 a fresh attempt. Proved by `src/handyman-thread.test.ts`.
 
 When a handyman takes a job, by accepting it or by Ben placing it with him, the customer is told his
-first name once for that assignment (ruling 272): "Good news, Dave's taking your job and will be in
+first name once for that assignment (ruling 276): "Good news, Dave's taking your job and will be in
 touch shortly." `assign` queues `customer.handyman_assigned`, and the worker sends it through
 the gate as `system.notification` on WhatsApp only, while his texts and calls reach her from the
 job's masked number (`src/handyman-assigned-notice.ts`). Inside her window it goes as free

@@ -7,7 +7,7 @@ import { LostQueueClaimError } from './claim';
 import type { QueueWork } from './queue';
 
 /**
- * The stop's one question (ruling 271), once per stop, to the address the customer wrote again on:
+ * The stop's one question (ruling 277), once per stop, to the address the customer wrote again on:
  * as written, with no model asked, through the stop's own sender, which the gate lets carry only
  * this and the stop's line. It goes after the stop's line, and not at all once the stop is lifted
  * or the customer stopped again before it went.

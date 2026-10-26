@@ -120,7 +120,7 @@ export interface CallOffer {
   /** An emergency's offer (ruling 256): a yes rings Ben at any hour. Absent otherwise. */
   emergency?: boolean;
   /**
-   * The emergency's reply pushed them to ring us instead of asking (ruling 273): only their next
+   * The emergency's reply pushed them to ring us instead of asking (ruling 279): only their next
    * message can take it, and only by asking us to ring them. Absent otherwise.
    */
   ringUs?: boolean;
@@ -197,7 +197,7 @@ export const INBOUND_MISSED_LINE =
 /**
  * The call that rides on an emergency's safety advice (ruling 256): offered at once, at any hour, and
  * rung on a yes (the captain, 23 Oct 2026: "(a) Offer then ring"; the signed emergency-any-hour journey).
- * Where the business has a number of its own the reply pushes them to ring us instead (ruling 273,
+ * Where the business has a number of its own the reply pushes them to ring us instead (ruling 279,
  * `ringUsLineText`), so they are not asked two opposite things; this goes only where it has none.
  */
 export const EMERGENCY_OFFER_LINE = 'We can ring you right now to talk you through it. Shall we?';
@@ -352,7 +352,8 @@ export function emergencySafetyAdvice(text: string): string | null {
 export const EMERGENCY_ADVICE = {
   water: 'If it is safe, turn off the water at the stopcock.',
   electrical: 'Keep clear of the electrical danger and call an electrician.',
-  security: "Stay somewhere secure and we'll talk you through the next steps.",
+  security:
+    "If anyone's still around, ring 999 first. Stay somewhere secure and we'll talk you through the next steps.",
   call: 'We can talk you through the next steps on the phone.',
 } as const;
 

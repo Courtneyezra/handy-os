@@ -1143,7 +1143,7 @@ describe('the opt-out ledger at the gate', () => {
     });
   });
 
-  // Rulings 214 and 271: a stop lets through its one line and its one question, as written, and the
+  // Rulings 214 and 277: a stop lets through its one line and its one question, as written, and the
   // sender that passes it carries no other words, to a stopped person or anyone else.
   it("a stop's sender carries only its two fixed lines", async () => {
     const customer = await whatsappCustomer();

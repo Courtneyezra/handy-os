@@ -298,7 +298,7 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   replied to it, nothing more is asked, what is still open is let go for the handyman to confirm on
   arrival, and the quote is drafted (ruling 268). Corrections to existing fields do not reset this
   allowance. See the [quoter guide](packages/agents/README.md#the-quote-agent-wp5) for reopen handling.
-  Long conversations have no daily reply cap. The [runaway guard](packages/agents/README.md#the-lead-agent-wp3)
+  Long conversations have no daily reply cap (ruling 278). The [runaway guard](packages/agents/README.md#the-lead-agent-wp3)
   owns the automated-loop and abuse checks and their holding reply.
   The [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns the one-reminder rule,
   question settlement and the guards on finishing scoping or promising a quote.
@@ -1017,7 +1017,7 @@ including its variables, retain their punctuation.
   "No problem. Do you want to keep hearing from us about your job? Reply YES if so." A clear yes in
   their next message, read in code, lifts the stop, recorded on the contact with the reason
   `customer_asked_to_resume`, and that message is answered as normal; anything else leaves the stop,
-  and nothing more is sent (ruling 271). Only whole-message STOP and UNSUBSCRIBE bypass
+  and nothing more is sent (ruling 277). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
   confidence score; an uncertain reading puts only the opt-out to Ben, without changing consent, and the rest
   of the message is answered (the captain's Q16 of 23 Oct 2026); a failed reading holds the turn. Except an unsure
@@ -1041,12 +1041,12 @@ including its variables, retain their punctuation.
 - A complaint gets the fixed complaint line, including on complaint follow-ups. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
 - A discount ask gets a polite fixed reply holding the price and pointing to the cheaper Flex and
   Relax date options on the quote, with no invented figure or discount and no hold for Ben
-  (ruling 271). Payment terms, including instalments, payment plans and deposits, still go to Ben.
+  (ruling 277). Payment terms, including instalments, payment plans and deposits, still go to Ben.
 - Business questions use only approved knowledge-base words. When no approved answer exists, the
   desk says it does not have that detail to hand, promises no later reply, and offers a quick call
   only if one is still due under the call policy below. Scoping continues without a hold; the
   question becomes a draft for Ben under the [knowledge-base workflow](packages/desk/README.md#the-knowledge-base)
-  (ruling 271).
+  (ruling 277).
 - A new lead also puts a callback task on Ben's desk (out of hours, due the next working morning),
   with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)

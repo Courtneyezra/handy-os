@@ -516,7 +516,7 @@ export async function leadDeskTurn(
       await lead.openCase(file, turn, effect.note);
     }
     // A business question the knowledge base cannot answer goes on Ben's knowledge-gaps list, not
-    // his held list (ruling 271): the customer has had the honest line and the conversation goes on.
+    // his held list (ruling 277): the customer has had the honest line and the conversation goes on.
     const gaps = new Set<LeadEffect>();
     const knowledgeGap = lead.ports(file, c).knowledgeGap;
     for (const effect of r.effects) {

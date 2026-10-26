@@ -190,7 +190,7 @@ export const HANDYMAN_NOTICE_COPY = {
  *   missed_call_utility_v2   a missed inbound call, named as a call (PRD requirement 4), in Ben's first person
  *   ben_missed_you_v2        Ben rang a lead and they did not answer, in his first person (ruling 89)
  *   quote_photos_request_v1  the handyman asks for photos or a video of a job he is quoting without them
- *   handyman_assigned_v1     the customer is told the first name of the handyman taking their job (ruling 272)
+ *   handyman_assigned_v1     the customer is told the first name of the handyman taking their job (ruling 276)
  *
  * Each is sent only while the customer's WhatsApp window is shut: inside it, the same meaning goes
  * as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's quick reply).
@@ -222,7 +222,7 @@ export const PROPOSED_TEMPLATES: Readonly<
   },
   /**
    * A handyman has taken the customer's job, by accepting it or by Ben placing it with him: his first
-   * name, in the business's "we" voice (rulings 269 and 272). "Shortly", never "on this number": his
+   * name, in the business's "we" voice (rulings 269 and 276). "Shortly", never "on this number": his
    * texts and calls come from the job's masked number, his WhatsApp from the business's (firstmate's
    * call for the captain, 26 Oct 2026). Inside the window the same words go as free text.
    */

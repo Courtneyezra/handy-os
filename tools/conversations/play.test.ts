@@ -169,7 +169,7 @@ turns:
       checks: [one_reply, single_case, quote_promised, quote_drafted, quote_lines:1]
   - action: handyman_approves_quote
     expect:
-      # Two sends: his name as he takes the job (ruling 272), then the quote link.
+      # Two sends: his name as he takes the job (ruling 276), then the quote link.
       checks: [has_quote_link, quote_lines:1, 'says_any:"taking your job"']
 global_checks: [we_voice, judge_min:4]
 judge: Friendly.

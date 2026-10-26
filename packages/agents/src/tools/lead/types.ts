@@ -145,7 +145,7 @@ export interface LeadCase {
   spokeToPerson: boolean;
   /**
    * The kinds of emergency the call that began this conversation already covered (the captain, 26 Oct
-   * 2026, on ruling 273): in the customer's words they are the job, not an emergency. Absent, none.
+   * 2026, on ruling 279): in the customer's words they are the job, not an emergency. Absent, none.
    */
   coveredEmergencies?: string[];
   quote: LeadQuoteRef | null;
@@ -205,7 +205,7 @@ export interface LeadPorts {
   coverage?(): Promise<boolean>;
   /**
    * A business question the knowledge base cannot answer yet, put on Ben's knowledge-gaps list as a
-   * draft entry for him to write (ruling 271): nothing is held and the conversation carries on.
+   * draft entry for him to write (ruling 277): nothing is held and the conversation carries on.
    * Absent, `flag_human` with `fact_not_approved` holds the question for Ben as before.
    */
   knowledgeGap?(input: { question: string; note: string }): Promise<void>;

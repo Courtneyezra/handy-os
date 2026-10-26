@@ -1,4 +1,4 @@
-/** Ruling 272: the customer hears the handyman's first name when he takes her job, once, through the gate. */
+/** Ruling 276: the customer hears the handyman's first name when he takes her job, once, through the gate. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { conversationOf, receiveMessage, setConversationControl } from '@handy-os/comms';
@@ -139,7 +139,7 @@ const noticeCards = async (jobId: string) =>
       card.context.refusal.startsWith('handyman_assigned_'),
   );
 
-describe("ruling 272: the customer hears the handyman's name", () => {
+describe("ruling 276: the customer hears the handyman's name", () => {
   it('tells her once on WhatsApp when he accepts, however often the queue runs', async () => {
     const f = await fixture();
     await f.writes('Hi, any news on the tap?');

@@ -201,7 +201,7 @@ describe('somebody answers', () => {
     await answer(first, near, 'accepted', after(10));
 
     at.now = after(30);
-    // His notices and the customer's notice of his name (ruling 272) run too; with no channel
+    // His notices and the customer's notice of his name (ruling 276) run too; with no channel
     // configured here, each is held for Ben.
     expect(await worker.runDue()).toEqual({ done: 4, retried: 0, dead: 0 });
     expect(notifier.notices).toHaveLength(1);
