@@ -1612,7 +1612,9 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);
-    if (!note) return refuse('say in a few words what Ben needs to look at');
+    // A placeholder ("noop", "n/a") is no flag at all: it would put an empty card on Ben's desk.
+    if (!note || /^(?:no-?op|none|n\/?a|nothing|null|ok|-+|\.+)$/i.test(note))
+      return refuse('say in a few words what Ben needs to look at, or flag nothing');
     // Every job a customer lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026).
     if (args.reason === 'new_job' && ctx.leadCase.state !== 'post_job')
       return refuse(
