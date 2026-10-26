@@ -285,11 +285,21 @@ const outOfAreaNote = (line: string | undefined) =>
     ? `This address is outside the area we cover. Reply with this line as written: "${line}" No call offer, no promise to check or come back, no quote, no question about the job; Ben approves the close.`
     : 'This address is outside our service area. Tell the customer honestly that we cannot take the job; no quote will be issued, and Ben approves the close.';
 
-function dropCallOffer(ctx: LeadToolContext) {
+export function reconcileOutOfAreaReply(ctx: LeadToolContext) {
   for (let i = ctx.effects.length - 1; i >= 0; i--)
     if (ctx.effects[i]!.kind === 'offer_call') ctx.effects.splice(i, 1);
-  if (ctx.state.reply && sentencesOf(ctx.state.reply.text).some((sentence) => isCallInvitation(sentence)))
-    ctx.state.reply = null;
+  const reply = ctx.state.reply;
+  if (!reply) return;
+  const line = ctx.state.outOfAreaLine;
+  const invitesCall = sentencesOf(reply.text).some((sentence) => isCallInvitation(sentence));
+  if (line && (!reply.text.replace(/\s+/g, ' ').includes(line) || invitesCall))
+    ctx.state.reply = { text: line, template: null };
+  else if (invitesCall) ctx.state.reply = null;
+  for (let i = ctx.effects.length - 1; i >= 0; i--) {
+    if (ctx.effects[i]!.kind !== 'reply') continue;
+    if (ctx.state.reply) ctx.effects[i] = { kind: 'reply', ...ctx.state.reply };
+    else ctx.effects.splice(i, 1);
+  }
 }
 
 /** The emojis a reply may carry (ruling 264): a wave, a smile or a laugh, one at most. */
@@ -861,7 +871,7 @@ const updateBrief: LeadToolDef<{
     if (outsideArea) {
       ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
       ctx.state.outOfAreaLine = (await ctx.ports.outOfAreaLine?.(postcode)) ?? undefined;
-      dropCallOffer(ctx);
+      reconcileOutOfAreaReply(ctx);
     }
     return ok({
       ...(outsideArea ? { proposed: 'not_serviceable', note: outOfAreaNote(ctx.state.outOfAreaLine) } : {}),
@@ -1313,7 +1323,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       if (typeof postcode === 'string' && ctx.ports.serviceArea && !(await ctx.ports.serviceArea(postcode))) {
         ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
         ctx.state.outOfAreaLine = (await ctx.ports.outOfAreaLine?.(postcode)) ?? undefined;
-        dropCallOffer(ctx);
+        reconcileOutOfAreaReply(ctx);
         return ok({ proposed: 'not_serviceable', note: outOfAreaNote(ctx.state.outOfAreaLine) });
       }
       const offer = ctx.effects.find((e) => e.kind === 'offer_call');

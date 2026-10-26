@@ -4,7 +4,7 @@
  * nothing, and a decision for the log on every turn (WORK-PACKAGES.md WP3; PRD.md requirement 9).
  */
 import { describe, expect, it } from 'vitest';
-import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { GATE_TAXONOMY, outOfAreaWords } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
 import type { ModelClient } from '../models/shape';
 import { SAFETY_LINES } from '@handy-os/desk';
@@ -37,6 +37,50 @@ const turn = (client: FakeModelClient, over: Partial<LeadTurnInput> = {}) =>
   });
 
 describe('the lead turn loop', () => {
+  it.each([false, true])('reconciles final extraction with a staged call: %s', async (withCall) => {
+    const line = outOfAreaWords('DE1', ['NG1']);
+    const client = new FakeModelClient({
+      lead: ({ n }) =>
+        n === 1
+          ? {
+              tools: [
+                ...(withCall ? [{ name: 'offer_call', input: { when: 'now' } }] : []),
+                {
+                  name: 'send_message',
+                  input: {
+                    text: withCall ? 'Shall we give you a ring now?' : 'Can you send a photo of the tap?',
+                    template: null,
+                  },
+                },
+              ],
+            }
+          : { final: { rationale: 'Asked for a photo.', outcome: 'replied', declined: false } },
+      specialist: () => ({
+        statements: [],
+        fields: [{ key: 'postcode', value: 'DE1 2AB', basis: 'said', message: 1 }],
+        flags: [],
+        counts: [],
+        terms: [],
+      }),
+    });
+    const result = await turn(client, {
+      leadCase: leadCase({
+        brief: { category: 'tap_replacement', fields: {}, questions: [] },
+        thread: thread(['customer', 'My tap drips. DE1 2AB. Can you ring me?']),
+      }),
+      ports: {
+        knowledge: () => [],
+        serviceArea: async () => false,
+        outOfAreaLine: async () => line,
+      },
+    });
+    expect(result.toolCalls.find((call) => call.name === 'offer_call')?.refused).toBeUndefined();
+    expect(result.toolCalls.find((call) => call.name === 'send_message')?.refused).toBeUndefined();
+    expect(result.reply).toEqual({ text: line, template: null });
+    expect(result.effects.some((effect) => effect.kind === 'offer_call')).toBe(false);
+    expect(result.effects).toContainEqual(expect.objectContaining({ kind: 'reply', text: line }));
+  });
+
   it('runs tools, stages one reply, and logs a decision for each change and for the turn', async () => {
     const client = scripted([
       {

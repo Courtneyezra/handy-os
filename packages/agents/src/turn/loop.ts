@@ -79,6 +79,7 @@ import {
   knowledgeFor,
   leadToolDefinitions,
   replyAction,
+  reconcileOutOfAreaReply,
   rulesOf,
   runLeadTool,
   type LeadToolCall,
@@ -561,6 +562,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       }
       const exit = toolCalls.length >= config.toolBudget ? 'budget' : 'answered';
       await recordBrief();
+      if (ctx.state.outOfAreaLine) reconcileOutOfAreaReply(ctx);
       return finish(
         exit,
         res.output.outcome,
@@ -610,5 +612,6 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     messages.push({ role: 'tool_results', results });
   }
   await recordBrief();
+  if (ctx.state.outOfAreaLine) reconcileOutOfAreaReply(ctx);
   return finish('budget', 'silent', `the tool-call budget of ${config.toolBudget} was spent`);
 }

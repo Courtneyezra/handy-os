@@ -156,7 +156,7 @@ describe('an address outside the service area (Q6a)', () => {
         expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
       }
       expect(ctx.effects.some((effect) => effect.kind === 'offer_call')).toBe(false);
-      expect(ctx.state.reply).toBeNull();
+      expect(ctx.state.reply).toEqual({ text: LINE, template: null });
       expect(
         (await runLeadTool('send_message', { text: `${LINE}\n\n${invitation}`, template: null }, ALL, ctx))
           .refused,
