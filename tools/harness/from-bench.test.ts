@@ -1,3 +1,4 @@
+import type * as NodeFs from 'node:fs';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -530,7 +531,7 @@ it('imports the converter afresh and appends drafts while the sweep refuses them
   const personas = join(dir, 'personas.json');
   writeFileSync(file, EXPORT);
   vi.doMock('node:fs', async (importOriginal) => {
-    const original = await importOriginal<typeof import('node:fs')>();
+    const original = await importOriginal<typeof NodeFs>();
     return {
       ...original,
       existsSync: (path: Parameters<typeof original.existsSync>[0]) =>

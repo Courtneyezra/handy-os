@@ -281,7 +281,7 @@ export function scanForLeftovers(
     for (const m of line.matchAll(/\/q\/[A-Za-z0-9_-]{4,}/g)) add('quote_link', m[0]);
     for (const m of line.matchAll(RE_REF)) add('ref', m[0]);
     for (const m of line.matchAll(RE_URL)) {
-      let synthetic = false;
+      let synthetic: boolean;
       try {
         synthetic = new URL(m[0].replace(/^www\./i, 'https://www.')).hostname.endsWith('.invalid');
       } catch {
