@@ -27,6 +27,14 @@ const time = new Intl.DateTimeFormat('en-GB', {
   hour12: true,
 });
 
+function callbackSlot(startsAt: string, endsAt: string): CallbackSlot {
+  const start = new Date(startsAt);
+  return {
+    startsAt,
+    endsAt,
+    label: `${day.format(start)}, ${time.format(start).replace(/\s/g, '').toLowerCase()}`,
+  };
+}
 async function reservations(scope: BusinessScope) {
   return scope.tx
     .select({ context: exceptions.context })
@@ -58,11 +66,7 @@ export async function nextCallbackSlots(scope: BusinessScope, at: Date, limit = 
       isWithinClock(new Date(end.getTime() - 1), OFFICE_HOURS) &&
       !occupied(rows, start.getTime(), end.getTime())
     )
-      slots.push({
-        startsAt: start.toISOString(),
-        endsAt: end.toISOString(),
-        label: `${day.format(start)}, ${time.format(start).replace(/\s/g, '').toLowerCase()}`,
-      });
+      slots.push(callbackSlot(start.toISOString(), end.toISOString()));
     cursor = start.getTime() + HOUR;
   }
   return slots;
@@ -83,7 +87,7 @@ export async function bookCallback(
     .for('update');
   const key = `callback:${conversationId}:${sourceTurnId ?? slot.startsAt}`;
   const [prior] = await scope.tx
-    .select({ id: exceptions.id })
+    .select({ id: exceptions.id, context: exceptions.context })
     .from(exceptions)
     .where(
       and(
@@ -99,7 +103,14 @@ export async function bookCallback(
         ),
       ),
     );
-  if (prior) return { ok: true as const, exceptionId: prior.id };
+  if (prior) {
+    const reserved = (prior.context as { callback: { startsAt: string; endsAt: string } }).callback;
+    return {
+      ok: true as const,
+      exceptionId: prior.id,
+      slot: callbackSlot(reserved.startsAt, reserved.endsAt),
+    };
+  }
   const start = Date.parse(slot.startsAt);
   const available = start > at.getTime() ? await nextCallbackSlots(scope, new Date(start - 1)) : [];
   if (!available.some((s) => s.startsAt === slot.startsAt && s.endsAt === slot.endsAt))
@@ -124,7 +135,7 @@ export async function bookCallback(
     },
     at,
   );
-  return { ok: true as const, exceptionId: booked.id };
+  return { ok: true as const, exceptionId: booked.id, slot: callbackSlot(slot.startsAt, slot.endsAt) };
 }
 /** The booked callback once its time has come; null once it is closed. Early, it throws, so the queue tries again. */
 export async function dueCallback(scope: BusinessScope, exceptionId: string, at: Date) {

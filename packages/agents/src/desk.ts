@@ -298,7 +298,8 @@ export interface CallOfferActs {
     slot: CallSlot,
     sourceTurnId?: string,
   ): Promise<
-    { ok: true; exceptionId?: string } | { ok: false; reason: 'taken' | 'conflict'; message: string }
+    | { ok: true; exceptionId?: string; slot?: CallSlot }
+    | { ok: false; reason: 'taken' | 'conflict'; message: string }
   >;
   /** Rings the customer now, through the call bridge. `key` is the same for the same ring however often the turn is retried. */
   ringNow(
@@ -592,12 +593,13 @@ export class Desk implements DeskLike {
           };
         });
         if (booked.ok) {
-          recordSlotBooked(offer, at, a.slot, turn.id);
+          const reserved = booked.slot ?? a.slot;
+          recordSlotBooked(offer, at, reserved, turn.id);
           if (booked.exceptionId) this.recordCallAction(file, turn, booked.exceptionId);
           return {
-            line: callOfferLine('call_offer_booked', bookedLineText(a.slot)),
+            line: callOfferLine('call_offer_booked', bookedLineText(reserved)),
             pending: null,
-            note: `slot booked for ${a.slot.label}`,
+            note: `slot booked for ${reserved.label}`,
           };
         }
         return humanCallback(`the requested call time could not be booked (${booked.message})`);
@@ -4535,8 +4537,18 @@ export class Desk implements DeskLike {
     if (!accepted && !fresh) return null;
     const offerDeps = (await this.callOfferSwitch()).deps;
     const at = this.now();
-    const bridgeEmergency = async (): Promise<DeskResult | null> => {
+    const bridgeEmergency = async (advice?: FixedLine): Promise<DeskResult | null> => {
       if (!offerDeps) return null;
+      const finish = (line: FixedLine, result: DeskResult) =>
+        this.offerLineAlone(
+          file,
+          party,
+          turn,
+          ctx,
+          advice ? { ...advice, text: `${advice.text}\n\n${line.text}` } : line,
+          result,
+          [...(advice ? [line] : []), ...(fresh?.safety ? [safetyLine(fresh.safety)] : [])],
+        );
       const candidates = await offerDeps.times.nextSlots(at, true);
       const requested = readOfferAnswer(
         turn.body,
@@ -4555,11 +4567,7 @@ export class Desk implements DeskLike {
           busy: false,
         });
         return taken.line
-          ? this.offerLineAlone(
-              file,
-              party,
-              turn,
-              ctx,
+          ? finish(
               taken.line,
               this.nothing(file, party.personId, runId, calls, taken.note ?? 'emergency callback handled'),
             )
@@ -4582,11 +4590,7 @@ export class Desk implements DeskLike {
         this.holdFor(file, 'callback', `emergency: Ben could not be bridged immediately (${rung.detail})`, {
           turn,
         });
-        return this.offerLineAlone(
-          file,
-          party,
-          turn,
-          ctx,
+        return finish(
           callOfferLine('call_offer_now', EMERGENCY_UNBRIDGED_LINE),
           this.nothing(file, party.personId, runId, calls, 'emergency held for Ben', 'hold'),
         );
@@ -4594,11 +4598,7 @@ export class Desk implements DeskLike {
       const offer = file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: true, slots: [] });
       recordRungNow(offer, at, rung.bridgeId, turn.id);
       this.recordCallAction(file, turn, rung.bridgeId);
-      return this.offerLineAlone(
-        file,
-        party,
-        turn,
-        ctx,
+      return finish(
         callOfferLine('call_offer_now', CALL_NOW_LINE),
         this.nothing(file, party.personId, runId, calls, `emergency bridged to Ben: bridge ${rung.bridgeId}`),
       );
@@ -4615,7 +4615,7 @@ export class Desk implements DeskLike {
         onTop: true,
       });
     const number = await this.ringUsNumber();
-    const offered = !number && !!offerDeps && turn.channel !== 'form';
+    const offered = !number && !!offerDeps && turn.channel !== 'form' && !asksForCall(turn.body);
     const advice = number && CALL_ONLY_ADVICE.has(written.kind) ? null : written.advice;
     const text = [advice, number ? ringUsLineText(number) : offered ? EMERGENCY_OFFER_LINE : null]
       .filter(Boolean)
@@ -4628,6 +4628,11 @@ export class Desk implements DeskLike {
       : offered
         ? 'a call with Ben offered now'
         : 'the safety advice sent';
+    if (asksForCall(turn.body)) {
+      const called = await bridgeEmergency(line);
+      if (called) return called;
+      this.holdFor(file, 'callback', 'emergency: the customer asked Ben to ring', { turn });
+    }
     const result = await this.offerLineAlone(
       file,
       party,
@@ -4656,11 +4661,6 @@ export class Desk implements DeskLike {
       offer.emergency = true;
       if (number) offer.ringUs = true;
       else delete offer.ringUs;
-    }
-    if (asksForCall(turn.body)) {
-      const called = await bridgeEmergency();
-      if (called) return called;
-      this.holdFor(file, 'callback', 'emergency: the customer asked Ben to ring', { turn });
     }
     return result;
   }

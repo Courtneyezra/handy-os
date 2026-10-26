@@ -273,7 +273,8 @@ export function renderWhatsApp(reply: string, opts: RenderOptions = {}): RenderR
   if (signedOff && texts.length) texts[texts.length - 1] = `${texts[texts.length - 1]}\n${SIGN_OFF_LINES}`;
   const bubbles = texts.map((text) => ({ text, gapMs: opts.asTyped ? typedGap(text) : typingGap(text) }));
   if (!bubbles.length) return { ok: false, reason: 'empty', bubbles };
-  if (countedBubbles(bubbles) > BUBBLE_CEILING) return { ok: false, reason: 'ceiling', bubbles };
+  if (!opts.safety && countedBubbles(bubbles) > BUBBLE_CEILING)
+    return { ok: false, reason: 'ceiling', bubbles };
   return { ok: true, bubbles };
 }
 

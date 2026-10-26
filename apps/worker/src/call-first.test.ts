@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   boundedScope,
+  StubDoor,
   FakeModelClient,
   composerWrites,
   routerReading,
@@ -47,9 +48,10 @@ import {
   openEnquiryJob,
   resolveException,
   ringUsLineText,
+  bookedLineText,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
-import { bookCallback, nextCallbackSlots } from '@handy-os/scheduling';
+import { bookCallback, nextCallbackSlots, dueCallback } from '@handy-os/scheduling';
 import { benMissed, callFirst, ringCallback } from './call-first';
 import { and, eq } from 'drizzle-orm';
 import { handleCallTurn } from './post-call';
@@ -338,7 +340,7 @@ describe('production call-first', () => {
       await withBusiness(t.db, seeded.first, (scope) =>
         bookCallback(scope, lead.conversationId, slot, now(), stored.jobId),
       ),
-    ).toEqual({ ok: true, exceptionId: booked.id });
+    ).toMatchObject({ ok: true, exceptionId: booked.id, slot });
     const emergencyPhone = `+447700900${n++}`;
     const emergency = await write(emergencyPhone, 'Emergency: water is pouring out everywhere.');
     const emergencyModels = new FakeModelClient({
@@ -725,12 +727,12 @@ describe('production call-first', () => {
       await withBusiness(t.db, seeded.first, (scope) =>
         bookCallback(scope, a.conversationId, slot, now(), null),
       ),
-    ).toEqual({ ok: true, exceptionId: expect.any(String) });
+    ).toMatchObject({ ok: true, exceptionId: expect.any(String), slot });
     expect(
       await withBusiness(t.db, seeded.first, (scope) =>
         bookCallback(scope, a.conversationId, slot, now(), null),
       ),
-    ).toEqual({ ok: true, exceptionId: expect.any(String) });
+    ).toMatchObject({ ok: true, exceptionId: expect.any(String), slot });
     expect(
       await withBusiness(t.db, seeded.first, (scope) =>
         bookCallback(scope, b.conversationId, slot, now(), null),
@@ -743,7 +745,7 @@ describe('production call-first', () => {
       await withBusiness(t.db, seeded.first, (scope) =>
         bookCallback(scope, a.conversationId, slot, now(), null),
       ),
-    ).toEqual({ ok: true, exceptionId: booked.id });
+    ).toMatchObject({ ok: true, exceptionId: booked.id, slot });
     expect(booked.context).toEqual({ callback: { startsAt: slot.startsAt, endsAt: slot.endsAt } });
     const queued = await t.admin<{ count: number }>(
       'select count(*)::int as count from queue.jobs where business_id = $1 and dedupe_key = $2',
@@ -907,7 +909,7 @@ describe('production call-first', () => {
       const [slot] = await withBusiness(t.db, seeded.first, (scope) => nextCallbackSlots(scope, now()));
       if (!slot) throw new Error('No callback slot');
       const deps = callFirst(t.db, seeded.first, bridge, now);
-      expect(await deps.acts!.bookSlot(tap.file, slot)).toEqual({
+      expect(await deps.acts!.bookSlot(tap.file, slot)).toMatchObject({
         ok: true,
         exceptionId: expect.any(String),
       });
@@ -1351,4 +1353,83 @@ describe('communication transport sources round 1', () => {
       await t.admin('select scope,channel from consents where recorded_from_turn_id=$1', [source.turnId]),
     ).toEqual([{ scope: 'all', channel: 'sms' }]);
   });
+});
+
+it('replays a committed emergency callback using the durable slot for its record and confirmation', async () => {
+  const lead = await write(`+447700900${n++}`, 'Please repair my tap');
+  await work(models());
+  const stored = (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId)))!;
+  const replayAt = new Date('2028-10-03T10:00:00Z');
+  await withBusiness(t.db, seeded.first, (scope) =>
+    writeSetting(scope, { key: 'call.first_enabled', value: true, by: actor }),
+  );
+  const production = callFirst(t.db, seeded.first, bridge, () => replayAt);
+  const proposed: string[] = [];
+  const door = new StubDoor({
+    now: () => replayAt,
+    models: { router: () => routerReading() },
+    ringUs: async () => seeded.first.businessPhone,
+    emergencyCard: async () => {},
+    callOffer: {
+      ...production,
+      acts: {
+        ringNow: async () => {
+          throw new Error('must book, never ring');
+        },
+        bookSlot: async (_file, slot, sourceTurnId) => {
+          proposed.push(slot.startsAt);
+          return production.acts!.bookSlot(stored.file, slot, sourceTurnId);
+        },
+      },
+    },
+  });
+  const { file, turn } = openConversation({
+    personId: door.personOf('+447700900299'),
+    text: 'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?',
+    at: replayAt.toISOString(),
+  });
+  const before = structuredClone(file);
+  const firstResult = await door.desk.handleTurn(file, turn);
+  expect(firstResult.delivered, JSON.stringify(firstResult)).toBe(true);
+  const original = file.callOffer!.slotStartsAt!;
+  const cards = await withBusiness(t.db, seeded.first, (scope) => listOpenExceptions(scope));
+  const reservation = cards.find(
+    (card) => card.reason === 'callback_booked' && card.conversationId === lead.conversationId,
+  )!;
+  expect(reservation).toBeDefined();
+  const sentBefore = door.gate.asked.length;
+  await door.desk.handleTurn(
+    before,
+    before.turns.find((item) => item.id === turn.id)!,
+  );
+  expect(proposed).toHaveLength(2);
+  expect(proposed[1]).not.toBe(original);
+  expect(before.callOffer!.slotStartsAt).toBe(original);
+  const saved = await withBusiness(t.db, seeded.first, (scope) =>
+    dueCallback(scope, reservation.id, new Date(original)),
+  );
+  expect(saved!.callback.startsAt).toBe(original);
+  const retried = await withBusiness(t.db, seeded.first, (scope) =>
+    bookCallback(
+      scope,
+      lead.conversationId,
+      {
+        startsAt: proposed[1]!,
+        endsAt: new Date(Date.parse(proposed[1]!) + 30 * 60_000).toISOString(),
+        label: 'retry candidate',
+      },
+      replayAt,
+      stored.jobId,
+      turn.id,
+    ),
+  );
+  expect(retried.ok).toBe(true);
+  if (!retried.ok) throw new Error('the callback retry failed');
+  expect(retried.slot.startsAt).toBe(original);
+  expect(
+    door.gate.asked
+      .slice(sentBefore)
+      .map((message) => message.body)
+      .join(' '),
+  ).toContain(bookedLineText(retried.slot));
 });

@@ -192,7 +192,11 @@ describe('the lead agent on the desk', () => {
     });
     door.store.put(first.file);
     const answer = await door.message({ from: DRAMA_PHONE, text });
-    if (!ring) expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
+    if (!ring)
+      expect(
+        answer.file.held.some((item) => item.exception === 'callback') ||
+          /When would suit you for a (?:quick )?call/.test(answer.received.join(' ')),
+      ).toBe(true);
     expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
     if (text.startsWith('Any discount')) expect(answer.received.join(' ')).not.toContain('Flex and Relax');
   });
@@ -294,7 +298,7 @@ describe('the lead agent on the desk', () => {
     'After work.',
     'Tonight.',
     'This afternoon.',
-  ])('rings an emergency on a yes despite timing: %s', async (deferral) => {
+  ])('does not ring an emergency immediately when the answer states another time: %s', async (deferral) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -305,7 +309,7 @@ describe('the lead agent on the desk', () => {
     });
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
     await door.message({ from: DRAMA_PHONE, text: `Yes please. ${deferral}` });
-    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(ringNow).not.toHaveBeenCalled();
   });
 
   it.each(['No thanks', "Yes please. Don't call me, I'd rather text."])(
@@ -2418,6 +2422,30 @@ describe('an emergency written to us (ruling 273)', () => {
     door.store.put(file);
   }
 
+  it('books tomorrow from an emergency offer answer without repeating the call request', async () => {
+    const slot = {
+      startsAt: '2026-10-21T12:00:00Z',
+      endsAt: '2026-10-21T12:30:00Z',
+      label: 'Wednesday 21 October, 1pm',
+    };
+    const bookSlot = vi.fn(async () => ({ ok: true as const, slot }));
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'must-not-ring' }));
+    const { door } = emergencyDoor([], {
+      ringUs: async () => null,
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [slot] }) },
+        acts: { ringNow, bookSlot },
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'Water is pouring through the ceiling' });
+    const answer = await door.message({ from: DRAMA_PHONE, text: 'Yes please. Tomorrow would be better' });
+    expect(ringNow).not.toHaveBeenCalled();
+    expect(bookSlot).toHaveBeenCalledTimes(1);
+    expect(answer.file.callOffer).toMatchObject({ takenAs: 'slot', slotStartsAt: slot.startsAt });
+    expect(answer.received.join(' ')).toContain('1pm');
+  });
+
   it.each([false, true])(
     'books a requested afternoon instead of ringing immediately, with a prior emergency=%s',
     async (prior) => {
@@ -2456,6 +2484,7 @@ describe('an emergency written to us (ruling 273)', () => {
       from: DRAMA_PHONE,
       text: 'Water is pouring through the ceiling. Can you ring me?',
     });
+    expect(told.result.delivered, JSON.stringify(told.result)).toBe(true);
     expect(told.received.join(' ')).toContain(SAFETY_LINES.water);
     expect(told.received.join(' ')).toContain(RING_US);
     expect(rings).toHaveLength(1);

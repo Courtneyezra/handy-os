@@ -494,7 +494,7 @@ const RE_CALL_DELAY =
 const RE_ROUTINE_TIMING =
   /\b(?:today|tomorrow|later|tonight|morning|afternoon|evening|hours?|minutes?|mins?|ago|monday|tuesday|wednesday|thursday|friday|saturday|sunday|after|when|since|until|not (?:right )?now|another time)\b/i;
 const RE_TIMING_START =
-  /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|this\b|after work\b|when (?:i|we)\b)/i;
+  /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|monday\b|tuesday\b|wednesday\b|thursday\b|friday\b|saturday\b|sunday\b|this\b|after work\b|when (?:i|we)\b)/i;
 const RE_NOT_A_GOOD_TIME = /\b(?:not|isn'?t|is not) (?:a )?(?:good|great) time\b/;
 const SHORT_ANSWER_WORDS = 6;
 /** Saying when they are free, in answer to a standing offer: "I'm free this evening", "tomorrow morning works for me", "any time after 5 is good". */
@@ -550,6 +550,7 @@ const SLOT_WORDS = new Set([
   'option',
   'number',
   'would',
+  'better',
   'be',
   'good',
   'do',
@@ -649,6 +650,7 @@ export function pickedSlot(
     });
     return period[0] ?? null;
   }
+  if (!times.length && RE_DAY.test(text)) return slots[0] ?? null;
   if (times.length) {
     const matching = slots.filter((s) => times.some((t) => slotAt(s, t)));
     return matching.length === 1 ? matching[0]! : null;
@@ -689,12 +691,10 @@ export function readOfferAnswer(
     answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
     (explicitYes ? { kind: 'yes' as const } : null);
   if (consent) {
-    if (asksForCall(text)) {
-      const timed = answers.find(
-        (answer) => answer?.kind === 'slot' || answer?.kind === 'another_time' || answer?.kind === 'later',
-      );
-      if (timed) return timed;
-    }
+    const timed = answers.find(
+      (answer) => answer?.kind === 'slot' || answer?.kind === 'another_time' || answer?.kind === 'later',
+    );
+    if (timed) return timed;
     if (
       !opts.emergency &&
       (RE_ROUTINE_TIMING.test(text) || RE_CALL_DELAY.test(text) || timesIn(text).length > 0)
@@ -728,10 +728,12 @@ function readOfferSentence(
       : null;
   if (slot) return { kind: 'slot', slot };
   if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };
-  if (
-    (namesTime || RE_DAY.test(body) || RE_CALL_DELAY.test(body)) &&
-    (namesTheCall || RE_TIMING_START.test(body))
-  )
+  const timingAnswer =
+    RE_TIMING_START.test(body) &&
+    !/\b(?:started|began|broke|happened|found|dripping)\b/i.test(
+      body.split(/[,;]|\b(?:because|since)\b/i)[0]!,
+    );
+  if ((namesTime || RE_DAY.test(body) || RE_CALL_DELAY.test(body)) && (namesTheCall || timingAnswer))
     return { kind: namesTime || RE_DAY.test(body) ? 'another_time' : 'later' };
   if (ringsNow(body, !!opts.callRead))
     return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };
