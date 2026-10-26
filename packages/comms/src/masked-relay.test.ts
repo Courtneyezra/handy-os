@@ -98,7 +98,7 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 /** Put a job on a handyman as its lead, by an accepted offer when `accepted`. */
-async function lead(jobId: string, contractorPartyId: string, accepted: boolean) {
+async function lead(jobId: string, contractorPartyId: string, accepted: boolean, assignedAt?: Date) {
   await inFirst(async (scope) => {
     let offerId: string | null = null;
     if (accepted) {
@@ -127,7 +127,15 @@ async function lead(jobId: string, contractorPartyId: string, accepted: boolean)
     const id = randomUUID();
     await scope.tx
       .insert(schema.assignments)
-      .values({ id, businessId: scope.businessId, jobId, contractorPartyId, role: 'lead', offerId });
+      .values({
+        id,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId,
+        role: 'lead',
+        offerId,
+        ...(assignedAt ? { assignedAt } : {}),
+      });
     await appendEvent(scope, {
       type: 'assignment.made',
       actor: TEST,
@@ -141,7 +149,7 @@ async function lead(jobId: string, contractorPartyId: string, accepted: boolean)
 
 /** A customer with her own mobile, a job placed with a handyman, and the job's masked session. */
 async function placedJob(
-  options: { accepted?: boolean; partyId?: string; phone?: string; to?: string } = {},
+  options: { accepted?: boolean; partyId?: string; phone?: string; to?: string; assignedAt?: Date } = {},
 ) {
   const phone = options.phone ?? mobile();
   const contractor = options.to ?? handyman();
@@ -159,7 +167,7 @@ async function placedJob(
     const { jobId } = await openEnquiryJob(scope, { customerPartyId: partyId, by: TEST });
     return { partyId, jobId };
   });
-  await lead(jobId, contractor, options.accepted ?? false);
+  await lead(jobId, contractor, options.accepted ?? false, options.assignedAt);
   const session = await inFirst((scope) =>
     openJobMaskedSession(
       scope,
@@ -849,5 +857,89 @@ describe('when the job is over', () => {
     const later = new Date(now.getTime() + 3 * 86_400_000);
     expect(await inFirst((scope) => maskedSessionForJob(scope, job.jobId, later))).toBeNull();
     await setTestSetting(t.db, business(), 'call.masked_grace_days', 14, now);
+  });
+});
+
+describe('recovering jobs when a handyman gets a number', () => {
+  it('queues and sends the existing handover when a reassigned job first gets its new handyman’s number', async () => {
+    const job = await placedJob();
+    const next = await anotherHandyman(null);
+    await release(job.jobId);
+    await lead(job.jobId, next.partyId, false);
+    expect(
+      await inFirst((scope) =>
+        openJobMaskedSession(scope, { jobId: job.jobId, contractorPartyId: next.partyId, by: TEST }, now),
+      ),
+    ).toBeNull();
+    await inFirst((scope) =>
+      setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: SPARE[0]!, by: TEST }, now),
+    );
+    const queued = await t.admin<{ assignment: string }>(
+      `select q.payload->>'assignmentId' as assignment from queue.jobs q join assignments a on a.id = (q.payload->>'assignmentId')::uuid and a.business_id = q.business_id where q.type = 'masked.reassigned' and a.job_id = $1`,
+      [job.jobId],
+    );
+    expect(queued).toHaveLength(1);
+    const before = providers.messaging.sent.length;
+    expect(
+      await tellCustomerOfNewHandyman(t.db, business(), queued[0]!.assignment, { providers, now: () => now }),
+    ).toMatchObject({ outcome: 'sent' });
+    expect(providers.messaging.sent.slice(before)).toEqual([
+      expect.objectContaining({
+        to: job.phone,
+        from: SPARE[0],
+        body: expect.stringContaining('is now with Sam'),
+      }),
+    ]);
+    await inFirst((scope) =>
+      setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: null, by: TEST }, now),
+    );
+  });
+
+  it('recovers assignment chronology for texts and calls, including after withdrawing the number', async () => {
+    const next = await anotherHandyman(null);
+    const olderAt = new Date(now.getTime() - 120_000);
+    const newerAt = new Date(now.getTime() - 60_000);
+    const older = await placedJob({ to: next.partyId, accepted: true, assignedAt: olderAt });
+    const newer = await placedJob({
+      to: next.partyId,
+      accepted: true,
+      partyId: older.partyId,
+      phone: older.phone,
+      assignedAt: newerAt,
+    });
+    for (let round = 0; round < 2; round++) {
+      await inFirst((scope) =>
+        setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: SPARE[0]!, by: TEST }, now),
+      );
+      expect(
+        await t.admin(
+          'select job_id, opened_at from masked_sessions where contractor_party_id = $1 and state = $2 order by opened_at',
+          [next.partyId, 'open'],
+        ),
+      ).toEqual([
+        { job_id: older.jobId, opened_at: olderAt },
+        { job_id: newer.jobId, opened_at: newerAt },
+      ]);
+      expect(await text(older.phone, SPARE[0]!, 'About the latest job.')).toMatchObject({
+        outcome: 'recorded',
+        masked: { from: 'customer', jobId: newer.jobId },
+      });
+      const callSid = `CA${randomUUID().replace(/-/g, '')}`;
+      const deps = { publicBaseUrl: BASE, now: () => now };
+      expect(
+        await beginInboundCall(t.db, business(), { callSid, from: older.phone, to: SPARE[0]! }, deps),
+      ).toContain(next.phone);
+      const [bridge] = await t.admin<{ id: string; job_id: string }>(
+        'select id, job_id from bridge_calls where parent_call_sid = $1',
+        [callSid],
+      );
+      expect(bridge!.job_id).toBe(newer.jobId);
+      const ended = { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 };
+      await onInboundDialEnded(t.db, business(), bridge!.id, 'assignee', ended, deps);
+      await onInboundDialEnded(t.db, business(), bridge!.id, 'business', ended, deps);
+      await inFirst((scope) =>
+        setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: null, by: TEST }, now),
+      );
+    }
   });
 });

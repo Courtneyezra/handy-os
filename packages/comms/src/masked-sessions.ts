@@ -99,6 +99,7 @@ export async function openMaskedSession(
     contractorPartyId: string;
     number: string | null;
     by: Actor;
+    openedAt?: Date;
   },
   now: Date = new Date(),
 ): Promise<MaskedSession | null> {
@@ -134,6 +135,7 @@ export async function openMaskedSession(
       customerPartyId: input.customerPartyId,
       contractorPartyId: input.contractorPartyId,
       expiresAt: null,
+      ...(input.openedAt ? { openedAt: input.openedAt } : {}),
     },
     input.by,
     now,

@@ -18,12 +18,8 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { can, loadPrincipal, parsePhone } from '@handy-os/identity';
 import { and, eq, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import { loadCallSettings } from './call-settings';
-import {
-  lockMasking,
-  maskedSessionForJob,
-  openMaskedSession,
-  renumberMaskedSessions,
-} from './masked-sessions';
+import { openJobMaskedSession } from './masked-relay';
+import { lockMasking, maskedSessionForJob, renumberMaskedSessions } from './masked-sessions';
 
 const { contractorProfiles, events } = schema;
 
@@ -168,7 +164,7 @@ export async function setMaskedNumber(
   if (number) {
     const { jobs, assignments, maskedSessions } = schema;
     const missing = await scope.tx
-      .select({ jobId: jobs.id, customerPartyId: jobs.customerPartyId })
+      .select({ jobId: jobs.id, openedAt: assignments.assignedAt })
       .from(jobs)
       .innerJoin(
         assignments,
@@ -197,12 +193,11 @@ export async function setMaskedNumber(
         ),
       );
     for (const job of missing)
-      await openMaskedSession(
+      await openJobMaskedSession(
         scope,
         {
           ...job,
           contractorPartyId: input.partyId,
-          number,
           by: input.by,
         },
         now,

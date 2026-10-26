@@ -68,7 +68,7 @@ export const USE_THE_APP_CALL_LINE = 'To ring a customer, use the Call button on
  */
 export async function openJobMaskedSession(
   scope: BusinessScope,
-  input: { jobId: string; contractorPartyId: string; by: Actor },
+  input: { jobId: string; contractorPartyId: string; by: Actor; openedAt?: Date },
   now: Date,
 ): Promise<MaskedSession | null> {
   await lockMasking(scope);
@@ -99,6 +99,7 @@ export async function openJobMaskedSession(
       contractorPartyId: input.contractorPartyId,
       number,
       by: input.by,
+      ...(input.openedAt ? { openedAt: input.openedAt } : {}),
     },
     now,
   );
