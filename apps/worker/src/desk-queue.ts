@@ -15,19 +15,34 @@
  *     is marked failed atomically with a recovery card on the desk (not a notification), and its
  *     burst is let go of, so the person's next turn is answered on its own;
  *   - a turn inside its quiet window, or on a conversation another pass holds, goes back on the
- *     queue for when it is due, and is not counted as an attempt.
+ *     queue for when it is due, and is not counted as an attempt;
+ *   - a row that settles puts what the intake did on the turn's record (`turn.intake_settled`), so
+ *     the stall watch can tell Ben why a customer is still waiting (./customer-waiting.ts).
  *
  * The queue is one business's: like every query, a pass runs for the business it is given.
  */
 import { randomUUID } from 'node:crypto';
-import { DESK_INBOUND_TOPIC, systemActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  DESK_INBOUND_TOPIC,
+  systemActor,
+  type IntakeOutcomeKind,
+  type IntakeReason,
+} from '@handy-os/contracts';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { raiseInboundRecovery } from '@handy-os/desk';
 import { withTraceAttributes } from '@handy-os/telemetry';
 import { and, asc, eq, gt, lte } from 'drizzle-orm';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 import {
   BurstFailedError,
+  DESK_INTAKE,
   DESK_PASS_LEASE_MS,
   dropBurstOf,
   handleInboundTurn,
@@ -59,6 +74,37 @@ export interface QueueDeps extends IntakeDeps {
 export interface QueuePass {
   /** What became of each turn the pass took, in the order they arrived. */
   turns: Array<{ turnId: string; outcome: IntakeOutcome | { outcome: 'failed'; gaveUp: boolean } }>;
+}
+
+type Settled = { outcome: IntakeOutcomeKind; reason?: IntakeReason };
+
+/** What the intake did with a turn, as its settlement records it: a skip's reason, or what the desk decided. */
+function settledAs(outcome: Exclude<IntakeOutcome, { outcome: 'waiting' }>): Settled {
+  switch (outcome.outcome) {
+    case 'handled':
+      return { outcome: 'handled', reason: outcome.result.decision };
+    case 'skipped':
+      return { outcome: 'skipped', reason: outcome.reason };
+    default:
+      return { outcome: outcome.outcome };
+  }
+}
+
+/** The settlement on the turn's record, with the row: the stall watch reads it (./customer-waiting.ts). */
+async function recordSettled(
+  scope: BusinessScope,
+  row: { id: string; turnId: string },
+  settled: Settled,
+  at: Date,
+): Promise<void> {
+  await appendEvent(scope, {
+    type: 'turn.intake_settled',
+    actor: DESK_INTAKE,
+    subjectId: row.turnId,
+    payload: settled,
+    idempotencyKey: `turn.intake_settled:${row.id}`,
+    occurredAt: at,
+  });
 }
 
 /** One pass over the desk's queue for one business: every turn that is due is handed to the desk, oldest first. */
@@ -152,12 +198,18 @@ export async function runDeskQueue(
       );
       await withBusiness(db, context, async (scope) => {
         await claim.assertCurrent(scope);
-        await (outcome.outcome === 'waiting'
-          ? scope.tx.update(eventOutbox).set({ availableAt: outcome.until, claimToken: null }).where(mine)
-          : scope.tx
-              .update(eventOutbox)
-              .set({ status: 'delivered', deliveredAt: now(), lastError: null, claimToken: null })
-              .where(mine));
+        if (outcome.outcome === 'waiting') {
+          await scope.tx
+            .update(eventOutbox)
+            .set({ availableAt: outcome.until, claimToken: null })
+            .where(mine);
+          return;
+        }
+        await scope.tx
+          .update(eventOutbox)
+          .set({ status: 'delivered', deliveredAt: now(), lastError: null, claimToken: null })
+          .where(mine);
+        await recordSettled(scope, row, settledAs(outcome), now());
       });
       pass.turns.push({ turnId: row.turnId, outcome });
     } catch (thrown) {
@@ -191,6 +243,7 @@ export async function runDeskQueue(
               .catch((failure: unknown) => {
                 dropError = failure;
               });
+            await recordSettled(scope, row, { outcome: 'failed', reason: 'exhausted' }, now());
           }
           await scope.tx
             .update(eventOutbox)

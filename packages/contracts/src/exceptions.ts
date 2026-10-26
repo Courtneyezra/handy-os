@@ -186,6 +186,7 @@ export const CommunicationRecovery = z.strictObject({
     'inbound_exhausted',
     'delivery_unknown',
     'delivery_failed',
+    'customer_waiting',
   ]),
   turnId: id.optional(),
   caseFileId: id.optional(),
