@@ -37,6 +37,57 @@ const turn = (client: FakeModelClient, over: Partial<LeadTurnInput> = {}) =>
   });
 
 describe('the lead turn loop', () => {
+  it.each([true, false])(
+    'keeps the closed-window acknowledgement after final extraction: %s',
+    async (acknowledge) => {
+      const client = new FakeModelClient({
+        lead: ({ n }) =>
+          n === 1 && acknowledge
+            ? { tools: [{ name: 'send_message', input: { text: '', template: 'web_enquiry_ack_context' } }] }
+            : {
+                final: {
+                  rationale: 'Waiting for Ben.',
+                  outcome: acknowledge ? 'replied' : 'silent',
+                  declined: false,
+                },
+              },
+        specialist: () => ({
+          statements: [],
+          fields: [{ key: 'postcode', value: 'DE1 2AB', basis: 'said', message: 1 }],
+          flags: [],
+          counts: [],
+          terms: [],
+        }),
+      });
+      const result = await turn(client, {
+        leadCase: leadCase({
+          channel: 'form',
+          window: { open: false },
+          brief: { category: 'tap_replacement', fields: {}, questions: [] },
+          thread: thread(['customer', 'My tap drips. DE1 2AB.']),
+        }),
+        ports: {
+          knowledge: () => [],
+          serviceArea: async () => false,
+          outOfAreaLine: async () => outOfAreaWords('DE1', ['NG1']),
+        },
+      });
+      if (acknowledge) {
+        expect(result.toolCalls.find((call) => call.name === 'send_message')?.refused).toBeUndefined();
+        expect(result.reply?.template).toBe('web_enquiry_ack_context');
+        expect(result.effects).toContainEqual({ kind: 'reply', ...result.reply });
+      } else expect(result.reply).toBeNull();
+      expect(result.effects.some((effect) => effect.kind === 'reply' && effect.template === null)).toBe(
+        false,
+      );
+      expect(result.effects).toContainEqual({
+        kind: 'transition',
+        to: 'not_serviceable',
+        autonomy: 'approve',
+      });
+    },
+  );
+
   it.each(['photo', 'call', 'line and photo', 'thanks and line'])(
     'reconciles final extraction with %s',
     async (replyKind) => {

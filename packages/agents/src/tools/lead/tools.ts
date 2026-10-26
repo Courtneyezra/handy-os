@@ -300,7 +300,10 @@ export function reconcileOutOfAreaReply(ctx: LeadToolContext) {
   if (!reply) return;
   const line = ctx.state.outOfAreaLine;
   const invitesCall = sentencesOf(reply.text).some((sentence) => isCallInvitation(sentence));
-  if (line && !isOutOfAreaReply(reply.text, line)) ctx.state.reply = { text: line, template: null };
+  if (!ctx.leadCase.window.open) {
+    if (reply.template !== null) return;
+    ctx.state.reply = null;
+  } else if (line && !isOutOfAreaReply(reply.text, line)) ctx.state.reply = { text: line, template: null };
   else if (invitesCall) ctx.state.reply = null;
   for (let i = ctx.effects.length - 1; i >= 0; i--) {
     if (ctx.effects[i]!.kind !== 'reply') continue;
@@ -1022,8 +1025,6 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       }
       if (ctx.effects.some((e) => e.kind === 'offer_call'))
         return refuse('a call offer needs its authorized invitation in the reply');
-      if (ctx.state.outOfAreaLine && !isOutOfAreaReply(template.body, ctx.state.outOfAreaLine))
-        return refuse('the address is outside the area we cover: only the out-of-area line may be sent');
       ctx.state.reply = { text: template.body, template: args.template };
       ctx.effects.push({ kind: 'reply', text: template.body, template: args.template });
       return ok({ staged: 'template', template: args.template });

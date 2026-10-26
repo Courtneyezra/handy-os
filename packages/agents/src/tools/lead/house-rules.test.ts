@@ -132,6 +132,50 @@ describe('an address outside the service area (Q6a)', () => {
       ctx,
     );
 
+  it.each(['update_brief', 'transition'] as const)(
+    'preserves closed-window templates and the close proposal through %s',
+    async (detection) => {
+      for (const order of ['before', 'after', 'none'] as const) {
+        const ctx = outside();
+        ctx.leadCase.channel = 'form';
+        ctx.leadCase.window = { open: false };
+        ctx.leadCase.thread = thread(['customer', 'Can you fix my fence? DE1 2AB']);
+        const stage = () =>
+          runLeadTool(
+            'send_message',
+            {
+              text: '',
+              template: 'web_enquiry_ack_context',
+            },
+            ALL,
+            ctx,
+          );
+        if (order === 'before') expect((await stage()).refused).toBeUndefined();
+        const staged = ctx.state.reply;
+        if (detection === 'update_brief') await recordPostcode(ctx);
+        else {
+          ctx.leadCase.brief.fields.postcode = { value: 'DE1 2AB', confidence: 0.95, evidence: 1 };
+          expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+        }
+        if (order === 'after') expect((await stage()).refused).toBeUndefined();
+        if (order === 'none') {
+          expect(ctx.state.reply).toBeNull();
+          expect(ctx.effects.some((effect) => effect.kind === 'reply')).toBe(false);
+        } else {
+          expect(ctx.state.reply?.template).toBe('web_enquiry_ack_context');
+          if (staged) expect(ctx.state.reply).toEqual(staged);
+          expect(ctx.effects).toContainEqual({ kind: 'reply', ...ctx.state.reply });
+        }
+        expect(ctx.effects).toContainEqual({
+          kind: 'transition',
+          to: 'not_serviceable',
+          autonomy: 'approve',
+        });
+        expect(ctx.effects.some((effect) => effect.kind === 'offer_call')).toBe(false);
+      }
+    },
+  );
+
   it('proposes the close and hands the agent the honest line', async () => {
     const ctx = outside();
     const result = await recordPostcode(ctx);
