@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   angerMatch,
+  asksForDiscount,
   bannedWordMatch,
   bareQuoteRequest,
   comesBackMatch,
@@ -535,4 +536,19 @@ describe('money beside a question about how to pay (`moneyBesidePaying`)', () =>
     ])
       expect(moneyBesidePaying(said), said).toBeNull();
   });
+});
+
+describe('discount-only turns', () => {
+  it.each(['Any discount?', 'Can you do it for £350?', "That's a bit steep, can you do it cheaper?"])(
+    'recognises %s as a discount alone',
+    (text) => expect(asksForDiscount(text)).toBe(true),
+  );
+  it.each([
+    'Any discount? Can you ring me?',
+    'Any discount and can you ring me?',
+    'Any discount? Yes please',
+    'Any discount? Are you a real person?',
+    'Any discount? Can I pay a deposit?',
+    'Any discount? Can you fix the door too?',
+  ])('leaves the mixed request %s to its existing path', (text) => expect(asksForDiscount(text)).toBe(false));
 });

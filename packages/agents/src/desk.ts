@@ -1449,7 +1449,23 @@ export class Desk implements DeskLike {
         'hold',
       );
 
-    if (asksForDiscount(turn.body) && !gasSafety) {
+    if (
+      asksForDiscount(turn.body) &&
+      !gasSafety &&
+      !asksIfRealPerson(turn.body) &&
+      !turn.media.length &&
+      !turn.unopened?.length &&
+      (classifiedRoute?.exceptions ?? []).every((exception) => exception === 'money') &&
+      (classifiedRoute?.asks.length ?? 0) <= 1 &&
+      !(
+        file.callOffer?.state === 'offered' &&
+        readOfferAnswer(turn.body, file.callOffer, {
+          callRead: asksForCall(turn.body),
+          media: turn.media.length > 0,
+          now: this.now(),
+        })
+      )
+    ) {
       for (const request of file.requests?.filter(
         (request) => request.turnId === turn.id && request.intent === 'paying',
       ) ?? [])

@@ -3,8 +3,8 @@
  * the business's "we" voice (ruling 269), once for each assignment, whether he accepted the offer or
  * Ben placed the job with him.
  *
- * It leaves through the one outbound gate as `system.notification`, on WhatsApp only: "this number"
- * is the business's WhatsApp number, which his messages to her come from. Inside her 24-hour window
+ * It leaves through the one outbound gate as `system.notification`, on WhatsApp only: he "will be
+ * in touch shortly", with his texts and calls coming from the job's masked number. Inside her 24-hour window
  * it goes as free text; once the window has shut it goes as the proposed utility template
  * `handyman_assigned_v1`, which sends only once it is approved and configured.
  *
@@ -14,8 +14,8 @@
  *   No name, no notice  a handyman with no first name on record, or whose personal data was erased,
  *                       is never stood in for ("there", "the handyman"): the skip is recorded on
  *                       the assignment.
- *   Held for Ben        no channel provider, a shut window before the template is approved, or any
- *                       other refusal raises a message-unsent card. A delivery the provider did not
+ *   Unapproved template a shut window is a quiet recorded skip shown on the ops console, never a card.
+ *   Held for Ben        no channel provider or another refusal raises a message-unsent card. A delivery the provider did not
  *                       take is raised by the gate itself.
  */
 import { systemActor } from '@handy-os/contracts';

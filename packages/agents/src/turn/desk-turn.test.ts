@@ -152,6 +152,8 @@ describe('the lead agent on the desk', () => {
 
   it.each([
     ['Yes please', true],
+    ['Any discount? Can you ring me?', true],
+    ['Any discount? Yes please', true],
     ['Yes please. Tomorrow would be better', false],
     ["Yes please. In five minutes since I'm at work.", false],
     ['Yes please. In five minutes would be ideal.', false],
@@ -179,6 +181,7 @@ describe('the lead agent on the desk', () => {
     const answer = await door.message({ from: DRAMA_PHONE, text });
     if (!ring) expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
     expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
+    if (text.startsWith('Any discount')) expect(answer.received.join(' ')).not.toContain('Flex and Relax');
   });
 
   it.each([

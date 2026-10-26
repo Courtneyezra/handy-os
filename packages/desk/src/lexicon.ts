@@ -311,7 +311,14 @@ const RE_TERMS_NOT_DISCOUNT =
  * cheaper Flex and Relax dates on the quote, and Ben need not see it (answer 271).
  */
 export function asksForDiscount(text: string): boolean {
-  return haggles(text) && !RE_TERMS_NOT_DISCOUNT.test(text) && !RE_PAYMENT_TERMS.test(text);
+  const parts = turnParts(text);
+  return (
+    parts.length > 0 &&
+    parts.every((part) => haggles(part)) &&
+    !asksForCall(text) &&
+    !RE_TERMS_NOT_DISCOUNT.test(text) &&
+    !RE_PAYMENT_TERMS.test(text)
+  );
 }
 
 /** Money words the quote itself will not settle: a term of business, a discount or a haggle. Ben's before a quote as after one. */

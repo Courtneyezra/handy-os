@@ -16,6 +16,7 @@ import {
   invariantViolations,
   runsOf,
   appendTurn,
+  recordOffer,
   startFromPerson,
   type CallOfferDeps,
   type CallSlot,
@@ -953,6 +954,22 @@ describe('the call offer (rulings 250, 258, 259)', () => {
         ...opts.models,
       },
     });
+
+  it('keeps a callback beside a discount on the legacy call path', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'mixed-call' }));
+    const door = offerDoor({
+      callOffer: {
+        ...callFirst({ ringNow }),
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips' });
+    recordOffer(first.file, { at: NOW, turnId: null, nowOffered: true, slots: [] });
+    door.store.put(first.file);
+    const result = await door.message({ from: DRAMA_PHONE, text: 'Any discount? Can you ring me?' });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(result.received.join(' ')).not.toBe(DEFAULT_FIXED_LINES.discount);
+  });
 
   it.each(['2', 'the second one', 'tomorrow at 2pm', 'Wednesday at 2pm'])(
     'hands unsupported call time %s to a person without booking or repeating the question',
