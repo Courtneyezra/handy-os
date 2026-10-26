@@ -107,7 +107,11 @@ export async function playGolden(
   };
   save();
   try {
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(o.concurrency, queue.length)) }, lane));
+    const lanes = await Promise.allSettled(
+      Array.from({ length: Math.max(1, Math.min(o.concurrency, queue.length)) }, lane),
+    );
+    const rejected = lanes.find((lane) => lane.status === 'rejected');
+    if (rejected?.status === 'rejected') throw rejected.reason;
     const all = order.flatMap((id) => results.get(id) ?? []);
     report.status =
       (stoppedBy ?? o.guard.add(0).stop)

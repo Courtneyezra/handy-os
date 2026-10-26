@@ -441,3 +441,33 @@ describe('case-insensitive identifying details', () => {
 it('finds supplied hyphenated names in metadata regardless of case', () => {
   expect(scanForLeftovers('QORVIN-ZINDLE.md', ['Qorvin-Zindle']).some((l) => l.kind === 'name')).toBe(true);
 });
+
+describe('postcode district preservation', () => {
+  it('keeps supported districts even when two originals share a district', () => {
+    const state = newRewriteState();
+    expect(rewriteDetails('NG7 2RD and NG7 3AB, DE7 4QX and DE72 1AB', state)).toBe(
+      'NG7 1AA and NG7 1AA, DE7 1AA and DE72 1AA',
+    );
+  });
+
+  it.each(['NG17 1AB', 'DE1 1AB', 'LE1 1AB'])(
+    'keeps unsupported %s out of area in both conversions',
+    (postcode) => {
+      const markdown = EXPORT.replace('Hi, my kitchen tap is dripping.', `My tap drips at ${postcode}`);
+      const options = {
+        markdown,
+        fileName: 'bench-2026-10-26.md',
+        conversation: 1,
+        scenariosDir: tempDir(),
+        personasFile: join(tempDir(), 'personas.json'),
+      };
+      const scenario = toScenario({ ...options, as: 'scenario' });
+      const persona = toPersona({ ...options, as: 'persona' });
+      expect(scenario.leftovers).toEqual([]);
+      expect(persona.leftovers).toEqual([]);
+      expect(scenario.files[0]!.text).toContain('LN1 1AA');
+      expect(persona.persona.postcode).toBe('LN1 1AA');
+      expect(persona.persona.goal).toContain('LN1 1AA');
+    },
+  );
+});
