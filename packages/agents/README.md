@@ -87,7 +87,8 @@ binding answers them from `recorded-tools/`. The rules are held in code:
 - **A redraft keeps a line's key** for the same work, so the version it becomes carries a diff
   against the first. Proved by `src/quoting/quote-agent.test.ts` and the journey
   `handyman-clarifies-and-redraft`.
-- **High-impact open questions reopen the gate.** A draft asked for once the case passed the gate
+- **High-impact open questions reopen the gate.** The [domain gate guide](../domain/README.md#the-scoping-gate-srcgatets)
+  owns the field rules and the open-answer exception. A draft asked for once the case passed the gate
   waits for the customer when its questions reopen it (`reopensGate`); the lead agent's turn puts
   the fields back on the case (`reopenGate` in @handy-os/domain), runs once more to ask only those,
   and the draft after the answers redrafts it. Proved by the journey
@@ -397,10 +398,8 @@ below names the test or journey that proves it.
   and quoter reopen behavior. The [domain gate contract](../domain/README.md#the-scoping-gate-srcgatets)
   owns field thresholds and the description fallback. The transition tool also requires
   the conversation’s job type and location; a refused conversation move is held for a person. A ready case
-  whose quote is deferred or unavailable lands on Ben's list. If drafting or reopening fails after
-  a reply was staged, the turn holds the draft for Ben and removes sentences mentioning quotes,
-  prices, pricing, costs or sending something over from both automatic and proposed replies;
-  if nothing remains, it sends nothing. A photo already held for customer-media review adds no
+  whose quote is deferred or unavailable lands on Ben's list. The quote-promise handling above
+  owns suppression of promises when drafting cannot proceed. A photo already held for customer-media review adds no
   second lead media-review card. Proved by
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), including postcode-only tap briefs,
   low-confidence fields and deferred multi-task intake, and journey `scoping-to-gate-pass`.

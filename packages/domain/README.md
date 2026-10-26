@@ -19,7 +19,7 @@ file reviewed like code; a draft until Ben confirms it, PRD.md section 11).
 | A category the taxonomy does not know goes to Ben                                                                                 | `src/gate.test.ts`                                                                                 |
 | On `odd_jobs` or any multi-job list, each job needs its own kind's `list_fields`; one more question per matched job               | `src/gate.test.ts`; `fixtures/gate/gate-odd-jobs-list-*.json`                                      |
 | High-impact questions reopen only their fields, except fields answered `other` or `not_known`; low-impact questions do not reopen | `src/gate.test.ts`; `fixtures/gate/gate-tap-reopened-*.json`; `packages/desk/src/gate.test.ts`     |
-| A reopened field is met only by evidence recorded after the reopen; a reopen keeps the remaining case budget                      | `src/gate.test.ts`                                                                                 |
+| A reopened field needs evidence after the reopen, except an open answer below; the remaining case budget is kept                      | `src/gate.test.ts`                                                                                 |
 | A reopen clears Ben's mark                                                                                                        | `src/gate.test.ts`                                                                                 |
 
 Listed jobs are separated by semicolons in `job_type`. A painting action at the start takes
@@ -39,8 +39,10 @@ The journey that proves the reopen end to end, `packages/evals/v1/gate-reopens-o
 is played in `apps/worker/src/v1-journeys.test.ts`: the lead agent's turn reopens the gate on the
 quote agent's draft and asks the customer only the reopened field.
 
-Listed fields accept `other` and `not_known` as well as their named values. Quoter questions about
-those answers become assumptions for the handyman to confirm on arrival, rather than reopening
+Listed fields, including generated per-job fields in a multi-job brief, accept `other` and
+`not_known` as well as their named values. These answers can use the customer's earlier evidence
+even after a reopen. Quoter questions about those answers resolve against the accepted field keys
+and become assumptions for the handyman to confirm on arrival, rather than reopening
 scoping or withholding the draft notification. Proved by `src/gate.test.ts` and
 `apps/worker/src/quote-agent-journeys.test.ts`.
 
