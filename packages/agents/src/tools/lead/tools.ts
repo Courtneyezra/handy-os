@@ -1,4 +1,4 @@
-import { invalidatedJobFields, jobFieldKey, listedJobs } from '@handy-os/domain';
+import { invalidatedJobFields, jobFieldKey, listedJobs, OPEN_FIELD_VALUES } from '@handy-os/domain';
 /**
  * The lead agent's typed tools (docs/handover/WORK-PACKAGES.md WP3; EVALS.md section 2's closed
  * vocabulary). Each has a strict input schema (TECHNICAL-DECISIONS.md 7) and a guard in code: a call
@@ -962,6 +962,7 @@ const updateBrief: LeadToolDef<{
         const reopened = ctx.leadCase.brief.reopened;
         if (
           reopened?.fields.some((field) => field.key === f.key) &&
+          !OPEN_FIELD_VALUES.includes(String(f.value)) &&
           (source.n <= reopened.atMessage || !['customer', 'call', 'ben'].includes(source.from))
         )
           return refuse(`${f.key}: a reopened field needs evidence after the reopen`);

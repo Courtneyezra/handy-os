@@ -82,3 +82,27 @@ describe('the gate over how a field was evidenced', () => {
     expect(scopingStillNeeded(c)).toEqual([]);
   });
 });
+
+// The sweep rerun (26 Oct 2026): the quoter reopened the wall, the customer had already said they
+// could not tell, and their "not sure" could never count, so the case looped without a quote.
+describe('a reopened field the customer could not answer in our terms', () => {
+  const rule = GATE_TAXONOMY.categories
+    .find((c) => c.id === 'door_repair')!
+    .fields.find((f) => f.key === 'door_type')!;
+  const reopened = (value: string): LeadBrief => ({
+    ...brief({ confidence: 0.9, evidence: 3 }),
+    fields: {
+      ...brief({ confidence: 0.9, evidence: 3 }).fields,
+      door_type: { value, confidence: 0.9, evidence: 3 },
+    },
+    reopened: { fields: [rule], atRevision: 4, atMessage: 4 },
+  });
+  it('counts from the message they said it in; an answer in our terms still needs one after the reopen', () => {
+    expect(
+      gate(GATE_TAXONOMY, gateBriefOf(leadCase({ thread: door, brief: reopened('not_known') }))).verdict,
+    ).toBe('pass');
+    expect(
+      gate(GATE_TAXONOMY, gateBriefOf(leadCase({ thread: door, brief: reopened('internal') }))).verdict,
+    ).toBe('fail');
+  });
+});
