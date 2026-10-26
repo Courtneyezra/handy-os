@@ -49,6 +49,8 @@ import {
   MATERIAL_IMPORT_SOURCES,
   TRAVEL_TIME_SOURCES,
   TURN_DIRECTIONS,
+  INTAKE_OUTCOMES,
+  INTAKE_REASONS,
   WHATSAPP_FAILURES,
   MASKED_SESSION_CLOSE_REASONS,
 } from './vocabulary';
@@ -769,6 +771,15 @@ export const EVENT_REGISTRY = {
       turnIds: z.array(id).min(1),
       materialReviewRequired: z.boolean().optional(),
     }),
+  },
+  /**
+   * The desk's queue settled an inbound turn: what the intake did with it. The stall watch reads
+   * the last one as the reason a customer's turn is still unanswered (apps/worker customer-waiting.ts).
+   */
+  'turn.intake_settled': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ outcome: z.enum(INTAKE_OUTCOMES), reason: z.enum(INTAKE_REASONS).optional() }),
   },
   /** Ben closed a held message's card without putting it on a job: he answered her himself. Its subject is the hold's first turn. */
   'turn.hold_done': { subject: 'turns', version: 1, payload: none },

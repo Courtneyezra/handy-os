@@ -63,6 +63,7 @@ import { scheduleWeeklyPayoutRun } from './payout-run';
 import { scheduleMaterialsImport } from './materials-import';
 import { postcodeLocations } from './postcode-locations';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
+import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waiting';
 
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -270,11 +271,21 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     RETENTION_INTERVAL_MS,
   );
+  // The stall watch on its own clock: a desk pass that hangs cannot hide the turns it hangs on.
+  const stallWatch = startDeskLoop(
+    () =>
+      watchCustomerWaiting(handle.db, context).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'stall watch' }, error),
+      ),
+    STALL_WATCH_INTERVAL_MS,
+  );
   const stop = () => {
     const deskStopped = desk.stop();
     const retentionStopped = retention.stop();
+    const stallWatchStopped = stallWatch.stop();
     server.close(() => {
-      void Promise.all([worker.stop(), deskStopped, retentionStopped])
+      void Promise.all([worker.stop(), deskStopped, retentionStopped, stallWatchStopped])
         .then(() => shutdownDbos({ waitMs: 60_000 }))
         .then(() => system.end())
         .then(() => handle.close())

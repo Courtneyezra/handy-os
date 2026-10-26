@@ -1,0 +1,476 @@
+/**
+ * The stall watch (./customer-waiting.ts): a customer's turn on an open case that has had no reply
+ * and no card within the bound gets one card on Ben's desk, once, naming the turn and why; a turn the
+ * product rules let go unanswered, or one already answered or carded, gets nothing.
+ *
+ * The embedded test Postgres with its two seeded businesses, the fake providers and scripted models:
+ * no key is read and nothing is spent. Everyone here is invented, on Ofcom's drama numbers.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
+import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
+import {
+  KNOWN_SUPPLIERS_SETTING,
+  receiveMessage,
+  sendMessage,
+  setConversationControl,
+} from '@handy-os/comms';
+import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import { systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  CUSTOMER_WAITING_MS,
+  GUARD_NAMES,
+  listOpenExceptions,
+  openCaseFileOf,
+  saveCaseFile,
+  type DeskResult,
+  type OpenException,
+} from '@handy-os/desk';
+import { watchCustomerWaiting } from './customer-waiting';
+import { MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
+import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+
+let t: TestDatabase;
+let business: SeededBusiness;
+let providers: FakeProviders;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  business = (await seedTestBusinesses(t.db)).first;
+  providers = createFakeProviders();
+});
+afterAll(() => t.close());
+
+let clock = new Date('2026-10-06T12:00:00Z').getTime();
+const now = () => new Date(clock);
+/** A day on between tests: each starts outside the last one's lookback and quiet. */
+const nextDay = () => void (clock += 24 * 60 * 60 * 1000 + 60_000);
+let serial = 400;
+const mobile = () => `+447700900${serial++}`;
+
+const reading = (over: Record<string, unknown> = {}) => ({
+  intent: 'new_enquiry',
+  case_id: null,
+  urgency: 'none',
+  confidence: 0.9,
+  entities: { job: null, location: null, when: null },
+  ...over,
+});
+
+const models = (caseReading: (user: string) => unknown = () => reading()) =>
+  new FakeModelClient({
+    router: (call) => (call.system === CASE_ROUTER_SYSTEM ? caseReading(call.user) : routerReading()),
+    specialist: () =>
+      scopingReading({
+        facts: [{ key: 'job_type', value: 'kitchen cupboard hinge' }],
+        answeredSubjects: ['job'],
+      }),
+    composer: () => composerWrites("Thanks, I can help with that. What's the postcode for the job?"),
+  });
+
+const worker = (client: FakeModelClient): DeskWorkerDeps => ({
+  providers,
+  now,
+  quietMs: 0,
+  desk: { client },
+  caseRouter: true,
+  holdingReply: true,
+});
+
+async function writesIn(from: string, body: string) {
+  const arrived = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${from}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body,
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+  return arrived;
+}
+
+/** A customer whose enquiry is open and has had the desk's first reply. */
+async function openCase() {
+  const phone = mobile();
+  const first = await writesIn(phone, 'Please fix my kitchen cupboard hinge');
+  await workDeskQueue(t.db, business, worker(models()));
+  expect(providers.messaging.sent.some((m) => m.to.endsWith(phone))).toBe(true);
+  return { phone, ...first };
+}
+
+/** Two live jobs for her, each accepted and held by a handyman. */
+async function liveJobs(customerPartyId: string): Promise<string[]> {
+  return withBusiness(t.db, business, async (scope) => {
+    const ids: string[] = [];
+    for (const contractorPartyId of [business.parties.contractor, business.parties.vatContractor]) {
+      const jobId = randomUUID();
+      await scope.tx.insert(schema.jobs).values({
+        id: jobId,
+        businessId: scope.businessId,
+        objectiveId: business.objectiveId,
+        customerPartyId,
+        stage: 'accepted',
+      });
+      await appendEvent(scope, {
+        type: 'job.created',
+        actor: systemActor('test'),
+        subjectId: jobId,
+        payload: { objectiveId: business.objectiveId, stage: 'accepted' },
+        idempotencyKey: `test:job.created:${jobId}`,
+        jobId,
+        partyId: customerPartyId,
+      });
+      const assignmentId = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id: assignmentId,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: systemActor('test'),
+        subjectId: assignmentId,
+        payload: { jobId, contractorPartyId, role: 'lead' },
+        idempotencyKey: `test:assignment.made:${assignmentId}`,
+        jobId,
+      });
+      ids.push(jobId);
+    }
+    return ids;
+  });
+}
+
+const noDesk = {
+  handleTurn: () => Promise.reject(new Error('the desk is not called here')),
+  clockPass: () => Promise.reject(new Error('the desk is not called here')),
+};
+
+const watch = (afterMs: number) => watchCustomerWaiting(t.db, business, { now: new Date(clock + afterMs) });
+const PAST_BOUND = CUSTOMER_WAITING_MS + 1_000;
+
+const stallCards = async (conversationId: string) =>
+  (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+    (row): row is OpenException<'held'> =>
+      row.conversationId === conversationId &&
+      row.kind === 'held' &&
+      row.context.recovery?.failureKind === 'customer_waiting',
+  );
+
+const settlementOf = (turnId: string) =>
+  t.admin<{ payload: { outcome: string; reason?: string } }>(
+    `select payload from events where subject_id = $1 and type = 'turn.intake_settled' order by seq`,
+    [turnId],
+  );
+
+describe('the stall watch', () => {
+  it('cards an answer the router read as nobody’s case, once the bound has passed, and only once', async () => {
+    nextDay();
+    const customer = await openCase();
+    const answer = await writesIn(customer.phone, 'SW1A 1AA');
+    const pass = await workDeskQueue(
+      t.db,
+      business,
+      worker(models(() => reading({ intent: 'supplier_or_spam', confidence: 0.8 }))),
+    );
+    expect(pass.turns).toContainEqual({
+      turnId: answer.turnId,
+      outcome: { outcome: 'skipped', reason: 'router_unattached' },
+    });
+    expect(await settlementOf(answer.turnId)).toEqual([
+      { payload: { outcome: 'skipped', reason: 'router_unattached' } },
+    ]);
+
+    expect((await watch(CUSTOMER_WAITING_MS - 1_000)).raised).toEqual([]);
+    expect((await watch(PAST_BOUND)).raised).toEqual([answer.turnId]);
+    const [card, ...more] = await stallCards(customer.conversationId);
+    expect(more).toEqual([]);
+    expect(card).toMatchObject({
+      key: `held:communication:customer_waiting:${answer.turnId}`,
+      reason: 'communication_customer_waiting',
+      context: {
+        recovery: {
+          failureKind: 'customer_waiting',
+          turnId: answer.turnId,
+          failureCode: 'router_unattached',
+          nextAction: 'inspect_and_answer',
+        },
+      },
+    });
+
+    // The same turn again, and a second unanswered one on the same conversation: still the one card.
+    expect((await watch(PAST_BOUND + 30_000)).raised).toEqual([]);
+    const again = await writesIn(customer.phone, 'Did you get my postcode?');
+    await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'supplier_or_spam' }))));
+    expect(again.turnId).toBeTruthy();
+    expect((await watch(PAST_BOUND * 2)).raised).toEqual([]);
+    expect(await stallCards(customer.conversationId)).toHaveLength(1);
+  });
+
+  it('clears its card once a reply goes after all', async () => {
+    nextDay();
+    const customer = await openCase();
+    const answer = await writesIn(customer.phone, 'SW1A 1AA');
+    await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'supplier_or_spam' }))));
+    expect((await watch(PAST_BOUND)).raised).toEqual([answer.turnId]);
+    clock += PAST_BOUND;
+    await sendMessage(
+      t.db,
+      business,
+      {
+        sender: 'system.case_router',
+        preparedThrough: answer.turnId,
+        approver: systemActor('case_router'),
+        toPartyId: customer.partyId,
+        channel: 'whatsapp',
+        body: 'Thanks, we have your postcode.',
+        idempotencyKey: `test-reply:${answer.turnId}`,
+      },
+      { providers, now },
+    );
+    const cleared = await watch(1_000);
+    expect(cleared).toEqual({ raised: [], cleared: [answer.turnId] });
+    expect(await stallCards(customer.conversationId)).toEqual([]);
+  });
+
+  it('leaves a turn that was answered alone', async () => {
+    nextDay();
+    const customer = await openCase();
+    expect((await watch(PAST_BOUND)).raised).toEqual([]);
+    expect(await stallCards(customer.conversationId)).toEqual([]);
+  });
+
+  it('leaves a plain thanks between two cases alone: the product lets it go unanswered', async () => {
+    nextDay();
+    const customer = await openCase();
+    await withBusiness(t.db, business, async (scope) => {
+      const stored = (await openCaseFileOf(scope, customer.partyId))!;
+      stored.file.stage = 'ready';
+      await saveCaseFile(scope, stored, { by: systemActor('test'), now: now() });
+    });
+    await writesIn(customer.phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    const thanks = await writesIn(customer.phone, 'Thanks');
+    const pass = await workDeskQueue(
+      t.db,
+      business,
+      worker(models(() => reading({ intent: 'unclear', confidence: 0.3 }))),
+    );
+    expect(pass.turns).toContainEqual({
+      turnId: thanks.turnId,
+      outcome: { outcome: 'skipped', reason: 'acknowledgement' },
+    });
+    expect((await watch(PAST_BOUND)).raised).toEqual([]);
+    expect(await stallCards(customer.conversationId)).toEqual([]);
+  });
+
+  it('leaves a known supplier’s number alone, whatever is open', async () => {
+    nextDay();
+    const customer = await openCase();
+    await withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, { key: KNOWN_SUPPLIERS_SETTING, value: [customer.phone], by: systemActor('test') }),
+    );
+    try {
+      const catalogue = await writesIn(customer.phone, 'New autumn catalogue is out');
+      const pass = await workDeskQueue(t.db, business, worker(models()));
+      expect(pass.turns).toContainEqual({
+        turnId: catalogue.turnId,
+        outcome: { outcome: 'skipped', reason: 'prefiltered' },
+      });
+      expect((await watch(PAST_BOUND)).raised).toEqual([]);
+    } finally {
+      await withBusiness(t.db, business, (scope) =>
+        writeSetting(scope, { key: KNOWN_SUPPLIERS_SETTING, value: [], by: systemActor('test') }),
+      );
+    }
+  });
+
+  it('leaves someone with no open case alone', async () => {
+    nextDay();
+    const stranger = await writesIn(mobile(), 'We supply trade stock, would you like our catalogue?');
+    await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'supplier_or_spam' }))));
+    expect((await watch(PAST_BOUND)).raised).toEqual([]);
+    expect(await stallCards(stranger.conversationId)).toEqual([]);
+  });
+
+  it('leaves a STOP alone: it already has its own card', async () => {
+    nextDay();
+    const customer = await openCase();
+    const stop = await writesIn(customer.phone, 'STOP');
+    await workDeskQueue(t.db, business, worker(models()));
+    const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+      (row) => row.conversationId === customer.conversationId,
+    );
+    expect(cards.length).toBeGreaterThan(0);
+    expect(stop.turnId).toBeTruthy();
+    expect((await watch(PAST_BOUND)).raised).toEqual([]);
+  });
+
+  it('cards a turn the desk read and said nothing to, while a person holds the conversation', async () => {
+    nextDay();
+    const customer = await openCase();
+    await withBusiness(t.db, business, (scope) =>
+      setConversationControl(scope, {
+        conversationId: customer.conversationId,
+        control: 'human',
+        by: systemActor('test'),
+        at: now(),
+      }),
+    );
+    const sent = providers.messaging.sent.length;
+    const question = await writesIn(customer.phone, 'When can you come?');
+    await workDeskQueue(t.db, business, worker(models()));
+    expect(providers.messaging.sent.length).toBe(sent);
+    expect((await watch(PAST_BOUND)).raised).toEqual([question.turnId]);
+    const [card] = await stallCards(customer.conversationId);
+    expect(card?.context.recovery).toMatchObject({ turnId: question.turnId, failureCode: 'with_a_person' });
+  });
+
+  it('cards a turn the queue keeps failing on before it gives up, with the failure', async () => {
+    nextDay();
+    const customer = await openCase();
+    const failing = await writesIn(customer.phone, 'Is Thursday all right?');
+    class DeskDown extends Error {
+      override name = 'DeskDown';
+    }
+    const pass = await runDeskQueue(t.db, business, {
+      desk: {
+        handleTurn: () => Promise.reject(new DeskDown('the desk is down')),
+        clockPass: () => Promise.reject(new DeskDown('the desk is down')),
+      },
+      now,
+      quietMs: 0,
+    });
+    expect(pass.turns).toContainEqual({
+      turnId: failing.turnId,
+      outcome: { outcome: 'failed', gaveUp: false },
+    });
+    expect((await watch(PAST_BOUND)).raised).toEqual([failing.turnId]);
+    const [card] = await stallCards(customer.conversationId);
+    expect(card?.context.recovery).toMatchObject({
+      turnId: failing.turnId,
+      failureCode: 'retrying_DeskDown',
+    });
+  });
+
+  it('cards a turn the queue has not settled at all', async () => {
+    nextDay();
+    const customer = await openCase();
+    const unread = await writesIn(customer.phone, 'Hello? Anyone there?');
+    expect((await watch(PAST_BOUND)).raised).toEqual([unread.turnId]);
+    const [card] = await stallCards(customer.conversationId);
+    expect(card?.context.recovery).toMatchObject({ turnId: unread.turnId, failureCode: 'not_settled' });
+  });
+
+  it.each(['hold', 'none'] as const)(
+    'cards a turn the desk decided %s on with no card of its own',
+    async (decision) => {
+      nextDay();
+      const customer = await openCase();
+      const turn = await writesIn(customer.phone, 'Can you do it this week?');
+      const result = (partyId: string): DeskResult => ({
+        runId: `run-${randomUUID()}`,
+        decision,
+        partyId,
+        channel: 'whatsapp',
+        windowState: 'open',
+        templateId: null,
+        bubbles: [],
+        factIds: [],
+        kbIds: [],
+        guards: Object.fromEntries(
+          GUARD_NAMES.map((name) => [name, { result: 'pass', note: null }]),
+        ) as DeskResult['guards'],
+        approver: null,
+        held: [],
+        delivered: false,
+        stageAfter: 'first_contact',
+        calls: [],
+        note: null,
+        summary: null,
+        error: null,
+        landedTurnId: null,
+        composerCalls: 0,
+      });
+      const pass = await runDeskQueue(t.db, business, {
+        desk: {
+          handleTurn: (_file, at) => Promise.resolve(result(at.partyId)),
+          clockPass: () => Promise.reject(new Error('no clock pass here')),
+        },
+        now,
+        quietMs: 0,
+      });
+      expect(pass.turns).toContainEqual(
+        expect.objectContaining({
+          turnId: turn.turnId,
+          outcome: expect.objectContaining({ outcome: 'handled' }),
+        }),
+      );
+      expect(await settlementOf(turn.turnId)).toEqual([
+        { payload: { outcome: 'handled', reason: decision } },
+      ]);
+      expect((await watch(PAST_BOUND)).raised).toEqual([turn.turnId]);
+      const [card] = await stallCards(customer.conversationId);
+      expect(card?.context.recovery).toMatchObject({ turnId: turn.turnId, failureCode: decision });
+    },
+  );
+
+  it('gives way to the queue’s own card once it gives up on the turn', async () => {
+    nextDay();
+    const customer = await openCase();
+    const failing = await writesIn(customer.phone, 'Is Friday all right?');
+    const start = clock;
+    const down = {
+      handleTurn: () => Promise.reject(new Error('the desk is down')),
+      clockPass: () => Promise.reject(new Error('the desk is down')),
+    };
+    await runDeskQueue(t.db, business, { desk: down, now, quietMs: 0 });
+    expect((await watch(PAST_BOUND)).raised).toEqual([failing.turnId]);
+    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
+      clock += RETRY_BASE_MS * 2 ** (attempt - 1) + 1_000;
+      await runDeskQueue(t.db, business, { desk: down, now, quietMs: 0 });
+    }
+    expect(await settlementOf(failing.turnId)).toEqual([
+      { payload: { outcome: 'failed', reason: 'exhausted' } },
+    ]);
+    expect((await watch(1_000)).cleared).toEqual([failing.turnId]);
+    expect(await stallCards(customer.conversationId)).toEqual([]);
+    const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+      (row) => row.conversationId === customer.conversationId,
+    );
+    expect(cards).toContainEqual(
+      expect.objectContaining({ key: `held:communication:inbound_exhausted:${failing.turnId}` }),
+    );
+    expect((await watch(PAST_BOUND)).raised).toEqual([]);
+    expect(clock).toBeGreaterThan(start);
+  });
+
+  it('leaves a message held for Ben to put on one of two live jobs alone: it is on his desk', async () => {
+    nextDay();
+    const customer = await openCase();
+    await liveJobs(customer.partyId);
+    const which = await writesIn(customer.phone, 'What time tomorrow?');
+    const pass = await runDeskQueue(t.db, business, { desk: noDesk, now, quietMs: 0 });
+    expect(pass.turns).toContainEqual(
+      expect.objectContaining({
+        turnId: which.turnId,
+        outcome: expect.objectContaining({ outcome: 'held_for_job' }),
+      }),
+    );
+    expect((await watch(PAST_BOUND)).raised).toEqual([]);
+    expect(await stallCards(customer.conversationId)).toEqual([]);
+  });
+});

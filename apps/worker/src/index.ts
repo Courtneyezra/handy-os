@@ -47,3 +47,9 @@ export {
   type QueuePass,
 } from './desk-queue';
 export { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
+export {
+  NO_REPLY_ALLOWED,
+  STALL_WATCH_INTERVAL_MS,
+  watchCustomerWaiting,
+  type StallWatchPass,
+} from './customer-waiting';

@@ -15,6 +15,7 @@ import {
 import { loadCaseFile, saveCaseFile, openCaseFilesOf } from './database-store';
 import { landPersonMessage } from './person-reply';
 import {
+  CUSTOMER_WAITING_MS,
   INBOUND_EXHAUSTED_HOLD,
   listOpenExceptions,
   raiseCommunicationRecovery,
@@ -296,7 +297,9 @@ export async function readCommunicationRecovery(
     reason:
       recovery.failureKind === 'inbound_exhausted'
         ? (source?.recoveryDiagnostic ?? null)
-        : (item?.reason ?? released?.reason ?? null),
+        : recovery.failureKind === 'customer_waiting'
+          ? `No reply was sent and no card raised within ${CUSTOMER_WAITING_MS / 60_000} minutes. Last known reason: ${(recovery.failureCode ?? 'unknown').replaceAll('_', ' ')}.`
+          : (item?.reason ?? released?.reason ?? null),
     evidence: [
       ...new Set([
         ...(item?.failures ?? []),

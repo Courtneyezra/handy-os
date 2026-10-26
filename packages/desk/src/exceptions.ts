@@ -1162,6 +1162,39 @@ export async function raiseCommunicationRecovery(
   return { ...raised, recoveryState: 'open' };
 }
 
+/**
+ * How long a customer's turn on an open case may go with no reply sent and no card raised before the
+ * stall watch (apps/worker customer-waiting.ts) raises one. Two minutes.
+ */
+export const CUSTOMER_WAITING_MS = 2 * 60 * 1000;
+
+/**
+ * A customer's turn went past `CUSTOMER_WAITING_MS` with no reply and no card: the stall watch's one
+ * card for it, `failureCode` the intake's last word on the turn. One per turn, like every recovery.
+ */
+export const raiseCustomerWaiting = (
+  scope: BusinessScope,
+  input: ExceptionAbout & {
+    conversationId: string;
+    turnId: string;
+    caseFileId?: string;
+    lastReason: string;
+    by: Actor;
+    at?: Date;
+  },
+) =>
+  raiseCommunicationRecovery(scope, {
+    jobId: input.jobId,
+    conversationId: input.conversationId,
+    sourceId: input.turnId,
+    failureKind: 'customer_waiting',
+    turnId: input.turnId,
+    caseFileId: input.caseFileId,
+    failureCode: input.lastReason,
+    by: input.by,
+    at: input.at,
+  });
+
 /** The queue's dedicated producer owns this held item's projection. */
 export const INBOUND_EXHAUSTED_HOLD = 'inbound_queue_exhausted:';
 

@@ -766,7 +766,12 @@ export function ExceptionCard({
   const offersRefund =
     canRefundComplaint ||
     actions.some((next) => 'resolution' in next.body && next.body.resolution === 'refunded');
-  const label = item.kind === 'held' ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}` : kind.label;
+  const label =
+    item.kind === 'held' && item.recovery?.failureKind === 'customer_waiting'
+      ? 'Customer waiting: no reply sent'
+      : item.kind === 'held'
+        ? `${kind.label}: ${wordsOf(item.reason).toLowerCase()}`
+        : kind.label;
   return (
     <QueueCard
       kind={kind.edge}

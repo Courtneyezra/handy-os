@@ -150,6 +150,11 @@ export type IntakeSkip =
   | 'already_handled'
   /** A known supplier's number or a system SMS: the router's pre-filter stopped it (./case-routing.ts). */
   | 'prefiltered'
+  /**
+   * The case router read the burst as no customer's case (its own pre-filter, or attachment none).
+   * Not a deliberate silence: on an open case the stall watch puts it to Ben (./customer-waiting.ts).
+   */
+  | 'router_unattached'
   | 'masked_relay'
   /** An SMS or an email: not a conversational channel, so Ben has it and the holding reply went (WP1). */
   | 'not_conversational'
@@ -835,7 +840,8 @@ async function prepare(
       router,
       now,
     );
-    if (classification.prefiltered || classification.attachment === 'none') return skipped('prefiltered');
+    if (classification.prefiltered || classification.attachment === 'none')
+      return skipped('router_unattached');
     // A greeting with nothing in it opens no job and no case: it gets the greeting line, and the
     // person's next message is the one that opens their case.
     if (classification.greeting && !standing && !openCases.length)
@@ -1299,7 +1305,8 @@ async function routeOrHold(
  * Who wrote in, as the desk's record names them. Staff and handymen are asked of `can`, never read
  * from a role's name; anyone else is a customer, known once a job of theirs has been quoted or invoiced.
  */
-async function roleOf(scope: BusinessScope, partyId: string): Promise<Role> {
+/** Who the party is to the desk: staff, a handyman, a customer who has had a quote, or someone new. */
+export async function roleOf(scope: BusinessScope, partyId: string): Promise<Role> {
   const principal = await loadPrincipal(scope, partyId);
   if (principal && can(principal, 'desk.view_all')) return 'internal';
   if (principal && can(principal, 'offers.respond')) return 'contractor';

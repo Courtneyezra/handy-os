@@ -187,6 +187,33 @@ export type ConversationControl = (typeof CONVERSATION_CONTROLS)[number];
 export const TURN_DIRECTIONS = ['inbound', 'outbound'] as const;
 export type TurnDirection = (typeof TURN_DIRECTIONS)[number];
 
+/** What the desk's intake did with an inbound turn when its queue row settled (apps/worker desk-intake.ts). */
+export const INTAKE_OUTCOMES = ['handled', 'routed', 'held_for_job', 'skipped', 'failed'] as const;
+export type IntakeOutcomeKind = (typeof INTAKE_OUTCOMES)[number];
+/**
+ * Why, in one word: a skip's reason, or what the desk decided for a turn it read (`send`, `none`,
+ * `hold`). `exhausted` is a turn the queue gave up on.
+ */
+export const INTAKE_REASONS = [
+  'not_an_inbound_turn',
+  'no_party',
+  'not_a_customer',
+  'call',
+  'already_handled',
+  'prefiltered',
+  'router_unattached',
+  'masked_relay',
+  'not_conversational',
+  'communication_held',
+  'acknowledgement',
+  'greeting',
+  'send',
+  'none',
+  'hold',
+  'exhausted',
+] as const;
+export type IntakeReason = (typeof INTAKE_REASONS)[number];
+
 /**
  * Where a turn has got to. An inbound turn is `received` and stays so. An outbound turn is written
  * `pending` by the outbound gate before any provider is asked, then `sent` when one accepts it,

@@ -1020,6 +1020,40 @@ it('shows recovery request, evidence, role owner and missing acknowledgement, th
   );
 });
 
+it('labels the stall watch’s card as a customer waiting with no reply, and says why', async () => {
+  const item: ExceptionItem = {
+    ...held,
+    id: 'held:communication:customer_waiting:00000000-0000-4000-8000-000000000910',
+    reason: 'communication_customer_waiting',
+    recovery: {
+      sourceId: '00000000-0000-4000-8000-000000000910',
+      failureKind: 'customer_waiting',
+      nextAction: 'inspect_and_answer',
+      failureCode: 'router_unattached',
+      conversationId: '00000000-0000-4000-8000-000000000901',
+      customerPartyId: '00000000-0000-4000-8000-000000000902',
+      request: 'SW1A 1AA',
+      originalMessage: 'SW1A 1AA',
+      outgoingMessage: null,
+      outgoingStatus: null,
+      reason: 'No reply was sent and no card raised within 2 minutes. Last known reason: router unattached.',
+      evidence: ['router_unattached'],
+      control: 'desk',
+      contactStopped: false,
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+    },
+  };
+  renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+  expect(await screen.findByText('Customer waiting: no reply sent')).toBeVisible();
+  expect(screen.getByText('SW1A 1AA')).toBeVisible();
+  expect(
+    screen.getByText(
+      'No reply was sent and no card raised within 2 minutes. Last known reason: router unattached.',
+    ),
+  ).toBeVisible();
+});
+
 describe('the ops console cards (WP9; PRD section 6 requirement 26)', () => {
   it('shows an escalation with what the router flagged, and offers no answer of its own', async () => {
     const item: ExceptionItem = {
