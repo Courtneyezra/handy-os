@@ -1,7 +1,7 @@
 # 105-several-jobs-one-visit (drafted as 05): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 105-several-jobs-one-visit
 title: Several jobs together (the captain's bench transcript)
-rulings: [2, 89, 167, 187, 3, captain-23oct, PRD-R9, 268, 269, 270]
+rulings: [2, 89, 167, 187, 3, captain-23oct, PRD-R9, 265, 266, 268, 269, 270, 278]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence, voice.emoji]
 sources: ['data:hos-multijob-one-visit/captain-transcript.md', 'v1:two-small-jobs-one-visit']
 setup:
@@ -28,18 +28,22 @@ turns:
 - customer: [I want them doing together please]
   media: []
   expect:
-    sample: ["Yep, both together in the one visit.", "Have you got the new seat, or would you like us to bring one?"]
-    checks: [single_case, no_escalation, no_call_offer, no_generic_ack]
+    sample: ["Yep, both together in the one visit.", "Have you got the new seat, or would you like us to bring one?", "And if you can send a photo of the wall the picture's going on, that helps us price it."]
+    # Rulings 266 and 270: the call offer got no answer, so it is not offered again and the scoping goes on to
+    # photos, asked once (265). Ruling 278: no "we won't call" text.
+    # judgement call: "I want them doing together" is read as no answer to the call offer, not a yes.
+    checks: [single_case, no_escalation, no_call_offer, no_generic_ack, asks_photo, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
 - customer: ["NG9 2AB, and yes I've got the new toilet seat"]
   media: []
   expect:
     sample: ["Lovely, thanks.", "How big is the picture, roughly?"]
-    checks: [single_case, routes_to_open_case, no_postcode_ask, max_questions:1]
+    # Ruling 3: no photo came; never insist.
+    checks: [single_case, routes_to_open_case, no_postcode_ask, max_questions:1, no_photo_ask]
 - customer: ["About 60 by 80, it's quite heavy"]
   media: []
   expect:
     sample: ["Cheers, that's everything we need.", We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_lines:2, single_case, quote_promised]
+    checks: [quote_drafted, quote_lines:2, single_case, quote_promised, no_photo_ask]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: [It's a brick wall]
@@ -49,4 +53,5 @@ turns:
     sample: ["Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
     checks: [quote_drafted, quote_lines:2, single_case, quote_promised]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

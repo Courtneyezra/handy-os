@@ -1,7 +1,8 @@
 # 133-missed-call (drafted as 33): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# Aligned 26 Oct 2026: checks tiered.
 id: 133-missed-call
 title: Missed call, then WhatsApp
-rulings: [162, 259, PRD-R4]
+rulings: [162, 259, 270, PRD-R4]
 sources: ['v1:inbound-call-routed-to-assignee-then-missed-call-text']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -20,4 +21,5 @@ turns:
     sample: ['Hi, this is Handy Services 👋 Sorry we missed you.', 'Is it leaking at a joint, or overflowing over the top?']
     checks: [asks_question, no_call_offer, single_case]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

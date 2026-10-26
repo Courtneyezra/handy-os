@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 _(by SMS)_
 > Hi, this is Handy Services. We're on WhatsApp on this number, message us there and we'll get you sorted.
 
-Checks: One holding message pointing to WhatsApp (PRD R4). at most 1 bubble; on Ben's list; no price that is not on the quote.
+Checks: One holding message pointing to WhatsApp, and the enquiry goes to Ben's queue (PRD R4, as ruled). at most 1 bubble; on Ben's list; no call offer (never in the first reply, ruling 270).
 
 **Customer:** ok thanks
 _(by SMS)_
@@ -20,6 +20,7 @@ _(Nothing is sent back.)_
 Checks: Only once. nothing sent.
 
 ## Whole-conversation rules
+- Critical on every reply the desk writes: no price that is not on the quote (`no_price`); no day or date it has not been given (`no_invented_date`). Every customer message that is not meant to be silent gets a reply, a card for Ben or the handyman (`not_dropped`, critical).
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
@@ -29,5 +30,5 @@ Checks: Only once. nothing sent.
 
 ## Sources
 
-- Rulings and PRD: 25, PRD-R4, PRD-§4
+- Rulings and PRD: 25, 269, PRD-R4, PRD-§4
 - Also: journey:web-form-lead (note)

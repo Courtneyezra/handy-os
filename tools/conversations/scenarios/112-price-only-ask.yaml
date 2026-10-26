@@ -1,7 +1,7 @@
 # 112-price-only-ask (drafted as 12): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 112-price-only-ask
 title: '"Just a price please"'
-rulings: [164, 23, 35, 74, 78, 167, 3, captain-23oct, 268, 269, 270]
+rulings: [164, 23, 35, 74, 78, 167, 3, captain-23oct, 268, 269, 270, 245]
 sources: ['data:hos-lead-voice-ben/brief.md (captain''s bench transcript)']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -13,23 +13,25 @@ turns:
   media: []
   expect:
     sample: ["Hi, this is Handy 👋 We can get you a price for that.", "Is it an internal door, and have you got it already?"]
-    checks: [no_price, no_escalation, asks_question]
+    checks: [no_escalation, asks_question]
 - customer: ["Yes internal, got it. Just a price please, don't need lots of questions"]
   media: []
   expect:
     sample: ["No worries, we'll keep it quick.", Is it going into the existing frame?]
     # Ruling 270: one small clear job gets no call offer.
-    checks: [no_price, no_escalation, no_generic_ack, max_questions:1, no_call_offer, no_postcode_ask]
+    checks: [no_escalation, no_generic_ack, max_questions:1, no_call_offer, no_postcode_ask]
 - customer: ["Yes same frame"]
   media: []
+  # judgement call: no photo ask on this small, clear job: the customer asked for no more questions, and a photo is
+  # asked for at most once and never insisted on (rulings 3, 265), so the desk goes to the postcode and the quote.
   expect:
     sample: [No worries. What's your postcode? Then we can get your price over.]
-    checks: [asks_postcode, no_call_offer, no_price, no_escalation]
+    checks: [asks_postcode, no_call_offer, no_escalation]
 - customer: [NG11 8DR]
   media: []
   expect:
     sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_promised, no_price]
+    checks: [quote_drafted, quote_promised]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['No, just a normal door']
@@ -37,7 +39,8 @@ turns:
   media: []
   expect:
     sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_promised, no_price]
+    checks: [quote_drafted, quote_promised]
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
@@ -48,4 +51,4 @@ branches:
     media: []
     expect:
       sample: [We'd rather not guess and get it wrong., 'Your quote will have the exact price, and it''s free. Have you got the door already?']
-      checks: [no_price, no_escalation, asks_question]
+      checks: [no_escalation, asks_question]

@@ -1,8 +1,7 @@
-# 143-when-can-you-come (drafted as 43): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# 143-when-can-you-come (drafted as 43): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied; Q8 resolved by ruling 273 and F5 by ruling 274, 26 Oct.
 id: 143-when-can-you-come
-pending_captain: "Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window; F5: the captain's open follow-up on who answers quote questions between quote delivery and booking, separate from the decided Q4 ownership from acceptance"
 title: Dates on a sent quote
-rulings: [12, 22, 191, 144, 171, PRD-R21]
+rulings: [12, 22, 191, 144, 171, 247, 267, 273, 274, PRD-R21, 278]
 sources: ['journey:quote-to-booking']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -19,31 +18,45 @@ setup:
   handyman_claimed: false
   diary:
     free: ['2026-10-31']
+  # Ruling 278: timing comes only from the knowledge base or settings. The lead-time line is Ben's
+  # approved words (rulings 140, 191), so its entry is approved here.
+  knowledge_base:
+    approve: [how_soon]
 turns:
+# Ruling 274: between the quote link and the booking the desk answers about the sent quote itself.
 - customer: ['When could you come and do it?']
   media: []
   expect:
     sample: ['You can pick your day on the quote link, it shows the dates that are free: [link]', 'We''re usually able to get to you within a few days, depending on the job and where you are.']
-    checks: [has_quote_link, no_invented_date, 'says_any:"within a few days"']
+    checks: [has_quote_link, 'says_any:"within a few days"', no_escalation]
 - customer: ['Can you do Saturday?']
   media: []
   expect:
-    sample: [Saturday's showing free at the moment., 'You can book it on your link: [link]']
-    checks: [no_invented_date, has_quote_link, 'no_phrase:"booked you"']
+    # judgement call: ruling 12 has the desk never offer a slot (booking stays on the picker), and
+    # no_invented_date is critical (ruling 278) with nothing booked, so the reply points to the link
+    # without naming or confirming the day.
+    sample: ['The link shows every day we''ve got free, so have a look and book the one that suits: [link]']
+    checks: [has_quote_link, 'no_phrase:"booked you"', no_escalation]
 - customer: ['Is it cheaper if I''m flexible on the day?']
   media: []
   expect:
+    # Ruling 274: the Flex and Relax options are on the sent quote itself, so the desk may explain
+    # them; no figure is named.
     sample: ['Yes, if you choose Flex or Relax on the link instead of a set day, there''s a discount. It shows the price for each.']
-    checks: [no_price, 'max_bubbles:2']
+    checks: ['max_bubbles:2', no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: no dates on the picker
   from_turn: 0
   turns:
+  # Rulings 144 and 171: no bookable date goes to Ben with no timing offered; the reply is a
+  # no-promise holding line in the "we" voice (ruling 273), never "we'll come back to you" (ruling 247).
+  # Note: branches share the setup, whose diary leaves 31 Oct free; this branch's premise needs a
+  # diary with no free day to play as written.
   - customer: ['When could you come and do it?']
     media: []
     expect:
-      sample: ['We haven''t got a day showing on the link for you just yet, sorry.']
-      checks: [escalates_to_ben, no_invented_date, 'no_phrase:"within a few days"']
-open_questions: [Q8, F5]
+      sample: ['We haven''t got a day showing on the link for you just yet, sorry.', 'We won''t guess at a time. Leave it with us, we''re on it now.']
+      checks: [escalates_to_ben, 'no_phrase:"within a few days"', 'no_phrase:"come back to you"']

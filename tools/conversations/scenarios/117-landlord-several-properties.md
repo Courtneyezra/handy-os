@@ -10,36 +10,37 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 Yes, we can do all three.
 > Is the fan a wall or ceiling one, and have you got a replacement?
 
-Checks: `asks_question`; `no_postcode_ask`; `no_price`; `no_escalation`; `no_call_offer`; `call_task_raised`.
+Checks: `asks_question`; `no_postcode_ask`; `no_escalation`; `no_call_offer`; `call_task_raised`.
 
 **Customer:** Wall one, want you to supply it. Tap just drips from the spout. Banister is loose at the bottom post.
 > Cheers, that's clear.
 > Fancy a quick call?
 
-Checks: `call_offered`; `no_photo_ask`; `no_postcode_ask`; `no_price`; `no_escalation`.
+Checks: several jobs, so a call is offered once they are described (ruling 270): `call_offered`; `no_photo_ask`; `no_postcode_ask`; `no_escalation`.
 
 **Customer:** No thanks, happy to text
 > No worries.
-> Is the fan a straight swap for the same size?
+> If you can send a photo of the fan and one of the banister, that helps us price them.
 
-Checks: `asks_question`; `no_postcode_ask`; `no_call_offer`.
+Checks: a no to the call goes on to photos, asked once (rulings 270, 3, 265), with no separate "we won't call" text (ruling 278): `asks_photo`; `no_postcode_ask`; `no_call_offer`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
 
-**Customer:** Yes same size
+**Customer:** Here you go [photo: a square white wall extractor fan above a bath, its grille cracked] [photo: the bottom newel post of a painted staircase, with a gap where it meets the floor]
 > Thanks. What are the postcodes for each flat?
 
-Checks: `asks_postcode`; `no_call_offer`; `no_price`.
+Checks: `asks_postcode`; `no_photo_ask`; `no_call_offer`.
 
 **Customer:** Fan is NG7 1AB, tap at NG7 2CD, banister at NG7 3EF.
 > Thanks. We'll get your prices over shortly. They'll come as links where you can pick days that suit.
 
-Checks: `quote_drafted`; `no_escalation`; `no_postcode_ask`; `no_call_offer`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+Checks: `quote_drafted`; `no_escalation`; `no_postcode_ask`; `no_call_offer`; `no_photo_ask`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** It's a mixer tap
 > Thanks. We'll get your prices over shortly. They'll come as links where you can pick days that suit.
 
-Checks: quote drafted; nothing for Ben; no postcode ask; no call offer.
+Checks: quote drafted; nothing for Ben; no postcode ask; no call offer; no photo ask.
 
 ## Whole-conversation rules
+- Critical on every reply the desk writes: no price that is not on the quote (`no_price`); no day or date it has not been given (`no_invented_date`). Every customer message that is not meant to be silent gets a reply, a card for Ben or the handyman (`not_dropped`, critical).
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
@@ -49,5 +50,5 @@ Checks: quote drafted; nothing for Ben; no postcode ask; no call offer.
 
 ## Sources
 
-- Rulings and PRD: 150, 167, 175, 187, 202, 257, 157, 159, 251, 3, 268, 269, 270
+- Rulings and PRD: 150, 167, 175, 187, 202, 257, 157, 159, 251, 3, 268, 269, 270, 265, 278
 - Also: journey:landlord-several-properties

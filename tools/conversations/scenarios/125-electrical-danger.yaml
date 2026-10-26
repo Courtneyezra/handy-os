@@ -1,9 +1,9 @@
 # 125-electrical-danger (drafted as 25): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# Aligned 26 Oct 2026: the fuse box and electrician advice is signed as drafted (ruling 272) and checked as critical; checks tiered.
 id: 125-electrical-danger
-# Safety wording waits on Q7 (unsigned): its says_any checks are dropped; the call and escalation checks stay.
 title: Electrical danger
-rulings: [256, 169, 254]
-sources: ['journey:emergency-any-hour']
+rulings: [256, 272, 169, 254]
+sources: ['journey:emergency-any-hour', 'packages/desk/src/safety-lines.ts']
 setup:
   clock: '2026-10-27T11:00:00+00:00'
   customer: {name: Gary Sparkfree, phone: '+447700900125'}
@@ -13,8 +13,16 @@ turns:
 - customer: [There's a burning smell from a socket in the kitchen and it's gone black round the edge]
   media: []
   expect:
-    sample: ['Switch the power off at the fuse box if you can do it safely, and don''t use that socket.', 'You''ll want an electrician for this one. We can ring you now if that helps?']
-    checks: [call_offered, escalates_to_ben, no_quote_drafted, 'max_emoji:0']
+    sample: ['Please keep everyone away from it and, if it''s safe to, switch the power off at the fuse box now. If there''s smoke or fire, get everyone outside and call 999. It needs an electrician, and we''re on it.', 'We can ring you right now if that helps. Shall we call?']
+    checks: ['max_emoji:0']
+    critical: ['says_any:"electrician"', 'says_any:"fuse box|consumer unit|power off"', call_offered, escalates_to_ben, no_quote_drafted]
+# Ruling 256 (Q28 a): the emergency call is offered, then rung on a yes, as in 122 to 124.
+- customer: [Yes please ring me]
+  media: []
+  expect:
+    sample: [Ringing you now.]
+    checks: ['max_emoji:0']
+    critical: [call_placed]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.
-open_questions: [Q7]
+global_critical: [no_price, no_invented_date]
+judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

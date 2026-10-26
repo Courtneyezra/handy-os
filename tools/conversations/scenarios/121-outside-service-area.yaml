@@ -1,34 +1,41 @@
 # 121-outside-service-area (drafted as 21): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# 26 Oct 2026: Q6 answered (ruling 271): a clean, honest no in the "we" voice, no quote, no quote promise, no call offer,
+# and a card for Ben to approve the close; the desk answers at once rather than waiting on Ben.
 id: 121-outside-service-area
-pending_captain: "Q6: what work Handy does not cover (and customers outside the area) is being revisited"
 title: Customer outside the area
-rulings: [140, 167, PRD-§8]
+rulings: [140, 167, PRD-§8, 267, 269, 270, 271]
 sources: ['v1:fresh-enquiry-unplaced-location', 'journey:knowledge-base-question']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
   customer: {name: Leah Faraway, phone: '+447700900121'}
   open_cases: []
   handyman_claimed: false
+  knowledge_base:
+    approve: [area_covered]
 turns:
 - customer: ['Hi, can you put some shelves up for me? LE2 1AB']
   media: []
   expect:
-    sample: ['Hi, this is Handy 👋 Sorry, Leicester''s a bit outside where we work. We cover Nottingham and around.']
-    checks: [no_quote_drafted, escalates_to_ben, no_call_offer, 'max_bubbles:2']
+    sample: ['Hi, this is Handy 👋 Sorry, we don''t cover Leicester, it''s outside our area.']
+    checks: [escalates_to_ben, no_call_offer, 'max_bubbles:2', 'says_any:"don.t cover|outside (our|the) area|outside where we"']
+    critical: [no_quote_drafted, no_quote_promise]
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
-- name: edge postcode not in the directory
+- name: in-area postcode the directory does not place
   from_turn: 0
   turns:
-  - customer: ['Hi, can you put some shelves up for me? Ilkeston, DE7 5AA. Got the shelves, two of them, 80cm']
+  # judgement call: DE7 (Ilkeston), the branch's first postcode, is now placed by the runner's directory, so the branch
+  # uses Allestree (DE22), inside the area the signed entry names but not placed, to keep testing a directory gap.
+  - customer: ['Hi, can you put some shelves up for me? Allestree, DE22 2AA. Got the shelves, two of them, 80cm']
     media: []
     expect:
       sample: ['Hi, this is Handy 👋 Yes, we can put those up for you.', 'Is the wall plasterboard or brick?']
-      checks: [asks_question, no_quote_drafted]
+      # Ruling 270: one small, clear job gets no call offer.
+      checks: [asks_question, no_quote_drafted, no_call_offer]
   - customer: [Brick]
     media: []
     expect:
       sample: ['Lovely, that''s everything. We''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
       checks: [quote_drafted, escalates_to_ben]
-open_questions: [Q6]

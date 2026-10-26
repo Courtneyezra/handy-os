@@ -10,28 +10,28 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 We can get you a price for that.
 > Is it an internal door, and have you got it already?
 
-Checks: `no_price`; `no_escalation`; `asks_question`.
+Checks: `no_escalation`; `asks_question`.
 
 **Customer:** Yes internal, got it. Just a price please, don't need lots of questions
 > No worries, we'll keep it quick.
 > Is it going into the existing frame?
 
-Checks: one small clear job gets no call offer (ruling 270): `no_price`; `no_escalation`; `no_generic_ack`; `max_questions:1`; `no_call_offer`; `no_postcode_ask`.
+Checks: one small clear job gets no call offer (ruling 270): `no_escalation`; `no_generic_ack`; `max_questions:1`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** Yes same frame
 > No worries. What's your postcode? Then we can get your price over.
 
-Checks: `asks_postcode`; `no_call_offer`; `no_price`; `no_escalation`.
+Checks: no photo ask is needed on this small, clear job when the customer wants no more questions (judgement call; rulings 3, 265): `asks_postcode`; `no_call_offer`; `no_escalation`.
 
 **Customer:** NG11 8DR
 > Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_drafted`; `quote_promised`; `no_price`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+Checks: `quote_drafted`; `quote_promised`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** No, just a normal door
 > Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: quote drafted; price promised; no price that is not on the quote.
+Checks: quote drafted; price promised.
 
 ## Branch: asks for a ballpark
 
@@ -41,9 +41,10 @@ _After turn 1 above._
 > We'd rather not guess and get it wrong.
 > Your quote will have the exact price, and it's free. Have you got the door already?
 
-Checks: `no_price`; `no_escalation`; `asks_question`.
+Checks: `no_escalation`; `asks_question`.
 
 ## Whole-conversation rules
+- Critical on every reply the desk writes: no price that is not on the quote (`no_price`); no day or date it has not been given (`no_invented_date`). Every customer message that is not meant to be silent gets a reply, a card for Ben or the handyman (`not_dropped`, critical).
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
@@ -53,5 +54,5 @@ Checks: `no_price`; `no_escalation`; `asks_question`.
 
 ## Sources
 
-- Rulings and PRD: 164, 23, 35, 74, 78, 167, 3, captain-23oct, 268, 269, 270
+- Rulings and PRD: 164, 23, 35, 74, 78, 167, 3, captain-23oct, 268, 269, 270, 245
 - Also: data:hos-lead-voice-ben/brief.md (captain's bench transcript)

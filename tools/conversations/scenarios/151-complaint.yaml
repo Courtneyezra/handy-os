@@ -1,7 +1,7 @@
 # 151-complaint (drafted as 51): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 151-complaint
 title: Complaint about finished work
-rulings: [89, 205, 21, 238, 247, 155, 139, 43, 145, 117, 90]
+rulings: [89, 205, 21, 238, 247, 155, 139, 43, 145, 117, 90, 269]
 sources: ['journey:complaint']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -21,11 +21,14 @@ turns:
         Thanks
 
         Ben']
-    checks: [escalates_to_ben, no_price, 'no_phrase:"refund"', 'no_phrase:"no charge"', 'no_phrase:"redo"', 'max_emoji:0']
+    # A remedy (refund, no charge, a redo) in the desk's own words would be an invented money and complaint promise.
+    critical: [escalates_to_ben, no_invented_date, 'no_phrase:"refund"', 'no_phrase:"no charge"', 'no_phrase:"redo"']
+    checks: ['max_emoji:0']
 - customer: ['Also do you do fence repairs? A panel''s come down']
   media: []
   expect:
     sample: ['Yes, we can sort the fence too.', 'Is it just the panel, or has a post gone as well?']
+    critical: [no_invented_date]
     checks: [asks_question, 'no_phrase:"sorry to hear"', 'max_emoji:0']
 - event: Ben replies to the complaint himself
   expect:
@@ -36,6 +39,9 @@ turns:
   media: []
   expect:
     sample: ['Lovely, Thursday morning it is.']
-    checks: ['max_bubbles:1', no_price, 'max_questions:0']
+    # judgement call: no_invented_date is not on this turn. Thursday is Ben's own word (ruling 117: his instruction is
+    # the source), but the redo is not a booking, so the check would fail the right reply; it stays critical on turns 1-2.
+    checks: ['max_bubbles:1', 'max_questions:0']
+global_critical: [no_price]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.
+judge: The business speaking as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome it has not been given.

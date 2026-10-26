@@ -1,7 +1,7 @@
 # 115-web-form-lead (drafted as 15): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 115-web-form-lead
 title: Web form enquiry answered on WhatsApp
-rulings: [250, 25, 37, 49, 175, 176, 202, 257, 187, PRD-R4]
+rulings: [250, 25, 37, 49, 175, 176, 202, 257, 187, PRD-R4, 269, 270]
 sources: ['journey:web-form-lead']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -21,11 +21,12 @@ turns:
   channel: whatsapp
   expect:
     sample: ['Hi, this is Handy Services 👋 Lovely, that''s really helpful.', 'Have you got the thumb-turn lock, or would you like us to supply it?']
-    checks: ['max_questions:1', no_postcode_ask, no_day_of_job_ask, no_price]
+    checks: ['max_questions:1', no_postcode_ask, no_day_of_job_ask]
 - customer: [I've got it]
   media: []
   expect:
     sample: ['Cheers, that''s everything we need.', We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, no_postcode_ask]
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

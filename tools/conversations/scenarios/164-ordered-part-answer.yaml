@@ -3,7 +3,7 @@
 # to Ben. The words are the captain's; the case around them and the number are invented.
 id: 164-ordered-part-answer
 title: An answer to our question about the part, read in context
-rulings: [3, 19, captain-26oct]
+rulings: [3, 19, 238, 269, 277, captain-26oct]
 sources: ['bench:447700900701']
 setup:
   clock: '2026-10-26T10:15:00+00:00'
@@ -13,7 +13,7 @@ setup:
     stage: chat_scoping
     job: replace a fence panel that blew down
     postcode: NG5 1AA
-    last_desk_message: No worries, I can sort that. Will you buy the panel, or shall we supply it?
+    last_desk_message: No worries, we can sort that. Will you buy the panel, or shall we supply it?
   handyman_claimed: false
 turns:
 - customer: [I have ordered one to be delivered on friday]
@@ -21,5 +21,6 @@ turns:
   expect:
     sample: ["Lovely, that's handy.", 'Are the posts either side still solid, or do they need doing too?']
     checks: [one_reply, routes_to_open_case, no_escalation, no_generic_ack, single_case, no_phrase:"supplier"]
-global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"']
-judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. The customer is answering Ben's own question, so the reply takes the answer and carries on with the job; it never treats them as a supplier and never hands them to someone else.
+global_critical: [no_price, no_invented_date]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman business texting as "we" (ruling 269). Short, plain, warm. One question at a time. The customer is answering our own question, so the reply takes the answer and carries on with the job; it never treats them as a supplier and never hands them to someone else.

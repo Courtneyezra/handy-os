@@ -21,8 +21,8 @@ import {
 import { scriptedClient } from './fake';
 import { unbuildable } from './history';
 import type { Play } from './harness';
-import { markdown, summaryTable, type RunReport } from './report';
-import { outsideGate, runScenario, pathsOf } from './run';
+import { markdown, runTiers, summaryTable, type RunReport } from './report';
+import { outsideGate, runScenario, pathsOf, tally } from './run';
 import {
   loadScenarios,
   notRunnable,
@@ -134,7 +134,10 @@ export async function conversationsMain(
   };
   const calls: (CallRecord & { scenario: string | null })[] = [];
   const save = () => {
-    writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+    writeFileSync(
+      join(out, 'report.json'),
+      JSON.stringify({ ...report, tiers: runTiers(report) }, null, 2) + '\n',
+    );
     writeFileSync(join(out, 'report.md'), markdown(report));
     writeFileSync(join(out, 'calls.json'), JSON.stringify(calls, null, 2) + '\n');
   };
@@ -219,6 +222,7 @@ export async function conversationsMain(
           reason: s.invalid,
           paths: [],
           checks: { passed: 0, total: 0 },
+          tiers: tally([]),
           judge: { mean: null, min: null },
           spentPence: 0,
         });

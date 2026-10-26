@@ -19,7 +19,8 @@ turns:
   expect:
     sample: ['Yep, we can supply one, and it goes on your quote.', 'If you can send a photo of the old fan, that helps us price it.']
     # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
-    checks: [asks_photo, no_call_offer, no_price, routes_to_open_case]
+    checks: [asks_photo, no_call_offer, routes_to_open_case]
+    critical: [no_price]
 - customer: []
   media:
   - {kind: photo, describe: round white extractor fan high on a tiled bathroom wall}
@@ -45,6 +46,7 @@ turns:
     sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_promised, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: asks the price of the part
@@ -54,4 +56,5 @@ branches:
     media: []
     expect:
       sample: [The fan and the fitting will both be on your quote., 'Does the old one come on with the light, or has it got its own cord?']
-      checks: [no_price, no_escalation, no_photo_ask]
+      checks: [no_escalation, no_photo_ask]
+      critical: [no_price]

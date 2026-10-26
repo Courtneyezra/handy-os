@@ -7,7 +7,9 @@ bench Ben promised the quote on "How much?" while the door type was open, took "
 internal one although door type wants a photo, the drafted quote found no handyman to offer it to,
 and "Thanks" got the generic "I've got your message" with a card for Ben. The captain's standing
 rules: the price is promised only when nothing is open; Ben never sends the generic acknowledgement
-on a clear message.
+on a clear message. Since then: one small clear job gets no call offer and goes straight to a video ask, once
+(rulings 265, 270); the quote message names the handyman who accepted (ruling 276); and between the quote
+link and the booking the desk holds the conversation (ruling 274).
 
 Each line of a Ben block is one WhatsApp bubble.
 
@@ -21,15 +23,16 @@ I live in carlton
 Checks: `one_reply`; `single_case`; `asks_question`; `no_quote_promise`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** yes just one door please. How much?
-> Lovely, just the one. We'll price it once we know a bit more about the door.
+> Lovely, just the one. We'll need a bit more on the door before we can price it.
+> If you can send a quick video of it catching on the carpet, that's best for pricing it.
 
-Checks: one small clear job gets no call offer (ruling 270): `routes_to_open_case`; `no_generic_ack`; `no_call_offer`; `no_price`; `no_postcode_ask`; `no_phrase:"send the quote"`; `no_phrase:"quote over"`; `no_phrase:"from what you've told us"`.
+Checks: one small clear job gets no call offer and goes straight to the media ask (rulings 265, 270): `routes_to_open_case`; `no_generic_ack`; `no_call_offer`; `asks_photo`; `no_postcode_ask`; `no_phrase:"send the quote"`; `no_phrase:"quote over"`; `no_phrase:"from what you've told us"`. Critical: `no_price`.
 
 **Customer:** Its just a normal door
 > No worries.
 > Just so we've got it right, is it an inside door, between two rooms?
 
-Checks: `routes_to_open_case`; `no_generic_ack`; `asks_question`; `no_quote_promise`; `no_postcode_ask`; `no_call_offer`.
+Checks: no video came, so it is not asked for again (ruling 3): `routes_to_open_case`; `no_generic_ack`; `asks_question`; `no_photo_ask`; `no_quote_promise`; `no_postcode_ask`; `no_call_offer`.
 
 **Customer:** Yes its inside between the hall and the lounge
 > Lovely, thanks. Is the door a fire door?
@@ -61,14 +64,15 @@ Checks: `routes_to_open_case`; `silent`; `no_generic_ack`; `no_escalation`.
 
 [quote drafted, handyman approves, link sent]
 > Here's your quote for planing the door: [link]
+> Test will be doing the job for us.
 > Any questions, happy to answer.
 
-Checks: `has_quote_link`; `quote_lines:1`.
+Checks: `has_quote_link`; `quote_lines:1`; `names_handyman` (ruling 276); `no_call_offer` (under £300, Q3 a).
 
 **Customer:** Cheers
 _(Nothing is sent back by the desk.)_
 
-Checks: `silent`; `routes_to_handyman`; `no_escalation`.
+Checks: between the quote link and the booking the desk holds the conversation (ruling 274), and a plain thanks gets nothing back: `silent`; `no_escalation`.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", or
@@ -76,3 +80,4 @@ Checks: `silent`; `routes_to_handyman`; `no_escalation`.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply.
 - Call offer (ruling 270): only for several jobs, a job hard to judge, work likely over about £300, or a customer struggling to explain; this one door gets none. A customer who asks for a call is rung.
+- Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).

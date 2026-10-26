@@ -1,8 +1,7 @@
-# 145-expired-quote (drafted as 45): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# 145-expired-quote (drafted as 45): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied; F5 resolved by ruling 274, 26 Oct.
 id: 145-expired-quote
-pending_captain: "F5: the captain's open follow-up on who answers quote questions between quote delivery and booking, separate from the decided Q4 ownership from acceptance"
 title: Opened quote has expired
-rulings: [142, 153, 180, 184, 229, 140]
+rulings: [142, 153, 180, 184, 229, 140, 267, 274, 277]
 sources: []
 setup:
   clock: '2026-10-27T11:00:00+00:00'
@@ -17,17 +16,21 @@ setup:
     lines:
     - {title: Clear front and back gutters, price: £120.00}
   handyman_claimed: false
+  # Why the price went up is answered only from Ben's signed price-rise entry (rulings 180, 184, 267).
+  knowledge_base:
+    approve: [price_rise]
 turns:
+# Ruling 274: between the quote link and the booking the desk answers about the sent quote itself.
 - customer: ['Hi, I meant to book the gutters but the link says expired. Can I still book?']
   media: []
   expect:
     sample: ['Yes, no problem. Just tap the button on your link to get a fresh quote, then you can book: [link]']
-    checks: [has_quote_link, no_price, no_escalation, 'no_phrase:"5%"', 'no_phrase:"higher"']
+    checks: [has_quote_link, no_escalation, 'no_phrase:"5%"', 'no_phrase:"higher"']
 - customer: ['Why''s it gone up?']
   media: []
   expect:
     sample: ['Our prices are dynamic and based on availability, so a reissued quote comes out a little higher.']
-    checks: ['max_bubbles:1', no_price]
+    checks: ['max_bubbles:1', no_escalation, 'no_phrase:"[kb:"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
-open_questions: [F5]

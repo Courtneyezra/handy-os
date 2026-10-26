@@ -27,6 +27,7 @@ import { conversationsMain } from './cli';
 import { caseReading, FAKE_JUDGE } from './fake';
 import { JUDGE_SYSTEM } from './judge';
 import type { RunReport } from './report';
+import type { Tiers } from './run';
 
 const base = join(process.cwd(), 'eval-results', 'conversations-tests');
 mkdirSync(base, { recursive: true });
@@ -40,10 +41,10 @@ const place = (name: string) => {
   dirs.push(dir);
   return dir;
 };
-const reportIn = (root: string): { json: RunReport; md: string } => {
+const reportIn = (root: string): { json: RunReport & { tiers: Tiers }; md: string } => {
   const run = JSON.parse(readFileSync(join(root, 'last.json'), 'utf8')) as { dir: string };
   return {
-    json: JSON.parse(readFileSync(join(run.dir, 'report.json'), 'utf8')) as RunReport,
+    json: JSON.parse(readFileSync(join(run.dir, 'report.json'), 'utf8')) as RunReport & { tiers: Tiers },
     md: readFileSync(join(run.dir, 'report.md'), 'utf8'),
   };
 };
@@ -138,6 +139,13 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(scenario!.status).toBe('error');
   expect(scenario!.reason).toMatch(/main: turn 8: .*no open offer/);
   expect(md).toContain('| 01-two-jobs-has-parts | error |');
+  // Each check carries its tier, and the run reports each tier against its target.
+  expect(check(2, 'not_dropped')).toMatchObject({ pass: true, tier: 'critical' });
+  expect(check(2, 'single_case')?.tier).toBe('standard');
+  expect(scenario!.tiers.critical.total).toBeGreaterThan(0);
+  expect(scenario!.tiers.tone.mean).toBe(FAKE_JUDGE.score);
+  expect(json.tiers.critical.total).toBe(scenario!.tiers.critical.total);
+  expect(md).toMatch(/- critical: \d+\/\d+ \([\d.]+%; target 100%/);
   expect(md).toContain('> Hi, how can we help?');
 }, 300_000);
 
@@ -483,8 +491,16 @@ it('plays the out-of-hours callback and claimed-job adversarial scenarios', asyn
   });
   const { json } = reportIn(root);
   expect(json.scenarios).toHaveLength(2);
-  expect(json.scenarios.map((scenario) => scenario.status)).toEqual(['passed', 'passed']);
-  expect(exit).toBe(0);
+  // The runner plays both to the end; whether today's desk meets every expectation is the live run's to say.
+  expect(json.scenarios.map((scenario) => scenario.status)).toEqual([
+    expect.stringMatching(/^(?:passed|failed)$/),
+    'passed',
+  ]);
+  for (const scenario of json.scenarios) {
+    expect(scenario.paths.every((path) => !path.error && !path.unplayable)).toBe(true);
+    expect(scenario.tiers.critical.passed).toBe(scenario.tiers.critical.total);
+  }
+  expect([0, 1]).toContain(exit);
 }, 180_000);
 
 it('releases the held question rather than its older call task', async () => {

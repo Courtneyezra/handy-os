@@ -1,7 +1,7 @@
 # 117-landlord-several-properties (drafted as 17): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 117-landlord-several-properties
 title: Landlord with jobs across three flats
-rulings: [150, 167, 175, 187, 202, 257, 157, 159, 251, 3, 268, 269, 270]
+rulings: [150, 167, 175, 187, 202, 257, 157, 159, 251, 3, 268, 269, 270, 265, 278]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['journey:landlord-several-properties']
 setup:
@@ -14,27 +14,30 @@ turns:
   media: []
   expect:
     sample: ["Hi, this is Handy 👋 Yes, we can do all three.", "Is the fan a wall or ceiling one, and have you got a replacement?"]
-    checks: [asks_question, no_postcode_ask, no_price, no_escalation, no_call_offer, call_task_raised]
+    checks: [asks_question, no_postcode_ask, no_escalation, no_call_offer, call_task_raised]
 - customer: ["Wall one, want you to supply it. Tap just drips from the spout. Banister is loose at the bottom post."]
   media: []
   expect:
     sample: ["Cheers, that's clear.", Fancy a quick call?]
-    checks: [call_offered, no_photo_ask, no_postcode_ask, no_price, no_escalation]
+    checks: [call_offered, no_photo_ask, no_postcode_ask, no_escalation]
 - customer: ["No thanks, happy to text"]
   media: []
   expect:
-    sample: [No worries., Is the fan a straight swap for the same size?]
-    checks: [asks_question, no_postcode_ask, no_call_offer]
-- customer: [Yes same size]
-  media: []
+    # Ruling 270: a no to the call goes on to photos, asked once (rulings 3, 265); ruling 278: no "we won't call" text.
+    sample: [No worries., 'If you can send a photo of the fan and one of the banister, that helps us price them.']
+    checks: [asks_photo, no_postcode_ask, no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+- customer: [Here you go]
+  media:
+  - {kind: photo, describe: "a square white wall extractor fan above a bath, its grille cracked"}
+  - {kind: photo, describe: "the bottom newel post of a painted staircase, with a gap where it meets the floor"}
   expect:
     sample: [Thanks. What are the postcodes for each flat?]
-    checks: [asks_postcode, no_call_offer, no_price]
+    checks: [asks_postcode, no_photo_ask, no_call_offer]
 - customer: ["Fan is NG7 1AB, tap at NG7 2CD, banister at NG7 3EF."]
   media: []
   expect:
     sample: [Thanks. We'll get your prices over shortly. They'll come as links where you can pick days that suit.]
-    checks: [quote_drafted, no_escalation, no_postcode_ask, no_call_offer]
+    checks: [quote_drafted, no_escalation, no_postcode_ask, no_call_offer, no_photo_ask]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: [It's a mixer tap]
@@ -42,6 +45,7 @@ turns:
   media: []
   expect:
     sample: [Thanks. We'll get your prices over shortly. They'll come as links where you can pick days that suit.]
-    checks: [quote_drafted, no_escalation, no_postcode_ask, no_call_offer]
+    checks: [quote_drafted, no_escalation, no_postcode_ask, no_call_offer, no_photo_ask]
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

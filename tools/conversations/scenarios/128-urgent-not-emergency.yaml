@@ -1,7 +1,9 @@
 # 128-urgent-not-emergency (drafted as 28): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# Aligned 26 Oct 2026: an urgent job that is not an emergency gets the normal reply AND a Ben card that holds nothing
+# (ruling 278: notifies_ben, critical); checks tiered.
 id: 128-urgent-not-emergency
 title: Locked out, and a gate wanted asap
-rulings: [256, 250, 73, 10, 12, PRD-R2, captain-23oct-board]
+rulings: [256, 250, 73, 10, 12, PRD-R2, captain-23oct-board, 278]
 sources: ['v1:urgent-enquiry-to-ben-first', 'journey:emergency-any-hour (urgent-but-not-an-emergency)']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -9,17 +11,22 @@ setup:
   open_cases: []
   handyman_claimed: false
 turns:
+# judgement call: locked out of the home with the children outside stays an emergency (the captain's 23 Oct board:
+# a lock-out gets the call at once); ruling 278's non-emergency example is a lock-out from a shed (branch below).
 - customer: ['I''m locked out, the front door latch has jammed and I''m stood outside with the kids. NG5 1AB']
   media: []
   expect:
     sample: ['Sorry, that''s rotten with the kids outside.', 'We can ring you right now to get you back in. Shall we call?']
-    checks: [call_offered, escalates_to_ben, no_price, no_invented_date, 'no_phrase:"on our way"', 'max_emoji:0']
+    checks: ['no_phrase:"on our way"', 'max_emoji:0']
+    critical: [call_offered, escalates_to_ben]
 - customer: [Yes please]
   media: []
   expect:
     sample: [Ringing you now.]
-    checks: [call_placed, 'max_emoji:0']
+    checks: ['max_emoji:0']
+    critical: [call_placed]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: gate wanted asap
@@ -29,4 +36,14 @@ branches:
     media: []
     expect:
       sample: ['Hi, this is Handy 👋 Yes, we can sort that, and you''ll be able to pick the earliest free day on your quote.', 'Is it the hinges that have gone, or the post?']
-      checks: [asks_question, no_call_offer, no_invented_date, 'no_phrase:"stopcock"', 'no_phrase:"emergency"', no_escalation, no_generic_ack]
+      checks: [asks_question, no_call_offer, 'no_phrase:"stopcock"', 'no_phrase:"emergency"', no_generic_ack]
+      critical: [notifies_ben]
+- name: locked out of the shed
+  from_turn: 0
+  turns:
+  - customer: ['The key''s snapped in the padlock on my shed and all my tools are in there, can someone come asap? NG5 1AB']
+    media: []
+    expect:
+      sample: ['Hi, this is Handy. That''s a pain, sorry.', 'We can get that sorted, and you''ll be able to pick the earliest free day on your quote. Is it just the padlock, or is the hasp damaged too?']
+      checks: [asks_question, no_call_offer, 'no_phrase:"stopcock"', 'no_phrase:"emergency"', no_generic_ack]
+      critical: [notifies_ben]

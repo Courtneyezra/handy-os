@@ -1,7 +1,7 @@
 # 113-burst-of-messages (drafted as 13): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 113-burst-of-messages
 title: Several messages in a burst
-rulings: [2, 91, 187, 140, 167, PRD-R9, 268, 269, 270]
+rulings: [2, 91, 187, 140, 167, PRD-R9, 268, 269, 270, 3, 265, 278]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['v1:scoping-follow-ups-get-replies']
 setup:
@@ -28,15 +28,24 @@ turns:
 - customer: ["No call thanks, just message"]
   media: []
   expect:
-    sample: ["Yep, no problem. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
-    checks: [quote_drafted, quote_lines:2, quote_promised, no_call_offer, no_postcode_ask]
+    # Ruling 270: a no to the call goes on to photos, asked once (rulings 3, 265); ruling 278: no "we won't call" text.
+    sample: ["No worries. If you can send a photo of the gap and the latch, that helps us price it."]
+    checks: [asks_photo, no_call_offer, no_postcode_ask, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+- customer: [Here you go]
+  media:
+  - {kind: photo, describe: "a gap in a garden fence between two concrete posts, the old panel lying flat on the grass"}
+  - {kind: photo, describe: "a wooden side gate with its metal latch hanging off by one screw"}
+  expect:
+    sample: ["Cheers, that's really helpful.", "We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
+    checks: [quote_drafted, quote_lines:2, quote_promised, no_call_offer, no_postcode_ask, no_photo_ask]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
-- customer: ['Yes, there''s a side gate']
+- customer: ['It''s a standard 6ft by 6ft panel, the posts are fine']
   if_asked: true
   media: []
   expect:
     sample: ["Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
-    checks: [quote_drafted, quote_lines:2, quote_promised, no_call_offer, no_postcode_ask]
+    checks: [quote_drafted, quote_lines:2, quote_promised, no_call_offer, no_postcode_ask, no_photo_ask]
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 25 Oct 2026, this record holds 270 answers, the highest being 270. A copy that does not
+AS AT 26 Oct 2026, this record holds 278 answers, the highest being 278. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -1038,7 +1038,7 @@ to reset the limit.
 **245. "Reprice" means A CHANGE OF SCOPE ONLY, and Ben prices it.** His choice, 28 Sep 2026. "Three doors, not two" goes to Ben
 as a revision under answer 243; THE DESK NEVER NAMES A FIGURE. Chosen over discounts and haggling (which stay his) and over the
 desk pricing from the catalog - the last would have overturned answers 35 and 186 and cross-cutting 6, and firstmate argued
-against it.
+against it. Haggling is SUPERSEDED by answer 277: the desk handles it without Ben.
 
 **246. The desk may send an UNPAID INVOICE BALANCE link, not only the deposit link.** His choice, 28 Sep 2026. The deposit link
 already works; this adds the invoice balance, which the desk can currently see as a figure with no link.
@@ -1259,3 +1259,57 @@ customer who is struggling to explain; a small, clear single job gets no offer a
 quote. A customer who asks for a call is always rung. When it is offered, answers 250, 258 and 259 stand for how: once
 the jobs are described, never in the first reply, not to a customer who has already rung or prefers text, a yes rings
 Ben through the bridge, and a no or no answer goes on to photos.
+
+**271. Work we don't cover, and customers outside the area: an honest no, and Ben approves the close.** Captain, 25 Oct
+2026, on the golden-conversation review's Q6, choosing "Q6 a": "(a) Desk says it as drafted, Ben approves the close".
+Restated with the messaging sweep's answers on 26 Oct 2026: out of area gets a clean "we don't cover that". The desk tells
+the customer plainly, in the "we" voice, that the work or the address is not one we cover ("Sorry, we don't cover
+Leicester, it's outside our area"), with no quote, no promise of one and no call offer, and puts the case to Ben to
+approve the close. It does not go silent while it waits for him. The list of work we cover is the founder's "Work we
+cover" setting (settings decision D3/D5, 25 Oct 2026).
+
+**272. The safety advice lines are signed as drafted.** Captain, 25 Oct 2026, on the golden-conversation review's Q7,
+choosing "Q7 a": "(a) Sign them as drafted". The drafted lines stand: turn off the stopcock for a leak; switch off at the
+fuse box and call an electrician for electrical danger; ring 999 if anyone is still around after a break-in; for a gas
+smell, get out, use no switches, and ring the National Gas Emergency line; and the isolation-valve tip. Builds answer 256's
+quick safety advice; settles answer 140's sign-off for these lines.
+
+**273. What the desk says while something waits for Ben: the drafted no-promise lines.** Captain, 25 Oct 2026, on the
+golden-conversation review's Q8, choosing "Q8 a": "(a) Use the drafted lines". Short lines with no come-back promise and
+no time, in the "we" voice of answer 269: "Let us have a look at it", "We won't guess at a time", "We don't want to tell you
+wrong on that one", "Leave it with us, we're on it now". Outside the 24-hour WhatsApp window only an approved template can
+go. Keeps the 18 Sep ruling and answer 165 (no "I'll check", no "I'll get back to you"); answer 205 still governs Ben's own
+signed lines.
+
+**274. Questions about a sent quote, before booking, are the desk's.** Captain, 25 Oct 2026, on the golden-conversation
+review's F5 (who answers quote questions between the quote's delivery and the booking): "f5 -a which has full quote
+context, business context etc". As the build does: from the handyman's acceptance until his approved quote is delivered,
+and once the job is booked, he owns the customer's contact and the desk stays silent (golden-conversation review Q4 b);
+between the quote link and the booking, the desk answers questions about the sent quote itself, reading figures back from
+the quote to the penny and business facts from the knowledge base.
+
+**275. The signed journeys change to match the golden-conversation answers.** Captain, 25 Oct 2026, on the
+golden-conversation review's F6: "F6 yes", then "f6 yes". The journeys that contradicted his answers (the one STOP
+confirmation line, and booked customers going to the handyman) are re-signed to match them.
+
+**276. Once a handyman accepts the job, the customer is told his name.** Captain, 25 Oct 2026, asked "Once a job is
+accepted by a handyman do we tell them its the handyman name now dealing with them?": "yes raise to £35, and tell them the
+handyman's name". From the handyman's acceptance, the customer is told the name of the handyman doing the job, first with
+the quote he approved. (The "£35" raised the messaging budget, since raised again.)
+
+**277. What does not need to go to Ben.** Captain, 25 Oct 2026, on messaging round 2's list of things held for Ben:
+"discount haggling, anything the knowledge base can't answer yet, "stop" requests sent by mistake, a message from a
+customer with two live jobs that doesn't say which job it's about, so Ben puts it on the right one doesnt need to go to
+ben." The desk handles each itself, with no card or hold for Ben: haggling, by neither agreeing a lower price nor naming a
+figure that is not on the quote (the price is what the job comes to); a question the knowledge base can't answer yet,
+honestly, with no invented fact (answer 273's "We don't want to tell you wrong on that one"); a "stop" that reads as sent by
+mistake, by asking about it once, where a clear answer that it was a mistake lifts it and a clear yes keeps it (an exact
+STOP or UNSUBSCRIBE is never questioned); and a message that does not say which of two live jobs it is about, by asking
+which. Narrows answer 238's list of what may be held for Ben, and answer 245's "discounts and haggling (which stay his)".
+
+**278. An urgent job that is no emergency, practical answers, the daily cap, and no "we won't call" text.** Captain, 26 Oct
+2026, answering the messaging sweep's questions: "1 yes, 2 yes, 3 30, no confirmation text". As put to him: (1) an urgent
+message that is not an emergency gets the AI's reply, and Ben gets a card that does not hold it; (2) the AI may give simple
+safety and how-to answers without a knowledge-base entry, with timing and availability only from the knowledge base or
+settings; (3) the daily cap on replies to one customer is 30; and no separate "we won't call ... Reply STOP" confirmation
+is sent after a customer declines the call offer, since the reply already acknowledges it.

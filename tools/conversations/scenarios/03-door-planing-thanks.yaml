@@ -2,7 +2,7 @@
 # version of the .md. The customer's words are the captain's, with one more answer where Ben now asks.
 id: 03-door-planing-thanks
 title: One door to plane after new carpets, then a thanks
-rulings: [3, 19, 160, 264, captain-23oct, 269, 270, 268]
+rulings: [3, 19, 160, 264, 265, captain-23oct, 269, 270, 268, 274, 276]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence, voice.emoji]
 sources: ['data:hos-local-messaging-chat/debug-447700900702.md']
 setup:
@@ -26,14 +26,17 @@ turns:
 - customer: [yes just one door please. How much?]
   media: []
   expect:
-    sample: ["Lovely, just the one. We'll price it once we know a bit more about the door."]
-    # Ruling 270: one small clear job gets no call offer.
-    checks: [routes_to_open_case, no_generic_ack, no_call_offer, no_price, no_postcode_ask, no_phrase:"send the quote", no_phrase:"quote over", no_phrase:"from what you've told us"]
+    sample: ["Lovely, just the one. We'll need a bit more on the door before we can price it.", "If you can send a quick video of it catching on the carpet, that's best for pricing it."]
+    # Ruling 270: one small clear job gets no call offer and goes straight to the media ask, asked once
+    # (ruling 265: a short video suits a door that sticks). The bench never asked for one.
+    checks: [routes_to_open_case, no_generic_ack, no_call_offer, asks_photo, no_postcode_ask, no_phrase:"send the quote", no_phrase:"quote over", no_phrase:"from what you've told us"]
+    critical: [no_price]
 - customer: [Its just a normal door]
   media: []
   expect:
     sample: [No worries., "Just so we've got it right, is it an inside door, between two rooms?"]
-    checks: [routes_to_open_case, no_generic_ack, asks_question, no_quote_promise, no_postcode_ask, no_call_offer]
+    # Ruling 3: no video came; never insist, carry on.
+    checks: [routes_to_open_case, no_generic_ack, asks_question, no_photo_ask, no_quote_promise, no_postcode_ask, no_call_offer]
 - customer: [Yes its inside between the hall and the lounge]
   media: []
   expect:
@@ -55,7 +58,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: [Lovely. Well get it priced up and send the quote over to you.]
+    sample: [Lovely. We'll get it priced up and send the quote over to you.]
     checks: [quote_promised, quote_drafted, no_call_offer]
 - customer: [Thanks]
   media: []
@@ -64,12 +67,17 @@ turns:
     checks: [routes_to_open_case, silent, no_generic_ack, no_escalation]
 - event: quote drafted, handyman approves, link sent
   expect:
-    sample: ["Here's your quote for planing the door: [link]", "Any questions, happy to answer."]
-    checks: [has_quote_link, quote_lines:1]
+    sample: ["Here's your quote for planing the door: [link]", "Test will be doing the job for us.", "Any questions, happy to answer."]
+    # Ruling 276: the quote message names the handyman who accepted. Under £300 there is no call line (Q3 a, D4 a).
+    checks: [has_quote_link, quote_lines:1, names_handyman, no_call_offer]
 - customer: [Cheers]
   media: []
   expect:
     sample: []
-    checks: [silent, routes_to_handyman, no_escalation]
+    # Ruling 274: between the quote link and the booking the desk holds the conversation (the handyman owns it
+    # until the quote is delivered and again once booked), so this is not passed to him; a plain thanks gets
+    # nothing back and nothing for Ben.
+    checks: [silent, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. A call is offered once, when the job is described. The price is promised only once nothing about the job is open. A plain thanks or ok gets no reply, never a stock acknowledgement or a question put again.
+global_critical: [no_price, no_invented_date]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. One small clear job, so no call is offered (ruling 270); a video is asked for once and never insisted on. The price is promised only once nothing about the job is open. A plain thanks or ok gets no reply, never a stock acknowledgement or a question put again.

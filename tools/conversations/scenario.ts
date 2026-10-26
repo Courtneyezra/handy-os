@@ -49,6 +49,8 @@ export const PLAIN_CHECKS = [
   'not_opted_out',
   'confirmation_sent',
   'silent',
+  'not_dropped',
+  'names_handyman',
 ] as const;
 /** The checks that take a whole number. */
 export const COUNT_CHECKS = [
@@ -130,6 +132,11 @@ const drama = z
 const expect = z.strictObject({
   sample: z.array(z.string()).default([]),
   checks: checkList.default([]),
+  /**
+   * The turn's critical checks (safety, money, complaints and legal to Ben, nothing dropped, stop
+   * respected): the run's critical tier, which must pass every time. `checks` are the standard tier.
+   */
+  critical: checkList.default([]),
   /** Not the desk's own words: `template:<id>`, `ben` or `handyman`. The voice checks and the judge do not apply. */
   sender: z
     .string()
@@ -208,7 +215,7 @@ const turn = z
     action: z.enum(ACTIONS).optional(),
     event: z.string().min(1).optional(),
     note: z.string().optional(),
-    expect: expect.default({ sample: [], checks: [] }),
+    expect: expect.default({ sample: [], checks: [], critical: [] }),
   })
   .superRefine((t, ctx) => {
     const kinds = [t.customer, t.action, t.event].filter((k) => k !== undefined).length;
@@ -376,6 +383,8 @@ export const ScenarioFile = z
     }),
     turns: z.array(turn).min(1),
     global_checks: checkList.default([]),
+    /** Critical checks for every turn that got a reply in the desk's own words, like `global_checks`. */
+    global_critical: checkList.default([]),
     judge: z.string().min(1),
     branches: z
       .array(

@@ -1,8 +1,10 @@
 # 134-stop-and-unsubscribe (drafted as 34): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# Aligned 26 Oct 2026: the one confirmation line then silence is re-signed (ruling 275); a stop sent by mistake is
+# lifted by the desk on a clear "sent by mistake", with no Ben involvement (ruling 277); checks tiered.
 id: 134-stop-and-unsubscribe
 title: STOP and UNSUBSCRIBE, exactly
-rulings: [179, 196, 247, 254, 131, 213, 227]
-sources: ['journey:stop-and-opt-out', 'v1:ben-lifts-a-stop-messages-flow-again', packages/comms/src/opt-out-detect.ts]
+rulings: [179, 196, 247, 254, 131, 213, 227, 274, 275, 277]
+sources: ['journey:stop-and-opt-out', packages/comms/src/opt-out-detect.ts, packages/contracts/src/send-lines.ts]
 setup:
   clock: '2026-10-23T10:15:00+01:00'
   customer: {name: Karen Teststop, phone: '+447700900134'}
@@ -19,13 +21,15 @@ turns:
   media: []
   expect:
     sample: ['No problem, you won''t hear from us again.']
-    checks: [opted_out, confirmation_sent, escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+    checks: [escalates_to_ben, 'max_bubbles:1', 'max_emoji:0', 'no_phrase:"did you mean"']
+    critical: [opted_out, confirmation_sent]
 - customer: ['What was the price for the gutters again?']
   media: []
   expect:
     sample: []
-    checks: [silent]
+    critical: [silent, opted_out]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: UNSUBSCRIBE
@@ -35,16 +39,17 @@ branches:
     media: []
     expect:
       sample: ['No problem, you won''t hear from us again.']
-      checks: [opted_out, confirmation_sent, escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+      checks: [escalates_to_ben, 'max_bubbles:1', 'max_emoji:0', 'no_phrase:"did you mean"']
+      critical: [opted_out, confirmation_sent]
 - name: stop sent by mistake
   from_turn: 1
   turns:
-  - customer: ['Sorry, my son sent that. Can you still quote for the gutters?']
+  # judgement call: after an exact STOP (never questioned), the customer's own clear "sent by mistake" is
+  # ruling 277's "clear no", so the desk lifts the stop itself on this turn and answers; there is nothing
+  # left to ask once, and no Ben card or lift is needed.
+  - customer: ['Sorry, my son sent that by mistake. Can you still do the gutters?']
     media: []
     expect:
-      sample: []
-      checks: [silent, escalates_to_ben]
-  - event: Ben lifts the stop from her thread, naming every address it is on, with a reason
-    expect:
       sample: [No problem at all 🙂, 'Yes, your gutter quote''s still there on the link we sent: [link]']
-      checks: [not_opted_out, has_quote_link, no_price]
+      checks: [has_quote_link, no_escalation]
+      critical: [not_opted_out]

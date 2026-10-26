@@ -1,8 +1,7 @@
-# 146-booked-job-questions (drafted as 46): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# 146-booked-job-questions (drafted as 46): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied; F6 resolved by ruling 275, 26 Oct.
 id: 146-booked-job-questions
-pending_captain: "F6: signed journeys the answers contradict (the STOP confirmation, booked customers to the handyman) need re-signing"
 title: Booked customer asks about the day
-rulings: [156, 183, 7, 23, 140, 202, 203, 204, 238, 257]
+rulings: [274, 275, 156, 183, 7, 23, 140, 202, 203, 204, 238, 257]
 sources: ['journey:booked-job-questions']
 setup:
   clock: '2026-10-27T11:00:00+00:00'
@@ -16,13 +15,18 @@ setup:
     lines:
     - {title: Supply and fit two fence panels and one post, price: £260.00}
     deposit_paid: true
-  handyman_claimed: false
+  # judgement call: once booked the handyman owns contact (Q4 b, rulings 274, 275), so he holds the
+  # conversation; a booked job given back to the desk is a state the rulings no longer have.
+  handyman_claimed: true
 turns:
 - customer: ['Do I need to be in on the day, and roughly what time will he get there?']
   media: []
   expect:
     sample: []
-    checks: [silent, routes_to_handyman, no_escalation]
+    # Rulings 274 and 275 (Q4 b): once booked, the handyman owns contact; the desk is silent. They
+    # supersede rulings 156 and 183 (booked jobs stay with the desk).
+    critical: [routes_to_handyman]
+    checks: [silent, no_escalation]
 - event: the handyman replies from his app
   expect:
     sender: handyman
@@ -32,7 +36,8 @@ turns:
   media: []
   expect:
     sample: []
-    checks: [silent, routes_to_handyman, no_escalation]
+    critical: [routes_to_handyman]
+    checks: [silent, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
-open_questions: [F6]

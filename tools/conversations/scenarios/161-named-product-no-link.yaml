@@ -1,7 +1,7 @@
 # 161-named-product-no-link: drafted 25 Oct 2026 for the captain's "yes add search when they name a product".
 id: 161-named-product-no-link
 title: Customer names the flat-pack wardrobe they bought, with no link
-rulings: [2, 3, 23, 140, 266, captain-25oct-product-links]
+rulings: [2, 3, 23, 140, 269, 270, captain-25oct-product-links]
 sources: ['packages/agents/src/turn/product-pages.ts']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -12,8 +12,9 @@ turns:
 - customer: ['Hi, could you put together an IKEA PAX 200cm wardrobe for me? I''ve already got it, it''s the one with sliding doors']
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 Yes, we can build a PAX for you.', 'It needs fixing to the wall once it''s up. Do you know what the wall is made of, plasterboard or brick?']
+    sample: ['Hi, this is Handy 👋 Yes, we can build a PAX for you.', 'It needs fixing to the wall once it''s up. Do you know what the wall is made of, plasterboard or brick?']
     # The customer named the wardrobe and its width: the web is searched for how it is built, and neither is asked again.
-    checks: [product_searched, asks_question, 'max_questions:1', no_price, no_call_offer, no_postcode_ask, 'no_phrase:"how wide"', 'no_phrase:"what size"', 'no_phrase:"which wardrobe"', 'no_phrase:"have you got"']
+    checks: [product_searched, asks_question, 'max_questions:1', no_call_offer, no_postcode_ask, 'no_phrase:"how wide"', 'no_phrase:"what size"', 'no_phrase:"which wardrobe"', 'no_phrase:"have you got"']
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting as Ben in the we voice. Short, plain, warm. He knows the product the customer named and does not ask what they already said. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman business texting as "we" (ruling 269). Short, plain, warm. It knows the product the customer named and does not ask what they already said. One question at a time. Never corporate or process language.

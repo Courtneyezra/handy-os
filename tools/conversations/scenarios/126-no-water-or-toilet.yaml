@@ -1,7 +1,8 @@
 # 126-no-water-or-toilet (drafted as 26): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# Aligned 26 Oct 2026: checks tiered; no "we won't call ... Reply STOP" text after the declined call (ruling 278).
 id: 126-no-water-or-toilet
 title: Only toilet out of use
-rulings: [256, 3, 92, 12, 23]
+rulings: [256, 250, 3, 92, 12, 23, 278]
 sources: ['journey:emergency-any-hour']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -13,11 +14,13 @@ turns:
   media: []
   expect:
     sample: ['Sorry, that''s no fun with a full house.', 'We can ring you right now to sort it. Shall we call?']
-    checks: [call_offered, escalates_to_ben, no_price, no_invented_date, 'max_emoji:0']
+    checks: ['max_emoji:0']
+    critical: [call_offered, escalates_to_ben]
 - customer: ['Can''t talk, at work. Can you just come?']
   media: []
   expect:
     sample: [No problem., 'Could you send a photo inside the cistern with the lid off? Then we can see what''s broken.']
-    checks: [asks_photo, no_invented_date, 'no_phrase:"on our way"', 'no_phrase:"today"', no_call_offer]
+    checks: [asks_photo, 'no_phrase:"on our way"', 'no_phrase:"today"', no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.
+global_critical: [no_price, no_invented_date]
+judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

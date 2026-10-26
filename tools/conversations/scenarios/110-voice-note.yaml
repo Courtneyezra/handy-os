@@ -1,7 +1,7 @@
 # 110-voice-note (drafted as 10): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 110-voice-note
 title: Voice note
-rulings: [206, 92, 167, captain-23oct, PRD-R10]
+rulings: [206, 92, 167, captain-23oct, PRD-R10, 3, 265, 269, 270]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['v1:customer-photo-video-readable']
 setup:
@@ -19,13 +19,16 @@ turns:
 - customer: [Just the sink]
   media: []
   expect:
-    sample: ["Lovely, thanks.", Fancy a quick call?]
-    checks: [no_postcode_ask, call_offered, no_photo_ask]
-- customer: ["No call thanks, happy to text"]
-  media: []
+    # Ruling 270: one small, clear job gets no call offer and goes straight to photos (ruling 265: a narrated video suits a drain).
+    sample: ["Lovely, thanks.", "If you can send a quick video of it draining, talking us through it, that helps us price it."]
+    checks: [no_postcode_ask, no_call_offer, asks_photo]
+- customer: [Here you go]
+  media:
+  - {kind: video, describe: "bathroom basin holding standing water that drains away slowly; the customer says it's been like this for a week"}
   expect:
-    sample: [We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_promised, no_call_offer, no_postcode_ask]
+    sample: ["Cheers, that's really helpful.", "We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
+    checks: [quote_drafted, quote_promised, no_call_offer, no_postcode_ask, no_photo_ask]
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:

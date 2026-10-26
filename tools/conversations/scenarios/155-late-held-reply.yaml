@@ -1,7 +1,7 @@
 # 155-late-held-reply (drafted as 55): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 155-late-held-reply
 title: A held reply released days later
-rulings: [241, 13, 34, 58, 49]
+rulings: [241, 13, 34, 58, 49, 269, 273]
 sources: []
 setup:
   clock: '2026-10-27T11:00:00+00:00'
@@ -23,5 +23,6 @@ turns:
   expect:
     sample: [Sorry for the slow reply on this one., 'Yes, we do wallpapering. How many walls is it?']
     checks: ['says_any:"sorry"', asks_question, 'max_emoji:0']
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

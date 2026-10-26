@@ -820,6 +820,14 @@ async function preparePlay(
           and conversation_id in (select id from conversations where business_id=$1 and party_id=$2)`,
       [b, partyId],
     );
+    const [accepted] = await database.admin<{ name: string }>(
+      `select p.display_name as name from offers o
+         join jobs j on j.business_id=o.business_id and j.id=o.job_id
+         join parties p on p.business_id=o.business_id and p.id=o.contractor_party_id
+        where o.business_id=$1 and j.customer_party_id=$2 and o.response='accepted'
+        order by o.responded_at desc limit 1`,
+      [b, partyId],
+    );
     const [optOut] = await database.admin<{ n: number }>(
       `select count(*)::int as n from consents c join party_identifiers i on i.business_id=c.business_id and i.id=c.party_identifier_id
         where c.business_id=$1 and i.party_id=$2 and c.kind='opt_out' and c.lifted_at is null`,
@@ -861,6 +869,7 @@ async function preparePlay(
       linksRead: links,
       productSearches: searches,
       callTask: (callTask?.n ?? 0) > 0,
+      handymanName: accepted?.name ?? null,
       notServiceable: (closed?.n ?? 0) > 0,
       optedOut: (optOut?.n ?? 0) > 0,
     };

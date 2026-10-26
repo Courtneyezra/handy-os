@@ -1,7 +1,7 @@
 # 138-goes-quiet-mid-scoping (drafted as 38): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 138-goes-quiet-mid-scoping
 title: Goes quiet halfway through scoping
-rulings: [8, 52, 59, 114, PRD-R10, PRD-§8]
+rulings: [8, 52, 59, 114, 269, 270, PRD-R10, PRD-§8]
 sources: []
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -26,6 +26,8 @@ turns:
   media: []
   expect:
     sample: [No worries at all., 'Is it just the one door, or both?']
-    checks: [routes_to_open_case, asks_question, no_generic_ack]
+    # Ruling 270: a small clear single job (hinges pulled out) gets no call offer.
+    checks: [routes_to_open_case, asks_question, 'max_questions:1', no_generic_ack, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

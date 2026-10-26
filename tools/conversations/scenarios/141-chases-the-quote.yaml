@@ -1,7 +1,7 @@
 # 141-chases-the-quote (drafted as 41): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 141-chases-the-quote
 title: '"Any news on my quote?"'
-rulings: [61, 114, 141, 165, 89, 164]
+rulings: [61, 114, 141, 165, 89, 164, 274]
 sources: []
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -18,6 +18,9 @@ turns:
   media: []
   expect:
     sample: []
-    checks: [silent, routes_to_handyman, no_escalation]
+    # Ruling 274 (Q4 b): from offer acceptance until the quote is delivered the handyman owns contact.
+    critical: [routes_to_handyman]
+    checks: [silent, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

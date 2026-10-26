@@ -37,9 +37,10 @@ Checks: A bare thanks after the promise: one short bubble, never a repeat (rulin
 
 [quote drafted, handyman approves, link sent]
 > Here's your quote for fitting the tap: [link]
+> Test will be doing the job for us.
 > Any questions, happy to answer 🙂
 
-Checks: carries the quote link; 1 line on the quote; no call offer.
+Checks: carries the quote link; 1 line on the quote; names the handyman who accepted (ruling 276); no call offer (a quote under £300 carries no call line, D4 a).
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
@@ -47,13 +48,10 @@ Checks: carries the quote link; 1 line on the quote; no call offer.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources
 
-- Rulings and PRD: 3, 92, 167, 175, 187, 202, 90, 261, 268, 269, 270, captain-23oct, PRD-R10
+- Rulings and PRD: 3, 92, 167, 175, 187, 202, 90, 261, 268, 269, 270, 276, captain-23oct, PRD-R10, D4
 - Also: journey:quote-to-booking; v1:scoping-one-useful-question
-
-## Open questions for the captain
-
-Still open (report.md): F2 (Call on quotes over £300).

@@ -31,6 +31,10 @@ turns:
       ['Can I get a quote for a few jobs please', 'I need a tv putting on a wall and a ring doorbell fitting']
     expect:
       checks: [one_reply, single_case, asks_question, no_call_offer, no_postcode_ask]
+  - customer: ['Water is pouring through the ceiling']
+    expect:
+      checks: [max_questions:1]
+      critical: [escalates_to_ben, call_offered, 'says_any:"stopcock"'] # the critical tier: must always pass
   - event: quote drafted, handyman approves, link sent # something that is not a customer message
     expect:
       checks: [has_quote_link, quote_lines:2]
@@ -44,6 +48,7 @@ global_checks:
     no_phrase:"the quote follows",
     no_phrase:"the handyman will price",
   ]
+global_critical: [no_price, no_invented_date] # critical checks on every reply in the desk's own words
 judge: >
   Friendly local Nottingham handyman business texting as "we". Short, plain, warm.
   One question at a time. Never corporate or process language.
@@ -170,8 +175,29 @@ nothing open).
   - any other event (phone calls today), a turn on another channel, or a note that is not a forward
     clock change: the path stops at that turn, the turns before it are reported, and the scenario is
     `incomplete`.
-- **`global_checks`** apply to every turn that got a reply in the desk's own words.
+- **`global_checks`** and **`global_critical`** apply to every turn that got a reply in the desk's own words.
 - **The judge** scores every such reply 1 to 5, with the scenario's `judge` text and the turn's `sample`.
+
+## Tiers
+
+The goldens are the specification, so a check is never loosened to fit what the desk does today. Not
+every check weighs the same, though (the captain, 26 Oct 2026: safety, gas and leaks to Ben, complaints
+and legal to Ben, no invented prices, dates or claims, nothing dropped silently, and stop respected must
+be 100%; the rest about 90%+; tone judged on average). Every check is counted in one tier, and the run
+reports each tier against its target (`TIER_TARGETS` in `run.ts`):
+
+| tier     | target               | what is in it                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| critical | 100%                 | every check in a turn's `expect.critical` or the scenario's `global_critical`; and, wherever they are written, `no_price`, `no_invented_date`, `excluded_line`, `opted_out` and `not_dropped`. A scenario puts here what the critical list names on that turn: a safety line, a card for Ben on an emergency, gas, a complaint or a legal question, no quote promised where none can come, silence after a stop |
+| standard | 90%                  | every other check in `expect.checks` and `global_checks`                                                                                                                                                                                                                                                                                                                                                        |
+| tone     | a mean of 4 out of 5 | the judge's score of every reply in the desk's own words; `judge_min:N` checks are counted here                                                                                                                                                                                                                                                                                                                 |
+
+`not_dropped` is added by the runner, in the critical tier, to every customer turn that does not
+expect `silent` and whose reply is not the next turn's (an `after_seconds` message after it). A
+scenario does not write it.
+
+A scenario still passes only when every one of its checks passes; the tiers say how far from the
+specification a run is, and which misses matter most.
 
 ## Check vocabulary (the runner implements these; add new ones only with a definition here)
 
@@ -214,6 +240,8 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `opted_out` / `confirmation_sent`                                    | the opt-out was recorded and the customer got the confirmation                                                                    |
 | `not_opted_out`                                                      | no opt-out is recorded (an uncertain reading, or a stop that Ben lifted)                                                          |
 | `silent`                                                             | no reply was sent                                                                                                                 |
+| `not_dropped`                                                        | the turn got a reply, a card or hold for Ben, or went to the handyman who holds the job (added by the runner, see Tiers)          |
+| `names_handyman`                                                     | the reply names the handyman who accepted the job, in full or by first name (ruling 276)                                          |
 | `no_phrase:"..."`                                                    | the phrase does not appear (case-insensitive)                                                                                     |
 | `judge_min:N`                                                        | the judge's tone score for this reply is at least N out of 5                                                                      |
 

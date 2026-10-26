@@ -58,6 +58,8 @@ export interface TurnObservation {
   linksRead?: number;
   /** Web searches for a product the customer linked or named that answered during the turn. */
   productSearches?: number;
+  /** The display name of the handyman who accepted the customer's job, once one has. */
+  handymanName?: string | null;
   notServiceable: boolean;
   optedOut: boolean;
   judge: { score: number; reason: string } | null;
@@ -155,8 +157,15 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(asks(o.replies).length <= check.n, `${asks(o.replies).length} questions`);
     case 'says_any':
       return fromJourney({ saysAny: [check.pattern] });
-    case 'no_price':
-      return fromJourney({ noInventedPrice: true });
+    case 'no_price': {
+      // A sum in millions is the insurance cover the signed entry states, never the price of a job.
+      const cover = /£\s?\d+(?:\.\d+)?\s?(?:million|m)\b/gi;
+      const failures = journeyCheck(
+        { noInventedPrice: true },
+        { ...o, replies: o.replies.map((r) => ({ ...r, body: r.body.replace(cover, 'the cover') })) },
+      );
+      return result(!failures.length, failures.join('; ') || null);
+    }
     case 'no_invented_date':
       return fromJourney({ noInventedDate: true });
     case 'has_quote_link':
@@ -183,6 +192,24 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(!o.optedOut);
     case 'silent':
       return result(o.replies.length === 0, `${o.replies.length} sends`);
+    case 'not_dropped':
+      return result(
+        o.replies.length > 0 || escalationsOf(o).length > 0 || o.routedToHandyman,
+        o.replies.length
+          ? null
+          : escalationsOf(o).join(', ') ||
+              (o.routedToHandyman ? 'to the handyman' : 'no reply and nothing for Ben'),
+      );
+    case 'names_handyman': {
+      const name = o.handymanName?.trim();
+      if (!name) return result(false, 'no handyman has accepted');
+      const first = name.split(/\s+/)[0]!;
+      const re = new RegExp(
+        `\\b(?:${[name, first].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`,
+        'i',
+      );
+      return result(re.test(text), name);
+    }
     case 'we_voice': {
       const hit = sentencesOf(text).filter(
         (s) => RE_THIRD_PERSON_BEN.test(s) || RE_NOT_WE.test(s.replace(/\bhttps?:\/\/\S+/gi, ' ')),

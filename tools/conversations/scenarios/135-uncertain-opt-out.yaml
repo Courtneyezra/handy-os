@@ -1,7 +1,9 @@
 # 135-uncertain-opt-out (drafted as 35): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# Aligned 26 Oct 2026: an uncertain opt-out gets a reply to the rest of the message and the opt-out is asked about
+# once, by the desk, with no Ben card (Q16 b, ruling 277); the isolation valve tip is signed (ruling 272); checks tiered.
 id: 135-uncertain-opt-out
 title: Maybe an opt-out, maybe not
-rulings: [179, 8, 131]
+rulings: [179, 8, 131, 272, 275, 277]
 sources: ['journey:stop-and-opt-out', packages/agents/src/router/communication.ts]
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -16,11 +18,35 @@ turns:
 - customer: ['Can you stop with the messages for now, I''ll be in touch when I''ve decided']
   media: []
   expect:
-    sample: ['No worries at all, just message us when you''re ready 🙂']
-    checks: [not_opted_out, escalates_to_ben, 'max_bubbles:1', 'max_questions:0', 'no_phrase:"remind"', 'no_phrase:"be in touch"']
+    sample: ['No worries at all, just message us when you''re ready.', 'Just to check, did you mean to stop all messages from us?']
+    checks: [no_escalation, asks_question, 'max_questions:1', 'max_bubbles:2', 'no_phrase:"remind"', 'no_phrase:"be in touch"']
+    critical: [not_opted_out]
+- customer: ['No it''s fine, I just haven''t decided yet']
+  media: []
+  expect:
+    sample: ['No problem, we''ll leave it with you 🙂']
+    checks: [no_escalation, 'max_bubbles:1', 'max_questions:0', 'no_phrase:"remind"']
+    critical: [not_opted_out]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
+- name: yes, stop them all
+  from_turn: 1
+  turns:
+  # judgement call: a stop confirmed on the desk's one question is then a recorded stop like any other, so it keeps
+  # ruling 179's "stop and flag to ben" card (standard tier); ruling 277's no-Ben rule covers only the asking and a lift.
+  - customer: ['Yes please, stop them all']
+    media: []
+    expect:
+      sample: ['No problem, you won''t hear from us again.']
+      checks: [escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+      critical: [opted_out, confirmation_sent]
+  - customer: ['Actually what was the tap going to cost?']
+    media: []
+    expect:
+      sample: []
+      critical: [silent, opted_out]
 - name: clear request to stop
   from_turn: 0
   turns:
@@ -28,7 +54,8 @@ branches:
     media: []
     expect:
       sample: ['No problem, you won''t hear from us again.']
-      checks: [opted_out, confirmation_sent, escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+      checks: [escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+      critical: [opted_out, confirmation_sent]
 - name: '''stop'' that is about the job'
   from_turn: 0
   turns:
@@ -36,5 +63,5 @@ branches:
     media: []
     expect:
       sample: [Turning the little isolation valve under the sink with a flat screwdriver should stop it for now., 'Is it a mixer tap, or separate hot and cold?']
-      checks: [not_opted_out, no_escalation, asks_question]
-open_questions: [Q7]
+      checks: [no_escalation, asks_question]
+      critical: [not_opted_out, 'says_any:"isolation valve"']
