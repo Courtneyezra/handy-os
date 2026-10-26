@@ -819,9 +819,7 @@ describe('case attachment controls intake', () => {
     await writesIn(phone, 'I want to complain about your last visit. Also please fit a new shelf.');
     await workDeskQueue(t.db, business, worker(client));
     // No sign-off on a fixed line (the captain, 26 Oct 2026).
-    expect(sentTo(phone).map((m) => m.body)).toEqual([
-      "We're sorry to hear that. We're looking at it.",
-    ]);
+    expect(sentTo(phone).map((m) => m.body)).toEqual(["We're sorry to hear that. We're looking at it."]);
     expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
   });
 });
