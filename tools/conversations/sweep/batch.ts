@@ -71,7 +71,10 @@ export async function playBatch(o: BatchOptions): Promise<BatchOutcome> {
       kept.spentPence.judge += spent() - before;
       kept.spentPence.total += spent() - before;
       writeFileSync(join(o.personaDir, `${p.id}.json`), JSON.stringify(kept, null, 2) + '\n');
-      o.log(`${p.id}: rejudged; ${kept.faults.length} faults${kept.judgeError ? `; ${kept.judgeError}` : ''}`);
+      o.log(
+        `${p.id}: rejudged; ${kept.faults.length} faults${kept.judgeError ? `; ${kept.judgeError}` : ''}`,
+      );
+      played += 1;
       return;
     }
     let mine: Play | null = null;
@@ -101,7 +104,7 @@ export async function playBatch(o: BatchOptions): Promise<BatchOutcome> {
   };
   const lane = async () => {
     for (;;) {
-      if (halted || stopped()) return;
+      if (!queue.length || halted || stopped()) return;
       // A conversation cut off by the cap is not kept, so one that would not fit beside those
       // already playing is not started: each in flight is held at the projected cost of one.
       if (!fake && o.guard.spentPence + (inFlight + 1) * perPersona > o.capPence) {
@@ -119,5 +122,5 @@ export async function playBatch(o: BatchOptions): Promise<BatchOutcome> {
     }
   };
   await Promise.all(Array.from({ length: Math.min(o.concurrency, o.chosen.length) }, lane));
-  return { played, halted: halted ?? stopped() };
+  return { played, halted: halted ?? (played === o.chosen.length ? null : stopped()) };
 }

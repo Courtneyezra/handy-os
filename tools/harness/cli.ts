@@ -303,6 +303,10 @@ export interface HarnessRuntime {
   log?: (line: string) => void;
 }
 
+export function harnessModelClient() {
+  return modelLayer({}, { ...process.env, ANTHROPIC_API_KEY: undefined });
+}
+
 export async function harnessMain(
   args = process.argv.slice(2),
   runtime: HarnessRuntime = {},
@@ -385,7 +389,7 @@ export async function harnessMain(
         log(`REFUSED: no model credential configured (OPENROUTER_API_KEY); no model was called`);
         return 1;
       }
-      inner = modelLayer();
+      inner = harnessModelClient();
     }
   }
 
@@ -527,12 +531,7 @@ export async function harnessMain(
       writeFileSync(join(dir, 'summary.json'), JSON.stringify(summary.json, null, 2) + '\n');
       return {
         results,
-        status:
-          value.halted || guard.add(0).stop
-            ? 'spend_stopped'
-            : results.length !== personas.length
-              ? 'error'
-              : undefined,
+        status: value.halted ? 'spend_stopped' : results.length !== personas.length ? 'error' : undefined,
         note: value.halted,
         spentPence: calls.reduce((s, r) => s + (r.costPence ?? 0), 0),
         durationMs,

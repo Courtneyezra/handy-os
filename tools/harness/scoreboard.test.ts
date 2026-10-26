@@ -1,11 +1,19 @@
 /** The scoreboard, its finish line and its Langfuse events, over invented results: no database, no model. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { EVAL_HARNESS_TRACE, EvalScoreboard } from '@handy-os/contracts';
 import type { CaseReport } from '@handy-os/evals';
 import type { CheckResult } from '../conversations/checks';
 import type { PathResult, ScenarioResult, TurnResult } from '../conversations/run';
 import type { PersonaResult, SweepTurn } from '../conversations/sweep/play';
-import { harnessMain, mergeRuns, parseHarnessFlags, shardOf, type RunResults } from './cli';
+import {
+  harnessMain,
+  harnessModelClient,
+  mergeRuns,
+  parseHarnessFlags,
+  shardOf,
+  type RunResults,
+} from './cli';
 import { exportHarnessToLangfuse, harnessOtlp, harnessScoreEvents, harnessTraceId } from './langfuse';
 import { buildScoreboard, finishLine, goldenConversation, scoreRun, type BoardInput } from './scoreboard';
 
@@ -476,4 +484,47 @@ describe('review regressions', () => {
     expect(code).toBe(1);
     expect(lines).toEqual(['REFUSED: live harness requires OpenRouter; HANDY_MODELS_DIRECT is forbidden']);
   });
+});
+
+it('reports gateway failures without an inherited direct standby on every text route', async () => {
+  vi.stubEnv('OPENROUTER_API_KEY', 'test-gateway');
+  vi.stubEnv('ANTHROPIC_API_KEY', 'test-direct');
+  vi.stubEnv('HANDY_MODELS_DIRECT', '');
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', async (url: string | URL | Request) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify({ error: { message: 'provider unavailable' } }), { status: 503 });
+  });
+  try {
+    const client = harnessModelClient();
+    const schema = z.object({ answer: z.string() });
+    const structured = await client.structured({
+      role: 'router',
+      model: 'claude-haiku-4-5',
+      system: 's',
+      user: 'u',
+      schema,
+    });
+    const step = await client.step!({
+      role: 'lead',
+      model: 'claude-sonnet-5-5',
+      effort: 'low',
+      system: 's',
+      messages: [],
+      tools: [],
+      final: schema,
+    });
+    const search = await client.search({
+      role: 'lead',
+      model: 'claude-sonnet-5-5',
+      query: 'synthetic fitting',
+      maxSearches: 1,
+    });
+    expect([structured.error, step.error, search.error].every(Boolean)).toBe(true);
+    expect(urls.length).toBeGreaterThanOrEqual(3);
+    expect(urls.every((url) => url.startsWith('https://openrouter.ai/'))).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });

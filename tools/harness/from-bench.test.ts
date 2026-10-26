@@ -150,6 +150,8 @@ describe('the final scan', () => {
     expect(found.map((f) => [f.kind, f.line])).toEqual([
       ['phone', 1],
       ['email', 2],
+      ['name', 2],
+      ['name', 2],
       ['postcode', 3],
     ]);
     for (const f of found) carriesNoOriginal(f.masked);
@@ -349,4 +351,93 @@ describe('unresolved identifying details', () => {
     });
     expect(converted.leftovers.some((l) => l.kind === 'name')).toBe(true);
   });
+});
+
+describe('case-insensitive identifying details', () => {
+  it.each(['scenario', 'persona'] as const)('refuses common one-word and lowercase names in %s', (as) => {
+    for (const message of [
+      'my tenant alice cooper will let you in at 14 elm way',
+      'My tenant Alice will let you in',
+    ]) {
+      const converted = convert({
+        markdown: EXPORT.replace('Hi, my kitchen tap is dripping.', message),
+        fileName: 'bench-2026-10-26.md',
+        conversation: 1,
+        as,
+        scenariosDir: tempDir(),
+        personasFile: join(tempDir(), 'personas.json'),
+      });
+      expect(converted.leftovers.some((l) => l.kind === 'name')).toBe(true);
+    }
+  });
+
+  it('rewrites and scans every numbered street suffix regardless of case', () => {
+    for (const suffix of [
+      'road',
+      'street',
+      'way',
+      'lane',
+      'close',
+      'avenue',
+      'drive',
+      'crescent',
+      'grove',
+      'court',
+      'place',
+      'gardens',
+    ]) {
+      const original = `14 elm ${suffix}`;
+      expect(scanForLeftovers(original).some((l) => l.kind === 'address')).toBe(true);
+      const rewritten = rewriteDetails(original, newRewriteState());
+      expect(rewritten).not.toContain('elm');
+      expect(scanForLeftovers(rewritten)).toEqual([]);
+    }
+  });
+
+  it('scans supplied names case-insensitively', () => {
+    expect(scanForLeftovers('qorvin ZINDLE', ['Qorvin Zindle']).some((l) => l.kind === 'name')).toBe(true);
+    expect(scanForLeftovers('QORVIN-ZINDLE', ['Qorvin-Zindle']).some((l) => l.kind === 'name')).toBe(true);
+  });
+
+  it.each(['scenario', 'persona'] as const)(
+    'rewrites operator-supplied names through the %s command',
+    async (as) => {
+      const dir = tempDir();
+      const file = join(dir, 'bench-2026-10-26.md');
+      writeFileSync(
+        file,
+        EXPORT.replace('Hi, my kitchen tap is dripping.', 'qorvin zindle needs a tap fixed'),
+      );
+      const lines: string[] = [];
+      const code = await fromBenchMain(
+        [
+          file,
+          '--conversation',
+          '1',
+          '--as',
+          as,
+          '--names',
+          'Qorvin Zindle',
+          '--dir',
+          dir,
+          '--personas',
+          join(dir, 'personas.json'),
+          '--write',
+        ],
+        (line) => lines.push(line),
+      );
+      expect(code).toBe(0);
+      expect(lines.join('\n').toLowerCase()).not.toMatch(/qorvin|zindle/);
+      const output = readdirSync(dir)
+        .filter((name) => name !== 'bench-2026-10-26.md')
+        .map((name) => readFileSync(join(dir, name), 'utf8'))
+        .join('\n');
+      expect(output.toLowerCase()).not.toMatch(/qorvin|zindle/);
+      expect(output).not.toBe('');
+    },
+  );
+});
+
+it('finds supplied hyphenated names in metadata regardless of case', () => {
+  expect(scanForLeftovers('QORVIN-ZINDLE.md', ['Qorvin-Zindle']).some((l) => l.kind === 'name')).toBe(true);
 });

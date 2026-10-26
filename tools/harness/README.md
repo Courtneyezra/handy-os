@@ -107,3 +107,9 @@ where Langfuse is not configured (`packages/evals/src/scoreboard-source.ts`).
 
 Every bug found on the bench or later becomes a golden scenario or a sweep customer the same day,
 with the real details rewritten: `pnpm evals:from-bench` ([how](../conversations/README.md#from-a-bench-conversation)).
+
+Use `--names "Qorvin Zindle,Another Name"` to supply names that the export did not introduce.
+They are rewritten case-insensitively wherever they occur. The final scan checks learned names,
+a built-in list of common UK first names and surnames, supplied names, and numbered street addresses
+case-insensitively in both scenario and persona output, including metadata. Unresolved matches block
+printing and writing; supply any additional identifying names before converting an export.
