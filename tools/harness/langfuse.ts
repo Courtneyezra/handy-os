@@ -34,7 +34,14 @@ const score = (
   body: { id: `${traceId}-${name}`, traceId, name, value, dataType },
 });
 
-const trace = (id: string, name: string, at: string, tags: string[], output: unknown, metadata = {}): Event => ({
+const trace = (
+  id: string,
+  name: string,
+  at: string,
+  tags: string[],
+  output: unknown,
+  metadata = {},
+): Event => ({
   id: `${id}-trace`,
   type: 'trace-create',
   timestamp: at,
@@ -72,7 +79,14 @@ export function harnessLangfuseEvents(board: EvalScoreboard, items: HarnessItems
     if (outsideGate(s.status)) continue;
     const id = `${run}-golden-${s.id}`;
     events.push(
-      trace(id, `${EVAL_HARNESS_TRACE}/golden/${s.id}`, at, [...tags, 'golden'], { status: s.status }, { run }),
+      trace(
+        id,
+        `${EVAL_HARNESS_TRACE}/golden/${s.id}`,
+        at,
+        [...tags, 'golden'],
+        { status: s.status },
+        { run },
+      ),
       score(id, 'pass', s.status === 'passed' ? 1 : 0, 'BOOLEAN', at),
       score(id, 'checks', s.checks.total ? s.checks.passed / s.checks.total : 0, 'NUMERIC', at),
       ...(s.judge.mean !== null ? [score(id, 'tone', s.judge.mean, 'NUMERIC', at)] : []),

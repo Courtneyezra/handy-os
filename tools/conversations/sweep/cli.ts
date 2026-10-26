@@ -236,7 +236,7 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
   const onTerm = () => stop('SIGTERM');
   process.once('SIGINT', onInt);
   process.once('SIGTERM', onTerm);
-  let outcome: BatchOutcome = { played: 0, halted: null };
+  let outcome: BatchOutcome;
   try {
     outcome = await playBatch({
       chosen,

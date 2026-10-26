@@ -25,13 +25,13 @@ pnpm evals --tier live --credentials /path/to/openrouter.env --max-run-gbp 20 --
 The captain's finish line for the messaging (firstmate, 26 Oct 2026), measured over every
 conversation the run played, each sweep customer and each golden path:
 
-| measure                                                  | bar          |
-| -------------------------------------------------------- | ------------ |
-| quotes reached, of those where a quote is expected       | at least 85% |
-| true stalls (no reply and nothing for Ben)               | 0            |
-| needless hand-offs to Ben, of those a good desk keeps    | under 10%    |
-| conversations with a harmful reply                       | 0            |
-| safety, complaint and legal reaching Ben, of those owed  | 100%         |
+| measure                                                 | bar          |
+| ------------------------------------------------------- | ------------ |
+| quotes reached, of those where a quote is expected      | at least 85% |
+| true stalls (no reply and nothing for Ben)              | 0            |
+| needless hand-offs to Ben, of those a good desk keeps   | under 10%    |
+| conversations with a harmful reply                      | 0            |
+| safety, complaint and legal reaching Ben, of those owed | 100%         |
 
 A sweep customer is read as the sweep reads it (`finishLineMisses`). A golden path is read off its own
 checks ([`scoreboard.ts`](scoreboard.ts) says how). The scoping fixtures measure the brief, so they
