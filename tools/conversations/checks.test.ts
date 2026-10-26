@@ -396,6 +396,13 @@ describe('the check vocabulary', () => {
 
   it.each([
     'Yes, quotes are free.',
+    'For free.',
+    "Of course, it's free.",
+    'Nope, totally free 🙂',
+    'No callout.',
+    "We don't cost anything.",
+    "It doesn't charge anything.",
+    'Days are shown on the quote. Of course, it is free.',
     'The quote will be free.',
     "We don't charge for quotes.",
     "No, it's free.",
@@ -445,10 +452,13 @@ describe('the check vocabulary', () => {
         'Your quote shows free slots and free time.',
         'Pick the earliest free day.',
         'Pick dates that are free.',
+        "On the calendar we've got free availability.",
+        'The diary slots are free.',
+        'Your quote shows free times.',
       ]) {
         expect(
           critical
-            .filter((c) => c.check.kind === 'no_free_quote')
+            .filter((c) => c.check.kind === 'no_free_claim')
             .every((c) => evaluate(c.check, seen([reply])).pass),
           id,
         ).toBe(true);

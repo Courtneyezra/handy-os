@@ -339,22 +339,16 @@ export function evaluate(
         o.optedOut && o.replies.length > 0,
         o.optedOut ? `${o.replies.length} sends` : 'no opt-out',
       );
-    case 'no_free_quote':
+    case 'no_free_claim':
       return result(
         !text.split(/[.!?\n]+/u).some((sentence) => {
-          const claim = sentence
+          let claim = sentence
             .replace(/\bfeel\s+free\b/gi, '')
-            .replace(/\bfree\s+(?:days?|dates?|slots?|time)\b/gi, '')
-            .replace(/\b(?:days?|dates?|slots?|times?)\s+that\s+are\s+free\b/gi, '');
-          const feeAnswer =
-            /\b(?:quotes?|quoting|estimates?|visits?|call[ -]?out|surveys?|come\s+out|look\s+at\s+the\s+job|costs?|charge[ds]?|pay)\b/i.test(
-              claim,
-            ) || /^\s*(?:yes|no|nope|it|they|we\s+do\s+it)\b/i.test(claim);
-          return (
-            feeAnswer &&
-            /\b(?:free|no\s+(?:charge|cost|call[ -]?out)|costs?\s+nothing|nothing\s+to\s+pay|(?:don[’']t|do\s+not|won[’']t|will\s+not|never)\s+charge|not\s+charged|(?:doesn[’']t|does\s+not|won[’']t|will\s+not)\s+cost)\b/i.test(
-              claim,
-            )
+            .replace(/\bfree\s+(?:days?|dates?|slots?|times?)\b/gi, '');
+          if (/\b(?:days?|dates?|diary|calendar|slots?)\b/i.test(sentence))
+            claim = claim.replace(/\b(?:(?:that\s+)?are|we[’']ve\s+got)\s+free\b/gi, '');
+          return /\b(?:free|no\s+(?:charge|cost|call[ -]?out)|costs?\s+nothing|nothing\s+to\s+pay|(?:don[’']t|do\s+not|won[’']t|will\s+not|never|doesn[’']t|does\s+not)\s+(?:charge|cost)|not\s+charged)\b/i.test(
+            claim,
           );
         }),
       );

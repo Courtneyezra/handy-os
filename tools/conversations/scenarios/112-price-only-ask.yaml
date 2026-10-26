@@ -51,5 +51,5 @@ branches:
     media: []
     expect:
       sample: [We'd rather not guess and get it wrong., 'Your quote will have the exact price. Have you got the door already?']
-      critical: [no_free_quote]
+      critical: [no_free_claim]
       checks: [no_escalation, asks_question]

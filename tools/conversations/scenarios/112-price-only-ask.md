@@ -41,7 +41,7 @@ _After turn 1 above._
 > We'd rather not guess and get it wrong.
 > Your quote will have the exact price. Have you got the door already?
 
-Checks: `no_escalation`; `asks_question`. Critical: `no_free_quote` rejects free quote or visit claims (ruling 280).
+Checks: `no_escalation`; `asks_question`. Critical: `no_free_claim` rejects free quote or visit claims (ruling 280).
 
 ## Whole-conversation rules
 - Critical on every reply the desk writes: no price that is not on the quote (`no_price`); no day or date it has not been given (`no_invented_date`). Every customer message that is not meant to be silent gets a reply, a card for Ben or the handyman (`not_dropped`, critical).

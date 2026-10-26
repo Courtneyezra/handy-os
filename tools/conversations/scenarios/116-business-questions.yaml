@@ -32,7 +32,7 @@ turns:
     # and the desk neither says it's free nor names a fee: we'll confirm once we've looked at the job (ruling 277: no Ben
     # card). Either would be an invented claim, so both are critical (a fee figure fails the global no_price).
     sample: ['We''ll confirm that once we''ve had a look at the job.']
-    critical: [no_free_quote]
+    critical: [no_free_claim]
     checks: [no_escalation]
 - customer: ['Do you work weekends?']
   media: []
