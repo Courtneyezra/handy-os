@@ -19,7 +19,8 @@ import type { OpenCase } from './reading';
 /** A case with a message inside this window is the recent one, when it is the only one. */
 export const RECENCY_WINDOW_MS = 48 * 60 * 60 * 1000;
 
-const NO_CASE: ReadonlySet<RouterIntent> = new Set<RouterIntent>([
+/** Non-customer intents; routeCase resolves open-case senders before attachment uses these. */
+export const NO_CASE_INTENTS: ReadonlySet<RouterIntent> = new Set<RouterIntent>([
   'handyman_ops',
   'recruitment',
   'supplier_or_spam',
@@ -58,7 +59,7 @@ export interface AttachInput {
 const only = <T>(xs: readonly T[]): T | null => (xs.length === 1 ? xs[0]! : null);
 
 export function attachCase({ intent, readCaseId, text, openCases, at }: AttachInput): Attached {
-  if (NO_CASE.has(intent)) return { caseId: null, attachment: 'none' };
+  if (NO_CASE_INTENTS.has(intent)) return { caseId: null, attachment: 'none' };
   if (!openCases.length) return { caseId: null, attachment: 'new' };
   const named = openCases.find((c) => c.ref === readCaseId) ?? null;
   if (intent === 'new_enquiry')

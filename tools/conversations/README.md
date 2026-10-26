@@ -55,9 +55,9 @@ written. Product web searches use that live model layer; only page fetches are f
   the next can start, under a hard cap per run (`--max-run-gbp`, default £1.50) and the machine's
   24-hour cap and run lock. A spent cap, an unpriced call or a missing meter stops the run. An
   unusable model answer does not: it is product behaviour a scenario may need to see.
-- The run is refused before anything is driven when the messaging budget the captain approved (£25
-  from 23 Oct 2026; `MESSAGING_BUDGET` in `spend.ts`) has less left than the run's cap. It counts these
-  runs and the local messaging bench on the machine's guard ledger.
+- The run is refused before anything is driven when the messaging budget the captain approved
+  ([`MESSAGING_BUDGET` in `spend.ts`](spend.ts)) has less left than the run's cap. That constant owns
+  the budget, its start date and the run kinds counted on the machine's guard ledger.
 - The guard refuses a run projected (3p per turn played, a branch's replayed turns included; scenario 01's
   live runs measured under 2p a turn) over its cap: narrow it with `--only`.
 - The judge is one cheap call per reply (the router's model, Haiku), scoring tone 1 to 5 against the

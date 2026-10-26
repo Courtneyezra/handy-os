@@ -38,6 +38,11 @@ export interface OpenCase {
   stage: string;
   /** The last message on it, either way; null when unknown. */
   lastActivityAt: Date | null;
+  /**
+   * The last few messages on it before this one, oldest first, ending with ours: so an answer to our
+   * question is read as one. Absent when none is known. Never put on an event.
+   */
+  recent?: readonly { from: 'us' | 'customer'; words: string }[];
 }
 
 /** One inbound message, as the router reads it. */
@@ -77,6 +82,7 @@ const SYSTEM = [
   'case_id: when the sender has open cases, the one this message is about, by its reference exactly as listed. With one open case and a message that carries on with it, that case. A new job from a known sender is null. When it could be more than one and the words do not say which, null with a low confidence.',
   'A message that carries on with the only open case is a confident reading, at whatever stage the case is listed: the open case gives short words their meaning, and the words say what the message is about where the stage does not. A yes or a go-ahead to the work is a quote_followup on it; asking whether or when the handyman is coming is a booked_job on it.',
   'Details about a job already being scoped (first_contact or scoping), such as sizes, materials, the wall, what they are supplying, an answer to our question or a correction ("two shelves not three"), belong to that case: a new_enquiry on it, and a confident reading. They are not a new job and not unclear.',
+  'An open case may list its latest messages, oldest first, ending with ours. Read the message as the reply to our last one: an answer to our question on that case is about that case, however it reads on its own. A part they have ordered, a delivery day, a make or a model number in answer to our question is the customer telling us about their job, never a supplier, a delivery notice or spam.',
   'confidence: 0 to 1, how sure you are of the intent and the case together. Below 0.5 when the message gives almost nothing to go on.',
   'entities: the job, the location and any time they name, in their own words, each null when they name none.',
   'Reply with the JSON object only.',
@@ -93,9 +99,15 @@ const ago = (from: Date | null, at: Date): string => {
 /** What the model is shown: the channel, who the sender is to us, their open cases and the message. */
 export function caseRouterUser(input: CaseRouterInput): string {
   const cases = input.openCases.length
-    ? input.openCases.map(
-        (c) => `- ${c.ref}: ${c.label}, ${c.stage}, last message ${ago(c.lastActivityAt, input.at)}`,
-      )
+    ? input.openCases.flatMap((c) => [
+        `- ${c.ref}: ${c.label}, ${c.stage}, last message ${ago(c.lastActivityAt, input.at)}`,
+        ...(c.recent?.length
+          ? [
+              `  Latest on ${c.ref}, oldest first:`,
+              ...c.recent.map((m) => `  - ${m.from}: ${JSON.stringify(m.words)}`),
+            ]
+          : []),
+      ])
     : ['- none'];
   return [
     `Channel: ${input.channel}.`,

@@ -149,17 +149,42 @@ export async function holdNotConversational(
   };
 }
 
+/** How many messages on a case, up to our last, the router reads beside the new one. */
+export const RECENT_TURNS_FOR_ROUTER = 3;
+/** How much of each of those messages it reads, from the end, where a question is. */
+const RECENT_WORDS_MAX = 400;
+
+/**
+ * The last few messages on a case up to and including our last, oldest first: what the person is
+ * most likely answering. Empty when we have sent nothing on it.
+ */
+export function recentBeforeReply(turns: CaseFile['turns']): NonNullable<OpenCase['recent']> {
+  const said = turns.filter((t) => t.kind !== 'system' && t.kind !== 'portal_action' && t.body.trim());
+  let lastOut = said.length - 1;
+  while (lastOut >= 0 && said[lastOut]!.direction !== 'outbound') lastOut--;
+  if (lastOut < 0) return [];
+  return said
+    .slice(0, lastOut + 1)
+    .slice(-RECENT_TURNS_FOR_ROUTER)
+    .map((t) => ({
+      from: t.direction === 'outbound' ? ('us' as const) : ('customer' as const),
+      words: t.body.trim().slice(-RECENT_WORDS_MAX),
+    }));
+}
+
 /** The cases a person had open before this message: the open conversation's job, and any other live job. */
 export function openCasesBefore(standing: StoredCaseFile | null): OpenCase[] {
   const cases: OpenCase[] = [];
   if (standing) {
     const file = standing.file;
     const last = file.turns[file.turns.length - 1];
+    const recent = recentBeforeReply(file.turns);
     cases.push({
       ref: `case:${standing.jobId ?? file.id}`,
       label: file.job.type ?? 'enquiry',
       stage: file.stage,
       lastActivityAt: last ? new Date(last.at) : null,
+      ...(recent.length ? { recent } : {}),
     });
   }
   return cases;

@@ -535,20 +535,30 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   [greeting-then-enquiry-opens-one-case](../evals/v1/greeting-then-enquiry-opens-one-case.json).
   A WhatsApp photo or video with no text and no open case bypasses low-confidence escalation
   when no human-review belt or urgency applies; an `unclear` intent becomes `new_enquiry`.
-  A WhatsApp message read below the floor, when the only open case has no quote yet
-  (`first_contact`, `scoping` or `ready`) with a message inside the 48-hour recency window, carries
-  on with that case, decided in code (`scopingContinuation`). The model splits an answer to a scoping question
-  ("They're oak", "two shelves not three") between `new_enquiry` and `unclear` and marks itself unsure,
-  so it would otherwise go to Ben with the acknowledgement. The route carries `continuation`, reads
-  as the stage's intent on that case (`only_open`), is not escalated, and the desk answers it. A complaint,
+  The case reader is shown the last few messages on each open conversation's case, oldest first and
+  ending with ours (`OpenCase.recent`, filled by the worker's `recentBeforeReply`), so an answer is
+  read as the reply to our question. The scoping belt keys on the sender, not on the reading: a
+  WhatsApp or SMS message from the customer of the only open case with no quote yet
+  (`first_contact`, `scoping` or `ready`) with a message inside the 48-hour recency window carries
+  on with that case, decided in code (`scopingContinuation`), when the reading is below the floor or
+  names no customer's intent (`supplier_or_spam`, `handyman_ops`, `recruitment`) at any confidence.
+  The model splits an answer to a scoping question ("They're oak", "two shelves not three") between
+  `new_enquiry` and `unclear` and marks itself unsure, and reads some answers ("I have ordered one to
+  be delivered on friday", two shower model names) as a supplier's or spam, so they would otherwise go
+  to Ben with the acknowledgement or be dropped. The route carries `continuation`, reads as the
+  stage's intent on that case (`only_open`), is not escalated, and the desk answers it. A complaint,
   safety, legal or urgency belt, a reading of a complaint or of urgency, a failed reading, a form,
   several open cases, or a case quoted, booked or quiet for longer leaves the reading as it is; a
-  reading at or above the floor attaches by the rules below. Proved by
+  sure customer reading attaches by the rules below. A message from someone with an open case is
+  never dropped as no one's: read as no customer's and not carried on, it goes to Ben as low
+  confidence on the case it attaches to, or on the which-job hold. Proved by
   [`case-router.test.ts`](src/router/case/case-router.test.ts), the worker's
   [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts), the router fixtures
   `followup-scoping-burst` and `followup-scoping-correction` played with the bench's readings in
-  [`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts), and the journey
-  [scoping-follow-ups-get-replies](../evals/v1/scoping-follow-ups-get-replies.json).
+  [`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts), the journey
+  [scoping-follow-ups-get-replies](../evals/v1/scoping-follow-ups-get-replies.json), and the golden
+  conversations [164-ordered-part-answer](../../tools/conversations/scenarios/164-ordered-part-answer.yaml)
+  and [165-model-names-answer](../../tools/conversations/scenarios/165-model-names-answer.yaml).
   A plain thanks, ok, cheers or great and nothing else (`plainAcknowledgement`: no photo, no question
   mark, every clause those words; "no thanks" and "thanks for nothing" are not one) read below the
   floor carries on the same way with the only open case at any stage and however long ago
@@ -567,7 +577,8 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   (`pnpm evals:gate --suite router --mode live`, and nightly).
 
 - **Attachment.** By contact, recency and content (`attach.ts`):
-  - a handyman's, recruit's or supplier's message, or spam, has no case;
+  - a handyman's, recruit's or supplier's message, or spam, has no case, unless its sender has an open
+    case (described above);
   - no open case opens one, except for the greeting-only intake described above; a new job from a known sender opens one;
   - one open case attaches, as does a continuation of the case still being scoped described above;
     a sure `new_enquiry` naming no case on WhatsApp joins the only case still being scoped and
