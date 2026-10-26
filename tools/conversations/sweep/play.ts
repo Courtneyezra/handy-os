@@ -138,6 +138,18 @@ export function scenarioOf(p: Persona) {
 const line = (n: number, l: TranscriptLine) =>
   `${n}. ${l.history ? '(earlier) ' : ''}${l.from === 'ben' ? 'desk' : l.from}: ${l.text}`;
 
+/**
+ * A reply without the words the business approved, which the house checks would otherwise misread:
+ * the out-of-hours call offer names the morning it rings ("Shall I give you a ring on Monday
+ * morning?"), and the insurance entry its cover ("£2 million public liability", `scenarioOf`). The
+ * sweep rerun of 26 Oct 2026 counted both as severity-3 faults.
+ */
+export function withoutApproved(body: string): string {
+  return body
+    .replace(/Shall I give you a ring (?:this morning|tomorrow morning|on \w+day morning)\?/gi, ' ')
+    .replace(/£2 million public liability/gi, ' ');
+}
+
 export async function playPersona(p: Persona, hooks: PlayHooks): Promise<PersonaResult> {
   const started = Date.now();
   const start = hooks.spentPence();
@@ -234,7 +246,11 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
       const checks: string[] = [];
       const voiced = obs.replies.filter((r) => !r.template);
       if (voiced.length) {
-        const view = { ...obs, replies: voiced, judge: null };
+        const view = {
+          ...obs,
+          replies: voiced.map((r) => ({ ...r, body: withoutApproved(r.body) })),
+          judge: null,
+        };
         for (const c of PARSED) {
           const r = evaluate(c.check, view);
           if (!r.pass) {

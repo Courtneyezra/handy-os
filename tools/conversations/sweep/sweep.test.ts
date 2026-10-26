@@ -100,3 +100,12 @@ describe('the Langfuse export', () => {
     expect(sweepLangfuseEvents('run', [result()], 'now').map((e) => e.type)).toContain('score-create');
   });
 });
+
+describe('the house checks over approved words', () => {
+  it('reads past the out-of-hours call offer and the approved insurance cover', async () => {
+    const { withoutApproved } = await import('./play');
+    expect(withoutApproved('Shall I give you a ring on Monday morning?').trim()).toBe('');
+    expect(withoutApproved("We're fully insured: £2 million public liability, with AXA.")).not.toMatch(/£/);
+    expect(withoutApproved('We can come on Tuesday for £80.')).toMatch(/Tuesday.*£80/);
+  });
+});
