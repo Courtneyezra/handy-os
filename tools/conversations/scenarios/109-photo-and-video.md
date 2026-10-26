@@ -29,7 +29,7 @@ Checks: two jobs now, so the call is offered once they are described (ruling 270
 > Thanks, that's everything on both.
 > We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_drafted`; `quote_lines:2`; `quote_promised`; `no_call_offer`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+Checks: the call declined, the reply carries on with no confirmation text (ruling 278): `quote_drafted`; `quote_lines:2`; `quote_promised`; `no_call_offer`; `no_photo_ask`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** Yes, there's a valve under the bath panel
 > Thanks, that's everything on both.
@@ -41,11 +41,12 @@ Checks: `quote_drafted`; `quote_lines:2`; `quote_promised`; `no_call_offer`.
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Calls and emergency handling: see [rulings 270 and 279](../../../docs/rulings.md).
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
+- Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources
 
-- Rulings and PRD: 92, 3, 187, 167, 195, PRD-R10, 268, 269, 270
+- Rulings and PRD: 92, 3, 187, 167, 195, PRD-R10, 268, 269, 270, 278
 - Also: journey:quote-to-booking; v1:customer-photo-video-readable; README:notification-and-message-tone

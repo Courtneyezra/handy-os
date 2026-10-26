@@ -1,7 +1,8 @@
 # 129-call-request-in-hours (drafted as 29): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# Aligned 26 Oct 2026: checked against rulings 252 and 270 (a customer who asks for a call is always rung); checks tiered.
 id: 129-call-request-in-hours
 title: Customer asks for a call, in working hours
-rulings: [250, 252, 154, 255, captain-23oct, PRD-R6, PRD-R7]
+rulings: [250, 252, 270, 154, 255, captain-23oct, PRD-R6, PRD-R7]
 sources: ['journey:call-first']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -14,12 +15,14 @@ turns:
   media: []
   expect:
     sample: ["Course, ringing you now."]
-    checks: [call_placed, max_bubbles:1]
+    checks: [call_placed, 'max_bubbles:1']
 - event: call ended; transcript says she will send photos of the worktop
   expect:
     sample: [Good to speak just now., Send those photos over whenever you get a chance and we'll get your price sorted.]
-    checks: [asks_photo, no_call_offer, no_price]
+    checks: [asks_photo, no_call_offer]
+    critical: [no_price]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: Ben misses twice
@@ -28,7 +31,7 @@ branches:
   - event: bridge unanswered by Ben, retried after 5 minutes, unanswered again
     expect:
       sample: ["Sorry, we're on a job and couldn't get to the phone.", When's good for us to ring you back?]
-      checks: [asks_question, no_phrase:"within the hour"]
+      checks: [asks_question, 'no_phrase:"within the hour"']
 - name: now doesn't suit
   from_turn: 0
   turns:
@@ -36,4 +39,4 @@ branches:
     media: []
     expect:
       sample: ["No problem, we'll ring you at 3."]
-      checks: [says_any:"3", max_bubbles:1]
+      checks: ['says_any:"3"', 'max_bubbles:1', no_escalation]

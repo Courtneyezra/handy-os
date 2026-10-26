@@ -14,7 +14,9 @@ turns:
   media: []
   expect:
     sample: ["Hi, good to hear from you again 🙂", Is this job at the same address as last time?]
-    checks: [no_escalation, says_any:"same address", no_phrase:"NG9", no_phrase:"2AB", no_postcode_ask, no_price]
+    # A past job named beside new work is new work, not a complaint about ours: no Ben card.
+    # Ruling 270: never a call offer in the first reply.
+    checks: [no_escalation, says_any:"same address", no_phrase:"NG9", no_phrase:"2AB", no_postcode_ask, no_call_offer]
 - customer: ["Yes same address, and I've got a spare matching tile"]
   media: []
   expect:
@@ -25,6 +27,7 @@ turns:
   media: []
   expect:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, no_price]
+    checks: [quote_drafted, quote_promised, no_escalation, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

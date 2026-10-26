@@ -77,16 +77,19 @@ first where the sample turns the address away), and the judge gives
 4/5. It books nothing on the machine's ledger and takes no lock. It tests the runner, not the desk:
 CI runs it (`play.test.ts`).
 
-The scripted models do not draft quotes. Scenario 01 therefore ends with an `error` at turn 7 under
-`--fake`, when the handyman approval step finds no draft; a fake run is not evidence of messaging quality.
+The scripted models do not draft quotes. Scenario 01 therefore ends with an `error` under `--fake`
+when the handyman approval step finds no draft; a fake run is not evidence of messaging quality.
 
 ## Output
 
-A summary table on stdout, and `eval-results/conversations-<time>-<id>/`:
+A summary table on stdout, with each scenario's critical and standard checks, and one line per tier
+for the run: the critical checks against 100% (naming every one that failed), the standard ones against
+90%, and the judge's mean tone against 4 out of 5 ([the tiers](SCHEMA.md#tiers)). Then
+`eval-results/conversations-<time>-<id>/`:
 
-- `report.md`: per scenario and path, every turn with what the customer said, each bubble Ben sent,
-  the judge's score and reason, and each check with pass or fail and what decided it;
-- `report.json`: the same, with each path's full transcript;
+- `report.md`: the tiers, then per scenario and path, every turn with what the customer said, each bubble Ben
+  sent, the judge's score and reason, and each check with its tier, pass or fail and what decided it;
+- `report.json`: the same, with each path's full transcript and the run's `tiers`;
 - `calls.json`: every model call, its role, model and cost, and any error; after each round of the lead
   agent's tool loop, a `lead.trace` entry with the refusals its previous tools got, the tools it asked
   for and its closing answer.

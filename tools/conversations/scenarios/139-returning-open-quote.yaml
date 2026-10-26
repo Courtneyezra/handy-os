@@ -1,8 +1,7 @@
-# 139-returning-open-quote (drafted as 39): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# 139-returning-open-quote (drafted as 39): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied; F5 resolved by ruling 274 and the quote link names the handyman (276), 26 Oct.
 id: 139-returning-open-quote
-pending_captain: "F5: the captain's open follow-up on who answers quote questions between quote delivery and booking, separate from the decided Q4 ownership from acceptance"
 title: Back about an open quote, adding a job
-rulings: [243, 244, 245, 23, 35, 187]
+rulings: [243, 244, 245, 261, 274, 276, 23, 35, 187, 'D4a']
 sources: ['journey:quote-revision']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -16,20 +15,23 @@ setup:
     - {title: Hang two internal doors (customer's doors), price: £180.00}
   handyman_claimed: false
 turns:
+# Ruling 274: between the quote link and the booking the desk answers about the sent quote itself.
 - customer: ['Hi, I''ve still got your quote for the doors. Could you also put a new handle on the back door while you''re here?']
   media: []
   expect:
     sample: ['Course, we can add that to the same visit.', 'Have you got the new handle, and is it the same type as the old one?']
-    checks: [routes_to_open_case, single_case, no_price, 'no_phrase:"We''ve added"', 'no_phrase:"updated quote is"']
+    checks: [routes_to_open_case, single_case, 'no_phrase:"We''ve added"', 'no_phrase:"updated quote is"']
 - customer: ['Yes got one, same type']
   media: []
   expect:
-    sample: ['Lovely, that''s everything.', We'll get your quote redone with the handle on and send you the new link.]
-    checks: [quote_drafted, no_price]
+    sample: ['Lovely, thanks.', We'll get your quote redone with the handle on and send you the new link.]
+    checks: [quote_drafted]
 - event: revised quote drafted, handyman approves, link sent
   expect:
-    sample: ['Here''s your updated quote with the back door handle on: [link]', 'Any questions, happy to answer 🙂']
-    checks: [has_quote_link, 'quote_lines:2', no_price]
+    sample: ['Here''s your updated quote with the back door handle on: [link]', 'Test will be doing both jobs for us.', 'Any questions, happy to answer 🙂']
+    # Ruling 276: the message carrying the quote link names the handyman. D4 a: a quote under £300
+    # carries no call line (two doors at £180.00 and a handle fitted stay well under it).
+    checks: [has_quote_link, 'quote_lines:2', names_handyman, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
-open_questions: [F2, F5]

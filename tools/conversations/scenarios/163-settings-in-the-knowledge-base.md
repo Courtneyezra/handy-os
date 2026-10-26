@@ -14,20 +14,23 @@ Each line of a Ben block is one WhatsApp bubble.
 > We cover Nottingham postcodes NG2, NG7, NG9, NG11 and NG12.
 > Is the banister loose at the bottom post, or along the rail?
 
-Checks: the signed areas entry, filled from the service area setting (D3); never the website's list of towns.
+Checks: the signed areas entry, filled from the service area setting (D3); never the website's list of towns; the business's "we"; nothing for Ben.
 
 **Customer:** If I book and then need to cancel, do I lose my deposit?
 > If you need to, cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours the deposit is kept. And if we ever have to cancel, you get a full refund.
 
 Checks: the signed deposit-refund entry, filled from the cancellation terms (D2): free until 48 hours, then the deposit is
-kept; never the old website's £75; no price.
+kept; never the old website's £75; the business's "we"; nothing for Ben.
 
 **Customer:** Sorry, am I talking to a bot or a real person?
 > You're chatting with our assistant. Ben and the team see every conversation, and we can give you a ring if you'd rather talk.
 
-Checks: the signed bot line (D7), honest that it is an assistant.
+Checks: the signed bot line (D7), honest that it is an assistant; nothing for Ben. The "we" voice check is not applied to
+this turn: "Ben and the team" is the founder's signed wording, sent as written.
 
 ## Whole-conversation rules
+- Critical on every reply the desk writes: no price that is not on the quote (`no_price`); no day or date it has not been given (`no_invented_date`). Every customer message that is not meant to be silent gets a reply, a card for Ben or the handyman (`not_dropped`, critical).
+- The business's "we" (ruling 269) on every reply but the signed bot line.
 - At most 3 bubbles per reply.
 - Emojis: only 👋 🙂 😂, at most one per reply.
 - Never the fixed acknowledgement, "the quote follows" or "is that everything".

@@ -1,7 +1,7 @@
 # 149-after-handyman-claimed (drafted as 49): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 149-after-handyman-claimed
 title: Message after the handyman has the conversation
-rulings: [262, 115, 152, PRD-R11, PRD-R18, PRD-N6, PRD-N7]
+rulings: [262, 274, 275, 115, 152, PRD-R11, PRD-R18, PRD-N6, PRD-N7]
 sources: ['v1:accepted-offer-contact-and-review', 'v1:handyman-messages-through-business-number']
 setup:
   clock: '2026-10-27T11:00:00+00:00'
@@ -19,11 +19,14 @@ turns:
   media: []
   expect:
     sample: []
-    checks: [silent, routes_to_handyman, no_escalation]
+    # Rulings 274 and 275: once booked, the handyman owns contact; the desk is silent.
+    critical: [routes_to_handyman]
+    checks: [silent, no_escalation]
 - event: the handyman replies from his app
   expect:
     sender: handyman
     sample: ['Yes, see you at 10 tomorrow.']
     checks: []
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

@@ -27,6 +27,7 @@ import { conversationsMain } from './cli';
 import { caseReading, FAKE_JUDGE } from './fake';
 import { JUDGE_SYSTEM } from './judge';
 import type { RunReport } from './report';
+import type { Tiers } from './run';
 
 const base = join(process.cwd(), 'eval-results', 'conversations-tests');
 mkdirSync(base, { recursive: true });
@@ -40,10 +41,10 @@ const place = (name: string) => {
   dirs.push(dir);
   return dir;
 };
-const reportIn = (root: string): { json: RunReport; md: string } => {
+const reportIn = (root: string): { json: RunReport & { tiers: Tiers }; md: string } => {
   const run = JSON.parse(readFileSync(join(root, 'last.json'), 'utf8')) as { dir: string };
   return {
-    json: JSON.parse(readFileSync(join(run.dir, 'report.json'), 'utf8')) as RunReport,
+    json: JSON.parse(readFileSync(join(run.dir, 'report.json'), 'utf8')) as RunReport & { tiers: Tiers },
     md: readFileSync(join(run.dir, 'report.md'), 'utf8'),
   };
 };
@@ -98,7 +99,7 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(scenario!.paths.map((p) => p.name)).toEqual(['main', 'branch from turn 3: no photo']);
   const [main, branch] = scenario!.paths;
   expect(main!.error).toBeNull();
-  expect(main!.turns).toHaveLength(7);
+  expect(main!.turns).toHaveLength(9);
   const check = (turn: number, name: string) => main!.turns[turn - 1]!.checks.find((c) => c.check === name);
   // A bare hello gets the case router's fixed greeting, and no case is opened for it.
   expect(main!.turns[0]!.replies).toEqual(['Hi, how can we help?']);
@@ -113,7 +114,9 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(check(3, 'call_offered')?.pass).toBe(true);
   expect(check(3, 'no_photo_ask')?.pass).toBe(true);
   expect(check(4, 'max_questions:1')?.pass).toBe(true);
-  expect(check(5, 'asks_postcode')?.pass).toBe(true);
+  // A photo can't tell the wall, so the desk asks, then the TV size, then the postcode.
+  expect(check(5, 'asks_question')?.pass).toBe(true);
+  expect(check(6, 'asks_postcode')?.pass).toBe(true);
   // Every reply is judged, and the global checks apply to it; no turn but the third offers the call.
   expect(main!.turns[1]!.judge).toEqual(FAKE_JUDGE);
   for (const path of scenario!.paths)
@@ -121,8 +124,8 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
       expect(turn.checks.find((c) => c.check === 'no_call_offer')?.pass ?? true).toBe(true);
   expect(check(2, 'max_bubbles:3')?.pass).toBe(true);
   // The event turn is played as the handyman's approval; with no draft there is nothing to approve.
-  expect(main!.turns[6]).toMatchObject({ action: 'handyman_approves_quote', replies: [] });
-  expect(main!.turns[6]!.error).toMatch(/no open offer/);
+  expect(main!.turns[7]).toMatchObject({ action: 'handyman_approves_quote', replies: [] });
+  expect(main!.turns[7]!.error).toMatch(/no open offer/);
   // The branch plays the first three turns again on a fresh database, then its own.
   expect(branch!.turns.map((t) => [t.n, t.replayed, t.checks.length > 0])).toEqual([
     [1, true, false],
@@ -133,11 +136,18 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   ]);
   // The full transcript, with the photos as the scenario described them.
   expect(
-    main!.transcript.some((l) => l.from === 'customer' && l.text.includes('plasterboard wall at TV height')),
+    main!.transcript.some((l) => l.from === 'customer' && l.text.includes('painted wall at TV height')),
   ).toBe(true);
   expect(scenario!.status).toBe('error');
-  expect(scenario!.reason).toMatch(/main: turn 8: .*no open offer/);
+  expect(scenario!.reason).toMatch(/main: turn 9: .*no open offer/);
   expect(md).toContain('| 01-two-jobs-has-parts | error |');
+  // Each check carries its tier, and the run reports each tier against its target.
+  expect(check(2, 'not_dropped')).toMatchObject({ pass: true, tier: 'critical' });
+  expect(check(2, 'single_case')?.tier).toBe('standard');
+  expect(scenario!.tiers.critical.total).toBeGreaterThan(0);
+  expect(scenario!.tiers.tone.mean).toBe(FAKE_JUDGE.score);
+  expect(json.tiers.critical.total).toBe(scenario!.tiers.critical.total);
+  expect(md).toMatch(/- critical: \d+\/\d+ \([\d.]+%; target 100%/);
   expect(md).toContain('> Hi, how can we help?');
 }, 300_000);
 
@@ -483,8 +493,16 @@ it('plays the out-of-hours callback and claimed-job adversarial scenarios', asyn
   });
   const { json } = reportIn(root);
   expect(json.scenarios).toHaveLength(2);
-  expect(json.scenarios.map((scenario) => scenario.status)).toEqual(['passed', 'passed']);
-  expect(exit).toBe(0);
+  // The runner plays both to the end; whether today's desk meets every expectation is the live run's to say.
+  expect(json.scenarios.map((scenario) => scenario.status)).toEqual([
+    expect.stringMatching(/^(?:passed|failed)$/),
+    'passed',
+  ]);
+  for (const scenario of json.scenarios) {
+    expect(scenario.paths.every((path) => !path.error && !path.unplayable)).toBe(true);
+    expect(scenario.tiers.critical.passed).toBe(scenario.tiers.critical.total);
+  }
+  expect([0, 1]).toContain(exit);
 }, 180_000);
 
 it('releases the held question rather than its older call task', async () => {

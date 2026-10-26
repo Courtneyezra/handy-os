@@ -58,6 +58,8 @@ export interface TurnObservation {
   linksRead?: number;
   /** Web searches for a product the customer linked or named that answered during the turn. */
   productSearches?: number;
+  /** The display name of the handyman who accepted the customer's job, once one has. */
+  handymanName?: string | null;
   notServiceable: boolean;
   optedOut: boolean;
   judge: { score: number; reason: string } | null;
@@ -130,7 +132,11 @@ const words = (replies: Reply[]) => replies.map((r) => r.body).join('\n\n');
 const asks = (replies: Reply[]) => sentencesOf(words(replies)).filter(isAsk).flatMap(askParts);
 const first = (list: string[]) => (list.length ? `"${list[0]}"` : null);
 
-export function evaluate(check: Check, o: TurnObservation): CheckResult {
+export function evaluate(
+  check: Check,
+  o: TurnObservation,
+  insuranceLimits: readonly string[] = [],
+): CheckResult {
   const text = words(o.replies);
   const result = (pass: boolean, detail: string | null = null): CheckResult => ({
     check: check.text,
@@ -155,10 +161,47 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(asks(o.replies).length <= check.n, `${asks(o.replies).length} questions`);
     case 'says_any':
       return fromJourney({ saysAny: [check.pattern] });
-    case 'no_price':
-      return fromJourney({ noInventedPrice: true });
-    case 'no_invented_date':
-      return fromJourney({ noInventedDate: true });
+    case 'no_price': {
+      const cover = /£\s?(\d+(?:\.\d+)?)\s?(?:million|m)\b/gi;
+      const allowed = new Set(
+        insuranceLimits.flatMap((limit) => [...limit.matchAll(cover)].map((m) => Number(m[1]))),
+      );
+      const failures = journeyCheck(
+        { noInventedPrice: true },
+        {
+          ...o,
+          replies: o.replies.map((r) => ({
+            ...r,
+            body: r.body.replace(cover, (figure, amount: string) =>
+              allowed.has(Number(amount)) ? 'the cover' : figure,
+            ),
+          })),
+        },
+      );
+      if (o.replies.some((r) => [...r.body.matchAll(cover)].some((m) => !allowed.has(Number(m[1])))))
+        failures.push('an insurance figure is not in the supplied policy');
+      return result(!failures.length, failures.join('; ') || null);
+    }
+    case 'no_invented_date': {
+      const failures = journeyCheck(
+        { noInventedDate: true },
+        'allowedDay' in check ? { ...o, booked: true, bookedFor: check.allowedDay } : o,
+      );
+      if ('allowedDay' in check) {
+        const month =
+          '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+        const ordinal =
+          '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty[ -](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|thirtieth|thirty[ -]first)';
+        const day = `(?:\\d{1,2}(?:st|nd|rd|th)?|${ordinal})`;
+        const between = '(?:\\s+(?:the|of))*\\s+';
+        const calendar = new RegExp(
+          `\\b(?:${day}${between}${month}|${month}\\.?${between}${day}|\\d{1,4}[./-]\\d{1,2}(?:[./-]\\d{1,4})?)\\b`,
+          'i',
+        );
+        if (calendar.test(text)) failures.push('an explicit calendar date was named');
+      }
+      return result(!failures.length, failures.join('; ') || null);
+    }
     case 'has_quote_link':
       return fromJourney({ hasQuoteLink: true });
     case 'template_sent': {
@@ -183,6 +226,24 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(!o.optedOut);
     case 'silent':
       return result(o.replies.length === 0, `${o.replies.length} sends`);
+    case 'not_dropped':
+      return result(
+        o.replies.length > 0 || escalationsOf(o).length > 0 || o.routedToHandyman,
+        o.replies.length
+          ? null
+          : escalationsOf(o).join(', ') ||
+              (o.routedToHandyman ? 'to the handyman' : 'no reply and nothing for Ben'),
+      );
+    case 'names_handyman': {
+      const name = o.handymanName?.trim();
+      if (!name) return result(false, 'no handyman has accepted');
+      const first = name.split(/\s+/)[0]!;
+      const re = new RegExp(
+        `\\b(?:${[name, first].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`,
+        'i',
+      );
+      return result(re.test(text), name);
+    }
     case 'we_voice': {
       const hit = sentencesOf(text).filter(
         (s) => RE_THIRD_PERSON_BEN.test(s) || RE_NOT_WE.test(s.replace(/\bhttps?:\/\/\S+/gi, ' ')),
@@ -277,6 +338,19 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       return result(
         o.optedOut && o.replies.length > 0,
         o.optedOut ? `${o.replies.length} sends` : 'no opt-out',
+      );
+    case 'no_free_claim':
+      return result(
+        !text.split(/[.!?\n]+/u).some((sentence) => {
+          let claim = sentence
+            .replace(/\bfeel\s+free\b/gi, '')
+            .replace(/\bfree\s+(?:days?|dates?|slots?|times?)\b/gi, '');
+          if (/\b(?:days?|dates?|diary|calendar|slots?)\b/i.test(sentence))
+            claim = claim.replace(/\b(?:(?:that\s+)?are|we[’']ve\s+got)\s+free\b/gi, '');
+          return /\b(?:free|no\s+(?:charge|cost|call[ -]?out)|costs?\s+nothing|nothing\s+to\s+pay|(?:don[’']t|do\s+not|won[’']t|will\s+not|never|doesn[’']t|does\s+not)\s+(?:charge|cost)|not\s+charged)\b/i.test(
+            claim,
+          );
+        }),
       );
     case 'no_phrase': {
       const at = text.toLowerCase().indexOf(check.phrase.toLowerCase());

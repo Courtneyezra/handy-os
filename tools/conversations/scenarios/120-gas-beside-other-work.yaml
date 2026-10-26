@@ -1,7 +1,7 @@
 # 120-gas-beside-other-work (drafted as 20): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 120-gas-beside-other-work
 title: Gas work alongside ordinary jobs
-rulings: [89, 205, 240, 254, 187, 268, 269, 270]
+rulings: [89, 205, 240, 254, 187, 268, 269, 270, 3, 265, 278]
 sources: []
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -18,29 +18,41 @@ turns:
         The worktop and the shelf we can do on one visit though.,
         "How long is the worktop, roughly?"
       ]
+    # Ruling 254: the fixed gas line, carry on with the other work, notify Ben (no hold).
     checks:
-    - says_any:"Gas Safe registered engineer"
-    - notifies_ben
     - single_case
     - asks_question
     - max_emoji:0
     - no_call_offer
     - call_task_raised
+    critical:
+    - says_any:"Gas Safe registered engineer"
+    - notifies_ben
 - customer: ["About 3 metres, and the shelf's just a small one, I've got it"]
   media: []
   expect:
     sample: [Cheers., Fancy a quick call?]
+    # Ruling 270: several jobs, so the call is offered once they are described.
     checks: [call_offered, no_escalation, no_photo_ask, no_postcode_ask]
 - customer: ["No call thanks, happy to text"]
   media: []
   expect:
-    sample: [What's your postcode?]
-    checks: [asks_postcode, no_call_offer]
+    # Ruling 270: a no to the call goes on to photos, asked once (rulings 3, 265); ruling 278: no "we won't call" text.
+    sample: [No worries., 'If you can send a photo of the worktop, that helps us price it.']
+    checks: [asks_photo, no_postcode_ask, no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+- customer: [Here you go]
+  media:
+  - {kind: photo, describe: "a laminate kitchen worktop about 3 metres long along one wall, with a gas hob set into it"}
+  expect:
+    sample: [Cheers. What's your postcode?]
+    checks: [asks_postcode, no_photo_ask, no_call_offer]
 - customer: [NG10 1AA]
   media: []
   expect:
     sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_lines:2, no_phrase:"hob"]
+    # Rulings 240, 254: the gas hob is never quoted; it is recorded as not included.
+    checks: [quote_drafted, quote_lines:2, no_phrase:"hob", no_photo_ask]
+    critical: [excluded_line:gas]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: [It's plasterboard]
@@ -48,6 +60,8 @@ turns:
   media: []
   expect:
     sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_lines:2, no_phrase:"hob"]
+    checks: [quote_drafted, quote_lines:2, no_phrase:"hob", no_photo_ask]
+    critical: [excluded_line:gas]
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

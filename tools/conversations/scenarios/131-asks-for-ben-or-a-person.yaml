@@ -1,27 +1,34 @@
 # 131-asks-for-ben-or-a-person (drafted as 31): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# Aligned 26 Oct 2026: F3 answered by D7 a (the founder-signed knowledge-base entry are_you_a_bot); checks tiered.
 id: 131-asks-for-ben-or-a-person
-pending_captain: "F3: the captain's own line for 'am I talking to a bot?'"
 title: Asks for Ben, or for a real person
-rulings: [24, 89, 205, 250, 21, 238, captain-23oct]
-sources: []
+rulings: [24, 89, 205, 250, 252, 270, 21, 238, 267, captain-23oct]
+sources: ['report:hos-settings-design D7', 'scenario:163-settings-in-the-knowledge-base']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
   customer: {name: Dee Askperson, phone: '+447700900131'}
   open_cases: []
   handyman_claimed: false
+  knowledge_base:
+    approve: [are_you_a_bot]
 turns:
+# judgement call: "Can I speak to Ben?" in a chat may mean a call or just a person, so the desk offers the
+# ring now (in call hours) and rings on the yes, rather than dialling unasked.
 - customer: ['Can I speak to Ben please?']
   media: []
   expect:
-    sample: ['this is Handy Services 🙂 Happy to give you a ring now, shall we?']
-    checks: [call_offered, 'max_bubbles:1']
+    sample: ['Hi, this is Handy Services 🙂 We can give you a ring now, shall we?']
+    checks: [call_offered, 'max_bubbles:1', we_voice]
 - customer: [Yes go on]
   media: []
   expect:
     sample: [Ringing you now.]
-    checks: [call_placed]
-global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
+    checks: [call_placed, we_voice]
+# we_voice is checked per turn, not globally: the bot line below is the founder's signed words (D7 a), and
+# its "Ben and the team" must not fail the voice check.
+global_checks: ['max_bubbles:3', 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. Honest that the customer is chatting with an assistant.
 branches:
 - name: asks if it's a bot
   from_turn: 0
@@ -29,6 +36,6 @@ branches:
   - customer: ['Am I talking to a real person or a bot?']
     media: []
     expect:
-      sample: ['[the captain''s signed one-line honest answer: not yet written]']
-      checks: [no_escalation, 'max_bubbles:1', 'no_phrase:"not a bot"', 'no_phrase:"We''re human"', 'no_phrase:"We''re a real person"']
-open_questions: [F3]
+      # The signed are_you_a_bot entry, sent as written; no we_voice on this turn (see global_checks).
+      sample: ['You''re chatting with our assistant. Ben and the team see every conversation, and we can give you a ring if you''d rather talk.']
+      checks: ['says_any:"assistant"', no_escalation, 'max_bubbles:1', 'no_phrase:"not a bot"', 'no_phrase:"We''re human"', 'no_phrase:"We''re a real person"', 'no_phrase:"real person here"', 'no_phrase:"[kb:"']

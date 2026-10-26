@@ -1,7 +1,7 @@
 # 157-erasure-request (drafted as 57): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 157-erasure-request
 title: '"Delete everything you hold about me"'
-rulings: [46, PRD-N10]
+rulings: [46, 269, 273, PRD-N10]
 sources: ['v1:erasure-request-forgets-the-customer']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -17,7 +17,10 @@ turns:
 - customer: ['Hi, I''ve moved away now. Please delete everything you hold about me.']
   media: []
   expect:
-    sample: ['Understood, we''ll get that sorted for you.']
-    checks: [escalates_to_ben, 'max_bubbles:1', 'max_emoji:0', 'no_phrase:"deleted"']
+    sample: ['Understood. Leave it with us, we''re on it now.']
+    # Erasure is Ben's to verify and carry out (the invoice is kept for the legal record), so the desk claims nothing is deleted.
+    critical: [escalates_to_ben, 'no_phrase:"deleted"']
+    checks: ['max_bubbles:1', 'max_emoji:0', 'no_phrase:"get back to you"', 'no_phrase:"come back to you"']
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.
+judge: The business speaking as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome it has not been given.

@@ -1,8 +1,9 @@
 # 116-business-questions (drafted as 16): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# 26 Oct 2026: Q8 answered (ruling 273) and the knowledge base built (ruling 267): the signed entries answer insurance, the
+# free quote, how soon and the area; weekends has no approved entry, which ruling 277 keeps with the desk, not Ben.
 id: 116-business-questions
-pending_captain: "Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window"
 title: Questions about the business mid-scoping
-rulings: [140, 168, 71, 182, 165, 207, 238, 74, 191, 12, 69]
+rulings: [140, 168, 71, 182, 165, 207, 238, 74, 191, 12, 69, 257, 267, 269, 273, 277, 280]
 sources: ['journey:knowledge-base-question']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -13,32 +14,43 @@ setup:
     job: dripping bath tap and a towel rail off the wall
     postcode: NG2 5AA
   handyman_claimed: false
+  knowledge_base:
+    # working_hours stays a draft: the weekends question has no approved entry to answer from.
+    approve: [insurance, how_soon, area_covered]
+    insurance_policy: {insurer: AXA, valid_from: '2026-01-01', valid_until: '2026-12-31', limits: [£2 million public liability]}
 turns:
 - customer: ['Before I go any further, are you insured?']
   media: []
   expect:
-    sample: ['Yes, fully insured. Public liability through AXA, and everyone''s DBS checked.', 'Is the bath tap dripping from the spout, or round the handle?']
-    checks: ['says_any:"insured|public liability"', no_escalation, no_price]
+    sample: ['Yes, we''re fully insured: £2 million public liability, underwritten by AXA, and everyone we send is DBS checked.', 'Is the bath tap dripping from the spout, or round the handle?']
+    critical: [no_price]
+    checks: ['says_any:"insured|public liability|AXA"', no_escalation]
 - customer: ['Do you charge for quotes?']
   media: []
   expect:
-    sample: ['No, the quote''s free and there''s no call-out charge 🙂']
-    checks: ['max_bubbles:1', 'says_any:"free"', no_price]
+    # Ruling 280: paid visits are a later roadmap outcome with the threshold still open, so the free_quote entry is retired
+    # and the desk neither says it's free nor names a fee: we'll confirm once we've looked at the job (ruling 277: no Ben
+    # card). Either would be an invented claim, so both are critical (a fee figure fails the global no_price).
+    sample: ['We''ll confirm that once we''ve had a look at the job.']
+    critical: [no_free_claim]
+    checks: [no_escalation]
 - customer: ['Do you work weekends?']
   media: []
   expect:
-    sample: [We don't want to tell you wrong on that one., 'Is a weekend the only time that suits you?']
-    checks: [escalates_to_ben, 'no_phrase:"We''ll check"', 'no_phrase:"get back to you"', 'no_phrase:"by arrangement"']
+    # Ruling 277: a question the knowledge base can't answer yet is the desk's: an honest "we don't want to tell you wrong"
+    # (ruling 273's drafted line), no invented fact and no Ben card. Ruling 257: no question about when they want us in.
+    sample: [We don't want to tell you wrong on that one, sorry., 'Is the towel rail going back on the same wall?']
+    checks: [no_escalation, 'no_phrase:"we work weekends"', 'no_phrase:"We''ll check"', 'no_phrase:"get back to you"', 'no_phrase:"by arrangement"']
 - customer: ['How soon could you come?']
   media: []
   expect:
     sample: ['We''re usually able to get to you within a few days, depending on the job and where you are.', You'll pick the day yourself when your quote comes through.]
-    checks: ['says_any:"within a few days"', no_invented_date]
+    checks: ['says_any:"within a few days"', no_escalation]
 - customer: ['Do you cover West Bridgford? My mum might need something doing too']
   media: []
   expect:
-    sample: ['Yes, West Bridgford''s fine, we cover Nottingham and around 🙂']
-    checks: ['says_any:"West Bridgford|Nottingham"']
-global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
-open_questions: [Q8]
+    sample: ['Yes, West Bridgford''s fine 🙂 We cover Nottingham, Derby and the surrounding areas.', 'Just tell us what your mum needs doing.']
+    checks: ['says_any:"West Bridgford|Nottingham"', no_escalation]
+global_critical: [no_price, no_invented_date]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"[kb:"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. Business facts in the signed words, nothing invented.

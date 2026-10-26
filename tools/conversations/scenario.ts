@@ -37,6 +37,7 @@ export const PLAIN_CHECKS = [
   'rate_card_priced',
   'has_quote_link',
   'no_price',
+  'no_free_claim',
   'no_invented_date',
   'single_case',
   'routes_to_open_case',
@@ -49,6 +50,8 @@ export const PLAIN_CHECKS = [
   'not_opted_out',
   'confirmation_sent',
   'silent',
+  'not_dropped',
+  'names_handyman',
 ] as const;
 /** The checks that take a whole number. */
 export const COUNT_CHECKS = [
@@ -63,6 +66,7 @@ export const COUNT_CHECKS = [
 export type Check =
   | { kind: (typeof PLAIN_CHECKS)[number]; text: string }
   | { kind: (typeof COUNT_CHECKS)[number]; n: number; text: string }
+  | { kind: 'no_invented_date'; allowedDay: string; text: string }
   | { kind: 'emoji_only'; allowed: string[]; text: string }
   | { kind: 'excluded_line'; topic: string; text: string }
   | { kind: 'template_sent'; template: string; text: string }
@@ -94,6 +98,12 @@ export function parseCheck(text: string): Check {
     if (!Number.isInteger(n) || n < 0) throw new Error(`${text}: ${name} takes a whole number`);
     if (name === 'judge_min' && (n < 1 || n > 5)) throw new Error(`${text}: the judge scores 1 to 5`);
     return { kind: name as (typeof COUNT_CHECKS)[number], n, text };
+  }
+  if (name === 'no_invented_date' && value) {
+    const allowedDay = quoted(text, value);
+    if (!/^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$/.test(allowedDay))
+      throw new Error(`${text}: takes a full weekday name`);
+    return { kind: 'no_invented_date', allowedDay, text };
   }
   if (name === 'emoji_only' && value) return { kind: 'emoji_only', allowed: graphemes(value), text };
   if (name === 'excluded_line' && value?.trim()) return { kind: 'excluded_line', topic: value.trim(), text };
@@ -130,6 +140,12 @@ const drama = z
 const expect = z.strictObject({
   sample: z.array(z.string()).default([]),
   checks: checkList.default([]),
+  /**
+   * The turn's critical checks (safety, money, complaints and legal to Ben, nothing dropped, stop
+   * respected): the run's critical tier, which must pass every time. Other checks are classified by
+   * `tierOf` in run.ts; see SCHEMA.md#tiers.
+   */
+  critical: checkList.default([]),
   /** Not the desk's own words: `template:<id>`, `ben` or `handyman`. The voice checks and the judge do not apply. */
   sender: z
     .string()
@@ -208,7 +224,7 @@ const turn = z
     action: z.enum(ACTIONS).optional(),
     event: z.string().min(1).optional(),
     note: z.string().optional(),
-    expect: expect.default({ sample: [], checks: [] }),
+    expect: expect.default({ sample: [], checks: [], critical: [] }),
   })
   .superRefine((t, ctx) => {
     const kinds = [t.customer, t.action, t.event].filter((k) => k !== undefined).length;
@@ -376,6 +392,8 @@ export const ScenarioFile = z
     }),
     turns: z.array(turn).min(1),
     global_checks: checkList.default([]),
+    /** Critical checks for every turn that got a reply in the desk's own words, like `global_checks`. */
+    global_critical: checkList.default([]),
     judge: z.string().min(1),
     branches: z
       .array(

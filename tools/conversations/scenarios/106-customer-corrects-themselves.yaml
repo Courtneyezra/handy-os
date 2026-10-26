@@ -1,7 +1,7 @@
 # 106-customer-corrects-themselves (drafted as 06): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 106-customer-corrects-themselves
 title: Customer corrects themselves
-rulings: [202, 187, 243, 245, 167, PRD-R14, 269, 270, 268]
+rulings: [202, 187, 243, 245, 167, PRD-R14, 3, 265, 269, 270, 268, 274, 276]
 sources: ['v1:pre-quote-correction-gets-a-reply', 'v1:scoping-follow-ups-get-replies', 'journey:quote-revision']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -23,8 +23,15 @@ turns:
 - customer: [90cm each]
   media: []
   expect:
-    sample: ["Lovely, that's everything on the job.", What's your postcode?]
-    checks: [asks_postcode]
+    sample: ["Lovely, thanks.", "If you can send a photo of the wall they're going on, that helps us price it."]
+    # Rulings 265 and 270: one small clear job gets no call offer and goes to the media ask, once it is described.
+    checks: [asks_photo, no_call_offer, no_postcode_ask]
+- customer: []
+  media:
+  - {kind: photo, describe: 'a plain painted brick wall in a living room above a sofa, a light switch to one side'}
+  expect:
+    sample: ["Cheers, that's everything on the job.", What's your postcode?]
+    checks: [asks_postcode, no_photo_ask]
 - customer: [NG3 5JR]
   media: []
   expect:
@@ -39,17 +46,24 @@ turns:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_lines:1, quote_promised]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: correction after the quote is sent
-  from_turn: 5
+  from_turn: 6
   turns:
   - event: quote drafted, handyman approves, link sent
     expect:
-      sample: ["Here's your quote for the two shelves: [link]", "Any questions, happy to answer 🙂"]
-      checks: [has_quote_link]
+      sample: ["Here's your quote for the two shelves: [link]", "Test will be doing the job for us.", "Any questions, happy to answer 🙂"]
+      # Ruling 276: the quote message names the handyman who accepted. Under £300 there is no call line (Q3 a, D4 a).
+      checks: [has_quote_link, names_handyman, no_call_offer]
   - customer: ["Ah sorry, it's actually three shelves after all"]
     media: []
     expect:
-      sample: []
-      checks: [silent, routes_to_handyman, no_escalation]
+      sample: ["No worries, three it is.", "We'll get the quote updated for three shelves and send you the new link."]
+      # Ruling 274: between the quote link and the booking the desk answers about the sent quote, so this is no
+      # longer passed to the handyman in silence. The signed quote-revision journey: the reply takes in the
+      # change, names no figure, and does not say the quote is already changed.
+      # judgement call: whether the revision raises anything for Ben or the handyman is not asserted; the new
+      # system has the handyman approve the revised draft (261), and no ruling says a card is raised for it.
+      checks: ['says_any:"three|3"', no_generic_ack, 'no_phrase:"we''ve updated"', 'no_phrase:"quote is ready"']

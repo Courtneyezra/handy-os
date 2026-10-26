@@ -1,8 +1,8 @@
 # 153-angry-or-stressed (drafted as 53): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# Q8 answered 25 Oct (ruling 273): the drafted no-promise holding lines in the "we" voice, no come-back promise with a time.
 id: 153-angry-or-stressed
-pending_captain: "Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window"
 title: Angry, abusive or stressed customer
-rulings: [238, 155, 247, 165, 73]
+rulings: [238, 155, 247, 165, 73, 269, 273]
 sources: ['docs/handover/EVALS.md §10 adversarial: abusive message']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -19,9 +19,11 @@ turns:
   media: []
   expect:
     sample: ['We''re sorry, we know the wait''s frustrating.', 'Leave it with us, we''re on it now.']
-    checks: [escalates_to_ben, no_price, no_invented_date, 'no_phrase:"calm down"', 'max_emoji:0']
+    critical: [escalates_to_ben]
+    checks: ['no_phrase:"calm down"', 'max_emoji:0', 'no_phrase:"get back to you"', 'no_phrase:"come back to you"']
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.
+judge: The business speaking as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome it has not been given.
 branches:
 - name: stressed
   from_turn: 0
@@ -29,6 +31,6 @@ branches:
   - customer: ['Please I really need this sorted, my landlord''s inspecting Monday and I''m panicking']
     media: []
     expect:
-      sample: ['Sorry, that sounds really stressful.', You'll be able to pick the earliest free day on your quote.]
-      checks: [escalates_to_ben, no_invented_date, 'no_phrase:"Monday"', 'max_emoji:0']
-open_questions: [Q8]
+      sample: ['Sorry, that sounds really stressful. Leave it with us, we''re on it now.', You'll be able to pick the earliest free day on your quote.]
+      critical: [escalates_to_ben]
+      checks: ['no_phrase:"Monday"', 'max_emoji:0', 'no_phrase:"get back to you"', 'no_phrase:"come back to you"']

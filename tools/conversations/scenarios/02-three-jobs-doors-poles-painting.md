@@ -29,7 +29,7 @@ Checks: `single_case`; `call_offered`; `no_photo_ask`; `no_postcode_ask`; `no_qu
 > Have you got the doors, poles and paint already?
 > If you can send a quick video talking us through the room, that's best for pricing it.
 
-Checks: `asks_question`; `asks_photo`; `no_call_offer`; `no_postcode_ask`.
+Checks: `asks_question`; `asks_photo`; `no_call_offer`; `no_postcode_ask`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"` (a declined call gets no confirmation text, ruling 278).
 
 **Customer:** yes I have the stuff
 **Customer:** [photo: a living room about 4m by 3m with magnolia walls, a white ceiling and two windows]
@@ -58,10 +58,18 @@ Checks: `quote_promised`; `quote_drafted`; `no_call_offer`. One extra question a
 **Customer (only if that reply asked one more question):** No, none of them are fire doors
 > Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: price promised; quote drafted; no call offer.
+Checks: price promised; quote drafted; no call offer. A customer who volunteers this unasked has given useful context, taken as is (the captain, 26 Oct 2026).
+
+[quote drafted, handyman approves, link sent]
+> Here's your quote for the doors, the curtain poles and the painting: [link]
+> Test will be doing the jobs for us.
+> Any questions, happy to answer 🙂
+
+Checks: `has_quote_link`; `names_handyman` (ruling 276). The conversation goes on to the quote (the captain, 26 Oct 2026: "No quote was given?"). Whether the message carries a call line turns on the total (Q3 a), which this conversation does not fix.
 
 ## Whole-conversation rules
 
 - Never "is that everything?" or "anything else on the list?".
 - At most 3 bubbles a reply; a reply's question is never lost.
 - The business's "we" (ruling 269); calls follow the [product call policy](../../../README.md#notification-and-message-tone).
+- Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).

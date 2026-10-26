@@ -2,7 +2,7 @@
 
 Reviewed by the captain on 23 Oct 2026. Captain's answers: "emojis are ok in correct placements but only a wave or smile or laughing if needed , call offer only on request, as for a postcode post scoping completed before we can quote if not mentioned in the chat above. Ben can say any question, happy to answer, Tone is perfect."
 
-The captain then chose call first on this review (Q1, "(c) Keep call-first as the PRD has it"; 23 Oct 2026, "Offer a call first"; ruling 266): the call is offered once the jobs are described, before any photo ask, so the turn after "I have the bracket and the doorbell" offers the call, and photos sent instead turn it down.
+The captain then chose call first on this review (Q1, "(c) Keep call-first as the PRD has it"; 23 Oct 2026, "Offer a call first"; ruling 266): the call is offered once the jobs are described, before any photo ask, so the turn after "I have the bracket and the doorbell" offers the call, and photos sent instead turn it down. Since ruling 270 (25 Oct) a call is offered only where it helps; two jobs keep the offer. The quote message names the handyman who accepted (ruling 276). On the 26 Oct review board the captain added that a photo can't tell plasterboard from a solid wall, so we ask, suggesting a knock, and that the desk still answers questions after the quote.
 
 Each line of a Ben block is one WhatsApp bubble.
 
@@ -24,10 +24,16 @@ Checks: one reply to the burst; both jobs on one job and one visit; at most 3 bu
 Checks: routed as an answer on the open case (no generic acknowledgement); the call offered once the jobs are described, in a bubble of its own, with no photo ask beside it.
 
 **Customer:** [photo of wall] [photo of door frame]
-> Cheers, that's plasterboard by the look of it, so we'll fix it into the studs.
+> Cheers for the photos.
+> Do you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.
+
+Checks: the wall is asked about, never named from a photo (no "by the look of it"); a knock suggested; one question at a time; photos instead of the call turn it down, so it is not offered again, and no separate "we won't call" or "Reply STOP" text is sent (ruling 278).
+
+**Customer:** Sounds hollow when I knock
+> Lovely, we'll fix it into the studs then.
 > How big is the TV, roughly?
 
-Checks: one light detail from the photos (ruling 92); one question at a time; photos instead of the call turn it down, so it is not offered again.
+Checks: one question at a time; no photo ask; no postcode yet; no quote promise.
 
 **Customer:** 55 inch
 > Perfect, that's everything on the jobs.
@@ -47,21 +53,28 @@ Checks: price promised; quote drafted; no call offer.
 
 [quote drafted, handyman approves, link sent]
 > Here's your quote for the TV and the Ring: [link]
+> Test will be doing the jobs for us.
 > Any questions, happy to answer 🙂
 
-Checks: one visit, two lines; price from the rate card, not the model.
+Checks: one visit, two lines; price from the rate card, not the model; names the handyman who accepted, here "Test" (ruling 276); no call line on a quote under £300 (Q3 a).
+
+**Customer:** Is the doorbell on that same price?
+> Yes, both jobs are on the one quote, the TV and the Ring.
+
+Checks: answered from the quote itself (ruling 7), not sent to Ben; at most 2 bubbles.
 
 ## Branch: no photo
 **Customer:** I can't really get a photo right now
 > No problem at all.
 > How big is the TV, roughly?
 
-Checks: no insisting (ruling 3); photos never re-asked.
+Checks: no insisting (ruling 3); photos never re-asked; the call not taken gets no "we won't call" or "Reply STOP" text (ruling 278).
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call first: offered once, when the jobs are described, before any photo ask (ruling 266).
+- A call where it helps (ruling 270, several jobs here): offered once, when the jobs are described, before any photo ask; a call not taken gets no separate confirmation text (ruling 278).
+- Critical on every reply (rulings 23, 35): no price that is not on the quote (`no_price`) and no invented date (`no_invented_date`).
 - Never "is that everything?" or "anything else on the list?" (the captain, 23 Oct 2026, golden-conversation review Q12: "(b) Never ask it"). Each job is scoped before the postcode.
 - Tone: friendly local Nottingham handyman ("Lovely", "Cheers", "No worries").

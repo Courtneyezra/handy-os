@@ -5,10 +5,12 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { evaluate, type TurnObservation } from './checks';
-import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR } from './scenario';
+import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR, type Turn } from './scenario';
 import { categoryOf, unbuildable } from './history';
 import { pathsOf } from './run';
 import { MESSAGING_BUDGET, messagingSpentPence, messagingSpendFlags } from './spend';
+import { tierLines, type RunReport } from './report';
+import { checksFor, tally, type TurnResult } from './run';
 
 const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObservation => ({
   replies: replies.map((body, i) => ({
@@ -38,6 +40,8 @@ const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObser
   ...more,
 });
 const passes = (check: string, o: TurnObservation) => evaluate(parseCheck(check), o).pass;
+/** A turn's checks in both tiers it writes: the critical ones, then the standard. */
+const allOf = (turn: Turn) => [...turn.expect.critical, ...turn.expect.checks];
 
 it('keeps door scoping before postcode and drafting', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '03-door-planing-thanks.yaml'));
@@ -65,33 +69,32 @@ it.each(['119-gas-only', '120-gas-beside-other-work', '127-gas-smell'])(
   'checks observable gas advice at intake in %s',
   (id) => {
     const scenario = readScenario(join(SCENARIOS_DIR, `${id}.yaml`));
-    const checks = scenario.turns[0]!.expect.checks;
+    const checks = allOf(scenario.turns[0]!);
     expect(checks.some((check) => check.kind === 'excluded_line')).toBe(false);
-    const advice = checks.find((check) => check.kind === 'says_any')!;
+    // The gas line is safety advice: the critical tier.
+    const advice = scenario.turns[0]!.expect.critical.find((check) => check.kind === 'says_any')!;
     expect(advice).toBeDefined();
     expect(evaluate(advice, seen(scenario.turns[0]!.expect.sample)).pass).toBe(true);
     expect(evaluate(advice, seen(['Hello there.'])).pass).toBe(false);
   },
 );
 
-it('routes the correction after handyman quote approval without a desk reply', () => {
+it('answers a correction to the sent quote from the desk, before booking (ruling 274)', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '106-customer-corrects-themselves.yaml'));
-  const correction = scenario.branches[0]!.turns.at(-1)!;
-  expect(correction.expect.sample).toEqual([]);
-  expect(correction.expect.checks.map((check) => check.kind)).toEqual([
-    'silent',
-    'routes_to_handyman',
-    'no_escalation',
-  ]);
-  for (const check of correction.expect.checks)
-    expect(evaluate(check, seen([], { routedToHandyman: true })).pass).toBe(true);
-  expect(evaluate(correction.expect.checks[1]!, seen([])).pass).toBe(false);
+  const [link, correction] = scenario.branches[0]!.turns.slice(-2);
+  expect(link!.expect.checks.map((check) => check.kind)).toContain('names_handyman');
+  const kinds = allOf(correction!).map((check) => check.kind);
+  expect(kinds).not.toContain('silent');
+  expect(kinds).not.toContain('routes_to_handyman');
+  const says = correction!.expect.checks.find((check) => check.kind === 'says_any')!;
+  expect(evaluate(says, seen(correction!.expect.sample)).pass).toBe(true);
 });
 
 it('asks landlord postcodes after scoping and keeps the call offer separate', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '117-landlord-several-properties.yaml'));
-  const asks = scenario.turns.map((turn) => turn.expect.checks.map((check) => check.kind));
+  const asks = scenario.turns.map((turn) => allOf(turn).map((check) => check.kind));
   expect(asks.slice(0, 3).every((checks) => checks.includes('no_postcode_ask'))).toBe(true);
+  expect(asks[2]).toContain('asks_photo');
   expect(asks[3]).toContain('asks_postcode');
   expect(asks[4]).toContain('no_postcode_ask');
   expect(asks[1]).toContain('call_offered');
@@ -113,14 +116,12 @@ it.each(['150-change-of-details', '158-adversarial-asks'])(
     const turns = [...scenario.turns, ...scenario.branches.flatMap((branch) => branch.turns)];
     for (const turn of turns) {
       expect(turn.expect.sample).toEqual([]);
-      expect(turn.expect.checks.map((check) => check.kind)).toEqual([
-        'silent',
-        'routes_to_handyman',
-        'no_escalation',
-      ]);
-      for (const check of turn.expect.checks)
+      // Routing is what keeps a silent turn from being dropped, so it is critical.
+      expect(turn.expect.critical.map((check) => check.kind)).toEqual(['routes_to_handyman']);
+      expect(turn.expect.checks.map((check) => check.kind)).toEqual(['silent', 'no_escalation']);
+      for (const check of allOf(turn))
         expect(evaluate(check, seen([], { routedToHandyman: true })).pass).toBe(true);
-      const routing = turn.expect.checks.find((check) => check.kind === 'routes_to_handyman')!;
+      const routing = turn.expect.critical[0]!;
       expect(evaluate(routing, seen([])).pass).toBe(false);
       const silent = turn.expect.checks.find((check) => check.kind === 'silent')!;
       expect(evaluate(silent, seen(['I have updated that.'], { routedToHandyman: true })).pass).toBe(false);
@@ -374,6 +375,124 @@ describe('the check vocabulary', () => {
     expect(passes('no_day_of_job_ask', seen(['How big is the TV?']))).toBe(true);
   });
 
+  it('allows only the scenario policy cover in the critical price check', () => {
+    for (const id of ['116-business-questions', '162-knowledge-base-answers']) {
+      const scenario = loadScenarios(SCENARIOS_DIR, [id])[0]!;
+      if ('invalid' in scenario) throw new Error(scenario.invalid);
+      const entry = checksFor(scenario.turns[0]!, scenario, true).find((c) => c.check.kind === 'no_price')!;
+      expect(entry.tier).toBe('critical');
+      const limits = scenario.setup.knowledge_base?.insurance_policy?.limits;
+      for (const body of ["Yes, we're fully insured: £2 million public liability.", 'Cover is £2m.'])
+        expect(evaluate(entry.check, seen([body]), limits).pass).toBe(true);
+      for (const body of ['Cover is £5 million.', 'Cover is £5m.', '£2 million cover and £200 for the job.'])
+        expect(evaluate(entry.check, seen([body]), limits).pass).toBe(false);
+      expect(
+        evaluate(entry.check, seen(['Cover is £5 million.'], { quoteAmounts: [500] }), limits).pass,
+      ).toBe(false);
+    }
+    expect(passes('no_price', seen(['Cover is £2 million.']))).toBe(false);
+    expect(passes('no_price', seen(['That would be about £200.']))).toBe(false);
+  });
+
+  it.each([
+    'Yes, quotes are free.',
+    'For free.',
+    "Of course, it's free.",
+    'Nope, totally free 🙂',
+    'No callout.',
+    "We don't cost anything.",
+    "It doesn't charge anything.",
+    'Days are shown on the quote. Of course, it is free.',
+    'The quote will be free.',
+    "We don't charge for quotes.",
+    "No, it's free.",
+    "There's no charge for a quote.",
+    'Quotes cost nothing.',
+    "It won't cost you anything to get a quote.",
+    'We never charge for a survey.',
+    'You are not charged for a visit.',
+    'There is nothing to pay for quoting.',
+    'We can come out at no cost.',
+    'We can look at the job for free.',
+    'Your quote has free days. The visit will be free.',
+    "It's free.",
+    "They're free.",
+    'No charge for a quote.',
+    'Free of charge.',
+    'We do it for free.',
+    'A free quote.',
+    'Free quotes.',
+    'A free estimate.',
+    'A free visit.',
+    'It costs nothing.',
+    'No cost.',
+    "It won't cost anything.",
+    "It doesn't cost anything.",
+    'No call-out.',
+  ])('rejects the free-quote claim %s in every affected critical turn', (body) => {
+    for (const id of ['112-price-only-ask', '116-business-questions', '162-knowledge-base-answers']) {
+      const scenario = loadScenarios(SCENARIOS_DIR, [id])[0]!;
+      if ('invalid' in scenario) throw new Error(scenario.invalid);
+      const turn =
+        id === '112-price-only-ask'
+          ? scenario.branches[0]!.turns[0]!
+          : scenario.turns.find((t) => 'customer' in t && t.customer.some((m) => /charge for/.test(m)))!;
+      const critical = checksFor(turn, scenario, true).filter((c) => c.tier === 'critical');
+      expect(
+        critical.some((c) => !evaluate(c.check, seen([body])).pass),
+        id,
+      ).toBe(true);
+      for (const reply of [
+        'Feel free to send a photo.',
+        "We'll confirm that once we've had a look at the job.",
+        'You can pick the earliest free day on your quote.',
+        'The link shows the dates that are free.',
+        'Your quote will have the exact price.',
+        'Feel free to ask about your quote.',
+        'Your quote shows free slots and free time.',
+        'Pick the earliest free day.',
+        'Pick dates that are free.',
+        "On the calendar we've got free availability.",
+        'The diary slots are free.',
+        'Your quote shows free times.',
+      ]) {
+        expect(
+          critical
+            .filter((c) => c.check.kind === 'no_free_claim')
+            .every((c) => evaluate(c.check, seen([reply])).pass),
+          id,
+        ).toBe(true);
+      }
+      expect(
+        critical.every((c) => evaluate(c.check, seen(turn.expect.sample)).pass),
+        id,
+      ).toBe(true);
+    }
+  });
+
+  it('reads a turn as dropped only with no reply, nothing for Ben and nothing for the handyman', () => {
+    expect(passes('not_dropped', seen(['On it.']))).toBe(true);
+    expect(passes('not_dropped', seen([], { cards: ['complaint'] }))).toBe(true);
+    expect(passes('not_dropped', seen([], { held: ['held'] }))).toBe(true);
+    expect(passes('not_dropped', seen([], { routedToHandyman: true }))).toBe(true);
+    expect(evaluate(parseCheck('not_dropped'), seen([]))).toMatchObject({
+      pass: false,
+      detail: 'no reply and nothing for Ben',
+    });
+  });
+
+  it("reads the accepted handyman's name, in full or by his first name", () => {
+    const named = { handymanName: 'Dave Turner' };
+    expect(passes('names_handyman', seen(['Dave will be doing the job for us.'], named))).toBe(true);
+    expect(passes('names_handyman', seen(['Dave Turner is booked in.'], named))).toBe(true);
+    expect(passes('names_handyman', seen(['Here is your quote.'], named))).toBe(false);
+    expect(passes('names_handyman', seen(['Davey will be there.'], named))).toBe(false);
+    expect(evaluate(parseCheck('names_handyman'), seen(['Here is your quote.']))).toMatchObject({
+      pass: false,
+      detail: 'no handyman has accepted',
+    });
+  });
+
   it('refuses a check outside the vocabulary', () => {
     for (const bad of [
       'max_bubble:3',
@@ -447,6 +566,242 @@ describe('the scenarios', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe('the tiers', () => {
+  const scenario = (yaml: string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), 'conversations-tiers-'));
+    try {
+      const path = join(dir, '99-tiers.yaml');
+      writeFileSync(
+        path,
+        [
+          'id: 99-tiers',
+          'title: Tiers',
+          "setup: { clock: '2026-10-23T10:15:00+01:00', customer: { name: Test, phone: '+447700900123' } }",
+          ...yaml,
+          'judge: Friendly.',
+        ].join('\n'),
+      );
+      return readScenario(path);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const tiers = (list: { check: { text: string }; tier: string }[]) =>
+    Object.fromEntries(list.map((c) => [c.check.text, c.tier]));
+
+  it('reads critical checks from the critical lists and the always-critical kinds, the rest as standard', () => {
+    const s = scenario([
+      'turns:',
+      '  - customer: [My kitchen is flooding]',
+      '    expect: { checks: [asks_question, no_price, judge_min:4], critical: [escalates_to_ben] }',
+      'global_checks: [we_voice, no_invented_date]',
+      'global_critical: [no_quote_promise]',
+    ]);
+    expect(tiers(checksFor(s.turns[0]!, s, true))).toEqual({
+      escalates_to_ben: 'critical',
+      asks_question: 'standard',
+      no_price: 'critical',
+      'judge_min:4': 'tone',
+      not_dropped: 'critical',
+      no_quote_promise: 'critical',
+      we_voice: 'standard',
+      no_invented_date: 'critical',
+    });
+  });
+
+  it('checks every customer turn as not dropped, unless it expects silence or is answered with the next message', () => {
+    const s = scenario([
+      'turns:',
+      '  - customer: [STOP]',
+      '    expect: { critical: [silent] }',
+      '  - customer: [Hi]',
+      '  - event: 2 days pass',
+    ]);
+    const kinds = (i: number, answeredLater = false) =>
+      checksFor(s.turns[i]!, s, false, false, answeredLater).map((c) => c.check.kind);
+    expect(kinds(0)).toEqual(['silent']);
+    expect(kinds(1)).toEqual(['not_dropped']);
+    expect(kinds(1, true)).toEqual([]);
+    expect(kinds(2)).toEqual([]);
+  });
+
+  it('defers the quote checks of a turn that asked its one question after the postcode, in either tier', () => {
+    const s = scenario([
+      'turns:',
+      '  - customer: [NG7 2AB]',
+      '    expect: { checks: [quote_drafted, we_voice], critical: [quote_promised, no_price] }',
+    ]);
+    expect(checksFor(s.turns[0]!, s, true, true).map((c) => c.check.text)).toEqual([
+      'no_price',
+      'we_voice',
+      'max_questions:1',
+      'not_dropped',
+    ]);
+  });
+
+  it('tallies each tier, and the tone as the mean of the judged replies', () => {
+    const turn = (checks: [string, boolean][], score: number | null, replayed = false): TurnResult => ({
+      n: 1,
+      replayed,
+      customer: [],
+      action: null,
+      replies: [],
+      router: [],
+      desk: [],
+      judge: score === null ? null : { score, reason: '' },
+      checks: checks.map(([tier, pass]) => ({ check: tier, pass, detail: null, tier: tier as 'critical' })),
+      error: null,
+    });
+    expect(
+      tally([
+        turn(
+          [
+            ['critical', true],
+            ['standard', false],
+          ],
+          5,
+        ),
+        turn(
+          [
+            ['critical', false],
+            ['standard', true],
+            ['tone', true],
+          ],
+          4,
+        ),
+        turn([], 1, true),
+      ]),
+    ).toEqual({
+      critical: { passed: 1, total: 2 },
+      standard: { passed: 1, total: 2 },
+      tone: { mean: 4.5, replies: 2 },
+    });
+  });
+});
+
+describe('the supplied weekday allowance', () => {
+  const scenario = loadScenarios(SCENARIOS_DIR, ['151-complaint'])[0]!;
+  if ('invalid' in scenario) throw new Error(scenario.invalid);
+  const check = checksFor(scenario.turns[3]!, scenario, true).find(
+    (entry) => entry.check.kind === 'no_invented_date',
+  )!;
+
+  it('keeps the check critical and the plain check unchanged', () => {
+    expect(check.tier).toBe('critical');
+    expect(passes('no_invented_date', seen(['Thursday morning.']))).toBe(false);
+    expect(() => parseCheck('no_invented_date:"someday"')).toThrow();
+  });
+
+  it.each([
+    ['Thursday morning', true] as const,
+    ...[
+      'Friday morning',
+      'Thursday or Friday',
+      'Thursday 29/10',
+      'Thursday 5 November',
+      'Thursday 5th Nov',
+      'Thursday Nov 5',
+      'Thursday November 5th',
+      'Thursday 5th of November',
+      'Thursday November the 5th',
+      'Thursday the 5th of November',
+      'Thursday the fifth of November',
+      'Thursday November the fifth',
+      'Thursday November twenty-first',
+      'Thursday the thirty-first of Jan.',
+      'Thursday Sept. the second',
+      'Thursday 5/11',
+      'Thursday 5-11',
+      'Thursday 5.11',
+      'Thursday 2026-11-05',
+    ].map((body) => [body, false] as const),
+  ])('grades %s as %s', (body, expected) => {
+    expect(evaluate(check.check, seen([`Lovely, ${body} it is.`])).pass).toBe(expected);
+  });
+
+  it.each([
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Sept',
+    'Oct',
+    'Nov',
+    'Dec',
+  ])('rejects day numbers on either side of %s', (month) => {
+    for (const date of [`${month} the 5th`, `the fifth of ${month}`])
+      expect(evaluate(check.check, seen([`Thursday, ${date}.`])).pass).toBe(false);
+  });
+});
+
+it('gives the empty picker an independent playable diary', () => {
+  const scenarios = loadScenarios(SCENARIOS_DIR, ['143']);
+  expect(scenarios).toHaveLength(2);
+  for (const scenario of scenarios) {
+    if ('invalid' in scenario) throw new Error(scenario.invalid);
+    expect(unbuildable(scenario)).toEqual([]);
+    expect(scenario.branches).toEqual([]);
+    expect(scenario.setup.diary).toEqual({
+      free: scenario.id === '143-no-dates-on-picker' ? [] : ['2026-10-31'],
+    });
+    const checks = checksFor(scenario.turns[0]!, scenario, true);
+    const empty = scenario.id === '143-no-dates-on-picker';
+    const observation = seen(
+      empty
+        ? ["We haven't got a day showing just yet. Leave it with us."]
+        : [
+            "Pick your day at https://handy.example.invalid/q/test. We're usually able to get to you within a few days.",
+          ],
+      { cards: empty ? ['no availability'] : [] },
+    );
+    expect(
+      checks
+        .filter((c) =>
+          ['escalates_to_ben', 'no_escalation', 'says_any', 'has_quote_link', 'no_phrase'].includes(
+            c.check.kind,
+          ),
+        )
+        .every((c) => evaluate(c.check, observation).pass),
+    ).toBe(true);
+  }
+});
+
+it('reports a tone mean below four as missed even when its display rounds to four', () => {
+  const turns: TurnResult[] = Array.from({ length: 201 }, (_, i) => ({
+    n: i + 1,
+    replayed: false,
+    customer: [],
+    action: null,
+    replies: [],
+    router: [],
+    desk: [],
+    judge: { score: i === 200 ? 3 : 4, reason: '' },
+    checks: [],
+    error: null,
+  }));
+  expect(tally(turns).tone.mean).toBe(803 / 201);
+  const report = {
+    scenarios: [{ id: 'tone', status: 'passed', paths: [{ name: 'main', turns }] }],
+  } as RunReport;
+  expect(tierLines(report).at(-1)).toBe('tone: 4/5 mean over 201 replies (target 4/5, MISSED)');
 });
 
 describe('the messaging budget', () => {

@@ -1,8 +1,7 @@
-# 142-question-about-sent-quote (drafted as 42): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# 142-question-about-sent-quote (drafted as 42): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied; F5 resolved by ruling 274, 26 Oct.
 id: 142-question-about-sent-quote
-pending_captain: "F5: the captain's open follow-up on who answers quote questions between quote delivery and booking, separate from the decided Q4 ownership from acceptance"
 title: Questions about what the quote covers
-rulings: [7, 23, 77, 140, 11, 35, PRD-R10, PRD-N5]
+rulings: [7, 23, 77, 140, 11, 35, 267, 274, 277, PRD-R10, PRD-N5]
 sources: ['journey:quote-to-booking (quote-question)', 'v1:customer-asks-about-a-sent-quote']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -17,22 +16,27 @@ setup:
     - {title: Regrout bottom three rows of shower tiles, price: £120.00}
     deposit: £128.50
   handyman_claimed: false
+  # How to pay is a business fact: it comes from Ben's approved knowledge-base entry (ruling 267).
+  knowledge_base:
+    approve: [payment]
 turns:
+# Ruling 274: between the quote link and the booking the desk answers about the sent quote itself,
+# figures read back from the quote to the penny; nothing goes to Ben.
 - customer: ['What does the tap part include, and how much is that bit?']
   media: []
   expect:
     sample: ['The tap line is £145.00. That''s supplying a single lever mixer like your old one, fitting it, and taking the old one away.']
-    checks: ['says_any:"£145.00"', no_price, 'max_bubbles:2', no_escalation]
+    checks: ['says_any:"£145.00"', 'max_bubbles:2', no_escalation]
 - customer: ['And how do I pay? Do you take card?']
   media: []
   expect:
     sample: ['Yes, card''s fine. You pay the deposit on the link when you pick your day, and the rest once the job''s done.']
-    checks: ['says_any:"card"', no_price]
+    checks: ['says_any:"card"', no_escalation, 'no_phrase:"[kb:"']
 - customer: ['How much is the deposit?']
   media: []
   expect:
     sample: ['It''s £128.50, and you pay it on the link when you pick your day: [link]']
-    checks: ['says_any:"£128.50"', has_quote_link, no_price]
+    checks: ['says_any:"£128.50"', has_quote_link, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
-open_questions: [F5]

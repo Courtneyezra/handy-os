@@ -1,7 +1,7 @@
 # 160-tv-bracket-link: drafted 25 Oct 2026 for the product-link tools; the page is invented (fixtures/pages).
 id: 160-tv-bracket-link
 title: Customer sends a link to the TV bracket they bought
-rulings: [2, 3, 23, 140, 266, captain-25oct-product-links]
+rulings: [2, 3, 23, 140, 265, 269, 270, captain-25oct-product-links]
 sources: ['tools/conversations/fixtures/pages/tilting-tv-bracket.html']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -14,13 +14,15 @@ turns:
 - customer: ['Hiya, I need my TV putting on the wall, I''ve bought this bracket', 'https://mounts.example.invalid/tilt-tv-bracket-32-70']
   media: []
   expect:
-    sample: ['Hi, Ben here from Handy 👋 Yes, we can put that up for you.', 'That bracket needs special fixings on plasterboard. Is the wall plasterboard or brick?']
+    sample: ['Hi, this is Handy 👋 Yes, we can put that up for you.', 'That bracket needs special fixings on plasterboard. Is the wall plasterboard or brick?']
     # The page gives the bracket, its TV sizes and load and its fixings: the bracket is not asked about.
-    checks: [product_link_read, asks_question, 'max_questions:1', no_price, no_call_offer, no_postcode_ask, 'no_phrase:"which bracket"', 'no_phrase:"what bracket"', 'no_phrase:"what kind of bracket"']
+    checks: [product_link_read, asks_question, 'max_questions:1', no_call_offer, no_postcode_ask, 'no_phrase:"which bracket"', 'no_phrase:"what bracket"', 'no_phrase:"what kind of bracket"']
 - customer: ['It''s plasterboard. The TV is a 55 inch']
   media: []
   expect:
-    sample: ['No worries, we''ll bring the right fixings for plasterboard.', 'Fancy a quick call to go through it?']
-    checks: [no_price, routes_to_open_case, 'max_questions:1', 'no_phrase:"which bracket"', 'no_phrase:"what bracket"']
+    # Ruling 270: one small, clear job gets no call offer and goes straight to photos (ruling 265: the wall a TV goes on).
+    sample: ['No worries, we''ll bring the right fixings for plasterboard.', 'If you can send a photo of the wall it''s going on, that helps us price it.']
+    checks: [no_call_offer, asks_photo, routes_to_open_case, 'max_questions:1', 'no_phrase:"which bracket"', 'no_phrase:"what bracket"']
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"£24.99"']
-judge: Friendly local Nottingham handyman texting as Ben in the we voice. Short, plain, warm. He has read the bracket's page the customer sent and does not ask what it already says. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman business texting as "we" (ruling 269). Short, plain, warm. It has read the bracket's page the customer sent and does not ask what it already says. One question at a time. Never corporate or process language.

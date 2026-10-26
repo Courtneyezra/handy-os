@@ -24,6 +24,8 @@ turns:
   media: []
   expect:
     sample: ['Not at all, no worries.', 'Does it catch at the top or the bottom when you close it?']
+    # judgement call: "not great with my phone" is about sending a video, not struggling to explain the job
+    # (ruling 270), so no call is offered; the customer describes it well in words.
     checks: [no_photo_ask, asks_question, no_escalation, no_call_offer]
 - customer: ['Bottom, near the handle side']
   media: []
@@ -44,4 +46,5 @@ turns:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, no_photo_ask]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

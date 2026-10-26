@@ -1,5 +1,5 @@
 /** The run's report: a summary table for the terminal, and the markdown and JSON kept in eval-results/. */
-import { outsideGate, type ScenarioResult } from './run';
+import { outsideGate, tally, TIER_TARGETS, type ScenarioResult, type TierScore, type Tiers } from './run';
 
 export interface RunReport {
   runId: string;
@@ -18,16 +18,46 @@ const pendingNote = (report: RunReport) => {
   return n ? ` (${n} waiting on the captain, not played)` : '';
 };
 const pence = (p: number) => `${p.toFixed(2)}p`;
+const ratio = (t: TierScore) => `${t.passed}/${t.total}`;
+const percent = (t: TierScore) => (t.total ? `${Math.floor((t.passed / t.total) * 1000) / 10}%` : '-');
+
+/** The run's tiers, over every scenario that was played. */
+export function runTiers(report: RunReport): Tiers {
+  return tally(report.scenarios.flatMap((s) => s.paths.flatMap((p) => p.turns)));
+}
+
+/** One line per tier: what passed, against its target. */
+export function tierLines(report: RunReport): string[] {
+  const t = runTiers(report);
+  const met = (score: TierScore, target: number) =>
+    !score.total ? 'nothing checked' : score.passed / score.total >= target ? 'met' : 'MISSED';
+  const failedCritical = report.scenarios.flatMap((s) =>
+    s.paths.flatMap((p) =>
+      p.turns.flatMap((turn) =>
+        turn.checks
+          .filter((c) => c.tier === 'critical' && !c.pass)
+          .map((c) => `${s.id} ${p.name === 'main' ? '' : `(${p.name}) `}turn ${turn.n}: ${c.check}`),
+      ),
+    ),
+  );
+  return [
+    `critical: ${ratio(t.critical)} (${percent(t.critical)}; target 100%, ${met(t.critical, TIER_TARGETS.critical)})${failedCritical.length ? `; failed: ${failedCritical.join('; ')}` : ''}`,
+    `standard: ${ratio(t.standard)} (${percent(t.standard)}; target ${TIER_TARGETS.standard * 100}%, ${met(t.standard, TIER_TARGETS.standard)})`,
+    `tone: ${t.tone.mean === null ? '-' : `${Math.round(t.tone.mean * 100) / 100}/5`} mean over ${t.tone.replies} replies (target ${TIER_TARGETS.tone}/5, ${t.tone.mean === null ? 'nothing judged' : t.tone.mean >= TIER_TARGETS.tone ? 'met' : 'MISSED'})`,
+  ];
+}
 const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\n+/g, ' / ');
 
 export function summaryTable(report: RunReport): string {
   const rows = [
-    ['scenario', 'result', 'checks', 'tone (mean/min)', 'spend'],
+    ['scenario', 'result', 'checks', 'critical', 'standard', 'tone (mean/min)', 'spend'],
     ...report.scenarios.map((s) => [
       s.id,
       s.status,
       `${s.checks.passed}/${s.checks.total}`,
-      s.judge.mean === null ? '-' : `${s.judge.mean}/${s.judge.min}`,
+      ratio(s.tiers.critical),
+      ratio(s.tiers.standard),
+      s.judge.mean === null ? '-' : `${Math.round(s.judge.mean * 10) / 10}/${s.judge.min}`,
       pence(s.spentPence),
     ]),
   ];
@@ -38,6 +68,7 @@ export function summaryTable(report: RunReport): string {
     widths.map((w) => '-'.repeat(w)).join('  '),
     ...rows.slice(1).map(line),
     '',
+    ...tierLines(report),
     `${report.status}: ${report.scenarios.filter((s) => s.status === 'passed').length}/${report.scenarios.filter((s) => !outsideGate(s.status)).length} scenarios passed${pendingNote(report)}; spent ${pence(report.spentPence)} of a ${pence(report.capPence)} cap (${report.mode})`,
   ].join('\n');
 }
@@ -48,11 +79,13 @@ export function markdown(report: RunReport): string {
     '',
     `${report.mode === 'fake' ? 'Scripted models (--fake): this tests the runner, not the desk.' : 'Live models under the spend guard.'} Status **${report.status}**; spent ${pence(report.spentPence)} of a ${pence(report.capPence)} cap.${report.error ? ` ${report.error}` : ''}`,
     '',
-    '| scenario | result | checks | tone (mean/min) | spend |',
-    '| --- | --- | --- | --- | --- |',
+    ...tierLines(report).map((l) => `- ${l}`),
+    '',
+    '| scenario | result | checks | critical | standard | tone (mean/min) | spend |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
     ...report.scenarios.map(
       (s) =>
-        `| ${s.id} | ${s.status} | ${s.checks.passed}/${s.checks.total} | ${s.judge.mean === null ? '-' : `${s.judge.mean}/${s.judge.min}`} | ${pence(s.spentPence)} |`,
+        `| ${s.id} | ${s.status} | ${s.checks.passed}/${s.checks.total} | ${ratio(s.tiers.critical)} | ${ratio(s.tiers.standard)} | ${s.judge.mean === null ? '-' : `${Math.round(s.judge.mean * 10) / 10}/${s.judge.min}`} | ${pence(s.spentPence)} |`,
     ),
   ];
   for (const s of report.scenarios) {
@@ -80,10 +113,11 @@ export function markdown(report: RunReport): string {
         if (t.checks.length)
           out.push(
             '',
-            '| check | | detail |',
-            '| --- | --- | --- |',
+            '| check | tier | | detail |',
+            '| --- | --- | --- | --- |',
             ...t.checks.map(
-              (c) => `| \`${cell(c.check)}\` | ${c.pass ? 'pass' : '**FAIL**'} | ${cell(c.detail ?? '')} |`,
+              (c) =>
+                `| \`${cell(c.check)}\` | ${c.tier} | ${c.pass ? 'pass' : '**FAIL**'} | ${cell(c.detail ?? '')} |`,
             ),
           );
       }

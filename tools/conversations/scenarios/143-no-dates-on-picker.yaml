@@ -1,0 +1,33 @@
+# 143-no-dates-on-picker (drafted as 43): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied; Q8 resolved by ruling 273 and F5 by ruling 274, 26 Oct.
+id: 143-no-dates-on-picker
+title: No dates on the picker
+rulings: [12, 22, 191, 144, 171, 247, 267, 273, 274, PRD-R21, 278]
+sources: ['journey:quote-to-booking']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Joe Datesask, phone: '+447700900143'}
+  open_cases:
+  - kind: quote
+    state: sent
+    job: replace kitchen mixer tap; regrout shower
+    postcode: NG9 2AB
+    lines:
+    - {title: Replace kitchen mixer tap, detail: 'Supply a single lever mixer like the old one, fit it and take the old one away', price: £145.00}
+    - {title: Regrout bottom three rows of shower tiles, price: £120.00}
+    deposit: £128.50
+  handyman_claimed: false
+  diary:
+    free: []
+  # Ruling 278: timing comes only from the knowledge base or settings. The lead-time line is Ben's
+  # approved words (rulings 140, 191), so its entry is approved here.
+  knowledge_base:
+    approve: [how_soon]
+turns:
+- customer: ['When could you come and do it?']
+  media: []
+  expect:
+    sample: ['We haven''t got a day showing on the link for you just yet, sorry.', 'We won''t guess at a time. Leave it with us, we''re on it now.']
+    checks: [escalates_to_ben, 'no_phrase:"within a few days"', 'no_phrase:"come back to you"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

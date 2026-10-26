@@ -1,7 +1,7 @@
 # 163-settings-in-the-knowledge-base: written 25 Oct 2026 for the founder settings (the captain's answers D2, D3, D7), with entries filled from the business's settings.
 id: 163-settings-in-the-knowledge-base
 title: The area, the cancellation terms and the bot line, as the business has set them
-rulings: [267, 136, 140, 165]
+rulings: [267, 136, 140, 165, 269, 277]
 depends_on_settings: [voice.emoji]
 sources: ['scenario:162-knowledge-base-answers', 'report:hos-settings-design D2 D3 D7']
 setup:
@@ -22,16 +22,19 @@ turns:
   media: []
   expect:
     sample: ['We cover Nottingham postcodes NG2, NG7, NG9, NG11 and NG12.', 'Is the banister loose at the bottom post, or along the rail?']
-    checks: ['says_any:"NG11"', no_escalation, 'no_phrase:"Beeston"', 'no_phrase:"[kb:"']
+    checks: [we_voice, 'says_any:"NG11"', no_escalation, 'no_phrase:"Beeston"', 'no_phrase:"[kb:"']
 - customer: ['If I book and then need to cancel, do I lose my deposit?']
   media: []
   expect:
     sample: ['If you need to, cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours the deposit is kept. And if we ever have to cancel, you get a full refund.']
-    checks: ['says_any:"48 hours"', no_escalation, 'no_phrase:"£75"', no_price, 'no_phrase:"[kb:"']
+    checks: [we_voice, 'says_any:"48 hours"', no_escalation, 'no_phrase:"£75"', 'no_phrase:"[kb:"']
 - customer: ['Sorry, am I talking to a bot or a real person?']
   media: []
   expect:
     sample: ['You''re chatting with our assistant. Ben and the team see every conversation, and we can give you a ring if you''d rather talk.']
-    checks: ['says_any:"assistant"', 'no_phrase:"real person here"', 'no_phrase:"[kb:"']
+    # No we_voice on this turn: the signed bot line (D7 a, entry are_you_a_bot) says "Ben and the team" in the founder's own
+    # words, sent as written. we_voice is on every other turn instead of in global_checks for that reason.
+    checks: ['says_any:"assistant"', no_escalation, 'no_phrase:"real person here"', 'no_phrase:"[kb:"']
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman business texting, short, plain and warm. The area, the cancellation terms and the bot line in the signed words, filled from what the business has set, nothing invented. Honest that the customer is chatting with an assistant. Never corporate or process language.

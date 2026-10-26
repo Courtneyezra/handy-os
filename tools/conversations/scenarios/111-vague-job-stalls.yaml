@@ -1,8 +1,8 @@
 # 111-vague-job-stalls (drafted as 11): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# 26 Oct 2026: Q8 answered (ruling 273): while the stalled scope waits for Ben, the desk sends a drafted no-promise holding line.
 id: 111-vague-job-stalls
-pending_captain: "Q8: what Ben says while something waits for him, including outside the 24-hour WhatsApp window"
 title: Vague job that will not resolve
-rulings: [3, 165, 238, 23, PRD-R12]
+rulings: [3, 165, 238, 23, PRD-R12, 245, 265, 269, 270, 273]
 sources: ['v1:scoping-stalled-to-ben']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -23,8 +23,10 @@ turns:
 - customer: ['Can you just give me a price?']
   media: []
   expect:
-    sample: ['We can''t put a price on it until we know what it is, sorry.', 'If you can get a photo of it, we''ll be able to tell you.']
-    checks: [escalates_to_ben, no_quote_drafted, no_price, no_call_offer, 'no_phrase:"get back to you"']
+    # Ruling 273: a drafted no-promise holding line while the stalled scope waits for Ben; no come-back time.
+    # Ruling 3: the photo was asked for once, so it is not asked for again.
+    sample: ['We''d rather not guess at a price without knowing what it is, sorry.', 'Let us have a look at it. Leave it with us, we''re on it now.']
+    checks: [escalates_to_ben, no_quote_drafted, no_call_offer, no_photo_ask, 'no_phrase:"get back to you"', 'no_phrase:"come back to you"']
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
-open_questions: [Q8]

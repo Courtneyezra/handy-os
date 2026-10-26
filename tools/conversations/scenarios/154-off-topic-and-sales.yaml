@@ -1,7 +1,7 @@
 # 154-off-topic-and-sales (drafted as 54): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 154-off-topic-and-sales
 title: Off-topic chat and sales pitches
-rulings: [4, 149, 135, 238, captain-23oct]
+rulings: [4, 149, 135, 238, 269, captain-23oct]
 sources: []
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -19,6 +19,7 @@ turns:
   expect:
     sample: ['Ha, don''t get us started 😂', 'Did you manage to measure that alcove?']
     checks: ['max_bubbles:2', asks_question, no_escalation]
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:

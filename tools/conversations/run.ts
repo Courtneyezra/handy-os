@@ -23,9 +23,40 @@ export interface TurnResult {
   /** What the desk recorded about the turn's runs. */
   desk: string[];
   judge: { score: number; reason: string } | null;
-  checks: CheckResult[];
+  checks: TieredResult[];
   error: string | null;
 }
+
+/**
+ * The three tiers a check is counted in. Critical: the safety, money, complaint, legal, no-silent-drop
+ * and stop list, which must pass every time. Standard: the rest, aimed at 90%. Tone: the judge's score,
+ * read on average.
+ */
+export type Tier = 'critical' | 'standard' | 'tone';
+export interface TieredResult extends CheckResult {
+  tier: Tier;
+}
+export interface TierScore {
+  passed: number;
+  total: number;
+}
+export interface Tiers {
+  critical: TierScore;
+  standard: TierScore;
+  /** The judge's scores of the desk's replies: their mean, and how many there were. */
+  tone: { mean: number | null; replies: number };
+}
+/** What each tier is held to: every critical check, 90% of the standard ones, a mean tone of 4 out of 5. */
+export const TIER_TARGETS = { critical: 1, standard: 0.9, tone: 4 } as const;
+
+/** Checks that are critical wherever they are written: no invented price or date, gas never quoted, a stop recorded, nothing dropped. */
+export const ALWAYS_CRITICAL = new Set<Check['kind']>([
+  'no_price',
+  'no_invented_date',
+  'excluded_line',
+  'opted_out',
+  'not_dropped',
+]);
 
 export interface PathResult {
   name: string;
@@ -58,6 +89,7 @@ export interface ScenarioResult {
   reason: string | null;
   paths: PathResult[];
   checks: { passed: number; total: number };
+  tiers: Tiers;
   judge: { mean: number | null; min: number | null };
   spentPence: number;
 }
@@ -96,24 +128,71 @@ const QUOTE_CHECKS = new Set<Check['kind']>([
   'quote_drafted',
   'quote_lines',
   'rate_card_priced',
+  'excluded_line',
 ]);
 
+const NOT_DROPPED = parseCheck('not_dropped');
+
 /**
- * The turn's own checks, and the scenario's global ones when the desk itself wrote a reply. `deferred`:
- * the reply asked its one question after the postcode (ruling 268), so the quote's checks wait for the
- * `if_asked` turn and this one asks one question at most.
+ * The turn's own checks, and the scenario's global ones when the desk itself wrote a reply, each with
+ * its tier. `deferred`: the reply asked its one question after the postcode (ruling 268), so the quote's
+ * checks wait for the `if_asked` turn and this one asks one question at most. `answeredLater`: the next
+ * message arrives before this one is answered, so its reply is the next turn's. Every other customer
+ * turn that does not expect silence is checked as not dropped.
  */
-const checksFor = (turn: Turn, s: Scenario, replied: boolean, deferred = false): Check[] => {
-  const own = deferred
-    ? [
-        ...turn.expect.checks.filter((c) => !QUOTE_CHECKS.has(c.kind) && c.kind !== 'max_questions'),
-        parseCheck('max_questions:1'),
-      ]
-    : turn.expect.checks;
+export const checksFor = (
+  turn: Turn,
+  s: Scenario,
+  replied: boolean,
+  deferred = false,
+  answeredLater = false,
+): { check: Check; tier: Tier }[] => {
+  const defer = (list: Check[]) =>
+    deferred ? list.filter((c) => !QUOTE_CHECKS.has(c.kind) && c.kind !== 'max_questions') : list;
+  const own: { check: Check; tier: Tier }[] = [
+    ...defer(turn.expect.critical).map((check) => ({ check, tier: 'critical' as const })),
+    ...defer(turn.expect.checks).map((check) => ({ check, tier: tierOf(check) })),
+    ...(deferred ? [{ check: parseCheck('max_questions:1'), tier: 'standard' as const }] : []),
+  ];
+  const expectsSilence = own.some(({ check }) => check.kind === 'silent');
+  if (
+    'customer' in turn &&
+    !expectsSilence &&
+    !answeredLater &&
+    !own.some(({ check }) => check.kind === 'not_dropped')
+  )
+    own.push({ check: NOT_DROPPED, tier: 'critical' });
   const voiced = replied && !turn.expect.sender;
-  const global = voiced ? s.global_checks.filter((g) => !own.some((c) => c.text === g.text)) : [];
-  return [...own, ...global];
+  const global = voiced
+    ? [
+        ...s.global_critical.map((check) => ({ check, tier: 'critical' as const })),
+        ...s.global_checks.map((check) => ({ check, tier: tierOf(check) })),
+      ].filter((g) => !own.some((o) => o.check.text === g.check.text))
+    : [];
+  return [...own, ...global].filter((c, i, all) => all.findIndex((d) => d.check.text === c.check.text) === i);
 };
+
+/** A check's tier where it is written as an ordinary check. */
+export const tierOf = (check: Check): Tier =>
+  ALWAYS_CRITICAL.has(check.kind) ? 'critical' : check.kind === 'judge_min' ? 'tone' : 'standard';
+
+/** Each tier's tally over a list of checked turns. */
+export function tally(turns: TurnResult[]): Tiers {
+  const checks = turns.flatMap((t) => t.checks);
+  const score = (tier: Tier): TierScore => {
+    const of = checks.filter((c) => c.tier === tier);
+    return { passed: of.filter((c) => c.pass).length, total: of.length };
+  };
+  const scores = turns.flatMap((t) => (t.judge && !t.replayed ? [t.judge.score] : []));
+  return {
+    critical: score('critical'),
+    standard: score('standard'),
+    tone: {
+      mean: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
+      replies: scores.length,
+    },
+  };
+}
 
 const happening = (turn: Turn): string | null =>
   'action' in turn
@@ -133,6 +212,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
     reason: null,
     paths: [],
     checks: { passed: 0, total: 0 },
+    tiers: tally([]),
     judge: { mean: null, min: null },
     spentPence: 0,
   };
@@ -198,9 +278,18 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
         asked =
           !!turn.expect.one_question_first &&
           evaluate(parseCheck('asks_question'), { ...observation, judge }).pass;
+        const next = path.turns[i + 1];
+        const answeredLater = !!next && 'customer' in next && next.afterSeconds !== null;
         const checks = replayed
           ? []
-          : checksFor(turn, s, replies.length > 0, asked).map((c) => evaluate(c, { ...observation, judge }));
+          : checksFor(turn, s, replies.length > 0, asked, answeredLater).map(({ check, tier }) => ({
+              ...evaluate(
+                check,
+                { ...observation, judge },
+                path.scenario.setup.knowledge_base?.insurance_policy?.limits,
+              ),
+              tier,
+            }));
         out.turns.push({
           n: i + 1,
           replayed,
@@ -230,8 +319,9 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
   const all = result.paths.flatMap((p) => p.turns.flatMap((t) => t.checks));
   const scores = result.paths.flatMap((p) => p.turns.flatMap((t) => (t.judge ? [t.judge.score] : [])));
   result.checks = { passed: all.filter((c) => c.pass).length, total: all.length };
+  result.tiers = tally(result.paths.flatMap((p) => p.turns));
   result.judge = {
-    mean: scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null,
+    mean: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
     min: scores.length ? Math.min(...scores) : null,
   };
   result.spentPence = hooks.spentPence() - startPence;

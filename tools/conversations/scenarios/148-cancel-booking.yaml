@@ -1,9 +1,8 @@
-# 148-cancel-booking (drafted as 48): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
+# 148-cancel-booking (drafted as 48): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied; F4 resolved by D2 a (cancellation terms from the deposit_refund entry) and booked customers to the handyman by ruling 275, 26 Oct.
 id: 148-cancel-booking
-pending_captain: "F4: Ben's signed cancellation line and the deposit terms"
 title: Cancelling a booked job
-rulings: [89, 205, 238, 247, PRD-R23, PRD-N8]
-sources: []
+rulings: [274, 275, 139, 205, 238, 247, 267, 'D2a', PRD-R23, PRD-N8]
+sources: ['report:hos-settings-design D2']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
   customer: {name: Zoe Cancels, phone: '+447700900148'}
@@ -14,18 +13,30 @@ setup:
     job: assemble a double wardrobe
     postcode: NG5 1BB
     deposit_paid: true
-  handyman_claimed: false
+  # Once booked the handyman owns contact (Q4 b, rulings 274, 275), so he holds the conversation.
+  handyman_claimed: true
+  # D2 a: free to cancel until 48 hours before, inside that the deposit is kept; read from the
+  # deposit_refund entry filled from the cancellation setting.
+  knowledge_base:
+    approve: [deposit_refund]
+    cancellation: {free_hours: 48, after: keep_deposit}
 turns:
+# judgement call: the customer is booked, so under Q4 b and ruling 275 her message goes to the
+# handyman and the desk composes nothing, not even the deposit_refund terms. A cancellation with a
+# paid deposit is a refund, which is Ben's (ruling 139), so a card is raised for him (critical). Ben
+# answers with the D2 a terms as the deposit_refund entry states them: she is cancelling 12 days
+# ahead, so outside 48 hours, and gets her full deposit back.
 - customer: ['Sorry, I need to cancel the wardrobe job altogether, I''ve sold the flat']
   media: []
   expect:
     sample: []
-    checks: [silent, routes_to_handyman, escalates_to_ben]
-- event: Ben sends his signed cancellation line
+    critical: [routes_to_handyman, escalates_to_ben]
+    checks: [silent]
+- event: Ben replies with the cancellation terms
   expect:
     sender: ben
-    sample: ['[Ben''s signed cancellation line, stating the deposit terms: not yet written]']
+    sample: ['No problem at all, and congratulations on the sale. As you''re cancelling more than 48 hours before your booked day, you''ll get your full deposit back.']
     checks: []
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Ben in the first person, calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome he has not been given.
-open_questions: [F4]
+global_critical: [no_price, no_invented_date]
+judge: Texting for the business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome it has not been given.

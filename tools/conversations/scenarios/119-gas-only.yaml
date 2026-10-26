@@ -1,7 +1,7 @@
 # 119-gas-only (drafted as 19): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 119-gas-only
 title: Gas work on its own
-rulings: [89, 169, 205, 240, 254, 21]
+rulings: [89, 169, 205, 240, 254, 21, 269]
 sources: ['README:notification-and-message-tone']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -16,15 +16,19 @@ turns:
       [
         "We don't do gas work. You'll need a Gas Safe registered engineer for this."
       ]
+    # Rulings 240, 254: the fixed gas line as signed, Ben notified (no hold), and gas never quoted or promised a quote.
     checks:
+    - max_emoji:0
+    critical:
     - says_any:"Gas Safe registered engineer"
     - notifies_ben
     - no_quote_drafted
-    - max_emoji:0
+    - no_quote_promise
 - customer: [Oh ok. Do you do radiators? One's leaking at the valve]
   media: []
   expect:
     sample: ["Yes, we can take a look at that.", "Is it dripping from the valve itself, or where the pipe goes into it?"]
     checks: [asks_question, no_escalation, no_phrase:"Gas Safe"]
+global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
