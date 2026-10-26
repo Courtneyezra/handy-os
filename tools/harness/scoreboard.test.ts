@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { EVAL_HARNESS_TRACE, EvalScoreboard } from '@handy-os/contracts';
 import type { CaseReport } from '@handy-os/evals';
 import type { CheckResult } from '../conversations/checks';
-import type { PathResult, ScenarioResult, TurnResult } from '../conversations/run';
+import { tally, type PathResult, type ScenarioResult, type TurnResult } from '../conversations/run';
 import type { PersonaResult, SweepTurn } from '../conversations/sweep/play';
 import {
   failedIn,
@@ -62,6 +62,7 @@ const scenario = (id: string, paths: PathResult[], status?: ScenarioResult['stat
     paths,
     checks: { passed: all.filter((c) => c.pass).length, total: all.length },
     judge: { mean: 4, min: 4 },
+    tiers: tally(paths.flatMap((p) => p.turns)),
     spentPence: 1.5,
   };
 };

@@ -14,7 +14,7 @@ import { z } from 'zod';
 import type { SpendGuard } from '@handy-os/evals';
 import type * as ConversationRun from '../conversations/run';
 import type * as ConversationScenario from '../conversations/scenario';
-import { runScenario, type ScenarioResult } from '../conversations/run';
+import { runScenario, tally, type ScenarioResult } from '../conversations/run';
 import { loadScenarios, type Scenario } from '../conversations/scenario';
 import { playGolden } from './golden';
 import { goldenSetRun } from './cli';
@@ -39,6 +39,7 @@ it('waits for other lanes and retains their results after a runner rejects', asy
     paths: [],
     checks: { passed: 0, total: 0 },
     judge: { mean: null, min: null },
+    tiers: tally([]),
     spentPence: 0,
   };
   let release!: () => void;
@@ -125,6 +126,7 @@ it.each([false, true])('attributes only golden calls, including cleanup rejectio
       paths: [],
       checks: { passed: 0, total: 0 },
       judge: { mean: null, min: null },
+      tiers: tally([]),
       spentPence: hooks.spentPence(),
     };
   });
