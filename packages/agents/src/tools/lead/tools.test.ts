@@ -2260,6 +2260,37 @@ describe('the one photo ask', () => {
     expect(photoAskSpent(withPhoto(before, 1))).toBe(true);
   });
 
+  it.each([
+    "I can't take photos tonight, just give me a price",
+    'I cannot send photos tomorrow',
+    "I won't send photos later",
+    "I'm not able to take photos tonight",
+    'No, I will not send a video tomorrow',
+    'No photos tonight',
+    'Maybe tomorrow',
+    "I'll get a price later",
+  ])('allows description scoping after %s', (reply) => {
+    const messages = thread(['customer', 'A fence panel'], ['agent', ask], ['customer', reply]);
+    expect(photoAskSpent(messages)).toBe(true);
+    expect(
+      evidenceAskSpent({ thread: messages, brief: { category: 'fence_repair', fields: {}, questions: [] } }),
+    ).toBe(true);
+  });
+
+  it.each([
+    "I'll send one tonight",
+    'I will send a photo tomorrow',
+    'Going to take a video later',
+    'Will do later',
+    'I’ll share some pictures tonight',
+  ])('waits for an affirmative media promise: %s', (reply) => {
+    const messages = thread(['customer', 'A fence panel'], ['agent', ask], ['customer', reply]);
+    expect(photoAskSpent(messages)).toBe(false);
+    expect(
+      evidenceAskSpent({ thread: messages, brief: { category: 'fence_repair', fields: {}, questions: [] } }),
+    ).toBe(false);
+  });
+
   // Answer 19: a promise of photos gets one acknowledgement, then we wait until they write again.
   it('waits on a promise that photos are coming, until they write again without one', () => {
     const promised = thread(
