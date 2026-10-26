@@ -143,6 +143,10 @@ export interface Play {
   transcript: TranscriptLine[];
   /** What the setup put on record before the scenario's clock, in words. */
   setupNotes: string[];
+  /** For the sweep's reading of a turn: a read on the play's database, and the customer's party. */
+  peek<T extends Record<string, unknown>>(sql: string, params: unknown[]): Promise<T[]>;
+  businessId: string;
+  partyId(): string | null;
   close(): Promise<void>;
 }
 
@@ -963,6 +967,9 @@ async function preparePlay(
   return {
     transcript,
     setupNotes: notes,
+    peek: <T extends Record<string, unknown>>(sql: string, params: unknown[]) => database.admin<T>(sql, params),
+    businessId: business.businessId,
+    partyId: () => partyId,
     async turn(turn, next) {
       if ('unsupported' in turn) throw new UnplayableTurn(turn.unsupported);
       if ('customer' in turn) {
