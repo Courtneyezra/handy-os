@@ -1,10 +1,7 @@
 /**
- * The customer's reply about a call, read by the model (the captain, 26 Oct 2026, option (a)): ring
- * now, later with or without a time, at a time they state, a no, or not an answer. Eleven rounds of
- * word rules each found the next reply they misread ("Yes ring me after I finish dinner", "Give me a
- * buzz. Found the stopcock", "Yes please, it's not a good time", "The leak is around the base"), so
- * the reading is the model's and code keeps only the plain yes and the plain no (`plainCallReply`).
- * What the desk then does with it is `offerAnswerOf`'s, in code.
+ * Shared call-reply reader. The model interprets the customer's words; code handles plain replies,
+ * validates time excerpts and preserves explicit requests when reading fails. `offerAnswerOf` in
+ * the desk package owns mapping the reading to an action. See ../README.md#reading-call-replies.
  */
 import { z } from 'zod';
 import {
@@ -58,11 +55,9 @@ export interface CallReplyRead {
 }
 
 /**
- * The reply read once. A plain yes or no is read in code; with no offer standing a turn without a
- * word about a call is no answer; anything else goes to the model. The time it gives must be the
- * customer's own words, or it is dropped. When the model cannot read it, an explicit "ring me" is
- * never lost: time or deferral words ask when suits, otherwise it rings now. A customer who asks us to ring them is
- * rung even where the model read no answer (ruling 270).
+ * Read once per offer context. Time excerpts must be the customer's own words so the slot matcher
+ * cannot book an invented time. Failure and explicit-request floors follow the policy in
+ * ../README.md#reading-call-replies.
  */
 export async function readCallReply(
   client: ModelClient,
