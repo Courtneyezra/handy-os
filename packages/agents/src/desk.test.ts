@@ -25,7 +25,7 @@ import {
 import { DRAMA_PHONE, DRAMA_SECOND_PHONE } from '@handy-os/desk/testing';
 import { DESK_APPROVER, DESK_SENDER, type GateResult } from './gate';
 import { REGULATED_NOTICE_FACT, type CallOfferActs } from './desk';
-import { StubDoor, composerWrites, routerReading, scopingReading } from './testing';
+import { StubDoor, callRepliesRead, composerWrites, routerReading, scopingReading } from './testing';
 import { openedOn, TEST_KEY } from './test-support';
 
 const TAP = 'leaking kitchen tap';
@@ -926,14 +926,23 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     return () => new Date((t += 60_000));
   })();
 
-  /** A door that scopes the tap job and still has a job detail to ask on every turn. */
-  const offerDoor = (opts: ConstructorParameters<typeof StubDoor>[0] = {}) =>
+  /** A time for the call as the model reads one: the customer's own words for when. */
+  const atTime = (time: string) => ({ answer: 'at_time' as const, time });
+
+  /**
+   * A door that scopes the tap job and still has a job detail to ask on every turn. `replies` is how
+   * the model reads a reply about a call (`readCallReply`), by the customer's words.
+   */
+  const offerDoor = (
+    opts: ConstructorParameters<typeof StubDoor>[0] = {},
+    replies: Parameters<typeof callRepliesRead>[0] = {},
+  ) =>
     new StubDoor({
       now: tick,
       callOffer: callFirst(),
       ...opts,
       models: {
-        router: ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
+        router: callRepliesRead(replies, ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' })),
         specialist: ({ n }) =>
           scopingReading({
             facts: [
@@ -967,12 +976,15 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
   it('keeps a callback beside a discount on the legacy call path', async () => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'mixed-call' }));
-    const door = offerDoor({
-      callOffer: {
-        ...callFirst({ ringNow }),
-        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+    const door = offerDoor(
+      {
+        callOffer: {
+          ...callFirst({ ringNow }),
+          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+        },
       },
-    });
+      { 'Any discount? Can you ring me?': 'now' },
+    );
     const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips' });
     recordOffer(first.file, { at: NOW, turnId: null, nowOffered: true, slots: [] });
     door.store.put(first.file);
@@ -985,7 +997,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     'hands unsupported call time %s to a person without booking or repeating the question',
     async (text) => {
       const offer = callFirst();
-      const door = offerDoor({ callOffer: offer });
+      const door = offerDoor({ callOffer: offer }, { [text]: atTime(text) });
       await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
       await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
       const third = await door.message({ from: DRAMA_PHONE, text });
@@ -1005,7 +1017,10 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       reason: 'taken' as const,
       message: 'slot taken',
     }));
-    const door = offerDoor({ callOffer: callFirst({ bookSlot }) });
+    const door = offerDoor(
+      { callOffer: callFirst({ bookSlot }) },
+      { 'Wednesday at 11am': atTime('Wednesday at 11am') },
+    );
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     const third = await door.message({ from: DRAMA_PHONE, text: 'Wednesday at 11am' });
@@ -1079,36 +1094,51 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(next.file.callOffer ?? null).toBeNull();
   });
 
+  // The captain's accepted rules (26 Oct 2026): a customer who asks for a call is always rung; job
+  // information alone is never a callback request; only a stated time or a real deferral in the
+  // consenting sentence holds the ring back. The model's reading of each is scripted.
   it.each([
-    ['Yes please', true],
-    ['Yes please. Tomorrow would be better', false],
-    ["Yes please. In five minutes since I'm at work.", false],
-    ['Yes please. In five minutes would be ideal.', false],
-    ['Yes please. At 3pm if possible.', false],
-    ['Yes please. In five minutes if possible.', false],
-    ['Yes please. The leak started this afternoon.', false],
-    ['Yes please. It began an hour ago.', false],
-  ])('uses the shared timing decision for ordinary offers: %s', async (text, ring) => {
+    ['Yes please', null, 'ring'],
+    ['Yes please. The leak started this afternoon.', 'now', 'ring'],
+    ['Yes please. It began an hour ago.', 'now', 'ring'],
+    ['Give me a buzz. Found the stopcock', 'now', 'ring'],
+    ['Yes ring me, I switched it off before messaging', 'now', 'ring'],
+    ['Yes please. Tomorrow would be better', atTime('Tomorrow'), 'book'],
+    ['Yes please. At 3pm if possible.', atTime('At 3pm'), 'person'],
+    ["Yes please. In five minutes since I'm at work.", { answer: 'later', time: 'In five minutes' }, 'ask'],
+    ['Yes ring me after I finish dinner', { answer: 'later', time: 'after I finish dinner' }, 'ask'],
+    ["Yes please, it's not a good time", 'later', 'ask'],
+    ['The leak is around the base', 'not_an_answer', 'scope'],
+    ['This is a mixer tap', 'not_an_answer', 'scope'],
+  ] as const)('acts on the reading of a reply to an ordinary offer: %s', async (text, reading, outcome) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'timing-bridge' }));
-    const door = offerDoor({
-      callOffer: {
-        ...callFirst({ ringNow }),
-        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+    const offer = callFirst({ ringNow });
+    const door = offerDoor(
+      {
+        now: () => NOW,
+        callOffer: {
+          ...offer,
+          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+        },
       },
-    });
+      reading ? { [text]: reading } : {},
+    );
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     const offered = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     expect(offered.file.callOffer?.state).toBe('offered');
     const answer = await door.message({ from: DRAMA_PHONE, text });
-    if (!ring) {
-      const needsPerson = /Tomorrow would be better|At 3pm/.test(text);
-      if (needsPerson) {
-        expect(answer.received.join(' ')).toContain(DEFAULT_FIXED_LINES.callback_to_ben);
-        expect(answer.file.held.some((item) => item.exception === 'callback')).toBe(true);
-        expect(answer.file.callOffer?.state).toBe('declined');
-      } else expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
+    const said = answer.received.join(' ');
+    const callback = answer.file.held.some((item) => item.exception === 'callback');
+    expect(ringNow).toHaveBeenCalledTimes(outcome === 'ring' ? 1 : 0);
+    expect(offer.booked).toHaveLength(outcome === 'book' ? 1 : 0);
+    expect(callback).toBe(outcome === 'person');
+    expect(said.includes(DEFAULT_FIXED_LINES.callback_to_ben)).toBe(outcome === 'person');
+    expect(/When would suit you for a (?:quick )?call/.test(said)).toBe(outcome === 'ask');
+    // Job information goes on to scoping: the legacy lane leaves the offer standing and scopes the turn.
+    if (outcome === 'scope') {
+      expect(answer.file.callOffer?.state).toBe('offered');
+      expect(said).toMatch(/Is the replacement supplied\?|Thanks for that/);
     }
-    expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
   });
 
   it('offers a gas emergency the call and waits for consent on the legacy lane', async () => {
@@ -1326,16 +1356,23 @@ describe('the call offer (rulings 250, 258, 259)', () => {
           times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
         },
         models: {
-          router: ({ n }) =>
-            routerReading(
-              n === 1
-                ? {
-                    intent: 'quote_request',
-                    exception: 'callback',
-                    asks: [{ intent: 'asking_for_call', words: 'Could you call me?' }],
-                  }
-                : { turnKind: 'answer' },
-            ),
+          router: callRepliesRead(
+            {
+              'Could you call me?': 'now',
+              'Now please': 'now',
+              'Wednesday at 11am please': atTime('Wednesday at 11am'),
+            },
+            ({ n }) =>
+              routerReading(
+                n === 1
+                  ? {
+                      intent: 'quote_request',
+                      exception: 'callback',
+                      asks: [{ intent: 'asking_for_call', words: 'Could you call me?' }],
+                    }
+                  : { turnKind: 'answer' },
+              ),
+          ),
         },
       });
       const first = await door.message({ from: DRAMA_PHONE, text: 'Could you call me?' });
@@ -1358,7 +1395,10 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
   it('books the slot a customer picks, and says so in the fixed line', async () => {
     const offer = callFirst();
-    const door = offerDoor({ callOffer: offer, now: () => NOW });
+    const door = offerDoor(
+      { callOffer: offer, now: () => NOW },
+      { 'Wednesday at 11am please': atTime('Wednesday at 11am') },
+    );
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     const third = await door.message({ from: DRAMA_PHONE, text: 'Wednesday at 11am please' });
@@ -1377,7 +1417,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
   it('hands an unspecified future-day callback to Ben without booking a hidden slot', async () => {
     const offer = callFirst();
-    const door = offerDoor({ callOffer: offer, now: () => NOW });
+    const door = offerDoor({ callOffer: offer, now: () => NOW }, { '11am please': atTime('11am') });
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     const reply = await door.message({ from: DRAMA_PHONE, text: '11am please' });
@@ -1442,7 +1482,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
   it('tells them the slot is booked even when a message of theirs lands while the reply is being written', async () => {
     const offer = callFirst();
-    const door = offerDoor({ callOffer: offer });
+    const door = offerDoor({ callOffer: offer }, { '11am please': atTime('11am') });
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     const { file } = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     const pick = appendTurn(
@@ -1473,7 +1513,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
 
   it('holds the booked slot for a person to tell them when nothing can carry it', async () => {
     const offer = callFirst();
-    const door = offerDoor({ callOffer: offer });
+    const door = offerDoor({ callOffer: offer }, { '11am please': atTime('11am') });
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     door.gate.refuseWith = 'person_in_control';
@@ -1629,16 +1669,19 @@ describe('the call offer (rulings 250, 258, 259)', () => {
   });
 
   it('sends gas safety advice separately from handing an unconfirmed callback time to a person', async () => {
-    const door = offerDoor({
-      models: {
-        composer: ({ n, user }) =>
-          /smell gas/.test(user)
-            ? { error: 'the composer is down' }
-            : composerWrites(
-                n === 1 ? 'Thanks. Is it a mixer tap or two separate taps?' : 'Thanks for that.',
-              ),
+    const door = offerDoor(
+      {
+        models: {
+          composer: ({ n, user }) =>
+            /smell gas/.test(user)
+              ? { error: 'the composer is down' }
+              : composerWrites(
+                  n === 1 ? 'Thanks. Is it a mixer tap or two separate taps?' : 'Thanks for that.',
+                ),
+        },
       },
-    });
+      { 'Could you call me tomorrow instead? Also I can smell gas': atTime('tomorrow') },
+    );
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
     await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     const third = await door.message({

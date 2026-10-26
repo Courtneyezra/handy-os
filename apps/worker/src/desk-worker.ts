@@ -15,6 +15,7 @@ import {
   type ProductLinkReader,
   type Emergency,
   CALL_ONLY_ADVICE,
+  readCallReply,
 } from '@handy-os/agents';
 import {
   reconcilePendingSends,
@@ -46,13 +47,14 @@ import {
   raiseQuoteReview,
   threadHoldOfParty,
   asksForCall,
-  readOfferAnswer,
+  offerAnswerOf,
   raiseException,
   DEFAULT_FIXED_LINES,
   whichJobLine,
   emergencyDelivery,
   bookedLineText,
   type EnquiryLocation,
+  pickLineText,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { systemActor } from '@handy-os/contracts';
@@ -419,10 +421,16 @@ export async function workDeskQueue(
     if (!asksForCall(source.body)) return;
     const at = deps.now?.() ?? new Date();
     const slots = await withBusiness(db, context, (scope) => nextCallbackSlots(scope, at, 80));
-    const answer = readOfferAnswer(
+    const read = await readCallReply(client, {
+      text: source.body,
+      thread: `>> customer: ${source.body}`,
+      offered: 'none',
+    });
+    const answer = offerAnswerOf(
+      read.reply,
       source.body,
       { slots, nowOffered: true, slotMenuShown: true },
-      { now: at, callRead: true, emergency: true },
+      at,
     );
     if (answer?.kind === 'slot') {
       const booked = await withBusiness(db, context, async (scope) => {
@@ -480,7 +488,7 @@ export async function workDeskQueue(
             },
           )
         : { ok: false };
-    if (!called.ok)
+    if (!called.ok && (answer?.kind !== 'later' || answer.needsCallback))
       await withBusiness(db, context, async (scope) => {
         await claim?.assertCurrent(scope);
         await raiseException(scope, {
@@ -494,6 +502,40 @@ export async function workDeskQueue(
           at: deps.now?.() ?? new Date(),
         });
       });
+    if (answer?.kind === 'later') {
+      const [conversation] = await withBusiness(db, context, (scope) =>
+        scope.tx
+          .select({ partyId: schema.conversations.partyId })
+          .from(schema.conversations)
+          .where(
+            and(
+              eq(schema.conversations.businessId, scope.businessId),
+              eq(schema.conversations.id, source.conversationId),
+            ),
+          ),
+      );
+      if (!conversation?.partyId) throw new Error('the callback conversation has no customer');
+      await sendMessage(
+        db,
+        context,
+        {
+          sender: 'system.case_router',
+          approver: systemActor('case_router'),
+          toPartyId: conversation.partyId,
+          preparedThrough: await withBusiness(db, context, (scope) =>
+            customerInputSequence(scope, conversation.partyId!),
+          ),
+          channel: emergencyDelivery({ channel: source.channel, advice: '' }).channel,
+          body: pickLineText([], false),
+          idempotencyKey: `emergency_callback:${turnId}:pick`,
+        },
+        {
+          providers: deps.providers,
+          now: deps.now,
+          ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+        },
+      );
+    }
   };
   const queueDeps: QueueDeps = {
     classifyCommunication: (turnId, claim) =>

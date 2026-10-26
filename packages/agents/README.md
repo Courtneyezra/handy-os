@@ -55,6 +55,25 @@ its own, `apps/worker/src/quote-draft.ts`) and the file meets the
 held. With the lead agent wired, sent-quote questions follow [the lead-agent path](#the-lead-agent-wp3). The [media guide](../../docs/object-storage.md) owns stored-media description routing.
 Transcription is handed to the layer as a route; the call bridge belongs to `packages/comms`.
 
+## Reading call replies
+
+`src/call-reply.ts` owns the shared reading for ordinary offers, direct requests and emergencies;
+`offerAnswerOf` in `@handy-os/desk` maps that reading to an action and resolver slot. Customer-facing
+rules belong to the [product guide](../../README.md#notification-and-message-tone).
+
+Plain yes/no replies are read in code. Other replies go to a structured router-model call with the
+marked customer message, thread and offer context. With no outbound call offered, messages without
+call words skip the model. A model time excerpt must occur in the customer's message; an unsourced
+`at_time` excerpt becomes `later`. Explicit call requests read as `not_an_answer` become `later` if
+recognized time or deferral words occur, otherwise `now`.
+
+On provider failure, refusal or unparseable output, an explicit call request with recognized time
+or deferral words asks when suits and raises Ben's callback card; without those words it becomes
+`now`. Other failed readings return no answer. The recognized fallback vocabulary lives in
+`RE_DEFERRED_CALL` in `src/call-reply.ts`. An ordinary model-read `later` asks when suits without
+raising that fallback card. Regressions are in `src/call-reply.test.ts`, `src/desk.test.ts`,
+`src/turn/desk-turn.test.ts` and the worker's `src/call-first.test.ts`.
+
 ## The quote agent (WP5)
 
 `runQuoteAgent` (`src/quoting/quote-agent.ts`) drafts a scoped job's quote in one structured call on

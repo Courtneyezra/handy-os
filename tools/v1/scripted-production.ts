@@ -4,7 +4,7 @@
  * in rounds of its tool loop. No model is called.
  */
 import { CASE_ROUTER_SYSTEM, noteModelCall, type AgentMessage, type ModelClient } from '@handy-os/agents';
-import { routerReading, type FakeModelClient } from '@handy-os/agents/testing';
+import { callRepliesRead, routerReading, type FakeModelClient } from '@handy-os/agents/testing';
 
 /** The case router's reading of a plain enquiry: a new case, read with confidence. */
 export const enquiryReading = {
@@ -16,8 +16,13 @@ export const enquiryReading = {
 };
 
 /** The router role's answer: the case router's reading by its prompt, the lane router's otherwise. */
-export const routerScript = (call: { system: string }) =>
-  call.system === CASE_ROUTER_SYSTEM ? enquiryReading : routerReading();
+export const routerScript = callRepliesRead(
+  {
+    'Need a handyman for a few bits, can you call me? No photos or further description available. Job location NG1 1AA.':
+      'now',
+  },
+  (call) => (call.system === CASE_ROUTER_SYSTEM ? enquiryReading : routerReading()),
+);
 
 /** The lead agent's rounds: `tools` on the customer's turn, then the closing answer once they have run. */
 export const leadScript =

@@ -113,7 +113,7 @@ describe('the V1 journeys on the stub door', () => {
     120_000,
   );
 
-  it('rings Ben after the web-form customer accepts the call offer', async () => {
+  it('rings Ben when the web-form customer requests a call', async () => {
     const isolated = await createTestDatabase();
     try {
       const seeded = (await seedTestBusinesses(isolated.db)).first;

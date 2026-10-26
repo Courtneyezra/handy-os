@@ -30,3 +30,30 @@ turns:
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"Ben will"']
 global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. The call is offered once the jobs are described (several jobs, ruling 270), before any photo ask, and a yes rings now.
+# Replies to the standing offer that word rules misread (the captain, 26 Oct 2026): only a stated time or a
+# real deferral in the consenting sentence holds the ring back, and job information alone is no answer.
+branches:
+- name: Yes, but not now
+  from_turn: 2
+  turns:
+  - customer: ["Yes please, it's not a good time"]
+    media: []
+    expect:
+      sample: [When would suit you for a quick call?]
+      checks: [no_call_placed, asks_question]
+- name: Yes, after dinner
+  from_turn: 2
+  turns:
+  - customer: [Yes ring me after I finish dinner]
+    media: []
+    expect:
+      sample: [When would suit you for a quick call?]
+      checks: [no_call_placed, asks_question]
+- name: Job information only
+  from_turn: 2
+  turns:
+  - customer: [The leak is around the base]
+    media: []
+    expect:
+      sample: ['Thanks, that helps.', 'Could you send us a photo of the tap so we can see where it drips?']
+      checks: [no_call_placed, no_escalation, not_dropped]

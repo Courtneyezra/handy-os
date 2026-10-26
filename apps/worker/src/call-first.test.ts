@@ -5,6 +5,8 @@ import {
   boundedScope,
   StubDoor,
   FakeModelClient,
+  callRepliesRead,
+  callReplySource,
   composerWrites,
   routerReading,
   scopingReading,
@@ -101,7 +103,11 @@ async function write(phone: string, text: string, business = seeded.first) {
 }
 const models = () =>
   new FakeModelClient({
-    router: ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
+    // How the model reads a reply about a call (`readCallReply`); the lane router's reading otherwise.
+    router: callRepliesRead(
+      { 'The first one please': { answer: 'at_time', time: 'The first one' } },
+      ({ n }) => routerReading(n === 1 ? {} : { turnKind: 'answer' }),
+    ),
     specialist: ({ n }) =>
       scopingReading({
         facts: [
@@ -296,12 +302,16 @@ describe('production call-first', () => {
   it('persists request action evidence for booked callbacks and emergency voice initiation', async () => {
     const phone = `+447700900${n++}`;
     const client = new FakeModelClient({
-      router: () =>
-        routerReading({
+      // The customer's pick of a day and time is read as the time they state for the call.
+      router: (call) => {
+        const said = callReplySource(call);
+        if (said !== null) return { answer: 'at_time', time: said };
+        return routerReading({
           intent: 'quote_request',
           exception: 'callback',
           asks: [{ intent: 'asking_for_call', words: 'Can you call me about a new repair job?' }],
-        }),
+        });
+      },
     });
     const lead = await write(phone, 'Can you call me about a new repair job?');
     await work(client);
@@ -397,6 +407,35 @@ describe('production call-first', () => {
     expect(client.calls.filter((call) => call.role !== 'router')).toEqual([]);
   });
 
+  it.each([
+    ['Can you ring me tomorrow afternoon?', true],
+    ['Can you ring me, but not now?', true],
+    ['Call me in ten minutes', true],
+    ['Can you ring me tomorrow afternoon?', false],
+  ] as const)('asks when suits for a deferred emergency call: %s (model fails: %s)', async (text, fails) => {
+    const phone = `+447700900${n++}`;
+    const arrived = await write(phone, 'Emergency: water is pouring out and I cannot stop it.');
+    await work(new FakeModelClient({ router: () => routerReading() }));
+    const before = voice.placed.length;
+    await write(phone, text);
+    await work(
+      new FakeModelClient({
+        router: (call) =>
+          callReplySource(call) !== null
+            ? fails
+              ? { error: 'provider down' }
+              : { answer: 'not_an_answer', time: '' }
+            : routerReading(),
+      }),
+    );
+    expect(voice.placed.slice(before)).toEqual([]);
+    expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
+      'When would suit you for a quick call?',
+    );
+    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+    expect(stored?.file.held.some((item) => item.exception === 'callback')).toBe(fails);
+  });
+
   it('pushes an emergency outside normal hours to ring us, and rings Ben only when they ask us to ring (rulings 256, 279)', async () => {
     const previous = at;
     at = new Date('2026-10-06T21:00:00Z');
@@ -414,8 +453,12 @@ describe('production call-first', () => {
         (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))?.file
           .callOffer,
       ).toMatchObject({ state: 'offered', emergency: true });
-      await write(phone, 'Yes please ring me');
-      await work(client);
+      await write(phone, 'Give me a buzz. Found the stopcock');
+      await work(
+        new FakeModelClient({
+          router: (call) => (callReplySource(call) !== null ? { error: 'provider down' } : routerReading()),
+        }),
+      );
       expect(voice.placed.slice(before)).toMatchObject([{ to: '+441632960811', from: '+447700900996' }]);
       expect(
         (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))?.file
@@ -1367,7 +1410,14 @@ it('replays a committed emergency callback using the durable slot for its record
   const proposed: string[] = [];
   const door = new StubDoor({
     now: () => replayAt,
-    models: { router: () => routerReading() },
+    models: {
+      router: callRepliesRead({
+        'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?': {
+          answer: 'at_time',
+          time: 'tomorrow afternoon',
+        },
+      }),
+    },
     ringUs: async () => seeded.first.businessPhone,
     emergencyCard: async () => {},
     callOffer: {

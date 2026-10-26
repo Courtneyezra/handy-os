@@ -1059,7 +1059,7 @@ including its variables, retain their punctuation.
   the agent's judgement. When offered, it comes once the customer has described every job they want
   done and is not still listing more, never on the first reply to an enquiry (rulings 250, 258). A
   customer request uses the existing call-offer and callback path; it does not bypass the
-  standing-offer consent reader. It offers a call when the scoping question budget is spent.
+  shared call-reply reader. It offers a call when the scoping question budget is spent.
   Text-only preference, a customer who has already spoken to a person (ruling 259), or an offer
   already made in the conversation, on any of its cases, suppresses another offer; a customer who
   turned the offer down is offered it again only when they ask. Inside working hours the offer is
@@ -1075,8 +1075,13 @@ including its variables, retain their punctuation.
   callback queue. A time without a day can match only today; a future callback needs a customer-selected day.
   A confirmed booking can name its time.
   Call offers and their nudge ask only about a call, without a photos alternative.
-  Ordinary calls bridge only after the customer agrees with no timing words beside the yes; timing
-  words lead to arranging a callback. No call is offered on a bare greeting.
+  The reply is read as ring now, later, at a stated time, declined, or not an answer. An agreement
+  or request rings now within ordinary call hours unless the consenting sentence states a time or
+  defers the call; job updates beside it do not defer it, and job information alone never requests
+  a callback. A deferral without a bookable time asks when suits. Unsupported timing qualifiers
+  such as “before 3pm”, “Tuesday next week” or “this weekend” reach Ben instead of booking a guessed
+  slot. No call is offered on a bare greeting. The [agents guide](packages/agents/README.md#reading-call-replies)
+  owns the reader and its failure policy.
   An offer is left when the next customer reply does not take it, so a later yes to a scoping
   question does not accept that offer; an emergency's too, now that scoping goes on after it.
 - Once the facts support a draft, a price request produces the draft and queues handyman review

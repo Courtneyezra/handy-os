@@ -136,7 +136,8 @@ import {
   partyOf,
   photosWaitForOffer,
   pickLineText,
-  readOfferAnswer,
+  offerAnswerOf,
+  callOfferedAs,
   recordAskedAfterDecline,
   recordDeclined,
   recordFact,
@@ -188,6 +189,8 @@ import {
   type KbRow,
   type ModelCallRecord,
   type OfferAnswer,
+  type CallOfferedAs,
+  type CallReply,
   type Party,
   type Proposal,
   type RenderedBubble,
@@ -253,6 +256,8 @@ import { emptyKb, type KbReader } from './tools/knowledge';
 import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
 import { plainAcknowledgement, safetyEmergencyIn } from './router/case/belts';
 import { CALL_ONLY_ADVICE, coveredByCall, emergencyIn, type Emergency } from './emergency';
+import { readCallReply, type CallReplyRead } from './call-reply';
+import { threadFor } from './router/prompt';
 import { leadDeskTurn, type LeadDeskDeps } from './turn/desk-turn';
 import type { LeadTrigger } from './tools/lead/types';
 
@@ -440,6 +445,8 @@ interface RunContext {
   pickerOnly: boolean;
   /** Why the case router sent the message to Ben first (`TurnOptions.escalation`); empty when it did not. */
   escalation: readonly RouterEscalation[];
+  /** The customer's reply about a call as read this turn, once for each way a call stood (`Desk.callReply`). */
+  callReplies?: Map<CallOfferedAs, Promise<CallReplyRead>>;
 }
 
 /** How a raise site holds an item beyond its kind and reason (`Desk.holdFor`). */
@@ -523,6 +530,96 @@ export class Desk implements DeskLike {
   }
 
   /**
+   * The customer's reply about a call, read by the model (`readCallReply`; the captain, 26 Oct 2026),
+   * once a turn for each way a call stood. Its model call is the turn's.
+   */
+  private callReplyRead(
+    file: CaseFile,
+    turn: Turn,
+    client: ModelClient,
+    calls: ModelCallRecord[],
+    ctx: RunContext,
+    offered: CallOfferedAs,
+  ): Promise<CallReplyRead> {
+    ctx.callReplies ??= new Map();
+    const known = ctx.callReplies.get(offered);
+    if (known) return known;
+    const read = readCallReply(client, {
+      text: turn.body,
+      thread: threadFor(file, turn),
+      offered,
+      media: turn.media.length > 0,
+    }).then((r) => {
+      if (r.call) calls.push(r.call);
+      if (r.by === 'fallback')
+        this.log('call reply: the model could not read it, so nobody is rung on a guess');
+      return r;
+    });
+    ctx.callReplies.set(offered, read);
+    return read;
+  }
+
+  private async callReply(
+    file: CaseFile,
+    turn: Turn,
+    client: ModelClient,
+    calls: ModelCallRecord[],
+    ctx: RunContext,
+    offered: CallOfferedAs,
+  ): Promise<CallReply | null> {
+    return (await this.callReplyRead(file, turn, client, calls, ctx, offered)).reply;
+  }
+
+  /**
+   * A customer who asks us to ring them, with no offer standing, is rung (ruling 270: "a customer who
+   * asks for a call is always rung"; golden conversation 129): now where a call can ring, at the time
+   * they state by booking its free slot, and asked when suits where they put it off. Null when the turn
+   * asks for no call, or asks for one now outside call hours, which the lead answers by offering the
+   * next working morning (golden conversation 130).
+   */
+  private async askedCallTurn(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    ctx: RunContext,
+    client: ModelClient,
+    calls: ModelCallRecord[],
+    deps: CallOfferDeps & { acts?: CallOfferActs },
+    route: Route | null,
+  ): Promise<{ answer: OfferAnswer; line: FixedLine; note: string | null } | null> {
+    if (turn.channel !== 'whatsapp' && turn.channel !== 'sms') return null;
+    if (party.prefersText || party.role === 'internal') return null;
+    if (!asksForCall(turn.body) && !route?.exceptions.includes('callback')) return null;
+    const reply = await this.callReply(file, turn, client, calls, ctx, 'none');
+    if (!reply || reply.kind === 'declined' || reply.kind === 'not_an_answer') return null;
+    const at = this.now();
+    const canRing = await deps.times.nowCanRing(at);
+    if (reply.kind === 'now' && !canRing) return null;
+    // No times were shown them, so a time with no day named is today's ("ring me at 3").
+    const candidates = await deps.times.nextSlots(at, true);
+    const read = offerAnswerOf(
+      reply,
+      turn.body,
+      { slots: candidates.ok ? candidates.slots : [], nowOffered: true, slotMenuShown: false },
+      at,
+    );
+    if (!read || read.kind === 'declined') return null;
+    const answer: OfferAnswer = read.kind === 'yes' ? { kind: 'now' } : read;
+    const offer =
+      file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: canRing, slots: [] });
+    offer.state = 'offered';
+    offer.nowOffered = canRing;
+    const taken = await this.callOfferTurn(file, turn, party, deps, {
+      answer,
+      scoping: null,
+      turnKind: 'question',
+      stillListing: false,
+      busy: false,
+    });
+    return taken.line ? { answer, line: taken.line, note: taken.note } : null;
+  }
+
+  /**
    * The call offer on one customer turn (rulings 250, 258, 259). An answer to a standing offer is
    * acted on: a requested clock time matching a resolver candidate is booked; consent rings
    * where a call can ring. Hidden future slots require a customer-selected day. Otherwise ask
@@ -555,10 +652,13 @@ export class Desk implements DeskLike {
     }
     let a = opts.answer;
     if (offer?.state === 'offered' && a && a.kind !== 'declined') {
-      const humanCallback = async (why: string) => {
+      const holdCallback = (why: string) => {
         const open = file.held.find((item) => item.exception === 'callback');
         if (open) noteOnItem(file, open.id, { note: `call requested: ${turn.body}` });
         else this.holdFor(file, 'callback', `callback: ${why}`, { turn, asked: turn.body });
+      };
+      const humanCallback = async (why: string) => {
+        holdCallback(why);
         recordDeclined(offer, at, 'callback handed to a person', turn.id);
         return { line: await this.line('callback_to_ben'), pending: null, note: why };
       };
@@ -624,8 +724,10 @@ export class Desk implements DeskLike {
         }
         return timesAgain(`a call now could not ring (${rung.detail})`);
       }
-      if (a.kind === 'later')
+      if (a.kind === 'later') {
+        if (a.needsCallback) holdCallback('the customer requested a call time to arrange');
         return timesAgain(`the customer requested a call time to arrange: ${turn.body.trim()}`);
+      }
       return timesAgain(
         !canRing
           ? 'a yes to the call when no call can ring now'
@@ -1360,7 +1462,7 @@ export class Desk implements DeskLike {
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, calls);
     if (capped) return capped;
 
-    const emergencyAnswered = await this.emergencyTurn(file, turn, party, ctx, calls, runId);
+    const emergencyAnswered = await this.emergencyTurn(file, turn, party, ctx, client, calls, runId);
     if (emergencyAnswered) return emergencyAnswered;
 
     // Gas is answered, never held (rulings 240, 254): the router reads gas words as safety, but with
@@ -1464,11 +1566,12 @@ export class Desk implements DeskLike {
       (classifiedRoute?.exceptions ?? []).every((exception) => exception === 'money') &&
       !(
         file.callOffer?.state === 'offered' &&
-        readOfferAnswer(turn.body, file.callOffer, {
-          callRead: asksForCall(turn.body),
-          media: turn.media.length > 0,
-          now: this.now(),
-        })
+        offerAnswerOf(
+          await this.callReply(file, turn, client, calls, ctx, callOfferedAs(file.callOffer)),
+          turn.body,
+          file.callOffer,
+          this.now(),
+        )
       )
     ) {
       for (const request of file.requests?.filter(
@@ -1531,12 +1634,54 @@ export class Desk implements DeskLike {
       }
       const offerDeps = (await this.callOfferSwitch()).deps;
       const offer = file.callOffer;
+      const recordAnswer = (answer: OfferAnswer, rationale: string) =>
+        this.recordLeadDecisions(
+          ctx,
+          file,
+          { turnId: turn.id, runId, jobId: ctx.jobId ?? file.contactJobId ?? null, configVersion: 0 },
+          [
+            {
+              action: 'turn.call_answer',
+              tool: null,
+              arguments: { answer: answer.kind },
+              autonomy: 'auto',
+              rationale,
+              step: 1,
+            },
+          ],
+        );
+      if (offerDeps && offer?.state !== 'offered') {
+        const asked = await this.askedCallTurn(
+          file,
+          turn,
+          party,
+          ctx,
+          client,
+          calls,
+          offerDeps,
+          classifiedRoute,
+        );
+        if (asked) {
+          await recordAnswer(asked.answer, 'the customer asked us to ring them');
+          return withVoiceFallback(
+            await this.offerLineAlone(
+              file,
+              party,
+              turn,
+              ctx,
+              asked.line,
+              this.nothing(file, party.personId, runId, calls, asked.note ?? 'call request answered'),
+            ),
+          );
+        }
+      }
       if (offerDeps && offer?.state === 'offered') {
-        const answer = readOfferAnswer(turn.body, offer, {
-          callRead: asksForCall(turn.body),
-          media: turn.media.length > 0,
-          now: this.now(),
-        });
+        const answer = offerAnswerOf(
+          await this.callReply(file, turn, client, calls, ctx, callOfferedAs(offer)),
+          turn.body,
+          offer,
+          this.now(),
+        );
         if (answer?.kind === 'declined') recordDeclined(offer, this.now(), answer.why, turn.id);
         // An offer is answered by the reply that follows it: a reply that does not take it leaves it
         // (ruling 266, "a no or no answer goes on to photos"), so a later "yes" to another question
@@ -1545,21 +1690,7 @@ export class Desk implements DeskLike {
         else if (!answer)
           recordDeclined(offer, this.now(), 'left: the customer replied without taking the call', turn.id);
         else if (answer) {
-          await this.recordLeadDecisions(
-            ctx,
-            file,
-            { turnId: turn.id, runId, jobId: ctx.jobId ?? file.contactJobId ?? null, configVersion: 0 },
-            [
-              {
-                action: 'turn.call_answer',
-                tool: null,
-                arguments: { answer: answer.kind },
-                autonomy: 'auto',
-                rationale: 'the customer accepted the call offer',
-                step: 1,
-              },
-            ],
-          );
+          await recordAnswer(answer, 'the customer accepted the call offer');
           const taken = await this.callOfferTurn(file, turn, party, offerDeps, {
             answer,
             scoping: null,
@@ -1909,11 +2040,12 @@ export class Desk implements DeskLike {
     const offerAnswer: OfferAnswer | null = standingOffer
       ? priceBeforeCall(file, turn)
         ? { kind: 'declined', why: 'they asked for a price with the basic job and location supplied' }
-        : readOfferAnswer(turn.body, standingOffer, {
-            callRead: route.exceptions.includes('callback'),
-            media: turn.media.length > 0,
-            now: this.now(),
-          })
+        : offerAnswerOf(
+            await this.callReply(file, turn, client, calls, ctx, callOfferedAs(standingOffer)),
+            turn.body,
+            standingOffer,
+            this.now(),
+          )
       : null;
     if (standingOffer && offerAnswer?.kind === 'declined')
       recordDeclined(standingOffer, this.now(), offerAnswer.why, turn.id);
@@ -4514,6 +4646,7 @@ export class Desk implements DeskLike {
     turn: Turn,
     party: Party,
     ctx: RunContext,
+    client: ModelClient,
     calls: ModelCallRecord[],
     runId: string,
   ): Promise<DeskResult | null> {
@@ -4532,15 +4665,17 @@ export class Desk implements DeskLike {
       turn.channel !== 'form' && file.callOffer?.state === 'offered' && file.callOffer.emergency
         ? file.callOffer
         : null;
+    // After the push to ring us, only a turn asking us to ring them takes it: the reading is told no
+    // call was offered (`callOfferedAs`), so a yes to something else never rings.
     const answer = standing
-      ? readOfferAnswer(turn.body, standing, {
-          emergency: true,
-          callRead: asksForCall(turn.body),
-          media: turn.media.length > 0,
-          now: this.now(),
-        })
+      ? offerAnswerOf(
+          await this.callReply(file, turn, client, calls, ctx, callOfferedAs(standing)),
+          turn.body,
+          standing,
+          this.now(),
+        )
       : null;
-    const accepted = !!answer && answer.kind !== 'declined' && (!standing?.ringUs || asksForCall(turn.body));
+    const accepted = !!answer && answer.kind !== 'declined';
     if (!accepted && standing?.ringUs)
       recordDeclined(standing, this.now(), 'left: they did not ask us to ring them', turn.id);
     if (!accepted && !fresh) return null;
@@ -4561,10 +4696,19 @@ export class Desk implements DeskLike {
           fresh ? 'emergency_callback' : undefined,
         );
       const candidates = await offerDeps.times.nextSlots(at, true);
-      const requested = readOfferAnswer(
+      const read = await this.callReplyRead(
+        file,
+        turn,
+        client,
+        calls,
+        ctx,
+        standing ? callOfferedAs(standing) : 'none',
+      );
+      const requested = offerAnswerOf(
+        read.reply,
         turn.body,
         { slots: candidates.ok ? candidates.slots : [], nowOffered: true, slotMenuShown: true },
-        { callRead: asksForCall(turn.body), emergency: true, now: at },
+        at,
       );
       if (requested && requested.kind !== 'yes' && requested.kind !== 'now') {
         const offer =
