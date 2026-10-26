@@ -128,7 +128,7 @@ export function mountKnowledge(ctx: OpsContext): void {
         id,
         reviewed,
         partyActor(principal.partyId),
-        (_signs, topic) => can(principal, kbApproveCapability(topic)),
+        (_signs, topic, key) => can(principal, kbApproveCapability(topic, key)),
         now,
       ),
     );

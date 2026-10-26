@@ -8,12 +8,16 @@
  * made from the setting, the value asked for and the value it replaces. A save must bring that key,
  * so it is the value that was previewed, over the value that was there when it was.
  *
- * Deposit and pay share are shown and not changed here: they need a co-sign (Ben's, or a second
- * staff signer's), which comes with the co-sign in the queue.
+ * Co-sign persistence and eligibility are documented in packages/desk/README.md under
+ * "Founder setting changes waiting for a co-sign".
  */
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import {
+  areaWords,
+  cancellationWords,
   FOUNDER_SETTING_EDITS,
+  FOUNDER_SETTINGS,
   refundAssignee,
   type Actor,
   type FounderSettingEdit,
@@ -21,7 +25,20 @@ import {
   type FounderSettingPreview,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { readRefundLimit, refundedOnJob, setRefundLimit } from '@handy-os/desk';
+import {
+  closeProposal,
+  lockProposal,
+  proposeSettingChange,
+  readCancellationPolicy,
+  readRefundLimit,
+  readServiceArea,
+  refundedOnJob,
+  setCancellationPolicy,
+  setRefundLimit,
+  setServiceArea,
+  type CosignSigner,
+} from '@handy-os/desk';
+import { depositFor, loadPaymentTerms, paymentPlan, paymentTermsOf, pricedLine } from '@handy-os/money';
 import {
   flexTierPrices,
   labourAtRate,
@@ -35,6 +52,7 @@ import {
   loadEmergencyRate,
   loadFlexConfig,
   loadPriceCard,
+  loadPricingSettings,
   loadServiceOptionsConfig,
   loadWelcomeGiftConfig,
   setPricingSetting,
@@ -73,7 +91,14 @@ interface Editable<K extends FounderSettingEditId> {
   check(edit: FounderSettingEdit<K>, current: FounderSettingEdit<K>): string[];
   changes(before: FounderSettingEdit<K>, after: FounderSettingEdit<K>): Change[];
   effects?(scope: BusinessScope, edit: FounderSettingEdit<K>): Promise<{ quotes: Quote[]; notes: string[] }>;
-  apply(scope: BusinessScope, edit: FounderSettingEdit<K>, by: Actor, reason: string | null): Promise<void>;
+  /** `cosignedBy` is the person who co-signed it, where the setting needs a co-sign. */
+  apply(
+    scope: BusinessScope,
+    edit: FounderSettingEdit<K>,
+    by: Actor,
+    reason: string | null,
+    cosignedBy?: Actor | null,
+  ): Promise<void>;
 }
 
 const changed = (label: string, before: string, after: string): Change[] =>
@@ -493,12 +518,133 @@ const refundLimit: Editable<'refund_limit'> = {
   },
 };
 
+/** The worked job the deposit and pay share are shown on: £200 of labour and £40 of materials. */
+const WORKED_JOB = [pricedLine('carpentry', 'labour', 20_000), pricedLine('carpentry', 'materials', 4_000)];
+const percentOf = (bps: number) => Math.round(bps) / 100;
+
+const deposit: Editable<'deposit'> = {
+  async current(scope) {
+    const terms = await loadPaymentTerms(scope);
+    return {
+      labourPercent: Math.round(percentOf(terms.depositLabourBps)),
+      payInFullPercent: Math.round(percentOf(terms.payInFullDiscountBps)),
+    };
+  },
+  check: () => [],
+  changes: (before, after) => [
+    ...changed('Deposit on labour', `${before.labourPercent}%`, `${after.labourPercent}%`),
+    ...changed('Off for paying in full', `${before.payInFullPercent}%`, `${after.payInFullPercent}%`),
+  ],
+  async effects(scope, edit) {
+    const before = await this.current(scope);
+    const terms = (e: FounderSettingEdit<'deposit'>) => paymentTermsOf(e.labourPercent, e.payInFullPercent);
+    const full = (e: FounderSettingEdit<'deposit'>) =>
+      paymentPlan(WORKED_JOB, 'pay_in_full', terms(e)).totalGrossPence;
+    return {
+      quotes: [
+        {
+          title: 'Deposit on a £240 job, £200 of it labour',
+          beforePence: depositFor(WORKED_JOB, terms(before)),
+          afterPence: depositFor(WORKED_JOB, terms(edit)),
+        },
+        { title: 'The same job paid in full', beforePence: full(before), afterPence: full(edit) },
+      ],
+      notes: [
+        'All of the materials always come with the deposit. A checkout already opened keeps the terms it was opened under.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason, cosignedBy) {
+    await setPricingSetting(scope, 'depositPercent', edit.labourPercent, by, reason, cosignedBy);
+    await setPricingSetting(scope, 'payInFullDiscountPercent', edit.payInFullPercent, by, reason, cosignedBy);
+  },
+};
+
+const payShare: Editable<'pay_share'> = {
+  async current(scope) {
+    return { percent: Math.round((await loadPricingSettings(scope)).settings.handymanLabourSharePercent) };
+  },
+  check: () => [],
+  changes: (before, after) => changed('Handyman pay share', `${before.percent}%`, `${after.percent}%`),
+  async effects(scope, edit) {
+    const before = await this.current(scope);
+    return {
+      quotes: [
+        {
+          title: 'The handyman’s pay on £200 of labour',
+          beforePence: Math.round((20_000 * before.percent) / 100),
+          afterPence: Math.round((20_000 * edit.percent) / 100),
+        },
+      ],
+      notes: ['A quote already approved keeps the share it was priced with.'],
+    };
+  },
+  async apply(scope, edit, by, reason, cosignedBy) {
+    await setPricingSetting(scope, 'handymanLabourSharePercent', edit.percent, by, reason, cosignedBy);
+  },
+};
+
+const serviceArea: Editable<'service_area'> = {
+  async current(scope) {
+    return { districts: (await readServiceArea(scope)) ?? [] };
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed(
+      'Districts',
+      before.districts.length ? [...before.districts].sort().join(', ') : 'not set',
+      [...after.districts].sort().join(', '),
+    ),
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: [
+        `Customers asking where we work are told: we cover ${areaWords(edit.districts)}.`,
+        'Addresses outside these districts receive no quote; Ben approves the close. Each handyman’s radius is an additional matching constraint.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason, cosignedBy) {
+    await setServiceArea(scope, edit.districts, { by, reason, cosignedBy });
+  },
+};
+
+const cancellation: Editable<'cancellation'> = {
+  async current(scope) {
+    return readCancellationPolicy(scope);
+  },
+  check: () => [],
+  changes: (before, after) => changed('Cancelling', cancellationWords(before), cancellationWords(after)),
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: [
+        `Customers asking about cancelling are told: if you need to, ${cancellationWords(edit)}.`,
+        'A refund is still decided on the desk, and these terms do not override statutory cancellation rights, which still need a legal check.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason, cosignedBy) {
+    await setCancellationPolicy(scope, edit, { by, reason, cosignedBy });
+  },
+};
+
 const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   price_card: priceCard,
   date_options: dateOptions,
   welcome_gift: welcomeGift,
   service_options: serviceOptions,
   refund_limit: refundLimit,
+  deposit,
+  pay_share: payShare,
+  service_area: serviceArea,
+  cancellation,
+};
+
+/** Who co-signs a change to the setting, or null when the founder decides alone. */
+export const cosignerOf = (id: string): CosignSigner | null => {
+  const signer = FOUNDER_SETTINGS.find((entry) => entry.id === id)?.signer ?? 'founder';
+  return signer === 'founder' ? null : signer;
 };
 
 /** The setting's value as the settings page edits it. */
@@ -532,20 +678,108 @@ export async function previewSettingEdit<K extends FounderSettingEditId>(
   return { previewKey: keyOf(id, edit, current), changes: editable.changes(current, edit), ...effects };
 }
 
-/** Change the setting to the value just previewed. */
+const lockSetting = (scope: BusinessScope, id: string) =>
+  scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${scope.businessId}), hashtext(${`founder-setting:${id}`}))`,
+  );
+
+/**
+ * Change the setting to the value just previewed. A setting the founder decides alone goes live now;
+ * one that needs a co-sign waits for it, and the id of the waiting change is returned.
+ */
 export async function saveSettingEdit<K extends FounderSettingEditId>(
   scope: BusinessScope,
   id: K,
   input: { edit: unknown; previewKey: string; reason?: string; by: Actor },
-): Promise<void> {
+): Promise<{ proposalId: string | null }> {
   const editable = EDITABLE[id] as Editable<K>;
   const edit = parsed(id, input.edit);
-  await scope.tx.execute(
-    sql`select pg_advisory_xact_lock(hashtext(${scope.businessId}), hashtext(${`founder-setting:${id}`}))`,
-  );
+  await lockSetting(scope, id);
   const current = await editable.current(scope);
   const refused = editable.check(edit, current);
   if (refused.length) throw new SettingEditRefused(refused);
   if (input.previewKey !== keyOf(id, edit, current)) throw new StalePreviewError();
-  await editable.apply(scope, edit, input.by, input.reason?.trim() || null);
+  const reason = input.reason?.trim() || null;
+  const signer = cosignerOf(id);
+  if (!signer) {
+    await editable.apply(scope, edit, input.by, reason);
+    return { proposalId: null };
+  }
+  const effects = editable.effects ? await editable.effects(scope, edit) : { quotes: [], notes: [] };
+  const proposalId = await proposeSettingChange(scope, {
+    settingId: id,
+    signer,
+    edit,
+    base: current,
+    preview: { changes: editable.changes(current, edit), ...effects },
+    reason,
+    by: input.by,
+  });
+  return { proposalId };
+}
+
+/** The co-sign was refused: by the person who asked, or by someone without the signer's right. */
+export class CosignRefused extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = 'CosignRefused';
+  }
+}
+
+/** The change no longer waits, or the setting changed since it was asked for. */
+export class ProposalClosedError extends Error {
+  constructor(readonly status: string) {
+    super(`the change is ${status}`);
+    this.name = 'ProposalClosedError';
+  }
+}
+
+/**
+ * Co-sign a waiting change, which makes it live, or decline it. `mayCosign` says whether the decider
+ * holds the signer's right (Ben's `approvals.decide`, or a second signer's `settings.manage`). A change
+ * asked for over a value the setting no longer holds goes stale instead of live.
+ */
+export async function decideProposal(
+  scope: BusinessScope,
+  proposalId: string,
+  input: { decision: 'approve' | 'decline'; by: Actor; mayCosign: (signer: CosignSigner) => boolean },
+): Promise<'approved' | 'declined' | 'stale'> {
+  const [identified] = await scope.tx
+    .select({ settingId: schema.settingProposals.settingId })
+    .from(schema.settingProposals)
+    .where(
+      and(
+        eq(schema.settingProposals.businessId, scope.businessId),
+        eq(schema.settingProposals.id, proposalId),
+      ),
+    );
+  if (!identified) throw new ProposalClosedError('not found');
+  await lockSetting(scope, identified.settingId);
+  const proposal = await lockProposal(scope, proposalId);
+  if (!proposal) throw new ProposalClosedError('not found');
+  if (proposal.status !== 'pending') throw new ProposalClosedError(proposal.status);
+  if (proposal.proposedBy === input.by)
+    throw new CosignRefused('a change is co-signed by someone other than the person who asked for it');
+  if (!input.mayCosign(proposal.signer)) throw new CosignRefused('only its signer may co-sign this change');
+  if (input.decision === 'decline') {
+    await closeProposal(scope, proposal, 'declined', input.by);
+    return 'declined';
+  }
+  const id = proposal.settingId as FounderSettingEditId;
+  const editable = EDITABLE[id] as Editable<typeof id>;
+  const current = await editable.current(scope);
+  if (!isDeepStrictEqual(current, proposal.base)) {
+    // Kept as stale, not thrown, so the record of it survives the transaction.
+    await closeProposal(scope, proposal, 'stale', input.by);
+    return 'stale';
+  }
+  await editable.apply(
+    scope,
+    parsed(id, proposal.edit),
+    proposal.proposedBy as Actor,
+    proposal.reason,
+    input.by,
+  );
+  await closeProposal(scope, proposal, 'approved', input.by);
+  return 'approved';
 }

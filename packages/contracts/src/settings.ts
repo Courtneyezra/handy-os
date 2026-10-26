@@ -8,6 +8,7 @@
  * @handy-os/comms, the routing settings in @handy-os/orchestration); the registry names the key and
  * its kind for the writer and a future founder settings page.
  */
+import { z } from 'zod';
 import type { SettingKind } from './vocabulary';
 
 export interface SettingEntry {
@@ -105,6 +106,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'matching.offer_timeout_minutes': value('orchestration'),
 
   'policy.refund_limit_pence': value('desk'),
+  'policy.cancellation': value('desk'),
+  'area.districts': value('desk'),
 
   'compliance.marketing_requires_consent': flag('identity'),
   'compliance.retention_enabled': flag('compliance'),
@@ -211,9 +214,15 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     keys: ['pricing.handyman_labour_share_percent'],
     signer: 'second_signer',
   },
-  { id: 'service_area', group: 'area', label: 'Service area', keys: [], signer: 'ben' },
+  { id: 'service_area', group: 'area', label: 'Service area', keys: ['area.districts'], signer: 'ben' },
   { id: 'work_we_cover', group: 'area', label: 'Work we cover', keys: [], signer: 'ben' },
-  { id: 'cancellation', group: 'policies', label: 'Cancellation', keys: [], signer: 'ben' },
+  {
+    id: 'cancellation',
+    group: 'policies',
+    label: 'Cancellation',
+    keys: ['policy.cancellation'],
+    signer: 'ben',
+  },
   {
     id: 'refund_limit',
     group: 'policies',
@@ -223,3 +232,130 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
   },
   { id: 'autonomy', group: 'policies', label: 'How much the AI does', keys: [], signer: 'founder' },
 ];
+
+/**
+ * The business's cancellation terms (the captain's answer D2, 25 Oct 2026): free to cancel until
+ * `freeHours` before the booked day; after that, the deposit is kept, a fixed part of it is kept, or
+ * nothing is. They are what customers are told (the knowledge base's `{cancellation_terms}`) and what
+ * Ben goes by; a refund is still decided on the desk. Moving a date is a separate rule (rulings 136,
+ * 230): free until 24 hours before, then £15. Statutory cancellation rights are not overridden by
+ * this and still need a legal check.
+ */
+export const CANCELLATION_AFTER = ['keep_deposit', 'keep_part', 'refund_all'] as const;
+export type CancellationAfter = (typeof CANCELLATION_AFTER)[number];
+export const CancellationPolicy = z
+  .strictObject({
+    freeHours: z.number().int().min(0).max(168),
+    after: z.enum(CANCELLATION_AFTER),
+    /** For `keep_part`: what is kept of the deposit, in pence. */
+    keptPence: z.number().int().min(100).max(100_000).nullable(),
+  })
+  .refine((p) => (p.after === 'keep_part') === (p.keptPence !== null), {
+    message: 'a kept part is named exactly when part of the deposit is kept',
+    path: ['keptPence'],
+  });
+export type CancellationPolicy = z.infer<typeof CancellationPolicy>;
+export const DEFAULT_CANCELLATION_POLICY: CancellationPolicy = {
+  freeHours: 48,
+  after: 'keep_deposit',
+  keptPence: null,
+};
+
+const wholePounds = (pence: number) =>
+  pence % 100 === 0 ? `£${pence / 100}` : `£${(pence / 100).toFixed(2)}`;
+
+/** The terms in the words customers are told, as a clause: "cancel more than 48 hours before ...". */
+export function cancellationWords(policy: CancellationPolicy): string {
+  if (policy.after === 'refund_all') return 'you get your full deposit back whenever you cancel';
+  const before = `cancel more than ${policy.freeHours} hours before your booked day and you get your full deposit back`;
+  return policy.after === 'keep_deposit'
+    ? `${before}; inside ${policy.freeHours} hours the deposit is kept`
+    : `${before}; inside ${policy.freeHours} hours we keep ${wholePounds(policy.keptPence!)} of it to cover the slot`;
+}
+
+/**
+ * The business's service area (the captain's answer D3): the postcode districts it works in, picked on
+ * a map. What customers are told of it (the knowledge base's `{area_summary}`) is made from the list.
+ */
+export const POSTCODE_DISTRICT_PATTERN = /^[A-Z]{1,2}[0-9][0-9A-Z]?$/;
+export const ServiceAreaDistricts = z
+  .array(z.string().regex(POSTCODE_DISTRICT_PATTERN))
+  .min(1)
+  .max(200)
+  .refine((all) => new Set(all).size === all.length, { message: 'a district is listed twice' });
+
+/**
+ * The approximate middle of each district the map shows to pick from: the Nottingham districts and the
+ * Derbyshire ones near them. Approximate centres, for placing a dot, not addresses; a district not
+ * here is added by typing it.
+ */
+export const POSTCODE_DISTRICT_POINTS: Readonly<Record<string, { latitude: number; longitude: number }>> = {
+  NG1: { latitude: 52.9536, longitude: -1.1505 },
+  NG2: { latitude: 52.9376, longitude: -1.1319 },
+  NG3: { latitude: 52.9653, longitude: -1.1317 },
+  NG4: { latitude: 52.9711, longitude: -1.0845 },
+  NG5: { latitude: 52.987, longitude: -1.1563 },
+  NG6: { latitude: 53.0021, longitude: -1.1976 },
+  NG7: { latitude: 52.9449, longitude: -1.1858 },
+  NG8: { latitude: 52.9601, longitude: -1.2118 },
+  NG9: { latitude: 52.9257, longitude: -1.2185 },
+  NG10: { latitude: 52.8994, longitude: -1.2713 },
+  NG11: { latitude: 52.8998, longitude: -1.1675 },
+  NG12: { latitude: 52.9132, longitude: -1.0714 },
+  NG13: { latitude: 52.9531, longitude: -0.9504 },
+  NG14: { latitude: 53.0124, longitude: -1.0662 },
+  NG15: { latitude: 53.0402, longitude: -1.2051 },
+  NG16: { latitude: 53.0109, longitude: -1.2696 },
+  DE1: { latitude: 52.9225, longitude: -1.4746 },
+  DE3: { latitude: 52.9059, longitude: -1.5456 },
+  DE7: { latitude: 52.9706, longitude: -1.3094 },
+  DE21: { latitude: 52.9353, longitude: -1.4216 },
+  DE22: { latitude: 52.9477, longitude: -1.4935 },
+  DE23: { latitude: 52.9006, longitude: -1.4908 },
+  DE24: { latitude: 52.8945, longitude: -1.4436 },
+  DE72: { latitude: 52.8879, longitude: -1.3659 },
+};
+
+/** The postcode areas named in words, in the order they are said; any other area is said by its letters, after them. */
+const AREA_NAMES: Readonly<Record<string, string>> = { NG: 'Nottingham', DE: 'Derby', LE: 'Leicester' };
+const areaOrder = (prefix: string) => {
+  const at = Object.keys(AREA_NAMES).indexOf(prefix);
+  return at < 0 ? Object.keys(AREA_NAMES).length : at;
+};
+
+/** A run of three or more districts in a row as "NG1 to NG3"; anything shorter, district by district. */
+function runs(numbers: number[], prefix: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < numbers.length;) {
+    let j = i;
+    while (j + 1 < numbers.length && numbers[j + 1] === numbers[j]! + 1) j += 1;
+    if (j - i >= 2) out.push(`${prefix}${numbers[i]} to ${prefix}${numbers[j]}`);
+    else out.push(...numbers.slice(i, j + 1).map((n) => `${prefix}${n}`));
+    i = j + 1;
+  }
+  return out;
+}
+
+const listWords = (items: string[]) =>
+  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+
+/** The districts in the words customers are told: "Nottingham postcodes NG1 to NG16, and Derby postcodes DE7 and DE72". */
+export function areaWords(districts: readonly string[]): string {
+  const byArea = new Map<string, string[]>();
+  for (const district of districts) {
+    const prefix = /^[A-Z]+/.exec(district)![0];
+    byArea.set(prefix, [...(byArea.get(prefix) ?? []), district]);
+  }
+  const parts = [...byArea.entries()]
+    .sort(([a], [b]) => areaOrder(a) - areaOrder(b) || a.localeCompare(b))
+    .map(([prefix, all]) => {
+      const numbered = all
+        .filter((d) => /^[A-Z]+[0-9]+$/.test(d))
+        .map((d) => Number(d.slice(prefix.length)))
+        .sort((a, b) => a - b);
+      const other = all.filter((d) => !/^[A-Z]+[0-9]+$/.test(d)).sort();
+      const named = [...runs(numbered, prefix), ...other];
+      return `${AREA_NAMES[prefix] ?? prefix} postcodes ${listWords(named)}`;
+    });
+  return parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`;
+}

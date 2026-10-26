@@ -848,6 +848,17 @@ async function preparePlay(
       },
       now(),
     );
+  const area = scenario.setup.knowledge_base?.service_area;
+  if (area) await setTestSetting(database.db, business, 'area.districts', [...area].sort(), now());
+  const cancelling = scenario.setup.knowledge_base?.cancellation;
+  if (cancelling)
+    await setTestSetting(
+      database.db,
+      business,
+      'policy.cancellation',
+      { freeHours: cancelling.free_hours, after: cancelling.after, keptPence: cancelling.kept_pence },
+      now(),
+    );
   if (signed.length) {
     const by = systemActor('conversations-setup');
     await withBusiness(database.db, business, async (scope) => {

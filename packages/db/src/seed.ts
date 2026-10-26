@@ -628,6 +628,24 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       value: 30,
       by: SEED,
     });
+    // A founder setting change that waited for Ben's co-sign and was declined, so the table is seeded
+    // like every other and nothing waits in a test's queue.
+    const settingProposalId = randomUUID();
+    await tx.insert(s.settingProposals).values({
+      id: settingProposalId,
+      businessId,
+      settingId: 'deposit',
+      signer: 'ben',
+      edit: { labourPercent: 40, payInFullPercent: 3 },
+      base: { labourPercent: 30, payInFullPercent: 3 },
+      preview: { changes: [{ label: 'Deposit on labour', before: '30%', after: '40%' }], notes: [] },
+      proposedBy: SEED,
+      status: 'declined',
+      decidedBy: SEED,
+      decidedAt: new Date('2026-10-01T09:00:00Z'),
+    });
+    await record('setting.proposed', settingProposalId, { settingId: 'deposit', signer: 'ben' });
+    await record('setting.proposal_decided', settingProposalId, { settingId: 'deposit', status: 'declined' });
 
     // The lead agent's entry for scoping in chat, so the table is seeded like every other. The
     // repository's own entries are synced over it by version (@handy-os/desk, `syncStateConfig`).

@@ -25,6 +25,7 @@ import {
   raisePaidVersionReplaced,
   raiseRefund,
   setRefundLimit,
+  setServiceArea,
   resolveException,
 } from '@handy-os/desk';
 import {
@@ -64,7 +65,14 @@ import {
   createFakeVoiceProvider,
   type FakeVoiceProvider,
 } from '@handy-os/comms/testing';
-import { createStubAuthProvider, linkLogin, loadPrincipal, type AuthIdentity } from '@handy-os/identity';
+import {
+  assignRole,
+  createStubAuthProvider,
+  linkLogin,
+  loadPrincipal,
+  revokeRole,
+  type AuthIdentity,
+} from '@handy-os/identity';
 import { startOfferChain, respondToOffer, type JobMatcher } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
@@ -3417,6 +3425,95 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       summary: 'All of the materials and 35% of the labour; 3% off paid in full',
       lastChange: { by: 'The system', versions: 2 },
     });
+  });
+
+  it('waits for Ben to co-sign the deposit and the area, never the asker, and a second signer for pay share', async () => {
+    const business = seeded.second;
+    const post = (path: string, body: unknown, as: 'owner' | 'operator') =>
+      ask(path, { as, in: business, method: 'POST', body });
+    const settingOf = async (id: string) =>
+      (await read('founderSettings', { as: 'owner', in: business })).groups
+        .flatMap((group) => group.settings)
+        .find((s) => s.id === id)!;
+    const ask_ = async (id: string, edit: unknown, reason?: string) => {
+      const previewed = API_ROUTES.founderSettingPreview.response.parse(
+        await (await post(`/v1/founder/settings/${id}/preview`, edit, 'owner')).json(),
+      );
+      const saved = await post(
+        `/v1/founder/settings/${id}`,
+        { edit, previewKey: previewed.previewKey, ...(reason ? { reason } : {}) },
+        'owner',
+      );
+      expect(saved.status, id).toBe(200);
+      return API_ROUTES.founderSettingSave.response.parse(await saved.json());
+    };
+    const waitingFor = async (id: string, as: 'owner' | 'operator') =>
+      (await read('settingProposals', { as, in: business })).proposals.find((p) => p.settingId === id);
+    const decide = (proposalId: string, decision: 'approve' | 'decline', as: 'owner' | 'operator') =>
+      post(`/v1/settings/proposals/${proposalId}`, { decision }, as);
+
+    // The deposit waits for Ben, and is not live until he co-signs it.
+    const deposit = (await settingOf('deposit')).edit as { labourPercent: number; payInFullPercent: number };
+    const raised = { ...deposit, labourPercent: deposit.labourPercent + 5 };
+    const asked = await ask_('deposit', raised, 'Materials cost more');
+    expect(asked.pending).toMatchObject({ signer: 'ben', canDecide: false, reason: 'Materials cost more' });
+    expect((await settingOf('deposit')).edit).toEqual(deposit);
+    const waiting = (await waitingFor('deposit', 'operator'))!;
+    expect(waiting).toMatchObject({ canDecide: true, proposedBy: 'Test Owner' });
+    expect(waiting.changes).toContainEqual({
+      label: 'Deposit on labour',
+      before: `${deposit.labourPercent}%`,
+      after: `${raised.labourPercent}%`,
+    });
+    // The person who asked may not co-sign it; Ben does, and it goes live with both names on it.
+    expect((await decide(waiting.id, 'approve', 'owner')).status).toBe(403);
+    const approved = await decide(waiting.id, 'approve', 'operator');
+    expect(await approved.json()).toEqual({ status: 'approved' });
+    expect((await settingOf('deposit')).edit).toEqual(raised);
+    expect((await settingOf('deposit')).pending ?? null).toBeNull();
+    const history = await withBusiness(t.db, business, (scope) =>
+      readSettingHistory(scope, 'pricing.deposit_percent'),
+    );
+    expect(history[0]).toMatchObject({
+      value: raised.labourPercent,
+      reason: 'Materials cost more',
+      changedBy: partyActor(business.parties.owner),
+      cosignedBy: partyActor(business.parties.operator),
+    });
+    expect((await decide(waiting.id, 'approve', 'operator')).status).toBe(409);
+
+    const cancellation = { freeHours: 72, after: 'keep_deposit', keptPence: null };
+    await ask_('cancellation', cancellation);
+    const cancelling = (await waitingFor('cancellation', 'operator'))!;
+    expect(await (await decide(cancelling.id, 'approve', 'operator')).json()).toEqual({ status: 'approved' });
+    expect((await settingOf('cancellation')).edit).toEqual(cancellation);
+
+    // A change asked for over a value the setting no longer holds goes stale, not live.
+    await ask_('service_area', { districts: ['NG1', 'NG2'] });
+    const area = (await waitingFor('service_area', 'operator'))!;
+    await withBusiness(t.db, business, (scope) =>
+      setServiceArea(scope, ['NG5'], { by: systemActor('test') }),
+    );
+    expect((await decide(area.id, 'approve', 'operator')).status).toBe(409);
+    expect(await waitingFor('service_area', 'operator')).toBeUndefined();
+    expect((await settingOf('service_area')).edit).toEqual({ districts: ['NG5'] });
+
+    // The pay share needs a second staff signer: Ben may not, another admin may.
+    const share = (await settingOf('pay_share')).edit as { percent: number };
+    await ask_('pay_share', { percent: share.percent === 60 ? 55 : 60 });
+    const shareWaiting = (await waitingFor('pay_share', 'owner'))!;
+    expect(shareWaiting).toMatchObject({ signer: 'second_signer', canDecide: false });
+    expect((await decide(shareWaiting.id, 'approve', 'operator')).status).toBe(403);
+    const admin = { partyId: business.parties.operator, role: 'admin' as const, by: systemActor('test') };
+    await withBusiness(t.db, business, (scope) => assignRole(scope, admin));
+    try {
+      expect(await (await decide(shareWaiting.id, 'decline', 'operator')).json()).toEqual({
+        status: 'declined',
+      });
+      expect((await settingOf('pay_share')).edit).toEqual(share);
+    } finally {
+      await withBusiness(t.db, business, (scope) => revokeRole(scope, admin));
+    }
   });
 
   it('changes a setting only as previewed, held to its guardrails, and keeps who changed it and why', async () => {

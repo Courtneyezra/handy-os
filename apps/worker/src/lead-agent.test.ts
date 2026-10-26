@@ -35,6 +35,7 @@ import {
 } from '@handy-os/db/testing';
 import {
   AREA_SUMMARY_DEFAULT,
+  setServiceArea,
   approveKnowledgeEntry,
   listKnowledgeBase,
   markKnowledgeFactChecked,
@@ -55,10 +56,13 @@ import { leadAgentFor, leadNudgeDue } from './lead-agent';
 
 let t: TestDatabase;
 let business: SeededBusiness;
+let areaBusiness: SeededBusiness;
 let providers: FakeProviders;
 beforeAll(async () => {
   t = await createTestDatabase();
-  business = (await seedTestBusinesses(t.db)).first;
+  const seeded = await seedTestBusinesses(t.db);
+  business = seeded.first;
+  areaBusiness = seeded.second;
   providers = createFakeProviders();
 });
 afterAll(() => t.close());
@@ -292,6 +296,74 @@ describe('the lead agent in the worker', () => {
     expect(thread?.messages.map((message) => message.id)).toContain(turn.id);
     expect(turn.handledBy).toBe(`routed:${business.parties.contractor}`);
     expect(held.file.held).toHaveLength(before);
+  });
+
+  it('blocks NG2 quoting when the saved business area is NG1 and proposes closure for Ben', async () => {
+    await withBusiness(t.db, areaBusiness, (scope) =>
+      setServiceArea(scope, ['NG1'], { by: systemActor('test') }),
+    );
+    const stored = await withBusiness(t.db, areaBusiness, (scope) =>
+      loadCaseFile(scope, areaBusiness.caseFileId),
+    );
+    if (!stored) throw new Error('missing seed case');
+    const c: LeadCase = {
+      caseId: stored.file.id,
+      jobId: areaBusiness.jobId,
+      state: 'chat_scoping',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: null,
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+    c.thread = [{ n: 1, from: 'customer', text: 'NG2 1AA', at: null, media: [] }];
+    c.jobStage = 'chat_scoping';
+    c.location = 'NG2 1AA';
+    c.brief.fields.postcode = { value: 'NG2 1AA', confidence: 1, evidence: 1 };
+    const ctx: LeadToolContext = {
+      leadCase: c,
+      config: stateConfigMap().get('chat_scoping')!,
+      ports: leadAgentFor(t.db, areaBusiness, now).ports(stored.file, c),
+      state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+      effects: [],
+      now: now(),
+      dailyReplyCap: 8,
+    };
+    delete c.brief.fields.postcode;
+    const recorded = await runLeadTool(
+      'update_brief',
+      {
+        category: null,
+        fields: [{ key: 'postcode', value: 'NG2 1AA', confidence: 1, evidence_message: 1 }],
+      },
+      ctx.config.tools,
+      ctx,
+    );
+    expect(recorded.result).toMatchObject({
+      proposed: 'not_serviceable',
+      note: expect.stringMatching(/no quote.*Ben approves/),
+    });
+    expect(c.brief.fields.postcode).toMatchObject({ value: 'NG2 1AA' });
+    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+    ctx.effects.length = 0;
+    await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx);
+    expect(ctx.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' }]);
+    expect(await ctx.ports.serviceArea!('NG1 1AA')).toBe(true);
+    expect(await ctx.ports.serviceArea!('NG10 1AA')).toBe(false);
+    c.brief.fields.postcode = { value: 'NG1 1AA', confidence: 1, evidence: 1 };
+    c.jobType = 'replace tap';
+    ctx.ports.gate = () => ({ pass: true, missing: [] });
+    ctx.effects.length = 0;
+    await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx);
+    expect(ctx.effects).toEqual([{ kind: 'transition', to: 'ready', autonomy: 'auto' }]);
   });
 
   it('reads stored case notes only for a proven contact', async () => {

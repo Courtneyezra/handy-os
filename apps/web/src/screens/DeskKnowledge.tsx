@@ -163,7 +163,7 @@ function EntryCard({
   const [words, setWords] = useState(entry.draft?.words ?? entry.approved?.words ?? '');
   const [refused, setRefused] = useState<string | null>(null);
   const canEdit = capabilities.includes('knowledge.edit');
-  const canSign = capabilities.includes(kbApproveCapability(entry.topic));
+  const canSign = capabilities.includes(kbApproveCapability(entry.topic, entry.key));
   const busy = approve.isPending || edit.isPending || checked.isPending || retire.isPending;
   const onError = (error: Error) => setRefused(refusalOf(error) ?? 'failed');
   return (
@@ -176,8 +176,13 @@ function EntryCard({
         {entry.factCheck === 'needed' ? <Chip tone="r">Needs fact check</Chip> : null}
       </p>
       <Muted>
-        {KB_TOPIC_TABLE[entry.topic].label} · {entry.signs === 'ben' ? 'Ben signs' : 'any admin signs'} ·
-        cited as {entry.key}
+        {KB_TOPIC_TABLE[entry.topic].label} ·{' '}
+        {entry.signs === 'founder'
+          ? 'Founder signs'
+          : entry.signs === 'ben'
+            ? 'Ben signs'
+            : 'any admin signs'}{' '}
+        · cited as {entry.key}
       </Muted>
       {entry.approved ? (
         <div className="hs-stack">
@@ -316,7 +321,13 @@ function EntryCard({
           </ul>
         </details>
       ) : null}
-      {refused ? <p role="alert">{REFUSAL_WORDS[refused] ?? 'That did not go through.'}</p> : null}
+      {refused ? (
+        <p role="alert">
+          {refused === 'not_signer' && entry.signs === 'founder'
+            ? 'Only the founder signs this entry.'
+            : (REFUSAL_WORDS[refused] ?? 'That did not go through.')}
+        </p>
+      ) : null}
     </li>
   );
 }

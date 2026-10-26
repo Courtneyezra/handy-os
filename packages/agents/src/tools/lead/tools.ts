@@ -397,7 +397,9 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     .replace(/(?<=\d)\s*(?:to|till|until)\s*(?=\d)/g, '-');
   let remaining = sentencesOf(normalized.replace(new RegExp(RE_FIGURE.source, 'gi'), ''))
     .filter((sentence) => !(offer?.kind === 'offer_call' && isCallInvitation(sentence, offer.when)))
-    .join(' ');
+    .join(' ')
+    // Policy notice periods are durations, not offered diary dates or visit lengths.
+    .replace(/\b(?:\d+\s+hours?\s+before|inside\s+\d+\s+hours?)\b/g, '');
   const numeric =
     /(?<![a-z0-9])\d+|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|noon|midnight|half|quarter|o['’]?clock|am|pm)\b/i;
   const repeated =
@@ -593,7 +595,7 @@ const updateBrief: LeadToolDef<{
       settled_questions: z.array(z.string()).nullable().optional(),
     }),
   ),
-  run(args, ctx) {
+  async run(args, ctx) {
     if (args.category !== null && !RE_KEY.test(args.category))
       return refuse('a category is a lower-case slug such as tap_replacement');
     const category = args.category ?? ctx.leadCase.brief.category;
@@ -732,7 +734,17 @@ const updateBrief: LeadToolDef<{
     for (const key of Object.keys(notes)) delete ctx.leadCase.brief.fields[key];
     if (Object.keys(notes).length) Object.assign((ctx.leadCase.brief.notes ??= {}), notes);
     if (args.category) ctx.leadCase.brief.category = args.category;
+    const postcode = fields.postcode?.value;
+    const outsideArea =
+      typeof postcode === 'string' && ctx.ports.serviceArea && !(await ctx.ports.serviceArea(postcode));
+    if (outsideArea) ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
     return ok({
+      ...(outsideArea
+        ? {
+            proposed: 'not_serviceable',
+            note: 'This address is outside our service area. Tell the customer honestly that we cannot take the job; no quote will be issued, and Ben approves the close.',
+          }
+        : {}),
       dropped,
       dropped_count: dropped.length,
       recorded: Object.keys(fields),
@@ -1127,6 +1139,14 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
     const move = jobTransition({ stage: from }, to, 'agent:lead', `case:${c.caseId}`);
     if (!move.ok && !(move.reason === 'same_stage' && args.to_stage === 'ready')) return refuse(move.message);
     if (args.to_stage === 'ready') {
+      const postcode = c.brief.fields.postcode?.value ?? c.brief.fields.location?.value ?? c.location;
+      if (typeof postcode === 'string' && ctx.ports.serviceArea && !(await ctx.ports.serviceArea(postcode))) {
+        ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+        return ok({
+          proposed: 'not_serviceable',
+          note: 'This address is outside our service area. Tell the customer honestly that we cannot take the job; no quote will be issued, and Ben approves the close.',
+        });
+      }
       const offer = ctx.effects.find((e) => e.kind === 'offer_call');
       if (
         ctx.state.reply &&

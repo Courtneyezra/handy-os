@@ -4,13 +4,19 @@ import { jobFieldKey } from '@handy-os/domain';
  * refused call has no effect (WORK-PACKAGES.md WP3; PRD.md section 7, rules 1, 2, 5, 6 and 7).
  */
 import { describe, expect, it } from 'vitest';
-import { GATE_TAXONOMY, LEAD_TOOLS } from '@handy-os/contracts';
+import {
+  cancellationWords,
+  DEFAULT_CANCELLATION_POLICY,
+  GATE_TAXONOMY,
+  LEAD_TOOLS,
+} from '@handy-os/contracts';
 import { briefInputSchema, leadToolDefinitions, runLeadTool } from './index';
 import { categoryFields } from './brief-schema';
 import { KNOWLEDGE_BASE_SEED } from '@handy-os/contracts';
 import { approvedFacts, citationsIn, FACT_TOPICS, knowledgeBlock, withoutCitations } from './business-facts';
 import { configFor, leadCase, thread, toolContext } from './test-case';
 import {
+  undiariedDate,
   asBubbles,
   caseQuestionBudget,
   figuresIn,
@@ -2069,4 +2075,20 @@ it('emits typed taxonomy scalars and notes and preserves them through update_bri
       expect(ctx.leadCase.brief.notes?.extra_count?.value).toBe(2);
     }
   }
+});
+
+describe('policy durations are not diary offers', () => {
+  it.each([
+    ['deposit_refund', 'cancellation_terms', cancellationWords(DEFAULT_CANCELLATION_POLICY)],
+    [
+      'reschedule',
+      'reschedule_terms',
+      "free up to 24 hours before your booked day; inside 24 hours there's a £15 reschedule fee",
+    ],
+  ])('accepts the filled %s entry without diary slots', (key, token, value) => {
+    const entry = KNOWLEDGE_BASE_SEED.entries.find((entry) => entry.key === key)!;
+    const words = entry.words.replace(`{${token}}`, value);
+    expect(undiariedDate(words, toolContext())).toBeNull();
+    expect(undiariedDate(`${words} We can come tomorrow at 9am.`, toolContext())).not.toBeNull();
+  });
 });

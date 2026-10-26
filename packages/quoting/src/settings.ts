@@ -217,11 +217,12 @@ export async function setPricingSetting<K extends keyof PricingSettings>(
   value: PricingSettings[K],
   by: Actor,
   reason?: string | null,
+  cosignedBy?: Actor | null,
 ): Promise<{ changed: boolean }> {
   const key = pricingSettingKey(name);
   const parsed = SETTING_SCHEMAS[name].safeParse(value);
   if (!parsed.success)
     throw new PricingSettingError(key, parsed.error.issues.map((i) => i.message).join('; '));
-  const { changed } = await writeSetting(scope, { key, value: parsed.data, by, reason });
+  const { changed } = await writeSetting(scope, { key, value: parsed.data, by, reason, cosignedBy });
   return { changed };
 }

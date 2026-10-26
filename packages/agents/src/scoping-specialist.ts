@@ -180,6 +180,7 @@ function threadFor(file: CaseFile, turn: Turn): string {
 }
 
 export interface ScopingDeps extends DescribeDeps {
+  serviceArea?(postcode: string): Promise<boolean>;
   now?: () => Date;
   /** The reviewed knowledge base, read through the shared server (X15). Unset, a reader with no rows, so nothing is answered from it. */
   kb?: KbReader;
@@ -676,6 +677,16 @@ async function scopeThrough(
     caseFileId: file.id,
     assessment,
   });
+  if (file.job.location && deps.serviceArea && !(await deps.serviceArea(file.job.location))) {
+    assessed.assessment = {
+      decision: 'needs_ben',
+      reasons: [
+        'This address is outside our service area. We cannot take this job or provide a quote; Ben approves the close.',
+      ],
+      lines: [],
+      unknowns: [],
+    };
+  }
   const scopeFact = recordFact(
     file,
     {

@@ -32,7 +32,7 @@ export const KB_TOPICS = [
 export type KbTopic = (typeof KB_TOPICS)[number];
 
 /** Who signs an entry on a topic: any admin, or Ben (the reserved subjects, and a topic the table does not name). */
-export const KB_SIGNERS = ['any_admin', 'ben'] as const;
+export const KB_SIGNERS = ['any_admin', 'ben', 'founder'] as const;
 export type KbSigner = (typeof KB_SIGNERS)[number];
 
 export const KB_TOPIC_TABLE: Readonly<Record<KbTopic, { label: string; signs: KbSigner }>> = {
@@ -51,8 +51,15 @@ export const KB_TOPIC_TABLE: Readonly<Record<KbTopic, { label: string; signs: Kb
 };
 
 /** The capability that signs an entry on this topic, asked of `can`. */
-export const kbApproveCapability = (topic: KbTopic): Capability =>
-  KB_TOPIC_TABLE[topic].signs === 'ben' ? 'knowledge.approve_reserved' : 'knowledge.approve';
+export const kbSigner = (topic: KbTopic, key?: string): KbSigner =>
+  key === 'are_you_a_bot' ? 'founder' : KB_TOPIC_TABLE[topic].signs;
+
+export const kbApproveCapability = (topic: KbTopic, key?: string): Capability =>
+  kbSigner(topic, key) === 'founder'
+    ? 'business.manage'
+    : KB_TOPIC_TABLE[topic].signs === 'ben'
+      ? 'knowledge.approve_reserved'
+      : 'knowledge.approve';
 
 /** An entry: being written (never approved), approved (its approved words reach the agents), or retired (nothing does). */
 export const KB_ENTRY_STATUSES = ['draft', 'approved', 'retired'] as const;
@@ -83,8 +90,8 @@ export const KB_TOKENS = {
     'When moving a booked date is free, and the late fee (DATE_CHANGE_FREE_HOURS, DATE_CHANGE_FEE_PENCE)',
   reissue_uplift: 'What a lapsed quote goes up by when it is reissued (REISSUE_UPLIFT_BPS)',
   insurance_cover: 'The insurance policy setting, while it is current (insurance.policy)',
-  area_summary: 'The area we cover (a default in code until it is a setting)',
-  cancellation_terms: 'What cancelling a booking costs (a default in code until it is a setting)',
+  area_summary: 'The area we cover (area.districts; the website copy until the business sets them)',
+  cancellation_terms: 'What cancelling a booking costs (policy.cancellation)',
 } as const;
 export type KbToken = keyof typeof KB_TOKENS;
 

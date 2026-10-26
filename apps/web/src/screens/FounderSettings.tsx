@@ -1,8 +1,8 @@
 /**
  * The founder's settings: each of the eighteen as the business runs on it today, grouped, with where
  * its value comes from, who signs a change, and its last change. Tapping a setting shows its parts.
- * The ones the founder decides alone and that are built as settings can be changed here, each through
- * a preview of what the change would do; the rest say how they will be changed.
+ * A setting built to be changed is changed here through a preview of what the change would do; one
+ * that needs a co-sign waits for Ben's or a second signer's, and shows here while it waits.
  */
 import {
   isFounderSettingEditId,
@@ -16,6 +16,7 @@ import { dayTimeLabel } from '../lib/format';
 import { PageTitle } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
 import { FounderSettingEditor } from './FounderSettingEditor';
+import { SettingProposalCard } from './SettingProposal';
 
 const SOURCE: Record<FounderSettingSource, { label: string; tone: 'a' | 'g' | 's' }> = {
   set: { label: 'Set by you', tone: 'g' },
@@ -49,6 +50,7 @@ function SettingRow({
           <b>{setting.label}</b>
           <div className="hs-tiny hs-mut">{setting.summary}</div>
         </div>
+        {setting.pending ? <Chip tone="a">Waiting for a co-sign</Chip> : null}
         <Chip tone={source.tone}>{source.label}</Chip>
       </div>
       <div>
@@ -75,14 +77,15 @@ function SettingRow({
               : setting.source === 'code'
                 ? 'Becomes a setting you can change in a later release.'
                 : 'Never changed.'}
-            {!editable && setting.source !== 'code' ? ' Changed here once its co-sign is built.' : ''}
           </p>
+          {setting.pending ? <SettingProposalCard proposal={setting.pending} /> : null}
           {editable && isFounderSettingEditId(setting.id) ? (
             editing ? (
               <FounderSettingEditor
                 id={setting.id}
                 label={setting.label}
                 edit={setting.edit}
+                signer={setting.signer}
                 onDone={() => setEditing(false)}
               />
             ) : (

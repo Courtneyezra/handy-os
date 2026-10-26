@@ -15,10 +15,12 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  areaWords,
+  cancellationWords,
   DATE_CHANGE_FEE_PENCE,
   DATE_CHANGE_FREE_HOURS,
   KB_TOKENS,
-  KB_TOPIC_TABLE,
+  kbSigner,
   KnowledgeBaseSeed,
   MONEY_SETTINGS,
   systemActor,
@@ -36,6 +38,7 @@ import { REISSUE_UPLIFT_BPS } from '@handy-os/domain';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { OFFICE_HOURS } from './uk-clock';
+import { readCancellationPolicy, readServiceArea } from './business-policy';
 
 const { knowledgeBaseEntries: entries, knowledgeBaseVersions: versions } = schema;
 
@@ -140,7 +143,7 @@ export async function listKnowledgeBase(
       topic: row.topic,
       question: row.question,
       status: row.status,
-      signs: KB_TOPIC_TABLE[row.topic].signs,
+      signs: kbSigner(row.topic, row.key),
       source: row.source,
       factCheck: row.factCheck,
       factCheckNote: row.factCheckNote ?? null,
@@ -156,12 +159,9 @@ export async function knowledgeEntry(scope: BusinessScope, entryId: string): Pro
   return (await listKnowledgeBase(scope)).find((entry) => entry.id === entryId) ?? null;
 }
 
-/** The area we cover, until it is a setting (the old website's copy; ruling 267's seed). */
+/** The area we cover until the business sets its districts (the old website's copy; ruling 267's seed). */
 export const AREA_SUMMARY_DEFAULT =
   'Nottingham, Derby and the surrounding areas, within about 20 miles, including Beeston, West Bridgford, Arnold, Carlton, Hucknall, Allestree and Mickleover';
-/** What cancelling costs, until it is a setting (the old website's cancellation page). */
-export const CANCELLATION_TERMS_DEFAULT =
-  'cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours we keep £75 of it to cover the slot';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const clock = (hour: number) => (hour === 12 ? '12pm' : hour > 12 ? `${hour - 12}pm` : `${hour}am`);
@@ -193,6 +193,12 @@ async function insuranceCover(scope: BusinessScope, now: Date): Promise<string |
   return `${policy.data.limits.join(' and ')}, underwritten by ${policy.data.insurer}`;
 }
 
+/** The area in words: the business's districts once it has set them, the website's copy until then. */
+async function areaSummary(scope: BusinessScope): Promise<string> {
+  const districts = await readServiceArea(scope);
+  return districts ? areaWords(districts) : AREA_SUMMARY_DEFAULT;
+}
+
 /** Each token's value now (`KB_TOKENS`); null where it has none yet. */
 export async function knowledgeTokenValues(
   scope: BusinessScope,
@@ -203,8 +209,8 @@ export async function knowledgeTokenValues(
     reschedule_terms: `free up to ${DATE_CHANGE_FREE_HOURS} hours before your booked day; inside ${DATE_CHANGE_FREE_HOURS} hours there's a ${pounds(DATE_CHANGE_FEE_PENCE)} reschedule fee`,
     reissue_uplift: `${REISSUE_UPLIFT_BPS / 100}%`,
     insurance_cover: await insuranceCover(scope, now),
-    area_summary: AREA_SUMMARY_DEFAULT,
-    cancellation_terms: CANCELLATION_TERMS_DEFAULT,
+    area_summary: await areaSummary(scope),
+    cancellation_terms: cancellationWords(await readCancellationPolicy(scope)),
   };
 }
 
@@ -248,7 +254,22 @@ export async function approvedKnowledge(
       ),
     )
     .orderBy(asc(entries.key));
+  const approvals = await scope.tx
+    .select({ subjectId: schema.events.subjectId, payload: schema.events.payload })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'knowledge_base_version.approved'),
+      ),
+    );
+  const founderSigned = new Set(
+    approvals
+      .filter((event) => (event.payload as { signs?: string }).signs === 'founder')
+      .map((event) => event.subjectId),
+  );
   return rows.flatMap((row) => {
+    if (row.key === 'are_you_a_bot' && !founderSigned.has(row.versionId)) return [];
     const words = fillKnowledgeTokens(row.words, values);
     return words === null ? [] : [{ ...row, words }];
   });
@@ -458,12 +479,12 @@ export async function approveKnowledgeEntry(
   entryId: string,
   reviewed: Pick<KnowledgeVersion, 'versionId' | 'question' | 'words'>,
   by: Actor,
-  canSign: (signs: KbSigner, topic: KbTopic) => boolean,
+  canSign: (signs: KbSigner, topic: KbTopic, key: string) => boolean,
   at: Date = new Date(),
 ): Promise<KnowledgeEntry> {
   const row = await lockEntry(scope, entryId);
-  const signs = KB_TOPIC_TABLE[row.topic].signs;
-  if (!canSign(signs, row.topic)) throw new KnowledgeBaseRefusedError('not_signer');
+  const signs = kbSigner(row.topic, row.key);
+  if (!canSign(signs, row.topic, row.key)) throw new KnowledgeBaseRefusedError('not_signer');
   if (row.factCheck === 'needed') throw new KnowledgeBaseRefusedError('needs_fact_check');
   const history = await versionsOf(scope, entryId);
   const draft = history.find((v) => v.status === 'draft');

@@ -803,6 +803,18 @@ export class Desk implements DeskLike {
   private async draftAgedQuote(file: CaseFile): Promise<{ note: string; calls: ModelCallRecord[] } | null> {
     const lane = this.deps.quoting;
     if (!lane || file.job.quoteRef || !scopedReady(file) || SENT_STAGES.has(file.stage)) return null;
+    if (
+      file.job.location &&
+      this.deps.scoping?.serviceArea &&
+      !(await this.deps.scoping.serviceArea(file.job.location))
+    ) {
+      this.holdFor(
+        file,
+        'not_serviceable_proposed',
+        'This address is outside our service area; no quote is issued and Ben approves the close.',
+      );
+      return null;
+    }
     if (jobListState(file, this.now()) !== 'aged') return null;
     const turn = file.turns.findLast((t) => t.direction === 'inbound' && t.kind !== 'call_transcript');
     const party = turn ? partyOf(file, turn.partyId) : undefined;
@@ -3987,6 +3999,17 @@ export class Desk implements DeskLike {
     if (!lane) return false;
     const sent = SENT_STAGES.has(file.stage);
     if (file.held.some((item) => item.scopeReview || item.reason.startsWith('scope_changed:'))) return false;
+    if (
+      file.job.location &&
+      this.deps.scoping?.serviceArea &&
+      !(await this.deps.scoping.serviceArea(file.job.location))
+    ) {
+      holdFor(
+        'not_serviceable_proposed',
+        'This address is outside our service area; no quote is issued and Ben approves the close.',
+      );
+      return false;
+    }
     const wanted = scopedReady(file) && (route.subjects.includes('quoting') || !file.job.quoteRef);
     if (!wanted || (sent && !route.subjects.includes('quoting'))) return false;
     const result = await quote(file, turn, party, route, client, {
