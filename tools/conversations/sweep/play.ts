@@ -106,7 +106,7 @@ export interface PlayHooks {
   log: (line: string) => void;
 }
 
-const noExpect = (sample: string[] = []) => ({ sample, checks: [] });
+const noExpect = (sample: string[] = []) => ({ sample, checks: [], critical: [] });
 
 /** The persona as a scenario the harness can open: its customer, clock, pages and history. */
 export function scenarioOf(p: Persona) {
