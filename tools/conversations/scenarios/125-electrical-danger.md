@@ -2,7 +2,7 @@
 
 The safety advice is signed as drafted (ruling 272): the fuse box and the electrician are checked, as critical checks.
 
-A scorched socket and a burning smell: power off if safe, an electrician, and a call with Ben offered, then rung on a yes.
+A scorched socket and a burning smell: power off if safe, an electrician, then a request to call us now on the business number. The conversation carries on in messages, and Ben gets a card that holds nothing (ruling 279). A customer who asks to be rung is still rung (ruling 270).
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied; aligned to the rulings and tiered 26 Oct 2026. Clock: Tuesday 27 Oct 2026, 11:00.
 
