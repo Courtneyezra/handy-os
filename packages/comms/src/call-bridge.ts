@@ -2303,7 +2303,7 @@ interface OpenInbound {
   error: string | null;
   assigneeTried: boolean;
   businessTried: boolean;
-  /** Outside call hours: nobody was rung, so every caller gets the morning's call task. */
+  /** Outside call hours: nobody was rung; numbered callers get the morning's call task. */
   closed: boolean;
   /** A withheld number: there is nobody to ring back, so no call task. */
   withheld: boolean;
