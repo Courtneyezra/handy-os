@@ -325,7 +325,6 @@ async function preparePlay(
     clock: now,
     handlers: queueHandlers({
       db: database.db,
-      communicationClient: routed,
       scopedCase: () => (context, caseFileId, releasedItemId) =>
         leadScopedTurn(
           database.db,

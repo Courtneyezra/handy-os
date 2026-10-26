@@ -338,6 +338,7 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         customer: say.messages.length ? say.messages : [],
         media: say.photos.map((describe) => ({ kind: 'photo' as const, describe })),
         afterSeconds: null,
+        ifAsked: false,
         channel: p.channel === 'sms' ? 'sms' : null,
         note: null,
         expect: noExpect(hooks.fake ? ['Thanks, what is your postcode?'] : []),

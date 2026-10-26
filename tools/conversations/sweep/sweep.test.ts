@@ -133,6 +133,7 @@ function harnessReplies(body: string, afterTurn = () => {}) {
           bookedFor: null,
           routerAttachments: [],
           routerReadings: [],
+          deskRuns: [],
           routedToHandyman: false,
           cards: [],
           held: [],

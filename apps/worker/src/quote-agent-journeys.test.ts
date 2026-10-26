@@ -517,7 +517,7 @@ describe('the WP5 journeys on the quote agent door', () => {
       expect(drafted.awaitingAnswers).toBe(false);
       const versionId = drafted.versionId;
       const stored = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, versionId));
-      expect(stored!.openQuestions[0]!.impact).toBe('medium');
+      expect(stored!.openQuestions).toEqual([expect.objectContaining({ impact: 'medium' })]);
       expect(stored!.lines[0]!.assumptions).toContain(
         'Still to confirm: What is the wall type? The handyman checks this on arrival.',
       );
