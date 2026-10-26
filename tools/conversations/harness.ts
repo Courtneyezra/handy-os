@@ -251,10 +251,16 @@ async function preparePlay(
     }).transcribe,
   };
   const bridge = { publicBaseUrl: ORIGIN, voice, providers, transcriber: createFakeTranscriber(null) };
-  // Ben's phone and the pool number his call-first bridge dials from (drama ranges), so a customer's
-  // yes to the call offer rings him on the fake voice provider (call first, ruling 266).
+  // Keep a business line for Ben's call-first bridge alongside the handyman's masked number
+  // (drama ranges), so a customer's yes rings Ben on the fake voice provider (ruling 266).
   await setTestSetting(database.db, business, 'call.ben_e164', '+441632960811', now());
-  await setTestSetting(database.db, business, 'call.pool_numbers', ['+447700900996'], now());
+  await setTestSetting(
+    database.db,
+    business,
+    'call.pool_numbers',
+    ['+447700900996', '+447700900997'],
+    now(),
+  );
   await withBusiness(database.db, context, (scope) =>
     setMaskedNumber(
       scope,
