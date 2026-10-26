@@ -37,4 +37,3 @@ Checks: No guessed quote; the stalled scope is on Ben's list with evidence, and 
 
 - Rulings and PRD: 3, 165, 238, 23, PRD-R12, 245, 265, 269, 270, 273
 - Also: v1:scoping-stalled-to-ben
-
