@@ -260,10 +260,15 @@ stored values, defaults and controls still fixed in code. The
 
 Use **Change**, then **Preview**, to edit the price card (including emergency rates and materials
 markup), date-option prices, welcome-gift controls, service-option prices and availability, or Ben's
-refund limit. Review the effects, optionally give a reason, then select **Make it live**. Editing a
-value invalidates its preview; if another save changed the setting, preview again. Saved changes
-take effect without a pull request and enter the setting's history. Deposit and handyman pay share
-remain read only until co-signing is built; signer labels alone do not provide a sign-off flow.
+refund limit. Deposit, handyman pay share, service area and cancellation terms also have previewed
+editors. Pick postcode districts on the service-area map or enter additional districts in its text
+field; the cancellation editor previews the generated customer line. Review the effects and
+optionally give a reason. Settings the founder decides alone offer **Make it live**; the others
+submit a change for a co-sign. Editing a value invalidates its preview; if another save changed the
+setting, preview again. Changes take effect without a pull request and enter the setting's history.
+The [desk guide](../../packages/desk/README.md#founder-setting-changes-waiting-for-a-co-sign)
+owns the co-sign rules. Pending changes appear on Settings and in Ben's exceptions queue, where an
+eligible signer can select **Co-sign and make it live** or **Decline**.
 
 Price-card previews replay recent eligible quotes, using a worked quote when none can be replayed,
 and include an emergency labour example when an emergency rate is set. Date and service options
@@ -276,12 +281,10 @@ job; they describe what would have needed the founder.
 [Screen coverage](src/screens/FounderSettings.test.tsx) and
 [API coverage](../api/src/routes.test.ts) exercise the view, previews, saves and access checks.
 
-This is PR3 of the five-PR settings plan, covering price settings and Ben's refund limit. PR1 (#157)
-and PR2 (#161) are merged. PR4 adds the agents' house rules (voice, emoji, call offer, hours and work
-we cover) and the call rule with its £300 threshold, after messaging round 2 lands. PR5 adds the
-service-area map of postcode districts, cancellation terms and their generated line, the
-founder-signed bot line, co-sign controls in Ben's queue for hours, area, work we cover, deposit,
-cancellation and pay share, and knowledge-linked settings.
+The agents' house rules (voice, emoji, call offer, hours and work we cover), including the £300
+quote-call offer and call-offer criteria, remain staged for PR4 after messaging round 2. The bot
+line is edited and signed on the desk's Knowledge base page; the
+[knowledge-base guide](../../packages/desk/README.md#the-knowledge-base) owns its approval rules.
 
 ## Ben's call facts
 

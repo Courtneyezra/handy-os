@@ -8,8 +8,8 @@
  * made from the setting, the value asked for and the value it replaces. A save must bring that key,
  * so it is the value that was previewed, over the value that was there when it was.
  *
- * Deposit and pay share are shown and not changed here: they need a co-sign (Ben's, or a second
- * staff signer's), which comes with the co-sign in the queue.
+ * Co-sign persistence and eligibility are documented in packages/desk/README.md under
+ * "Founder setting changes waiting for a co-sign".
  */
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';

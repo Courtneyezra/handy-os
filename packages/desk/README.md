@@ -82,13 +82,16 @@ package are `@handy-os/agents`, and the worker that hands a turn to the desk is 
 
 `src/knowledge-base.ts` keeps the business's answers about itself (rulings 11, 168, 182, 184, 267) in
 `knowledge_base_entries` and `knowledge_base_versions`. An entry answers one question in its topic
-(`KB_TOPIC_TABLE` in @handy-os/contracts, which says who signs it: any admin an ordinary topic, Ben a
-reserved one, rulings 140, 226, 249). A new entry is a draft. New words for an approved entry are a
-new draft beside the approved ones, which the agents keep reading until the draft is approved; the
+(`kbSigner` in @handy-os/contracts: any admin signs an ordinary topic, Ben a reserved one,
+rulings 140, 226, 249; the `are_you_a_bot` entry requires the founder, D7). A new entry is a draft.
+New words for an approved entry are a new draft beside the approved ones, which the agents keep
+reading until the draft is approved; the
 old words are then superseded and kept. An approval names the draft it read, so words rewritten
 since are not approved unseen. A seeded draft needs its facts checked first (`factCheck`), and the
 topic is fixed once an entry has been approved. A retired entry reaches no agent. `approvedKnowledge`
-is all an agent is ever handed. The events carry ids and state, never the question or the words.
+is all an agent is ever handed. The bot line is included only when its approved version has a
+founder-signing event; the Settings page derives its signed status from this same reader.
+The events carry ids and state, never the question or the words.
 
 Words never type a value the business acts on: they name it as a `{token}` (`KB_TOKENS`:
 `{office_hours}`, `{reschedule_terms}`, `{reissue_uplift}`, `{insurance_cover}`, `{area_summary}`,
@@ -285,6 +288,15 @@ decisions for turns attributed to that case's job (`apps/worker/src/case-routing
 Existing human-controlled threads are backfilled by migration 0059, retaining the actor from their
 latest control event, with a system actor when there is none. The [migration test](../db/src/thread-hold-migration.test.ts)
 executes the migration and proves actor selection, business separation and the unchanged desk threads.
+
+## Business service area
+
+`isInServiceArea` in `business-policy.ts` owns the business-area decision from the saved districts.
+Until districts are set, it imposes no business-area restriction. Recording an out-of-area postcode
+in the Lead brief proposes a not-serviceable close for Ben's approval and tells the agent no quote
+will be issued; the ready transition checks again before quoting. The legacy desk also checks
+before quoting. Each handyman's radius remains an additional matching constraint. Regression
+coverage is in `apps/worker/src/lead-agent.test.ts`.
 
 ## Founder setting changes waiting for a co-sign
 
