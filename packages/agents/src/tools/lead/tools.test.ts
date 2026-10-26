@@ -2491,43 +2491,6 @@ describe('the one photo ask', () => {
   });
 });
 
-// The sweep, 26 Oct 2026: ordinary words read as dates silenced or slowed the reply.
-describe('words that are not a date the diary must give', () => {
-  const said = (customer: string) => toolContext(leadCase({ thread: thread(['customer', customer]) }));
-  it.each([
-    "Morning, yes that's something I do.",
-    "Good afternoon! That's a job I can help with.",
-    "Lovely, I've got everything I need now.",
-    'A 35/45 euro cylinder is a common size.',
-  ])('lets "%s" through', (reply) => {
-    expect(undiariedDate(reply, toolContext())).toBeNull();
-  });
-
-  it.each([
-    'I can come at weekends',
-    'we can come at weekends',
-    'I can do it now',
-    'we can come after 6',
-    'I can come after 6',
-  ])('refuses undiaried attendance: %s', (reply) => {
-    expect(undiariedDate(reply, said("I'm free after 6 and at weekends, even now"))).not.toBeNull();
-  });
-
-  it('lets a time the customer said first be said back, never a day', () => {
-    const ctx = said("I'm free after 6 most days, weekends too, and it's a 35/45 lock");
-    expect(undiariedDate('Noted, after 6 suits you best.', ctx)).toBeNull();
-    expect(undiariedDate("Noted you're free after 6.", ctx)).toBeNull();
-    expect(undiariedDate('I can come after 6.', ctx)).toBe('after 6');
-    expect(undiariedDate('We could pop round after 6.', ctx)).toBe('after 6');
-    expect(undiariedDate('After 6 suits you best. We could pop round after 6.', ctx)).toBe('after 6');
-    expect(undiariedDate('We could pop round after 6. After 6 suits you best.', ctx)).toBe('after 6');
-    expect(undiariedDate('Thanks, a 35/45 lock it is.', ctx)).toBeNull();
-    expect(undiariedDate('We can come after 7.', ctx)).toBe('after 7');
-    expect(undiariedDate('Tuesday works.', said('Can you come Tuesday?'))).toBe('tuesday');
-    expect(undiariedDate('We could come round now.', toolContext())).toBe('now');
-  });
-});
-
 // The open answers a listed field takes are one list in contracts (the taxonomy) and one in domain
 // (the reopen rule), which import nothing of each other: they must agree.
 it('the gate taxonomy and the reopen rule name the same open answers', async () => {

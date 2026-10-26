@@ -629,40 +629,8 @@ function weekdayOf(date: string): string {
   return WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()]!;
 }
 
-/** Days, dates and day words: a reply never names one the diary did not give, even in the customer's words. */
-const RE_DAY_WORDS =
-  /\b(?:(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)(?:day)?|today|tomorrow|tonight|next|this|\d{1,2}(?:st|nd|rd|th)|january|february|march|april|may|june|july|august|september|october|november|december|\d{4}-\d{2}-\d{2})\b/i;
-
-/**
- * What a reply says about dates and times that the diary did not give this turn, or null. A time,
- * period or figure the customer said first ("after 6", "weekends", "35/45") may be said back to them;
- * a day or date never is (the sweep, 26 Oct 2026).
- */
+/** What a reply says about dates and times that the diary did not give this turn, or null. */
 export function undiariedDate(text: string, ctx: LeadToolContext): string | null {
-  const theirs = ctx.leadCase.thread
-    .filter((m) => m.from === 'customer')
-    .map((m) => m.text.toLowerCase().replace(/\s+/g, ' '))
-    .join('\n');
-  let rest = text;
-  for (let tries = 0; tries < 8; tries++) {
-    const found = diaryWordIn(rest, ctx);
-    const said = found?.toLowerCase().replace(/\s+/g, ' ').trim();
-    if (!found || !said || RE_DAY_WORDS.test(said) || !theirs.includes(said)) return found;
-    const escaped = found.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const acknowledgement = new RegExp(
-      `^(?:(?:noted|thanks|got it)[, :]+)?(?:${escaped} suits you(?: best)?|(?:noted[, :]+)?you(?:'|’)re (?:free|available) ${escaped})[.!?]?$`,
-      'i',
-    );
-    const sentence = sentencesOf(rest).find((part) => part.toLowerCase().includes(found.toLowerCase()));
-    if (!sentence || !acknowledgement.test(sentence.trim())) return found;
-    const at = rest.toLowerCase().indexOf(found.toLowerCase());
-    if (at === -1) return found;
-    rest = `${rest.slice(0, at)} ${rest.slice(at + found.length)}`;
-  }
-  return diaryWordIn(rest, ctx);
-}
-
-function diaryWordIn(text: string, ctx: LeadToolContext): string | null {
   const offer = ctx.effects.find((e) => e.kind === 'offer_call');
   const words = [
     'one',
@@ -693,9 +661,7 @@ function diaryWordIn(text: string, ctx: LeadToolContext): string | null {
       (_match, part: string, direction: string, hour: string) =>
         `${direction === 'to' ? (Number(hour) + 11) % 12 || 12 : hour}:${direction === 'to' ? (part === 'quarter' ? '45' : '30') : part === 'quarter' ? '15' : '30'}`,
     )
-    .replace(/(?<=\d)\s*(?:to|till|until)\s*(?=\d)/g, '-')
-    // A greeting is not a time: "Morning, yes that's something we do".
-    .replace(/(^|[.!?\n]\s*)(?:good\s+)?(?:morning|afternoon|evening)\b(?=\s*[,!.\n-]|\s*$)/g, '$1');
+    .replace(/(?<=\d)\s*(?:to|till|until)\s*(?=\d)/g, '-');
   let remaining = sentencesOf(normalized.replace(new RegExp(RE_FIGURE.source, 'gi'), ''))
     .filter((sentence) => !(offer?.kind === 'offer_call' && isCallInvitation(sentence, offer.when)))
     .join(' ')
@@ -786,9 +752,7 @@ function diaryWordIn(text: string, ctx: LeadToolContext): string | null {
   if (unsupportedMay) return unsupportedMay[0];
   return (
     RE_DATE_TIME_DURATION.exec(remaining)?.[0] ??
-    // "Now" is a time only for something done at once ("we could come round now", "leave the house
-    // now"), never in "I've got everything I need now".
-    /(?<=\b(?:can|could|will|available|free|able|do (?:it|that|the job)|come|coming|be (?:there|with you|round)|pop (?:round|over|by)|visit|start|arrive|leave|get out|evacuate|turn|switch|shut|open|call|ring|phone)\b[^.?!]{0,20})\bnow\b|\b(?:today|tomorrow|yesterday|tonight|mornings?|afternoons?|evenings?|noon|midnight|midday|lunchtime|weekends?|fortnight|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|\d{4}-\d{2}-\d{2}|(?:0?[1-9]|[12]\d|3[01])[/.](?:0?[1-9]|1[0-2])(?![\d/.])|\d{1,2}:\d{2}|\d{1,2}(?:st|nd|rd|th))\b|\bo'?clock\b|\bhalf an hour\b/i.exec(
+    /\b(?:(?<!for )now|today|tomorrow|yesterday|tonight|mornings?|afternoons?|evenings?|noon|midnight|midday|lunchtime|weekends?|fortnight|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}|\d{1,2}:\d{2}|\d{1,2}(?:st|nd|rd|th))\b|\bo'?clock\b|\bhalf an hour\b/i.exec(
       remaining,
     )?.[0] ??
     null
