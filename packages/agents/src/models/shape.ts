@@ -1,3 +1,4 @@
+import { transcriptionCall } from '@handy-os/desk';
 /**
  * The one shape every model call in the product is made in.
  *
@@ -249,9 +250,14 @@ export interface TranscribeCall {
   mime: string;
   /** The extension tells a transcriber the audio format, so it is carried rather than guessed. */
   filename: string;
+  /** Trade words to listen for: the business's `call.keyterms`, the same list a call is read with. */
+  keyterms?: readonly string[];
 }
 
-export type TranscribeResult = { ok: true; text: string } | { ok: false; reason: string };
+/** A transcript with what the route billed: the seconds of audio and the model that read them. */
+export type TranscribeResult =
+  | { ok: true; text: string; seconds?: number; model?: string; durationMs?: number }
+  | { ok: false; reason: string };
 
 /**
  * A recorded phone call's audio, in words. Kept apart from a voice note because it is a different
@@ -377,6 +383,19 @@ export function recordFromUsage(
       ),
     ),
     durationMs,
+    ...withContext(context),
+  };
+}
+
+/** A voice note's transcription as a call on the turn, priced by the seconds of audio billed (./cost.ts). */
+export function recordFromTranscription(
+  model: string,
+  seconds: number,
+  durationMs: number,
+  context?: CallContext,
+): ModelCallRecord {
+  return {
+    ...transcriptionCall(model, seconds, durationMs),
     ...withContext(context),
   };
 }

@@ -33,7 +33,8 @@ the production migrations, RLS and the application role, seeded with the dev see
   Twilio media provider, and the handyman's offer and quote-approval routes.
 - **Fake:** Twilio send and media download, voice, Stripe, documents and object storage (local
   recorders), product-page fetches (the `setup.pages` fixtures through the real extractor; unmatched
-  links return 404), the vision model (each photo's description is the scenario's `describe`), postcode
+  links return 404), the vision model (each photo's description is the scenario's `describe`), the
+  voice-note transcriber (each voice note's transcript is its `describe`), postcode
   coordinates (Nottingham's districts and two nearby, as a production `HANDY_POSTCODE_LOCATIONS`
   would place them), and the clock, which moves only as the conversation does.
 - **What the customer already has** (`setup`: an open case, a quote drafted, sent or expired, a booked
@@ -44,8 +45,7 @@ the production migrations, RLS and the application role, seeded with the dev see
 - **The fixture handyman** is the seed's, given every job category as a skill, a 30-mile Nottingham
   radius and weekday hours, so the matcher offers a scoped job to someone the runner can approve as.
   These scenarios test the messaging, not the matching.
-- **Not running:** the durable workflow runtime (the lead agent's nudges), voice note transcription
-  (none exists), phone calls and email. What a scenario needs from these is reported as not playable.
+- **Not running:** the durable workflow runtime (the lead agent's nudges), phone calls and email. What a scenario needs from these is reported as not playable.
 
 ## Models and spend
 

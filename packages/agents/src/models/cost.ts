@@ -1,3 +1,4 @@
+import { USD_TO_GBP } from '@handy-os/domain';
 /**
  * Model pricing → pence. Pure (no db, no network) so the runner can import it and vitest can
  * pin the arithmetic. Prices are USD per million tokens as of Oct 2026; cache reads are billed
@@ -82,7 +83,7 @@ export function cacheWriteTtlOf(request: unknown): CacheWriteTtl {
     ? '1h'
     : '5m';
 }
-export const USD_TO_GBP = 0.78;
+export { USD_TO_GBP, DEEPGRAM_USD_PER_MINUTE, transcriptionCostPence } from '@handy-os/domain';
 /**
  * Anthropic's fee for its native web search tool, charged on top of the request's tokens: $10 per
  * 1,000 searches (platform.claude.com/docs/en/about-claude/pricing, read 1 Oct 2026). The response

@@ -22,6 +22,7 @@ import { createTwilioCustomerMediaProvider, sendMessage } from '@handy-os/comms'
 import {
   createFakeProviders,
   createFakeTranscriber,
+  createFakeVoiceNoteTranscriber,
   createFakeVoiceProvider,
   signTwilio,
   setTestSetting,
@@ -120,6 +121,8 @@ const locatePostcode = (postcode: string) =>
 /** The licensed tap photograph, made unique per attachment so its description can be found again. */
 const PHOTO = new Uint8Array(readFileSync(join(JOURNEY_MEDIA_DIR, 'dripping-tap.jpg')));
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+/** A voice note's `describe` that makes its transcription fail, as Deepgram unreachable or silence would. */
+const TRANSCRIPTION_FAILS = 'transcription fails';
 const hex = (n: number) => randomBytes(n).toString('hex');
 
 /** An approved template by its name in `APPROVED_TEMPLATES`, from the provider's content id a send records. */
@@ -236,6 +239,17 @@ async function preparePlay(
       ? { ok: true, description, confidence: 'high', model: 'scenario-vision', usage: null, durationMs: 0 }
       : { ok: false, reason: 'stored_media_unavailable' };
   };
+  /**
+   * The voice-note transcriber: a voice note's words are the scenario's `describe`, and one described
+   * as `transcription fails` cannot be transcribed, so the desk asks for it typed.
+   */
+  const voiceNotes = {
+    provider: media.provider,
+    transcribe: createFakeVoiceNoteTranscriber((audio) => {
+      const words = descriptions.get(sha(audio.bytes));
+      return words && words !== TRANSCRIPTION_FAILS ? words : null;
+    }).transcribe,
+  };
   const bridge = { publicBaseUrl: ORIGIN, voice, providers, transcriber: createFakeTranscriber(null) };
   // Ben's phone and the pool number his call-first bridge dials from (drama ranges), so a customer's
   // yes to the call offer rings him on the fake voice provider (call first, ruling 266).
@@ -311,6 +325,7 @@ async function preparePlay(
     providers,
     locatePostcode,
     media,
+    voiceNotes,
     desk: { client: routed, scoping: { describe } },
     readProductLink: readLink,
     publicBaseUrl: ORIGIN,
@@ -410,7 +425,7 @@ async function preparePlay(
     };
     attachments.forEach((a, i) => {
       const bytes = new Uint8Array([...PHOTO, ...new TextEncoder().encode(`conversations:${sid}:${i}`)]);
-      // A voice note is sent as audio; nothing transcribes one today, so its words are not handed in.
+      // A voice note is sent as audio; the fake transcriber hears the scenario's `describe` in it.
       const contentType = a.kind === 'photo' ? 'image/jpeg' : a.kind === 'video' ? 'video/mp4' : 'audio/ogg';
       const me = `ME${hex(16)}`;
       uploaded.set(me, { bytes, contentType });
