@@ -275,6 +275,16 @@ describe('the run in Langfuse', () => {
     expect(runScores).toEqual(
       expect.arrayContaining(['pass', 'finish_line', 'quotes_reached', 'golden_pass_rate']),
     );
+    const customer = events.find((e) => (e.body as { id: string }).id === `${board.runId}-sweep-s001`)!;
+    expect(customer.body).toMatchObject({ name: `${EVAL_HARNESS_TRACE}/sweep/s001`, output: { misses: [] } });
+    const customerScores = events
+      .filter(
+        (e) =>
+          e.type === 'score-create' &&
+          (e.body as { traceId: string }).traceId === `${board.runId}-sweep-s001`,
+      )
+      .map((e) => (e.body as { name: string }).name);
+    expect(customerScores).toEqual(expect.arrayContaining(['pass', 'quote_reached', 'severe_faults']));
     const text = JSON.stringify(events);
     expect(text).not.toContain('Ben here');
     expect(text).not.toContain('customer: Hi');

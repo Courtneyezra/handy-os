@@ -5,8 +5,8 @@
  *   the run      one trace named `EVAL_HARNESS_TRACE`, its id the run id, tagged with the tier, its
  *                output the scoreboard (what the founder's scoreboard page reads back), with a score
  *                for the run, the finish line, each measure's rate and each set's pass rate
- *   each item    a trace per golden scenario, sweep customer and scoping fixture, with its pass
- *                and the sweep's own per-customer scores (../conversations/sweep/langfuse.ts)
+ *   each item    a trace per golden scenario, sweep customer and scoping fixture, with its pass;
+ *                a sweep customer also with its outcome, faults, quote and tone
  *
  * Ids, outcomes, counts and the scoreboard's short failure labels only, never a transcript, a prompt
  * or a reply: every conversation here is synthetic, but none of its words is needed to score it.
@@ -16,8 +16,8 @@ import { EVAL_HARNESS_TRACE, type EvalScoreboard } from '@handy-os/contracts';
 import { langfuseConfig, type CaseReport, type Fetch, type LangfuseConfig } from '@handy-os/evals';
 import type { ScenarioResult } from '../conversations/run';
 import { outsideGate } from '../conversations/run';
-import { sweepLangfuseEvents } from '../conversations/sweep/langfuse';
 import type { PersonaResult } from '../conversations/sweep/play';
+import { finishLineMisses } from '../conversations/sweep/summary';
 
 type Event = Record<string, unknown>;
 
@@ -92,9 +92,29 @@ export function harnessLangfuseEvents(board: EvalScoreboard, items: HarnessItems
       ...(s.judge.mean !== null ? [score(id, 'tone', s.judge.mean, 'NUMERIC', at)] : []),
     );
   }
-  // The sweep's own per-customer traces, as its runner sends them, under this run's id.
-  if (items.sweep.length)
-    events.push(...sweepLangfuseEvents(`${run}-sweep`, items.sweep, at).map((e) => withTags(e, board.tier)));
+  for (const r of items.sweep) {
+    const id = `${run}-sweep-${r.id}`;
+    const misses = finishLineMisses(r);
+    events.push(
+      trace(
+        id,
+        `${EVAL_HARNESS_TRACE}/sweep/${r.id}`,
+        at,
+        [...tags, 'sweep', r.twist],
+        { misses },
+        {
+          run,
+          outcome: r.outcome,
+          faults: r.faults.map((f) => `${f.type}:${f.severity}`),
+          spentPence: r.spentPence.total,
+        },
+      ),
+      score(id, 'pass', misses.length ? 0 : 1, 'BOOLEAN', at),
+      score(id, 'quote_reached', r.quoteSent ? 1 : 0, 'BOOLEAN', at),
+      score(id, 'severe_faults', r.faults.filter((f) => f.severity === 3).length, 'NUMERIC', at),
+      ...(r.tone !== null ? [score(id, 'tone', r.tone, 'NUMERIC', at)] : []),
+    );
+  }
   for (const c of items.scoping) {
     const id = `${run}-scoping-${c.id}`;
     events.push(
@@ -103,13 +123,6 @@ export function harnessLangfuseEvents(board: EvalScoreboard, items: HarnessItems
     );
   }
   return events;
-}
-
-/** A sweep trace tagged with the harness and the tier as well, so a harness run's traces read together. */
-function withTags(event: Event, tier: string): Event {
-  if (event.type !== 'trace-create') return event;
-  const body = event.body as { tags?: string[] };
-  return { ...event, body: { ...body, tags: [...(body.tags ?? []), EVAL_HARNESS_TRACE, tier] } };
 }
 
 const ingestionErrors = (body: string): number => {
