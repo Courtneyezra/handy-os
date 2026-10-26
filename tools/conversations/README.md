@@ -120,9 +120,8 @@ scenario's id. It books nothing on the machine's ledger and takes no lock.
 
 The evaluation harness holds a fake run to a pass: every scenario not waiting on the captain passes,
 except those `FAKE_UNPLAYABLE` in `fake.ts` names, each with why (`product:` a product behaviour
-blocks the ideal reply, `pending:#<pr>` an open pull request builds the behaviour and the entry goes
-once it merges, `harness:` the runner cannot play the turn, `fake:` the scripted desk cannot express
-it). A fake run proves the path and the guards let an ideal desk through; it says nothing of
+blocks the ideal reply, `harness:` the runner cannot play the turn, `fake:` the scripted desk cannot
+express it). A fake run proves the path and the guards let an ideal desk through; it says nothing of
 a live model's words. CI runs it (`play.test.ts`).
 
 ## Output

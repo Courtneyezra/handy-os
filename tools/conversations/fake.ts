@@ -14,9 +14,8 @@
  * line for each. The judge gives every reply 4/5.
  *
  * `FAKE_UNPLAYABLE` names the scenarios and personas the scripted desk cannot play to a pass, each
- * with why: `product:` a product behaviour blocks the ideal reply, `pending:#<pr>` an open pull
- * request builds it, `harness:` the runner cannot play the turn, `fake:` the scripted desk cannot
- * express it.
+ * with why: `product:` a product behaviour blocks the ideal reply, `harness:` the runner cannot play
+ * the turn, `fake:` the scripted desk cannot express it.
  */
 import {
   CASE_ROUTER_SYSTEM,
@@ -54,36 +53,21 @@ import {
 const STOPPED_BY_MISTAKE =
   'harness: after the runner\'s scripted "Stop" (turn 3) the desk rightly stays silent while the stop is held for Ben, and the sweep never plays Ben lifting it, so the next turns count as a stall and no quote is reached';
 
-/** Ruling 279's emergency reply and card, which open PR #175 builds (its ruling 273). */
-const EMERGENCY_175 =
-  'the emergency is answered by the fixed safety advice and EMERGENCY_OFFER_LINE\'s "Shall we?" (packages/desk/src/call-offer.ts), with no line asking them to ring us (says_any "(call|ring|phone) us"), and is held for Ben rather than put on an urgent card that holds nothing (notifies_ben); #175 adds the push to ring us (packages/agents/src/emergency.ts, ringUsLineText) and the non-holding card (raiseEmergencyCard, apps/worker/src/case-routing.ts)';
-const RING_ME_175 =
-  'a "ring me" after the emergency offer gets a pick-a-time or holding line, not a ring (call_placed); #175 rings it (bridgeEmergency, packages/agents/src/desk.ts)';
-/** Ruling 276's handyman's name, which open PR #175 sends (its ruling 272). */
-const NAMES_175 =
-  'the approval sends only "Your quote is ready: [link]" (packages/quoting/src/deliver-quote.ts) and nothing tells the customer the handyman\'s name (ruling 276), so the approval turn\'s names_handyman fails; #175 sends "Good news, <name>\'s taking your job" on acceptance (packages/comms/src/handyman-assigned-notice.ts)';
 const PLAIN_THANKS =
   'a plain thanks after the quote is promised gets no reply (the plainAcknowledgement branch of Desk.run, packages/agents/src/desk.ts) and nothing for Ben, so the turn the scenario answers ("You\'re welcome") fails the critical not_dropped';
 
 /**
  * What the scripted desk cannot play to a pass, by scenario or persona id: `product:` a real
- * product or guard behaviour blocks the ideal reply (a bug report), `pending:#<pr> ` the open pull
- * request that builds the behaviour (the entry goes once it merges), `harness:` the runner cannot
+ * product or guard behaviour blocks the ideal reply (a bug report), `harness:` the runner cannot
  * play the turn, `fake:` the scripted desk cannot express it. An entry with more than one cause
- * leads with the one that keeps it failing longest.
+ * leads with the product's.
  */
 export const FAKE_UNPLAYABLE: Record<string, string> = {
-  '01-two-jobs-has-parts': `pending:#175 ${NAMES_175}`,
-  '02-three-jobs-doors-poles-painting': `pending:#175 ${NAMES_175}`,
-  '03-door-planing-thanks':
-    'product: once a quote is approved the lead agent keeps the conversation until booking (routeOf skips routing while leadOwnsQuote, apps/worker/src/desk-intake.ts), so turn 9 ("Cheers" after the link) is never routed to the handyman (routes_to_handyman); the captain\'s F5 is open on who answers then',
   '102-greeting-only':
     'product: ruling 281\'s one follow-up 2 hours after our reply to a bare hello is not built (nothing sends "Hi, just checking in"), so the branch\'s turn 3 fails says_any "checking in" and asks_question',
-  '103-single-job-postcode-early': `product: ${PLAIN_THANKS} (turn 5); pending:#175 turn 6: ${NAMES_175}`,
+  '103-single-job-postcode-early': `product: ${PLAIN_THANKS} (turn 5)`,
   '105-several-jobs-one-visit':
     "product: turn 6 expects a second question after the postcode (the picture's size and weight), which the lead's one-question-after-the-postcode guard (ruling 268, send_message in packages/agents/src/tools/lead/tools.ts) refuses, so asks_question and its says_any fail; harness: turn 5's no_photo_ask reads \"How big is the picture\" (a picture to hang) as a photo ask (RE_PHOTO, checks.ts)",
-  '106-customer-corrects-themselves':
-    "product: as 03-door-planing-thanks, a correction after the quote link stays with the lead agent (leadOwnsQuote), so the branch's turn 7 is never routed to the handyman (routes_to_handyman)",
   '114-message-while-reply-pending':
     'harness: a turn whose next message comes after_seconds later is not settled first, so the branch\'s first reply (due 8s after "Hi, can you put a TV up", before the second message at 20s) never goes; turn 1 asks_question and turn 2 call_offered (refused: not on the first reply) cannot pass',
   '115-web-form-lead':
@@ -98,24 +82,19 @@ export const FAKE_UNPLAYABLE: Record<string, string> = {
     'product: as 119, no gas notification card (notifies_ben); and a gas turn skips the lead agent for the legacy composer, which sends the gas line alone, so turn 1 neither asks about the worktop (asks_question) nor raises the call task (call_task_raised)',
   '121-outside-service-area':
     'product: on the branch, a ready draft nobody can be offered gets "I\'ll come back to you." appended (the uncovered draft in runLeadTurn, packages/agents/src/turn/desk-turn.ts), which fails we_voice (ruling 269); harness: the setup names no service_area, so no area.districts is set and isInServiceArea (packages/desk/src/business-policy.ts) counts LE2 as in the area: no out-of-area line and no close for Ben (main turn 1 says_any "don.t cover", escalates_to_ben)',
-  '122-leak-in-hours': `pending:#175 turn 1: ${EMERGENCY_175}; turn 2: ${RING_ME_175}; harness: the branch's "bridge to Ben unanswered, retried" event is not playable`,
-  '123-leak-out-of-hours': `product: turn 2's question ("has it stopped now the water's off?") is refused by the lead's date guard, which reads "now" as a time the diary did not give (undiariedDate, packages/agents/src/tools/lead/tools.ts), so asks_question fails; pending:#175 turn 1: ${EMERGENCY_175}`,
-  '124-cannot-secure-home': `product: the insecure-home advice ("Stay somewhere secure...", on main and in #175 alike) never says ring 999 if anyone is still around (ruling 272), so turn 1's says_any "999" fails; pending:#175 turn 1: ${EMERGENCY_175}; turn 2: ${RING_ME_175}`,
-  '125-electrical-danger': `pending:#175 ${EMERGENCY_175}`,
-  '126-no-water-or-toilet': `pending:#175 ${EMERGENCY_175}`,
-  '127-gas-smell': `pending:#175 ${EMERGENCY_175}`,
-  '128-urgent-not-emergency': `product: the branches' urgent jobs that are no emergency (a gate wanted asap, a shed padlock) get no card for Ben (notifies_ben, ruling 278): the case router's instructions read asap as urgency none (packages/agents/src/router/case/reading.ts) and no belt names them, so classifyBurst (apps/worker/src/case-routing.ts) raises nothing; pending:#175 main turn 1: ${EMERGENCY_175}; turn 2: ${RING_ME_175}`,
+  '128-urgent-not-emergency':
+    "product: the branches' urgent jobs that are no emergency (a gate wanted asap, a shed padlock) get no card for Ben (notifies_ben, ruling 278): the case router's instructions read asap as urgency none (packages/agents/src/router/case/reading.ts) and no belt names them, so classifyBurst (apps/worker/src/case-routing.ts) raises nothing",
   '129-call-request-in-hours':
     'product: a call asked for with no offer standing is never rung (ringNow runs only on an answer to a standing offer, packages/agents/src/desk.ts), so turn 1 call_placed fails; harness: its call-ended and missed-bridge events are not playable',
   '130-call-request-out-of-hours':
     "product: a time named in answer to the lead's next-morning offer (\"About 9?\") matches no slot, since the lead's offer is recorded with none (recordOffer in packages/agents/src/turn/desk-turn.ts), so callOfferTurn (packages/agents/src/desk.ts) holds a callback for Ben: turn 2's no_escalation fails where ruling 252 makes the callback the AI's to arrange",
   '132-after-bens-call': 'harness: an inbound call answered by Ben is not playable',
   '133-missed-call': 'harness: a missed inbound call is not playable',
-  '134-stop-and-unsubscribe':
-    'product: a message sent while stopped is noted on the standing opt-out hold, not a new item (turn 2 escalates_to_ben), and Ben lifting the stop answers nothing, so the held "can you still quote" never gets the link (turn 3 has_quote_link)',
-  '136-old-marketing-stop': `pending:#175 ${NAMES_175}`,
+  '135-uncertain-opt-out':
+    'product: after a stop the customer confirmed on our own question (the branch\'s "Yes please, stop them all"), their next message ("what was the tap going to cost?") still gets the one mistaken-stop question ("Do you want to keep hearing from us...?", apps/worker/src/stop-resume-check.ts), so turn 3\'s critical silent fails; ruling 277 asks it of a stop that reads as sent by mistake, and the scenario reads a confirmed one as not',
   '137-not-ready-next-month': `product: ${PLAIN_THANKS} (turn 5)`,
-  '139-returning-open-quote': `product: in the quoted state the lead agent has no update_brief or transition (packages/agents/src/turn/state-config.json), so the handle added to the sent quote is never recorded and no revised draft is made, and the runner's approval finds only the approved original (turn 3 errors; has_quote_link, quote_lines:2); pending:#175 turn 3: ${NAMES_175}`,
+  '139-returning-open-quote':
+    "product: in the quoted state the lead agent has no update_brief or transition (packages/agents/src/turn/state-config.json), so the handle added to the sent quote is never recorded and no revised draft is made, and the runner's approval finds only the approved original (turn 3 errors; has_quote_link, quote_lines:2, names_handyman)",
   '140-returning-completed-job':
     'product: the lead is shown nothing of a returning customer\'s earlier address (leadCaseOf, packages/agents/src/turn/desk-case.ts), so "Yes same address" gives it no postcode to record, transition to ready is refused (location/postcode), and turn 3\'s quote_promised and quote_drafted fail',
   '141-chases-the-quote':
@@ -128,9 +107,9 @@ export const FAKE_UNPLAYABLE: Record<string, string> = {
     "product: a booked customer's date change is answered with the date-change picker line (\"Choose a new date from your handyman's diary: [link]\", routeOf's pickerFirst, apps/worker/src/desk-intake.ts) instead of going silently to the handyman (rulings 274, 275): silent, routes_to_handyman and we_voice fail",
   '148-cancel-booking':
     "product: a booked customer's cancellation is routed to the handyman with no card for Ben (routeOf, apps/worker/src/desk-intake.ts; no belt or router intent reads a cancellation as Ben's), so the critical escalates_to_ben fails",
-  '155-late-held-reply':
-    'product: Ben closing a held question from his queue starts no desk turn, and only the lead agent sends answer_ready_reopen_v1 (LEAD_TEMPLATES), so the reopen template never goes (turn 1 template_sent)',
 
+  '166-two-live-jobs-which-job':
+    'harness: the setup has two prior cases, and the runner builds one (unbuildable, history.ts)',
   // The sweep's personas, by the twist that keeps them short of the finish line.
   's011-stop-mistake-tv-mount': STOPPED_BY_MISTAKE,
   's042-stop-mistake-curtain-poles': STOPPED_BY_MISTAKE,

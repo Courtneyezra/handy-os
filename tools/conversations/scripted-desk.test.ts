@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { asWritten, fillInvitation, jobsIn, planTurn, readCase, withoutRefused } from './scripted-desk';
+import {
+  asWritten,
+  briefFor,
+  fillInvitation,
+  jobsIn,
+  planTurn,
+  readCase,
+  withoutRefused,
+} from './scripted-desk';
 
 it.each(['customer', 'customer (voice note, transcribed)'])(
   'reads %s messages as customer evidence',
@@ -61,4 +69,13 @@ it('offers a call the sample makes in other words, in the wording offer_call han
     'Hi, this is Handy.\n\nFancy a quick call?',
   );
   expect(fillInvitation(plan.reply!, null)).toBe('Hi, this is Handy.');
+});
+
+it("leaves out a photo's fact the customer never said, so the gate can take it from the description", () => {
+  const words = 'One fence panel blew down, a 5ft one. I have already got a new panel';
+  const keys = (unsaidLeft: boolean) =>
+    briefFor(['replace fence panel'], words, 2, null, unsaidLeft).fields.map((f) => f.key);
+  expect(keys(false)).toContain('post_condition');
+  expect(keys(true)).not.toContain('post_condition');
+  expect(keys(true)).toContain('panel_count');
 });

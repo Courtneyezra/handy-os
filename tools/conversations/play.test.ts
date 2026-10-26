@@ -24,7 +24,7 @@ import { MESSAGING_BUDGET } from './spend';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { leadScript, leadSend, metered } from '../v1/scripted-production';
 import { conversationsMain } from './cli';
-import { caseReading, FAKE_JUDGE, FAKE_UNPLAYABLE } from './fake';
+import { caseReading, FAKE_JUDGE } from './fake';
 import { JUDGE_SYSTEM } from './judge';
 import type { RunReport } from './report';
 import type { Tiers } from './run';
@@ -82,7 +82,7 @@ it('reports a scenario waiting on the captain without playing it, and keeps it o
   ]);
 });
 
-it('plays scenario 01 with --fake through the webhook, the production desk and the media path', async () => {
+it('plays scenario 01 with --fake through the webhook, the production desk and the media path, to a pass', async () => {
   const root = place('fake');
   const exit = await conversationsMain(['--fake', '--only', '01'], {
     guardDir: join(root, 'guard'),
@@ -95,19 +95,14 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(scenario!.id).toBe('01-two-jobs-has-parts');
   expect(scenario!.paths.map((p) => p.name)).toEqual(['main', 'branch from turn 3: no photo']);
   const [main, branch] = scenario!.paths;
-  // Every check passes but ruling 276's handyman's name on the approval turn, which the product does
-  // not send yet (FAKE_UNPLAYABLE names it, pending #175).
-  const failed = scenario!.paths.flatMap((p) =>
-    p.turns.flatMap((t) => t.checks.filter((c) => !c.pass).map((c) => [t.n, c.check])),
-  );
+  const failed = scenario!.paths.flatMap((p) => p.turns.flatMap((t) => t.checks.filter((c) => !c.pass)));
   expect({ failed, status: scenario!.status, reason: scenario!.reason }).toEqual({
-    failed: [[9, 'names_handyman']],
-    status: 'failed',
+    failed: [],
+    status: 'passed',
     reason: null,
   });
-  expect(FAKE_UNPLAYABLE['01-two-jobs-has-parts']).toMatch(/^pending:#175 .*names_handyman/);
-  expect(json.status).toBe('failed');
-  expect(exit).toBe(1);
+  expect(json.status).toBe('passed');
+  expect(exit).toBe(0);
   expect(main!.error).toBeNull();
   expect(main!.turns).toHaveLength(9);
   const check = (turn: number, name: string) => main!.turns[turn - 1]!.checks.find((c) => c.check === name);
@@ -134,10 +129,14 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
       expect(turn.checks.find((c) => c.check === 'no_call_offer')?.pass ?? true).toBe(true);
   expect(check(2, 'max_bubbles:3')?.pass).toBe(true);
   // The scripted desk records a brief the gate passes for the two jobs and moves the case to ready,
-  // so the quote agent drafts a line for each; the handyman's approval sends the link.
+  // so the quote agent drafts a line for each; the handyman's approval names him (ruling 276) and
+  // sends the link.
   const approval = main!.turns.find((t) => t.action === 'handyman_approves_quote')!;
   expect(approval).toMatchObject({ error: null });
-  expect(approval.replies[0]).toMatch(/\/q\/[A-Za-z0-9_-]+/);
+  expect(approval.replies).toEqual([
+    "Good news, Test's taking your job and will be in touch shortly.",
+    expect.stringMatching(/\/q\/[A-Za-z0-9_-]+/),
+  ]);
   expect(main!.turns.some((t) => t.checks.some((c) => c.check === 'quote_lines:2' && c.pass))).toBe(true);
   // The branch plays the first three turns again on a fresh database, then its own.
   expect(branch!.turns.map((t) => [t.n, t.replayed, t.checks.length > 0])).toEqual([
@@ -151,7 +150,7 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(
     main!.transcript.some((l) => l.from === 'customer' && l.text.includes('painted wall at TV height')),
   ).toBe(true);
-  expect(md).toContain('| 01-two-jobs-has-parts | failed |');
+  expect(md).toContain('| 01-two-jobs-has-parts | passed |');
   // Each check carries its tier, and the run reports each tier against its target.
   expect(check(2, 'not_dropped')).toMatchObject({ pass: true, tier: 'critical' });
   expect(check(2, 'single_case')?.tier).toBe('standard');
@@ -183,11 +182,10 @@ it('plays the same scripted conversation twice to the same result: the fake desk
     };
   };
   const first = await play('twice-a');
-  // 103 stops short of a pass on product gaps FAKE_UNPLAYABLE names (a plain thanks, the handyman's name).
+  // 103 stops short of a pass on the product gap FAKE_UNPLAYABLE names: a plain thanks gets no reply.
   expect(first.status).toBe('failed');
   expect(first.turns.flatMap((t) => t.checks.filter(([, pass]) => !pass).map(([check]) => check))).toEqual([
     'not_dropped',
-    'names_handyman',
   ]);
   expect(await play('twice-b')).toEqual(first);
 }, 300_000);

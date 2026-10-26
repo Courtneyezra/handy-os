@@ -8,7 +8,7 @@
  * scenario's or a persona's id, so the golden conversations and the sweep play it the same way.
  */
 import { GATE_TAXONOMY, type JobCategory } from '@handy-os/contracts';
-import { briefInputSchema } from '@handy-os/agents';
+import { briefInputSchema, photoAskSpent } from '@handy-os/agents';
 import { isQuestion, sentencesOf } from '@handy-os/desk';
 import { jobFieldKey, listedJobs, requiredFields } from '@handy-os/domain';
 
@@ -328,13 +328,16 @@ export interface BriefFact {
 /**
  * The update_brief arguments for the jobs: the category, job_type and every field the gate needs for
  * each job, from the customer's words where they say it, at an explicit answer's confidence, cited to
- * the customer's latest message; and the postcode when they gave a full one.
+ * the customer's latest message; and the postcode when they gave a full one. With `unsaidLeft`, a
+ * field only a photo settles that their words never touch is left out: they never said it, and once
+ * the photo ask is spent the gate takes it from the description and the quote says so.
  */
 export function briefFor(
   jobs: string[],
   text: string,
   evidence: number,
   postcode: string | null,
+  unsaidLeft = false,
 ): { category: string; fields: BriefFact[] } {
   const { category, jobType } = categoryFor(jobs);
   const fact = (key: string, value: unknown, job?: number): BriefFact => ({
@@ -350,6 +353,8 @@ export function briefFor(
   const listed = listedJobs(GATE_TAXONOMY, category, jobType);
   for (const rule of requiredFields(GATE_TAXONOMY, brief)) {
     if (rule.key === 'job_type') continue;
+    const subject = rule.key.split('_')[0]!;
+    if (unsaidLeft && rule.evidence === 'photo' && !new RegExp(`\\b${subject}`, 'i').test(text)) continue;
     const owner = listed.find((j) => rule.key.endsWith(jobFieldKey('', j.job, j.occurrence)));
     if (owner) {
       const base = rule.key.slice(0, rule.key.length - jobFieldKey('', owner.job, owner.occurrence).length);
@@ -587,7 +592,12 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
     const settle = view.openQuestions;
     if (jobs.length && latest) {
       const postcode = view.hasPostcode ? null : postcodeIn(words);
-      const { category, fields } = briefFor(jobs, words, latest.n, postcode);
+      const spent = photoAskSpent(
+        view.thread.map((m) => ({ from: m.from, text: m.text, media: m.media ? [m.media] : [] })),
+      );
+      // A photo's fact they never said is not recorded, unless the quote is due now and no photo
+      // ask has run its course: then the ideal desk's quote would wait on nothing it could ask.
+      const { category, fields } = briefFor(jobs, words, latest.n, postcode, spent || !quoteDue(e));
       tools.push({
         name: 'update_brief',
         input: { category, fields, settled_questions: settle },
