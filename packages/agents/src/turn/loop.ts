@@ -62,6 +62,7 @@ import {
   type StateConfigEntry,
 } from '@handy-os/contracts';
 import { SAFETY_LINES, type ModelCallRecord } from '@handy-os/desk';
+import { OPEN_FIELD_VALUES } from '@handy-os/domain';
 import { z } from 'zod';
 import { LEAD_MODEL, SEARCH_MODEL } from '../models/clients';
 import type {
@@ -484,6 +485,16 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       calls.push(...read.calls);
     }
     if (read.args) {
+      // A field the loop recorded this turn as one the customer cannot answer in our terms stands:
+      // the pass reading their guess back in ("plasterboard I reckon") would only undo it and take
+      // back the move to ready (the sweep rerun, 26 Oct 2026). A hedged reading still lowers a field
+      // the loop was too sure of.
+      const open = new Set<string>();
+      for (const call of toolCalls)
+        if (call.name === 'update_brief' && !call.refused && Array.isArray(call.args.fields))
+          for (const f of call.args.fields as { key: string; value: unknown }[])
+            if (OPEN_FIELD_VALUES.includes(String(f.value))) open.add(f.key);
+      read.args.fields = read.args.fields.filter((f) => !open.has(f.key));
       toolCalls.push(await runLeadTool('update_brief', { ...read.args }, config.tools, ctx));
       if (ctx.effects.some((effect) => effect.kind === 'transition' && effect.to === 'ready')) {
         const gate = ctx.ports.gate!(leadCase.brief, leadCase);

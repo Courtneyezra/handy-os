@@ -523,6 +523,66 @@ describe('the extraction in the turn', () => {
     }
   });
 
+  // The sweep rerun (26 Oct 2026): the pass read the customer's guess back over the loop's
+  // not_known, took back the move to ready, and the reply promised a quote that never came.
+  it("keeps a field the loop recorded as not known over the pass's reading of their guess", async () => {
+    const c = leadCase({
+      thread: thread([
+        'customer',
+        'Three shelves please, the wall is plasterboard I reckon, not sure. NG9 2AB',
+      ]),
+      brief: { category: 'shelving', fields: {}, questions: [] },
+    });
+    const client = new FakeModelClient({
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? finalAnswer
+          : {
+              tools: [
+                {
+                  name: 'update_brief',
+                  input: {
+                    category: 'shelving',
+                    fields: [
+                      { key: 'job_type', value: 'put up shelves', confidence: 0.95, evidence_message: 1 },
+                      { key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 1 },
+                      { key: 'wall_type', value: 'not_known', confidence: 0.9, evidence_message: 1 },
+                    ],
+                  },
+                },
+                { name: 'transition', input: { to_stage: 'ready' } },
+              ],
+            },
+      specialist: () =>
+        extraction({
+          fields: {
+            postcode: null,
+            job_type: null,
+            shelf_count: null,
+            wall_type: { value: 'plasterboard', basis: 'hedged', message: 1 },
+            customer_supplies_shelves: null,
+          },
+        }),
+    });
+    const result = await runLeadTurn({
+      leadCase: c,
+      config: configFor('chat_scoping'),
+      trigger: 'inbound',
+      ports: {
+        knowledge: () => [],
+        gate: (brief) => ({
+          pass: brief.fields.wall_type?.value === 'not_known',
+          missing: brief.fields.wall_type?.value === 'not_known' ? [] : ['wall_type'],
+        }),
+      },
+      client,
+      context,
+      now: new Date('2026-10-20T10:00:00Z'),
+    });
+    expect(result.toolCalls.find((call) => call.name === 'transition')?.refused).toBeUndefined();
+    expect(result.effects).toContainEqual({ kind: 'transition', to: 'ready', autonomy: 'auto' });
+  });
+
   it('records nothing on a turn that escalated: the extraction beside the loop is set aside', async () => {
     const c = tapCase({ thread: thread(['customer', 'I want to complain about the unfinished work']) });
     const client = new FakeModelClient({

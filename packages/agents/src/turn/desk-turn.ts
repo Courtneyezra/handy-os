@@ -49,6 +49,7 @@ import {
   type Turn,
   type WindowState,
 } from '@handy-os/desk';
+import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { isCallInvitation, questionAfterPostcode } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
 import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
@@ -633,7 +634,14 @@ export async function leadDeskTurn(
           },
         }
       : null;
-  const text = undrafted ? withoutQuotePromise(result.reply.text) : result.reply.text;
+  // A reply staged on a move to ready that the turn then took back (the extraction pass's brief
+  // rechecked at the gate, loop.ts `recordBrief`) promises no quote either: the case is still scoping
+  // (the sweep rerun, 26 Oct 2026: s006 promised the quote on every turn and none was drafted).
+  const unbacked =
+    file.stage !== 'ready' &&
+    !result.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
+    RE_QUOTE_PROMISE.test(result.reply.text);
+  const text = undrafted || unbacked ? withoutQuotePromise(result.reply.text) : result.reply.text;
   if (!template && !text) {
     hooks.log('lead agent: the reply only said the quote would follow, and the draft waits for Ben');
     return { result, sent: null, held, note: 'lead agent: the draft waits for Ben; nothing else to say' };
