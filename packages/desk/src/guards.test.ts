@@ -1241,8 +1241,12 @@ describe('the three guards the page adds (Contract 4; `§boxes` "Guards & approv
     ).guards.length;
     expect(sentence.result).toBe('fail');
     expect(sentence.note).toMatch(/a sentence of 2\d words, over about 15/);
-    // Ben's nineteen-word gas line is his own words: never refused for its length, however the reply carries it.
-    const gas = await fixedLine('gas', noFixedLineSource);
+    // A long fixed line is Ben's own words: never refused for its length, however the reply carries it.
+    const short = await fixedLine('gas', noFixedLineSource);
+    const gas = {
+      ...short,
+      text: `${short.text} It's a specialist job, so it's best left to them rather than us.`,
+    };
     expect(gas.text.split(/\s+/).length).toBeGreaterThan(15);
     expect(
       runGuards(own(gas.text, { fixedLines: [gas] }, 'My gas boiler is leaking')).guards.length.result,

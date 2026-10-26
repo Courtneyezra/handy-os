@@ -807,10 +807,9 @@ describe('case attachment controls intake', () => {
     const client = models(() => reading({ intent: 'complaint' }));
     await writesIn(phone, 'I want to complain about your last visit. Also please fit a new shelf.');
     await workDeskQueue(t.db, business, worker(client));
-    // Ben's sign-off is a bubble of its own, as his fixed line is written (answer 89).
+    // No sign-off on a fixed line (the captain, 26 Oct 2026).
     expect(sentTo(phone).map((m) => m.body)).toEqual([
       "We're sorry to hear that. We're looking at it.",
-      'Thanks\nBen',
     ]);
     expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
   });

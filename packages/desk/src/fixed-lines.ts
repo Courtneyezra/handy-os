@@ -38,9 +38,9 @@
  * `leftLine`), which is why a `FixedLine` may also be a `read_back` or a `details_answer`.
  *
  * Every line speaks for the business as "we" (answer 269, superseding Ben's first person of answer
- * 89): none names Ben, the office or the team in the third person, and none says "I". The five knowledge-base
- * defaults close with his "Thanks / Ben" sign-off, which is theirs to keep whatever the composer
- * does around them (answers 89, 190); the short lines are woven into a reply and carry none. What
+ * 89): none names Ben, the office or the team in the third person, and none says "I". No fixed line
+ * carries a "Thanks / Ben" sign-off (the captain, 26 Oct 2026, superseding answers 89 and 190
+ * for fixed lines); the short lines are woven into a reply. What
  * the composer signs off itself is answer 190's rule, in `composer.ts`: a reply that closes
  * something, and nothing in the back-and-forth between. `first_contact_ack` introduces the business ("this is Handy Services").
  *
@@ -74,11 +74,11 @@ export type FixedLineKind =
 export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   voice_note_unavailable: "We can't listen to voice notes here. Can you type it out for us?",
   customer_media_unavailable: "We couldn't open that. Can you send it again or type it out?",
-  gas: "We don't do gas work. You'll need a Gas Safe registered engineer for this.\n\nThanks\nBen",
-  asbestos: "We don't do asbestos work. You'll need an asbestos specialist for this.\n\nThanks\nBen",
-  complaint: "We're sorry to hear that. We're looking at it.\n\nThanks\nBen",
-  refund: "Understood. We're looking at the job and the payment.\n\nThanks\nBen",
-  trust: "Fair question. We're looking at it.\n\nThanks\nBen",
+  gas: "We don't do gas work. You'll need a Gas Safe registered engineer for this.",
+  asbestos: "We don't do asbestos work. You'll need an asbestos specialist for this.",
+  complaint: "We're sorry to hear that. We're looking at it.",
+  refund: "Understood. We're looking at the job and the payment.",
+  trust: "Fair question. We're looking at it.",
   dates_with_quote: 'Dates come with your quote.',
   move_to_whatsapp: "You can WhatsApp us on this number too, if that's easier.",
   first_contact_ack: 'Hi, this is Handy Services.',
