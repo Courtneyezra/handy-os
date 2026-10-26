@@ -472,6 +472,19 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             'Or place the job with another handyman',
           ],
         };
+      if (CALL_CARDS[item.reason]) {
+        const card = CALL_CARDS[item.reason]!;
+        return {
+          happened: (
+            <div>
+              <p>{card.happened}</p>
+              {item.callWords && <p style={{ whiteSpace: 'pre-wrap' }}>{item.callWords}</p>}
+            </div>
+          ),
+          stopped: card.stopped,
+          options: card.options,
+        };
+      }
       return {
         happened: <p>The desk held this for a person: {wordsOf(item.reason).toLowerCase()}.</p>,
         stopped: 'It goes no further until someone decides.',
@@ -479,6 +492,48 @@ function contextOf(item: ExceptionItem, now: Date): Context {
       };
   }
 }
+
+/** What a call card says: what happened on the call, what it stopped, and what Ben can do. */
+const CALL_CARDS: Readonly<Record<string, { happened: string; stopped: string; options: string[] }>> = {
+  call_fit_uncertain: {
+    happened:
+      'A call ended without a clear fit: the name, the postcode, the job, or your yes to it is missing.',
+    stopped:
+      'The call is not handed to chat scoping until you confirm it. A general photo or video request may have gone.',
+    options: ['Confirm the call facts under Your calls', 'Mark it done if it needs nothing'],
+  },
+  call_not_fit: {
+    happened: 'A call was read as work we do not take.',
+    stopped: 'Nothing was sent to the customer after the call.',
+    options: ['Tell the customer yourself', 'Confirm the call facts if it does fit'],
+  },
+  post_call_follow_up_waiting: {
+    happened:
+      'The follow-up after a call could not go: no WhatsApp or text reaches this number, or you hold the thread.',
+    stopped: 'The customer has had nothing since the call.',
+    options: ['Follow the call up yourself', 'Mark it done after you have'],
+  },
+  call_handoff_failed: {
+    happened: 'The follow-up after a call failed to send.',
+    stopped: 'It is tried again; until it goes the customer has had nothing since the call.',
+    options: ['Follow the call up yourself', 'Mark it done after you have'],
+  },
+  call_template_unconfigured: {
+    happened: 'The customer missed your call, and the template to tell them is not approved yet.',
+    stopped: 'They have not been told you rang.',
+    options: ['Message them yourself', 'Mark it done after you have'],
+  },
+  withheld_call: {
+    happened: 'A withheld number rang. What they said on the call or voicemail is below.',
+    stopped: 'There is no number to ring or text back.',
+    options: ['Mark it done once you have dealt with it'],
+  },
+  call_on_handyman_job: {
+    happened: 'You took a call about a job a handyman holds. What was said is below.',
+    stopped: 'Nothing was sent and the handyman has not been told: follow it up.',
+    options: ['Pass it to the handyman or reply to the customer', 'Mark it done after the follow-up'],
+  },
+};
 
 /** Why the last refund tried on a card did not go back to the customer. */
 function RefundFailed({ reason, pendingPence }: { reason: string; pendingPence?: number }) {

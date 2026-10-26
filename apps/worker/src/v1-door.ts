@@ -2139,6 +2139,8 @@ export function createV1Door(
           if (!call) throw new Error('the inbound bridge was not stored');
           play.partyId = call.customer_party_id;
           play.conversationId = call.conversation_id;
+          // Ben hears who is calling and presses 1 (his inbound screen), then the call ends.
+          await onBridgeAccepted(db, business, call.id, '1', deps);
           await onInboundDialEnded(
             db,
             business,

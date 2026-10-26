@@ -115,7 +115,7 @@ export {
 } from './working-hours';
 
 export { nextCallbackSlots, bookCallback, dueCallback, remindCallback, type CallbackSlot } from './callbacks';
-export { CALL_TASK_URGENCY, callTaskDue, outOfCallHours, raiseCallTask } from './call-task';
+export { CALL_TASK_URGENCY, callHoursReopen, callTaskDue, outOfCallHours, raiseCallTask } from './call-task';
 export {
   bookedStart,
   bookingStart,

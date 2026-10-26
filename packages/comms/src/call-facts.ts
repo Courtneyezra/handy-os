@@ -4,6 +4,9 @@ import { systemActor, type Actor, type BenCallFacts } from '@handy-os/contracts'
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import {
   appendTurn,
+  openException,
+  raiseException,
+  resolveException,
   canonical,
   createCaseFile,
   factFor,
@@ -24,6 +27,61 @@ import { linkConversationJob } from './conversations';
 const ACTOR = systemActor('call_bridge');
 type Bridge = typeof schema.bridgeCalls.$inferSelect;
 export const benCallFactKey = (bridgeId: string) => `call_record:${bridgeId}`;
+
+export async function reconcileInboundCallCard(
+  scope: BusinessScope,
+  turnId: string,
+  jobId: string | null,
+  now: Date,
+): Promise<void> {
+  const [bridge] = await scope.tx
+    .select()
+    .from(schema.bridgeCalls)
+    .where(and(eq(schema.bridgeCalls.businessId, scope.businessId), eq(schema.bridgeCalls.turnId, turnId)))
+    .for('update');
+  if (
+    !bridge ||
+    bridge.direction !== 'inbound' ||
+    bridge.status !== 'completed' ||
+    bridge.contractorPartyId ||
+    !bridge.customerPartyId ||
+    !bridge.conversationId
+  )
+    return;
+  const key = `call_on_handyman_job:${bridge.id}`;
+  const cards = await scope.tx
+    .select({
+      jobId: schema.exceptions.jobId,
+      resolvedAt: schema.exceptions.resolvedAt,
+      resolvedBy: schema.exceptions.resolvedBy,
+    })
+    .from(schema.exceptions)
+    .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.publicKey, key)))
+    .for('update');
+  const resolved = cards.some(
+    (card) => card.jobId === jobId && card.resolvedAt !== null && card.resolvedBy?.startsWith('party:'),
+  );
+  if (
+    !jobId ||
+    resolved ||
+    !(await liveJobsOf(scope, bridge.customerPartyId, true)).some((job) => job.jobId === jobId)
+  ) {
+    if (await openException(scope, key))
+      await resolveException(scope, { key, resolution: 'cleared', by: ACTOR, at: now });
+    return;
+  }
+  await raiseException(scope, {
+    kind: 'held',
+    reason: 'call_on_handyman_job',
+    context: { callTurnId: turnId },
+    key,
+    jobId,
+    conversationId: bridge.conversationId,
+    urgency: 70,
+    by: ACTOR,
+    at: now,
+  });
+}
 
 export async function storedCallFile(
   scope: BusinessScope,
@@ -140,6 +198,8 @@ export async function callFile(
   const withTurn = await ensureBridgeTurn(scope, bridge);
   if (!withTurn) return null;
   bridge = withTurn;
+  // Nobody answered: what is on the call is their voicemail (or Ben's note), not a conversation.
+  const voicemail = bridge.status !== 'connected' && bridge.status !== 'completed';
   const [turn] = await scope.tx
     .select()
     .from(schema.turns)
@@ -175,6 +235,7 @@ export async function callFile(
           kind: turn.body.trim() ? 'call_transcript' : 'system',
           body: turn.body,
           media: [],
+          ...(voicemail ? { voicemail: true } : {}),
         },
       },
       { now: () => bridge.occurredAt, newId: (prefix) => (prefix === 'turn' ? turn.id : randomUUID()) },
@@ -198,6 +259,7 @@ export async function callFile(
   if (landed) {
     landed.body = turn.body;
     landed.kind = turn.body.trim() ? 'call_transcript' : 'system';
+    landed.voicemail = voicemail;
   } else {
     const result = appendTurn(held.file, {
       id: turn.id,
@@ -215,10 +277,12 @@ export async function callFile(
       media: [],
       runId: null,
       approver: null,
+      ...(voicemail ? { voicemail: true } : {}),
     });
     if (!result.ok) throw new Error(result.reason);
   }
-  held.file.parties[0]!.alreadyRung = true;
+  if (bridge.status === 'connected' || bridge.status === 'completed')
+    held.file.parties[0]!.alreadyRung = true;
   for (const address of await addressesOfParty(scope, customerPartyId)) {
     const kind = address.kind === 'email' ? 'email' : address.kind === 'phone_e164' ? 'sms' : null;
     if (kind && !held.file.parties[0]!.channels.some((c) => c.kind === kind))

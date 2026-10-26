@@ -126,7 +126,7 @@ import { raiseCallTask } from '@handy-os/scheduling';
 import { routeCallTurn } from './call-case-routing';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 
-const { documents, eventOutbox, events, jobs, parties, partyIdentifiers, turns } = schema;
+const { bridgeCalls, documents, eventOutbox, events, jobs, parties, partyIdentifiers, turns } = schema;
 
 /** The system, putting a recorded turn in front of the desk. The reply itself is the desk's own. */
 export const DESK_INTAKE: Actor = systemActor('desk_intake');
@@ -1493,7 +1493,10 @@ async function openFor(
   return opened.value;
 }
 
-/** Whether a call from this person is on the record: they have had the touch point a call offer is for (ruling 259). */
+/**
+ * Whether a call from this person is on the record: they have had the touch point a call offer is
+ * for (ruling 259). A voicemail is not one: nobody answered it (the captain, 26 Oct 2026).
+ */
 async function hasRungBefore(scope: BusinessScope, conversationId: string): Promise<boolean> {
   const [call] = await scope.tx
     .select({ id: turns.id })
@@ -1504,6 +1507,18 @@ async function hasRungBefore(scope: BusinessScope, conversationId: string): Prom
         eq(turns.conversationId, conversationId),
         eq(turns.channel, 'call'),
         eq(turns.direction, 'inbound'),
+        exists(
+          scope.tx
+            .select({ id: bridgeCalls.id })
+            .from(bridgeCalls)
+            .where(
+              and(
+                eq(bridgeCalls.businessId, turns.businessId),
+                eq(bridgeCalls.turnId, turns.id),
+                inArray(bridgeCalls.status, ['connected', 'completed']),
+              ),
+            ),
+        ),
       ),
     )
     .limit(1);

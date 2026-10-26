@@ -46,10 +46,13 @@ id, the media count and the web form's field names. Ids and counts only: the con
 words.
 
 It is due `call.callback_target_minutes` working minutes (15 by default) after the lead came in,
-inside Monday to Friday 08:00 to 18:00 UK time (PRD.md requirement 5). Out of hours, or on an
+using `OFFICE_HOURS` in `src/working-hours.ts`, the system's single source of business hours
+(Monday to Friday 08:00 to 18:00 UK time; PRD.md requirement 5). A per-business hours setting is
+separate work. Out of hours, or on an
 England bank holiday, it is due that long into the next working morning, while the desk scopes in
 chat. Customer-facing offers follow the [product call policy](../../README.md#notification-and-message-tone). A task due now ranks at 85, one for the
-morning at 50.
+morning at 50. `outOfCallHours` and `callHoursReopen` use the same office clock and England bank
+holidays for inbound routing and the spoken reopening promise.
 
 Proved by `src/call-task.test.ts` (in hours, near the close, out of hours, a weekend, Christmas,
 the business's own target, and accumulation across Christmas closing time) and the V1 journey `call-first-lead-reaches-chat-scoping`.
@@ -61,5 +64,7 @@ Proved by `src/call-task.test.ts` and `apps/worker/src/call-case-routing.test.ts
 Coalesced leads retain all their opening turns on the callback task after resolution, proved by
 `src/call-task.test.ts`.
 
-Existing callback tasks without callback metadata acquire it through `raiseCallTask`, proved by
-`src/call-task.test.ts`.
+Existing callback tasks without callback metadata acquire it through `raiseCallTask`. Raising an open
+call task also clears open `call_back_now` cards for that conversation, so later voicemail routing
+to a new enquiry does not leave both kinds of callback card open. Proved by
+`src/call-task.test.ts` and `apps/worker/src/call-case-routing.test.ts`.

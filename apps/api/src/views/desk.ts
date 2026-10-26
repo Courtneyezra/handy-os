@@ -33,7 +33,7 @@ import {
   refundedOnJob,
   type OpenException,
 } from '@handy-os/desk';
-import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
 import { speedToLead } from './speed-to-lead';
@@ -154,6 +154,30 @@ export const storedExceptions: ExceptionSource = async (scope) => {
       })),
     });
   }
+  // A call card's words: the turn it names, else the conversation's latest call (a withheld caller's own).
+  const callWords = new Map<string, string>();
+  for (const row of open) {
+    if (row.kind !== 'held' || !['withheld_call', 'call_on_handyman_job'].includes(row.reason)) continue;
+    const [call] = await scope.tx
+      .select({ body: schema.turns.body })
+      .from(schema.turns)
+      .where(
+        and(
+          eq(schema.turns.businessId, scope.businessId),
+          eq(schema.turns.channel, 'call'),
+          eq(schema.turns.direction, 'inbound'),
+          isNull(schema.turns.redactedAt),
+          row.context.callTurnId
+            ? eq(schema.turns.id, row.context.callTurnId)
+            : row.conversationId
+              ? eq(schema.turns.conversationId, row.conversationId)
+              : sql`false`,
+        ),
+      )
+      .orderBy(desc(schema.turns.occurredAt))
+      .limit(1);
+    if (call?.body.trim()) callWords.set(row.key, call.body);
+  }
   const jobIds = open.flatMap((row) => (row.jobId ? [row.jobId] : []));
   const records = await loadJobs(scope, jobIds);
   const completionJobIds = open.flatMap((row) =>
@@ -243,6 +267,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
             ...item,
             ...(recoveries.get(item.id) ? { recovery: recoveries.get(item.id) } : {}),
             ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
+            ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
           }
         : item,
     );

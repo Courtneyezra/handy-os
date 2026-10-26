@@ -401,9 +401,10 @@ describe('a missed inbound call', () => {
   async function missed(phone: string) {
     const callSid = `CA${randomUUID().replaceAll('-', '')}`;
     await beginInboundCall(t.db, business, { callSid, from: phone, to: business.businessPhone }, deps());
-    const [bridge] = await t.admin<{ id: string }>('select id from bridge_calls where parent_call_sid = $1', [
-      callSid,
-    ]);
+    const [bridge] = await t.admin<{ id: string; conversation_id: string }>(
+      'select id, conversation_id from bridge_calls where parent_call_sid = $1',
+      [callSid],
+    );
     const twiml = await onInboundDialEnded(
       t.db,
       business,
@@ -412,10 +413,10 @@ describe('a missed inbound call', () => {
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
       deps(),
     );
-    return { callSid, bridgeId: bridge!.id, twiml };
+    return { callSid, bridgeId: bridge!.id, conversationId: bridge!.conversation_id, twiml };
   }
 
-  it('raises an unconfigured utility template to Ben without sending legacy SMS', async () => {
+  it('sends no legacy SMS while the utility template is unconfigured, and leaves Ben one card', async () => {
     await setTestSetting(t.db, business, 'comms.approved_templates', {});
     try {
       const phone = `+447700900${serial++}`;
@@ -423,13 +424,17 @@ describe('a missed inbound call', () => {
       expect(providers.messaging.lookedUp).toContain(phone);
       expect(providers.messaging.sent.filter((message) => message.to === phone)).toEqual([]);
       expect(call.twiml).toContain('<Record ');
-      expect(call.twiml).not.toContain('sent you a text');
-      expect(await withBusiness(t.db, business, listOpenExceptions)).toContainEqual(
-        expect.objectContaining({
-          key: `call_template:${call.bridgeId}`,
-          reason: 'call_template_unconfigured',
-        }),
+      expect(call.twiml).not.toContain('sent you a message');
+      // The one card for the miss is the new lead's call task; the template is noted on the bridge.
+      const open = (await withBusiness(t.db, business, listOpenExceptions)).filter(
+        (item) => item.conversationId === call.conversationId,
       );
+      expect(open.map((item) => item.reason)).toEqual(['call_task']);
+      const [bridge] = await t.admin<{ error: string | null }>(
+        'select error from bridge_calls where id = $1',
+        [call.bridgeId],
+      );
+      expect(bridge?.error).toBe('template_unconfigured');
     } finally {
       await setTestSetting(t.db, business, 'comms.approved_templates', {
         missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
@@ -509,7 +514,7 @@ describe('a missed inbound call', () => {
     providers.messaging.failNext('whatsapp', unavailable, 63003);
     const call = await missed(unavailable);
     expect(providers.messaging.sent.filter((message) => message.to === unavailable)).toEqual([]);
-    expect(call.twiml).not.toContain('sent you a text');
+    expect(call.twiml).not.toContain('sent you a message');
     const [bridge] = await t.admin<{ conversation_id: string }>(
       'select conversation_id from bridge_calls where id=$1',
       [call.bridgeId],
@@ -524,7 +529,7 @@ describe('a missed inbound call', () => {
     const call = await missed(phone);
     expect(call.twiml).toContain(DEFAULT_RECORDING_NOTICE);
     expect(call.twiml.indexOf(DEFAULT_RECORDING_NOTICE)).toBeLessThan(call.twiml.indexOf('<Record '));
-    expect(call.twiml).toContain('Sorry we missed you. We have sent you a text.');
+    expect(call.twiml).toContain('Sorry we missed you. We have sent you a message.');
     expect(call.twiml).toContain('Please leave a short message about the job after the tone.');
     expect(call.twiml).toMatch(
       new RegExp(
@@ -546,7 +551,7 @@ describe('a missed inbound call', () => {
       '[Customer]: Hi, it is about the leaking tap, please ring me back.',
     );
     await noteBridgeRecording(t.db, business, call.callSid, deps({ transcriber }));
-    expect(transcriber.calls.at(-1)).toMatchObject({ speakers: ['Customer', 'Handyman'] });
+    expect(transcriber.calls.at(-1)).toMatchObject({ speakers: ['Customer', 'Ben'] });
     const [turn] = await t.admin<{ body: string; channel: string; direction: string }>(
       `select t.body, t.channel, t.direction from turns t join bridge_calls b on b.business_id = t.business_id and b.turn_id = t.id where b.id = $1`,
       [call.bridgeId],
@@ -592,7 +597,7 @@ describe('a missed inbound call', () => {
     expect(providers.messaging.lookedUp).toContain(phone);
     expect(providers.messaging.sent.slice(before).filter((m) => m.to === phone)).toEqual([]);
     expect(call.twiml).toContain('Sorry we missed you.');
-    expect(call.twiml).not.toContain('sent you a text');
+    expect(call.twiml).not.toContain('sent you a message');
     const [bridge] = await t.admin<{ error: string | null }>('select error from bridge_calls where id = $1', [
       call.bridgeId,
     ]);

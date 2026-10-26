@@ -1481,7 +1481,6 @@ async function deliver(
   const whatsappFailure = whatsappFailureOf(whatsapp.code ?? null);
   if (
     whatsapp.unknown ||
-    plan.postCallFollowup ||
     (!plan.entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure)) ||
     !plan.from.sms ||
     !plan.smsFallbackAllowed
@@ -2231,7 +2230,6 @@ async function fallbackPlan(
   const { sender } = recorded;
   const entry = senderEntry(sender ?? '');
   if (
-    recorded.postCallFollowup ||
     recorded.mediaReplyRequired ||
     !entry ||
     (!entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure))

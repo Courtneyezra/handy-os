@@ -15,7 +15,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { listOpenExceptions, raiseException, resolveException } from '@handy-os/desk';
-import { CALL_TASK_URGENCY, callTaskDue, outOfCallHours, raiseCallTask } from './call-task';
+import { CALL_TASK_URGENCY, callHoursReopen, callTaskDue, outOfCallHours, raiseCallTask } from './call-task';
 
 const at = (iso: string) => new Date(iso);
 
@@ -70,6 +70,44 @@ describe('the call task on Ben’s list', () => {
     );
     return row!.id;
   };
+
+  it.each([false, true])(
+    'supersedes callback cards when raising a task, existing task=%s',
+    async (existing) => {
+      const conversationId = await conversation();
+      const by = systemActor('test');
+      const key = exceptionKey.callTask(conversationId);
+      await withBusiness(t.db, business, async (scope) => {
+        await resolveException(scope, { key, resolution: 'cleared', by });
+        const input = {
+          conversationId,
+          jobId: business.jobId,
+          firstTurnId: randomUUID(),
+          mediaCount: 0,
+          at: at('2026-10-06T09:00:00Z'),
+          by,
+        };
+        if (existing) await raiseCallTask(scope, input);
+        for (let i = 0; i < 2; i++)
+          await raiseException(scope, {
+            kind: 'held',
+            reason: 'call_back_now',
+            key: `call_back_now:${randomUUID()}`,
+            conversationId,
+            jobId: business.jobId,
+            context: {},
+            by,
+          });
+        await raiseCallTask(scope, input);
+        const cards = (await listOpenExceptions(scope)).filter(
+          (card) => card.conversationId === conversationId,
+        );
+        expect(cards.filter((card) => card.reason === 'call_back_now')).toHaveLength(0);
+        expect(cards.filter((card) => card.reason === 'call_task')).toHaveLength(1);
+        await resolveException(scope, { key, resolution: 'cleared', by });
+      });
+    },
+  );
 
   it('carries when it is due, whether it came in out of hours, the opening message, its media count and the form’s field names, once per conversation', async () => {
     const conversationId = await conversation();
@@ -256,5 +294,30 @@ describe('the call task on Ben’s list', () => {
       }),
     );
     expect(due).toEqual({ dueAt: at('2026-10-06T09:30:00Z'), outOfHours: false });
+  });
+});
+
+describe('when call hours reopen, for the closed line', () => {
+  const at = (iso: string) => new Date(iso);
+  it('is the next working morning, named by its day only when it is not tomorrow', () => {
+    // Tuesday 21:00 UK time: Wednesday 08:00, said as "from 8am".
+    expect(callHoursReopen(at('2026-10-13T20:00:00Z'))).toEqual({
+      at: at('2026-10-14T07:00:00Z'),
+      hour: 8,
+      weekday: null,
+    });
+    // Saturday 02:30: Monday.
+    expect(callHoursReopen(at('2026-10-17T01:30:00Z'))).toMatchObject({ hour: 8, weekday: 1 });
+    // Monday 05:00 in winter time: this morning.
+    expect(callHoursReopen(at('2026-10-26T05:00:00Z'))).toEqual({
+      at: at('2026-10-26T08:00:00Z'),
+      hour: 8,
+      weekday: null,
+    });
+    // Christmas Eve evening: past Christmas Day and the Boxing Day holiday, to Tuesday.
+    expect(callHoursReopen(at('2026-12-24T20:00:00Z'))).toMatchObject({
+      at: at('2026-12-29T08:00:00Z'),
+      weekday: 2,
+    });
   });
 });

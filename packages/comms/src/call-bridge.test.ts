@@ -1026,7 +1026,7 @@ describe('an inbound call to the business number', () => {
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
       deps(),
     );
-    expect(missed).toContain('sent you a text');
+    expect(missed).toContain('sent you a message');
     expect(texts(business().customerPhone)).toHaveLength(before + 1);
     const again = await onInboundDialEnded(
       t.db,
@@ -1036,7 +1036,7 @@ describe('an inbound call to the business number', () => {
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
       deps(),
     );
-    expect(again).toContain('sent you a text');
+    expect(again).toContain('sent you a message');
     expect(texts(business().customerPhone)).toHaveLength(before + 1);
     // They wrote on WhatsApp within the day: Ben's own words, not the template (the captain, 23 Oct 2026).
     expect(texts(business().customerPhone).at(-1)).toMatchObject({
@@ -1096,6 +1096,7 @@ describe('an inbound call to the business number', () => {
       );
       await miss(callBack.bridgeId, business());
 
+      // The office handset answering is not Ben taking the call: it may be his voicemail.
       await onCustomerAnswered(
         t.db,
         business(),
@@ -1103,6 +1104,13 @@ describe('an inbound call to the business number', () => {
         { callStatus: 'in-progress', callSid: null, durationSeconds: null },
         deps(),
       );
+      expect((await row(open!.id)).status).toBe('ringing_business');
+      // Ben hears who is calling, and the notice, and presses 1.
+      const benScreen = await onBridgeWhisper(t.db, business(), open!.id, deps());
+      expect(said(benScreen)).toContain('Press 1 to connect.');
+      expect(benScreen).toContain('<Gather');
+      expect(said(benScreen)).not.toContain('+');
+      await onBridgeAccepted(t.db, business(), open!.id, '1', deps());
       expect((await row(open!.id)).status).toBe('connected');
       const before = texts(business().customerPhone).length;
       const done = await onInboundDialEnded(
@@ -1301,7 +1309,7 @@ describe('an inbound call to the business number', () => {
         deps(),
       );
       expect(missed).not.toContain(business().businessPhone);
-      expect(missed).toContain('sent you a text');
+      expect(missed).toContain('sent you a message');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
     } finally {
       await setSetting(business(), 'call.business_fallback_e164', '');
@@ -1339,7 +1347,7 @@ describe('an inbound call to the business number', () => {
         { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
         deps(),
       );
-      expect(missed).toContain('sent you a text');
+      expect(missed).toContain('sent you a message');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
     } finally {
       await setSetting(business(), 'call.business_fallback_e164', '');
@@ -1456,7 +1464,7 @@ describe('an inbound call to the business number', () => {
       );
       expect(next).not.toContain('<Dial');
       expect(next).not.toContain(office);
-      expect(next).toContain('sent you a text');
+      expect(next).toContain('sent you a message');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
       expect((await row(open!.id)).status).toBe('missed');
     } finally {
@@ -1473,7 +1481,7 @@ describe('an inbound call to the business number', () => {
       deps(),
     );
     expect(withheld).toContain('Sorry we missed you.');
-    expect(withheld).not.toContain('sent you a text');
+    expect(withheld).not.toContain('sent you a message');
     expect(providers.messaging.sent).toHaveLength(before);
 
     const bridges = async () =>

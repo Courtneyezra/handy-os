@@ -1,4 +1,9 @@
-/** Completed Ben calls hand their confirmed facts to scoping once, after the fit and approved acknowledgement. */
+/**
+ * Completed Ben calls hand their confirmed facts to scoping once, after the fit and approved
+ * acknowledgement. An answered inbound call that is not clear still gets the generic request that
+ * claims no agreement (rulings 158, 173), unless it is not a fit, a complaint, about a booked job, a
+ * sale, or a person has it; only a clear call is handed to scoping.
+ */
 import { randomUUID } from 'node:crypto';
 import { readCompletedCall, type ModelClient } from '@handy-os/agents';
 import {
@@ -31,7 +36,7 @@ import {
   setStage,
   type ModelCallRecord,
 } from '@handy-os/desk';
-import { confirmPartyName } from '@handy-os/identity';
+import { confirmPartyName, optOutBarring } from '@handy-os/identity';
 import { and, desc, eq, gt, inArray, lte, or, sql } from 'drizzle-orm';
 import { selectedCallJob } from './call-case-routing';
 import { recordedRouting } from './case-routing';
@@ -42,6 +47,65 @@ import type { IntakeOutcome } from './desk-intake';
 const ACTOR = systemActor('call_bridge');
 const LEASE_MS = 5 * 60_000;
 const keyFor = (id: string) => `call_record:${id}:post_call_decided`;
+/** What the router read a call as that the generic request is never sent after (ruling 158's exclusions). */
+const NO_GENERIC_INTENTS: ReadonlySet<string> = new Set([
+  'complaint',
+  'booked_job',
+  'post_job',
+  'supplier_or_spam',
+  'handyman_ops',
+  'recruitment',
+]);
+
+/** The first name a message greets, or nothing when the record has none. */
+export function greetingName(name: string): string {
+  const first = name.trim().split(/\s+/)[0] ?? '';
+  return first && first !== 'Unknown' && !first.startsWith('+') ? first : '';
+}
+
+const DETERMINER =
+  /^(?:a|an|the|your|our|some|any|this|that|these|those|both|all|\d+|one|two|three|four|five|six)\b/i;
+const GERUNDS: Readonly<Record<string, string>> = {
+  fix: 'fixing',
+  repair: 'repairing',
+  replace: 'replacing',
+  install: 'installing',
+  fit: 'fitting',
+  hang: 'hanging',
+  put: 'putting',
+  mount: 'mounting',
+  assemble: 'assembling',
+  build: 'building',
+  paint: 'painting',
+  remove: 'removing',
+  reseal: 'resealing',
+  seal: 'sealing',
+  change: 'changing',
+  unblock: 'unblocking',
+  tile: 'tiling',
+  lay: 'laying',
+  move: 'moving',
+  adjust: 'adjusting',
+  service: 'servicing',
+  clean: 'cleaning',
+  hire: 'hiring',
+};
+
+/**
+ * The job as it reads after "about" or "a video of" (the captain, 26 Oct 2026: "about your leaking
+ * kitchen tap"): their own thing is "your", an action is said as one ("fixing a door" from "fix a
+ * door"), and an unknown job is "the job".
+ */
+export function jobPhrase(job: string): string {
+  const words = job.trim().replace(/\s+/g, ' ');
+  if (!words || words === 'Unknown') return 'the job';
+  if (/^my\b/i.test(words)) return words.replace(/^my\b/i, 'your');
+  if (DETERMINER.test(words)) return words;
+  const [first, ...rest] = words.split(' ');
+  const gerund = GERUNDS[first!.toLowerCase()];
+  if (gerund) return [gerund, ...rest].join(' ');
+  return `your ${words}`;
+}
 
 /** Only Ben's affirmative media request can justify copy saying it was discussed. */
 function followupPurpose(transcript: string): string {
@@ -68,12 +132,12 @@ function followupPurpose(transcript: string): string {
 
 /** The post-call follow-up in Ben's own words, keeping each template's meaning (rulings 89, 154, 173). */
 function followupWords(purpose: string, name: string, job: string): string {
-  const first = name.trim().split(/\s+/)[0];
-  const hi = first && first !== 'Unknown' ? `Hi ${first}, ` : 'Hi, ';
+  const first = greetingName(name);
+  const hi = first ? `Hi ${first}, ` : 'Hi, ';
   if (purpose === '1_contact_generic')
-    return `${hi}good to speak just now. As we said, could you send us a quick video of ${job}? It helps us see exactly what's needed to price it.`;
+    return `${hi}good to speak just now. As we said, could you send us a quick video of ${jobPhrase(job)}? It helps us see exactly what's needed to price it.`;
   if (purpose === 'post_call_followup_v1')
-    return `${hi}good to speak just now about ${job}. Whenever you get a chance, send us the photos we talked about and we'll get your price over.`;
+    return `${hi}good to speak just now about ${jobPhrase(job)}. Whenever you get a chance, send us the photos we talked about and we'll get your price over.`;
   return `${hi}thanks for getting in touch. If you can send us a quick video of the job, showing the area and what needs doing, we'll get it priced up.`;
 }
 
@@ -182,6 +246,7 @@ export async function handleCallTurn(
       transcript: turn.body,
       manual,
       voicemail,
+      routed,
     };
   });
   if (!prepared) return null;
@@ -285,6 +350,16 @@ export async function handleCallTurn(
         });
       return saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
     });
+    // Ruling 158: an answered inbound call that is not clear still gets the generic request, unless
+    // it is not a fit or the router read it as something the request does not suit.
+    const generic =
+      !clear &&
+      !prepared.voicemail &&
+      !!facts &&
+      facts.fit !== 'not_fit' &&
+      bridge.direction === 'inbound' &&
+      !prepared.routed?.escalations.length &&
+      !NO_GENERIC_INTENTS.has(prepared.routed?.intent ?? '');
     if ((!clear && !prepared.voicemail) || !facts) {
       await withBusiness(db, context, async (scope) => {
         await assertCurrent(scope);
@@ -299,9 +374,9 @@ export async function handleCallTurn(
           at: deps.now(),
         });
         held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
-        await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
+        held = await saveCaseFile(scope, held, { by: ACTOR, now: deps.now() });
       });
-      return { outcome: 'skipped', reason: 'call' };
+      if (!generic || !facts) return { outcome: 'skipped', reason: 'call' };
     }
     const control = await withBusiness(db, context, (scope) =>
       conversationControl(scope, held.conversationId),
@@ -331,7 +406,15 @@ export async function handleCallTurn(
         );
       return rows.length > 0;
     });
-    const templatePurpose = prepared.voicemail ? 'video_request' : followupPurpose(prepared.transcript);
+    const missedFollowUp = prepared.voicemail && !!bridge.missedTextTurnId;
+    const stopped = await withBusiness(
+      db,
+      context,
+      async (scope) => !!(await optOutBarring(scope, held.partyId, 'service_reply')),
+    );
+    const templatePurpose =
+      prepared.voicemail || generic ? 'video_request' : followupPurpose(prepared.transcript);
+    const first = greetingName(facts.name);
     // Inside the customer's WhatsApp window the follow-up is Ben's own words; with it shut, the
     // approved template (the captain, 23 Oct 2026). A call does not open the window.
     const freeform = await withBusiness(db, context, (scope) =>
@@ -339,9 +422,12 @@ export async function handleCallTurn(
     );
     const body = freeform
       ? followupWords(templatePurpose, facts.name, facts.job)
-      : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', facts.name).replace('{{2}}', facts.job);
+      : APPROVED_TEMPLATES[templatePurpose]!.body.replace('{{1}}', first || 'there').replace(
+          '{{2}}',
+          jobPhrase(facts.job),
+        );
     const sent =
-      control.control === 'human' || humanFollowedUp
+      control.control === 'human' || humanFollowedUp || missedFollowUp || stopped
         ? null
         : await sendMessage(
             db,
@@ -354,7 +440,12 @@ export async function handleCallTurn(
               body,
               ...(freeform
                 ? { channel: 'whatsapp' as const, postCallFollowup: true }
-                : { template: { id: templatePurpose, variables: { '1': facts.name, '2': facts.job } } }),
+                : {
+                    template: {
+                      id: templatePurpose,
+                      variables: { '1': first, '2': jobPhrase(facts.job) },
+                    },
+                  }),
               idempotencyKey: runId,
               ...(held.jobId ? { jobId: held.jobId } : {}),
             },
@@ -384,7 +475,8 @@ export async function handleCallTurn(
       const handymansJob =
         contact?.control === 'handyman' &&
         (!held.jobId || (await liveJobsOf(scope, held.partyId)).some((job) => job.jobId === held.jobId));
-      const canScope = !!contact && !handymansJob && (sent?.outcome === 'sent' || humanFollowedUp);
+      const canScope =
+        !!contact && !handymansJob && (sent?.outcome === 'sent' || humanFollowedUp || missedFollowUp);
       if (
         sent?.outcome === 'sent' &&
         !held.file.parties[0]!.channels.some((channel) => channel.kind === sent.channel)
@@ -418,7 +510,12 @@ export async function handleCallTurn(
         const send = held.file.sends.find((s) => s.turnId === sent.turnId);
         if (send && !freeform) send.templateId = APPROVED_TEMPLATES[templatePurpose]!.id;
       }
-      if (!canScope)
+      if (missedFollowUp && !askedUnanswered(held.file, 'media')) ask(held.file, 'media', { now: deps.now });
+      // Not clear: the generic request went, and Ben's fit card stands until he confirms the call.
+      // Stopped: nothing is sent, and Ben has spoken to them. Neither is handed to scoping.
+      const handOver = !generic && !stopped;
+      if (!handOver) held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
+      else if (!canScope)
         await raiseException(scope, {
           kind: 'held',
           reason: 'post_call_follow_up_waiting',
@@ -458,7 +555,7 @@ export async function handleCallTurn(
       }
       held.file.waits = held.file.waits?.filter((w) => w.holder !== holder);
       const saved = await saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
-      if (canScope) await noteScopingBegun(scope, saved, ACTOR);
+      if (canScope && handOver) await noteScopingBegun(scope, saved, ACTOR);
     });
     return { outcome: 'skipped', reason: 'call' };
   } catch (error) {

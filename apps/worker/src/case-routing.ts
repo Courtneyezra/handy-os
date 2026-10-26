@@ -279,6 +279,8 @@ export async function recordRouting(
 
 export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations' | 'ask' | 'greeting'> & {
   prefiltered: boolean;
+  /** What the router read the burst as (`new_enquiry`, `booked_job`, ...), when it recorded one. */
+  intent?: string;
 };
 
 export async function recordedRouting(scope: BusinessScope, turnId: string): Promise<RoutedBurst | null> {
@@ -315,6 +317,7 @@ export async function recordedRouting(scope: BusinessScope, turnId: string): Pro
     return {
       caseId,
       attachment: args.attachment as CaseRoute['attachment'],
+      ...(typeof args.intent === 'string' ? { intent: args.intent } : {}),
       ask: args.ask === true,
       greeting: args.greeting === true,
       prefiltered: args.prefiltered === true,

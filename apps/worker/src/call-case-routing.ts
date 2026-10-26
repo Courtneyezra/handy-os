@@ -14,7 +14,7 @@
  * and it stays where the bridge put it. Ben's own outbound calls are placed from a case, so they are
  * not routed again.
  */
-import { attributeTurnToJob, holdForWhichJob, liveJobsOf } from '@handy-os/comms';
+import { attributeTurnToJob, holdForWhichJob, liveJobsOf, reconcileInboundCallCard } from '@handy-os/comms';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { raiseCallTask } from '@handy-os/scheduling';
 import { NOT_A_CUSTOMER_ROLES, openCaseFilesOf, raiseException, type Role } from '@handy-os/desk';
@@ -94,7 +94,10 @@ export async function routeCallTurn(
     .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.turnId, turnId)))
     .for('update');
   if (!bridge || bridge.direction !== 'inbound') return { kind: 'unrouted' };
-  if (NOT_A_CUSTOMER_ROLES.has(await roleOf(row.partyId))) return { kind: 'skipped' };
+  if (NOT_A_CUSTOMER_ROLES.has(await roleOf(row.partyId))) {
+    await reconcileInboundCallCard(scope, turnId, null, now);
+    return { kind: 'skipped' };
+  }
 
   // The call's turn is queued more than once (recorded, completed, transcribed): the first reading
   // puts the call on its case, and later passes take that decision as it stands.
@@ -115,6 +118,7 @@ export async function routeCallTurn(
         jobId: row.jobId,
       });
     }
+    await reconcileInboundCallCard(scope, turnId, row.jobId, now);
     if (decided.escalations.length)
       return { kind: 'held', partyId: row.partyId, jobIds: [row.jobId], ask: false };
     return { kind: 'case', jobId: row.jobId, fresh: false };
@@ -136,6 +140,11 @@ export async function routeCallTurn(
     router,
     now,
   );
+  const jobId =
+    routed.prefiltered || ['none', 'ambiguous', 'new'].includes(routed.attachment) || !routed.caseId
+      ? null
+      : jobOfRef(routed.caseId, files);
+  await reconcileInboundCallCard(scope, turnId, jobId, now);
   if (routed.prefiltered || routed.attachment === 'none') return { kind: 'skipped' };
   const candidates = openCases.map((c) => jobOfRef(c.ref, files)).filter((id): id is string => !!id);
   if (routed.attachment === 'ambiguous' || routed.escalations.length) {
@@ -181,10 +190,15 @@ export async function routeCallTurn(
         by: CASE_ROUTER,
         at: now,
       });
-    return { kind: 'held', partyId: row.partyId, jobIds: candidates, ask: routed.ask };
+    // Ben was on an answered call: he knows which job it was, so the customer is not asked again.
+    return {
+      kind: 'held',
+      partyId: row.partyId,
+      jobIds: candidates,
+      ask: routed.ask && bridge.status !== 'completed',
+    };
   }
   const fresh = routed.attachment === 'new' || !routed.caseId;
-  const jobId = fresh ? null : jobOfRef(routed.caseId!, files);
   if (fresh && bridge.status === 'missed' && bridge.conversationId) {
     const [enabled] = await scope.tx
       .select({ value: schema.settings.value })

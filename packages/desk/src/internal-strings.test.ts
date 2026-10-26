@@ -346,6 +346,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     providerMessageId: x('Turn.providerMessageId'),
     twilioMessageSid: x('Turn.twilioMessageSid'),
     mediaFailed: 2,
+    voicemail: true,
     unopened: ['voice note', x('Turn.unopened')],
   };
   const party: Party = {

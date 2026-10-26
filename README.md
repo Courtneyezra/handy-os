@@ -686,11 +686,12 @@ and is counted ("1 of 2"). It does not appear beside the first.
   prototype's example is a personal number). He edits it, or sends it without the blocked part. It is
   not silently dropped and it is not sent onward for someone else to repair.
 - **Rules.** 262 (free messages, full safety checks, presets stay), 101 superseded for free text and
-  kept for the presets, 34. Inbound calls go to Ben for new or pre-accept work, including manual-only
-  assignments. After scoped offer acceptance, calls from that customer party ring the live lead
-  linked to the accepted offer on an open job, then Ben, then send one missed-call text. Multiple
+  kept for the presets, 34. During office hours, inbound calls go to Ben for new or pre-accept work,
+  including manual-only assignments. After scoped offer acceptance, calls from that customer party
+  ring the live lead linked to the accepted offer on an open job, then Ben. Multiple
   eligible jobs may share that lead; different eligible contractors route to Ben. Ben takeover
-  keeps calls with Ben. For caller identities and masking, see the [comms guide](packages/comms/README.md).
+  keeps calls with Ben. For closed-hours handling, caller identities, screening and missed-call
+  delivery, see the [comms guide](packages/comms/README.md#the-call-first-flow-wp2).
 - **Chosen variant.** Stop, explain, and he fixes it himself.
 
 #### S13-A — Flag extra work

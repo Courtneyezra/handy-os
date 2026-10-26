@@ -9,7 +9,7 @@ import {
   confirmBenCallFacts,
   noteBridgeRecording,
   onInboundDialEnded,
-  onCustomerAnswered,
+  onBridgeAccepted,
   readBenCalls,
   conversationControl,
   callFile,
@@ -31,7 +31,7 @@ import { factFor, isReady, listOpenExceptions, openCaseFileOf, takeThread } from
 import { startOfferChain, respondToOffer } from '@handy-os/orchestration';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { loadPrincipal } from '@handy-os/identity';
-import { handleCallTurn } from './post-call';
+import { greetingName, handleCallTurn, jobPhrase } from './post-call';
 import { workDeskQueue } from './desk-worker';
 import { DESK_PASS_LEASE_MS } from './desk-intake';
 
@@ -85,6 +85,8 @@ async function inbound(phone = `+447700900${phoneIndex++}`) {
   return { ...bridge!, phone, callSid, deps };
 }
 async function finish(call: Awaited<ReturnType<typeof inbound>>, text: string | null = transcript) {
+  // Ben takes the call by pressing 1 on his screen.
+  await onBridgeAccepted(t.db, seeded.first, call.id, '1', call.deps);
   await onInboundDialEnded(
     t.db,
     seeded.first,
@@ -249,7 +251,7 @@ describe('Ben call handoff', () => {
     const pass = await work(model);
     expect(pass.turns.some((turn) => turn.outcome.outcome === 'failed')).toBe(false);
     expect(sent(call)).toHaveLength(1);
-    expect(sent(call)[0]?.body).toContain('Hi Alex, good to speak just now about leaking kitchen tap');
+    expect(sent(call)[0]?.body).toContain('Hi Alex, good to speak just now about your leaking kitchen tap');
     const held = await file(call);
     expect(held?.file.job).toMatchObject({ type: facts.job, location: facts.postcode });
     expect(isReady(held!.file)).toBe(true);
@@ -327,13 +329,7 @@ describe('Ben call handoff', () => {
   });
   it('wakes live confirmed facts consumed while connected when completion has no transcript', async () => {
     const call = await inbound();
-    await onCustomerAnswered(
-      t.db,
-      seeded.first,
-      call.id,
-      { callStatus: 'in-progress', callSid: null, durationSeconds: null },
-      call.deps,
-    );
+    await onBridgeAccepted(t.db, seeded.first, call.id, '1', call.deps);
     await withBusiness(t.db, seeded.first, (scope) =>
       confirmBenCallFacts(scope, call.id, facts, actor, now()),
     );
@@ -623,17 +619,24 @@ describe('Ben call handoff', () => {
         }),
       }),
     );
-    expect(sent(call)).toEqual([]);
+    // Not clear, so nothing is confirmed or scoped: only the generic request that claims no agreement.
+    expect(sent(call)).toMatchObject([
+      { channel: 'whatsapp', template: { id: APPROVED_TEMPLATES.video_request!.id } },
+    ]);
     expect(factFor((await file(call))!.file, 'job_type')).toBeNull();
+    expect((await file(call))?.file.stage).not.toBe('scoping');
   });
-  it('holds uncertain or unsuitable calls for Ben without acknowledgement; a confirmed correction resumes the handoff', async () => {
+  it('holds an uncertain call for Ben after the generic request; a confirmed correction resumes the handoff', async () => {
     const call = await inbound();
     await finish(call);
     const model = new FakeModelClient({
       specialist: () => ({ ...reading, facts: { ...facts, fit: 'uncertain' }, fitEvidence: '' }),
     });
     await work(model);
-    expect(sent(call)).toEqual([]);
+    // Ruling 158: an answered call still gets the generic request, and is not scoped until Ben confirms it.
+    expect(sent(call)).toHaveLength(1);
+    expect(sent(call)[0]).toMatchObject({ template: { id: APPROVED_TEMPLATES.video_request!.id } });
+    expect((await file(call))?.file.stage).not.toBe('scoping');
     const conversationId = (await file(call))?.conversationId;
     expect(
       (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
@@ -644,12 +647,31 @@ describe('Ben call handoff', () => {
       confirmBenCallFacts(scope, call.id, facts, actor, now()),
     );
     await work(model);
+    // The handoff reuses the one acknowledgement: no second message.
     expect(sent(call)).toHaveLength(1);
+    expect((await file(call))?.file.stage).toBe('scoping');
     expect(
       (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
         (e) => e.key === `call_fit:${call.id}`,
       ),
     ).toEqual([]);
+  });
+
+  it('sends nothing after a call that is not a fit', async () => {
+    const call = await inbound();
+    await finish(call);
+    await work(
+      new FakeModelClient({
+        specialist: () => ({ ...reading, facts: { ...facts, fit: 'not_fit' }, fitEvidence: '' }),
+      }),
+    );
+    expect(sent(call)).toEqual([]);
+    const conversationId = (await file(call))?.conversationId;
+    expect(
+      (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
+        (e) => e.reason === 'call_not_fit' && e.conversationId === conversationId,
+      ),
+    ).toBe(true);
   });
 });
 
@@ -734,6 +756,75 @@ describe('input and ownership that land during the post-call read', () => {
 
 describe('post-call template selection and delivery', () => {
   it.each([
+    [
+      'Please send a video of the tap.',
+      "Hi Alex, good to speak just now. As we said, could you send us a quick video of your leaking kitchen tap? It helps us see exactly what's needed to price it.",
+    ],
+    [
+      'Send over photos here.',
+      "Hi Alex, good to speak just now about your leaking kitchen tap. Whenever you get a chance, send us the photos we talked about and we'll get your price over.",
+    ],
+    [
+      'We will continue on WhatsApp.',
+      "Hi Alex, thanks for getting in touch. If you can send us a quick video of the job, showing the area and what needs doing, we'll get it priced up.",
+    ],
+  ])('delivers approved open-window copy and SMS fallback for %s', async (discussion, body) => {
+    const phone = `+447700900${phoneIndex++}`;
+    await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: phone,
+        to: seeded.first.businessPhone,
+        body: 'Please help with the tap.',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => new Date(at.getTime() - 60_000) },
+    );
+    const call = await inbound(phone);
+    await finish(call, transcript.replace('Send over photos here.', discussion));
+    await work();
+    expect(sent(call)).toHaveLength(1);
+    expect(sent(call)[0]?.body).toBe(body);
+    const [delivery] = await t.admin<{ id: string }>(
+      'select t.delivery_id as id from turns t join conversations c on c.business_id = t.business_id and c.id = t.conversation_id where t.body = $1 and c.party_id = $2',
+      [body, call.customer_party_id],
+    );
+    await deliveryReported(
+      t.db,
+      seeded.first,
+      { deliveryId: delivery!.id, status: 'failed', code: 63024 },
+      { providers, now },
+    );
+    expect(sent(call)).toHaveLength(2);
+    expect(sent(call).at(-1)).toMatchObject({ channel: 'sms', body });
+    const broken = createFakeProviders(randomUUID());
+    broken.messaging.failNext('whatsapp', call.phone, 63024);
+    expect(
+      await sendMessage(
+        t.db,
+        seeded.first,
+        {
+          sender: 'system.call_bridge',
+          approver: systemActor('call_bridge'),
+          preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+            customerInputSequence(scope, call.customer_party_id),
+          ),
+          toPartyId: call.customer_party_id,
+          channel: 'whatsapp',
+          postCallFollowup: true,
+          body,
+          idempotencyKey: randomUUID(),
+        },
+        { providers: broken, now },
+      ),
+    ).toMatchObject({ outcome: 'sent', channel: 'sms' });
+    expect(broken.messaging.sent).toHaveLength(1);
+    expect(broken.messaging.sent[0]).toMatchObject({ channel: 'sms', body });
+  });
+
+  it.each([
     ['Send over photos here.', 'post_call_followup_v1'],
     ['Please send a video of the tap.', '1_contact_generic'],
     ['We will continue on WhatsApp.', 'video_request'],
@@ -762,7 +853,7 @@ describe('post-call template selection and delivery', () => {
   });
 
   it.each(['post_call_followup_v1', '1_contact_generic', 'video_request'])(
-    'never falls back to free-text SMS for a failed %s acknowledgement',
+    'falls back to its approved copy by SMS, never free text, for a mobile not on WhatsApp (%s)',
     async (purpose) => {
       const call = await inbound();
       const broken = createFakeProviders(randomUUID());
@@ -778,11 +869,15 @@ describe('post-call template selection and delivery', () => {
         template: { id: purpose, variables: { '1': 'Unknown', '2': 'Unknown' } },
         idempotencyKey: randomUUID(),
       };
+      // The captain, 26 Oct 2026: a UK mobile not on WhatsApp gets the same approved words by SMS.
       expect(await sendMessage(t.db, seeded.first, input, { providers: broken, now })).toMatchObject({
-        outcome: 'failed',
-        attempts: [{ channel: 'whatsapp' }],
+        outcome: 'sent',
+        channel: 'sms',
       });
-      expect(broken.messaging.sent).toEqual([]);
+      expect(broken.messaging.sent).toHaveLength(1);
+      expect(broken.messaging.sent[0]).toMatchObject({ channel: 'sms' });
+      expect(broken.messaging.sent[0]?.body).toMatch(/^Hi there,/);
+      expect(broken.messaging.sent[0]?.body).not.toContain('Unapproved copy');
       const healthy = createFakeProviders(randomUUID());
       const result = await sendMessage(
         t.db,
@@ -794,15 +889,18 @@ describe('post-call template selection and delivery', () => {
       expect(healthy.messaging.sent).toHaveLength(1);
       expect(healthy.messaging.sent[0]?.body).toMatch(/^Hi there,/);
       expect(healthy.messaging.sent[0]?.body).not.toMatch(/Unknown/);
-      expect(
-        await deliveryReported(
-          t.db,
-          seeded.first,
-          { deliveryId: result.deliveryId!, status: 'failed', code: 63024 },
-          { providers: healthy, now },
-        ),
-      ).toMatchObject({ outcome: 'failed' });
-      expect(healthy.messaging.sent).toHaveLength(1);
+      // Rejected after acceptance: the same approved copy follows by SMS.
+      await deliveryReported(
+        t.db,
+        seeded.first,
+        { deliveryId: result.deliveryId!, status: 'failed', code: 63024 },
+        { providers: healthy, now },
+      );
+      expect(healthy.messaging.sent).toHaveLength(2);
+      expect(healthy.messaging.sent[1]).toMatchObject({
+        channel: 'sms',
+        body: healthy.messaging.sent[0]?.body,
+      });
       expect(
         await sendMessage(
           t.db,
@@ -811,7 +909,24 @@ describe('post-call template selection and delivery', () => {
           { providers: healthy, now },
         ),
       ).toMatchObject({ outcome: 'refused' });
-      expect(healthy.messaging.sent).toHaveLength(1);
+      expect(healthy.messaging.sent).toHaveLength(2);
     },
   );
+});
+
+describe('the words a follow-up uses for the job and the name', () => {
+  it('reads as English after "about" (the captain, 26 Oct 2026: "about your leaking kitchen tap")', () => {
+    expect(jobPhrase('leaking kitchen tap')).toBe('your leaking kitchen tap');
+    expect(jobPhrase('my back gate')).toBe('your back gate');
+    expect(jobPhrase('two shelves')).toBe('two shelves');
+    expect(jobPhrase('a sticking door')).toBe('a sticking door');
+    expect(jobPhrase('fix a sticking door')).toBe('fixing a sticking door');
+    expect(jobPhrase('Unknown')).toBe('the job');
+    expect(jobPhrase('  ')).toBe('the job');
+  });
+  it('greets by the first name only, and by nobody when the record has no name', () => {
+    expect(greetingName('Alex Example')).toBe('Alex');
+    expect(greetingName('Unknown')).toBe('');
+    expect(greetingName('+447700900201')).toBe('');
+  });
 });

@@ -83,6 +83,26 @@ export const APPROVED_SMS_TEMPLATES = {
     sender: 'system.call_bridge',
     matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.ben_missed_you_v2!.body, body),
   },
+  /**
+   * The approved follow-up after an answered call, as the SMS it falls back to when a UK mobile is
+   * not on WhatsApp (the captain, 26 Oct 2026): the same rendered copy, from the call bridge.
+   */
+  post_call_followup: {
+    sender: 'system.call_bridge',
+    matches: (body: string) =>
+      ['post_call_followup_v1', '1_contact_generic', 'video_request'].some((id) =>
+        renderedFrom(APPROVED_TEMPLATES[id]!.body, body),
+      ),
+  },
+  post_call_freeform: {
+    sender: 'system.call_bridge',
+    matches: (body: string) =>
+      [
+        "Hi{{1}}good to speak just now. As we said, could you send us a quick video of {{2}}? It helps us see exactly what's needed to price it.",
+        "Hi{{1}}good to speak just now about {{2}}. Whenever you get a chance, send us the photos we talked about and we'll get your price over.",
+        "Hi{{1}}thanks for getting in touch. If you can send us a quick video of the job, showing the area and what needs doing, we'll get it priced up.",
+      ].some((template) => renderedFrom(template, body)),
+  },
   missed_call_ack: {
     sender: 'system.call_bridge',
     matches: (body: string) => {

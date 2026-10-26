@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { bridgeScreen, bridgeWhisper, dialTwiml, screenTwiml, spokenTwiml } from './call-twiml';
+import {
+  benInboundWhisper,
+  bridgeScreen,
+  bridgeWhisper,
+  closedLine,
+  dialTwiml,
+  screenTwiml,
+  spokenTwiml,
+} from './call-twiml';
 
 describe('the whisper', () => {
   const job = 'Fix the dripping kitchen tap';
@@ -71,5 +79,32 @@ describe('the dial', () => {
     });
     expect(twiml).not.toContain('record=');
     expect(twiml).toContain('Test Customer');
+  });
+});
+
+describe("Ben's inbound screen and the closed line", () => {
+  it('names who is calling, a withheld number as one, and an enquiry as it reads, never a number', () => {
+    const base = { businessName: 'Handy Services', jobTitle: null, area: null, withheld: false };
+    expect(benInboundWhisper({ ...base, customerName: 'Sam' })).toBe('Handy Services call from Sam.');
+    expect(benInboundWhisper({ ...base, customerName: '+447700900201' })).toBe(
+      'Handy Services call from a customer.',
+    );
+    expect(benInboundWhisper({ ...base, customerName: 'Withheld number', withheld: true })).toBe(
+      'Handy Services call from a withheld number.',
+    );
+    expect(
+      benInboundWhisper({ ...base, customerName: 'Sam', jobTitle: 'New enquiry', area: 'Beeston NG9' }),
+    ).toBe('Handy Services call from Sam, about a new enquiry, in Beeston NG9.');
+    expect(bridgeScreen({ businessName: 'Handy Services', area: null, jobTitle: 'New enquiry' })).toBe(
+      'Handy Services call about a new enquiry, press 1 to accept.',
+    );
+  });
+
+  it('says when we ring back, naming the day only when it is not the next morning', () => {
+    expect(closedLine({ hour: 8, weekday: null })).toBe("We're closed now, we'll ring you back from 8am.");
+    expect(closedLine({ hour: 8, weekday: 1 })).toBe(
+      "We're closed now, we'll ring you back on Monday from 8am.",
+    );
+    expect(closedLine({ hour: 13, weekday: null })).toBe("We're closed now, we'll ring you back from 1pm.");
   });
 });

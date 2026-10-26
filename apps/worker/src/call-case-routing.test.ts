@@ -10,7 +10,9 @@ import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
+  reconcileInboundCallCard,
   noteBridgeRecording,
+  onBridgeAccepted,
   onInboundDialEnded,
   receiveMessage,
   recordCallRecording,
@@ -38,7 +40,9 @@ import {
 import { openConversation } from '@handy-os/desk/testing';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { workDeskQueue } from './desk-worker';
+import { PASS_LIMIT } from './desk-queue';
 import { routeCallTurn } from './call-case-routing';
+import { classifyBurst } from './case-routing';
 import { handleCallTurn } from './post-call';
 
 let t: TestDatabase;
@@ -187,6 +191,40 @@ async function twoCases(assignTap = false, accepted = false, onlyTap = false) {
   return { phone, partyId: inbound.partyId, tap: files[0]!, fence: files[1]! };
 }
 
+async function assignFence(customer: Awaited<ReturnType<typeof twoCases>>) {
+  await withBusiness(t.db, business, async (scope) => {
+    const id = randomUUID();
+    await scope.tx.insert(schema.assignments).values({
+      id,
+      businessId: scope.businessId,
+      jobId: customer.fence.jobId!,
+      contractorPartyId: business.parties.contractor,
+      role: 'lead',
+      assignedAt: new Date(at.getTime() - 30 * 60_000),
+    });
+    await appendEvent(scope, {
+      type: 'assignment.made',
+      actor,
+      subjectId: id,
+      payload: { jobId: customer.fence.jobId!, contractorPartyId: business.parties.contractor, role: 'lead' },
+      idempotencyKey: randomUUID(),
+    });
+    await setConversationControl(scope, {
+      conversationId: customer.fence.conversationId,
+      control: 'handyman',
+      jobId: customer.fence.jobId!,
+      by: actor,
+      at,
+    });
+  });
+}
+
+const callCards = (bridgeId: string) =>
+  t.admin<{ id: string; job_id: string | null }>(
+    'select id, job_id from exceptions where public_key=$1 and resolved_at is null',
+    [`call_on_handyman_job:${bridgeId}`],
+  );
+
 /** They ring the business number, Ben answers, and the recording's transcript comes back. */
 async function rings(
   phone: string,
@@ -194,6 +232,7 @@ async function rings(
   beforeTranscript?: (turnId: string) => Promise<unknown>,
   initialJobId: string | null = null,
   missed = false,
+  afterCompletion?: (bridgeId: string, turnId: string) => Promise<unknown>,
 ) {
   const callSid = `CA${randomUUID().replaceAll('-', '')}`;
   const deps = { publicBaseUrl: 'https://api.handy.example.invalid', providers, now };
@@ -220,6 +259,7 @@ async function rings(
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
       deps,
     );
+  if (!missed) await onBridgeAccepted(t.db, business, bridge!.id, '1', deps);
   await onInboundDialEnded(
     t.db,
     business,
@@ -232,6 +272,7 @@ async function rings(
     },
     deps,
   );
+  await afterCompletion?.(bridge!.id, bridge!.turn_id);
   await recordCallRecording(t.db, business, {
     providerCallId: callSid,
     recordingId: `RE${randomUUID().replaceAll('-', '')}`,
@@ -243,8 +284,19 @@ async function rings(
   return bridge!.id;
 }
 
-const work = (model: FakeModelClient) =>
-  workDeskQueue(t.db, business, { providers, now, caseRouter: true, desk: { client: model } });
+// Earlier tests route calls directly, leaving their queue work pending. Run every full batch so
+// the call under test is reached even when those earlier turns fill the worker's bounded pass.
+const work = async (model: FakeModelClient) => {
+  const deps = { providers, now, caseRouter: true, desk: { client: model } };
+  const result = await workDeskQueue(t.db, business, deps);
+  let count = result.turns.length;
+  while (count === PASS_LIMIT) {
+    const next = await workDeskQueue(t.db, business, deps);
+    result.turns.push(...next.turns);
+    count = next.turns.length;
+  }
+  return result;
+};
 
 async function decisionOf(bridgeId: string) {
   const [row] = await t.admin<{ payload: { arguments: Record<string, unknown> } }>(
@@ -278,6 +330,238 @@ describe('an inbound call goes through the case router before it is put on a job
     );
     expect(fence!.file.turns.some((turn) => turn.channel === 'call')).toBe(true);
     expect(tap!.file.turns.some((turn) => turn.channel === 'call')).toBe(false);
+  });
+
+  it('sends separate follow-ups for two answered calls inside fifteen minutes', async () => {
+    const customer = await twoCases();
+    const tap = await rings(
+      customer.phone,
+      '[Customer]: I am Sam. The postcode is NG9 2AB. It is about the tap repair.\n[Ben]: Yes, we can do that in NG9 2AB. Send over photos here.',
+    );
+    await work(client({ name: 'Sam', job: 'tap repair', evidence: 'tap repair' }));
+    const sent = () =>
+      providers.messaging.sent.filter(
+        (message) => message.to === customer.phone || message.to === `whatsapp:${customer.phone}`,
+      );
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]!.body).toContain('tap repair');
+    const fence = await rings(
+      customer.phone,
+      '[Customer]: I am Sam. The postcode is NG9 2AB. It is about the fence repair.\n[Ben]: Yes, we can do that in NG9 2AB. Send over photos here.',
+    );
+    await work(client({ name: 'Sam', job: 'fence repair', evidence: 'fence repair' }));
+    expect(sent()).toHaveLength(2);
+    expect(sent()[1]!.body).toContain('fence repair');
+    expect(tap).not.toBe(fence);
+    const [tapFile, fenceFile] = await withBusiness(t.db, business, (scope) =>
+      Promise.all([loadCaseFile(scope, customer.tap.file.id), loadCaseFile(scope, customer.fence.file.id)]),
+    );
+    expect(tapFile!.file.stage).toBe('scoping');
+    expect(fenceFile!.file.stage).toBe('scoping');
+    expect(fenceFile!.file.sends).toHaveLength(1);
+    await work(client({ name: 'Sam', job: 'fence repair', evidence: 'fence repair' }));
+    expect(sent()).toHaveLength(2);
+  });
+
+  it.each([false, true])(
+    'reconciles a live job card after transcript routing, provisional=%s',
+    async (provisional) => {
+      const customer = await twoCases(true, provisional);
+      await assignFence(customer);
+      const bridgeId = await rings(
+        customer.phone,
+        '[Customer]: It is about the fence repair.',
+        undefined,
+        provisional ? customer.tap.jobId! : null,
+      );
+      const initial = await callCards(bridgeId);
+      expect(initial).toHaveLength(provisional ? 1 : 0);
+      await work(client({ name: 'Sam', job: 'fence repair', evidence: 'fence repair' }));
+      const cards = await callCards(bridgeId);
+      expect(cards).toHaveLength(1);
+      expect(cards[0]!.job_id).toBe(customer.fence.jobId);
+      if (provisional) expect(cards[0]!.id).toBe(initial[0]!.id);
+      await work(client({ name: 'Sam', job: 'fence repair', evidence: 'fence repair' }));
+      expect(await callCards(bridgeId)).toEqual(cards);
+    },
+  );
+
+  it.each([false, true])(
+    'preserves Ben’s resolution before transcription, corrected job=%s',
+    async (corrected) => {
+      const customer = await twoCases(true, true);
+      await assignFence(customer);
+      const settledJob = corrected ? customer.fence.jobId! : customer.tap.jobId!;
+      const words = corrected
+        ? '[Customer]: It is about the fence repair.'
+        : '[Customer]: It is about the tap repair.';
+      const bridgeId = await rings(
+        customer.phone,
+        words,
+        undefined,
+        customer.tap.jobId!,
+        false,
+        async (id) => {
+          expect(await callCards(id)).toEqual([{ id: expect.any(String), job_id: customer.tap.jobId }]);
+          await withBusiness(t.db, business, (scope) =>
+            resolveException(scope, {
+              key: `call_on_handyman_job:${id}`,
+              resolution: 'cleared',
+              by: partyActor(business.parties.operator),
+              at,
+            }),
+          );
+        },
+      );
+      const [bridge] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id=$1', [
+        bridgeId,
+      ]);
+      const model = client({ name: 'Sam', job: corrected ? 'fence repair' : 'tap repair', evidence: words });
+      for (let i = 0; i < 2; i++) {
+        await withBusiness(t.db, business, (scope) =>
+          routeCallTurn(scope, bridge!.turn_id, { client: model }, async () => 'known_customer', at),
+        );
+        expect(await callCards(bridgeId)).toEqual(
+          corrected ? [{ id: expect.any(String), job_id: settledJob }] : [],
+        );
+      }
+      await work(model);
+      expect(await callCards(bridgeId)).toEqual(
+        corrected ? [{ id: expect.any(String), job_id: settledJob }] : [],
+      );
+      if (corrected) {
+        await withBusiness(t.db, business, (scope) =>
+          reconcileInboundCallCard(scope, bridge!.turn_id, customer.tap.jobId, at),
+        );
+        expect(await callCards(bridgeId)).toHaveLength(0);
+      }
+      const history = await t.admin<{ job_id: string; resolved_by: string | null }>(
+        'select job_id, resolved_by from exceptions where public_key=$1',
+        [`call_on_handyman_job:${bridgeId}`],
+      );
+      expect(history).toHaveLength(corrected ? 2 : 1);
+      expect(history).toContainEqual({
+        job_id: customer.tap.jobId,
+        resolved_by: partyActor(business.parties.operator),
+      });
+    },
+  );
+
+  it.each([false, true])(
+    'reconciles an escalated complaint’s settled job, provisional=%s',
+    async (provisional) => {
+      const customer = await twoCases(true, provisional);
+      await assignFence(customer);
+      const bridgeId = await rings(
+        customer.phone,
+        '[Customer]: I want to make a complaint about the fence repair.',
+        undefined,
+        provisional ? customer.tap.jobId! : null,
+      );
+      const initial = await callCards(bridgeId);
+      expect(initial).toHaveLength(provisional ? 1 : 0);
+      const model = new FakeModelClient({
+        router: (call) => ({
+          ...caseReading(call.user),
+          intent: 'complaint',
+        }),
+      });
+      const [bridge] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id=$1', [
+        bridgeId,
+      ]);
+      for (let i = 0; i < 2; i++) {
+        expect(
+          await withBusiness(t.db, business, (scope) =>
+            routeCallTurn(scope, bridge!.turn_id, { client: model }, async () => 'known_customer', at),
+          ),
+        ).toMatchObject({ kind: 'held', ask: false });
+        expect(await decisionOf(bridgeId)).toMatchObject({
+          attachment: 'by_content',
+          caseId: customer.fence.jobId,
+          escalations: 'complaint',
+        });
+        const cards = await callCards(bridgeId);
+        expect(cards).toEqual([{ id: initial[0]?.id ?? expect.any(String), job_id: customer.fence.jobId }]);
+      }
+    },
+  );
+
+  it.each([
+    ['supplier_or_spam', false],
+    ['recruitment', false],
+    ['handyman_ops', false],
+    ['supplier_or_spam', true],
+  ] as const)(
+    'clears a provisional card when a recorded %s decision has no case, prefiltered=%s',
+    async (intent, prefiltered) => {
+      const customer = await twoCases(true, true);
+      const words = '[Customer]: I am calling about other business.';
+      const bridgeId = await rings(customer.phone, words, undefined, customer.tap.jobId!);
+      expect(await callCards(bridgeId)).toHaveLength(1);
+      const [bridge] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id=$1', [
+        bridgeId,
+      ]);
+      const model = new FakeModelClient({
+        router: () => ({
+          intent,
+          case_id: null,
+          urgency: 'none',
+          confidence: 0.99,
+          entities: { job: null, location: null, when: null },
+        }),
+      });
+      await withBusiness(t.db, business, async (scope) => {
+        expect(
+          await classifyBurst(
+            scope,
+            {
+              channel: 'call',
+              text: words,
+              mediaCount: 0,
+              contact: { known: true, kind: prefiltered ? 'supplier' : 'customer' },
+              openCases: [],
+              at,
+            },
+            bridge!.turn_id,
+            { client: model },
+            at,
+          ),
+        ).toMatchObject({ attachment: 'none', prefiltered });
+      });
+      for (let i = 0; i < 2; i++) {
+        expect(
+          await withBusiness(t.db, business, (scope) =>
+            routeCallTurn(scope, bridge!.turn_id, { client: model }, async () => 'known_customer', at),
+          ),
+        ).toEqual({ kind: 'skipped' });
+        expect(await callCards(bridgeId)).toHaveLength(0);
+      }
+    },
+  );
+
+  it('clears a provisional call card for a non-customer contact', async () => {
+    const customer = await twoCases(true, true);
+    const bridgeId = await rings(
+      customer.phone,
+      '[Customer]: Calling about other business.',
+      undefined,
+      customer.tap.jobId!,
+    );
+    expect(await callCards(bridgeId)).toHaveLength(1);
+    const [bridge] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id=$1', [
+      bridgeId,
+    ]);
+    const model = new FakeModelClient({
+      router: () => {
+        throw new Error('non-customer reached model');
+      },
+    });
+    expect(
+      await withBusiness(t.db, business, (scope) =>
+        routeCallTurn(scope, bridge!.turn_id, { client: model }, async () => 'contractor', at),
+      ),
+    ).toEqual({ kind: 'skipped' });
+    expect(await callCards(bridgeId)).toHaveLength(0);
   });
 
   it('holds a call that nothing places for Ben, with the jobs it could be, and scopes nothing from it', async () => {
@@ -333,6 +617,30 @@ describe('an inbound call goes through the case router before it is put on a job
     expect(await bridgeJob(bridgeId)).toBe(customer.fence.jobId);
     const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, customer.fence.file.id));
     expect(held!.file.turns.some((turn) => turn.id === bridge!.turn_id)).toBe(true);
+  });
+
+  it('raises one live handyman card when Ben selects an ambiguous call’s job', async () => {
+    const customer = await twoCases(true, false);
+    await assignFence(customer);
+    const bridgeId = await rings(customer.phone, '[Customer]: Just ringing about the job.');
+    const model = client({ name: 'Sam', job: 'the job', evidence: 'about the job' });
+    await work(model);
+    expect(await callCards(bridgeId)).toHaveLength(0);
+    const [bridge] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id=$1', [
+      bridgeId,
+    ]);
+    await withBusiness(t.db, business, (scope) =>
+      routeHeldTurn(scope, {
+        turnId: bridge!.turn_id,
+        jobId: customer.fence.jobId!,
+        by: partyActor(business.parties.operator),
+      }),
+    );
+    for (let i = 0; i < 2; i++)
+      await withBusiness(t.db, business, (scope) =>
+        routeCallTurn(scope, bridge!.turn_id, { client: model }, async () => 'known_customer', at),
+      );
+    expect(await callCards(bridgeId)).toEqual([{ id: expect.any(String), job_id: customer.fence.jobId }]);
   });
 
   it.each(['supplier_or_spam', 'recruitment', 'handyman_ops'] as const)(
@@ -426,6 +734,12 @@ describe('an inbound call goes through the case router before it is put on a job
       customer.tap.jobId!,
       true,
     );
+    const callbackCards = () =>
+      t.admin<{ id: string }>(
+        'select id from exceptions where business_id=$1 and public_key=$2 and resolved_at is null',
+        [business.businessId, `call_back_now:${bridgeId}`],
+      );
+    expect(await callbackCards()).toHaveLength(1);
     const model = client({ name: 'Sam', job: 'three shelves put up', evidence: 'three shelves put up' });
     await work(model);
     expect(await decisionOf(bridgeId)).toMatchObject({ attachment: 'new' });
@@ -438,6 +752,7 @@ describe('an inbound call goes through the case router before it is put on a job
         "select context from exceptions where business_id=$1 and conversation_id=$2 and reason='call_task' and resolved_at is null",
         [business.businessId, bridge!.conversation_id],
       );
+    expect(await callbackCards()).toHaveLength(0);
     expect(await tasks()).toEqual([
       expect.objectContaining({
         context: {

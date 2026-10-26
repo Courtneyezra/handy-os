@@ -283,7 +283,7 @@ function callFirstParty(file: CaseFile, party: Party, turn: Turn): boolean {
 /**
  * Whether this customer has already rung us (ruling 259): they said so, the conversation opened on
  * their call, or a call of theirs is on it. Such a lead has had the human touch point the offer is
- * for, so it is never made.
+ * for, so it is never made. A voicemail is not that touch point: nobody spoke to them on it.
  */
 export function hasRung(file: CaseFile, party: Party): boolean {
   return (
@@ -292,6 +292,7 @@ export function hasRung(file: CaseFile, party: Party): boolean {
       (t) =>
         t.partyId === party.personId &&
         t.direction === 'inbound' &&
+        !t.voicemail &&
         (t.channel === 'call' || t.kind === 'call_transcript'),
     )
   );

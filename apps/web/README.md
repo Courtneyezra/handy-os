@@ -120,7 +120,11 @@ tracker and the web form:
   owns the disposition requirements. A complaint closes, or is refunded, only with a note of
   what was done to put it right, including any return visit. A callback the customer booked
   (`callback_booked`), or one to make now because Ben missed the call (`call_back_now`), shows its
-  time; Ben marks it Done after the call. Accepted-offer review cards provide a handyman picker,
+  time; Ben marks it Done after the call. A withheld-call card shows the call or voicemail words
+  when available; Ben marks it Done after dealing with it. A card for a call Ben took about a
+  handyman's job shows any available words and asks him to pass them on or reply to the customer,
+  then mark it Done. The [worker guide](../worker/README.md#the-call-first-flow-wp2) owns call-card
+  routing and follow-up behavior. Accepted-offer review cards provide a handyman picker,
   Assign, Offer it round again and Done with a note; see the
   [product guide](../../README.md#assign-by-hand--not-drawn) for eligibility and timing. Above the queue, speed to lead: each lead of the last week,
   how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
