@@ -99,6 +99,14 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   after the postcode is the customer's whole allowance (ruling 268): the reopen asks the quoter's
   first question only, and none at all once the lead asked its one question after the postcode
   (`questionAfterPostcode`); the draft's questions are then its assumptions.
+- **A photo never holds up the quote.** The lead agent asks once for a photo or a video, with a
+  reason suited to the job. Once that ask is spent (`photoAskSpent`: the customer has written since
+  without one, and is not promising one, which is waited for as answer 19 has it), the gate takes
+  each field it settles by a photo from the description (`fromDescription` in @handy-os/domain), and
+  every line of the draft says so as an assumption the handyman checks on arrival
+  (`fromDescriptionAssumptions`). `send_message` allows one light reminder, only in the reply that
+  asks for the postcode once scoping needs nothing else, and never a second. Proved by
+  `src/tools/lead/tools.test.ts`, `src/turn/desk-case.test.ts` and golden conversation 166.
 
 The live quote suite (`pnpm evals:gate --suite quote --mode live`) runs it under the spend guard.
 

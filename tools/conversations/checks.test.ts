@@ -244,12 +244,14 @@ describe('the check vocabulary', () => {
           category: 'tv_mounting',
           priceBasis: 'rate_card',
           notIncluded: [],
+          assumptions: [],
         },
         {
           description: 'Fit a Ring doorbell',
           category: 'general_fixing',
           priceBasis: 'model',
           notIncluded: [],
+          assumptions: [],
         },
       ],
     };

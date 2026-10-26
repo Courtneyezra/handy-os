@@ -15,6 +15,7 @@ import { categoryFields } from './brief-schema';
 import { KNOWLEDGE_BASE_SEED } from '@handy-os/contracts';
 import { approvedFacts, citationsIn, FACT_TOPICS, knowledgeBlock, withoutCitations } from './business-facts';
 import { configFor, leadCase, thread, toolContext } from './test-case';
+import type { LeadCase } from './types';
 import {
   undiariedDate,
   asBubbles,
@@ -2250,6 +2251,75 @@ describe('the one photo ask', () => {
     );
     expect(photoAskSpent(withPhoto(asked, 4))).toBe(false);
     // A photo from before the ask does not answer it.
-    expect(photoAskSpent(withPhoto(asked.slice(0, 3), 1))).toBe(true);
+    const before = thread(
+      ['customer', 'A fence panel blew down'],
+      ['agent', ask],
+      ['customer', 'No chance, sorry'],
+    );
+    expect(photoAskSpent(withPhoto(before, 1))).toBe(true);
+  });
+
+  // Answer 19: a promise of photos gets one acknowledgement, then we wait until they write again.
+  it('waits on a promise that photos are coming, until they write again without one', () => {
+    const promised = thread(
+      ['customer', 'A fence panel blew down'],
+      ['agent', ask],
+      ['customer', "I'll send one tonight"],
+    );
+    expect(photoAskSpent(promised)).toBe(false);
+    expect(
+      photoAskSpent(thread(['customer', 'A fence panel'], ['agent', ask], ['customer', 'Will do later'])),
+    ).toBe(false);
+    expect(
+      photoAskSpent(
+        thread(
+          ['customer', 'A fence panel'],
+          ['agent', ask],
+          ['customer', "I'll send one tonight"],
+          ['customer', 'Any idea on price?'],
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it('allows one reminder, only in the reply that asks for the postcode once scoping is done', async () => {
+    const fence = (
+      lines: [LeadCase['thread'][number]['from'], string][],
+      fields: LeadCase['brief']['fields'],
+    ) =>
+      toolContext(
+        leadCase({
+          callOffered: true,
+          thread: thread(...lines),
+          brief: { category: 'fence_repair', fields, questions: [] },
+        }),
+      );
+    const scoped = {
+      job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 },
+      panel_count: { value: 1, confidence: 0.95, evidence: 1 },
+      panel_height_ft: { value: 5, confidence: 0.95, evidence: 1 },
+      side_access: { value: true, confidence: 0.95, evidence: 3 },
+      customer_supplies_panels: { value: true, confidence: 0.95, evidence: 1 },
+    };
+    const said: [LeadCase['thread'][number]['from'], string][] = [
+      ['customer', 'One 5ft fence panel blew down, I have a new one'],
+      ['agent', ask],
+      ['customer', 'Its a standard install, there is a side gate'],
+    ];
+    const reminder =
+      "If you get a chance to send that photo of the posts, it'll help confirm the price.\n\nWhat's your postcode?";
+    const send = (ctx: ReturnType<typeof toolContext>) =>
+      runLeadTool('send_message', { text: reminder, template: null }, ALL, ctx);
+    expect((await send(fence(said, scoped))).refused).toBeUndefined();
+    // Something else is still to be scoped: that comes first.
+    const unscoped: LeadCase['brief']['fields'] = { ...scoped };
+    delete unscoped.side_access;
+    expect((await send(fence(said, unscoped))).refused).toMatch(
+      /at most once, in the reply that asks for the postcode/,
+    );
+    // A second reminder is never sent.
+    expect(
+      (await send(fence([...said, ['agent', reminder], ['customer', 'NG5 1AB']], scoped))).refused,
+    ).toMatch(/never ask for it again/);
   });
 });

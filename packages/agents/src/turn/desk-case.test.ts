@@ -335,6 +335,94 @@ it('requires both same-category TVs through recording, extraction, read-back and
   ).toBeUndefined();
 });
 
-import { customerSays, openConversation } from '@handy-os/desk/testing';
-import { questionAfterPostcode, runLeadTool } from '../tools/lead';
+it('persists the first complete brief boundary through corrected evidence and projection', () => {
+  const { file, turn } = openConversation({
+    text: 'Hang one internal door in the existing frame. I supply it. NG11 8DR',
+  });
+  let projected = leadThreadOf(file);
+  const values = {
+    job_type: 'hang door',
+    door_count: 1,
+    door_type: 'internal',
+    existing_frames: true,
+    customer_supplies_doors: true,
+    postcode: 'NG11 8DR',
+  };
+  const fields = Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, { value, confidence: 0.95, evidence: 1 }]),
+  );
+  expect(
+    recordLeadBrief(file, { category: 'door_fitting', fields }, projected.messages, () => turn.id, {}),
+  ).toEqual([]);
+  expect(file.briefCompletedAt).toBe(turn.id);
+  appendTurn(file, {
+    ...turn,
+    id: 'completion-question',
+    direction: 'outbound',
+    body: 'Is it a fire door?',
+    approver: 'agent:desk',
+    runId: 'completion-question',
+  });
+  const corrected = appendTurn(file, {
+    ...turn,
+    id: 'completion-correction',
+    body: 'No. Actually two doors.',
+  });
+  if (!corrected.ok) throw new Error(corrected.reason);
+  projected = leadThreadOf(file);
+  expect(
+    recordLeadBrief(
+      file,
+      { category: null, fields: { door_count: { value: 2, confidence: 0.95, evidence: 3 } } },
+      projected.messages,
+      (n) => file.turns[n - 1]?.id ?? null,
+      {},
+    ),
+  ).toEqual([]);
+  const brief = leadBriefOf(file, projected.byTurn);
+  expect(brief.fields.door_count?.evidence).toBe(3);
+  expect(brief.completedAt).toBe(1);
+  expect(questionAfterPostcode({ brief, thread: projected.messages, settledQuestions: [] })).toEqual({
+    message: 2,
+    answered: true,
+  });
+});
+
+// The local messaging bench (25 Oct 2026): a fence panel case asked once for a photo of the posts
+// and none came. The quote is drafted from the description, and its lines say what that assumes.
+it('states each photo field taken from the description as an assumption once the photo ask is spent', () => {
+  const { file, turn } = openConversation({ text: 'One of my 5ft fence panels blew down, I have a new one' });
+  const fact = (key: string, value: string, turnId: string) =>
+    expect(
+      recordFact(file, { key, value, source: { kind: 'thread', turnId }, by: 'agent:lead', confidence: 0.95 })
+        .ok,
+    ).toBe(true);
+  fact('category', 'fence_repair', turn.id);
+  fact('job_type', 'replace fence panel', turn.id);
+  fact('panel_count', '1', turn.id);
+  fact('panel_height_ft', '5', turn.id);
+  fact('customer_supplies_panels', 'true', turn.id);
+  const ask = appendTurn(file, {
+    at: new Date(Date.parse(turn.at) + 60_000).toISOString(),
+    channel: 'whatsapp',
+    direction: 'outbound',
+    partyId: turn.partyId,
+    kind: 'text',
+    body: 'If you can send a quick photo of the posts either side of the gap, that helps me price it.',
+    media: [],
+    runId: 'run_1',
+    approver: 'agent:lead',
+  });
+  expect(ask.ok).toBe(true);
+  expect(fromDescriptionAssumptions(file)).toEqual([]);
+  const reply = customerSays(file, 'Its just a standard install, there is a side gate');
+  fact('side_access', 'true', reply.id);
+  expect(fromDescriptionAssumptions(file)).toEqual([
+    {
+      task: null,
+      category: null,
+      assumption:
+        'Quoted from your description, without a photo: whether the posts are sound. The handyman checks this on arrival.',
+    },
+  ]);
 });

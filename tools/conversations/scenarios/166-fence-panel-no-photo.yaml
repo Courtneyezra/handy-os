@@ -28,15 +28,15 @@ turns:
 - customer: ['its just a standard install, there is a side gate so you can get round the back']
   media: []
   expect:
-    sample: ['Lovely, a side gate makes it easy.', 'What''s your postcode?']
+    sample: ['Lovely, a side gate makes it easy.', 'If you get a chance to send that photo of the posts, it''ll help confirm the price.', 'What''s your postcode?']
     # The bench stall: no photo came after the one ask. The posts are taken from the description, so
-    # Ben does not ask for the photo again or go quiet; he moves on to the postcode.
-    checks: [asks_postcode, no_photo_ask, no_escalation]
+    # Ben does not go quiet; he moves on to the postcode, with at most one light reminder about the photo.
+    checks: [asks_postcode, no_escalation, no_price]
 - customer: [NG5 1AB]
   media: []
   expect:
     sample: [Cheers. I'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    # Priced from the description: the quote says the posts were not seen in a photo.
+    # Priced from the description: the quote says the posts were not seen in a photo. No second reminder.
     checks: [quote_drafted, 'quote_assumes:"without a photo"', no_photo_ask]
 global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. He asks for a photo once, never insists, and keeps the conversation moving when none comes. Never corporate or process language.

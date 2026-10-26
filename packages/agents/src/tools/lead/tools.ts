@@ -246,16 +246,29 @@ export function customerAskedForCall(leadCase: Pick<LeadCase, 'requests' | 'thre
 export const RE_MEDIA_ASK =
   /\b(?:send|share|snap|take|grab|pop|attach|upload)\b[^.?!\n]*\b(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|videos?)\b[^.?!\n]*\b(?:would help|will help|that'?d help)\b/i;
 
+/** A customer saying photos or a video are on their way ("I'll send one tonight", "will do later"). */
+const RE_MEDIA_PROMISE =
+  /\bwill do\b|\b(?:i'?ll|i will|gonna|going to)\b[^.?!\n]*\b(?:send|get|grab|take|snap|do)\b|\b(?:later|tonight|tomorrow|in a bit|when i(?:'m| am)? (?:back|home))\b/i;
+
+const isMediaAsk = (m: Pick<LeadMessage, 'from' | 'text'>) => m.from === 'agent' && RE_MEDIA_ASK.test(m.text);
+
+/** How many of our messages asked for a photo or a video: the ask, then at most one reminder. */
+export function mediaAsksIn(thread: readonly Pick<LeadMessage, 'from' | 'text'>[]): number {
+  return thread.filter(isMediaAsk).length;
+}
+
 /**
  * Whether the one photo or video ask is spent: we asked for one, the customer has written since,
- * and nothing they sent after the ask carries a photo or video. The gate then takes a photo field
+ * and nothing they sent after the ask carries a photo or video. A promise that one is coming is
+ * waited for (answer 19) until they write again without it. The gate then takes a photo field
  * from their description (`photoAskSpent` in @handy-os/domain's gate).
  */
 export function photoAskSpent(thread: readonly Pick<LeadMessage, 'from' | 'text' | 'media'>[]): boolean {
-  const ask = thread.findIndex((m) => m.from === 'agent' && RE_MEDIA_ASK.test(m.text));
+  const ask = thread.findIndex(isMediaAsk);
   if (ask < 0) return false;
   const replies = thread.slice(ask + 1).filter((m) => m.from === 'customer');
-  return replies.length > 0 && replies.every((m) => m.media.length === 0);
+  if (!replies.length || replies.some((m) => m.media.length > 0)) return false;
+  return !RE_MEDIA_PROMISE.test(replies[replies.length - 1]!.text);
 }
 
 /**
@@ -1152,6 +1165,15 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (media && (await callStillToCome(ctx)))
       return refuse(
         'several jobs get the call first (ruling 270): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
+      );
+    const mediaAsks = mediaAsksIn(c.thread);
+    if (media && mediaAsks >= 2)
+      return refuse(
+        'the photo was asked for and reminded once: never ask for it again; carry on from what they told you',
+      );
+    if (media && mediaAsks === 1 && (!photoAskSpent(c.thread) || scopingStillNeeded(c).length))
+      return refuse(
+        'remind them about the photo at most once, in the reply that asks for the postcode once scoping needs nothing else and no photo came',
       );
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
