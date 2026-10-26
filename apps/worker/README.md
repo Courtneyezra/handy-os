@@ -168,8 +168,8 @@ disposable real PostgreSQL that `@handy-os/db/testing`'s `realPostgres` starts a
 service, credential or network is needed.
 
 The router records one decision and erasable rationale before selecting a case, recording `ask`,
-or stopping a non-customer message; a retry reuses it. The staged which-job question is defined in
-[WP1 and WP3](../../docs/handover/WORK-PACKAGES.md). The
+or stopping a non-customer message; a retry reuses it. The which-job question follows the
+[case-router guide](../../packages/agents/README.md#the-case-router-wp1). The
 [agents guide](../../packages/agents/README.md#the-case-router-wp1) owns ambiguous escalation
 replies and joining later messages to an open card without repeating the acknowledgement.
 A clarification selects the case for both the

@@ -363,6 +363,9 @@ below names the test or journey that proves it.
   resolved content the model saw. Retired or replaced entries refuse the claim and clear any staged
   reply carrying it. Known limitation: an approval or retirement after this read and before delivery
   can still race the send; the check adds no locking.
+  Unanswered questions follow the [product message policy](../../README.md#notification-and-message-tone);
+  `flag_human` with `fact_not_approved` records the draft through
+  [`recordKnowledgeGap`](../desk/README.md#the-knowledge-base) without holding the conversation.
 
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;
@@ -672,8 +675,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   safety emergency it does not answer (an email) gets the fixed safety line for its kind, through the
   desk's guards (see [`safety-lines.ts`](../desk/src/safety-lines.ts)); other escalated turns get
   `escalation_ack`. The worker's own router reply, for an escalated message that names no one case,
-  sends the fixed safety line for a safety emergency with the push to ring us and the which-job
-  question, and `escalation_ack` otherwise, including for a complaint. Outside the non-holding written-emergency path, each puts a
+  uses `@handy-os/desk`'s `emergencyDelivery` for emergency channel and copy under the
+  [product emergency policy](../../README.md#notification-and-message-tone), with a separate
+  which-job question when needed, and `escalation_ack` otherwise, including for a complaint. Outside the non-holding written-emergency path, each puts a
   `router_escalation` hold on top of Ben's desk before any lane, specialist, picker or composer
   can answer. The complaint wording is also proved by the V1 `complaint` journey; the safety line
   by [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and

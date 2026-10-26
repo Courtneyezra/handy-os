@@ -165,9 +165,7 @@ Along the way, other journeys shape the same thread:
 - `date-change` and rulings 136, 230 and 252: moving a booked date is a link to pick a new one. Free up
   to 24 hours before. A £15 fee inside 24 hours, stated in the reply. The reply does not claim the date
   has already moved. The handyman is told of the new date.
-- `price-haggle`: the desk neither agrees a lower price nor names one. Ben decides, and his offer is carried in his words.
-- `knowledge-base-question`: insurance, the guarantee, areas covered and similar are answered in the
-  approved words, or held for Ben where no signed answer exists. No claim is made from an unsigned row.
+- `price-haggle` and `knowledge-base-question`: see the [message policy](#notification-and-message-tone).
 
 ### Handyman
 
@@ -353,7 +351,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   written on a channel that is hers (ruling 176).
 - **Actions.** Submit. The success view acknowledges the enquiry. The desk continues on WhatsApp;
   a lead without proven WhatsApp history is held for Ben when the reply cannot pass the
-  [outbound channel policy](packages/comms/README.md).
+  [outbound channel policy](packages/comms/README.md). Emergencies follow the
+  [emergency message policy](#notification-and-message-tone).
 - **Empty.** The form before she has typed.
 - **Loading.** Submitting.
 - **Error.** A missing postcode or an empty description, said in plain words, with what she already typed kept.
@@ -1040,6 +1039,14 @@ including its variables, retain their punctuation.
   ("two shelves not three") is ordinary scoping input and gets a reply; no scope review is opened.
   The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
 - A complaint gets the fixed complaint line, including on complaint follow-ups. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
+- A discount ask gets a polite fixed reply holding the price and pointing to the cheaper Flex and
+  Relax date options on the quote, with no invented figure or discount and no hold for Ben
+  (ruling 271). Payment terms, including instalments, payment plans and deposits, still go to Ben.
+- Business questions use only approved knowledge-base words. When no approved answer exists, the
+  desk says it does not have that detail to hand, promises no later reply, and offers a quick call
+  only if one is still due under the call policy below. Scoping continues without a hold; the
+  question becomes a draft for Ben under the [knowledge-base workflow](packages/desk/README.md#the-knowledge-base)
+  (ruling 271).
 - A new lead also puts a callback task on Ben's desk (out of hours, due the next working morning),
   with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)

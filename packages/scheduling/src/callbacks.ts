@@ -54,7 +54,7 @@ function occupied(rows: Awaited<ReturnType<typeof reservations>>, start: number,
     return callback && Date.parse(callback.startsAt) < end && Date.parse(callback.endsAt) > start;
   });
 }
-/** The next three free on-the-hour callbacks, in Ben's working hours. */
+/** Free on-the-hour callbacks in Ben's working hours; returns up to `limit` (three by default). */
 export async function nextCallbackSlots(scope: BusinessScope, at: Date, limit = 3): Promise<CallbackSlot[]> {
   const rows = await reservations(scope);
   let cursor = Math.ceil((at.getTime() + 1) / HOUR) * HOUR;
