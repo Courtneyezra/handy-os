@@ -324,8 +324,9 @@ below names the test or journey that proves it.
 - **The closing answer survives the budget.** Once the state's tool-call budget is spent, the next
   round is asked with `toolChoice: 'none'`, so the turn still ends in the model's closing answer and
   a refusal it made (`declined`) is kept. A call the model already made on the turn, word for word,
-  with nothing done since, and an `update_brief` that records nothing are refused before they run,
-  with what to do next. Proved by [`loop.test.ts`](src/turn/loop.test.ts).
+  with nothing done since is refused before it runs, with what to do next. An empty
+  `update_brief` is acknowledged without recording anything so the model can finish its reply.
+  Proved by [`loop.test.ts`](src/turn/loop.test.ts).
 - **Side intents** inside a turn: a business question from the knowledge base (below), a price
   question with no figure, availability
   from `propose_slots` only, work the business does not do proposed as `not_serviceable`, new work
@@ -622,7 +623,8 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   (`src/turn/desk-turn.test.ts`). With several open cases, the router suppresses low-confidence
   escalation and the case-selection question for a plain acknowledgement; if attachment remains
   ambiguous, the shared worker intake skips it without a reply, hold or card
-  (`apps/worker/src/case-routing.test.ts`). A belt or a complaint or urgency reading still goes to Ben.
+  (`apps/worker/src/case-routing.test.ts`). Belts, complaint and urgency readings retain the
+  escalation handling below.
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts)
   and the golden conversation
   [03-door-planing-thanks](../../tools/conversations/scenarios/03-door-planing-thanks.yaml).

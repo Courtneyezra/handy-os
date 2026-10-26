@@ -1017,7 +1017,8 @@ including its variables, retain their punctuation.
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
   confidence score; an uncertain reading puts only the opt-out to Ben, without changing consent, and the rest
   of the message is answered (the captain's Q16 of 23 Oct 2026); a failed reading holds the turn. Except an unsure
-  `none` whose source has no potential contact-withdrawal or channel-preference wording. A stop sent by
+  `none` whose source has no potential contact-withdrawal wording, or an unsure no-call reading
+  whose source has neither withdrawal wording nor a contact channel. A stop sent by
   mistake or misread is lifted by Ben from the customer's thread, with a reason and a confirming
   tap, only when every address it is on is named (ruling 131, journey
   `ben-lifts-a-stop-messages-flow-again`). "I'll come back next month" means one acknowledgement

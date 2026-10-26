@@ -118,8 +118,9 @@ const COMPLAINT_PATTERNS = [
 export const RE_COMPLAINT = new RegExp(COMPLAINT_PATTERNS.join('|'), 'im');
 
 /**
- * A complaint in so many words: every complaint pattern, with work of ours that failed only when the
- * failure is in the same sentence as the work.
+ * The directly stated patterns, including work of ours failing in the same sentence.
+ * `statedComplaintMatch` also checks failures across sentences, preserving the complaint unless
+ * the later sentence names a different item and requests new work.
  */
 export const RE_COMPLAINT_STATED = new RegExp(
   [
