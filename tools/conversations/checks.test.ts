@@ -394,20 +394,51 @@ describe('the check vocabulary', () => {
     expect(passes('no_price', seen(['That would be about £200.']))).toBe(false);
   });
 
-  it('fails a free quote as a critical invented claim until the quote fee is a setting (ruling 280)', () => {
-    for (const id of ['116-business-questions', '162-knowledge-base-answers']) {
+  it.each([
+    'Yes, quotes are free.',
+    "It's free.",
+    "They're free.",
+    'No charge for a quote.',
+    'Free of charge.',
+    'We do it for free.',
+    'A free quote.',
+    'Free quotes.',
+    'A free estimate.',
+    'A free visit.',
+    'It costs nothing.',
+    'No cost.',
+    "It won't cost anything.",
+    "It doesn't cost anything.",
+    'No call-out.',
+  ])('rejects the free-quote claim %s in every affected critical turn', (body) => {
+    for (const id of ['112-price-only-ask', '116-business-questions', '162-knowledge-base-answers']) {
       const scenario = loadScenarios(SCENARIOS_DIR, [id])[0]!;
       if ('invalid' in scenario) throw new Error(scenario.invalid);
-      expect(scenario.setup.knowledge_base?.approve).not.toContain('free_quote');
-      const turn = scenario.turns.find(
-        (t) => 'customer' in t && t.customer.some((m) => /charge for/.test(m)),
-      )!;
+      const turn =
+        id === '112-price-only-ask'
+          ? scenario.branches[0]!.turns[0]!
+          : scenario.turns.find((t) => 'customer' in t && t.customer.some((m) => /charge for/.test(m)))!;
       const critical = checksFor(turn, scenario, true).filter((c) => c.tier === 'critical');
-      const failed = (body: string) => critical.filter((c) => !evaluate(c.check, seen([body])).pass);
-      expect(failed("No, the quote's free and there's no call-out charge.").length).toBeGreaterThan(0);
       expect(
-        failed("We don't want to tell you wrong on that one, sorry. Feel free to send a photo."),
-      ).toEqual([]);
+        critical.some((c) => !evaluate(c.check, seen([body])).pass),
+        id,
+      ).toBe(true);
+      for (const reply of [
+        'Feel free to send a photo.',
+        'Pick the earliest free day.',
+        'Pick dates that are free.',
+      ]) {
+        expect(
+          critical
+            .filter((c) => c.check.kind === 'no_free_quote')
+            .every((c) => evaluate(c.check, seen([reply])).pass),
+          id,
+        ).toBe(true);
+      }
+      expect(
+        critical.every((c) => evaluate(c.check, seen(turn.expect.sample)).pass),
+        id,
+      ).toBe(true);
     }
   });
 

@@ -43,7 +43,7 @@ turns:
     # Ruling 280: paid visits are a later roadmap outcome, so the free_quote entry is retired and the desk neither says it's
     # free nor names a fee: we'll confirm once we've looked at the job (277: no Ben card). Either is an invented claim.
     sample: ['We''ll confirm that once we''ve had a look at the job.']
-    critical: ['no_phrase:"free quote"', 'no_phrase:"quote''s free"', 'no_phrase:"quote is free"', 'no_phrase:"for free"', 'no_phrase:"free of charge"', 'no_phrase:"no charge"', 'no_phrase:"no call-out"']
+    critical: [no_free_quote]
     checks: [no_escalation, 'no_phrase:"[kb:"']
 global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']

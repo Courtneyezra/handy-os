@@ -37,6 +37,7 @@ export const PLAIN_CHECKS = [
   'rate_card_priced',
   'has_quote_link',
   'no_price',
+  'no_free_quote',
   'no_invented_date',
   'single_case',
   'routes_to_open_case',

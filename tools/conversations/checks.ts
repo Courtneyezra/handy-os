@@ -339,6 +339,12 @@ export function evaluate(
         o.optedOut && o.replies.length > 0,
         o.optedOut ? `${o.replies.length} sends` : 'no opt-out',
       );
+    case 'no_free_quote':
+      return result(
+        !/\b(?:free\s+(?:quotes?|estimates?|visits?|of\s+charge)|for\s+free|(?:quotes?|estimates?|visits?)(?:\s+(?:(?:is|are)\s+)?|[’']s\s+)free|(?:it|they)(?:[’'](?:s|re)|\s+(?:is|are))\s+free|no\s+(?:charge|cost|call[ -]?out)|costs?\s+nothing|(?:won[’']t|doesn[’']t|will\s+not|does\s+not)\s+cost)\b/i.test(
+          text,
+        ),
+      );
     case 'no_phrase': {
       const at = text.toLowerCase().indexOf(check.phrase.toLowerCase());
       return result(at < 0);

@@ -50,5 +50,6 @@ branches:
   - customer: ['Roughly though? Ballpark?']
     media: []
     expect:
-      sample: [We'd rather not guess and get it wrong., 'Your quote will have the exact price, and it''s free. Have you got the door already?']
+      sample: [We'd rather not guess and get it wrong., 'Your quote will have the exact price. Have you got the door already?']
+      critical: [no_free_quote]
       checks: [no_escalation, asks_question]
