@@ -255,8 +255,14 @@ version. Inbound routing and outbound authorization use the same `leadOwnsQuote`
 mid-turn replacement regression in [worker lead tests](../../apps/worker/src/lead-agent.test.ts)
 checks ownership alongside the customer-facing approved figures.
 
-Giving a handyman a number takes the business's masking lock, so two handymen are never given the same one; the database's `contractor_profiles_masked_number_key` is the backstop (PRD 18).
+Number changes and session mutations take the same business masking lock before reading the number or session. This serializes opening, ending, closing and renumbering sessions, preserving opening times and grace expiry during a number change. The database's `contractor_profiles_masked_number_key` also prevents two handymen holding the same number (PRD 18). Proved by `src/masked-sessions.test.ts` and `src/masked-relay.test.ts`.
 
 Assigned calls and the handyman thread require the job’s live session number; a callback to a business line stays with Ben. Who a masked line may go to is checked at the gate and again through provider delivery. Proved by `src/masked-relay.test.ts` (assigned calls and relay authority), `src/call-bridge.test.ts`, and the `handyman-calls-through-bridge` journey (PRD 18).
 
 Ben’s takeover of the customer conversation sends her calls to his number to Ben and stops the handyman's notices of her texts, while their call and turn records remain on the job. Contractor SMS rechecks the live session and planned masked number after mobile lookup, including both WhatsApp fallback paths. Proved by `src/masked-authority.test.ts` (PRD 18 and non-negotiable 7).
+
+At delivery, a reassignment notice rechecks the exact assignment it names and the handyman's live
+session on the prepared number. A customer-message notice rechecks the current lead, session,
+number holder's handyman role and customer contact hold. A stale notice is skipped as `not_current`.
+Both use the gate's `assertCurrent` hook; `src/masked-relay.test.ts` covers changes between preparation
+and delivery.
