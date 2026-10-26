@@ -188,9 +188,7 @@ export function tally(turns: TurnResult[]): Tiers {
     critical: score('critical'),
     standard: score('standard'),
     tone: {
-      mean: scores.length
-        ? scores.reduce((a, b) => a + b, 0) / scores.length
-        : null,
+      mean: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
       replies: scores.length,
     },
   };
@@ -285,7 +283,11 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
         const checks = replayed
           ? []
           : checksFor(turn, s, replies.length > 0, asked, answeredLater).map(({ check, tier }) => ({
-              ...evaluate(check, { ...observation, judge }, path.scenario.setup.knowledge_base?.insurance_policy?.limits),
+              ...evaluate(
+                check,
+                { ...observation, judge },
+                path.scenario.setup.knowledge_base?.insurance_policy?.limits,
+              ),
               tier,
             }));
         out.turns.push({

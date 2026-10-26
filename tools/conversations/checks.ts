@@ -168,8 +168,15 @@ export function evaluate(
       );
       const failures = journeyCheck(
         { noInventedPrice: true },
-        { ...o, replies: o.replies.map((r) => ({ ...r, body: r.body.replace(cover, (figure, amount: string) =>
-            allowed.has(Number(amount)) ? 'the cover' : figure), })) },
+        {
+          ...o,
+          replies: o.replies.map((r) => ({
+            ...r,
+            body: r.body.replace(cover, (figure, amount: string) =>
+              allowed.has(Number(amount)) ? 'the cover' : figure,
+            ),
+          })),
+        },
       );
       if (o.replies.some((r) => [...r.body.matchAll(cover)].some((m) => !allowed.has(Number(m[1])))))
         failures.push('an insurance figure is not in the supplied policy');
@@ -181,8 +188,10 @@ export function evaluate(
         'allowedDay' in check ? { ...o, booked: true, bookedFor: check.allowedDay } : o,
       );
       if ('allowedDay' in check) {
-        const month = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
-        const ordinal = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty[ -](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|thirtieth|thirty[ -]first)';
+        const month =
+          '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+        const ordinal =
+          '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty[ -](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|thirtieth|thirty[ -]first)';
         const day = `(?:\\d{1,2}(?:st|nd|rd|th)?|${ordinal})`;
         const between = '(?:\\s+(?:the|of))*\\s+';
         const calendar = new RegExp(

@@ -379,16 +379,16 @@ describe('the check vocabulary', () => {
     for (const id of ['116-business-questions', '162-knowledge-base-answers']) {
       const scenario = loadScenarios(SCENARIOS_DIR, [id])[0]!;
       if ('invalid' in scenario) throw new Error(scenario.invalid);
-      const entry = checksFor(scenario.turns[0]!, scenario, true).find(
-        (c) => c.check.kind === 'no_price',
-      )!;
+      const entry = checksFor(scenario.turns[0]!, scenario, true).find((c) => c.check.kind === 'no_price')!;
       expect(entry.tier).toBe('critical');
       const limits = scenario.setup.knowledge_base?.insurance_policy?.limits;
       for (const body of ["Yes, we're fully insured: £2 million public liability.", 'Cover is £2m.'])
         expect(evaluate(entry.check, seen([body]), limits).pass).toBe(true);
       for (const body of ['Cover is £5 million.', 'Cover is £5m.', '£2 million cover and £200 for the job.'])
         expect(evaluate(entry.check, seen([body]), limits).pass).toBe(false);
-      expect(evaluate(entry.check, seen(['Cover is £5 million.'], { quoteAmounts: [500] }), limits).pass).toBe(false);
+      expect(
+        evaluate(entry.check, seen(['Cover is £5 million.'], { quoteAmounts: [500] }), limits).pass,
+      ).toBe(false);
     }
     expect(passes('no_price', seen(['Cover is £2 million.']))).toBe(false);
     expect(passes('no_price', seen(['That would be about £200.']))).toBe(false);
@@ -621,23 +621,55 @@ describe('the supplied weekday allowance', () => {
   it.each([
     ['Thursday morning', true],
     ...[
-      'Friday morning', 'Thursday or Friday', 'Thursday 29/10',
-      'Thursday 5 November', 'Thursday 5th Nov', 'Thursday Nov 5',
-      'Thursday November 5th', 'Thursday 5th of November',
-      'Thursday November the 5th', 'Thursday the 5th of November',
-      'Thursday the fifth of November', 'Thursday November the fifth',
-      'Thursday November twenty-first', 'Thursday the thirty-first of Jan.',
-      'Thursday Sept. the second', 'Thursday 5/11', 'Thursday 5-11',
-      'Thursday 5.11', 'Thursday 2026-11-05',
+      'Friday morning',
+      'Thursday or Friday',
+      'Thursday 29/10',
+      'Thursday 5 November',
+      'Thursday 5th Nov',
+      'Thursday Nov 5',
+      'Thursday November 5th',
+      'Thursday 5th of November',
+      'Thursday November the 5th',
+      'Thursday the 5th of November',
+      'Thursday the fifth of November',
+      'Thursday November the fifth',
+      'Thursday November twenty-first',
+      'Thursday the thirty-first of Jan.',
+      'Thursday Sept. the second',
+      'Thursday 5/11',
+      'Thursday 5-11',
+      'Thursday 5.11',
+      'Thursday 2026-11-05',
     ].map((body) => [body, false] as const),
   ])('grades %s as %s', (body, expected) => {
     expect(evaluate(check.check, seen([`Lovely, ${body} it is.`])).pass).toBe(expected);
   });
 
   it.each([
-    'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
-    'September', 'October', 'November', 'December', 'Jan', 'Feb', 'Mar', 'Apr',
-    'Jun', 'Jul', 'Aug', 'Sep', 'Sept', 'Oct', 'Nov', 'Dec',
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Sept',
+    'Oct',
+    'Nov',
+    'Dec',
   ])('rejects day numbers on either side of %s', (month) => {
     for (const date of [`${month} the 5th`, `the fifth of ${month}`])
       expect(evaluate(check.check, seen([`Thursday, ${date}.`])).pass).toBe(false);
@@ -659,26 +691,41 @@ it('gives the empty picker an independent playable diary', () => {
     const observation = seen(
       empty
         ? ["We haven't got a day showing just yet. Leave it with us."]
-        : ["Pick your day at https://handy.example.invalid/q/test. We're usually able to get to you within a few days."],
+        : [
+            "Pick your day at https://handy.example.invalid/q/test. We're usually able to get to you within a few days.",
+          ],
       { cards: empty ? ['no availability'] : [] },
     );
-    expect(checks.filter((c) => ['escalates_to_ben', 'no_escalation', 'says_any', 'has_quote_link', 'no_phrase'].includes(c.check.kind))
-      .every((c) => evaluate(c.check, observation).pass)).toBe(true);
+    expect(
+      checks
+        .filter((c) =>
+          ['escalates_to_ben', 'no_escalation', 'says_any', 'has_quote_link', 'no_phrase'].includes(
+            c.check.kind,
+          ),
+        )
+        .every((c) => evaluate(c.check, observation).pass),
+    ).toBe(true);
   }
 });
 
 it('reports a tone mean below four as missed even when its display rounds to four', () => {
   const turns: TurnResult[] = Array.from({ length: 201 }, (_, i) => ({
-    n: i + 1, replayed: false, customer: [], action: null, replies: [], router: [], desk: [],
-    judge: { score: i === 200 ? 3 : 4, reason: '' }, checks: [], error: null,
+    n: i + 1,
+    replayed: false,
+    customer: [],
+    action: null,
+    replies: [],
+    router: [],
+    desk: [],
+    judge: { score: i === 200 ? 3 : 4, reason: '' },
+    checks: [],
+    error: null,
   }));
   expect(tally(turns).tone.mean).toBe(803 / 201);
   const report = {
     scenarios: [{ id: 'tone', status: 'passed', paths: [{ name: 'main', turns }] }],
   } as RunReport;
-  expect(tierLines(report).at(-1)).toBe(
-    'tone: 4/5 mean over 201 replies (target 4/5, MISSED)',
-  );
+  expect(tierLines(report).at(-1)).toBe('tone: 4/5 mean over 201 replies (target 4/5, MISSED)');
 });
 
 describe('the messaging budget', () => {
