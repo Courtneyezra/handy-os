@@ -3372,7 +3372,8 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       source: 'default',
       lastChange: null,
     });
-    expect(setting(before, 'emoji')).toMatchObject({ source: 'code', edit: null });
+    expect(setting(before, 'voice')).toMatchObject({ source: 'code', edit: null });
+    expect(setting(before, 'emoji')).toMatchObject({ source: 'default', edit: { style: 'friendly' } });
     expect(setting(before, 'refund_limit')).toMatchObject({
       source: 'default',
       edit: { pence: 25_000 },
@@ -3593,6 +3594,58 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ).toBe(200);
     expect((await read('founderView', { as: 'owner', in: business })).refundLimitPence).toBe(40_000);
     expect((await read('deskExceptions', { as: 'operator', in: business })).refundLimitPence).toBe(40_000);
+  });
+
+  it('changes the house rules from the settings page, previewing the rule the desk is told', async () => {
+    const business = seeded.second;
+    const path = (id: string, preview = false) => `/v1/founder/settings/${id}${preview ? '/preview' : ''}`;
+    const post = (id: string, body: unknown, preview = false) =>
+      ask(path(id, preview), { as: 'owner', in: business, method: 'POST', body });
+    const change = async (id: string, edit: unknown) => {
+      const previewed = API_ROUTES.founderSettingPreview.response.parse(
+        await (await post(id, edit, true)).json(),
+      );
+      const saved = await post(id, { edit, previewKey: previewed.previewKey });
+      expect(saved.status).toBe(200);
+      return { previewed, saved: API_ROUTES.founderSettingSave.response.parse(await saved.json()) };
+    };
+    const settingOf = async (id: string) =>
+      (await read('founderSettings', { as: 'owner', in: business })).groups
+        .flatMap((g) => g.settings)
+        .find((s) => s.id === id)!;
+    expect((await settingOf('call_offer')).edit).toEqual({ policy: 'selective', thresholdPence: 30_000 });
+
+    const offer = await change('call_offer', { policy: 'selective', thresholdPence: 50_000 });
+    expect(offer.previewed.changes).toEqual([
+      {
+        label: 'The desk is told',
+        before: expect.stringMatching(/more than about £300/),
+        after: expect.stringMatching(/more than about £500/),
+      },
+    ]);
+    expect(offer.previewed.notes).toContain(
+      'Quotes of £500 or more will offer a call with whoever is doing the job.',
+    );
+    expect(offer.saved.summary).toMatch(/more than about £500/);
+    expect((await settingOf('quote_call')).summary).toBe(
+      'Quotes of £500 or more offer a call with whoever is doing the job',
+    );
+
+    const emoji = await change('emoji', { style: 'none' });
+    expect(emoji.previewed.changes[0]).toMatchObject({ after: 'Use no emoji at all.' });
+    expect(emoji.saved).toMatchObject({ source: 'set', summary: 'Use no emoji at all.' });
+    expect((await change('quote_call', { enabled: false })).saved.summary).toBe('Quotes offer no call');
+
+    // A threshold off the £50 steps, or a rule that is not one, is refused.
+    expect((await post('call_offer', { policy: 'selective', thresholdPence: 31_000 }, true)).status).toBe(
+      400,
+    );
+    expect((await post('call_offer', { policy: 'always', thresholdPence: 30_000 }, true)).status).toBe(400);
+
+    // Back to the defaults, for the tests after this one.
+    await change('call_offer', { policy: 'selective', thresholdPence: 30_000 });
+    await change('emoji', { style: 'friendly' });
+    await change('quote_call', { enabled: true });
   });
 
   it('works emergency rates and every service option into price previews', async () => {

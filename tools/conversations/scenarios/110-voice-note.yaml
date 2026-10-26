@@ -2,6 +2,7 @@
 id: 110-voice-note
 title: Voice note
 rulings: [206, 92, 167, captain-23oct, PRD-R10]
+depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['v1:customer-photo-video-readable']
 setup:
   clock: '2026-10-23T10:15:00+01:00'

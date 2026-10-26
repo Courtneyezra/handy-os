@@ -161,4 +161,66 @@ describe('the founder’s settings', () => {
       hourlyPence: 5_000,
     });
   });
+
+  it('changes when a call is offered and the big-job threshold through the preview of the rule the desk is told', async () => {
+    const edit = { policy: 'selective', thresholdPence: 30_000 };
+    const view = settings();
+    view.groups[0]!.settings.push({
+      id: 'call_offer',
+      label: 'Call offer',
+      source: 'default',
+      signer: 'founder',
+      summary: 'Offer a call only where it helps',
+      facts: [],
+      edit,
+      lastChange: null,
+    });
+    const preview = {
+      previewKey: 'key-call',
+      changes: [
+        {
+          label: 'The desk is told',
+          before: 'Offer a call only where it helps',
+          after: 'Offer a call only when the customer asks for one',
+        },
+      ],
+      quotes: [],
+      notes: ['The desk follows this from its next reply.'],
+    };
+    const { calls } = renderApp({
+      at: '/founder/settings',
+      answers: {
+        ...owner,
+        ...answer('founderSettings', view),
+        ...answer('founderSettingPreview', preview, { settingId: 'call_offer' }),
+        ...answer(
+          'founderSettingSave',
+          { ...view.groups[0]!.settings[1]!, source: 'set' },
+          { settingId: 'call_offer' },
+        ),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show call offer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change call offer' }));
+    const form = screen.getByRole('form', { name: 'Change call offer' });
+    await userEvent.selectOptions(within(form).getByLabelText('Offer a call'), 'on_request');
+    const threshold = within(form).getByLabelText('A big job is one likely to cost more than (pounds)');
+    await userEvent.clear(threshold);
+    await userEvent.type(threshold, '500');
+    await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+    expect(
+      await within(form).findByText(
+        'Offer a call only where it helps → Offer a call only when the customer asks for one',
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(within(form).getByRole('button', { name: 'Make it live' }));
+    expect(calls.find((call) => call.path.endsWith('/preview'))?.body).toEqual({
+      policy: 'on_request',
+      thresholdPence: 50_000,
+    });
+    expect(
+      calls.find((call) => call.method === 'POST' && call.path.endsWith('/v1/founder/settings/call_offer'))
+        ?.body,
+    ).toMatchObject({ edit: { policy: 'on_request', thresholdPence: 50_000 }, previewKey: 'key-call' });
+  });
 });

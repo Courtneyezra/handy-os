@@ -6,17 +6,24 @@ import { loadQuoteVersion } from './quotes';
  * The words go through the one outbound gate. WhatsApp uses session text while the window is open,
  * then the approved quote-ready template outside it; email-only customers receive an email. The body
  * carries the link and no price. The link is the quote's own token, the address the customer's
- * page is opened at. The origin is supplied by production configuration or the business setting. A failure
+ * page is opened at. A quote at or over the business's call threshold carries one more line, offering a
+ * call with whoever is doing the job (the captain's answer D4, the house rules). The origin is supplied by production configuration or the business setting. A failure
  * here does not undo the approval.
  *
  * Nothing is sent for a version nobody approved: the version must be `approved` with its `approved_by`
  * recorded (PRD section 7, non-negotiable 3; WP5), whoever the caller is. Proved by
  * `price-writer.test.ts` and `agent-quote.test.ts`.
  */
-import { quoteLinkPath, systemActor } from '@handy-os/contracts';
+import {
+  HOUSE_RULE_SETTINGS,
+  houseRulesFrom,
+  QUOTE_CALL_LINE,
+  quoteLinkPath,
+  systemActor,
+} from '@handy-os/contracts';
 import { sendMessage, sendStatuses, customerInputSequence, type Providers } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { createQuoteLink } from './quote-links';
 
 const { jobs } = schema;
@@ -88,7 +95,23 @@ export async function deliverApprovedQuote(
           and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)),
         );
       const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
+      const rules = houseRulesFrom(
+        Object.fromEntries(
+          (
+            await scope.tx
+              .select({ key: schema.settings.key, value: schema.settings.value })
+              .from(schema.settings)
+              .where(
+                and(
+                  eq(schema.settings.businessId, scope.businessId),
+                  inArray(schema.settings.key, Object.keys(HOUSE_RULE_SETTINGS)),
+                ),
+              )
+          ).map((row) => [row.key, row.value]),
+        ),
+      );
       return {
+        callLine: rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
         customerPartyId: job.customerPartyId,
         token: link.token,
         origin,
@@ -99,7 +122,9 @@ export async function deliverApprovedQuote(
     if (!prepared) return false;
 
     // Ben's offer to help rides after the link (ruling 264).
-    const body = `Your quote is ready: ${quoteLink(prepared.token, prepared.origin)}\n\nAny questions, happy to answer.`;
+    const body = `Your quote is ready: ${quoteLink(prepared.token, prepared.origin)}\n\n${
+      prepared.callLine ? QUOTE_CALL_LINE : 'Any questions, happy to answer.'
+    }`;
     const deps = {
       providers: input.providers,
       ...(input.now ? { now: () => input.now as Date } : {}),

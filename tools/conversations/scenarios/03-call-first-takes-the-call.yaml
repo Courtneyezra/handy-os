@@ -2,6 +2,7 @@
 id: 03-call-first-takes-the-call
 title: Two jobs described, the call offered, the customer takes it
 rulings: [89, 250, 258, 266, 269, 270, PRD-R6]
+depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence, voice.emoji]
 sources: ['data:hos-call-flow-map/report.md']
 setup:
   clock: '2026-10-23T10:15:00+01:00'

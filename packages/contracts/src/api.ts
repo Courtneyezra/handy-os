@@ -13,6 +13,7 @@ import {
 import { ROUTER_ESCALATIONS } from './router';
 import {
   CancellationPolicy,
+  HOUSE_RULE_SETTINGS,
   FOUNDER_SETTING_GROUPS,
   FOUNDER_SETTING_SIGNERS,
   ServiceAreaDistricts,
@@ -1258,6 +1259,12 @@ export const FOUNDER_SETTING_EDITS = {
   pay_share: z.strictObject({ percent: z.number().int().min(30).max(80) }),
   service_area: z.strictObject({ districts: ServiceAreaDistricts }),
   cancellation: CancellationPolicy,
+  emoji: z.strictObject({ style: HOUSE_RULE_SETTINGS['voice.emoji'] }),
+  call_offer: z.strictObject({
+    policy: HOUSE_RULE_SETTINGS['calls.offer_policy'],
+    thresholdPence: HOUSE_RULE_SETTINGS['calls.offer_threshold_pence'],
+  }),
+  quote_call: z.strictObject({ enabled: HOUSE_RULE_SETTINGS['calls.quote_call_line'] }),
 } as const;
 export type FounderSettingEditId = keyof typeof FOUNDER_SETTING_EDITS;
 export type FounderSettingEdit<K extends FounderSettingEditId = FounderSettingEditId> = z.infer<

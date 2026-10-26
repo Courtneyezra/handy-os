@@ -3,6 +3,7 @@
 id: 03-door-planing-thanks
 title: One door to plane after new carpets, then a thanks
 rulings: [3, 19, 160, 264, captain-23oct, 269, 270, 268]
+depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence, voice.emoji]
 sources: ['data:hos-local-messaging-chat/debug-447700900702.md']
 setup:
   clock: '2026-10-23T14:12:00+01:00'

@@ -5,6 +5,10 @@ import {
   CancellationPolicy,
   cancellationWords,
   DEFAULT_CANCELLATION_POLICY,
+  DEFAULT_HOUSE_RULES,
+  houseRulesFrom,
+  houseRulesWords,
+  outOfAreaWords,
   ServiceAreaDistricts,
 } from './settings';
 
@@ -48,5 +52,39 @@ describe('the cancellation terms in words', () => {
     expect(
       CancellationPolicy.safeParse({ freeHours: 48, after: 'keep_deposit', keptPence: 500 }).success,
     ).toBe(false);
+  });
+});
+
+describe('the house rules', () => {
+  it('read each stored value over its default, ignoring one that is not valid', () => {
+    expect(houseRulesFrom({})).toEqual(DEFAULT_HOUSE_RULES);
+    expect(
+      houseRulesFrom({
+        'voice.emoji': 'none',
+        'calls.offer_policy': 'every_new_job',
+        'calls.offer_threshold_pence': 12_345,
+        'calls.quote_call_line': 'yes',
+      }),
+    ).toEqual({ ...DEFAULT_HOUSE_RULES, emoji: 'none', callOffer: 'every_new_job' });
+  });
+
+  it('put the call rule and its threshold in the words the agent is given', () => {
+    expect(houseRulesWords(DEFAULT_HOUSE_RULES)).toMatch(/more than about £300/);
+    expect(houseRulesWords(DEFAULT_HOUSE_RULES)).toMatch(/A quote of £300 or more goes out offering a call/);
+    const changed = houseRulesWords({
+      emoji: 'none',
+      callOffer: 'on_request',
+      callThresholdPence: 50_000,
+      quoteCallLine: false,
+    });
+    expect(changed).toMatch(/only when the customer asks/);
+    expect(changed).toMatch(/Use no emoji at all/);
+    expect(changed).toMatch(/A quote message offers no call/);
+  });
+
+  it('say an honest no to an address outside the area, naming where we work', () => {
+    expect(outOfAreaWords('DE1', ['NG1', 'NG2', 'NG3'])).toBe(
+      "Sorry, we don't cover DE1. We work in Nottingham postcodes NG1 to NG3, so we can't take this one on.",
+    );
   });
 });

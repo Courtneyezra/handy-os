@@ -2,6 +2,7 @@
 id: 105-several-jobs-one-visit
 title: Several jobs together (the captain's bench transcript)
 rulings: [2, 89, 167, 187, 3, captain-23oct, PRD-R9, 268, 269, 270]
+depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence, voice.emoji]
 sources: ['data:hos-multijob-one-visit/captain-transcript.md', 'v1:two-small-jobs-one-visit']
 setup:
   clock: '2026-10-23T10:15:00+01:00'

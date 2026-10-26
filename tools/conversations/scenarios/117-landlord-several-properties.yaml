@@ -2,6 +2,7 @@
 id: 117-landlord-several-properties
 title: Landlord with jobs across three flats
 rulings: [150, 167, 175, 187, 202, 257, 157, 159, 251, 3, 268, 269, 270]
+depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['journey:landlord-several-properties']
 setup:
   clock: '2026-10-23T10:15:00+01:00'

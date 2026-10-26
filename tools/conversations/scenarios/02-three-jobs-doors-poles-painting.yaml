@@ -4,6 +4,7 @@
 id: 02-three-jobs-doors-poles-painting
 title: Three jobs, doors, curtain poles and a room to paint
 rulings: [2, 3, 92, 167, 175, 264, 265, captain-23oct, 268, 269, 270]
+depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['data:hos-local-messaging-chat/debug-447700900703.md']
 open_questions: [Q12]
 setup:

@@ -2,6 +2,7 @@
 id: 162-knowledge-base-answers
 title: Business questions answered from the signed knowledge base
 rulings: [267, 269, 140, 168, 182, 74, 165, 207]
+depends_on_settings: [voice.emoji]
 sources: ['journey:knowledge-base-question', 'scenario:116-business-questions']
 setup:
   clock: '2026-10-23T10:15:00+01:00'

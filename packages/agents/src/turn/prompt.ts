@@ -17,11 +17,14 @@ import {
   letGoQuestions,
   questionAfterPostcode,
   scopingStillNeeded,
-  severalJobs,
+  callWantedFirst,
+  rulesOf,
   RE_MEDIA_ASK,
   unansweredQuestions,
 } from '../tools/lead/tools';
 import type { LeadCase, LeadTrigger } from '../tools/lead/types';
+
+const poundsWords = (pence: number) => `£${(pence / 100).toLocaleString('en-GB')}`;
 import { renderLinkedProducts, type LinkedProduct } from './product-pages';
 
 export const LEAD_SYSTEM = `You are the desk of Handy Services, a small home repairs business in Nottingham, and you write for the business as "we" (ruling 269). You text customers on WhatsApp: you find out what the job is so it can be priced, you answer questions about the business, and anything you cannot settle in chat you put in front of Ben himself or the handyman on the case with your tools.
@@ -98,7 +101,7 @@ function listedJobsBlock(c: LeadCase): string[] {
 function callDue(c: LeadCase): boolean {
   return (
     !!c.callFirst &&
-    severalJobs(c) &&
+    callWantedFirst(c) &&
     c.state === 'chat_scoping' &&
     !c.callOffered &&
     !c.prefersText &&
@@ -142,7 +145,7 @@ function photoDue(c: LeadCase): boolean {
     c.thread.some((m) => m.from === 'agent') &&
     !c.thread.some((m) => m.media.length > 0) &&
     !c.thread.some((m) => m.from === 'agent' && sentencesOf(m.text).some((s) => RE_MEDIA_ASK.test(s))) &&
-    (!severalJobs(c) || !c.callFirst || c.callOffered || c.prefersText || c.spokeToPerson)
+    (!callWantedFirst(c) || !c.callFirst || c.callOffered || c.prefersText || c.spokeToPerson)
   );
 }
 
@@ -175,7 +178,7 @@ export function renderCase(
     `window: ${c.window.open ? 'open' : `shut; only these approved templates may be sent: ${LEAD_TEMPLATES.join(', ')}`}`,
     `identity: ${c.identity.proven ? "proven (the case's own number)" : 'not proven on this channel'}`,
     `working hours now: ${c.workingHours ? 'yes' : 'no'}`,
-    `call: ${c.prefersText ? 'customer asked for text only' : c.callDeclined ? 'offered and declined; offer it again only if they ask for a call' : c.callOffered ? 'already offered' : callDue(c) ? "not offered yet, and due on this turn: the job is described and you have replied once, so offer it now with offer_call as the reply's last bubble, with no question about the job beside it. A question still unanswered waits for the call or your next turn; it is never a reason to hold the offer back" : c.callFirst && !c.spokeToPerson && !severalJobs(c) ? 'not offered yet; one job, so offer it only if it is hard to judge from a description and photos, likely over about £300, or they are struggling to explain; a small clear job gets no offer, so go on to the photo ask' : 'not offered yet'}${c.spokeToPerson ? '; they have spoken to a person' : ''}`,
+    `call: ${c.prefersText ? 'customer asked for text only' : c.callDeclined ? 'offered and declined; offer it again only if they ask for a call' : c.callOffered ? 'already offered' : callDue(c) ? "not offered yet, and due on this turn: the job is described and you have replied once, so offer it now with offer_call as the reply's last bubble, with no question about the job beside it. A question still unanswered waits for the call or your next turn; it is never a reason to hold the offer back" : c.callFirst && !c.spokeToPerson && rulesOf(c).callOffer === 'on_request' ? 'not offered: the house rules offer a call only when they ask for one' : c.callFirst && !c.spokeToPerson && rulesOf(c).callOffer === 'selective' && !callWantedFirst(c) ? `not offered yet; one job, so offer it only if it is hard to judge from a description and photos, likely over about ${poundsWords(rulesOf(c).callThresholdPence)}, or they are struggling to explain; a small clear job gets no offer, so go on to the photo ask` : 'not offered yet'}${c.spokeToPerson ? '; they have spoken to a person' : ''}`,
     ...(photoDue(c)
       ? [
           'photo: not asked for yet, and the job is described, so ask once now for a photo or a short video, as a light request ("If you can send a photo of the ..., that helps us price it"), unless you offer the call on this turn',

@@ -16,6 +16,7 @@ import type {
   LeadState,
   LeadTool,
   StateConfigEntry,
+  HouseRules,
 } from '@handy-os/contracts';
 import type { ApprovedKnowledge } from '@handy-os/desk';
 import type { z } from 'zod';
@@ -131,6 +132,11 @@ export interface LeadCase {
   callFirst?: boolean;
   /** The customer turned the offer down: it is offered again only if they ask (ruling 250). */
   callDeclined?: boolean;
+  /**
+   * The business's house rules (`readHouseRules`, @handy-os/desk): its emoji style, when a call is
+   * offered and the threshold the rule names. Absent, the defaults (`DEFAULT_HOUSE_RULES`).
+   */
+  houseRules?: HouseRules;
   /** The customer said text only: no call is offered. */
   prefersText: boolean;
   /** The customer has already spoken to a person (Ben's call, or they rang in). */
@@ -186,6 +192,8 @@ export interface FactAnswer {
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
 export interface LeadPorts {
   serviceArea?(postcode: string): Promise<boolean>;
+  /** The honest line for a postcode outside the service area (`outOfAreaWords`); null when it is inside or no area is set. */
+  outOfAreaLine?(postcode: string): Promise<string | null>;
   transitionStage?(to: JobStage): Promise<void>;
   /**
    * The action's level on the autonomy ladder now (`autonomyLevel`, @handy-os/desk), read at
@@ -285,6 +293,11 @@ export interface LeadToolState {
   knowledge?: ApprovedKnowledge[];
   /** The entries the staged reply cites (`[kb:<key>]`), each one approved. */
   cited?: string[];
+  /**
+   * The honest line for an address outside the business's service area, once a tool found it outside
+   * (Q6a): the reply says it as written, with no call offer, no promise to check and no quote.
+   */
+  outOfAreaLine?: string;
 }
 
 export interface LeadToolContext {

@@ -63,8 +63,14 @@ written. Product web searches use that live model layer; only page fetches are f
 - The judge is one cheap call per reply (the router's model, Haiku), scoring tone 1 to 5 against the
   scenario's `judge` text and the turn's sample reply, with a one-line reason.
 
+`--settings <key>=<value>,...` replays a change to the house rules (the captain's answer D1): only
+the scenarios whose `depends_on_settings` names a changed key are played, each under the new values
+([the format](SCHEMA.md#depending-on-the-house-rules)). For example, `--settings
+calls.offer_threshold_pence=50000` replays the call-offer scenarios with a £500 threshold.
+
 `--fake` runs the same path with scripted models: the case router carries a message on the open case
-it is shown, the lead agent answers each turn with the turn's own sample reply, and the judge gives
+it is shown, the lead agent answers each turn with the turn's own sample reply (recording the customer's postcode
+first where the sample turns the address away), and the judge gives
 4/5. It books nothing on the machine's ledger and takes no lock. It tests the runner, not the desk:
 CI runs it (`play.test.ts`).
 

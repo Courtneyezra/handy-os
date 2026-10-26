@@ -55,6 +55,7 @@
  */
 import {
   AUTONOMY_LEVELS,
+  houseRulesWords,
   LEAD_AUTONOMY_AT_LAUNCH,
   type AutonomyLevel,
   type LeadTool,
@@ -78,6 +79,7 @@ import {
   knowledgeFor,
   leadToolDefinitions,
   replyAction,
+  rulesOf,
   runLeadTool,
   type LeadToolCall,
 } from '../tools/lead';
@@ -495,7 +497,9 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     }
   };
 
-  const system = `${LEAD_SYSTEM}\n\n${knowledge}\n\n${stateBlock(config)}`;
+  // The house rules sit beside the stable prompt: the business's own settings, the same every turn
+  // until one of them changes, so they stay under the cache breakpoint.
+  const system = `${LEAD_SYSTEM}\n\n${houseRulesWords(rulesOf(leadCase))}\n\n${knowledge}\n\n${stateBlock(config)}`;
   const messages: AgentMessage[] = [
     { role: 'user', text: renderCase(leadCase, input.trigger, config, products) },
   ];

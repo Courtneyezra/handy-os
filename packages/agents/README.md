@@ -259,6 +259,18 @@ below names the test or journey that proves it.
   ladder's launch level; every other move a person's or a payment's. A turn keeps the final value and evidence for each fact key, however many brief updates repeat it. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts), [`questions.test.ts`](src/tools/lead/questions.test.ts)
   and the bench transcripts in [`desk-turn.test.ts`](src/turn/desk-turn.test.ts).
+- **The house rules.** The business's own settings for its taste and policy
+  (`HOUSE_RULE_SETTINGS` in `packages/contracts`, read each turn by `readHouseRules` in
+  `packages/desk`, so a change holds from the next turn) are rendered as a block after the stable
+  prompt (`houseRulesWords`) and enforced in the tools. `voice.emoji` at `none` refuses any emoji.
+  `calls.offer_policy` decides when the call comes first: `selective` for several jobs (ruling 270),
+  `every_new_job` for any described job, or `on_request`, where `offer_call` is refused unless the
+  customer asked. `calls.offer_threshold_pence` is the "likely over about £300" in the call rule and
+  the quote total from which the quote message offers a call (`calls.quote_call_line`, the captain's
+  answer D4). An address outside the service area gets the honest line the area setting makes
+  (`outOfAreaWords`, Q6a): once `update_brief` or `transition` finds the postcode outside it, the
+  reply must say that line as written, and `offer_call` is refused. Proved by
+  [`house-rules.test.ts`](src/tools/lead/house-rules.test.ts).
 - **Product lookup.** See [product links](#product-links) for the implementation and regression tests.
 - **A safety emergency is held in code.** A gas smell, carbon monoxide, electrical danger, water
   pouring or coming through a ceiling, or a structure giving way, in the customer's messages since

@@ -293,8 +293,9 @@ executes the migration and proves actor selection, business separation and the u
 
 `isInServiceArea` in `business-policy.ts` owns the business-area decision from the saved districts.
 Until districts are set, it imposes no business-area restriction. Recording an out-of-area postcode
-in the Lead brief proposes a not-serviceable close for Ben's approval and tells the agent no quote
-will be issued; the ready transition checks again before quoting. The legacy desk also checks
+in the Lead brief proposes a not-serviceable close for Ben's approval and hands the agent the honest
+line it must say (`outOfAreaWords` in `packages/contracts`, from the district and the area as set:
+no quote, no call, no promise to check; the captain's answer Q6a); the ready transition checks again before quoting. The legacy desk also checks
 before quoting. Each handyman's radius remains an additional matching constraint. Regression
 coverage is in `apps/worker/src/lead-agent.test.ts`.
 
@@ -308,3 +309,12 @@ co-sign (the captain's answer D8). Ben co-signs on his queue; a second staff sig
 share. The settings page's edits make it live, with both names in the setting's history, only when
 someone other than the asker co-signs it and only while the setting still holds the value it
 replaces; otherwise it goes stale (`apps/api` `routes.test.ts`).
+
+## The house rules
+
+`readHouseRules` and `setHouseRule` in `business-policy.ts` read and write the business's house rules
+(`HOUSE_RULE_SETTINGS` in `packages/contracts`: emoji, the call offer, its threshold and the call line
+on big quotes), each read over its default and each write held to the rule's shape, through the one
+settings writer. The lead agent reads them every turn, and the quote message reads the call line and
+threshold when it is sent. The founder changes them on the settings page, previewing the rule the
+desk is told before and after. Proved by `business-policy.test.ts`.
