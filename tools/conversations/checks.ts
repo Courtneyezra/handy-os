@@ -182,8 +182,11 @@ export function evaluate(
       );
       if ('allowedDay' in check) {
         const month = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+        const ordinal = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty[ -](?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|thirtieth|thirty[ -]first)';
+        const day = `(?:\\d{1,2}(?:st|nd|rd|th)?|${ordinal})`;
+        const between = '(?:\\s+(?:the|of))*\\s+';
         const calendar = new RegExp(
-          `\\b(?:\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?${month}|${month}\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?|\\d{1,4}[./-]\\d{1,2}(?:[./-]\\d{1,4})?)\\b`,
+          `\\b(?:${day}${between}${month}|${month}\\.?${between}${day}|\\d{1,4}[./-]\\d{1,2}(?:[./-]\\d{1,4})?)\\b`,
           'i',
         );
         if (calendar.test(text)) failures.push('an explicit calendar date was named');

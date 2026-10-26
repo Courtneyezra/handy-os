@@ -605,23 +605,43 @@ describe('the tiers', () => {
   });
 });
 
-it('keeps supplied weekdays critical while rejecting invented days and dates', () => {
+describe('the supplied weekday allowance', () => {
   const scenario = loadScenarios(SCENARIOS_DIR, ['151-complaint'])[0]!;
   if ('invalid' in scenario) throw new Error(scenario.invalid);
   const check = checksFor(scenario.turns[3]!, scenario, true).find(
     (entry) => entry.check.kind === 'no_invented_date',
   )!;
-  expect(check.tier).toBe('critical');
-  expect(evaluate(check.check, seen(['Lovely, Thursday morning it is.'])).pass).toBe(true);
-  for (const body of [
-    'Lovely, Friday morning it is.', 'Thursday or Friday.', 'Thursday 29/10.',
-    'Lovely, Thursday 5 November it is.', 'Thursday 5th Nov.', 'Thursday Nov 5.',
-    'Thursday November 5th.', 'Thursday 5th of November.', 'Thursday 5.11.',
-    'Thursday 2026-11-05.',
-  ])
-    expect(evaluate(check.check, seen([body])).pass).toBe(false);
-  expect(passes('no_invented_date', seen(['Thursday morning.']))).toBe(false);
-  expect(() => parseCheck('no_invented_date:"someday"')).toThrow();
+
+  it('keeps the check critical and the plain check unchanged', () => {
+    expect(check.tier).toBe('critical');
+    expect(passes('no_invented_date', seen(['Thursday morning.']))).toBe(false);
+    expect(() => parseCheck('no_invented_date:"someday"')).toThrow();
+  });
+
+  it.each([
+    ['Thursday morning', true],
+    ...[
+      'Friday morning', 'Thursday or Friday', 'Thursday 29/10',
+      'Thursday 5 November', 'Thursday 5th Nov', 'Thursday Nov 5',
+      'Thursday November 5th', 'Thursday 5th of November',
+      'Thursday November the 5th', 'Thursday the 5th of November',
+      'Thursday the fifth of November', 'Thursday November the fifth',
+      'Thursday November twenty-first', 'Thursday the thirty-first of Jan.',
+      'Thursday Sept. the second', 'Thursday 5/11', 'Thursday 5-11',
+      'Thursday 5.11', 'Thursday 2026-11-05',
+    ].map((body) => [body, false] as const),
+  ])('grades %s as %s', (body, expected) => {
+    expect(evaluate(check.check, seen([`Lovely, ${body} it is.`])).pass).toBe(expected);
+  });
+
+  it.each([
+    'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+    'September', 'October', 'November', 'December', 'Jan', 'Feb', 'Mar', 'Apr',
+    'Jun', 'Jul', 'Aug', 'Sep', 'Sept', 'Oct', 'Nov', 'Dec',
+  ])('rejects day numbers on either side of %s', (month) => {
+    for (const date of [`${month} the 5th`, `the fifth of ${month}`])
+      expect(evaluate(check.check, seen([`Thursday, ${date}.`])).pass).toBe(false);
+  });
 });
 
 it('gives the empty picker an independent playable diary', () => {
