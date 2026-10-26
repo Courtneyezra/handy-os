@@ -1,7 +1,8 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BENCH_PERSONAS_FILE } from '../conversations/sweep/bench-personas';
 import { loadScenarios } from '../conversations/scenario';
 import { loadBenchPersonas, PERSONAS, personasWith } from '../conversations/sweep/personas';
 import {
@@ -435,4 +436,141 @@ describe('draft output and loaders', () => {
     expect(londonIso(new Date('2026-10-20T09:10:01Z'))).toBe('2026-10-20T10:10:01+01:00');
     expect(toScenario(options('scenario')).turns).toBe(5);
   });
+});
+
+describe('multiline declarations', () => {
+  it.each(['scenario', 'persona'] as const)(
+    'rewrites whitespace variants before serializing %s',
+    async (as) => {
+      for (const separator of [' ', '\t', '\n', '<br>', '<br/>', '<BR />', '\u00a0']) {
+        const message = `Łorvin${separator}Żindle lives at 14${separator}Rosewood${separator}Avenue. It's sparking badly.`;
+        const out = outputOf(
+          options(as, {
+            conversation: 1,
+            names: ['Łorvin Żindle'],
+            addresses: ['14 Rosewood Avenue'],
+            markdown: EXPORT.replace('Hi, my kitchen tap is dripping.', message.replace(/\n/g, '<br>')),
+          }),
+        );
+        expect(out.toLowerCase()).not.toMatch(/łorvin|żindle|rosewood/);
+        expect(out).toContain("It's sparking badly.");
+        const leftovers = scanForLeftovers(message, ['Łorvin Żindle'], ['14 Rosewood Avenue']);
+        expect(leftovers.map((item) => item.kind)).toEqual(['name', 'address']);
+      }
+      const dir = tempDir();
+      const file = join(dir, 'bench-2026-10-26.md');
+      writeFileSync(
+        file,
+        EXPORT.replace('Hi, my kitchen tap is dripping.', 'Łorvin<br>Żindle at 14<br>Rosewood Avenue'),
+      );
+      const lines: string[] = [];
+      expect(
+        await fromBenchMain(
+          [
+            file,
+            '--conversation',
+            '1',
+            '--as',
+            as,
+            '--names',
+            'Łorvin Żindle',
+            '--addresses',
+            '14 Rosewood Avenue',
+            '--dir',
+            dir,
+            '--personas',
+            join(dir, 'personas.json'),
+            '--write',
+          ],
+          (line) => lines.push(line),
+        ),
+      ).toBe(0);
+      expect(lines.join('\n').toLowerCase()).not.toMatch(/łorvin|żindle|rosewood/);
+      const written = readdirSync(dir)
+        .filter((name) => name !== 'bench-2026-10-26.md')
+        .map((name) => readFileSync(join(dir, name), 'utf8'))
+        .join('\n');
+      expect(written.toLowerCase()).not.toMatch(/łorvin|żindle|rosewood/);
+    },
+  );
+
+  it('reports multiline detail locations', () => {
+    expect(scanForLeftovers('A fault\nat 14\nRosewood Avenue', [], ['14 Rosewood Avenue'])).toMatchObject([
+      { kind: 'address', line: 2 },
+    ]);
+  });
+
+  it('rejects unresolved declarations in decoded persisted persona messages', () => {
+    for (const [kind, detail] of [
+      ['names', 'Łorvin Żindle'],
+      ['addresses', '14 Rosewood Avenue'],
+    ] as const) {
+      const file = join(tempDir(), 'personas.json');
+      const previous = toPersona(
+        options('persona', {
+          conversation: 1,
+          names: [],
+          addresses: [],
+          noneDeclared: true,
+          markdown: EXPORT.replace('Hi, my kitchen tap is dripping.', detail.replace(' ', '<br>')),
+        }),
+      );
+      writeFileSync(file, previous.files[0]!.text);
+      const result = convert(options('persona', { personasFile: file, [kind]: [detail] }));
+      expect(result.leftovers.some((item) => item.kind === (kind === 'names' ? 'name' : 'address'))).toBe(
+        true,
+      );
+    }
+  });
+});
+
+it('imports the converter afresh and appends drafts while the sweep refuses them', async () => {
+  const dir = tempDir();
+  const file = join(dir, 'bench-2026-10-26.md');
+  const personas = join(dir, 'personas.json');
+  writeFileSync(file, EXPORT);
+  vi.doMock('node:fs', async (importOriginal) => {
+    const original = await importOriginal<typeof import('node:fs')>();
+    return {
+      ...original,
+      existsSync: (path: Parameters<typeof original.existsSync>[0]) =>
+        original.existsSync(path === BENCH_PERSONAS_FILE ? personas : path),
+      readFileSync: (
+        path: Parameters<typeof original.readFileSync>[0],
+        opts?: Parameters<typeof original.readFileSync>[1],
+      ) => original.readFileSync(path === BENCH_PERSONAS_FILE ? personas : path, opts),
+    };
+  });
+  const args = [
+    file,
+    '--conversation',
+    '1',
+    '--as',
+    'persona',
+    '--none-declared',
+    '--personas',
+    personas,
+    '--write',
+  ];
+  try {
+    vi.resetModules();
+    const first = await import('./from-bench');
+    expect(await first.fromBenchMain(args, () => {})).toBe(0);
+    vi.resetModules();
+    const second = await import('./from-bench');
+    expect(await second.fromBenchMain(args, () => {})).toBe(0);
+    const records = JSON.parse(readFileSync(personas, 'utf8'));
+    expect(records).toHaveLength(2);
+    expect(records.every((record: { reviewed: boolean }) => record.reviewed === false)).toBe(true);
+    await expect(import('../conversations/sweep/personas')).rejects.toThrow(/reviewed/);
+    expect(
+      await second.fromBenchMain(
+        [file, '--conversation', '1', '--as', 'scenario', '--none-declared', '--dir', dir],
+        () => {},
+      ),
+    ).toBe(0);
+  } finally {
+    vi.doUnmock('node:fs');
+    vi.resetModules();
+  }
 });

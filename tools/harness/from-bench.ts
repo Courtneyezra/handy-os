@@ -8,7 +8,7 @@ import {
   BenchPersona,
   readBenchPersonaRecords,
   type BenchPersonaRecord,
-} from '../conversations/sweep/personas';
+} from '../conversations/sweep/bench-personas';
 
 // ---------------------------------------------------------------------------------------------
 // Rewriting real details
@@ -166,10 +166,11 @@ function inventPostcode(area: string, district: string): string {
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const normalDetail = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+const decodeBreaks = (value: string) => value.replace(/<br\s*\/?>/gi, '\n');
+const normalDetail = (value: string) => decodeBreaks(value).trim().replace(/\s+/g, ' ').toLowerCase();
 const detailPattern = (value: string) =>
   new RegExp(
-    `(?<![\\p{L}\\p{M}\\p{N}_])${escapeRe(normalDetail(value)).replace(/ /g, '[ \\t]+')}(?![\\p{L}\\p{M}\\p{N}_])`,
+    `(?<![\\p{L}\\p{M}\\p{N}_])${escapeRe(normalDetail(value)).replace(/ /g, '\\s+')}(?![\\p{L}\\p{M}\\p{N}_])`,
     'giu',
   );
 
@@ -208,14 +209,14 @@ function replaceDeclared(text: string, state: RewriteState): string {
   if (!details.length) return text;
   const replacements = new Map(details);
   const pattern = new RegExp(
-    `(?<![\\p{L}\\p{M}\\p{N}_])(?:${details.map(([key]) => escapeRe(key).replace(/ /g, '[ \\t]+')).join('|')})(?![\\p{L}\\p{M}\\p{N}_])`,
+    `(?<![\\p{L}\\p{M}\\p{N}_])(?:${details.map(([key]) => escapeRe(key).replace(/ /g, '\\s+')).join('|')})(?![\\p{L}\\p{M}\\p{N}_])`,
     'giu',
   );
   return text.replace(pattern, (match) => inCase(match, replacements.get(normalDetail(match))!));
 }
 
 export function rewriteDetails(text: string, state: RewriteState): string {
-  let out = text.replace(RE_URL, (m) => {
+  let out = decodeBreaks(text).replace(RE_URL, (m) => {
     const trail = /[.,!?;:]+$/.exec(m)?.[0] ?? '';
     const url = m.slice(0, m.length - trail.length);
     if (/\/q\/[A-Za-z0-9_-]{4,}/.test(url)) return `[link]${trail}`;
@@ -288,16 +289,18 @@ export function scanForLeftovers(
       }
       if (!synthetic) add('link', m[0]);
     }
-    for (const [kind, values] of [
-      ['name', names],
-      ['address', addresses],
-    ] as const) {
-      for (const value of values) {
-        for (const m of line.replace(/[_-]/g, ' ').matchAll(detailPattern(value.replace(/[_-]/g, ' '))))
-          add(kind, m[0]);
+  });
+  const decoded = decodeBreaks(text).replace(/[_-]/g, ' ');
+  for (const [kind, values] of [
+    ['name', names],
+    ['address', addresses],
+  ] as const) {
+    for (const value of values) {
+      for (const match of decoded.matchAll(detailPattern(value.replace(/[_-]/g, ' ')))) {
+        found.push({ kind, line: decoded.slice(0, match.index).split('\n').length, masked: mask(match[0]) });
       }
     }
-  });
+  }
   return found;
 }
 
@@ -396,7 +399,7 @@ export function parseExport(markdown: string, fileName = ''): BenchConversation[
       current.rows.push({
         at: new Date(Date.parse(`${date}T00:00:00Z`) + day * 86_400_000 + ms),
         from: who,
-        message: message.replace(/<br\s*\/?>/gi, '\n'),
+        message: decodeBreaks(message),
         channel: /\bsms\b/i.test(channel ?? '') ? 'sms' : 'whatsapp',
       });
       if (who === 'ben' && /\/q\/[A-Za-z0-9_-]{4,}/.test(message)) current.quoteSent = true;
@@ -578,6 +581,23 @@ function customerName(state: RewriteState, n: number): string {
   );
 }
 
+function decodedOutput(file: Converted['files'][number]): string {
+  if (!/\.(?:json|ya?ml)$/.test(file.path)) return file.text;
+  const value: unknown = file.path.endsWith('.json') ? JSON.parse(file.text) : parseYaml(file.text);
+  const strings: string[] = [];
+  const collect = (part: unknown): void => {
+    if (typeof part === 'string') strings.push(part);
+    else if (Array.isArray(part)) part.forEach(collect);
+    else if (part && typeof part === 'object')
+      Object.entries(part).forEach(([key, entry]) => {
+        strings.push(key);
+        collect(entry);
+      });
+  };
+  collect(value);
+  return [file.text, ...strings].join('\n');
+}
+
 function withScan(
   files: Converted['files'],
   turns: number,
@@ -590,7 +610,7 @@ function withScan(
   const names = [...state.map.keys()].filter((key) => key.startsWith('name:')).map((key) => key.slice(5));
   const leftovers = files.flatMap((f) =>
     [
-      ...scanForLeftovers(f.text, names, addresses),
+      ...scanForLeftovers(decodedOutput(f), names, addresses),
       ...scanForLeftovers(basename(f.path), names, addresses),
     ].map((l) => ({
       ...l,
