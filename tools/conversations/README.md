@@ -23,6 +23,28 @@ whose one photo ask went unanswered: the posts are taken from the description an
 prior case. Use the full id to select one of these scenarios; `--only 166` selects both.
 `--only` takes ids or their number prefixes, comma separated.
 
+## From a bench conversation
+
+A bug found on the bench becomes a scenario the same day:
+
+```sh
+pnpm evals:from-bench <export.md> --conversation 3 --as scenario --id shower-quote-stall   # print it
+pnpm evals:from-bench <export.md> --conversation 3 --as scenario --id shower-quote-stall --write
+```
+
+It reads the export's `## Conversation N` table: each run of customer messages is one turn's burst,
+Ben's replies after it are its `sample`, and a reply carrying a quote link is the `handyman approves`
+event. Every phone number, email address, postcode, street address, personal name, reference and
+link is rewritten to an invented one first, the same original to the same invented value each time
+(`rewriteDetails` in `tools/harness/from-bench.ts`). The original is never printed, written or kept.
+A final scan refuses to write anything that still looks like a real number, email address or postcode,
+and says what kind it found and where.
+
+`--write` adds `2NN-<slug>.yaml` and `.md` at the next free number from 200, with the clock of the
+first message, an invented customer, the house checks on every turn and a `# TODO` where the check
+that pins the bug goes. The samples are what the bench sent: correct them to good replies.
+`--title` sets the title; without `--id` the slug comes from the first message.
+
 ## What is real and what is fake
 
 Each path of a scenario (the main path and each branch) is played on its own private PostgreSQL with
