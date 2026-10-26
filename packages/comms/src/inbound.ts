@@ -63,7 +63,7 @@ import { detectOptOut } from './opt-out-detect';
 import { liveJobsOf } from './live-jobs';
 import { formBotReason, ignoredReason, parseMailbox } from './prefilter';
 import type { EmailProvider, ReceivedEmail } from './providers/types';
-import { maskedSessionAt } from './masked-sessions';
+import { holdUnclearMaskedTurn, placeOnMaskedLine } from './masked-relay';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
 
 const { businesses, calls, documents, turns } = schema;
@@ -100,8 +100,11 @@ export type InboundOutcome =
       /** Photos and videos kept as documents, and attachments of any other kind that were not. */
       documents: number;
       mediaSkipped: number;
-      /** A text to a job's masked number from one side of it: the job, and the side it came from. */
-      masked?: { jobId: string; from: 'customer' | 'handyman' };
+      /**
+       * A text to a handyman's masked number from a customer of his live job (the job it is on), or
+       * from the handyman himself (his one live job's, else none).
+       */
+      masked?: { jobId: string | null; from: 'customer' | 'handyman' };
     }
   | { outcome: 'duplicate' }
   | { outcome: 'refused'; reason: InboundRefusal }
@@ -311,12 +314,15 @@ export async function receiveMessage(
       at,
       by: INTAKE,
     });
-    // A text to a job's masked number from its customer or its handyman is on that job, and is
-    // relayed to the other side from the same number (TECHNICAL-DECISIONS 10; PRD requirement 18).
-    const session =
+    // A text to a handyman's masked number from a customer of his live job is on that job, and he is
+    // told it is waiting in his app; his own text to it reaches nobody (TECHNICAL-DECISIONS 10; PRD
+    // requirement 18). His number carries SMS only: WhatsApp stays on the business number.
+    const place =
       message.channel === 'sms'
-        ? await maskedSessionAt(scope, { poolNumber: message.to, fromPartyId: from.partyId }, at)
+        ? await placeOnMaskedLine(scope, { to: message.to, fromPartyId: from.partyId }, at)
         : null;
+    const maskedJobId =
+      place?.from === 'customer' ? place.session.jobId : place?.from === 'handyman' ? place.jobId : null;
     const turn = await recordInboundTurn(scope, {
       from,
       channel: message.channel,
@@ -325,7 +331,7 @@ export async function receiveMessage(
       // A UK long code cannot receive MMS: media reported on an SMS is counted, never kept.
       media: message.channel === 'sms' ? [] : (message.media ?? []),
       at,
-      jobId: session?.jobId ?? null,
+      jobId: maskedJobId,
     });
     const optOut = await recordOptOutIfAsked(scope, {
       text: message.body,
@@ -333,8 +339,10 @@ export async function receiveMessage(
       channel: message.channel,
       turnId: turn.turnId,
     });
+    if (place?.from === 'customer' && place.unclear)
+      await holdUnclearMaskedTurn(scope, { turnId: turn.turnId, jobId: place.session.jobId, at });
     // STOP is the sender's own opt-out, recorded on their contact above; it is never passed on.
-    if (session && !optOut && message.body.trim())
+    if (place && !optOut)
       await enqueueJob(scope, {
         type: 'masked.relay',
         payload: { turnId: turn.turnId },
@@ -349,7 +357,7 @@ export async function receiveMessage(
       partyId: from.partyId,
       newParty: from.created,
       optOut,
-      ...(session ? { masked: { jobId: session.jobId, from: session.from } } : {}),
+      ...(place ? { masked: { jobId: maskedJobId, from: place.from } } : {}),
     };
   });
 }

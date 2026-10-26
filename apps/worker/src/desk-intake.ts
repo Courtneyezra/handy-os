@@ -108,7 +108,7 @@ import {
 } from '@handy-os/desk';
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
-import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
 import { plainAcknowledgement, safetyEmergencyIn, type OpenCase } from '@handy-os/agents';
 import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
@@ -1313,9 +1313,9 @@ export async function roleOf(scope: BusinessScope, partyId: string): Promise<Rol
   return (await hasQuotedOrInvoicedJob(scope, partyId)) ? 'known_customer' : 'new_person';
 }
 
+/** A text to a handyman's masked number that the masked path follows (`masked.relay`), not the desk. */
 const maskedRelayTurn = (scope: BusinessScope) =>
   and(
-    isNotNull(turns.jobId),
     exists(
       scope.tx
         .select({ id: queueSchema.queueJobs.id })

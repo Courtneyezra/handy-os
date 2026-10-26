@@ -15,12 +15,13 @@
  *   call.customer_missed_text     the one text when the customer does not answer a call the
  *                                 handyman placed.
  *   call.voice                    the text-to-speech voice for the notice and the whisper.
- *   call.pool_numbers             the pool of UK mobile numbers (E.164 list) a masked call or a
- *                                 handyman's text goes from (TECHNICAL-DECISIONS 10). Empty until
- *                                 configured: Ben's calls and all handyman SMS are refused
+ *   call.pool_numbers             the business's UK mobile numbers (E.164 list) for masking
+ *                                 (TECHNICAL-DECISIONS 10). Ben gives each handyman one as his masked
+ *                                 number; the rest are business lines Ben's calls go from. Empty
+ *                                 until configured: Ben's calls and all handyman SMS are refused
  *                                 (including quick replies) (PRD 11: pool size is open).
- *   call.masked_grace_days        how many days a job's masked number keeps relaying after the job
- *                                 ends. Default 14 (PRD 11: session expiry is open).
+ *   call.masked_grace_days        how many days a job's masked number keeps reaching its handyman
+ *                                 after the job ends. Default 14 (PRD 11: session expiry is open).
  *   call.callback_target_minutes  how soon, in working minutes, Ben's call to a new lead is due.
  *                                 Default 15 (PRD requirement 5).
  *   call.keyterms                 the trade words the speech-to-text engine is told to listen for.
@@ -41,7 +42,7 @@ export const DEFAULT_CUSTOMER_MISSED_TEXT =
 export const DEFAULT_CALL_VOICE = 'Polly.Amy-Neural';
 /** PRD requirement 5: Ben calls a new lead within 15 minutes in working hours. */
 export const DEFAULT_CALLBACK_TARGET_MINUTES = 15;
-/** How long a job's masked number keeps relaying after the job ends, until a row says otherwise. */
+/** How long a job's masked number keeps reaching its handyman after the job ends, until a row says otherwise. */
 export const DEFAULT_MASKED_GRACE_DAYS = 14;
 /** The trade vocabulary a call transcript most often gets wrong (TECHNICAL-DECISIONS 12). */
 export const DEFAULT_CALL_KEYTERMS: readonly string[] = [
@@ -82,9 +83,9 @@ export interface CallSettings {
   missedCallText: string;
   customerMissedText: string;
   voice: string;
-  /** The masked number pool, UK mobiles in E.164; empty until configured. */
+  /** The business's masked numbers, UK mobiles in E.164: handymen's and business lines; empty until configured. */
   poolNumbers: readonly string[];
-  /** Days a job's masked number keeps relaying after the job ends. */
+  /** Days a job's masked number keeps reaching its handyman after the job ends. */
   maskedGraceDays: number;
   callbackTargetMinutes: number;
   keyterms: readonly string[];

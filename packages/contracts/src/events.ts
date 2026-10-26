@@ -401,6 +401,15 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id }),
   },
+  /**
+   * Ben gave a handyman one of the business's pool numbers as his masked number, or took it back
+   * (`assigned` false). Ids only, never the number.
+   */
+  'contractor.masked_number_set': {
+    subject: 'contractor_profiles',
+    version: 1,
+    payload: z.strictObject({ partyId: id, assigned: z.boolean() }),
+  },
   /** A handyman's rates: what the price writer prices his quotes at (WP5). */
   'contractor.rate_card_set': {
     subject: 'contractor_rate_cards',
@@ -819,13 +828,13 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ turnId: id, documentId: id.optional() }),
   },
-  /** A job's customer and handyman are given a pool number to reach each other through (PRD 18). Ids only, never a number. */
+  /** A job's customer and handyman reach each other through the handyman's masked number (PRD 18). Ids only, never a number. */
   'masking.session_opened': {
     subject: 'masked_sessions',
     version: 1,
     payload: z.strictObject({ jobId: id, customerPartyId: id, contractorPartyId: id }),
   },
-  /** The job ended and its grace ran out, or the handyman let it go: the pool number no longer reaches either. */
+  /** The job ended: its masked number keeps reaching the handyman until the grace runs out. */
   'masking.session_ended': {
     subject: 'masked_sessions',
     version: 1,

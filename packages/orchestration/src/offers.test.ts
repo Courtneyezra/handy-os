@@ -14,6 +14,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { setMaskedNumber } from '@handy-os/comms';
 import { loadPrincipal, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { eq } from 'drizzle-orm';
 import { loadQuoteForJob } from '@handy-os/quoting';
@@ -800,9 +801,13 @@ describe('pricing before an offer', () => {
 });
 
 describe('the masked number follows the job’s handyman (PRD requirement 18)', () => {
-  it('his yes opens the job’s session on a pool number, and Ben placing it elsewhere closes it', async () => {
+  it('his yes opens the job’s session on his number; Ben placing it elsewhere moves it, and the customer is told once', async () => {
     await setSetting('call.pool_numbers', ['+447700900941', '+447700900942']);
     const { near, far, jobId } = await twoHandymenAndAJob();
+    await inFirst(async (scope) => {
+      await setMaskedNumber(scope, { partyId: near, maskedNumber: '+447700900941', by: DESK }, NOW);
+      await setMaskedNumber(scope, { partyId: far, maskedNumber: '+447700900942', by: DESK }, NOW);
+    });
     const first = offeredTo(await start(jobId));
     await answer(first.offerId, near, 'accepted');
     const sessions = () =>
@@ -820,5 +825,16 @@ describe('the masked number follows the job’s handyman (PRD requirement 18)', 
       { contractor_party_id: near, state: 'closed', closed_reason: 'released' },
       { contractor_party_id: far, state: 'open', closed_reason: null },
     ]);
+    expect(
+      await t.admin<{ number: string }>(
+        `select pool_number as number from masked_sessions where job_id = $1 and state = 'open'`,
+        [jobId],
+      ),
+    ).toEqual([{ number: '+447700900942' }]);
+    expect(
+      await t.admin(`select type from queue.jobs where type = 'masked.reassigned' and business_id = $1`, [
+        seeded.first.businessId,
+      ]),
+    ).toEqual([{ type: 'masked.reassigned' }]);
   });
 });

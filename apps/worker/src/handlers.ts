@@ -7,6 +7,7 @@ import {
   storeCallRecording,
   notifyHandyman,
   relayMaskedTurn,
+  tellCustomerOfNewHandyman,
   type BridgeDeps,
   type GateDeps,
   type Providers,
@@ -192,6 +193,10 @@ export function queueHandlers({
     'masked.relay': async (work) => {
       if (!comms) throw new Error('masked.relay has no channel providers');
       return relayMaskedTurn(db, { businessId: work.businessId }, work.payload.turnId, comms);
+    },
+    'masked.reassigned': async (work) => {
+      if (!comms) throw new Error('masked.reassigned has no channel providers');
+      return tellCustomerOfNewHandyman(db, { businessId: work.businessId }, work.payload.assignmentId, comms);
     },
     'handyman.notify': async (work, now) => {
       const { jobId, contractorPartyId, kind, subjectId } = work.payload;

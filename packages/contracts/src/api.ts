@@ -354,6 +354,19 @@ export const PayoutRecipientView = z.object({
   provider: z.enum(BANK_PAYOUT_PROVIDERS),
 });
 export type PayoutRecipientView = z.infer<typeof PayoutRecipientView>;
+
+/** A UK mobile in E.164: one of the business's own numbers, never a person's. */
+const businessMobile = z.string().regex(/^\+447\d{9}$/);
+
+/**
+ * Ben gives a handyman one of the business's spare pool numbers as his masked number, or takes it
+ * back (null): customers then reach Ben on it, not him.
+ */
+export const MaskedNumberRequest = z.object({ maskedNumber: businessMobile.nullable() });
+export type MaskedNumberRequest = z.infer<typeof MaskedNumberRequest>;
+
+export const MaskedNumberView = z.object({ partyId: id, maskedNumber: businessMobile.nullable() });
+export type MaskedNumberView = z.infer<typeof MaskedNumberView>;
 /**
  * The console's dead-letter list: the queued work the worker gave up on after its last attempt
  * (TECHNICAL-DECISIONS.md 3). A payload is ids and state; an error is one line, never a person's words.
@@ -886,10 +899,19 @@ export const DeskHandyman = z.object({
     .nullable(),
   /** The banks that know him as a payee, and since when. Never his account number. */
   payoutRecipients: z.array(z.object({ provider: z.enum(BANK_PAYOUT_PROVIDERS), since: at })),
+  /**
+   * The business's number his customers see for him and reach him on (PRD requirement 18); null
+   * until Ben gives him one, and then none of his jobs is masked.
+   */
+  maskedNumber: z.string().nullable(),
 });
 export type DeskHandyman = z.infer<typeof DeskHandyman>;
 
-export const DeskHandymenView = z.object({ people: z.array(DeskHandyman) });
+export const DeskHandymenView = z.object({
+  people: z.array(DeskHandyman),
+  /** The business's pool numbers no handyman holds: what Ben can give one. */
+  spareMaskedNumbers: z.array(z.string()),
+});
 export type DeskHandymenView = z.infer<typeof DeskHandymenView>;
 
 /** A time of day on the 24-hour clock, 'HH:MM'. */
@@ -2888,6 +2910,14 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: PayoutRecipientRequest,
     response: PayoutRecipientView,
+  },
+  /** Ben gives a handyman his masked number, or takes it back. */
+  deskHandymanMaskedNumber: {
+    path: '/v1/desk/handymen/:partyId/masked-number',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: MaskedNumberRequest,
+    response: MaskedNumberView,
   },
   jobComplete: {
     path: '/v1/jobs/:jobId/complete',

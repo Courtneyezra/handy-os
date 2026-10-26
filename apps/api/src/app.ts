@@ -15,6 +15,7 @@
  */
 import {
   closeHeldTurn,
+  MaskedNumberError,
   readBenCalls,
   confirmBenCallFacts,
   placeAssignedCall,
@@ -22,6 +23,7 @@ import {
   readHandymanThread,
   routeHeldTurn,
   sendHandymanMessage,
+  setMaskedNumber,
   type CallTranscriber,
   type GateDeps,
   type PlaceCallRefusal,
@@ -427,6 +429,34 @@ export function createApp(options: AppOptions): Hono<Env> {
         if (error instanceof MoneyNotFoundError) return refuse(404, 'not_found');
         if (error instanceof MoneyRuleError) return refuse(422, 'money_not_ready');
         if (error instanceof PermissionDeniedError) return refuse(403, 'forbidden');
+        throw error;
+      }
+    });
+  }
+  {
+    // Ben gives a handyman one of the business's pool numbers as his masked number, or takes it back.
+    const route = API_ROUTES.deskHandymanMaskedNumber;
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const partyId = c.req.param('partyId');
+      if (!partyId || !isUuid(partyId)) return refuse(404, 'not_found');
+      const parsed = route.body.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return refuse(400, 'invalid');
+      try {
+        const { maskedNumber } = await withBusiness(auth.db, principal, (scope) =>
+          setMaskedNumber(scope, {
+            partyId,
+            maskedNumber: parsed.data.maskedNumber,
+            by: partyActor(principal.partyId),
+          }),
+        );
+        return c.json(route.response.parse({ partyId, maskedNumber }));
+      } catch (error) {
+        if (error instanceof MaskedNumberError)
+          return error.refusal === 'no_profile'
+            ? refuse(404, 'not_found')
+            : refuse(409, `masked_number_${error.refusal}`);
         throw error;
       }
     });

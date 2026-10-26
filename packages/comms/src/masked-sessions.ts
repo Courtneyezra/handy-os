@@ -1,28 +1,28 @@
 /**
- * Masked sessions (TECHNICAL-DECISIONS 10; PRD requirement 18, non-negotiable 6): a pool number tied
- * to one job's customer and its handyman. Each reaches the other through it and neither sees the
- * other's own number; what passes is recorded on the case.
+ * Masked sessions (TECHNICAL-DECISIONS 10; PRD requirement 18, non-negotiable 6): one job's customer
+ * and its handyman, on the handyman's masked number. The customer reaches him through it and neither
+ * sees the other's own number; what passes is recorded on the case.
  *
- *   openMaskedSession     the job is placed: give it a pool number neither participant already uses
- *   endMaskedSession      the job is over: the number keeps relaying for the grace, then stops
- *   closeMaskedSession    the handyman let the job go: it stops now
- *   maskedSessionForJob   the job's live session
- *   maskedSessionAt       who a text or call to a pool number is from, and so who it is for
+ *   openMaskedSession       the job is placed: it runs on the handyman's masked number
+ *   endMaskedSession        the job is over: the number keeps reaching him for the grace, then stops
+ *   closeMaskedSession      the handyman let the job go: it stops now
+ *   renumberMaskedSessions  Ben changed or took back his number: his open sessions follow it
+ *   maskedSessionForJob     the job's live session
+ *   maskedSessionsAt        a customer's live sessions on a number, the newest first
  *
- * While open, a pool number belongs to each participant once (`masked_sessions_open_*_key`), so a
- * text or a call from a person to a pool number names exactly one session. A session past its
- * expiry no longer relays, and is closed before its number is given again.
+ * One number carries every live job of its handyman, so a text or a call to it is placed by who sent
+ * it: one of his customers, or himself. A session past its expiry no longer reaches him.
  *
- * The pool itself is the business's list of UK mobile numbers (WP2's `call.pool_numbers`), handed in:
- * nothing here buys, configures or stores a number.
+ * The numbers are the business's (`call.pool_numbers`), given to a handyman by Ben
+ * (`masked-numbers.ts`): nothing here buys, configures or stores a number.
  *
- * Proved by masked-sessions.test.ts and the V1 journey `masked-call-and-message-land-on-the-case`.
+ * Proved by masked-sessions.test.ts and the V1 journey `customer-reaches-handyman-on-his-number`.
  */
 import { randomUUID } from 'node:crypto';
 import { isUuid, type Actor, type MaskedSessionCloseReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { parsePhone } from '@handy-os/identity';
-import { and, eq, isNotNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { DEFAULT_MASKED_GRACE_DAYS } from './call-settings';
 
 const { maskedSessions } = schema;
@@ -82,43 +82,10 @@ async function close(
   return true;
 }
 
-const openRows = (scope: BusinessScope) =>
-  scope.tx
-    .select()
-    .from(maskedSessions)
-    .where(and(eq(maskedSessions.businessId, scope.businessId), eq(maskedSessions.state, 'open')));
-
-/** Close every open session whose grace has run out, so its number is free again. */
-async function closeExpired(scope: BusinessScope, by: Actor, now: Date): Promise<void> {
-  const expired = await scope.tx
-    .select()
-    .from(maskedSessions)
-    .where(
-      and(
-        eq(maskedSessions.businessId, scope.businessId),
-        eq(maskedSessions.state, 'open'),
-        isNotNull(maskedSessions.expiresAt),
-        lte(maskedSessions.expiresAt, now),
-      ),
-    );
-  for (const row of expired) await close(scope, row, 'expired', by, now);
-}
-
-export class NoPoolNumberError extends Error {
-  constructor(readonly jobId: string) {
-    super(
-      `no pool number is free for job ${jobId}: the pool is empty, or every number is in use by one of them`,
-    );
-    this.name = 'NoPoolNumberError';
-  }
-}
-
 /**
- * Give a job's customer and handyman a pool number to reach each other through. The job's live
- * session for the same pair is answered as it stands; one for another handyman is replaced. A number
- * is free for them when neither already has an open session on it. `preferred` is tried first (the
- * number the customer was already shown for this job), then the pool in order. Null with an empty pool:
- * nothing is masked and nothing may be relayed.
+ * Give a job's customer and handyman his masked number to reach each other through. The job's live
+ * session for the same pair on the same number is answered as it stands; any other is replaced. Null
+ * without a number: nothing is masked.
  */
 export async function openMaskedSession(
   scope: BusinessScope,
@@ -126,76 +93,123 @@ export async function openMaskedSession(
     jobId: string;
     customerPartyId: string;
     contractorPartyId: string;
-    pool: readonly string[];
-    preferred?: string | null;
+    number: string | null;
     by: Actor;
   },
   now: Date = new Date(),
 ): Promise<MaskedSession | null> {
   if (!isUuid(input.jobId)) throw new TypeError('a masked session belongs to a job: jobId must be a uuid');
-  const pool = [
-    ...new Set(
-      [input.preferred, ...input.pool].flatMap((number) => {
-        const parsed = number ? parsePhone(number) : null;
-        return parsed ? [parsed] : [];
-      }),
-    ),
-  ];
-  if (!pool.length) return null;
-  for (const participant of [...new Set([input.customerPartyId, input.contractorPartyId])].sort())
-    await scope.tx.execute(
-      sql`select pg_advisory_xact_lock(hashtext(${`masking:${scope.businessId}`}), hashtext(${participant}))`,
+  const number = input.number ? parsePhone(input.number) : null;
+  if (!number) return null;
+  const [current] = await scope.tx
+    .select()
+    .from(maskedSessions)
+    .where(
+      and(
+        eq(maskedSessions.businessId, scope.businessId),
+        eq(maskedSessions.jobId, input.jobId),
+        eq(maskedSessions.state, 'open'),
+      ),
     );
-  await closeExpired(scope, input.by, now);
-  const open = await openRows(scope);
-  const current = open.find((row) => row.jobId === input.jobId);
   if (current) {
     if (
       current.customerPartyId === input.customerPartyId &&
       current.contractorPartyId === input.contractorPartyId &&
+      current.poolNumber === number &&
       live(current, now)
     )
       return view(current);
     await close(scope, current, 'replaced', input.by, now);
   }
-  const taken = (number: string) =>
-    open.some(
-      (row) =>
-        row.id !== current?.id &&
-        row.poolNumber === number &&
-        (row.customerPartyId === input.customerPartyId || row.contractorPartyId === input.contractorPartyId),
-    );
-  const poolNumber = pool.find((number) => !taken(number));
-  if (!poolNumber) throw new NoPoolNumberError(input.jobId);
+  return insertSession(
+    scope,
+    {
+      jobId: input.jobId,
+      poolNumber: number,
+      customerPartyId: input.customerPartyId,
+      contractorPartyId: input.contractorPartyId,
+      expiresAt: null,
+    },
+    input.by,
+    now,
+  );
+}
+
+async function insertSession(
+  scope: BusinessScope,
+  session: Omit<MaskedSession, 'id'>,
+  by: Actor,
+  now: Date,
+): Promise<MaskedSession> {
   const row = {
     id: randomUUID(),
     businessId: scope.businessId,
-    jobId: input.jobId,
-    poolNumber,
-    customerPartyId: input.customerPartyId,
-    contractorPartyId: input.contractorPartyId,
+    ...session,
     state: 'open' as const,
     openedAt: now,
-    expiresAt: null,
   };
   await scope.tx.insert(maskedSessions).values(row);
   await appendEvent(scope, {
     type: 'masking.session_opened',
-    actor: input.by,
+    actor: by,
     subjectId: row.id,
     payload: {
-      jobId: input.jobId,
-      customerPartyId: input.customerPartyId,
-      contractorPartyId: input.contractorPartyId,
+      jobId: session.jobId,
+      customerPartyId: session.customerPartyId,
+      contractorPartyId: session.contractorPartyId,
     },
     idempotencyKey: `masking.session_opened:${row.id}`,
     occurredAt: now,
-    jobId: input.jobId,
+    jobId: session.jobId,
   });
   return view({ ...row, closedAt: null, closedReason: null, createdAt: now });
 }
 
-/** The job is over: its number keeps relaying for the grace, then stops. Asked again, nothing changes. */
+/**
+ * Ben changed a handyman's masked number, or took it back (null). Each open session of his moves to
+ * the new number, keeping its grace; with none, each closes, and his customers reach Ben on the old one.
+ */
+export async function renumberMaskedSessions(
+  scope: BusinessScope,
+  input: { contractorPartyId: string; number: string | null; by: Actor },
+  now: Date = new Date(),
+): Promise<number> {
+  const rows = await scope.tx
+    .select()
+    .from(maskedSessions)
+    .where(
+      and(
+        eq(maskedSessions.businessId, scope.businessId),
+        eq(maskedSessions.contractorPartyId, input.contractorPartyId),
+        eq(maskedSessions.state, 'open'),
+      ),
+    );
+  let moved = 0;
+  for (const row of rows) {
+    if (row.poolNumber === input.number) continue;
+    if (!input.number || !live(row, now)) {
+      await close(scope, row, live(row, now) ? 'number_withdrawn' : 'expired', input.by, now);
+      continue;
+    }
+    await close(scope, row, 'replaced', input.by, now);
+    await insertSession(
+      scope,
+      {
+        jobId: row.jobId,
+        poolNumber: input.number,
+        customerPartyId: row.customerPartyId,
+        contractorPartyId: row.contractorPartyId,
+        expiresAt: row.expiresAt,
+      },
+      input.by,
+      now,
+    );
+    moved += 1;
+  }
+  return moved;
+}
+
+/** The job is over: its number keeps reaching the handyman for the grace, then stops. Asked again, nothing changes. */
 export async function endMaskedSession(
   scope: BusinessScope,
   input: { jobId: string; graceDays?: number; by: Actor },
@@ -230,7 +244,7 @@ export async function endMaskedSession(
   return view({ ...row, expiresAt });
 }
 
-/** The handyman let the job go: its number stops relaying now. */
+/** The handyman let the job go: his number stops reaching him about it now. */
 export async function closeMaskedSession(
   scope: BusinessScope,
   input: { jobId: string; reason: MaskedSessionCloseReason; by: Actor },
@@ -250,7 +264,7 @@ export async function closeMaskedSession(
   return close(scope, row, input.reason, input.by, now);
 }
 
-/** The job's session, while it relays. */
+/** The job's session, while it is live. */
 export async function maskedSessionForJob(
   scope: BusinessScope,
   jobId: string,
@@ -271,31 +285,27 @@ export async function maskedSessionForJob(
 }
 
 /**
- * The session a text or a call to a pool number belongs to, from one of its participants, and which
- * side of it he is. Null when the number is not his in any live session: nothing is relayed.
+ * A customer's live sessions on a masked number, the newest first: the jobs a text or a call from her
+ * to it can be about. Empty when she has no live job with its handyman: it is the business's.
  */
-export async function maskedSessionAt(
+export async function maskedSessionsAt(
   scope: BusinessScope,
-  input: { poolNumber: string; fromPartyId: string },
+  input: { number: string; customerPartyId: string },
   now: Date = new Date(),
-): Promise<(MaskedSession & { from: 'customer' | 'handyman' }) | null> {
-  const poolNumber = parsePhone(input.poolNumber);
-  if (!poolNumber || !isUuid(input.fromPartyId)) return null;
+): Promise<MaskedSession[]> {
+  const number = parsePhone(input.number);
+  if (!number || !isUuid(input.customerPartyId)) return [];
   const rows = await scope.tx
     .select()
     .from(maskedSessions)
     .where(
       and(
         eq(maskedSessions.businessId, scope.businessId),
-        eq(maskedSessions.poolNumber, poolNumber),
+        eq(maskedSessions.poolNumber, number),
         eq(maskedSessions.state, 'open'),
-        or(
-          eq(maskedSessions.customerPartyId, input.fromPartyId),
-          eq(maskedSessions.contractorPartyId, input.fromPartyId),
-        ),
+        eq(maskedSessions.customerPartyId, input.customerPartyId),
       ),
-    );
-  const row = rows.find((candidate) => live(candidate, now));
-  if (!row) return null;
-  return { ...view(row), from: row.customerPartyId === input.fromPartyId ? 'customer' : 'handyman' };
+    )
+    .orderBy(desc(maskedSessions.openedAt), desc(maskedSessions.id));
+  return rows.filter((row) => live(row, now)).map(view);
 }

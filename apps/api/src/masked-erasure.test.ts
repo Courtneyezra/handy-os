@@ -13,11 +13,11 @@ import { createParty, addIdentifier } from '@handy-os/identity';
 import { openEnquiryJob } from '@handy-os/desk';
 import { eraseParty } from '@handy-os/compliance';
 import {
-  beginMaskedCall,
+  beginInboundCall,
   openJobMaskedSession,
   receiveMessage,
-  relayMaskedTurn,
   recordCallRecording,
+  setMaskedNumber,
 } from '@handy-os/comms';
 import { createFakeProviders, setTestSetting } from '@handy-os/comms/testing';
 
@@ -29,10 +29,13 @@ beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   await setTestSetting(t.db, business, 'call.pool_numbers', ['+447700900950', '+447700900951'], now);
+  await withBusiness(t.db, business, (scope) =>
+    setMaskedNumber(scope, { partyId: business.parties.contractor, maskedNumber: '+447700900951', by }, now),
+  );
 });
 afterAll(() => t.close());
 
-it('erases relayed customer words and handyman-placed recordings while preserving unrelated work', async () => {
+it('erases her texts and calls to her handyman’s number while preserving unrelated work', async () => {
   const providers = createFakeProviders();
   const placed = async (phone: string) =>
     withBusiness(t.db, business, async (scope) => {
@@ -87,21 +90,13 @@ it('erases relayed customer words and handyman-placed recordings while preservin
       { now: () => now },
     );
     if (received.outcome !== 'recorded') throw new Error('not recorded');
-    expect(
-      await relayMaskedTurn(t.db, business, received.turnId, { providers, now: () => now }),
-    ).toMatchObject({ outcome: 'relayed', send: { outcome: 'sent' } });
     const report = { providerCallId: randomUUID(), recordingId: randomUUID() };
     reports.push(report);
-    await withBusiness(t.db, business, (scope) =>
-      beginMaskedCall(
-        scope,
-        {
-          callSid: report.providerCallId,
-          from: business.contractorPhone,
-          to: job.session.poolNumber,
-        },
-        { publicBaseUrl: 'https://api.handy.invalid', now },
-      ),
+    await beginInboundCall(
+      t.db,
+      business,
+      { callSid: report.providerCallId, from: job.phone, to: job.session.poolNumber },
+      { publicBaseUrl: 'https://api.handy.invalid', now: () => now, providers },
     );
     const recorded = await recordCallRecording(t.db, business, report);
     if (recorded.outcome !== 'recording_attached') throw new Error('recording not attached');
@@ -110,7 +105,7 @@ it('erases relayed customer words and handyman-placed recordings while preservin
       scope.tx
         .select({ id: schema.turns.id })
         .from(schema.turns)
-        .where(and(eq(schema.turns.jobId, job.jobId), eq(schema.turns.direction, 'outbound'))),
+        .where(and(eq(schema.turns.jobId, job.jobId), eq(schema.turns.direction, 'inbound'))),
     );
     copies.push(copy!.id);
   }

@@ -58,10 +58,23 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'person',
   },
-  /** A customer's own words, passed to her handyman's phone from the job's masked number. */
+  /**
+   * The one line a handyman gets back, from his own masked number, when he texts it from his phone:
+   * texts reach customers only from the app, with a link to it.
+   */
   'system.masked_relay': {
-    what: "a customer's text to a job's masked number, relayed to the handyman from that number",
+    what: 'the fixed line telling a handyman who texted his own masked number to message customers from the app',
     actor: { is: 'system', name: 'masked_relay' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
+  /**
+   * The one line telling a customer her job has a new handyman who will be in touch, sent by SMS from
+   * his masked number, so her next text or call about it reaches him.
+   */
+  'system.masked_handover': {
+    what: "the fixed line naming a job's new handyman to its customer, from his masked number",
+    actor: { is: 'system', name: 'masked_handover' },
     purpose: 'service_reply',
     kind: 'transactional',
   },

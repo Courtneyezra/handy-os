@@ -288,7 +288,7 @@ describe('the V1 journeys', () => {
         'sequential-offers-with-expiry',
         'third-expiry-reaches-ben',
         'handyman-edits-times-and-materials-only',
-        'masked-call-and-message-land-on-the-case',
+        'customer-reaches-handyman-on-his-number',
         'stop-and-opt-out',
         'old-stop-new-enquiry',
         'pre-quote-correction-gets-a-reply',

@@ -52,7 +52,7 @@ import {
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { sendMessage, sendResultOf, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
-import { assignedPoolLine } from './pool-lines';
+import { assignedMaskedLine } from './masked-numbers';
 import { inboundUnopened } from './inbound-media';
 import type { Providers, TemplateRef } from './providers/types';
 
@@ -94,7 +94,7 @@ const PRESET_BY_ID = new Map<HandymanPresetId, HandymanPreset>(
 
 /** What she sees above the thread. His number is never the one on the message. */
 export const HANDYMAN_THREAD_BANNER =
-  'She sees the business number, never yours. This thread is kept on the job.';
+  'She sees your Handy number, never your own. This thread is kept on the job.';
 
 const WINDOW_NOTICE = 'WhatsApp is closed until they message. Messages do not go by text instead.';
 const NO_ADDRESS = 'There is no number for them, so nothing can be sent.';
@@ -104,9 +104,9 @@ const EMPTY = 'Type a message, or pick a quick one.';
 const PERSONAL_CONTACT =
   'A personal phone number or email cannot be sent. The customer reaches you through the job’s number.';
 const FAILED = 'That did not go through. It was not sent. Try again.';
-/** Without a pool number, neither free text nor quick replies may go by SMS (PRD requirement 18). */
+/** Without his masked number, neither free text nor quick replies may go by SMS (PRD requirement 18). */
 const NO_MASKED_LINE =
-  'They are not on WhatsApp, and texts go only through the job number, which is not set up yet. Pick a quick reply, or ask the desk.';
+  'They are not on WhatsApp, and texts go only through your Handy number, which is not set up yet. Ask the desk.';
 const NOT_MOBILE = 'Their number cannot take a text, so it was not sent.';
 const STILL_SENDING = 'That is still being sent.';
 /** The photo ask with her WhatsApp shut and no approved template to carry it. */
@@ -494,7 +494,7 @@ type Loaded =
       openFile: CaseFile | null;
       figures: QuoteFigure[];
       reach: Reach;
-      /** The job's masked pool number, the only number his own words may go by SMS from. */
+      /** His masked number on the job's live session, the only number his own words may go by SMS from. */
       maskedLine: string | null;
     };
 
@@ -536,7 +536,7 @@ async function load(scope: BusinessScope, input: HandymanSendInput, now: Date): 
     openFile,
     figures: await quoteFigures(scope, job.id),
     reach,
-    maskedLine: await assignedPoolLine(scope, job.id, assignee, now),
+    maskedLine: await assignedMaskedLine(scope, job.id, assignee, now),
   };
 }
 

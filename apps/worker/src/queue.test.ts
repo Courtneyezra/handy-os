@@ -55,6 +55,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'media.review_due': note,
     'communication.confirm_preference': note,
     'assignment.review': note,
+    'masked.reassigned': note,
     'call.remind': note,
     'call.ben_missed': note,
     'offer.start': note,

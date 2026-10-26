@@ -1,0 +1,94 @@
+{
+  "id": "customer-reaches-handyman-on-his-number",
+  "title": "The customer texts and rings her handyman's own masked number, and it all lands on the job, while he works from the app",
+  "kind": "regression",
+  "fixture": "assigned-message",
+  "persona": {
+    "name": "Imogen Rusk",
+    "about": "An invented homeowner in Nottingham whose job a handyman has just taken.",
+    "style": "Short texts from her own phone, to the number she was given for her handyman."
+  },
+  "note": "PRD.md requirement 18 and non-negotiable 6; TECHNICAL-DECISIONS 10; the captain's choice of one masked number per handyman with app-only contact (26 Oct 2026). The job was placed through the offer chain, which opened its masked session on the handyman's own number. Her text to it lands on the job and he is told, with a link, in his app; her call rings him first with a whisper naming the job and Ben behind him. His own texts and calls to his number reach nobody: he is told to use the app. Someone with no live job with him reaches the business, not him.",
+  "stages": [
+    {
+      "id": "on-his-number",
+      "title": "Texts and calls to the handyman's number, from her, from him and from a stranger",
+      "beats": [
+        {
+          "do": "masked_text",
+          "from": "customer",
+          "text": "Is it fine to park on the drive tomorrow?",
+          "checkpoints": [
+            {
+              "id": "customer-text-on-the-job",
+              "title": "Her text is kept on the job, and he is told it waits in his app, with a link, never her words or her number",
+              "relayedTo": "handyman",
+              "recordedOnJob": true
+            }
+          ]
+        },
+        {
+          "do": "masked_text",
+          "from": "handyman",
+          "text": "Yes, the drive is fine, see you at nine.",
+          "checkpoints": [
+            {
+              "id": "handyman-text-goes-nowhere",
+              "title": "His text from his own phone reaches nobody, is kept on the job, and he is told once to message her from the app",
+              "relayedTo": "nobody",
+              "toldToUseApp": true,
+              "recordedOnJob": true
+            }
+          ]
+        },
+        {
+          "do": "masked_call",
+          "from": "customer",
+          "checkpoints": [
+            {
+              "id": "customer-rings-handyman",
+              "title": "Her call rings him first, with a whisper naming the job and Ben behind him, recorded and on the job",
+              "maskedCall": true
+            }
+          ]
+        },
+        {
+          "do": "masked_call",
+          "from": "handyman",
+          "checkpoints": [
+            {
+              "id": "handyman-rings-own-number",
+              "title": "His call to his own number rings nobody, and he is told to ring her from the app",
+              "maskedCall": false,
+              "toldToUseApp": true
+            }
+          ]
+        },
+        {
+          "do": "masked_text",
+          "from": "stranger",
+          "text": "Hello, is this the plumber from last spring?",
+          "checkpoints": [
+            {
+              "id": "stranger-text-to-the-business",
+              "title": "A text from someone with no live job with him is the business's: it reaches nobody through his number and is not on the job",
+              "relayedTo": "nobody",
+              "recordedOnJob": false
+            }
+          ]
+        },
+        {
+          "do": "masked_call",
+          "from": "stranger",
+          "checkpoints": [
+            {
+              "id": "stranger-rings-the-business",
+              "title": "A call from someone with no live job with him rings the business, not him",
+              "maskedCall": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -99,10 +99,12 @@ export interface BeatObservation {
   approvedByHandyman?: boolean;
   /** The handyman's request on this beat was refused with a reason he was given, when the door looks. */
   refusedWithReason?: boolean;
-  /** Who the beat's text to the job's masked number reached from that number, when the door looks. */
-  relayedTo?: 'customer' | 'handyman' | 'nobody';
-  /** The beat's call to the job's masked number rang the other side from it, recorded and on the job. */
+  /** Who the beat's text to the handyman's masked number reached, when the door looks. */
+  relayedTo?: 'handyman' | 'nobody';
+  /** The beat's call to the handyman's masked number rang him first about the job, with Ben behind him. */
   maskedCall?: boolean;
+  /** The handyman's own text or call to his masked number was answered: use the app. */
+  toldToUseApp?: boolean;
 }
 
 /** The door a journey is played through. One is built by the worker; a test may hand a fake. */
@@ -452,13 +454,19 @@ export function scoreCheckpoint(
     );
   if (checkpoint.relayedTo !== undefined && observed.relayedTo !== checkpoint.relayedTo)
     fail(
-      `the text to the job’s masked number reached ${observed.relayedTo ?? 'an unknown side'}, wanted ${checkpoint.relayedTo}`,
+      `the text to the handyman’s masked number reached ${observed.relayedTo ?? 'an unknown side'}, wanted ${checkpoint.relayedTo}`,
     );
   if (checkpoint.maskedCall !== undefined && observed.maskedCall !== checkpoint.maskedCall)
     fail(
       checkpoint.maskedCall
-        ? 'the call to the job’s masked number did not reach the other side from it, recorded and on the job'
-        : 'the call to the job’s masked number was bridged',
+        ? 'the call to the handyman’s masked number did not ring him first about the job, recorded and on the job'
+        : 'the call to the handyman’s masked number rang him or the customer',
+    );
+  if (checkpoint.toldToUseApp !== undefined && observed.toldToUseApp !== checkpoint.toldToUseApp)
+    fail(
+      checkpoint.toldToUseApp
+        ? 'the handyman was not told to reach customers from the app'
+        : 'the handyman was told to use the app',
     );
   if (checkpoint.invoiceIssued !== undefined && observed.invoiceIssued !== checkpoint.invoiceIssued)
     fail('the accepted job has no invoice');
