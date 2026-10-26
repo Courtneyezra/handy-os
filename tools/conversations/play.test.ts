@@ -232,7 +232,7 @@ judge: Friendly.
           ],
           missing: [],
         };
-      if (call.system === QUOTE_AGENT_SYSTEM)
+      if (call.system.startsWith(QUOTE_AGENT_SYSTEM))
         return {
           lines: [
             {
@@ -260,7 +260,7 @@ judge: Friendly.
     // Quoting's public fake answers the engine's own requests, parsed with the requested schema.
     if (
       call.role === 'specialist' &&
-      call.system !== QUOTE_AGENT_SYSTEM &&
+      !call.system.startsWith(QUOTE_AGENT_SYSTEM) &&
       call.system !== EXTRACTION_SYSTEM &&
       !call.user.startsWith('Customer:')
     )

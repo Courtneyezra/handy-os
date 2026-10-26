@@ -11,11 +11,18 @@ import {
   UNASSIGNED_REASONS,
 } from './exceptions';
 import { ROUTER_ESCALATIONS } from './router';
+import {
+  CancellationPolicy,
+  FOUNDER_SETTING_GROUPS,
+  FOUNDER_SETTING_SIGNERS,
+  ServiceAreaDistricts,
+} from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { OPS_INSIGHT_ROUTES } from './api-ops-insight';
 import { OPS_LADDER_ROUTES } from './api-ops-ladder';
 import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
+import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import {
   BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
@@ -752,6 +759,8 @@ export type ExceptionItem = z.infer<typeof ExceptionItem>;
  */
 export const ExceptionsView = z.object({
   items: z.array(ExceptionItem),
+  /** What Ben may refund on a job without the founder: the business's refund limit. */
+  refundLimitPence: z.number().int().nonnegative().optional(),
   runningFine: z.number().int().nonnegative().optional(),
   leads: z
     .array(
@@ -880,6 +889,156 @@ export type DeskHandyman = z.infer<typeof DeskHandyman>;
 export const DeskHandymenView = z.object({ people: z.array(DeskHandyman) });
 export type DeskHandymenView = z.infer<typeof DeskHandymenView>;
 
+/** A time of day on the 24-hour clock, 'HH:MM'. */
+const timeOfDay = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
+
+/**
+ * Where a day of a handyman's diary stands, as the one resolver reads it: why it is open (his typed
+ * day, his standing week), or why not (past, no longer working with us, blocked by the business, a
+ * day off, a bank holiday, nothing opens it).
+ */
+export const DIARY_DAY_BASES = [
+  'typed_day',
+  'standing_pattern',
+  'holiday',
+  'nothing',
+  'past',
+  'not_engaged',
+  'blocked',
+  'bank_holiday',
+] as const;
+export type DiaryDayBasis = (typeof DIARY_DAY_BASES)[number];
+
+/**
+ * The state of a standing week: `published` offers days; `unconfirmed` has days nobody has vouched
+ * for, so nothing is offered; `switched_off` has every day off; `never_published` has none;
+ * `retired` belongs to someone who no longer works with us.
+ */
+export const STANDING_WEEK_STATES = [
+  'published',
+  'unconfirmed',
+  'switched_off',
+  'never_published',
+  'retired',
+] as const;
+export type StandingWeekState = (typeof STANDING_WEEK_STATES)[number];
+
+/**
+ * One handyman's diary as whoever keeps it sees it (PRD requirement 15's diary capacity): his standing
+ * week with who vouched for each day, the days typed in from today, and the next fortnight as
+ * customers will be offered it. `vouchedBy` is a person's name, or null for a day nobody has vouched
+ * for; "Handy" stands for a system that wrote it.
+ */
+export const HandymanAvailabilityView = z.object({
+  partyId: id,
+  name: z.string(),
+  state: z.enum(STANDING_WEEK_STATES),
+  /** Published, but nobody has vouched for it in a quarter: it still offers, and wants a look. */
+  isStale: z.boolean(),
+  week: z.array(
+    z.object({
+      /** 0 is Sunday, 6 is Saturday. */
+      dayOfWeek: z.number().int().min(0).max(6),
+      isActive: z.boolean(),
+      startTime: timeOfDay,
+      endTime: timeOfDay,
+      vouchedBy: z.string().nullable(),
+      vouchedAt: at.nullable(),
+    }),
+  ),
+  /** The days typed in from today on: a day off, or a one-off day with its hours. */
+  typedDays: z.array(
+    z.object({
+      day: z.iso.date(),
+      isAvailable: z.boolean(),
+      startTime: timeOfDay.nullable(),
+      endTime: timeOfDay.nullable(),
+      setBy: z.string(),
+      setAt: at,
+    }),
+  ),
+  /** From today, the days as the resolver offers them: the minutes still free in each half. */
+  diary: z.array(
+    z.object({
+      day: z.iso.date(),
+      offered: z.boolean(),
+      basis: z.enum(DIARY_DAY_BASES),
+      startTime: timeOfDay.nullable(),
+      endTime: timeOfDay.nullable(),
+      morningMinutes: z.number().int().nonnegative(),
+      afternoonMinutes: z.number().int().nonnegative(),
+    }),
+  ),
+});
+export type HandymanAvailabilityView = z.infer<typeof HandymanAvailabilityView>;
+
+/**
+ * A change to a handyman's diary, made and vouched for by whoever sends it. `week` sets weekdays of
+ * the standing week (switching one off keeps its hours); `days` types days in, from today on (a day
+ * off has no hours; a one-off working day has its hours); `clearDays` takes typed days back, so the
+ * standing week decides them again. A day is named once.
+ */
+export const AvailabilityChangeRequest = z
+  .strictObject({
+    week: z
+      .array(
+        z.strictObject({
+          dayOfWeek: z.number().int().min(0).max(6),
+          isActive: z.boolean(),
+          startTime: timeOfDay,
+          endTime: timeOfDay,
+        }),
+      )
+      .max(7)
+      .optional(),
+    days: z
+      .array(
+        z.strictObject({
+          day: z.iso.date(),
+          isAvailable: z.boolean(),
+          startTime: timeOfDay.optional(),
+          endTime: timeOfDay.optional(),
+        }),
+      )
+      .max(92)
+      .optional(),
+    clearDays: z.array(z.iso.date()).max(92).optional(),
+    /**
+     * What to do with Handy work on a day the change shuts (captain, 25 Oct 2026: never silent).
+     * `keep`: he still does it, and the day is shut to anything new. `move`: Ben is asked to move it
+     * with the customer. Absent, a change that shuts a day with work on it is not written: the
+     * answer names the work, for a person to choose.
+     */
+    clashes: z.enum(['keep', 'move']).optional(),
+  })
+  .refine((change) => Boolean(change.week?.length || change.days?.length || change.clearDays?.length), {
+    message: 'a change names at least one weekday or day',
+  });
+export type AvailabilityChangeRequest = z.infer<typeof AvailabilityChangeRequest>;
+
+/** Handy work on a day a diary change would shut: the job, its first such day and its place. */
+export const AvailabilityClash = z.object({
+  jobId: id,
+  title: z.string(),
+  day: z.iso.date(),
+  slot: z.enum(DIARY_SLOTS),
+  /** Held while a customer pays, or booked. */
+  status: z.enum(['held', 'confirmed']),
+});
+export type AvailabilityClash = z.infer<typeof AvailabilityClash>;
+
+/**
+ * The answer to a diary change. `saved` false: nothing was written, because the change would shut a
+ * day with Handy work on it (`clashes`) and did not say whether to keep or move it. `saved` true:
+ * the change is written; `clashes` names the work it shut a day under, and was kept or sent to Ben.
+ */
+export const AvailabilityChangeView = z.object({
+  saved: z.boolean(),
+  clashes: z.array(AvailabilityClash),
+  diary: HandymanAvailabilityView,
+});
+export type AvailabilityChangeView = z.infer<typeof AvailabilityChangeView>;
+
 const Count = z.object({
   count: z.number().int().nonnegative(),
   jobs: z.array(JobRef),
@@ -938,6 +1097,11 @@ export const FounderWeek = z.object({
     firstTook: Rate,
     typicalAnswer: Typical,
     draftedAsIs: Rate,
+    /**
+     * Quotes that first went to the customer that week with no photo or video from them: the
+     * measure of how often a quote is priced from the description alone.
+     */
+    sentWithoutMedia: Rate,
     neededBen: Count,
   }),
 });
@@ -970,6 +1134,8 @@ export type FounderMonth = z.infer<typeof FounderMonth>;
  * The month is the same. Refunds past £250 on the job are the open ones, not tied to the week.
  */
 export const FounderView = z.object({
+  /** What Ben may refund on a job without the founder: the business's refund limit. */
+  refundLimitPence: z.number().int().nonnegative().optional(),
   week: FounderWeek,
   previousWeek: FounderWeek,
   month: FounderMonth,
@@ -984,6 +1150,154 @@ export const FounderView = z.object({
   ),
 });
 export type FounderView = z.infer<typeof FounderView>;
+
+/**
+ * Where a founder setting's value comes from today: the business has set it, it is a setting still at
+ * its default, or it is still fixed in code and becomes a setting in a later change.
+ */
+export const FOUNDER_SETTING_SOURCES = ['set', 'default', 'code'] as const;
+export type FounderSettingSource = (typeof FOUNDER_SETTING_SOURCES)[number];
+
+/**
+ * A change waiting for its co-sign (the captain's answer D8): Ben's for the settings that touch his
+ * working day or money, a second staff signer's for the handyman pay share. It goes live only when a
+ * person other than the one who asked co-signs it, and only if the setting has not changed since.
+ */
+export const SETTING_PROPOSAL_STATUSES = ['pending', 'approved', 'declined', 'withdrawn', 'stale'] as const;
+export type SettingProposalStatus = (typeof SETTING_PROPOSAL_STATUSES)[number];
+export const SettingProposalView = z.object({
+  id: z.string().min(1),
+  settingId: z.string().min(1),
+  label: z.string().min(1),
+  signer: z.enum(FOUNDER_SETTING_SIGNERS),
+  changes: z.array(z.object({ label: z.string().min(1), before: z.string(), after: z.string() })),
+  notes: z.array(z.string().min(1)),
+  reason: z.string().nullable(),
+  proposedBy: z.string().min(1),
+  proposedAt: at,
+  /** Whether the person asking may co-sign it: they hold the signer's capability and did not ask for it. */
+  canDecide: z.boolean(),
+});
+export type SettingProposalView = z.infer<typeof SettingProposalView>;
+
+/** One founder setting as it stands: what it is now, in plain words, and its last change. */
+export const FounderSettingView = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  source: z.enum(FOUNDER_SETTING_SOURCES),
+  signer: z.enum(FOUNDER_SETTING_SIGNERS),
+  /** One line: the value now. */
+  summary: z.string().min(1),
+  /** The parts of it, label and value. */
+  facts: z.array(z.object({ label: z.string().min(1), value: z.string().min(1) })),
+  /** Its value as the settings page edits it; null while it is not changed in the app. */
+  edit: z.unknown().nullable(),
+  /** The latest change to any of its keys; null while nobody has changed it. */
+  lastChange: z.object({ by: z.string().min(1), at, versions: z.number().int().nonnegative() }).nullable(),
+  /** A change asked for and waiting for its co-sign; null when none waits. */
+  pending: SettingProposalView.nullable().optional(),
+});
+export type FounderSettingView = z.infer<typeof FounderSettingView>;
+
+/**
+ * What the founder may change of each setting that can be changed in the app, in the words of the
+ * settings page, each held to its guardrails. A setting not here is shown and not changed yet.
+ */
+const pounds = (most: number) => z.number().int().min(0).max(most);
+export const FOUNDER_SETTING_EDITS = {
+  price_card: z.strictObject({
+    hourlyPence: z.number().int().min(2_500).max(15_000),
+    minimumChargePence: pounds(50_000),
+    materialsMarkupPercent: z.number().int().min(0).max(60),
+    emergency: z
+      .strictObject({
+        hourlyPence: z.number().int().min(2_500).max(30_000),
+        minimumChargePence: pounds(100_000),
+      })
+      .nullable(),
+  }),
+  date_options: z.strictObject({
+    tiers: z
+      .array(
+        z.strictObject({
+          tier: z.enum(FLEX_TIERS),
+          discountPercent: z.number().int().min(0).max(30),
+          premium: z
+            .strictObject({
+              labourPercent: z.number().int().min(0).max(50),
+              minPence: pounds(20_000),
+              maxPence: pounds(50_000),
+            })
+            .nullable(),
+        }),
+      )
+      .min(1),
+  }),
+  welcome_gift: z.strictObject({
+    enabled: z.boolean(),
+    minQuotePence: z.number().int().min(10_000).max(100_000),
+    maxMinutes: z.number().int().min(15).max(90),
+  }),
+  service_options: z.strictObject({
+    options: z
+      .array(
+        z.strictObject({
+          option: z.enum(SERVICE_OPTIONS),
+          enabled: z.boolean(),
+          fixedPence: pounds(20_000),
+          percent: z.number().int().min(0).max(20),
+        }),
+      )
+      .min(1),
+  }),
+  refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
+  deposit: z.strictObject({
+    labourPercent: z.number().int().min(0).max(50),
+    payInFullPercent: z.number().int().min(0).max(10),
+  }),
+  pay_share: z.strictObject({ percent: z.number().int().min(30).max(80) }),
+  service_area: z.strictObject({ districts: ServiceAreaDistricts }),
+  cancellation: CancellationPolicy,
+} as const;
+export type FounderSettingEditId = keyof typeof FOUNDER_SETTING_EDITS;
+export type FounderSettingEdit<K extends FounderSettingEditId = FounderSettingEditId> = z.infer<
+  (typeof FOUNDER_SETTING_EDITS)[K]
+>;
+export const isFounderSettingEditId = (id: string): id is FounderSettingEditId =>
+  Object.hasOwn(FOUNDER_SETTING_EDITS, id);
+
+/**
+ * What a change would do, worked out before it is made and with nothing written: each part before
+ * and after, recent quotes re-priced through the price rules where the change moves a price, and
+ * anything the founder should know. The key ties a save to this preview of this value.
+ */
+export const FounderSettingPreview = z.object({
+  previewKey: z.string().min(1),
+  changes: z.array(z.object({ label: z.string().min(1), before: z.string(), after: z.string() })),
+  quotes: z.array(
+    z.object({ title: z.string().min(1), beforePence: z.number().int(), afterPence: z.number().int() }),
+  ),
+  notes: z.array(z.string().min(1)),
+});
+export type FounderSettingPreview = z.infer<typeof FounderSettingPreview>;
+
+export const FounderSettingSave = z.object({
+  edit: z.unknown(),
+  previewKey: z.string().min(1),
+  reason: z.string().trim().max(500).optional(),
+});
+
+/** The founder's settings, read only: grouped as the settings page shows them. */
+export const FounderSettingsView = z.object({
+  groups: z.array(
+    z.object({
+      id: z.enum(FOUNDER_SETTING_GROUPS.map((g) => g.id) as [string, ...string[]]),
+      title: z.string().min(1),
+      settings: z.array(FounderSettingView),
+    }),
+  ),
+});
+export type FounderSettingsView = z.infer<typeof FounderSettingsView>;
 
 // ---------------------------------------------------------------- the customer's quote page
 
@@ -1136,6 +1450,8 @@ export const QuoteDateTier = z.object({
   /** What Priority's published premium adds, and how it is worded ("+20% on labour"). Absent on other tiers. */
   premiumPence: pence.optional(),
   premiumLabel: z.string().optional(),
+  /** The pay-in-full amount and saving at this tier with every line in it. */
+  payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   /** The deposit at this tier with every line in it. */
   depositPence: pence,
   /** The days on offer, soonest first, with their parts and the reason the day suits the handyman's route. */
@@ -1152,10 +1468,25 @@ export const QuotePageView = z.object({
     vatNumber: z.string().nullable(),
     /** The number the customer messages the business on, in E.164. */
     whatsapp: z.string().nullable(),
+    phone: z.string().nullable().optional(),
   }),
   customerFirstName: z.string(),
   /** The first name of the handyman assigned to the job. */
   handymanName: z.string().nullable(),
+  /**
+   * The quote's skin: the handyman who accepted the job, as the customer meets him (ruling 45). His
+   * first name, and the photo and introduction the business has set on his profile, each null until
+   * set. Null while no handyman holds the job: the page is then the business's own. Absent from a
+   * page served before it was carried.
+   */
+  skin: z
+    .object({
+      name: z.string().min(1),
+      photoUrl: z.url({ protocol: /^https?$/ }).nullable(),
+      intro: z.string().min(1).max(400).nullable(),
+    })
+    .nullable()
+    .optional(),
   jobTitle: z.string(),
   /** Null only when the page is `unavailable`. */
   quote: z
@@ -1190,6 +1521,22 @@ export const QuotePageView = z.object({
       payInFull: z.object({ duePence: pence, discountPence: pence }),
       /** How long the work is expected to take on site. */
       estimatedMinutes: z.number().int().nonnegative(),
+      /**
+       * True when this version was priced with no photo or video from the customer: the page leads
+       * with what the price assumes and asks for photos to confirm it. Absent from a page served
+       * before it was carried.
+       */
+      withoutMedia: z.boolean().optional(),
+      /** Set with `withoutMedia`: true once the customer has sent a photo or video since. */
+      mediaSince: z.boolean().optional(),
+      /**
+       * Set with `withoutMedia`: a media-capable destination selected by the API.
+       * Null when no photo-capable route is configured for this customer.
+       */
+      addPhotos: z
+        .object({ channel: z.enum(['whatsapp', 'email']), address: z.string().min(1) })
+        .nullable()
+        .optional(),
     })
     .nullable(),
   /** When the price stops being held. Null until the customer has opened the quote: the clock runs from then. */
@@ -1198,6 +1545,11 @@ export const QuotePageView = z.object({
   canRefresh: z.boolean(),
   /** The days the customer can pick, soonest first, and the parts of each. Empty unless the page is `open`. */
   dates: z.array(z.object({ day, slots: z.array(slot).min(1) })),
+  /**
+   * The Flex and Relax days are being suggested afresh from the handyman's diary (they had gone
+   * stale): read the page again shortly for them. Absent when nothing is being suggested.
+   */
+  datesRefreshing: z.boolean().optional(),
   /**
    * A payment in progress: the customer started it and the provider has not said how it ended. Until
    * `holdExpiresAt`, when its window ends, the page offers no other date or way to pay, unless the
@@ -1394,6 +1746,7 @@ export const QuoteChoicePrice = z.object({
    * chosen. The total and every tier's total include the ones chosen.
    */
   serviceOptions: z.array(z.object({ option: z.enum(SERVICE_OPTIONS), pricePence: pence })).optional(),
+  payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   totalPence: pence,
   /** What the tier takes off the lines kept. */
   discountPence: pence,
@@ -1590,7 +1943,13 @@ export type SuggestedDatesView = z.infer<typeof SuggestedDatesView>;
  * The bodies live with the sender (`HANDYMAN_MESSAGE_TEMPLATES` in @handy-os/comms);
  * these are the ids the request may name.
  */
-export const HANDYMAN_PRESET_IDS = ['on_my_way', 'running_late', 'arrived', 'need_access'] as const;
+export const HANDYMAN_PRESET_IDS = [
+  'on_my_way',
+  'running_late',
+  'arrived',
+  'need_access',
+  'ask_for_photos',
+] as const;
 export type HandymanPresetId = (typeof HANDYMAN_PRESET_IDS)[number];
 
 export const HandymanPreset = z.object({
@@ -1835,6 +2194,12 @@ export const HandymanQuoteView = z.object({
   pendingDecision: z.boolean(),
   /** What he is paid for this version. Not the customer's price. */
   payPence: z.number().int().nonnegative(),
+  /**
+   * True when the customer has sent no photo or video of the job: he is quoting from the
+   * description, so he confirms every assumption before it goes and may ask for photos. Absent from
+   * a view served before it was carried.
+   */
+  withoutMedia: z.boolean().optional(),
   maxSteps: z.number().int().nonnegative(),
   lines: z.array(HandymanQuoteLine),
   /** Price-list materials he may add, by name. No costs. */
@@ -2321,6 +2686,42 @@ export const API_ROUTES = {
   deskHandymen: { path: '/v1/desk/handymen', anyOf: ['approvals.decide'], response: DeskHandymenView },
   /** The founder's last closed week and month. The owner, who holds the business. */
   founderView: { path: '/v1/founder', anyOf: ['business.manage'], response: FounderView },
+  /** The founder's settings as they stand, read only: whoever may change settings. */
+  founderSettings: {
+    path: '/v1/founder/settings',
+    anyOf: ['settings.manage'],
+    response: FounderSettingsView,
+  },
+  /** What changing a setting to this would do, with nothing written. */
+  founderSettingPreview: {
+    path: '/v1/founder/settings/:settingId/preview',
+    method: 'POST',
+    anyOf: ['settings.manage'],
+    body: z.unknown(),
+    response: FounderSettingPreview,
+  },
+  /** Change a setting to the value just previewed. */
+  founderSettingSave: {
+    path: '/v1/founder/settings/:settingId',
+    method: 'POST',
+    anyOf: ['settings.manage'],
+    body: FounderSettingSave,
+    response: FounderSettingView,
+  },
+  /** The changes waiting for a co-sign: Ben's on his queue, a second signer's on the settings page. */
+  settingProposals: {
+    path: '/v1/settings/proposals',
+    anyOf: ['approvals.decide', 'settings.manage'],
+    response: z.object({ proposals: z.array(SettingProposalView) }),
+  },
+  /** Co-sign a change, or decline it. Whoever asked for it may not. */
+  settingProposalDecide: {
+    path: '/v1/settings/proposals/:proposalId',
+    method: 'POST',
+    anyOf: ['approvals.decide', 'settings.manage'],
+    body: z.strictObject({ decision: z.enum(['approve', 'decline']) }),
+    response: z.object({ status: z.enum(SETTING_PROPOSAL_STATUSES) }),
+  },
   deskLeadCall: {
     path: '/v1/desk/conversations/:conversationId/calls',
     method: 'POST',
@@ -2449,6 +2850,20 @@ export const API_ROUTES = {
     anyOf: ['desk.view_all'],
     response: CisReturnView,
   },
+  /** A handyman's diary as its keeper sees it: Ben for anyone, the handyman for himself. */
+  handymanAvailability: {
+    path: '/v1/handymen/:partyId/availability',
+    anyOf: ['diaries.manage', 'diary.manage_own'],
+    response: HandymanAvailabilityView,
+  },
+  /** Ben, or the handyman for himself, sets the standing week and days off, vouching for them. */
+  setHandymanAvailability: {
+    path: '/v1/handymen/:partyId/availability',
+    method: 'POST',
+    anyOf: ['diaries.manage', 'diary.manage_own'],
+    body: AvailabilityChangeRequest,
+    response: AvailabilityChangeView,
+  },
   /** Ben records HMRC's answer to verifying a handyman. Nothing is paid without one. */
   deskCisVerification: {
     path: '/v1/desk/handymen/:partyId/cis-verification',
@@ -2513,6 +2928,8 @@ export const API_ROUTES = {
   ...OPS_THREAD_ROUTES,
   ...OPS_LADDER_ROUTES,
   ...OPS_INSIGHT_ROUTES,
+  // Ben's knowledge base (rulings 11, 182, 267).
+  ...KNOWLEDGE_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

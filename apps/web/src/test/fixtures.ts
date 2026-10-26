@@ -224,6 +224,7 @@ function emptyWeek(from: string, to: string): FounderWeek {
       firstTook: emptyRate,
       typicalAnswer: { seconds: null, jobs: [] },
       draftedAsIs: emptyRate,
+      sentWithoutMedia: emptyRate,
       neededBen: { count: 0, jobs: [] },
     },
   };

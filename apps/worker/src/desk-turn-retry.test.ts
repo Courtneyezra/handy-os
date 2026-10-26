@@ -119,7 +119,7 @@ function benchClient() {
         ? { communication: { kind: 'none', confidence: 1 } }
         : routerReading(),
     specialist: (call) => {
-      if (call.system === QUOTE_AGENT_SYSTEM) return DOORS_DRAFT;
+      if (call.system.startsWith(QUOTE_AGENT_SYSTEM)) return DOORS_DRAFT;
       if (call.user.startsWith('Choose the job category')) return { category: 'odd_jobs' };
       // The intake's reading of the work the customer described, before the quote agent drafts.
       if (call.user.startsWith('Customer:'))
@@ -247,7 +247,7 @@ describe('the bench conversation on the worker', () => {
       );
       clock += QUIET_MS;
       const first = await workDeskQueue(t.db, business, deps);
-      const quoting = () => client.calls.filter((c) => c.system === QUOTE_AGENT_SYSTEM).length;
+      const quoting = () => client.calls.filter((c) => c.system.startsWith(QUOTE_AGENT_SYSTEM)).length;
       const intake = () => client.calls.filter((c) => c.user.startsWith('Customer:')).length;
       if (failure !== 'none') {
         expect(first.turns[0]?.outcome).toEqual({ outcome: 'failed', gaveUp: false });

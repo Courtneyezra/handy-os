@@ -41,12 +41,13 @@ import {
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { closeFile, OPT_OUT_HOLD, releaseItem } from './case-file';
 import { missingFor } from './hold-reasons';
 import { transitionJobStage } from './transition';
 import { loadCaseFile, saveCaseFile } from './database-store';
 import { BEN } from './guards';
+import { readRefundLimit } from './refund-limit';
 
 const { events, exceptions, ledgerPostings } = schema;
 
@@ -57,7 +58,7 @@ export const customerRefundEntryKey = (key: string) => `customer_refund:${key}`;
  * What refunds have already given back to the customer on this job, in pence: what Ben's £250 is
  * measured against. A read of the ledger, which only @handy-os/money writes.
  */
-export async function refundedOnJob(scope: BusinessScope, jobId: string): Promise<number> {
+export async function refundedOnJob(scope: BusinessScope, jobId: string, before?: Date): Promise<number> {
   const [row] = await scope.tx
     .select({ total: sql<string>`coalesce(sum(${ledgerPostings.amountPence}), 0)` })
     .from(ledgerPostings)
@@ -76,6 +77,7 @@ export async function refundedOnJob(scope: BusinessScope, jobId: string): Promis
         eq(ledgerPostings.jobId, jobId),
         eq(ledgerPostings.account, 'provider_clearing'),
         eq(ledgerPostings.direction, 'credit'),
+        before ? lt(events.occurredAt, before) : undefined,
       ),
     );
   return Number(row?.total ?? 0);
@@ -665,16 +667,18 @@ export const raiseRefund = (
     at?: Date;
   },
 ) =>
-  raiseException(scope, {
-    jobId: input.jobId,
-    kind: 'refund',
-    reason: input.reason ?? 'customer_request',
-    context: { amountPence: input.amountPence },
-    key: exceptionKey.refund(input.subjectId),
-    assignee: refundAssignee(input.amountPence, input.refundedPence),
-    by: input.by,
-    at: input.at,
-  });
+  readRefundLimit(scope).then((limit) =>
+    raiseException(scope, {
+      jobId: input.jobId,
+      kind: 'refund',
+      reason: input.reason ?? 'customer_request',
+      context: { amountPence: input.amountPence },
+      key: exceptionKey.refund(input.subjectId),
+      assignee: refundAssignee(input.amountPence, input.refundedPence, limit),
+      by: input.by,
+      at: input.at,
+    }),
+  );
 
 /**
  * A message the case router sent to Ben first (PRD 2; WORK-PACKAGES WP1 escalation rule). The reason
@@ -884,6 +888,42 @@ export const raisePaidWithoutDate = (scope: BusinessScope, input: { jobId: strin
     reason: 'paid_without_date',
     context: {},
     key: exceptionKey.paidWithoutDate(input.jobId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
+ * Handy work sits on a day the handyman's diary has since shut (a day off, a weekday switched off,
+ * a date blocked): Ben moves it with the customer (`held`, reason `date_clash`). Captain, 25 Oct 2026.
+ */
+export const raiseDateClash = (
+  scope: BusinessScope,
+  input: { jobId: string; bookingId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'date_clash',
+    context: {},
+    key: exceptionKey.dateClash(input.bookingId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
+ * A customer has a quote to book and the handyman's diary offers no day for it: Ben sorts the diary
+ * out or moves the job (`held`, reason `no_bookable_dates`).
+ */
+export const raiseNoBookableDates = (
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'no_bookable_dates',
+    context: {},
+    key: exceptionKey.noBookableDates(input.versionId),
     by: input.by,
     at: input.at,
   });

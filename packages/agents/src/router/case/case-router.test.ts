@@ -1067,8 +1067,8 @@ it.each(['new_enquiry', 'complaint'] as const)(
   },
 );
 
+// The R13 belt fires on "not happy about" said of our work (router.test.ts), so that wording is not listed here.
 it.each([
-  'The shelf you fitted last month fell down and I am not happy about it.',
   'The shelf you put up has fallen down, I want it redone',
   'Hi, you replaced my kitchen tap a while back and it has cracked.',
   'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',

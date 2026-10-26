@@ -10,7 +10,12 @@
  * (shared/pricing-settings.ts); see docs/pricing-provenance.md.
  */
 import { z } from 'zod';
-import { schema, type BusinessScope } from '@handy-os/db';
+import {
+  DEFAULT_DEPOSIT_PERCENT,
+  DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+  type Actor,
+} from '@handy-os/contracts';
+import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   DEFAULT_MAX_STEPS,
   DEFAULT_TIME_STEPS,
@@ -25,6 +30,8 @@ export interface PricingSettings {
   materialsMarginPercent: number;
   /** The share of the labour taken as a deposit, on top of all of the materials. */
   depositPercent: number;
+  /** What paying the whole job at acceptance takes off the price, as a percentage. */
+  payInFullDiscountPercent: number;
   /**
    * A uniform uplift on every category's reference rate and minimum charge. It builds a buffer into
    * the price without padding the time, so a small overrun needs no re-quote. 0 is off.
@@ -72,7 +79,8 @@ export interface PricingSettings {
 
 export const DEFAULT_PRICING_SETTINGS: PricingSettings = {
   materialsMarginPercent: 27,
-  depositPercent: 30,
+  depositPercent: DEFAULT_DEPOSIT_PERCENT,
+  payInFullDiscountPercent: DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
   referenceContingencyPercent: 0,
   depositSplitThresholdPence: 15_000,
   maxBatchDiscountPercent: 15,
@@ -129,6 +137,7 @@ const timeSteps = z
 const SETTING_SCHEMAS: { [K in keyof PricingSettings]: z.ZodType<PricingSettings[K]> } = {
   materialsMarginPercent: z.number().min(0).max(200),
   depositPercent: percent,
+  payInFullDiscountPercent: z.number().min(0).max(20),
   referenceContingencyPercent: z.number().min(0).max(50),
   depositSplitThresholdPence: pence,
   maxBatchDiscountPercent: z.number().min(0).max(50),
@@ -189,4 +198,31 @@ export async function loadPricingSettings(scope: BusinessScope): Promise<Resolve
       ),
     );
   return resolvePricingSettings(Object.fromEntries(rows.map((r) => [r.key, r.value])));
+}
+
+export class PricingSettingError extends Error {
+  constructor(
+    readonly key: string,
+    reason: string,
+  ) {
+    super(`${key}: ${reason}`);
+    this.name = 'PricingSettingError';
+  }
+}
+
+/** Set one pricing setting, held to its shape. Setting it to what it already is records nothing. */
+export async function setPricingSetting<K extends keyof PricingSettings>(
+  scope: BusinessScope,
+  name: K,
+  value: PricingSettings[K],
+  by: Actor,
+  reason?: string | null,
+  cosignedBy?: Actor | null,
+): Promise<{ changed: boolean }> {
+  const key = pricingSettingKey(name);
+  const parsed = SETTING_SCHEMAS[name].safeParse(value);
+  if (!parsed.success)
+    throw new PricingSettingError(key, parsed.error.issues.map((i) => i.message).join('; '));
+  const { changed } = await writeSetting(scope, { key, value: parsed.data, by, reason, cosignedBy });
+  return { changed };
 }

@@ -74,7 +74,7 @@ export interface CapacityQuery {
  * The minutes of each half of each day that are taken: by confirmed bookings, and by holds that
  * have not run out. A hold that has run out takes nothing, whether or not anyone has tidied it away.
  */
-async function takenMinutes(
+export async function takenMinutes(
   scope: BusinessScope,
   query: { contractorPartyId: string; from: string; to: string; ignoreBookingId?: string },
   now: Date,
@@ -160,6 +160,7 @@ export async function capacityOverDays(
             eq(availabilityExceptions.partyId, contractorPartyId),
             gte(availabilityExceptions.day, from),
             lte(availabilityExceptions.day, to),
+            isNull(availabilityExceptions.clearedAt),
           ),
         )
     ).map((r) => [r.day, r]),

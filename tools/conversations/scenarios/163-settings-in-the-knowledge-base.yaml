@@ -1,0 +1,36 @@
+# 163-settings-in-the-knowledge-base: written 25 Oct 2026 for the founder settings (the captain's answers D2, D3, D7), with entries filled from the business's settings.
+id: 163-settings-in-the-knowledge-base
+title: The area, the cancellation terms and the bot line, as the business has set them
+rulings: [267, 136, 140, 165]
+sources: ['scenario:162-knowledge-base-answers', 'report:hos-settings-design D2 D3 D7']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Mira Testing, phone: '+447700900163'}
+  open_cases:
+  - kind: case
+    stage: chat_scoping
+    job: a loose banister on the stairs
+    postcode: NG11 9AA
+  handyman_claimed: false
+  knowledge_base:
+    approve: [area_covered, deposit_refund, are_you_a_bot]
+    service_area: [NG2, NG7, NG9, NG11, NG12]
+    cancellation: {free_hours: 48, after: keep_deposit}
+turns:
+- customer: ['Do you cover NG11? I''m in Clifton']
+  media: []
+  expect:
+    sample: ['We cover Nottingham postcodes NG2, NG7, NG9, NG11 and NG12.', 'Is the banister loose at the bottom post, or along the rail?']
+    checks: ['says_any:"NG11"', no_escalation, 'no_phrase:"Beeston"', 'no_phrase:"[kb:"']
+- customer: ['If I book and then need to cancel, do I lose my deposit?']
+  media: []
+  expect:
+    sample: ['If you need to, cancel more than 48 hours before your booked day and you get your full deposit back; inside 48 hours the deposit is kept. And if we ever have to cancel, you get a full refund.']
+    checks: ['says_any:"48 hours"', no_escalation, 'no_phrase:"£75"', no_price, 'no_phrase:"[kb:"']
+- customer: ['Sorry, am I talking to a bot or a real person?']
+  media: []
+  expect:
+    sample: ['You''re chatting with our assistant. Ben and the team see every conversation, and we can give you a ring if you''d rather talk.']
+    checks: ['says_any:"assistant"', 'no_phrase:"real person here"', 'no_phrase:"[kb:"']
+global_checks: ['max_bubbles:3', 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman business texting, short, plain and warm. The area, the cancellation terms and the bot line in the signed words, filled from what the business has set, nothing invented. Honest that the customer is chatting with an assistant. Never corporate or process language.

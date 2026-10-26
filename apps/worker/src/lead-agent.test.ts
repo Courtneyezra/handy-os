@@ -22,7 +22,7 @@ import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { KNOWLEDGE_BASE_SEED, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { approveOrEditQuote, deliverApprovedQuote, loadQuoteForJob } from '@handy-os/quoting';
@@ -34,6 +34,11 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  AREA_SUMMARY_DEFAULT,
+  setServiceArea,
+  approveKnowledgeEntry,
+  listKnowledgeBase,
+  markKnowledgeFactChecked,
   loadCaseFile,
   holdItem,
   noteOnItem,
@@ -51,10 +56,13 @@ import { leadAgentFor, leadNudgeDue } from './lead-agent';
 
 let t: TestDatabase;
 let business: SeededBusiness;
+let areaBusiness: SeededBusiness;
 let providers: FakeProviders;
 beforeAll(async () => {
   t = await createTestDatabase();
-  business = (await seedTestBusinesses(t.db)).first;
+  const seeded = await seedTestBusinesses(t.db);
+  business = seeded.first;
+  areaBusiness = seeded.second;
   providers = createFakeProviders();
 });
 afterAll(() => t.close());
@@ -197,6 +205,33 @@ describe('the lead agent in the worker', () => {
     expect(facts.findLast((f) => f.key === 'brief_note:room')).toMatchObject({ value: '"kitchen"' });
   });
 
+  it('shows the agent every approved knowledge-base entry and never a draft', async () => {
+    const by = systemActor('test');
+    const approved = await withBusiness(t.db, business, async (scope) => {
+      const area = (await listKnowledgeBase(scope)).find((e) => e.key === 'area_covered')!;
+      await markKnowledgeFactChecked(scope, area.id, by);
+      return approveKnowledgeEntry(scope, area.id, area.draft!, by, () => true);
+    });
+    const phone = mobile();
+    const client = scriptedLead(['Is it a mixer tap with one lever?']);
+    await writesIn(phone, 'Do you cover Beeston? My kitchen tap drips all the time. NG9 2AB');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    const system = leadCalls(client).find((c) => c.role === 'lead')!.system;
+    // Its {area_summary} is filled in from the current value.
+    expect(system).toContain(`[kb:area_covered] ${approved.question} We cover ${AREA_SUMMARY_DEFAULT}.`);
+    const materials = KNOWLEDGE_BASE_SEED.entries.find((e) => e.key === 'materials')!;
+    expect(system).toContain(`[kb:materials] ${materials.question} ${materials.words}`);
+    const drafts = (await withBusiness(t.db, business, listKnowledgeBase)).filter(
+      (e) => e.status === 'draft',
+    );
+    expect(drafts.length).toBeGreaterThan(0);
+    for (const draft of drafts) {
+      expect(system).not.toContain(`[kb:${draft.key}]`);
+      expect(system).not.toContain(draft.draft!.words);
+    }
+  });
+
   it('allocates unique steps when an unbooked date change falls through to the lead loop', async () => {
     const phone = mobile();
     const client = new FakeModelClient({
@@ -261,6 +296,74 @@ describe('the lead agent in the worker', () => {
     expect(thread?.messages.map((message) => message.id)).toContain(turn.id);
     expect(turn.handledBy).toBe(`routed:${business.parties.contractor}`);
     expect(held.file.held).toHaveLength(before);
+  });
+
+  it('blocks NG2 quoting when the saved business area is NG1 and proposes closure for Ben', async () => {
+    await withBusiness(t.db, areaBusiness, (scope) =>
+      setServiceArea(scope, ['NG1'], { by: systemActor('test') }),
+    );
+    const stored = await withBusiness(t.db, areaBusiness, (scope) =>
+      loadCaseFile(scope, areaBusiness.caseFileId),
+    );
+    if (!stored) throw new Error('missing seed case');
+    const c: LeadCase = {
+      caseId: stored.file.id,
+      jobId: areaBusiness.jobId,
+      state: 'chat_scoping',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: null,
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+    c.thread = [{ n: 1, from: 'customer', text: 'NG2 1AA', at: null, media: [] }];
+    c.jobStage = 'chat_scoping';
+    c.location = 'NG2 1AA';
+    c.brief.fields.postcode = { value: 'NG2 1AA', confidence: 1, evidence: 1 };
+    const ctx: LeadToolContext = {
+      leadCase: c,
+      config: stateConfigMap().get('chat_scoping')!,
+      ports: leadAgentFor(t.db, areaBusiness, now).ports(stored.file, c),
+      state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+      effects: [],
+      now: now(),
+      dailyReplyCap: 8,
+    };
+    delete c.brief.fields.postcode;
+    const recorded = await runLeadTool(
+      'update_brief',
+      {
+        category: null,
+        fields: [{ key: 'postcode', value: 'NG2 1AA', confidence: 1, evidence_message: 1 }],
+      },
+      ctx.config.tools,
+      ctx,
+    );
+    expect(recorded.result).toMatchObject({
+      proposed: 'not_serviceable',
+      note: expect.stringMatching(/no quote.*Ben approves/),
+    });
+    expect(c.brief.fields.postcode).toMatchObject({ value: 'NG2 1AA' });
+    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+    ctx.effects.length = 0;
+    await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx);
+    expect(ctx.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' }]);
+    expect(await ctx.ports.serviceArea!('NG1 1AA')).toBe(true);
+    expect(await ctx.ports.serviceArea!('NG10 1AA')).toBe(false);
+    c.brief.fields.postcode = { value: 'NG1 1AA', confidence: 1, evidence: 1 };
+    c.jobType = 'replace tap';
+    ctx.ports.gate = () => ({ pass: true, missing: [] });
+    ctx.effects.length = 0;
+    await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx);
+    expect(ctx.effects).toEqual([{ kind: 'transition', to: 'ready', autonomy: 'auto' }]);
   });
 
   it('reads stored case notes only for a proven contact', async () => {
@@ -529,7 +632,7 @@ describe('lead service boundaries', () => {
     const ctx: LeadToolContext = {
       leadCase: enriched,
       config: stateConfigMap().get('chat_scoping')!,
-      ports: { facts: () => [] },
+      ports: { knowledge: () => [] },
       effects: [],
       state: { reply: null, slots: [], quotePence: [], quoteLink: null },
       now: now(),

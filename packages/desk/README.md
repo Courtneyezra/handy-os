@@ -16,6 +16,7 @@ The conversation record, and everything that keeps a reply safe without calling 
 | `src/render.ts`, `src/sms.ts`                | How one reply is laid out for WhatsApp, SMS and email, and what the desk reads of the channel and its window                                          |
 | `src/call-offer.ts`                          | The call offer: who is offered a call, when, what an answer to it means, and its one nudge (rulings 250, 258, 259)                                    |
 | `src/person-reply.ts`                        | A person's own words to a customer: the operator's, and the assigned handyman's with the desk's full checks (ruling 262)                              |
+| `src/knowledge-base.ts`                      | The knowledge base Ben edits: entries, their versions, sign-off by topic, the fact check, and the approved words the agents read (ruling 267)         |
 | `src/route-types.ts`, `src/lane-registry.ts` | The router's vocabulary as the record stores it, and which lane answers which intent                                                                  |
 
 Tracing now belongs to [@handy-os/telemetry](../telemetry/README.md).
@@ -77,7 +78,41 @@ row), projects confirmed enquiry facts into the service property and job through
 (`@handy-os/comms`); the model layer, the router, the specialists and the turn loop that use this
 package are `@handy-os/agents`, and the worker that hands a turn to the desk is `apps/worker`.
 
-Not here yet: the inbox and the knowledge base's own store. Contact ownership is held by
+## The knowledge base
+
+`src/knowledge-base.ts` keeps the business's answers about itself (rulings 11, 168, 182, 184, 267) in
+`knowledge_base_entries` and `knowledge_base_versions`. An entry answers one question in its topic
+(`kbSigner` in @handy-os/contracts: any admin signs an ordinary topic, Ben a reserved one,
+rulings 140, 226, 249; the `are_you_a_bot` entry requires the founder, D7). A new entry is a draft.
+New words for an approved entry are a new draft beside the approved ones, which the agents keep
+reading until the draft is approved; the
+old words are then superseded and kept. An approval names the draft it read, so words rewritten
+since are not approved unseen. A seeded draft needs its facts checked first (`factCheck`), and the
+topic is fixed once an entry has been approved. A retired entry reaches no agent. `approvedKnowledge`
+is all an agent is ever handed. The bot line is included only when its approved version has a
+founder-signing event; the Settings page derives its signed status from this same reader.
+The events carry ids and state, never the question or the words.
+
+Words never type a value the business acts on: they name it as a `{token}` (`KB_TOKENS`:
+`{office_hours}`, `{reschedule_terms}`, `{reissue_uplift}`, `{insurance_cover}`, `{area_summary}`,
+`{cancellation_terms}`), filled in from its current value whenever the words are read
+(`knowledgeTokenValues`: the desk's hours, the date-change fee constants, the reissue uplift, the
+insurance policy setting while it is current, the service area (`area.districts`, in words by
+`areaWords`; the website's copy until the business sets its districts) and the cancellation terms
+(`policy.cancellation`, in words by `cancellationWords`; the captain's terms until set). Both are read
+in `business-policy.ts` (`business-policy.test.ts`). An entry naming a token with no value, such as the insurance entry before the policy is set
+or after it lapses, reaches no agent; an unknown token is refused when the words are written.
+
+The repository's seed (`knowledge-base-seed.json` in @handy-os/contracts) holds entries from the
+business facts the rulings record and the old website's public copy, never past conversations.
+Entries with `approvedBy` load as approved; the others remain drafts needing a fact check.
+`loadKnowledgeBaseSeed` adds each key once, so an entry Ben has edited, approved or retired is never
+touched again; the worker loads it with the state config, and the dev seed writes the same rows. Ben
+works it on the desk's Knowledge base page (`/desk/knowledge`, routes in
+[`apps/api/src/ops/knowledge.ts`](../../apps/api/src/ops/knowledge.ts)). Proved by
+[`knowledge-base.test.ts`](src/knowledge-base.test.ts).
+
+Not here yet: the inbox. Contact ownership is held by
 `@handy-os/comms`; see the [product guide](../../README.md#s9--messages-and-calls).
 
 The [communication recovery guide](../../docs/comms-recovery.md) owns recovery producers,
@@ -100,6 +135,11 @@ helper in `src/exceptions.ts`, with ids, closed words and pence only on the card
   date back when the payment fails…").
 - `anomaly` (`raiseAnomaly`): a rule over the job's money broke (`ANOMALY_CHECKS`). The checks run in
   `@handy-os/money` (`checkJobMoney`).
+
+Refund authority uses the business limit read by [`readRefundLimit`](src/refund-limit.ts).
+It compares the requested amount plus earlier refunds on the job with that limit; above it, the
+founder decides. The reader owns the default and valid range. Owners and admins can change it
+through the [founder settings preview](../../apps/web/README.md#founder-settings).
 
 Every refund closed as `refunded` records why on `exception.resolved` (`refundReason`, one of
 `REFUND_REASONS`): the reason Ben names, or else the card's own (a complaint's is `complaint`; a
@@ -248,3 +288,23 @@ decisions for turns attributed to that case's job (`apps/worker/src/case-routing
 Existing human-controlled threads are backfilled by migration 0059, retaining the actor from their
 latest control event, with a system actor when there is none. The [migration test](../db/src/thread-hold-migration.test.ts)
 executes the migration and proves actor selection, business separation and the unchanged desk threads.
+
+## Business service area
+
+`isInServiceArea` in `business-policy.ts` owns the business-area decision from the saved districts.
+Until districts are set, it imposes no business-area restriction. Recording an out-of-area postcode
+in the Lead brief proposes a not-serviceable close for Ben's approval and tells the agent no quote
+will be issued; the ready transition checks again before quoting. The legacy desk also checks
+before quoting. Each handyman's radius remains an additional matching constraint. Regression
+coverage is in `apps/worker/src/lead-agent.test.ts`.
+
+## Founder setting changes waiting for a co-sign
+
+A founder setting that touches Ben's working day or money (the deposit, the service area, the
+cancellation terms) or what handymen are paid (the pay share) does not go live when the founder saves
+it: `proposeSettingChange` (`setting-proposals.ts`) records the change with the value it replaces and
+what its preview showed, withdrawing any change already waiting on that setting, and it waits for its
+co-sign (the captain's answer D8). Ben co-signs on his queue; a second staff signer co-signs the pay
+share. The settings page's edits make it live, with both names in the setting's history, only when
+someone other than the asker co-signs it and only while the setting still holds the value it
+replaces; otherwise it goes stale (`apps/api` `routes.test.ts`).

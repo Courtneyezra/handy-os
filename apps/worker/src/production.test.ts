@@ -7,7 +7,7 @@ import { createDeepgramCallTranscriber, receiveMessage } from '@handy-os/comms';
 import { setTestSetting } from '@handy-os/comms/testing';
 import { tracedRecording } from '@handy-os/agents';
 import { systemActor, type ProductionConfig } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -69,22 +69,7 @@ beforeAll(async () => {
   seeded = await seedTestBusinesses(t.db);
   const actor = systemActor('test');
   await withBusiness(t.db, seeded.first, async (scope) => {
-    const id = randomUUID();
-    await scope.tx.insert(schema.settings).values({
-      id,
-      businessId: scope.businessId,
-      key: 'call.ben_e164',
-      kind: 'value',
-      value: BEN,
-      changedBy: actor,
-    });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      subjectId: id,
-      actor,
-      payload: { key: 'call.ben_e164' },
-      idempotencyKey: `test:${id}`,
-    });
+    await writeSetting(scope, { key: 'call.ben_e164', value: BEN, by: actor });
   });
 });
 afterAll(() => t.close());

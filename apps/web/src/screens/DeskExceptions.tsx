@@ -7,6 +7,7 @@
  * its card with the jobs, and he puts it on one from there, or marks it Done.
  */
 import {
+  BEN_REFUND_LIMIT_PENCE,
   refundAssignee,
   type ExceptionItem,
   type ExceptionKind,
@@ -33,6 +34,7 @@ import { Eyebrow, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { BenCalls } from './BenCalls';
 import { DeskTabs } from './DeskTabs';
+import { SettingProposalCard } from './SettingProposal';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
 import { MarkScoped } from './MarkScoped';
@@ -198,6 +200,17 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Mark it checked'],
       };
     case 'message_unsent':
+      if (item.reason === 'photo_request_window_shut')
+        return {
+          happened: (
+            <p>
+              The handyman asked for photos or a video of the job, and WhatsApp is closed until the customer
+              messages.
+            </p>
+          ),
+          stopped: 'He is quoting from the description until they arrive.',
+          options: ['Ask the customer for photos another way'],
+        };
       if (item.reason.startsWith('handyman_notice_'))
         return {
           happened: (
@@ -439,6 +452,24 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           options: [
             'Put it on the job it is about, while it is live',
             'Mark it done once you have answered her',
+          ],
+        };
+      if (item.reason === 'date_clash')
+        return {
+          happened: <p>This job is booked on a day the handyman has since taken off.</p>,
+          stopped: 'The booking stands: the customer still expects him that day.',
+          options: [
+            'Agree a new day with the customer and the handyman, and move the booking',
+            'Or confirm with the handyman that he will do it after all',
+          ],
+        };
+      if (item.reason === 'no_bookable_dates')
+        return {
+          happened: <p>A customer opened their quote and the handyman’s diary has no day to offer.</p>,
+          stopped: 'The customer cannot book until a day opens: the quote page asks them to message us.',
+          options: [
+            'Check his working days and days off, and open the days he can do',
+            'Or place the job with another handyman',
           ],
         };
       return {
@@ -698,11 +729,14 @@ export function ExceptionCard({
   rank,
   now,
   canManage,
+  refundLimitPence = BEN_REFUND_LIMIT_PENCE,
 }: {
   item: ExceptionItem;
   rank: number;
   now: Date;
   canManage: boolean;
+  /** The business's refund limit: past it on the job, a refund is the founder's. */
+  refundLimitPence?: number;
 }) {
   const kind = KINDS[item.kind];
   const context = contextOf(item, now);
@@ -887,8 +921,11 @@ export function ExceptionCard({
                   }}
                 >
                   {pendingPence === undefined &&
-                  refundAssignee(refundPence, item.kind === 'complaint' ? item.refundedPence : 0) ===
-                    'founder' &&
+                  refundAssignee(
+                    refundPence,
+                    item.kind === 'complaint' ? item.refundedPence : 0,
+                    refundLimitPence,
+                  ) === 'founder' &&
                   !canManage
                     ? 'Send to the founder'
                     : 'Refund'}
@@ -954,6 +991,21 @@ function OpeningInvoices() {
   );
 }
 
+/** The founder setting changes waiting for Ben's co-sign (D8): his to make live, or to decline. */
+function SettingsToCosign() {
+  const proposals = useRoute('settingProposals', undefined, { refetchInterval: LIVE_REFRESH_MS });
+  const forBen = proposals.data?.proposals.filter((proposal) => proposal.signer === 'ben') ?? [];
+  if (!forBen.length) return null;
+  return (
+    <section aria-label="Settings to co-sign" className="hs-stack">
+      <h2>Settings to co-sign</h2>
+      {forBen.map((proposal) => (
+        <SettingProposalCard key={proposal.id} proposal={proposal} />
+      ))}
+    </section>
+  );
+}
+
 export function DeskExceptions() {
   const queue = useRoute('deskExceptions', undefined, { refetchInterval: LIVE_REFRESH_MS });
   const me = useRoute('me');
@@ -979,6 +1031,7 @@ export function DeskExceptions() {
             : 'Only what needs a decision shows here.'
         }
       />
+      <SettingsToCosign />
       {!!queue.data.leads?.length && (
         <section aria-label="Speed to lead" className="hs-stack">
           <h2>Speed to lead</h2>
@@ -1005,7 +1058,13 @@ export function DeskExceptions() {
         <ol aria-label="What needs you, in order" className="hs-stack">
           {items.map((item, index) => (
             <li key={item.id}>
-              <ExceptionCard item={item} rank={index + 1} now={now} canManage={canManage} />
+              <ExceptionCard
+                item={item}
+                rank={index + 1}
+                now={now}
+                canManage={canManage}
+                refundLimitPence={queue.data.refundLimitPence}
+              />
             </li>
           ))}
         </ol>

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import { openException } from '@handy-os/desk';
 import {
   createTestDatabase,
@@ -32,6 +32,7 @@ import {
   previewQuoteEdit,
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
+  recordImportedQuote,
   StaleQuoteVersionError,
 } from './price-writer';
 import { handymanPayOf, payOf } from './pay';
@@ -132,24 +133,9 @@ async function setPricingSetting<K extends keyof PricingSettings>(
   name: K,
   value: unknown,
 ) {
-  await withBusiness(t.db, business, async (scope) => {
-    const id = randomUUID();
-    const [setting] = await scope.tx
-      .insert(schema.settings)
-      .values({ id, businessId: scope.businessId, key: pricingSettingKey(name), value, changedBy: TEST })
-      .onConflictDoUpdate({
-        target: [schema.settings.businessId, schema.settings.key],
-        set: { value, changedBy: TEST },
-      })
-      .returning({ id: schema.settings.id });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      actor: TEST,
-      subjectId: setting!.id,
-      payload: { key: pricingSettingKey(name) },
-      idempotencyKey: `test:setting:${id}`,
-    });
-  });
+  await withBusiness(t.db, business, (scope) =>
+    writeSetting(scope, { key: pricingSettingKey(name), value, by: TEST }),
+  );
 }
 
 const intake: IntakeLine[] = [
@@ -1628,6 +1614,40 @@ describe('sending the approved quote', () => {
     expect(providers.email.sent).toHaveLength(0);
     expect(providers.messaging.sent).toHaveLength(1);
   });
+});
+
+it("records an imported quote at the business's own standard VAT rate, not a figure of its own", async () => {
+  const business = seeded.first;
+  const initial = (await withBusiness(t.db, business, loadPricingSettings)).settings;
+  try {
+    await setPricingSetting(business, 'vatStandardRateBps', 1750);
+    const jobId = await newJob(business);
+    const imported = await withBusiness(t.db, business, (scope) =>
+      recordImportedQuote(scope, {
+        jobId,
+        sourceKey: `test:vat:${jobId}`,
+        standing: 'approved',
+        approvedByPartyId: business.parties.contractor,
+        agreedLabourSharePercent: 60,
+        lines: [
+          {
+            description: 'Imported work',
+            category: 'other',
+            minutes: 60,
+            labourPence: 6000,
+            materialsPence: 0,
+          },
+        ],
+        depositPence: 0,
+        by: TEST,
+      }),
+    );
+    const lines = (await version(business, imported.versionId)).lines;
+    // The first business is registered for VAT.
+    expect(lines.map((line) => line.vatRateBps)).toEqual([1750]);
+  } finally {
+    await setPricingSetting(business, 'vatStandardRateBps', initial.vatStandardRateBps);
+  }
 });
 
 describe('answered pay snapshots', () => {

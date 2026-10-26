@@ -13,12 +13,16 @@ export * from './dashes';
 export * from './database-store';
 export * from './desk-types';
 export * from './exceptions';
+export { readRefundLimit, RefundLimitError, setRefundLimit } from './refund-limit';
 export * from './communication-recovery';
 export * from './fixed-lines';
 export * from './guards';
 export * from './safety-lines';
 export * from './hold-reasons';
 export * from './identity';
+export * from './knowledge-base';
+export * from './business-policy';
+export * from './setting-proposals';
 export * from './lift-stop';
 export * from './internal-strings';
 export * from './lane-matchers';
@@ -126,3 +130,5 @@ export { threadHolds } from './thread-hold';
 export * from './requests';
 
 export * from './pending-input';
+
+export { isInServiceArea } from './business-policy';

@@ -40,6 +40,7 @@ import {
   partyActor,
   RouteHeldTurnRequest,
   CloseHeldTurnRequest,
+  isFounderSettingEditId,
   isUuid,
   quoteLinkPath,
   type ApiResponse,
@@ -133,7 +134,23 @@ import {
 import { deskBrief } from './views/brief';
 import { deadLetters } from './views/dead-letters';
 import { founderView } from './views/founder';
+import {
+  founderSetting,
+  founderSettings,
+  settingProposals,
+  type SettingsViewer,
+} from './views/founder-settings';
+import {
+  CosignRefused,
+  decideProposal,
+  previewSettingEdit,
+  ProposalClosedError,
+  saveSettingEdit,
+  SettingEditRefused,
+  StalePreviewError,
+} from './founder-setting-edits';
 import { deskHandymen } from './views/handymen';
+import { AvailabilityRefused, changeHandymanAvailability, handymanAvailability } from './availability';
 import { mountObjectRoutes } from './object-routes';
 import {
   deskErasurePerson,
@@ -556,13 +573,103 @@ export function createApp(options: AppOptions): Hono<Env> {
       }
     });
   }
+  // The founder's settings: what a change would do, then the change itself, only as previewed.
+  const viewerOf = (principal: Principal): SettingsViewer => ({
+    actor: partyActor(principal.partyId),
+    mayCosign: (signer) => can(principal, signer === 'ben' ? 'approvals.decide' : 'settings.manage'),
+  });
+  for (const key of ['founderSettingPreview', 'founderSettingSave'] as const) {
+    const route = API_ROUTES[key];
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const settingId = c.req.param('settingId');
+      if (!isFounderSettingEditId(settingId)) return refuse(404, 'not_found');
+      const raw: unknown = await c.req.json().catch(() => null);
+      try {
+        if (key === 'founderSettingPreview') {
+          const preview = await withBusiness(auth.db, principal, (scope) =>
+            previewSettingEdit(scope, settingId, raw),
+          );
+          return c.json(API_ROUTES.founderSettingPreview.response.parse(preview));
+        }
+        const body = API_ROUTES.founderSettingSave.body.safeParse(raw);
+        if (!body.success) return refuse(400, 'invalid');
+        const saved = await withBusiness(auth.db, principal, async (scope) => {
+          await saveSettingEdit(scope, settingId, { ...body.data, by: partyActor(principal.partyId) });
+          return founderSetting(scope, settingId, viewerOf(principal));
+        });
+        return c.json(API_ROUTES.founderSettingSave.response.parse(saved));
+      } catch (error) {
+        if (error instanceof SettingEditRefused)
+          return c.json({ error: 'refused', reason: error.reasons.join(' ') }, 400);
+        if (error instanceof StalePreviewError)
+          return c.json({ error: 'stale_preview', reason: error.message }, 409);
+        throw error;
+      }
+    });
+  }
+  serve('settingProposals', ({ scope, principal }) => settingProposals(scope, viewerOf(principal)));
+  // A co-sign makes the waiting change live, or declines it; never by the person who asked for it.
+  app.post(API_ROUTES.settingProposalDecide.path, async (c) => {
+    const principal = c.get('principal');
+    const route = API_ROUTES.settingProposalDecide;
+    if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const proposalId = c.req.param('proposalId');
+    if (!isUuid(proposalId)) return refuse(404, 'not_found');
+    const body = route.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    try {
+      const status = await withBusiness(auth.db, principal, (scope) =>
+        decideProposal(scope, proposalId, {
+          decision: body.data.decision,
+          by: partyActor(principal.partyId),
+          mayCosign: viewerOf(principal).mayCosign,
+        }),
+      );
+      if (status === 'stale')
+        return c.json({ error: 'stale', reason: 'the setting changed since this was asked for' }, 409);
+      return c.json(route.response.parse({ status }));
+    } catch (error) {
+      if (error instanceof CosignRefused) return c.json({ error: 'forbidden', reason: error.message }, 403);
+      if (error instanceof ProposalClosedError)
+        return error.status === 'not found'
+          ? refuse(404, 'not_found')
+          : c.json({ error: 'closed', reason: error.message }, 409);
+      throw error;
+    }
+  });
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
   );
   serve('deskHandymen', ({ scope }) => deskHandymen(scope));
+  serve('handymanAvailability', ({ scope, principal, params, now }) =>
+    handymanAvailability(scope, principal, params.partyId ?? '', now),
+  );
+  {
+    const route = API_ROUTES.setHandymanAvailability;
+    app.post(route.path, async (c) => {
+      const principal = c.get('principal');
+      if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+      const parsed = route.body.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success) return refuse(400, 'invalid');
+      try {
+        const now = auth.now?.() ?? new Date();
+        const view = await withBusiness(auth.db, principal, (scope) =>
+          changeHandymanAvailability(scope, principal, c.req.param('partyId') ?? '', parsed.data, now),
+        );
+        return c.json(route.response.parse(view));
+      } catch (error) {
+        if (error instanceof AvailabilityRefused)
+          return refuse(error.code === 'not_found' ? 404 : error.code === 'past_day' ? 422 : 400, error.code);
+        throw error;
+      }
+    });
+  }
   serve('founderView', ({ scope, now }) => founderView(scope, now));
+  serve('founderSettings', ({ scope, principal }) => founderSettings(scope, viewerOf(principal)));
   serve('deskHeldTurn', async ({ scope, params }) => {
     const { turnId } = params;
     return isUuid(turnId) ? heldTurn(scope, turnId) : null;

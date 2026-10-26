@@ -1,0 +1,320 @@
+/**
+ * A handyman's diary as its keeper sees and sets it: his standing week, his days off and one-off
+ * days, and the fortnight ahead as the one resolver offers it to customers. Ben keeps anyone's
+ * (`diaries.manage`); a handyman keeps his own (`diary.manage_own`), the same route his own screen
+ * will use. Whoever writes a day vouches for it: their party is `confirmed_by` on the standing week
+ * and `set_by` on a typed day, so a day is offered only once a named person has said it is right.
+ *
+ * Every write goes through `@handy-os/scheduling` (`setStandingDay`, `setTypedDay`,
+ * `clearTypedDay`), each a row change and its event; the reads are the resolver's.
+ */
+import {
+  isUuid,
+  partyActor,
+  type Actor,
+  type AvailabilityChangeRequest,
+  type AvailabilityChangeView,
+  type AvailabilityClash,
+  type HandymanAvailabilityView,
+} from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { raiseDateClash } from '@handy-os/desk';
+import { can, loadPrincipal, type Principal } from '@handy-os/identity';
+import {
+  addDays,
+  capacityOverDays,
+  clearTypedDay,
+  lockDiary,
+  resolveDay,
+  setStandingDay,
+  setTypedDay,
+  standingWeek,
+  ukDay,
+  weekdayOf,
+  workOnClosingDays,
+  type WorkOnClosingDay,
+} from '@handy-os/scheduling';
+import { and, asc, eq, gte, inArray, isNull } from 'drizzle-orm';
+
+const { availabilityExceptions, availabilityPatterns, jobs, objectives, parties } = schema;
+
+/** How many days ahead the diary is shown: the fortnight a customer is most often offered. */
+export const DIARY_DAYS_SHOWN = 14;
+
+/** Why a diary change was refused, as the route words it. */
+export class AvailabilityRefused extends Error {
+  constructor(
+    readonly code: 'not_found' | 'invalid' | 'past_day',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'AvailabilityRefused';
+  }
+}
+
+/** Whether this person keeps that handyman's diary: Ben anyone's, a handyman his own. */
+const keeps = (principal: Principal, partyId: string) =>
+  can(principal, 'diaries.manage') || (can(principal, 'diary.manage_own') && principal.partyId === partyId);
+
+/** The handyman, when the person asking keeps his diary and he works with the business. */
+async function diaryOwner(scope: BusinessScope, principal: Principal, partyId: string) {
+  if (!isUuid(partyId) || !keeps(principal, partyId)) return null;
+  const owner = await loadPrincipal(scope, partyId);
+  if (!owner || !can(owner, 'offers.respond')) return null;
+  const [party] = await scope.tx
+    .select({ name: parties.displayName })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
+  return party ? { partyId, name: party.name } : null;
+}
+
+/** Who an actor is, in words: a person's name, or "Handy" for the system. */
+async function namesOf(
+  scope: BusinessScope,
+  actors: readonly (string | null)[],
+): Promise<Map<string, string>> {
+  const ids = [
+    ...new Set(
+      actors.flatMap((actor) =>
+        actor?.startsWith('party:') && isUuid(actor.slice(6)) ? [actor.slice(6)] : [],
+      ),
+    ),
+  ];
+  const rows = ids.length
+    ? await scope.tx
+        .select({ id: parties.id, name: parties.displayName })
+        .from(parties)
+        .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, ids)))
+    : [];
+  const byId = new Map(rows.map((row) => [row.id, row.name]));
+  return new Map(
+    actors.flatMap((actor): Array<[string, string]> =>
+      actor ? [[actor, actor.startsWith('party:') ? (byId.get(actor.slice(6)) ?? 'Someone') : 'Handy']] : [],
+    ),
+  );
+}
+
+async function viewOf(
+  scope: BusinessScope,
+  owner: { partyId: string; name: string },
+  now: Date,
+): Promise<HandymanAvailabilityView> {
+  const today = ukDay(now);
+  const week = await scope.tx
+    .select()
+    .from(availabilityPatterns)
+    .where(
+      and(
+        eq(availabilityPatterns.businessId, scope.businessId),
+        eq(availabilityPatterns.partyId, owner.partyId),
+      ),
+    )
+    .orderBy(asc(availabilityPatterns.dayOfWeek));
+  const typed = await scope.tx
+    .select()
+    .from(availabilityExceptions)
+    .where(
+      and(
+        eq(availabilityExceptions.businessId, scope.businessId),
+        eq(availabilityExceptions.partyId, owner.partyId),
+        gte(availabilityExceptions.day, today),
+        isNull(availabilityExceptions.clearedAt),
+      ),
+    )
+    .orderBy(asc(availabilityExceptions.day));
+  const names = await namesOf(scope, [
+    ...week.map((row) => row.confirmedBy),
+    ...typed.map((row) => row.setBy),
+  ]);
+  const standing = await standingWeek(scope, owner.partyId, now);
+  const diary = await capacityOverDays(
+    scope,
+    { contractorPartyId: owner.partyId, from: today, days: DIARY_DAYS_SHOWN },
+    now,
+  );
+  return {
+    partyId: owner.partyId,
+    name: owner.name,
+    state: standing.state,
+    isStale: standing.isStale,
+    week: week.map((row) => ({
+      dayOfWeek: row.dayOfWeek,
+      isActive: row.isActive,
+      startTime: row.startTime,
+      endTime: row.endTime,
+      vouchedBy: row.confirmedBy ? (names.get(row.confirmedBy) ?? null) : null,
+      vouchedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
+    })),
+    typedDays: typed.map((row) => ({
+      day: row.day,
+      isAvailable: row.isAvailable,
+      startTime: row.startTime,
+      endTime: row.endTime,
+      setBy: names.get(row.setBy) ?? 'Handy',
+      setAt: row.setAt.toISOString(),
+    })),
+    diary: diary.map((day) => ({
+      day: day.day,
+      offered: day.offered,
+      basis: day.basis,
+      startTime: day.window?.startTime ?? null,
+      endTime: day.window?.endTime ?? null,
+      morningMinutes: day.freeMinutes.am,
+      afternoonMinutes: day.freeMinutes.pm,
+    })),
+  };
+}
+
+/** A handyman's diary for the person who keeps it. Null when they do not, or he is not a handyman here. */
+export async function handymanAvailability(
+  scope: BusinessScope,
+  principal: Principal,
+  partyId: string,
+  now: Date,
+): Promise<HandymanAvailabilityView | null> {
+  const owner = await diaryOwner(scope, principal, partyId);
+  return owner ? viewOf(scope, owner, now) : null;
+}
+
+const before = (start: string, end: string) => start < end;
+
+/** The jobs behind the work a change would shut a day under, each with its title. */
+async function titled(scope: BusinessScope, work: readonly WorkOnClosingDay[]): Promise<AvailabilityClash[]> {
+  if (!work.length) return [];
+  const rows = await scope.tx
+    .select({ jobId: jobs.id, title: objectives.title })
+    .from(jobs)
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        inArray(
+          jobs.id,
+          work.map((item) => item.jobId),
+        ),
+      ),
+    );
+  const titles = new Map(rows.map((row) => [row.jobId, row.title]));
+  return work.map((item) => ({
+    jobId: item.jobId,
+    title: titles.get(item.jobId) ?? 'A job',
+    day: item.day,
+    slot: item.slot,
+    status: item.status,
+  }));
+}
+
+/**
+ * The Handy work a change would leave on a shut day: a day typed off that was open, a weekday
+ * switched off that was on, or a typed working day taken back on a weekday he does not work.
+ * A day he has typed in as a working day stays open whatever his week says.
+ */
+async function clashesOf(
+  scope: BusinessScope,
+  partyId: string,
+  change: AvailabilityChangeRequest,
+  today: string,
+  now: Date,
+): Promise<WorkOnClosingDay[]> {
+  const week = await scope.tx
+    .select({ dayOfWeek: availabilityPatterns.dayOfWeek, isActive: availabilityPatterns.isActive })
+    .from(availabilityPatterns)
+    .where(
+      and(eq(availabilityPatterns.businessId, scope.businessId), eq(availabilityPatterns.partyId, partyId)),
+    );
+  const typed = await scope.tx
+    .select({ day: availabilityExceptions.day, isAvailable: availabilityExceptions.isAvailable })
+    .from(availabilityExceptions)
+    .where(
+      and(
+        eq(availabilityExceptions.businessId, scope.businessId),
+        eq(availabilityExceptions.partyId, partyId),
+        gte(availabilityExceptions.day, today),
+        isNull(availabilityExceptions.clearedAt),
+      ),
+    );
+  const standing = await standingWeek(scope, partyId, now);
+  const wasActive = new Set(week.filter((row) => row.isActive).map((row) => row.dayOfWeek));
+  const typedOff = new Set(typed.filter((row) => !row.isAvailable).map((row) => row.day));
+  const typedOn = new Set(typed.filter((row) => row.isAvailable).map((row) => row.day));
+  const cleared = new Set(change.clearDays ?? []);
+  const keepOpen = [
+    ...[...typedOn].filter((day) => !cleared.has(day) && !(change.days ?? []).some((row) => row.day === day)),
+    ...(change.days ?? []).filter((row) => row.isAvailable).map((row) => row.day),
+  ];
+  const days = [
+    ...(change.days ?? []).filter((row) => !row.isAvailable && !typedOff.has(row.day)).map((row) => row.day),
+    ...[...cleared].filter((day) => {
+      if (!typedOn.has(day)) return false;
+      const weekday = weekdayOf(day);
+      const changed = change.week?.find((row) => row.dayOfWeek === weekday);
+      const window = changed
+        ? changed.isActive
+          ? changed
+          : null
+        : (standing.publishableDays.get(weekday) ?? null);
+      return !resolveDay({ day, engaged: true, blocked: false, standing: window }, now).window;
+    }),
+  ];
+  const weekdays = (change.week ?? [])
+    .filter((row) => !row.isActive && wasActive.has(row.dayOfWeek))
+    .map((row) => row.dayOfWeek);
+  return workOnClosingDays(scope, { contractorPartyId: partyId, from: today, days, weekdays, keepOpen }, now);
+}
+
+/**
+ * Change a handyman's diary, vouched for by whoever asks, and answer with the diary as it then stands.
+ * The whole change is written or none of it: a day is named once, and typed days are from today on.
+ * A change that would shut a day under Handy work is never silent (captain, 25 Oct 2026): unless it
+ * says to keep the work or have Ben move it, nothing is written and the answer names the work.
+ */
+export async function changeHandymanAvailability(
+  scope: BusinessScope,
+  principal: Principal,
+  partyId: string,
+  change: AvailabilityChangeRequest,
+  now: Date,
+): Promise<AvailabilityChangeView> {
+  const owner = await diaryOwner(scope, principal, partyId);
+  if (!owner) throw new AvailabilityRefused('not_found', 'no handyman diary this person keeps');
+  const today = ukDay(now);
+  const weekdays = (change.week ?? []).map((row) => row.dayOfWeek);
+  const days = [...(change.days ?? []).map((row) => row.day), ...(change.clearDays ?? [])];
+  if (new Set(weekdays).size !== weekdays.length || new Set(days).size !== days.length)
+    throw new AvailabilityRefused('invalid', 'a day is named once');
+  for (const row of change.week ?? [])
+    if (!before(row.startTime, row.endTime))
+      throw new AvailabilityRefused('invalid', 'a day’s hours must end after they start');
+  for (const row of change.days ?? []) {
+    const hours = row.startTime !== undefined || row.endTime !== undefined;
+    if (!row.isAvailable && hours) throw new AvailabilityRefused('invalid', 'a day off has no hours');
+    if (row.isAvailable && (!row.startTime || !row.endTime || !before(row.startTime, row.endTime)))
+      throw new AvailabilityRefused('invalid', 'a working day has its hours, ending after they start');
+  }
+  if (days.some((day) => day < today))
+    throw new AvailabilityRefused('past_day', 'a day already gone stays as it was');
+  if (days.some((day) => day > addDays(today, 365)))
+    throw new AvailabilityRefused('invalid', 'a day is at most a year ahead');
+
+  // No hold is given on his diary while it changes, so the work found is all the work there is.
+  await lockDiary(scope, partyId);
+  const work = await clashesOf(scope, partyId, change, today, now);
+  const clashes = await titled(scope, work);
+  if (clashes.length && !change.clashes)
+    return { saved: false, clashes, diary: await viewOf(scope, owner, now) };
+
+  const by: Actor = partyActor(principal.partyId);
+  for (const row of change.week ?? []) await setStandingDay(scope, { partyId, ...row, by }, now);
+  for (const row of change.days ?? []) {
+    const { day, isAvailable, startTime, endTime } = row;
+    await setTypedDay(scope, { partyId, day, isAvailable, startTime, endTime, by }, now);
+  }
+  for (const day of change.clearDays ?? []) await clearTypedDay(scope, { partyId, day, by }, now);
+  if (change.clashes === 'move')
+    for (const item of work)
+      await raiseDateClash(scope, { jobId: item.jobId, bookingId: item.bookingId, by, at: now });
+  return { saved: true, clashes, diary: await viewOf(scope, owner, now) };
+}

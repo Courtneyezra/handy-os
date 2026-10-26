@@ -3,18 +3,31 @@
  * lookup that picks the candidates for a question. Only a reviewed row may be said to a customer, in
  * the words it was signed off in, so the body comes back verbatim.
  *
- * Where the rows live is not this package's business: the reader is handed in. Until a store for the
- * knowledge base is built, the default reader holds nothing, so a lookup finds nothing, and finding
- * nothing is an answer.
+ * Where the rows live is not this package's business: the reader is handed in. The worker hands in
+ * the knowledge base's approved entries (@handy-os/desk `approvedKnowledge`, through `kbReaderOf`),
+ * the same entries the lead agent reads; a desk handed none holds nothing, so a lookup finds nothing,
+ * and finding nothing is an answer.
  *
  * Lifted from handyservices-app `server/comms-v2/service/service-tools.ts` (`kb_lookup`) and
  * `desk/scoping-tools.ts` (`KbReader`).
  */
-import { contentWords } from '@handy-os/desk';
+import { contentWords, type ApprovedKnowledge } from '@handy-os/desk';
 
 /** The reviewed rows, each with the words it was signed off in. */
 export interface KbReader {
   list(): Promise<Array<{ id: string; topic: string; approvedWords: string }>>;
+}
+
+/**
+ * The knowledge base's approved entries as rows: the entry's key is the row's id (what a lane cites),
+ * and its question is the topic the lookup scores against.
+ */
+export function kbReaderOf(read: () => Promise<ApprovedKnowledge[]>): KbReader {
+  return {
+    async list() {
+      return (await read()).map((e) => ({ id: e.key, topic: e.question, approvedWords: e.words }));
+    },
+  };
 }
 
 /** A reader with no rows. */

@@ -148,6 +148,7 @@ export const CASE_FILE: Census<CaseFile> = {
         q.supersededByTurnId ?? null,
       ]),
   },
+  briefCompletedAt: { kind: 'minted', why: 'the turn on which the brief first became complete' },
   scopeReviewTurnId: { kind: 'minted', why: 'source turn of a pending scope amendment' },
   contactRevision: { kind: 'minted', why: 'the persisted contact-control event id' },
   contactJobId: { kind: 'minted', why: 'the job this desk turn addresses' },

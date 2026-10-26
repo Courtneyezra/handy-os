@@ -291,6 +291,84 @@ describe('a hold ends by itself, and paying books it', () => {
     expect(await inFirst((scope) => loadJobBooking(scope, slow))).toBeNull();
   });
 
+  it.each([
+    { slot: 'am' as const, startTime: '11:00', endTime: '17:00', minutes: 120, booked: false },
+    { slot: 'pm' as const, startTime: '09:00', endTime: '15:00', minutes: 120, booked: false },
+    { slot: 'am' as const, startTime: '11:00', endTime: '17:00', minutes: 60, booked: true },
+    { slot: 'pm' as const, startTime: '09:00', endTime: '15:00', minutes: 60, booked: true },
+  ])(
+    'checks actual remaining capacity for an expired $minutes minute $slot hold',
+    async ({ slot, startTime, endTime, minutes, booked }) => {
+      const handyman = await newHandyman();
+      await inFirst((scope) =>
+        setStandingDay(
+          scope,
+          {
+            partyId: handyman,
+            dayOfWeek: 3,
+            startTime,
+            endTime,
+            isActive: true,
+            by: TEST,
+          },
+          later(1),
+        ),
+      );
+      const [slow, quick] = [await newJob(), await newJob()];
+      const held = await inFirst((scope) =>
+        holdSlot(
+          scope,
+          {
+            jobId: slow,
+            contractorPartyId: handyman,
+            day: WED,
+            slot,
+            minutes,
+            by: TEST,
+          },
+          later(2),
+        ),
+      );
+      const afterHold = later(SLOT_HOLD_MINUTES + 3);
+      const other = await inFirst((scope) =>
+        holdSlot(
+          scope,
+          {
+            jobId: quick,
+            contractorPartyId: handyman,
+            day: WED,
+            slot,
+            minutes: 60,
+            by: TEST,
+          },
+          afterHold,
+        ),
+      );
+      await inFirst((scope) => confirmBooking(scope, { bookingId: other.bookingId, by: TEST }, afterHold));
+      expect(
+        await inFirst((scope) =>
+          confirmBooking(
+            scope,
+            {
+              bookingId: held.bookingId,
+              by: TEST,
+            },
+            afterHold,
+          ),
+        ),
+      ).toMatchObject({ booked, closedDays: [] });
+      expect((await inFirst((scope) => loadJobBooking(scope, quick)))?.status).toBe('confirmed');
+      const [row] = await t.admin('select status, released_reason from bookings where id = $1', [
+        held.bookingId,
+      ]);
+      expect(row).toEqual(
+        booked
+          ? { status: 'confirmed', released_reason: null }
+          : { status: 'released', released_reason: 'slot_taken' },
+      );
+    },
+  );
+
   it('gives up a hold when the payment fails', async () => {
     const handyman = await newHandyman();
     const jobId = await newJob();

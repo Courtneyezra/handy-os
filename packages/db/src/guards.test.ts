@@ -14,7 +14,7 @@ import { createTestDatabase, MIGRATIONS_FOLDER, type TestDatabase } from './test
 /** The tables that are the event path's own plumbing rather than state. */
 const EVENT_PATH_TABLES = ['event_outbox', 'events'];
 /** The records that are written once and never changed: the event record and the ledger. */
-const APPEND_ONLY_TABLES = ['events', 'ledger_entries', 'ledger_postings'];
+const APPEND_ONLY_TABLES = ['events', 'ledger_entries', 'ledger_postings', 'setting_versions'];
 
 let t: TestDatabase;
 let tables: string[];

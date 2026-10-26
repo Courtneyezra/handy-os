@@ -57,15 +57,30 @@ describe('roles and permissions as data', () => {
     expect(ROLES.filter((role) => can(principal(role), 'business.manage'))).toEqual(['owner']);
   });
 
-  it('the operator sees and decides, and takes threads, but does not hand out roles or change settings', () => {
+  it('the operator sees and decides, takes threads and keeps the diaries, but does not hand out roles or change settings', () => {
     expect(granted('operator').sort()).toEqual([
       'approvals.decide',
       'contacts.lift_stop',
       'data.erase',
       'desk.reply',
       'desk.view_all',
+      'diaries.manage',
+      'knowledge.approve',
+      'knowledge.approve_reserved',
+      'knowledge.edit',
       'threads.hold',
     ]);
+  });
+
+  it('any admin signs an ordinary knowledge entry; a reserved one is Ben’s and the founder’s (rulings 140, 226)', () => {
+    for (const role of ['owner', 'admin', 'operator'] as const) {
+      expect(can(principal(role), 'knowledge.edit'), role).toBe(true);
+      expect(can(principal(role), 'knowledge.approve'), role).toBe(true);
+    }
+    expect(can(principal('admin'), 'knowledge.approve_reserved')).toBe(false);
+    expect(can(principal('operator'), 'knowledge.approve_reserved')).toBe(true);
+    expect(can(principal('owner'), 'knowledge.approve_reserved')).toBe(true);
+    expect(can(principal('contractor'), 'knowledge.edit')).toBe(false);
   });
 
   it('a handyman has his own work and nothing of the office’s', () => {
@@ -76,6 +91,7 @@ describe('roles and permissions as data', () => {
       'desk.view_all',
       'desk.reply',
       'approvals.decide',
+      'diaries.manage',
     ];
     for (const capability of office) expect(can(principal('contractor'), capability), capability).toBe(false);
     expect(granted('contractor')).toEqual(
@@ -86,6 +102,8 @@ describe('roles and permissions as data', () => {
         'jobs.report_progress',
         // Ben or a handyman can take a thread (PRD.md requirement 11).
         'threads.hold',
+        // He keeps his own diary; Ben keeps anyone's.
+        'diary.manage_own',
       ]),
     );
   });

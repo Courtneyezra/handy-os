@@ -45,6 +45,7 @@
  *
  * Like the channel routes these are plain `Request` to `Response` functions; `createApp` mounts them.
  */
+import { randomUUID } from 'node:crypto';
 import type { GateDeps } from '@handy-os/comms';
 import {
   APPROVED_TEMPLATES,
@@ -79,11 +80,21 @@ import {
   type QuotePageLine,
   type WelcomeGiftGrant,
 } from '@handy-os/contracts';
-import { customerInputSequence, sendMessage } from '@handy-os/comms';
-import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { customerInputSequence, sendMessage, senderIdentityFor } from '@handy-os/comms';
+import {
+  enqueueJob,
+  queueSchema,
+  schema,
+  withBusiness,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
+import { addressesOfParty } from '@handy-os/identity';
 import {
   clearPaymentFailed,
   raiseComplaint,
+  raiseDateClash,
+  raiseNoBookableDates,
   raisePaidWithoutDate,
   raisePaymentFailed,
   resolveException,
@@ -122,16 +133,14 @@ import {
   settleBalancePayment,
   refundCustomer,
   expireCheckout,
-  TODAYS_PAYMENT_TERMS,
   type DocumentStore,
   type PaymentProvider,
-  type PaymentTerms,
+  loadPaymentTerms,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
   findQuoteLink,
   loadPriceLock,
-  loadPricingSettings,
   loadQuoteForJob,
   loadQuoteVersion,
   onSiteMinutes,
@@ -169,7 +178,7 @@ import {
   SlotUnavailableError,
   ukDay,
 } from '@handy-os/scheduling';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { acceptOrRaiseBelowPaid, commandFailure } from './commands';
 import {
   answersOf,
@@ -189,9 +198,20 @@ import {
 } from './quote-choice';
 import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
+import { mediaAtQuote } from './views/media';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
-const { assignments, businesses, documents, invoices, jobs, objectives, parties, senderIdentities } = schema;
+const {
+  assignments,
+  businesses,
+  contractorProfiles,
+  documents,
+  invoices,
+  jobs,
+  objectives,
+  parties,
+  senderIdentities,
+} = schema;
 
 export interface QuotePageDeps {
   db: Database;
@@ -235,6 +255,10 @@ export const PAYMENT_SIGNATURE_HEADER = 'x-payment-signature';
 
 const PROVIDER_ACTOR = systemActor('payment-provider');
 
+/** An http or https address the customer's browser can load, or null. */
+const webAddress = (value: string | null): string | null =>
+  value && URL.canParse(value) && /^https?:$/.test(new URL(value).protocol) ? value : null;
+
 /** The first name of a person as recorded: what a customer is shown of a handyman, and greeted by. */
 export const firstNameOf = (displayName: string): string => displayName.trim().split(/\s+/)[0] ?? '';
 
@@ -248,9 +272,12 @@ interface Standing {
   customerName: string;
   jobTitle: string;
   repeatHandymanUnavailable: boolean;
-  business: { name: string; vatNumber: string | null; whatsapp: string | null };
-  /** The job's lead: the handyman whose diary the date comes from. */
-  handyman: { partyId: string; name: string } | null;
+  business: { name: string; vatNumber: string | null; whatsapp: string | null; phone: string | null };
+  /**
+   * The job's lead: the handyman who accepted it, whose diary the date comes from and whose skin
+   * the page wears (ruling 45): his photo and introduction, each null until the business sets them.
+   */
+  handyman: { partyId: string; name: string; photoUrl: string | null; intro: string | null } | null;
   /** The approved version that stands. Null while the quote is a draft, or held for the operator. */
   version: QuoteVersionView | null;
 }
@@ -284,6 +311,16 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
     .from(businesses)
     .where(eq(businesses.id, businessId));
   if (!job || !business) return null;
+  const [phone] = await tx
+    .select({ address: senderIdentities.address })
+    .from(senderIdentities)
+    .where(
+      and(
+        eq(senderIdentities.businessId, businessId),
+        eq(senderIdentities.channel, 'call'),
+        isNull(senderIdentities.retiredAt),
+      ),
+    );
   const [whatsapp] = await tx
     .select({ address: senderIdentities.address })
     .from(senderIdentities)
@@ -295,11 +332,23 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
       ),
     );
   const [lead] = await tx
-    .select({ partyId: assignments.contractorPartyId, name: parties.displayName })
+    .select({
+      partyId: assignments.contractorPartyId,
+      name: parties.displayName,
+      photoUrl: contractorProfiles.photoUrl,
+      intro: contractorProfiles.intro,
+    })
     .from(assignments)
     .innerJoin(
       parties,
       and(eq(parties.businessId, assignments.businessId), eq(parties.id, assignments.contractorPartyId)),
+    )
+    .leftJoin(
+      contractorProfiles,
+      and(
+        eq(contractorProfiles.businessId, assignments.businessId),
+        eq(contractorProfiles.partyId, assignments.contractorPartyId),
+      ),
     )
     .where(
       and(
@@ -334,6 +383,7 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
       name: business.name,
       vatNumber: business.vatRegistered ? business.vatNumber : null,
       whatsapp: whatsapp?.address ?? null,
+      phone: phone?.address ?? null,
     },
     handyman: lead ?? null,
     version: current?.status === 'approved' ? current : null,
@@ -345,10 +395,6 @@ async function standingOf(scope: BusinessScope, token: string): Promise<Standing
  * the pricing setting the quote's own deposit was worked from, so the handyman's screen, the page
  * and the charge are one rule.
  */
-async function paymentTerms(scope: BusinessScope): Promise<PaymentTerms> {
-  const { settings } = await loadPricingSettings(scope);
-  return { ...TODAYS_PAYMENT_TERMS, depositLabourBps: Math.round(settings.depositPercent * 100) };
-}
 
 type QuoteOnPage = NonNullable<QuotePageView['quote']>;
 
@@ -388,7 +434,7 @@ async function quoteOnPage(
   } = {},
 ): Promise<QuoteOnPage> {
   const { answers, answerable, accepted } = await answersOf(scope, choices, version);
-  const terms = await paymentTerms(scope);
+  const terms = await loadPaymentTerms(scope);
   const lines = options.charged ?? (await chargeFor(scope, choices, version, accepted, null)).lines;
   const totals = await totalsOf(scope, lines, terms);
   const full = paymentPlan(lines, 'pay_in_full', terms);
@@ -426,6 +472,32 @@ async function quoteOnPage(
     payInFull: { duePence: full.dueOnAcceptancePence, discountPence: full.discountPence },
     estimatedMinutes: onSiteMinutes(kept) + (options.gift?.minutes ?? 0),
   };
+}
+
+/**
+ * A quote priced without any photo or video from the customer, as the open page shows it: what the
+ * price assumes leads, and photos confirm it. Photos go where she can send them from: the business's
+ * WhatsApp when she has a phone, or its email inbox when she has an email address.
+ */
+async function mediaOnPage(
+  scope: BusinessScope,
+  standing: Standing,
+  version: QuoteVersionView,
+): Promise<Pick<QuoteOnPage, 'withoutMedia' | 'mediaSince' | 'addPhotos'>> {
+  const { withoutMedia, mediaSince } = await mediaAtQuote(scope, standing.jobId, version.approvedAt);
+  if (!withoutMedia) return { withoutMedia: false };
+  const addresses = await addressesOfParty(scope, standing.customerPartyId);
+  const reach = async (): Promise<QuoteOnPage['addPhotos']> => {
+    if (addresses.some((address) => address.kind === 'phone_e164')) {
+      if (standing.business.whatsapp) return { channel: 'whatsapp', address: standing.business.whatsapp };
+    }
+    if (addresses.some((address) => address.kind === 'email')) {
+      const inbox = await senderIdentityFor(scope, 'email');
+      if (inbox) return { channel: 'email', address: inbox.address };
+    }
+    return null;
+  };
+  return { withoutMedia, mediaSince, addPhotos: await reach() };
 }
 
 /** The welcome gift as a line of the visit: free, with what it would have cost. */
@@ -577,6 +649,13 @@ async function pageOf(
     repeatHandymanUnavailable: standing.repeatHandymanUnavailable,
     customerFirstName: firstNameOf(standing.customerName),
     handymanName: standing.handyman ? firstNameOf(standing.handyman.name) : null,
+    skin: standing.handyman
+      ? {
+          name: firstNameOf(standing.handyman.name),
+          photoUrl: webAddress(standing.handyman.photoUrl),
+          intro: standing.handyman.intro,
+        }
+      : null,
     jobTitle: standing.jobTitle,
     priceLockedUntil: null,
     canRefresh: false,
@@ -700,7 +779,82 @@ async function pageOf(
   // The service options are the same for everyone: the business's, at its price, before booking.
   const offered = payable && standing.handyman ? await serviceOptionsOffered(scope, version) : [];
   const options = offered.length ? { serviceOptions: offered } : {};
-  return { ...base, state: 'open', quote, priceLockedUntil, dates, ...gift, ...options };
+  if (payable && standing.handyman) await keepBen(scope, standing.jobId, version.id, dates.length > 0, now);
+  const firstOpen = opening && lock.openedAt?.getTime() === now.getTime();
+  const refreshing =
+    payable && standing.handyman ? await renewStaleFlexDays(scope, version.id, quote, firstOpen, now) : false;
+  return {
+    ...base,
+    state: 'open',
+    quote: { ...quote, ...(await mediaOnPage(scope, standing, version)) },
+    priceLockedUntil,
+    dates,
+    ...(refreshing ? { datesRefreshing: true } : {}),
+    ...gift,
+    ...options,
+  };
+}
+
+const QUOTE_PAGE: Actor = systemActor('quote-page');
+
+/**
+ * A customer with a quote to book and no day to book it on is Ben's (gap 9): the card is raised the
+ * first time the page has no day, and cleared once it has one again.
+ */
+async function keepBen(scope: BusinessScope, jobId: string, versionId: string, hasDates: boolean, now: Date) {
+  if (!hasDates) await raiseNoBookableDates(scope, { jobId, versionId, by: QUOTE_PAGE, at: now });
+  else
+    await resolveException(scope, {
+      key: exceptionKey.noBookableDates(versionId),
+      resolution: 'cleared',
+      by: QUOTE_PAGE,
+      at: now,
+    });
+}
+
+/**
+ * Flex and Relax offer the days suggested when the quote was drafted, kept to those his diary still
+ * takes. On the customer's first open, or once one of them has no day left, fresh ones are suggested
+ */
+async function renewStaleFlexDays(
+  scope: BusinessScope,
+  versionId: string,
+  quote: QuotePageView['quote'],
+  firstOpen: boolean,
+  now: Date,
+): Promise<boolean> {
+  const routed = (quote?.dateTiers ?? []).filter(
+    (tier) => tier.chooser !== 'exact_date' && !tier.premiumPence,
+  );
+  if (!routed.length) return false;
+  await scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`quote.flex_renew:${versionId}`}, 0))`,
+  );
+  const [pending] = await scope.tx
+    .select({ id: queueSchema.queueJobs.id })
+    .from(queueSchema.queueJobs)
+    .where(
+      and(
+        eq(queueSchema.queueJobs.businessId, scope.businessId),
+        eq(queueSchema.queueJobs.type, 'quote.flex_renew'),
+        sql`${queueSchema.queueJobs.payload}->>'versionId' = ${versionId}`,
+        eq(queueSchema.queueJobs.status, 'pending'),
+      ),
+    );
+  if (pending) return true;
+  if (firstOpen || routed.some((tier) => tier.days.length === 0)) {
+    await enqueueJob(
+      scope,
+      {
+        type: 'quote.flex_renew',
+        payload: { versionId },
+        dedupeKey: `quote.flex_renew:${versionId}:${randomUUID()}`,
+      },
+      now,
+    );
+    return true;
+  }
+  return false;
 }
 
 interface Diary {
@@ -862,7 +1016,7 @@ async function startCheckout(
         paymentOption: request.paymentOption,
         expiresAt: held.holdExpiresAt,
         by,
-        terms: await paymentTerms(scope),
+        terms: await loadPaymentTerms(scope),
         welcomeGift: gift,
       },
       now,
@@ -1262,7 +1416,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       const declinedLineKeys = [...answers].filter(([, answer]) => answer === 'declined').map(([key]) => key);
       // The welcome gift booked with the visit is work for the handyman too.
       const gift = (await loadPaidCheckout(scope, settled.jobId))?.welcomeGift ?? null;
-      const { booked, bookingId } = await confirmBooking(
+      const { booked, bookingId, contractorPartyId, closedDays } = await confirmBooking(
         scope,
         {
           bookingId: settled.bookingId,
@@ -1291,6 +1445,24 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           by: PROVIDER_ACTOR,
           at: event.occurredAt,
         });
+        // He hears it from us, not only from his app: a customer has booked and paid (gap 4).
+        await enqueueJob(
+          scope,
+          {
+            type: 'handyman.notify',
+            payload: { jobId: settled.jobId, contractorPartyId, kind: 'booked', subjectId: bookingId },
+            dedupeKey: `handyman.booked:${bookingId}`,
+          },
+          now,
+        );
+        // A day he took off while she paid still books; Ben moves it with her (captain, 25 Oct 2026).
+        if (closedDays.length)
+          await raiseDateClash(scope, {
+            jobId: settled.jobId,
+            bookingId,
+            by: PROVIDER_ACTOR,
+            at: event.occurredAt,
+          });
       } else {
         await raisePaidWithoutDate(scope, {
           jobId: settled.jobId,
@@ -1385,7 +1557,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           charged.lines,
           (await serviceOptionsOffered(scope, version)).map((o) => o.option),
         );
-        const totals = await totalsOf(scope, [...charged.lines, ...added.lines], await paymentTerms(scope));
+        const totals = await totalsOf(
+          scope,
+          [...charged.lines, ...added.lines],
+          await loadPaymentTerms(scope),
+        );
         const now = clock();
         const booking = await loadJobBooking(scope, standing.jobId);
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
@@ -1404,7 +1580,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           accepted,
           dates,
           addDays(ukDay(now), 1),
-          await paymentTerms(scope),
+          await loadPaymentTerms(scope),
           nextWorkingDay,
           adding,
         );

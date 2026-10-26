@@ -29,6 +29,7 @@ import { addressesOfParty, findPartyByAddress, parseAddress, optOutBarring } fro
 import {
   listOpenExceptions,
   readCommunicationRecovery,
+  readRefundLimit,
   refundedOnJob,
   type OpenException,
 } from '@handy-os/desk';
@@ -458,6 +459,7 @@ export async function exceptionsQueue(
   items.sort((a, b) => b.urgency - a.urgency || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
   return {
     items,
+    refundLimitPence: await readRefundLimit(scope),
     leads: await speedToLead(scope, now),
     runningFine: await runningFine(
       scope,

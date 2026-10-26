@@ -76,9 +76,11 @@ what is owed to HMRC for that payment, and takes the rest to income at the same 
 rates. On the Flat Rate Scheme it is the flat percentage of the whole VAT-inclusive payment; the
 customer's paperwork still shows VAT at the lines' rates.
 
-**The deposit** is all of the materials plus 30% of the labour, rounded to the pound.
-**Paying in full** at acceptance takes 3% off, spread over every line so each keeps its own VAT rate.
-These are today's rules (`TODAYS_PAYMENT_TERMS`).
+**The deposit** is all of the materials plus the business's share of the labour (30% until it sets
+`pricing.deposit_percent`), rounded to the pound. **Paying in full** at acceptance takes the
+business's discount off (3% until it sets `pricing.pay_in_full_discount_percent`), spread over every
+line so each keeps its own VAT rate. `loadPaymentTerms` is the one place the terms are read; a
+checkout opened without terms takes them from there and keeps them (`checkout.test.ts`).
 
 **The Construction Industry Scheme is applied per job.** A job with any construction operation in it
 is wholly within the scheme; a job with none is wholly outside. The flag is derived from the line
@@ -310,7 +312,8 @@ invoice collection and its stricter opt-out rules are owned by
   Accepted work that would take the invoice below what the customer has already paid is refused
   (`TotalBelowPaidError`, `below_paid` at the API), and a `below_paid` card goes on Ben's queue.
   The handyman's pay follows the [quote's pay contract](../quoting/README.md#the-quote-agents-draft-wp5).
-- A customer date change confirmed inside 24 elapsed hours of the booked UK slot start adds £15
+- A customer date change confirmed inside 24 elapsed hours of the
+  [booked UK slot start](../scheduling/README.md#working-days-and-capacity) adds £15
   (VAT inclusive) to the existing invoice through `addLateDateChangeFee`, once per confirmed change.
   Exactly 24 hours ahead is free (rulings 136, 230, 252; `date-change`). The fee is a `fee` line,
   so it never increases the handyman's labour or materials. A later accepted extra-work quote keeps

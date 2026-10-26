@@ -62,8 +62,8 @@ describe('the navigation', () => {
       ROLES.map((role) => [role, navFor(ROLE_CAPABILITIES[role]).map((item) => item.label)]),
     );
     expect(labels).toEqual({
-      owner: ['The week', 'Needs you', 'Owed money', 'Erasure', 'All jobs'],
-      admin: ['Needs you', 'Owed money', 'Erasure', 'All jobs'],
+      owner: ['The week', 'Needs you', 'Owed money', 'Erasure', 'All jobs', 'Settings'],
+      admin: ['Needs you', 'Owed money', 'Erasure', 'All jobs', 'Settings'],
       operator: ['Needs you', 'Owed money', 'Erasure', 'All jobs'],
       contractor: ['Work', 'Today', 'Messages', 'Statements'],
       customer: [],

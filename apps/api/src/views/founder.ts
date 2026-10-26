@@ -5,7 +5,8 @@
  * stage only when an event had said so before that week ended, so the week does not change once it
  * has closed. A figure this record cannot count is marked unavailable rather than guessed. Reviews
  * and rework are not on record. The refunds are the open ones with the founder: past £250 on the
- * job, or moved there by Ben.
+ * job, or moved there by Ben. The no-media cohort uses each job's first successful quote delivery,
+ * rather than approval, so failed sends and later versions do not inflate it.
  */
 import {
   CHANNELS,
@@ -19,8 +20,10 @@ import {
   type JobStage,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { readRefundLimit } from '@handy-os/desk';
+import { and, eq, gte, inArray, isNotNull, isNull, lt, sql, aliasedTable } from 'drizzle-orm';
 import { loadJobs, type JobRecord } from './jobs';
+import { customerMediaTimes } from './media';
 import { lastClosedMonth, lastClosedWeek, previousMonth, previousWeek, type DateWindow } from './london';
 
 const { events, exceptions, jobs, offers, parties, quoteVersions, quotes, roleAssignments } = schema;
@@ -304,6 +307,58 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
     answerJobs.push(offer.jobId);
   }
   const drafted = approved.filter((row) => row.supersedesVersionId === null);
+
+  const delivery = aliasedTable(events, 'quote_delivery');
+  const deliveries = await scope.tx
+    .select({ jobId: quotes.jobId, at: delivery.occurredAt })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(
+      events,
+      and(
+        eq(events.businessId, quoteVersions.businessId),
+        eq(events.type, 'turn.recorded'),
+        sql`${events.idempotencyKey} in (
+        'turn.recorded:send:quote.link:' || ${quoteVersions.id}::text,
+        'turn.recorded:send:quote.link:' || ${quoteVersions.id}::text || ':template',
+        'turn.recorded:send:quote.link:' || ${quoteVersions.id}::text || ':email'
+      )`,
+      ),
+    )
+    .innerJoin(
+      schema.turns,
+      and(eq(schema.turns.businessId, events.businessId), eq(schema.turns.id, events.subjectId)),
+    )
+    .innerJoin(
+      delivery,
+      and(
+        eq(delivery.businessId, events.businessId),
+        eq(delivery.subjectId, events.subjectId),
+        inArray(delivery.type, ['turn.sent', 'turn.delivered']),
+      ),
+    )
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        lt(delivery.occurredAt, window.end),
+        inArray(schema.turns.status, ['sent', 'delivered']),
+      ),
+    );
+  const firstSent = new Map<string, Date>();
+  for (const row of deliveries) {
+    const have = firstSent.get(row.jobId);
+    if (!have || row.at < have) firstSent.set(row.jobId, row.at);
+  }
+  for (const [jobId, at] of firstSent) {
+    if (at < window.start) firstSent.delete(jobId);
+  }
+  const media = await customerMediaTimes(scope, [...firstSent.keys()]);
+  const withoutMedia = [...firstSent].flatMap(([jobId, sentAt]) =>
+    (media.get(jobId) ?? []).some((at) => at <= sentAt) ? [] : [jobId],
+  );
   const quotedIds = reached(STAGE_RANK.quoted);
   const bookedIds = reached(STAGE_RANK.scheduled);
 
@@ -352,6 +407,12 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
           drafted.map((row) => row.jobId),
           records,
         ),
+      },
+      sentWithoutMedia: {
+        rate: rateOf(withoutMedia.length, firstSent.size),
+        numerator: withoutMedia.length,
+        denominator: firstSent.size,
+        jobs: refs(withoutMedia, records),
       },
       neededBen: {
         count: raised.length,
@@ -478,6 +539,7 @@ export async function founderView(scope: BusinessScope, now: Date): Promise<Foun
     openRefunds.flatMap((row) => (row.jobId ? [row.jobId] : [])),
   );
   return {
+    refundLimitPence: await readRefundLimit(scope),
     week: weekStatsThis,
     previousWeek: previousWeekStats,
     month: monthThis,

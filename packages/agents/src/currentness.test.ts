@@ -687,7 +687,7 @@ it.each([false, true])(
           leadCalls++;
           return null;
         },
-        ports: () => ({ facts: () => [] }),
+        ports: () => ({ knowledge: () => [] }),
         recordDecisions: async () => {},
       },
     }).handleTurn(file, source);
@@ -717,7 +717,7 @@ it('records the lead date picker receipt against its registered request', async 
     gate,
     now: () => at,
     dateChange: async () => ({ url: 'https://app.example.invalid/quote/test#change-date', feePence: 0 }),
-    lead: { config: () => null, ports: () => ({ facts: () => [] }), recordDecisions: async () => {} },
+    lead: { config: () => null, ports: () => ({ knowledge: () => [] }), recordDecisions: async () => {} },
   }).handleTurn(file, file.turns[0]!);
   expect(result.delivered).toBe(true);
   expect(file.requests).toEqual([
@@ -782,7 +782,7 @@ it('keeps the picker-only restriction after deferred scope reading', async () =>
         leadCalls++;
         return null;
       },
-      ports: () => ({ facts: () => [] }),
+      ports: () => ({ knowledge: () => [] }),
       recordDecisions: async () => {},
     },
   }).handleTurn(file, source);

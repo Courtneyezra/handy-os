@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -52,7 +52,7 @@ describe('isSafeHandymanNotice', () => {
 });
 
 describe('notifyHandyman', () => {
-  it.each(['offer', 'quote_to_approve', 'job_change', 'date_change'] as const)(
+  it.each(['offer', 'quote_to_approve', 'job_change', 'date_change', 'booked'] as const)(
     'keeps %s unsent when WhatsApp is closed',
     async (kind) => {
       const [booking] = await t.admin<{ job_id: string }>(
@@ -60,7 +60,7 @@ describe('notifyHandyman', () => {
         [seeded.first.businessId],
       );
       const notice = {
-        jobId: kind === 'date_change' ? booking!.job_id : seeded.first.jobId,
+        jobId: kind === 'date_change' || kind === 'booked' ? booking!.job_id : seeded.first.jobId,
         contractorPartyId: seeded.first.parties.contractor,
         kind,
         idempotencyKey: `test:closed:${kind}`,
@@ -99,7 +99,7 @@ describe('notifyHandyman', () => {
     expect(sent).toMatchObject({
       channel: 'whatsapp',
     });
-    expect(sent?.body).toContain('A job has been offered to you.');
+    expect(sent?.body).toContain('A job has been offered to you. Please answer within 30 minutes.');
     expect(sent?.body).toContain('Fix the dripping kitchen tap');
     expect(sent?.body).toContain('Nottingham NG1');
     expect(sent?.body).toContain(`/jobs/${jobId}`);
@@ -123,22 +123,8 @@ describe('notifyHandyman', () => {
   });
 
   it('uses the public origin when the business has set one', async () => {
-    const id = randomUUID();
     await withBusiness(t.db, seeded.first, async (scope) => {
-      await scope.tx.insert(schema.settings).values({
-        id,
-        businessId: scope.businessId,
-        key: 'app.public_origin',
-        value: 'https://app.example.invalid',
-        changedBy: TEST,
-      });
-      await appendEvent(scope, {
-        type: 'setting.changed',
-        actor: TEST,
-        subjectId: id,
-        payload: { key: 'app.public_origin' },
-        idempotencyKey: `test:setting.changed:${id}`,
-      });
+      await writeSetting(scope, { key: 'app.public_origin', value: 'https://app.example.invalid', by: TEST });
     });
     const { jobId, parties } = seeded.first;
     await notifyHandyman(
@@ -177,6 +163,26 @@ describe('notifyHandyman', () => {
     const body = providers.messaging.sent.at(-1)?.body;
     expect(body).toContain('Your job is now booked for Wednesday 7 October, morning.');
     expect(body).not.toContain('2026-10-07');
+    const sent = providers.messaging.sent.length;
+    await notifyHandyman(t.db, seeded.first, notice, { providers, now });
+    expect(providers.messaging.sent).toHaveLength(sent);
+  });
+
+  it('tells the assigned handyman once when a customer books and pays', async () => {
+    const [booking] = await t.admin<{ job_id: string; contractor_party_id: string }>(
+      `select job_id, contractor_party_id from bookings where business_id = $1 and status = 'confirmed' limit 1`,
+      [seeded.first.businessId],
+    );
+    const notice = {
+      jobId: booking!.job_id,
+      contractorPartyId: booking!.contractor_party_id,
+      kind: 'booked' as const,
+      idempotencyKey: 'test:booked-notice',
+    };
+    expect((await notifyHandyman(t.db, seeded.first, notice, { providers, now })).outcome).toBe('sent');
+    expect(providers.messaging.sent.at(-1)?.body).toContain(
+      'A customer has booked and paid: your job is booked for Wednesday 7 October, morning.',
+    );
     const sent = providers.messaging.sent.length;
     await notifyHandyman(t.db, seeded.first, notice, { providers, now });
     expect(providers.messaging.sent).toHaveLength(sent);

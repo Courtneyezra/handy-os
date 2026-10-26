@@ -31,7 +31,7 @@ import {
   createFakeVoiceProvider,
 } from '@handy-os/comms/testing';
 import { CommunicationRecovery, PROPOSED_TEMPLATES, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -75,22 +75,7 @@ beforeAll(async () => {
   for (const business of [seeded.first, seeded.second])
     await setTestSetting(t.db, business, 'call.pool_numbers', ['+447700900996'], at);
   await withBusiness(t.db, seeded.first, async (scope) => {
-    const id = randomUUID();
-    await scope.tx.insert(schema.settings).values({
-      id,
-      businessId: scope.businessId,
-      key: 'call.ben_e164',
-      kind: 'value',
-      value: '+441632960811',
-      changedBy: actor,
-    });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      subjectId: id,
-      actor,
-      payload: { key: 'call.ben_e164' },
-      idempotencyKey: `test:${id}`,
-    });
+    await writeSetting(scope, { key: 'call.ben_e164', value: '+441632960811', by: actor });
   });
 });
 afterAll(() => t.close());
@@ -882,22 +867,7 @@ describe('production call-first', () => {
 
   it('holds a real-person question for Ben with no call promised once call-first is switched off', async () => {
     await withBusiness(t.db, seeded.second, async (scope) => {
-      const id = randomUUID();
-      await scope.tx.insert(schema.settings).values({
-        id,
-        businessId: scope.businessId,
-        key: 'call.first_enabled',
-        kind: 'switch',
-        value: false,
-        changedBy: actor,
-      });
-      await appendEvent(scope, {
-        type: 'setting.changed',
-        subjectId: id,
-        actor,
-        payload: { key: 'call.first_enabled' },
-        idempotencyKey: `test:${id}`,
-      });
+      await writeSetting(scope, { key: 'call.first_enabled', value: false, by: actor });
     });
     const phone = `+447700900${n++}`;
     const arrived = await write(phone, 'Is this a bot?', seeded.second);

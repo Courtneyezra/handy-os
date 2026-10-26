@@ -17,8 +17,11 @@ import { DeskBrief } from './screens/DeskBrief';
 import { DeskCisReturn } from './screens/DeskCisReturn';
 import { DeskException } from './screens/DeskException';
 import { DeskExceptions } from './screens/DeskExceptions';
+import { DeskAvailability } from './screens/DeskAvailability';
 import { DeskHandymen } from './screens/DeskHandymen';
+import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
+import { FounderSettings } from './screens/FounderSettings';
 import { FounderView } from './screens/FounderView';
 import { OpsConfig } from './screens/OpsConfig';
 import { OpsEvals } from './screens/OpsEvals';
@@ -172,6 +175,11 @@ function Screens({ me }: { me: MeView }) {
           </Gate>
         )}
       </Route>
+      <Route path="/founder/settings">
+        <Gate me={me} route="founderSettings">
+          <FounderSettings />
+        </Gate>
+      </Route>
       <Route path="/founder">
         <Gate me={me} route="founderView">
           <FounderView />
@@ -187,9 +195,21 @@ function Screens({ me }: { me: MeView }) {
           <DeskQuality />
         </Gate>
       </Route>
+      <Route path="/desk/handymen/:partyId/availability">
+        {({ partyId }) => (
+          <Gate me={me} route="deskHandymen">
+            <DeskAvailability partyId={partyId} />
+          </Gate>
+        )}
+      </Route>
       <Route path="/desk/handymen">
         <Gate me={me} route="deskHandymen">
           <DeskHandymen />
+        </Gate>
+      </Route>
+      <Route path="/desk/knowledge">
+        <Gate me={me} route="deskKnowledge">
+          <DeskKnowledge />
         </Gate>
       </Route>
       <Route path="/desk/item/:exceptionId">

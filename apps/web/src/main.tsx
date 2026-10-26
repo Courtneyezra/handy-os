@@ -10,7 +10,7 @@ import { StrictMode, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
 import { EnquireApp, enquiryBusinessIdOf } from './enquire/EnquireApp';
-import { QuoteApp, quoteTokenOf } from './quote/QuoteApp';
+import { quoteTokenOf } from './quote/token';
 import { chooseSession } from './session/choose';
 
 type Adapter = ComponentType<{ children: ReactNode }>;
@@ -35,6 +35,8 @@ const root = createRoot(document.getElementById('root')!);
 const quoteToken = quoteTokenOf(window.location.pathname);
 const enquiryBusinessId = enquiryBusinessIdOf(window.location.pathname);
 if (quoteToken) {
+  // The quote page loads on its own: its styles and animations never reach the signed-in app.
+  const { QuoteApp } = await import('./quote/QuoteApp');
   root.render(
     <StrictMode>
       <QuoteApp token={quoteToken} search={window.location.search} api={api} />

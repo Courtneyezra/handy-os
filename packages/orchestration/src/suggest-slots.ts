@@ -24,6 +24,7 @@ import {
   addDays,
   capacityOverDays,
   dayFits,
+  dayHalves,
   SLOT_CAPACITY_MIN,
   SLOT_TIMES,
   ukDay,
@@ -148,8 +149,21 @@ function plannedDrive(drive: Drive, order: readonly string[], base: string | nul
   return route.slice(1).reduce((total, id, index) => total + drive(route[index]!, id), 0);
 }
 
-function timeWindows(slot: SuggestedSlot['slot'], service: number): Array<[number, number]> {
-  return [[minuteOf(SLOT_TIMES[slot].start) * 60, minuteOf(SLOT_TIMES[slot].end) * 60 - service]];
+/** When a slot of his day runs, in seconds from midnight: his own morning or afternoon (`dayHalves`). */
+function timeWindows(
+  slot: SuggestedSlot['slot'],
+  service: number,
+  window: DayCapacity['window'],
+): Array<[number, number]> {
+  const halves = dayHalves(window);
+  const fixed = (part: SuggestedSlot['slot']) => ({
+    start: minuteOf(SLOT_TIMES[part].start),
+    end: minuteOf(SLOT_TIMES[part].end),
+  });
+  const am = halves.am ?? fixed('am');
+  const pm = halves.pm ?? fixed('pm');
+  const period = slot === 'am' ? am : slot === 'pm' ? pm : { start: am.start, end: pm.end };
+  return [[period.start * 60, period.end * 60 - service]];
 }
 
 /** One problem for the whole window: two routes a day (see `vroomIds`). */
@@ -174,11 +188,16 @@ export function windowProblem(
           skills: [vehicle],
           time_windows: (() => {
             const half = candidate.stops.find((stop) => stop.id === job.jobId)?.half;
-            if (half === 'am' || half === 'pm') return timeWindows(half, job.durationMinutes * 60);
-            if (half === 'day') return timeWindows('full_day', job.durationMinutes * 60);
-            if (!occupied.size) return timeWindows('full_day', job.durationMinutes * 60);
+            if (half === 'am' || half === 'pm')
+              return timeWindows(half, job.durationMinutes * 60, candidate.capacity.window);
+            if (half === 'day')
+              return timeWindows('full_day', job.durationMinutes * 60, candidate.capacity.window);
+            if (!occupied.size)
+              return timeWindows('full_day', job.durationMinutes * 60, candidate.capacity.window);
             return (['am', 'pm'] as const).flatMap((slot) =>
-              occupied.has(slot) || occupied.has('day') ? [] : timeWindows(slot, job.durationMinutes * 60),
+              occupied.has(slot) || occupied.has('day')
+                ? []
+                : timeWindows(slot, job.durationMinutes * 60, candidate.capacity.window),
             );
           })(),
         }),
@@ -189,7 +208,7 @@ export function windowProblem(
       location_index: index.get(NEW)!,
       service: jobMinutes * 60,
       skills: [vroomIds.withJob(i)],
-      time_windows: timeWindows(candidate.slot, jobMinutes * 60),
+      time_windows: timeWindows(candidate.slot, jobMinutes * 60, candidate.capacity.window),
     });
   });
   return { vehicles, jobs, matrices: { car: { durations: matrix } } };

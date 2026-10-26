@@ -1,9 +1,18 @@
-import type { PaymentOption, PricedLine } from '@handy-os/contracts';
+import {
+  DEFAULT_DEPOSIT_PERCENT,
+  DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+  type PaymentOption,
+  type PricedLine,
+} from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { and, eq, inArray } from 'drizzle-orm';
 import { allocate, portion, sumPence, toNearestPound } from './pence';
 
 /**
  * How a customer pays for a job: a deposit at acceptance and the balance at sign-off, or all of it
- * at acceptance for a discount. Pure rules: lines in, amounts out.
+ * at acceptance for a discount. Pure rules: lines and terms in, amounts out. The terms are the
+ * business's, read from its settings (`loadPaymentTerms`), and a checkout keeps the terms it was
+ * opened under.
  */
 export interface PaymentTerms {
   /** The share of the materials taken as deposit. */
@@ -14,21 +23,48 @@ export interface PaymentTerms {
   readonly payInFullDiscountBps: number;
 }
 
-/** Today's rules: all of the materials and 30% of the labour as deposit; 3% off for paying in full. */
-export const TODAYS_PAYMENT_TERMS: PaymentTerms = {
+export const DEPOSIT_PERCENT_SETTING = 'pricing.deposit_percent';
+export const PAY_IN_FULL_DISCOUNT_SETTING = 'pricing.pay_in_full_discount_percent';
+
+/** The terms a deposit share and a discount give: all of the materials always come with the deposit. */
+export const paymentTermsOf = (depositPercent: number, payInFullDiscountPercent: number): PaymentTerms => ({
   depositMaterialsBps: 10_000,
-  depositLabourBps: 3000,
-  payInFullDiscountBps: 300,
-};
+  depositLabourBps: Math.round(depositPercent * 100),
+  payInFullDiscountBps: Math.round(payInFullDiscountPercent * 100),
+});
+
+const percentWithin = (value: unknown, most: number, fallback: number): number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= most ? value : fallback;
+
+/**
+ * The business's payment terms as they stand: the one source of the terms a checkout is opened under
+ * and of the deposit a quote shows. A missing or unreadable row is the default.
+ */
+export async function loadPaymentTerms(scope: BusinessScope): Promise<PaymentTerms> {
+  const rows = await scope.tx
+    .select({ key: schema.settings.key, value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(
+        eq(schema.settings.businessId, scope.businessId),
+        inArray(schema.settings.key, [DEPOSIT_PERCENT_SETTING, PAY_IN_FULL_DISCOUNT_SETTING]),
+      ),
+    );
+  const stored = new Map(rows.map((row) => [row.key, row.value]));
+  return paymentTermsOf(
+    percentWithin(stored.get(DEPOSIT_PERCENT_SETTING), 100, DEFAULT_DEPOSIT_PERCENT),
+    percentWithin(stored.get(PAY_IN_FULL_DISCOUNT_SETTING), 20, DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT),
+  );
+}
 
 const grossOf = (lines: readonly PricedLine[], kind: PricedLine['kind']) =>
   sumPence(lines.filter((l) => l.kind === kind).map((l) => l.grossPence));
 
 /**
- * The deposit: all of the materials plus 30% of the labour, rounded to the pound. Never more than
+ * The deposit: the terms' share of the materials (all of them) plus their share of the labour, rounded to the pound. Never more than
  * the job comes to, which rounding could otherwise make it on a job of pennies.
  */
-export function depositFor(lines: readonly PricedLine[], terms: PaymentTerms = TODAYS_PAYMENT_TERMS): number {
+export function depositFor(lines: readonly PricedLine[], terms: PaymentTerms): number {
   const deposit = toNearestPound(
     portion(grossOf(lines, 'materials'), terms.depositMaterialsBps) +
       portion(grossOf(lines, 'labour'), terms.depositLabourBps),
@@ -37,12 +73,12 @@ export function depositFor(lines: readonly PricedLine[], terms: PaymentTerms = T
 }
 
 /**
- * The lines as charged when the customer pays in full: 3% off the price, taken from every line in
+ * The lines as charged when the customer pays in full: the terms' discount off the price, taken from every line in
  * proportion so that each line still carries its own VAT rate on what is actually paid for it.
  */
 export function payInFull(
   lines: readonly PricedLine[],
-  terms: PaymentTerms = TODAYS_PAYMENT_TERMS,
+  terms: PaymentTerms,
 ): { lines: PricedLine[]; discountPence: number } {
   const gross = lines.map((l) => l.grossPence);
   const discountPence = portion(sumPence(gross), terms.payInFullDiscountBps);
@@ -69,7 +105,7 @@ export interface PaymentPlan {
 export function paymentPlan(
   lines: readonly PricedLine[],
   option: PaymentOption,
-  terms: PaymentTerms = TODAYS_PAYMENT_TERMS,
+  terms: PaymentTerms,
 ): PaymentPlan {
   if (option === 'pay_in_full') {
     const discounted = payInFull(lines, terms);

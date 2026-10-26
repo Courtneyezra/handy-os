@@ -1,0 +1,164 @@
+// @vitest-environment jsdom
+/** The founder's settings, read only: grouped, where each value comes from, and its last change. */
+import type { FounderSettingsView } from '@handy-os/contracts';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { meAs, minutesAgo } from '../test/fixtures';
+import { answer, renderApp } from '../test/harness';
+
+function settings(): FounderSettingsView {
+  return {
+    groups: [
+      {
+        id: 'voice',
+        title: 'Voice and wording',
+        settings: [
+          {
+            id: 'emoji',
+            label: 'Emoji',
+            source: 'code',
+            signer: 'founder',
+            summary: 'A wave, a smile or a laugh where it fits',
+            facts: [],
+            edit: null,
+            lastChange: null,
+          },
+        ],
+      },
+      {
+        id: 'prices',
+        title: 'Quotes and prices',
+        settings: [
+          {
+            id: 'deposit',
+            label: 'Deposit',
+            source: 'set',
+            signer: 'ben',
+            summary: 'All of the materials and 35% of the labour; 3% off paid in full',
+            facts: [
+              { label: 'Deposit on labour', value: '35%' },
+              { label: 'Paid in full', value: '3% off' },
+            ],
+            edit: null,
+            lastChange: { by: 'Test Owner', at: minutesAgo(90), versions: 2 },
+          },
+        ],
+      },
+    ],
+  };
+}
+
+const owner = answer('me', meAs('owner', 'Test Owner'));
+
+describe('the founder’s settings', () => {
+  it('shows each setting in its group with where its value comes from', async () => {
+    renderApp({ at: '/founder/settings', answers: { ...owner, ...answer('founderSettings', settings()) } });
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    const voice = screen.getByRole('region', { name: 'Voice and wording' });
+    expect(within(voice).getByText('Emoji')).toBeInTheDocument();
+    expect(within(voice).getByText('Fixed for now')).toBeInTheDocument();
+    const prices = screen.getByRole('region', { name: 'Quotes and prices' });
+    expect(within(prices).getByText('Set by you')).toBeInTheDocument();
+    expect(
+      within(prices).getByText('All of the materials and 35% of the labour; 3% off paid in full'),
+    ).toBeInTheDocument();
+    // Read only: nothing on the page changes a setting.
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('opens a setting to its parts, who signs a change, and its last change', async () => {
+    renderApp({ at: '/founder/settings', answers: { ...owner, ...answer('founderSettings', settings()) } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show deposit' }));
+    expect(screen.getByText('Deposit on labour')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Ben co-signs\. Last changed .* by Test Owner; 2 in its history\./),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show emoji' }));
+    expect(screen.getByText(/Becomes a setting you can change in a later release\./)).toBeInTheDocument();
+  });
+
+  it('is offered to an admin, who may change settings, as well as the owner', async () => {
+    renderApp({
+      at: '/founder/settings',
+      answers: { ...answer('me', meAs('admin', 'Test Admin')), ...answer('founderSettings', settings()) },
+    });
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Settings' }).length).toBeGreaterThan(0);
+  });
+
+  it('changes the price card only through a preview of what it would do', async () => {
+    const edit = {
+      hourlyPence: 4_500,
+      minimumChargePence: 6_000,
+      materialsMarkupPercent: 27,
+      emergency: null,
+    };
+    const view = settings();
+    view.groups[1]!.settings.push({
+      id: 'price_card',
+      label: 'Price card',
+      source: 'default',
+      signer: 'founder',
+      summary: '£45 an hour, £60 minimum, 27% on materials',
+      facts: [],
+      edit,
+      lastChange: null,
+    });
+    const preview = {
+      previewKey: 'key-1',
+      changes: [{ label: 'Hourly rate', before: '£45', after: '£50' }],
+      quotes: [{ title: 'Hang a door', beforePence: 9_000, afterPence: 9_800 }],
+      notes: ['Quotes already sent keep their price.'],
+    };
+    let completePreview!: (value: typeof preview) => void;
+    const pendingPreview = new Promise<typeof preview>((resolve) => {
+      completePreview = resolve;
+    });
+    const { calls } = renderApp({
+      at: '/founder/settings',
+      answers: {
+        ...owner,
+        ...answer('founderSettings', view),
+        'POST /v1/founder/settings/price_card/preview': pendingPreview,
+        ...answer(
+          'founderSettingSave',
+          { ...view.groups[1]!.settings[1]!, source: 'set' },
+          { settingId: 'price_card' },
+        ),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show price card' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change price card' }));
+    const form = screen.getByRole('form', { name: 'Change price card' });
+    expect(within(form).queryByRole('button', { name: 'Make it live' })).not.toBeInTheDocument();
+    const hourly = within(form).getByLabelText('Hourly rate (pounds)');
+    await userEvent.clear(hourly);
+    await userEvent.type(hourly, '50');
+    await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+    await waitFor(() => expect(calls.some((call) => call.path.endsWith('/preview'))).toBe(true));
+    await userEvent.clear(hourly);
+    await userEvent.type(hourly, '60');
+    await act(async () => completePreview(preview));
+    expect(within(form).queryByRole('button', { name: 'Make it live' })).not.toBeInTheDocument();
+    await userEvent.clear(hourly);
+    await userEvent.type(hourly, '50');
+    await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+    expect(await within(form).findByText('£45 → £50')).toBeInTheDocument();
+    expect(within(form).getByRole('cell', { name: 'Hang a door' })).toBeInTheDocument();
+    await userEvent.type(within(form).getByLabelText('Why (optional, kept with the change)'), 'New rates');
+    await userEvent.click(within(form).getByRole('button', { name: 'Make it live' }));
+    const save = calls.find(
+      (call) => call.method === 'POST' && call.path.endsWith('/v1/founder/settings/price_card'),
+    );
+    expect(save?.body).toEqual({
+      edit: { ...edit, hourlyPence: 5_000 },
+      previewKey: 'key-1',
+      reason: 'New rates',
+    });
+    expect(calls.find((call) => call.path.endsWith('/preview'))?.body).toEqual({
+      ...edit,
+      hourlyPence: 5_000,
+    });
+  });
+});

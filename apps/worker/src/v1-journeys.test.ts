@@ -102,9 +102,15 @@ describe('the V1 journeys on the stub door', () => {
   );
 
   it('rings Ben after the web-form customer accepts the call offer', async () => {
-    const journey = loadV1Journeys().journeys.find((item) => item.id === 'web-form-lead')!;
-    const report = await playJourney(createV1Door(t.db, business, t.admin), journey);
-    expect(report.failures).toEqual([]);
+    const isolated = await createTestDatabase();
+    try {
+      const seeded = (await seedTestBusinesses(isolated.db)).first;
+      const journey = loadV1Journeys().journeys.find((item) => item.id === 'web-form-lead')!;
+      const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey);
+      expect(report.failures).toEqual([]);
+    } finally {
+      await isolated.close();
+    }
   }, 120_000);
 
   it('answers after Ben lifts a mistaken stop without model failures', async () => {

@@ -1,5 +1,6 @@
 /**
- * A notice to a handyman: an offer, a quote ready for him, or a change to a job he holds.
+ * A notice to a handyman: an offer, a quote ready for him, a change to a job he holds, or a
+ * customer booking and paying for one.
  *
  * It leaves through the one outbound gate. Channel and approved-template configuration are owned
  * by docs/deploy.md. The words are a lead, the job's title, the area, and a link into his app. Never
@@ -24,10 +25,12 @@ const FULL_POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i;
 const PRICE = /£|\bprice\b/i;
 
 const LEADS = {
-  offer: 'A job has been offered to you.',
+  // The offer clock is thirty working minutes (`DEFAULT_OFFER_TIMEOUT_MINUTES`, @handy-os/orchestration).
+  offer: 'A job has been offered to you. Please answer within 30 minutes.',
   quote_to_approve: 'A quote is ready for you to approve.',
   job_change: 'A job of yours has changed.',
   date_change: 'Your customer has changed the date.',
+  booked: 'A customer has booked your job.',
 } as const;
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
@@ -150,7 +153,7 @@ export async function notifyHandyman(
     const origin = await originOf(scope);
     const link = origin ? `${origin}/jobs/${notice.jobId}` : `/jobs/${notice.jobId}`;
     let lead: string = LEADS[notice.kind];
-    if (notice.kind === 'date_change') {
+    if (notice.kind === 'date_change' || notice.kind === 'booked') {
       const [booking] = await scope.tx
         .select({ days: schema.bookings.days, slot: schema.bookings.slot })
         .from(schema.bookings)
@@ -163,7 +166,10 @@ export async function notifyHandyman(
           ),
         );
       if (!booking) return { skip: 'no_job' as const };
-      lead = `Your job is now booked for ${bookingWords(booking.days, booking.slot)}.`;
+      lead =
+        notice.kind === 'booked'
+          ? `A customer has booked and paid: your job is booked for ${bookingWords(booking.days, booking.slot)}.`
+          : `Your job is now booked for ${bookingWords(booking.days, booking.slot)}.`;
     }
     const body = `${lead} ${facts.title ? `${facts.title} in ${facts.area}. ` : `In ${facts.area}. `}${link}`;
     if (!isSafeHandymanNotice(body)) return { skip: 'unsafe_notice' as const };

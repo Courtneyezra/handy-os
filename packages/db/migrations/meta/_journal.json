@@ -526,6 +526,69 @@
       "when": 1792738750215,
       "tag": "0074_loving_rage",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1792914772242,
+      "tag": "0075_contractor_quote_skin",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1792914772243,
+      "tag": "0076_abandoned_sabretooth",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1792914772244,
+      "tag": "0077_guard_knowledge_base",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1792934909946,
+      "tag": "0078_fearless_thanos",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1792934913136,
+      "tag": "0079_guard_setting_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1792937030388,
+      "tag": "0080_availability_exception_cleared",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1792950115572,
+      "tag": "0081_booking_starts_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1792967330022,
+      "tag": "0082_faithful_roulette",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1792967333344,
+      "tag": "0083_guard_setting_proposals",
+      "breakpoints": true
     }
   ]
 }

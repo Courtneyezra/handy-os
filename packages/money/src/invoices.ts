@@ -1,6 +1,7 @@
 import { serviceAddressOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
+  DATE_CHANGE_FEE_PENCE,
   PAYMENT_OPTIONS,
   PricedLine,
   isUuid,
@@ -24,7 +25,7 @@ import {
   TotalBelowPaidError,
 } from './errors';
 import { accountBalance, credit, debit, postEntry } from './ledger';
-import { paymentPlan, TODAYS_PAYMENT_TERMS, type PaymentTerms } from './payment-terms';
+import { loadPaymentTerms, paymentPlan, type PaymentTerms } from './payment-terms';
 import { pence, sumPence } from './pence';
 import { pricedLinesOfQuote, type QuotedLine } from './quote-lines';
 import { loadVatAccounting } from './settings';
@@ -39,6 +40,7 @@ export interface IssueInvoice {
   paymentOption: PaymentOption;
   issuedAt?: Date;
   by: Actor;
+  /** The terms the customer accepted under (a checkout's own); the business's as they stand when absent. */
   terms?: PaymentTerms;
 }
 
@@ -89,7 +91,7 @@ export async function issueInvoice(scope: BusinessScope, input: IssueInvoice): P
     );
   if (live) throw new InvoiceExistsError(input.jobId);
 
-  const plan = paymentPlan(parsed.data, input.paymentOption, input.terms ?? TODAYS_PAYMENT_TERMS);
+  const plan = paymentPlan(parsed.data, input.paymentOption, input.terms ?? (await loadPaymentTerms(scope)));
   const totals = lineTotals(plan.lines, await loadVatAccounting(scope));
   const cisInScope = jobWithinCis(plan.lines);
   const [last] = await scope.tx
@@ -483,7 +485,7 @@ export async function addLateDateChangeFee(
     .from(events)
     .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, key)));
   if (seen) return;
-  const lines = [...invoice.lines, pricedLine('reschedule_fee', 'fee', 1500)];
+  const lines = [...invoice.lines, pricedLine('reschedule_fee', 'fee', DATE_CHANGE_FEE_PENCE)];
   const totals = lineTotals(lines, await loadVatAccounting(scope));
   const paid = await paidSoFar(scope, invoice.id);
   await scope.tx

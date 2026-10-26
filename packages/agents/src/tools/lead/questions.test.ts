@@ -199,7 +199,9 @@ describe('the questions still open', () => {
         expect(
           (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c))).refused,
         ).toMatch(/never ask whether that is everything/);
-      const ctx = toolContext(c, { ports: { facts: () => [], gate: () => ({ pass: true, missing: [] }) } });
+      const ctx = toolContext(c, {
+        ports: { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) },
+      });
       expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
       expect(ctx.effects).toContainEqual(expect.objectContaining({ kind: 'transition', to: 'ready' }));
     },
@@ -567,7 +569,7 @@ describe('the guards over open questions', () => {
     });
     const ctx = toolContext(c, {
       ports: {
-        facts: () => [],
+        knowledge: () => [],
         gate: (brief, lc) => {
           const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
           return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
@@ -613,7 +615,7 @@ describe('the guards over open questions', () => {
     });
     const ctx = toolContext(c, {
       ports: {
-        facts: () => [],
+        knowledge: () => [],
         gate: (brief, lc) => {
           const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
           return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
@@ -669,7 +671,7 @@ describe('a price asked while scoping is open', () => {
   const PROMISE =
     "Lovely, just the one door then. We'll get it priced up from what you've told us and send the quote over.\n\nIf you can send a photo of the door, that'd help us price it.";
   const gatePort = {
-    facts: () => [],
+    knowledge: () => [],
     gate: (b: LeadBrief, lc: LeadCase) => {
       const result = gate(GATE_TAXONOMY, { ...b, questionsAsked: lc.questionsAsked });
       return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
@@ -796,7 +798,7 @@ describe('the one question after the postcode', () => {
       settledQuestions: ['q2.1'],
     });
   const ports = {
-    facts: () => [],
+    knowledge: () => [],
     gate: (brief: LeadBrief, lc: LeadCase) => {
       const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: lc.questionsAsked });
       return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };

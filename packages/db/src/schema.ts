@@ -96,7 +96,12 @@ import {
   ROLES,
   SENDER_CHANNELS,
   SETTING_KINDS,
+  SETTING_PROPOSAL_STATUSES,
   SKU_KINDS,
+  KB_ENTRY_STATUSES,
+  KB_FACT_CHECKS,
+  KB_TOPICS,
+  KB_VERSION_STATUSES,
   MATERIAL_GROUPS,
   MATERIAL_SUPPLIERS,
   MATERIAL_IMPORT_SOURCES,
@@ -633,6 +638,12 @@ export const contractorProfiles = pgTable(
     radiusMiles: doublePrecision('radius_miles').notNull(),
     /** The business's rating of his work, 1 to 5. Null until somebody rates him: the matcher reads the middle. */
     rating: doublePrecision('rating'),
+    /**
+     * His quote skin (ruling 45): the photo and the short introduction the customer's quote page
+     * shows for him once he has accepted the job. Each null until the business sets it.
+     */
+    photoUrl: text('photo_url'),
+    intro: text('intro'),
     updatedBy: text('updated_by').notNull(),
     updatedAt: at('updated_at').notNull().defaultNow(),
   },
@@ -647,6 +658,11 @@ export const contractorProfiles = pgTable(
       sql`${t.rating} is null or (${t.rating} >= 1 and ${t.rating} <= 5)`,
     ),
     check('contractor_profiles_base_check', sql`(${t.baseLatitude} is null) = (${t.baseLongitude} is null)`),
+    check('contractor_profiles_photo_check', sql`${t.photoUrl} is null or ${t.photoUrl} ~ '^https?://'`),
+    check(
+      'contractor_profiles_intro_check',
+      sql`${t.intro} is null or char_length(${t.intro}) between 1 and 400`,
+    ),
   ],
 );
 
@@ -736,10 +752,15 @@ export const availabilityExceptions = pgTable(
     endTime: text('end_time'),
     setBy: text('set_by').notNull(),
     setAt: at('set_at').notNull().defaultNow(),
+    /** Set when the typed day is taken back: the standing week decides the day again. Rows are never deleted. */
+    clearedBy: text('cleared_by'),
+    clearedAt: at('cleared_at'),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     within('availability_exceptions_party_fk', [t.businessId, t.partyId], [parties.businessId, parties.id]),
+    isActor('availability_exceptions_cleared_by_check', t.clearedBy),
+    check('availability_exceptions_cleared_check', sql`(${t.clearedAt} is null) = (${t.clearedBy} is null)`),
     unique('availability_exceptions_day_key').on(t.businessId, t.partyId, t.day),
     isTimeOfDay('availability_exceptions_start_check', t.startTime),
     isTimeOfDay('availability_exceptions_end_check', t.endTime),
@@ -1790,6 +1811,13 @@ export const bookings = pgTable(
     heldAt: at('held_at').notNull(),
     /** When an unpaid hold stops counting. */
     holdExpiresAt: at('hold_expires_at').notNull(),
+    /**
+     * When the visit starts: the morning, afternoon or full day of his own hours on its first day,
+     * kept when the place is given (held, moved, imported) so a later change to his diary cannot
+     * move it. Older rows are backfilled through the resolver; unresolved starts remain null.
+     * Legacy fallback policy belongs to packages/scheduling/README.md.
+     */
+    startsAt: at('starts_at'),
     confirmedAt: at('confirmed_at'),
     releasedAt: at('released_at'),
     releasedReason: text('released_reason', { enum: BOOKING_RELEASE_REASONS }),
@@ -1980,6 +2008,79 @@ export const settings = pgTable(
 );
 
 /**
+ * Every value a setting has held, in order: written by the one settings writer (`writeSetting`) with
+ * the change itself, never updated, so who set what and when, and why, can always be read back.
+ */
+export const settingVersions = pgTable(
+  'setting_versions',
+  {
+    id: id(),
+    businessId: businessId(),
+    settingId: uuid('setting_id').notNull(),
+    key: text('key').notNull(),
+    version: integer('version').notNull(),
+    value: jsonb('value').notNull(),
+    reason: text('reason'),
+    changedBy: text('changed_by').notNull(),
+    /** Who co-signed the change, where it needed a co-sign (`setting_proposals`); null otherwise. */
+    cosignedBy: text('cosigned_by'),
+    changedAt: at('changed_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('setting_versions_setting_fk', [t.businessId, t.settingId], [settings.businessId, settings.id]),
+    unique('setting_versions_number').on(t.businessId, t.settingId, t.version),
+    check('setting_versions_version_check', sql`${t.version} > 0`),
+    check('setting_versions_reason_check', sql`${t.reason} is null or length(${t.reason}) between 1 and 500`),
+    isActor('setting_versions_changed_by_check', t.changedBy),
+    check(
+      'setting_versions_cosigned_by_check',
+      sql`${t.cosignedBy} is null or (${t.cosignedBy} ~ '^party:' and ${t.cosignedBy} <> ${t.changedBy})`,
+    ),
+  ],
+);
+
+/**
+ * A founder setting change waiting for its co-sign (the captain's answer D8): the value asked for in
+ * the settings page's terms, the value it replaces, and what its preview showed. One waits per setting
+ * at a time; a newer one withdraws it. It goes live only when someone other than the person who asked
+ * co-signs it, and only while the setting still holds the value it replaces.
+ */
+export const settingProposals = pgTable(
+  'setting_proposals',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The founder setting (`FOUNDER_SETTINGS` in @handy-os/contracts). */
+    settingId: text('setting_id').notNull(),
+    signer: text('signer', { enum: ['ben', 'second_signer'] }).notNull(),
+    edit: jsonb('edit').notNull(),
+    base: jsonb('base').notNull(),
+    preview: jsonb('preview').notNull(),
+    reason: text('reason'),
+    status: text('status', { enum: SETTING_PROPOSAL_STATUSES }).notNull().default('pending'),
+    proposedBy: text('proposed_by').notNull(),
+    proposedAt: at('proposed_at').notNull().defaultNow(),
+    decidedBy: text('decided_by'),
+    decidedAt: at('decided_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    uniqueIndex('setting_proposals_pending_key')
+      .on(t.businessId, t.settingId)
+      .where(sql`${t.status} = 'pending'`),
+    oneOf('setting_proposals_status_check', t.status, SETTING_PROPOSAL_STATUSES),
+    oneOf('setting_proposals_signer_check', t.signer, ['ben', 'second_signer']),
+    isActor('setting_proposals_proposed_by_check', t.proposedBy),
+    check(
+      'setting_proposals_reason_check',
+      sql`${t.reason} is null or length(${t.reason}) between 1 and 500`,
+    ),
+    check('setting_proposals_decided_check', sql`(${t.status} = 'pending') = (${t.decidedAt} is null)`),
+  ],
+);
+
+/**
  * The lead agent's state config (@handy-os/desk, `putStateConfig`): one row per lead state, holding
  * the instruction block, the tools mounted, the budgets and the nudge schedule the agent works under
  * in that state. The entries are written in the repository and reviewed like code, then synced here;
@@ -2009,6 +2110,98 @@ export const stateConfig = pgTable(
     check('state_config_tool_budget_check', sql`${t.toolBudget} between 1 and 20`),
     check('state_config_question_budget_check', sql`${t.questionBudget} between 0 and 20`),
     isActor('state_config_changed_by_check', t.changedBy),
+  ],
+);
+
+// ---------------------------------------------------------------- knowledge base
+
+/**
+ * The knowledge base (@handy-os/desk `knowledge-base.ts`; rulings 11, 182, 267): one row per question
+ * the business answers about itself. Its words are its versions; the entry carries what it answers,
+ * its topic (which decides who signs it) and whether the agents read it at all.
+ */
+export const knowledgeBaseEntries = pgTable(
+  'knowledge_base_entries',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The short id an agent cites for a fact it took from this entry. */
+    key: text('key').notNull(),
+    topic: text('topic', { enum: KB_TOPICS }).notNull(),
+    /** The customer's question the entry answers, as Ben wrote it. */
+    question: text('question').notNull(),
+    status: text('status', { enum: KB_ENTRY_STATUSES }).notNull(),
+    /** Where the entry came from: the rulings, the website, or the desk. */
+    source: text('source').notNull(),
+    /** A seeded draft's facts must be checked before it can be approved. */
+    factCheck: text('fact_check', { enum: KB_FACT_CHECKS }).notNull().default('not_needed'),
+    /** What to check: where the entry's sources disagree. */
+    factCheckNote: text('fact_check_note'),
+    createdBy: text('created_by').notNull(),
+    createdAt: createdAt(),
+    changedBy: text('changed_by').notNull(),
+    changedAt: at('changed_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('knowledge_base_entries_key').on(t.businessId, t.key),
+    oneOf('knowledge_base_entries_topic_check', t.topic, KB_TOPICS),
+    oneOf('knowledge_base_entries_status_check', t.status, KB_ENTRY_STATUSES),
+    oneOf('knowledge_base_entries_fact_check_check', t.factCheck, KB_FACT_CHECKS),
+    // Approved words always passed their fact check, when they needed one.
+    check(
+      'knowledge_base_entries_checked_check',
+      sql`not (${t.status} = 'approved' and ${t.factCheck} = 'needed')`,
+    ),
+    check('knowledge_base_entries_key_check', sql`${t.key} ~ '^[a-z][a-z0-9_]{1,47}$'`),
+    isActor('knowledge_base_entries_created_by_check', t.createdBy),
+    isActor('knowledge_base_entries_changed_by_check', t.changedBy),
+  ],
+);
+
+/**
+ * One version of an entry's words. At most one draft waits and at most one is approved at a time;
+ * approving a draft supersedes the approved words, which stay as history.
+ */
+export const knowledgeBaseVersions = pgTable(
+  'knowledge_base_versions',
+  {
+    id: id(),
+    businessId: businessId(),
+    entryId: uuid('entry_id').notNull(),
+    /** From 1, in the order the versions were written. */
+    version: integer('version').notNull(),
+    question: text('question').notNull(),
+    words: text('words').notNull(),
+    status: text('status', { enum: KB_VERSION_STATUSES }).notNull(),
+    writtenBy: text('written_by').notNull(),
+    writtenAt: at('written_at').notNull().defaultNow(),
+    approvedBy: text('approved_by'),
+    approvedAt: at('approved_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'knowledge_base_versions_entry_fk',
+      [t.businessId, t.entryId],
+      [knowledgeBaseEntries.businessId, knowledgeBaseEntries.id],
+    ),
+    unique('knowledge_base_versions_version').on(t.businessId, t.entryId, t.version),
+    uniqueIndex('knowledge_base_versions_one_draft')
+      .on(t.businessId, t.entryId)
+      .where(sql`${t.status} = 'draft'`),
+    uniqueIndex('knowledge_base_versions_one_approved')
+      .on(t.businessId, t.entryId)
+      .where(sql`${t.status} = 'approved'`),
+    oneOf('knowledge_base_versions_status_check', t.status, KB_VERSION_STATUSES),
+    check('knowledge_base_versions_version_check', sql`${t.version} >= 1`),
+    isActor('knowledge_base_versions_written_by_check', t.writtenBy),
+    isActor('knowledge_base_versions_approved_by_check', t.approvedBy),
+    // A draft has no approver; approved words, current or superseded, always have one.
+    check(
+      'knowledge_base_versions_approval_check',
+      sql`(${t.status} = 'draft') = (${t.approvedBy} is null) and (${t.approvedBy} is null) = (${t.approvedAt} is null)`,
+    ),
   ],
 );
 

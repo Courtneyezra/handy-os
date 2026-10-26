@@ -1225,6 +1225,17 @@ has already rung or prefers text; a yes rings Ben through the bridge; a no or no
 is not offered again unless they ask. The rest of answer 264 (emojis, the postcode last, "Any questions, happy to answer")
 stands. The offer to every new enquiry is SUPERSEDED by answer 270: a call only where it helps.
 
+**267. A knowledge base we can edit, read by the agents (builds answers 11, 168, 182 and 184).** Captain, 25 Oct 2026, asked
+whether the agents had a knowledge base or RAG and how best to plug one in: "Yes but we need to build the knowledge base we
+can edit." The recommended design his answer accepted: every approved entry goes into the agents' instructions (cached, so
+cheap); the agent names the entry a business fact came from, and a check confirms that entry exists and is approved before
+the message goes out; only approved entries reach the agents, drafts never do; RAG or vector search is not needed at this
+size. Ben writes and signs the entries on his desk, seeded by us (answer 11), as fully as possible (answer 168), signed by
+topic (answers 140, 182, 226, 249), the price-rise explanation among them (answer 184). Two further words of his, the same
+day: "Seed knowledge base from old conversations too, details stripped but we need to fact check it", then, reversing it,
+"We wouldnt seed this old conversation data as its not accurate." The seed is the business facts these rulings record and the
+old website's public copy only, and a seeded draft is approved only once its facts are checked.
+
 **268. One extra question after the postcode is fine.** Captain, 25 Oct 2026, on the golden-conversation tuning, asked
 whether one more question after the customer gives their postcode (gate access, or a hidden detail the price turns on) is
 acceptable: "One extra question after the postcode is fine". Once the postcode is in and scoping is otherwise done, Ben

@@ -33,6 +33,7 @@ export {
   type PlaceCallResult,
 } from './call-bridge';
 export {
+  CALL_SETTING_KEYS,
   DEFAULT_CALL_SETTINGS,
   DEFAULT_CALL_VOICE,
   DEFAULT_CUSTOMER_MISSED_TEXT,
@@ -47,8 +48,10 @@ export {
 export { isPoolLine, poolLineFor, poolLineOf } from './pool-lines';
 export {
   HANDYMAN_MESSAGE_TEMPLATES,
+  HANDYMAN_PHOTO_REQUEST,
   HANDYMAN_THREAD_BANNER,
   liveAssigneeOf,
+  PHOTO_REQUEST_TEMPLATE,
   readHandymanThread,
   sendHandymanMessage,
   type HandymanSendInput,

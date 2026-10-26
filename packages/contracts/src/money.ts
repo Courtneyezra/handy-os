@@ -297,6 +297,14 @@ export interface MonthlyCisStatementDocument {
   payments: CisStatementPaymentRecord[];
 }
 
+/**
+ * Moving a booked date (rulings 136, 230): free until the booked visit is this close, then the late
+ * fee. Read by the scheduling rule that charges it, the invoice line that bills it and the knowledge
+ * base's words that tell a customer about it, so the three never disagree.
+ */
+export const DATE_CHANGE_FREE_HOURS = 24;
+export const DATE_CHANGE_FEE_PENCE = 1500;
+
 /** What a balance notice can fill a WhatsApp template's variables with. */
 export const INVOICE_TEMPLATE_FIELDS = ['number', 'balance', 'due_on', 'pay_url'] as const;
 export type InvoiceTemplateField = (typeof INVOICE_TEMPLATE_FIELDS)[number];
@@ -315,6 +323,11 @@ export type InvoiceWhatsAppTemplate = z.infer<typeof InvoiceWhatsAppTemplate>;
  * The settings money reads, each with the shape of its value. Rates that the business chooses or
  * HMRC assigns to it live here, in the settings table, and never in code.
  */
+/** The share of the labour taken as deposit, as a percentage, until the business sets `pricing.deposit_percent`. */
+export const DEFAULT_DEPOSIT_PERCENT = 30;
+/** What paying in full takes off, as a percentage, until the business sets `pricing.pay_in_full_discount_percent`. */
+export const DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT = 3;
+
 export const MONEY_SETTINGS = {
   /** How a VAT-registered business accounts for it. Unset means standard accounting. */
   'vat.scheme': z.enum(REGISTERED_VAT_SCHEMES),

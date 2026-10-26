@@ -312,6 +312,13 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   status, including after a newer held edit is declined. Pending refreshes, including those queued
   on approval, follow successor versions created before they run.
 
+  On the customer's first quote-link open, or when a Flex or Relax tier has no suggested day
+  still available, `quote.flex_renew` asks the worker for fresh suggestions. Only in-flight work
+  is deduplicated; renewal can recur on the same day. `renewQuoteFlexDays` writes only to the
+  standing version and preserves prices. The page indicates that dates are refreshing; when no
+  bookable dates remain it raises a no-bookable-dates card for Ben, cleared when dates return.
+  Covered by `apps/api/src/booking-diary.test.ts`.
+
   An assignee change clears the old days and queues `quote.refresh_flex` to regenerate suggestions
   for the new handyman. Both paths record `quote.flex_options_set` through the price writer.
   A tier list without Pick a Day at full price, or with a premium on any tier but Priority, is refused. This is what the customer's date choice
@@ -479,10 +486,12 @@ its lines when it is priced, so a run never moves a price a customer has seen.
   price. The actor run is limited to what is left, through its `maxResults` and Apify's own
   `maxItems` and `maxTotalChargeUsd`, so Apify stops it there. When nothing is left the crawl ends,
   completed, with `stoppedBy: spend_cap`. The steps it did not reach keep their prices.
-- **The markup** is not a materials setting. It is one flat 27% on the cost ex VAT, set in the pricing
-  engine's `pricing.materials_margin_percent` and the default rate card's `materialsMarkupBps`
-  (`quoting.rate_card`) for legacy rate-card pricing. Quote-agent drafts use the price card
-  described [above](#the-quote-agents-draft-wp5); a handyman's card does not set their customer markup.
+- **The markup** is not a materials setting. It is one business percentage on the cost ex VAT, held once in
+  `pricing.materials_margin_percent`: the engine prices with it, and the price card and the default
+  rate card (`quoting.price_card`, `quoting.rate_card`) take it when they are read, so a stored card
+  cannot carry a markup of its own and the setter refuses one (`settings-registry.test.ts`). A
+  handyman's own card does not set the customer's markup. The [pricing schema and defaults](src/settings.ts)
+  own its supported range and default.
 - **Proof.** `src/materials/materials.test.ts` covers the crawl (cadence, resuming an interrupted
   crawl without pricing anything twice, leaving the unreached items alone, the spend cap, failed
   and stopped actor runs, polling), the trade price list, the settings, the allow list and what the

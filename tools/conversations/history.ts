@@ -209,7 +209,7 @@ export function seedClient(step: () => SeedStep): ModelClient {
           })),
           missing: [],
         };
-      if (call.system === QUOTE_AGENT_SYSTEM)
+      if (call.system.startsWith(QUOTE_AGENT_SYSTEM))
         return {
           lines: s.lines.map((l) => ({
             line_key: null,
@@ -236,7 +236,7 @@ export function seedClient(step: () => SeedStep): ModelClient {
       // Quoting's own fake answers the engine's requests, read with the schema they asked for.
       if (
         call.role === 'specialist' &&
-        call.system !== QUOTE_AGENT_SYSTEM &&
+        !call.system.startsWith(QUOTE_AGENT_SYSTEM) &&
         call.system !== EXTRACTION_SYSTEM &&
         !call.user.startsWith('Customer:')
       )

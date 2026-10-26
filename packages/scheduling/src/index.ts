@@ -17,6 +17,7 @@
  */
 export {
   blockDate,
+  clearTypedDay,
   importStandingDay,
   setStandingDay,
   setTypedDay,
@@ -33,12 +34,14 @@ export {
   holdSlot,
   JobAlreadyBookedError,
   loadJobBooking,
+  lockDiary,
   NoDayError,
   recordImportedBooking,
   releaseHold,
   rewalkBooking,
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
+  workOnClosingDays,
   type BookingRow,
   type ConfirmedBooking,
   type HeldSlot,
@@ -46,6 +49,7 @@ export {
   type ImportedBooking,
   type ImportedBookingResult,
   type RewalkResult,
+  type WorkOnClosingDay,
 } from './bookings';
 export { easterSunday, englandBankHolidays, isEnglandBankHoliday } from './bank-holidays';
 export {
@@ -72,10 +76,13 @@ export {
   type CapacityQuery,
 } from './resolver';
 export {
+  dayHalves,
   HALF_DAYS,
+  halfCapacity,
   SLOT_CAPACITY_MIN,
   SLOT_TIMES,
   timeRangeCoversSlot,
+  type DayPeriod,
   type DayWindow,
   type HalfDay,
   type SlotType,
@@ -111,6 +118,8 @@ export { nextCallbackSlots, bookCallback, dueCallback, remindCallback, type Call
 export { CALL_TASK_URGENCY, callTaskDue, outOfCallHours, raiseCallTask } from './call-task';
 export {
   bookedStart,
+  bookingStart,
+  backfillBookingStarts,
   lateDateChangeFee,
   dateChangePicker,
   holdDateChange,

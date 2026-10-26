@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { beginInboundCall, receiveMessage, sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { agentActor, partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -114,23 +114,8 @@ describe('speed to lead', () => {
       overdue: false,
     });
     await withBusiness(t.db, seeded.first, async (scope) => {
-      const id = randomUUID();
       const key = 'call.speed_to_lead_minutes';
-      await scope.tx.insert(schema.settings).values({
-        id,
-        businessId: scope.businessId,
-        key,
-        value: 3,
-        kind: 'value',
-        changedBy: systemActor('test'),
-      });
-      await appendEvent(scope, {
-        type: 'setting.changed',
-        subjectId: id,
-        actor: systemActor('test'),
-        payload: { key },
-        idempotencyKey: `speed:${id}`,
-      });
+      await writeSetting(scope, { key, value: 3, by: systemActor('test') });
     });
     expect((await read()).find((lead) => lead.conversationId === received.conversationId)).toMatchObject({
       overdue: true,

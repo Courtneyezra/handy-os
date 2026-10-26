@@ -37,7 +37,7 @@ import { holdItem, releaseItem, openCaseFileOf, saveCaseFile, listOpenExceptions
 import { workDeskQueue } from './desk-worker';
 import { deskInputGuard } from './desk-currentness';
 import { leadScopedTurn } from './lead-agent';
-import { createWorker } from './queue';
+import { createWorker, type QueueHandlers, type QueueWork } from './queue';
 import type { Desk } from '@handy-os/agents';
 import { createDeskGate } from './desk-gate';
 
@@ -1157,8 +1157,9 @@ it('retries released work through the queue with fresh input after an overlappin
     clock: now,
     retryDelayMs: () => 1000,
     handlers: {
-      'case.released': (work) => run(work.payload.caseFileId, work.payload.itemId),
-    },
+      'case.released': (work: QueueWork<'case.released'>) =>
+        run(work.payload.caseFileId, work.payload.itemId),
+    } as Partial<QueueHandlers> as QueueHandlers,
   });
   expect((await worker.runDue()).retried).toBe(1);
   expect(answered).toEqual([]);

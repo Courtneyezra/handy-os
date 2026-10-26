@@ -18,7 +18,7 @@ repository. Read it in this order, then start on the work packages.
 4. The three confirmed tensions in `PRD.md` (Ben's after-the-fact review, Flex as first cut, the 15-minute callback target) are decisions, not debates.
 5. Follow the repository data-protection rules in `AGENTS.md` and the [eval data rules](EVALS.md#9-data-rules) for fixtures.
 6. Follow [EVALS.md section 6](EVALS.md#6-harness) for the PR and nightly gate requirements, including credentials and label mode, and the [evals guide](../../packages/evals/README.md#the-spend-cap-and-the-run-lock) for the shared spend guard.
-7. Prompts, taxonomies, the facts file, discount tiers and state config are data in the repository, reviewed like code, and every change runs the eval suites.
+7. Prompts, taxonomies, the facts file, discount tiers and state config are data in the repository, reviewed like code, and every change runs the eval suites. The exception is a founder setting changed in the app (`FOUNDER_SETTINGS` in `packages/contracts`; the captain's answer D1, 25 Oct 2026): the repository holds its default, and the founder's change goes live only after its automatic preview has run on that value, a deterministic re-price for a price and a replay of the golden conversations it affects for anything the agents say.
 
 ## Order of work
 

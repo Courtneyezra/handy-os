@@ -13,6 +13,8 @@ import { randomUUID } from 'node:crypto';
 import {
   APPROVED_TEMPLATES,
   APPROVED_TEMPLATE_SETTING,
+  KB_TOPIC_TABLE,
+  KNOWLEDGE_BASE_SEED,
   refuseProductionHost,
   systemActor,
   type EventPayload,
@@ -26,6 +28,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { withBusiness, type Database } from './client';
 import { appendEvent } from './events';
+import { writeSetting } from './settings';
 import * as s from './schema';
 import { FIXTURE_SKUS } from './sku-fixtures';
 
@@ -619,25 +622,30 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { partyId: erasedPartyId },
     );
 
-    const templateSettingId = randomUUID();
-    await tx.insert(s.settings).values({
-      id: templateSettingId,
-      businessId,
-      key: APPROVED_TEMPLATE_SETTING,
-      value: APPROVED_TEMPLATES,
-      changedBy: SEED,
-    });
-    await record('setting.changed', templateSettingId, { key: APPROVED_TEMPLATE_SETTING });
-
-    const settingId = randomUUID();
-    await tx.insert(s.settings).values({
-      id: settingId,
-      businessId,
+    await writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value: APPROVED_TEMPLATES, by: SEED });
+    const { settingId } = await writeSetting(scope, {
       key: 'matching.offer_timeout_minutes',
       value: 30,
-      changedBy: SEED,
+      by: SEED,
     });
-    await record('setting.changed', settingId, { key: 'matching.offer_timeout_minutes' });
+    // A founder setting change that waited for Ben's co-sign and was declined, so the table is seeded
+    // like every other and nothing waits in a test's queue.
+    const settingProposalId = randomUUID();
+    await tx.insert(s.settingProposals).values({
+      id: settingProposalId,
+      businessId,
+      settingId: 'deposit',
+      signer: 'ben',
+      edit: { labourPercent: 40, payInFullPercent: 3 },
+      base: { labourPercent: 30, payInFullPercent: 3 },
+      preview: { changes: [{ label: 'Deposit on labour', before: '30%', after: '40%' }], notes: [] },
+      proposedBy: SEED,
+      status: 'declined',
+      decidedBy: SEED,
+      decidedAt: new Date('2026-10-01T09:00:00Z'),
+    });
+    await record('setting.proposed', settingProposalId, { settingId: 'deposit', signer: 'ben' });
+    await record('setting.proposal_decided', settingProposalId, { settingId: 'deposit', status: 'declined' });
 
     // The lead agent's entry for scoping in chat, so the table is seeded like every other. The
     // repository's own entries are synced over it by version (@handy-os/desk, `syncStateConfig`).
@@ -655,6 +663,50 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       changedBy: SEED,
     });
     await record('state_config.set', stateConfigId, { state: 'chat_scoping', version: 1 });
+
+    // The knowledge base's repository seed, so Ben's page shows its drafts on a dev database and the
+    // bench. The same rows @handy-os/desk `loadKnowledgeBaseSeed` writes: a draft each, approved only
+    // where a ruling signed the words; a loader run over the seeded business adds nothing.
+    for (const item of KNOWLEDGE_BASE_SEED.entries) {
+      const entryId = randomUUID();
+      const versionId = randomUUID();
+      await tx.insert(s.knowledgeBaseEntries).values({
+        id: entryId,
+        businessId,
+        key: item.key,
+        topic: item.topic,
+        question: item.question,
+        status: item.approvedBy ? 'approved' : 'draft',
+        source: item.source,
+        factCheck: item.factCheck ?? 'not_needed',
+        factCheckNote: item.factCheckNote ?? null,
+        createdBy: SEED,
+        changedBy: SEED,
+      });
+      await record('knowledge_base_entry.created', entryId, {
+        topic: item.topic,
+        status: item.approvedBy ? 'approved' : 'draft',
+        factCheck: item.factCheck ?? 'not_needed',
+      });
+      await tx.insert(s.knowledgeBaseVersions).values({
+        id: versionId,
+        businessId,
+        entryId,
+        version: 1,
+        question: item.question,
+        words: item.words,
+        status: item.approvedBy ? 'approved' : 'draft',
+        writtenBy: SEED,
+        ...(item.approvedBy ? { approvedBy: SEED, approvedAt: new Date() } : {}),
+      });
+      await record(
+        item.approvedBy ? 'knowledge_base_version.approved' : 'knowledge_base_version.drafted',
+        versionId,
+        item.approvedBy
+          ? { entryId, version: 1, signs: KB_TOPIC_TABLE[item.topic].signs }
+          : { entryId, version: 1 },
+      );
+    }
 
     // One stored drive, between two sectors, so the table is seeded like every other. Not a door.
     const travelTimeId = randomUUID();

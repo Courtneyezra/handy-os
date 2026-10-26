@@ -40,16 +40,18 @@ the property.
 Also in V1, from the same definition and the 6 October additions:
 
 - The offer chain. The system suggests a handyman from skills, area and availability. He accepts or
-  declines. No answer in the set time goes to the next handyman, then to Ben. The timeout is 30 minutes
-  in working hours. Outside those hours the clock waits until 8am. Declining is free.
+  declines. No answer in the set time goes to the next handyman, then to Ben. The timeout is 30 working
+  minutes by default, set per business by `matching.offer_timeout_minutes` (see the
+  [offer clock](packages/orchestration/README.md)). Outside those hours the clock waits until 8am. Declining is free.
 - A suggested day for each handyman: jobs grouped by area, shown as a timeline, with his day total
   against a £200 aim. He accepts or declines the offers.
 - A job sheet before he sets off: photos, scope, and the materials to bring or pick up.
 - Ben's tools, kept light: one ranked queue (unassigned jobs, quotes outside the limits, complaints,
-  refunds up to £250), a simple recruit and vet and onboard pipeline, and a quality check of
-  completed-work photos with a rework flag. Ben does not do jobs. A refund above £250 goes to the founder.
+  refunds within the business limit), a simple recruit and vet and onboard pipeline, and a quality check of
+  completed-work photos with a rework flag. Ben does not do jobs. Refund authority follows the [business limit](packages/desk/README.md#escalations-failed-payments-anomalies-and-refund-reasons).
 - The founder's view: each week, demand and conversion (enquiries, quote-to-booking rate, response
   times); each month, quality and growth (reviews, rework, repeat customers, the handyman roster).
+  The [Settings tab](apps/web/README.md#founder-settings) shows the current business rules and supports previewed changes.
 - Homeowners in Nottingham first. The current three handymen come onto the app and through V1 before
   anyone new is recruited. Derby waits until there are enough handymen there.
 - Customer contact follows the [channel and masking rules](packages/comms/README.md). The handyman's
@@ -75,7 +77,7 @@ These are the choices from the prototype review. The variants that were not chos
 
 | Choice                          | What to design                                                                                                                                              |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Quote page                      | The existing contextual quote page, iterated. The date is on the quote. One button books and pays the deposit.                                              |
+| Quote page                      | The existing contextual quote page, iterated. The date is on the quote. One button books and pays the chosen amount.                                        |
 | Offer                           | One offer fills the handyman's screen, with the 30-minute clock.                                                                                            |
 | Time                            | Plus and minus buttons, in easy fixed steps. The old plus-or-minus 25% rule is being replaced by small fixed steps. The final figures are open (section 6). |
 | Suggested day                   | A timeline. The day total is shown against the £200 aim. The total is his pay.                                                                              |
@@ -132,7 +134,7 @@ later rebook or recommend us.
    that quote.
 5. **H5 Picks a date and pays the deposit** ([S2](docs/design/v1-screens.html#S2B)). Real free slots from
    that handyman's diary sit on the quote. One button books the chosen slot and pays the deposit. The
-   slot is held while the payment goes through. The deposit amount is open (section 6).
+   slot is held while the payment goes through. See [the money guide](packages/money/README.md) for deposit terms.
 6. **H6 Gets a confirmation** ([S3](docs/design/v1-screens.html#S3)). Who is coming and when, on WhatsApp
    and on the same link, now a tracker. The day-of questions appear here (ruling 257). Journey
    `booked-job-questions`: questions about the day, what is included and how to pay are answered from
@@ -178,7 +180,7 @@ the job's details or to report extra work.
 1. **M1 An offer lands** ([S4](docs/design/v1-screens.html#S4A)). A notification, then one card: the job,
    the area, the photos, the time, what he earns, and the clock. The customer's price is not on it.
 2. **M2 Accepts or declines** ([S4](docs/design/v1-screens.html#S4A)). Two buttons. Declining costs him
-   nothing. Silence for 30 working minutes passes the job on.
+   nothing. Silence until the [offer clock expires](packages/orchestration/README.md) passes the job on.
 3. **M3 Checks the draft** ([S5](docs/design/v1-screens.html#S5B), [S5-C](docs/design/v1-screens.html#S5C)).
    Plus and minus move each task's time in fixed steps. Materials come from the price list, or from a
    receipt photo if the item is missing. The engine sets the price. He sees his pay.
@@ -212,7 +214,7 @@ going fine, gather one decision from several screens, or do the scoping, matchin
    time the handyman wants, his reason, the photos. Ben approves a time and the materials. The engine
    prices. He does not type a price.
 5. **B5 A complaint or a refund** ([S10](docs/design/v1-screens.html#S10A)). The complaint, the job, the
-   photos and the options. Up to £250 he decides. Above that the card says it is with the founder.
+   photos and the options. Within the business limit he decides. Above that the card says it is with the founder.
    Ruling 248: a held item chases Ben after 2 hours and the founder after 4, counted from when the item
    arrived, in Monday to Friday 8am to 6pm.
 6. **B6 Checks completed work.** Completion photos next to the scope. Pass, or flag rework and the same
@@ -238,7 +240,7 @@ Sets the rules: rulings, pricing policy, recruitment, expansion. Does not work t
 2. **F2 Where people drop out** ([S12](docs/design/v1-screens.html#S12)). The funnel from enquiry to booking,
    and by channel. Every number opens the jobs behind it.
 3. **F3 What only the founder can answer** ([S12](docs/design/v1-screens.html#S12)). Questions the rules do
-   not cover, and refunds above £250. Each one is asked once, then written into the rulings.
+   not cover, and refunds above the business limit. Each one is asked once, then written into the rulings.
 4. **F4 Monthly.** Reviews, rework, repeat customers and the handyman roster. A tab on
    [S12](docs/design/v1-screens.html#S12). Not drawn.
 
@@ -366,10 +368,11 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Purpose.** Show the fixed price and take the booking. One visit, one payment.
 - **Who.** The homeowner, from the link in S1. The same page, iterated, is the updated quote in S13-B.
 - **Shown.** The business mark. One fixed price and a line for each job, with a way to see what the
-  line includes. The handyman's name, that his identity and insurance have been checked, and his rating.
+  line includes. The accepting handyman's name and configured profile, with trust claims only where recorded.
   Real slots from his diary (day and arrival window) and how long the job takes. One button that names
-  the chosen slot and the deposit. The balance, in words, under the button. A guarantee line.
-- **Actions.** Pick a slot, including more dates over the next three weeks. Book and pay the deposit.
+  the chosen slot and amount due. Any remaining balance, in words, under the button. A guarantee line.
+- **Actions.** Pick a slot, including more dates over the next three weeks. Choose deposit then balance
+  or pay in full, and book and pay. [The money guide](packages/money/README.md#the-rules) owns payment terms.
   Ask a question (back into the thread). Ask to change something (a revision, journey `quote-revision`).
 - **Empty.** The diary has no bookable slot. The quote still shows. No date and no timing is invented.
   The gap goes to Ben (ruling 144).
@@ -378,6 +381,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   or pick another slot. A failed payment does not take the deposit twice. If the service address is
   missing, the page asks her to send it in the conversation before booking and paying; see the
   [address check](packages/desk/README.md#fresh-enquiry-projection).
+- **No photos.** See the [customer quote guide](apps/web/README.md) for the price assumptions
+  and contact options.
 - **Expired.** She has opened the quote and the lock has lapsed (rulings 142 and 153). The page says it
   has expired. Nothing is reissued on its own. If a reissue is asked for, it happens once and the price
   is five per cent higher. A quote that was never opened does not expire. A delay on our side holds the
@@ -490,7 +495,7 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Error.** Accept or decline did not go through. The offer is still his, the clock is unchanged, and he can try again.
   Notice delivery and Ben's queue when a notice cannot send are described in
   [deployment guidance](docs/deploy.md#what-is-ready-and-what-is-not).
-- **Expired.** The 30 working minutes have passed. The screen says it has gone to the next handyman.
+- **Expired.** The [offer clock](packages/orchestration/README.md) has run out. The screen says it has gone to the next handyman.
   Accept is gone.
 - **Waiting.** Outside working hours the clock is paused and the screen says it starts at 8am. The offer is still his.
 - **Rules.** Offer timeout from the V1 definition. Area only until the job is booked. See the
@@ -517,6 +522,8 @@ and is counted ("1 of 2"). It does not appear beside the first.
   comes back to him it is a new offer (S4).
 - **Waiting.** He has asked Ben for more time. The quote stays with Ben. The customer still sees the
   holding line. When Ben decides, the handyman is told and, if Ben approves, the quote goes to the customer.
+- **No photos.** See the [web app guide](apps/web/README.md) for the description-only review
+  and assumption checks.
 - **Further state.** At the last upward step the plus control is inactive and "Ask Ben" is on the task.
 - **Rules.** Ruling 261 (he changes inputs, the engine sets the price, Ben takes what is outside the
   limits). The captain's later decision replaces the plus-or-minus 25% band with fixed steps. The step
@@ -761,17 +768,20 @@ does not sit in Needs me.
   Each card: rank, the kind of item (complaint, unassigned, quote out of range, quality check), how
   long it has waited, what happened, why it stopped, and the common actions. A quality card can
   summarise several photo checks and name receipts waiting. A footer for items with the founder.
-- **Actions.** From a card, the common decision (send the handyman back, refund inside the £250 limit,
+- **Actions.** From a card, the common decision (send the handyman back, refund inside the business limit,
   offer a job again, assign by hand, open the exception). Open S11 for anything that needs more than the card.
 - **Empty.** Nothing needs him. The fine-jobs count remains, so an empty queue looks deliberate.
 - **Loading.** The list is refreshing. Ranks already on screen stay put until the new order is ready.
 - **Error.** The list did not load. Retry. A decision that did not save stays on the card and says it did not save.
 - **Expired.** A waited item does not fall off. At 2 hours and 4 hours the chase in ruling 248 is the escalation, not a reason to hide the card.
 - **Waiting.** Every card is a wait. The time-waiting is part of the rank.
-- **Rules.** One list. He does not watch healthy jobs. Refunds to £250 are his. Above that, the founder.
+- **Rules.** One list. He does not watch healthy jobs. Refunds within the business limit are his. Above that, the founder.
   Receipts join the quality check and do not hold a job up. Ranking is by how long the customer has
   waited and how much is at stake.
 - **Chosen variant.** One ranked list. A grouped layout was the variant not chosen.
+
+Ben also edits the [knowledge base](packages/desk/README.md#the-knowledge-base) from the desk’s
+Knowledge base tab (`/desk/knowledge`).
 
 #### S11 — One exception
 
@@ -785,7 +795,7 @@ does not sit in Needs me.
   figures sit beside the times so Ben can see the effect. The action is to approve a time, or hold at
   the limit. He does not type a price.
 - **Actions.** Approve the asked time. Hold at the limit. Call the handyman. For a complaint card that
-  grew into this screen: the remedy he is allowed, up to £250, or send it to the founder.
+  grew into this screen: the remedy he is allowed, within the business limit, or send it to the founder.
 - **Empty.** Not used. He arrived from a card that has the context.
 - **Loading.** Photos and the comparison are arriving. The decision buttons wait until the comparison is there.
 - **Error.** The decision did not save. The quote has not gone to the customer. He can try again.
@@ -855,7 +865,7 @@ it Done with a note; quote review or release clears the reminder.
 ### Founder view
 
 The weekly numbers are the page. Monthly is a tab. He does not get Ben's queue as his home screen. A
-refund above £250 and a question the rules do not cover are the only job-level items that arrive here,
+refund above the business limit and a question the rules do not cover are the only job-level items that arrive here,
 and each one is asked once.
 
 #### S12 — Weekly
@@ -867,15 +877,17 @@ and each one is asked once.
 - **Shown.** The week. Enquiries, quote-to-booking rate, and response times (first reply, and enquiry
   to quote), each against the week before. The funnel from enquiry to scoped, quoted, accepted, booked,
   with the largest drop named. The same counts by channel. Handymen: the share of offers the first
-  handyman took, how long offers take to answer, how many quotes went as drafted, how many things
-  needed Ben. A "needs a ruling" card, and any refund above £250.
-- **Actions.** Switch to Monthly. Tap any figure or funnel row and see the jobs behind it. Open a ruling question or a refund above £250 and record the decision.
+  handyman took, how long offers take to answer, how many quotes went as drafted, how many went with
+  no photos or video from the customer, how many things needed Ben. The no-media rate counts each
+  job once, at its first successful quote delivery in the period, against customer media recorded by
+  that delivery; approvals and failed sends do not count. A "needs a ruling" card, and any refund above the business limit.
+- **Actions.** Switch to Monthly. Tap any figure or funnel row and see the jobs behind it. Open a ruling question or a refund above the business limit and record the decision.
 - **Empty.** A week with no enquiries shows zeros and the comparison, not a fake funnel.
 - **Loading.** The numbers are being counted. Last week's figures can stay up, labelled as last week, until this week is ready.
 - **Error.** A figure that cannot be counted is left blank with "not available". It is not replaced with a guess.
 - **Expired.** The week has ended. The page is that week, and he can move to the next. Figures do not change after the week closes.
 - **Waiting.** A ruling question is unanswered. It stays on the card until it is written into the rulings.
-- **Rules.** He does not work the daily queue. A refund up to £250 stays with Ben. Every number opens its jobs.
+- **Rules.** He does not work the daily queue. A refund within the business limit stays with Ben. Every number opens its jobs.
 - **Chosen variant.** The three headline numbers, then the funnel, then the channels, then the handymen, then the rulings. Drawn for the week.
 
 #### Monthly — not drawn (F4)
@@ -1250,8 +1262,8 @@ This decides whether S13-A ends on "Send to her" or "Send to Ben", and whether S
 ### How long she waits between scoping and the quote
 
 S1 shows one holding line, and in the example about three quarters of an hour while a handyman accepts
-and approves. No target is set. The chain can be two handymen at 30 working minutes each, and then
-Ben, and outside working hours each clock waits until 8am. The founder view already counts "enquiry
+and approves. No target is set. The chain can wait for two handymen's
+[offer clocks](packages/orchestration/README.md), and then Ben. The founder view already counts "enquiry
 to quote" (S12), so whatever the target is, that number is how it will be seen.
 
 What is not decided: the acceptable wait, what she is told if it runs long, and whether a second
@@ -1260,12 +1272,9 @@ together and will send it here." She is not chased in that gap.
 
 ### Deposit size
 
-The captain was asked how big the deposit is and chose "something else", with no note. The prototype keeps a
-placeholder figure on the book-and-pay button and shows the balance underneath. S2, S3, S13-B and S14
-all repeat that pair of figures, so they have to stay in step.
-
-The options left open on the prototype: a percentage of the price, a flat fee, enough to cover the
-materials, or something else. The button's job is settled either way. One press books the slot and pays the deposit.
+The deposit is all of the materials plus 30% of the labour by default, set per business by
+`pricing.deposit_percent`, with `pricing.pay_in_full_discount_percent` for paying in full. See
+[the money guide](packages/money/README.md) for the terms. One press books the slot and pays the deposit.
 
 ### Handyman pay and materials
 

@@ -332,6 +332,21 @@ describe('POST /v1/jobs/:jobId/messages', () => {
     expect(providers.messaging.sent).toHaveLength(before);
   });
 
+  it('sends his ask for photos from the quote screen as its fixed words', async () => {
+    const response = await post(
+      seeded.first.jobId,
+      { preset: 'ask_for_photos', idempotencyKey: 'ask_for_photos:test' },
+      'handyman',
+      { providers },
+    );
+    expect(response.status).toBe(200);
+    expect(HandymanMessageResult.parse(await response.json())).toMatchObject({
+      outcome: 'sent',
+      channel: 'whatsapp',
+      body: 'Could you send us a few photos or a short video of the job? Just reply here. If you send a video, talk us through what needs doing.',
+    });
+  });
+
   it('falls back to SMS when she is not on WhatsApp, only from the job’s masked pool number', async () => {
     providers.messaging.failNext('whatsapp', seeded.first.customerPhone, 63003);
     const before = providers.messaging.sent.length;

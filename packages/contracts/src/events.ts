@@ -73,6 +73,7 @@ import {
   PAYOUT_REVERSAL_REASONS,
   REFUND_REASONS,
 } from './exceptions';
+import { KB_ENTRY_STATUSES, KB_FACT_CHECKS, KB_SIGNERS, KB_TOPICS } from './knowledge-base';
 import { LEAD_STATES } from './lead-agent';
 import { ROLES } from './roles';
 import type { Actor } from './actors';
@@ -150,6 +151,10 @@ export const DOMAIN_TABLES = [
   'state_config',
   'masked_sessions',
   'material_imports',
+  'knowledge_base_entries',
+  'knowledge_base_versions',
+  'setting_versions',
+  'setting_proposals',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -419,9 +424,43 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, day, isAvailable: z.boolean() }),
   },
+  'availability.exception_cleared': {
+    subject: 'availability_exceptions',
+    version: 1,
+    payload: z.strictObject({ partyId: id, day }),
+  },
   'availability.date_blocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
   'availability.date_unblocked': { subject: 'blocked_dates', version: 1, payload: z.strictObject({ day }) },
-  'setting.changed': { subject: 'settings', version: 1, payload: z.strictObject({ key: z.string().min(1) }) },
+  /**
+   * A business setting has a new value (`writeSetting` in @handy-os/db). Version 2 added the number
+   * of the value in the key's history (`setting_versions`); a version 1 event names the key alone.
+   */
+  'setting.changed': {
+    subject: 'settings',
+    version: 2,
+    payload: z.strictObject({ key: z.string().min(1), version: z.number().int().positive().optional() }),
+  },
+  /** A founder setting change asked for, waiting for its co-sign. The value stays in the row. */
+  'setting.proposed': {
+    subject: 'setting_proposals',
+    version: 1,
+    payload: z.strictObject({ settingId: z.string().min(1), signer: z.enum(['ben', 'second_signer']) }),
+  },
+  /** A waiting change co-signed (and made live), declined, withdrawn by a newer one, or gone stale. */
+  'setting.proposal_decided': {
+    subject: 'setting_proposals',
+    version: 1,
+    payload: z.strictObject({
+      settingId: z.string().min(1),
+      status: z.enum(['approved', 'declined', 'withdrawn', 'stale']),
+    }),
+  },
+  /** One value in a setting's history, written with the change that made it. The value stays in the row. */
+  'setting.version_recorded': {
+    subject: 'setting_versions',
+    version: 1,
+    payload: z.strictObject({ key: z.string().min(1), version: z.number().int().positive() }),
+  },
   'consent.recorded': {
     subject: 'consents',
     version: 1,
@@ -491,6 +530,7 @@ export const EVENT_REGISTRY = {
       unansweredSince: id.optional(),
       inboundSequence: z.number().int().nonnegative().optional(),
       postCallFollowup: z.boolean().optional(),
+      mediaReplyRequired: z.boolean().optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),
       candidateJobIds: z.array(id).optional(),
@@ -591,6 +631,71 @@ export const EVENT_REGISTRY = {
     subject: 'state_config',
     version: 1,
     payload: z.strictObject({ state: z.enum(LEAD_STATES), version: z.number().int().min(1) }),
+  },
+  /**
+   * The knowledge base (@handy-os/desk `knowledge-base.ts`). The question and the words are in the
+   * rows, never here: the event says which entry or version changed and to what state.
+   */
+  'knowledge_base_entry.created': {
+    subject: 'knowledge_base_entries',
+    version: 1,
+    payload: z.strictObject({
+      topic: z.enum(KB_TOPICS),
+      status: z.enum(KB_ENTRY_STATUSES),
+      factCheck: z.enum(KB_FACT_CHECKS),
+    }),
+  },
+  /** A person checked a seeded entry's facts: it may now be approved. */
+  'knowledge_base_entry.fact_checked': {
+    subject: 'knowledge_base_entries',
+    version: 1,
+    payload: z.strictObject({ from: z.enum(KB_FACT_CHECKS) }),
+  },
+  /** An entry's question or topic was changed. */
+  'knowledge_base_entry.changed': {
+    subject: 'knowledge_base_entries',
+    version: 1,
+    payload: z.strictObject({ topic: z.enum(KB_TOPICS) }),
+  },
+  /** An entry's draft was approved: its words are the ones the agents read from now. */
+  'knowledge_base_entry.approved': {
+    subject: 'knowledge_base_entries',
+    version: 1,
+    payload: z.strictObject({ versionId: id, version: z.number().int().min(1) }),
+  },
+  /** An entry was retired: no agent reads it again unless a new draft of it is approved. */
+  'knowledge_base_entry.retired': {
+    subject: 'knowledge_base_entries',
+    version: 1,
+    payload: z.strictObject({ from: z.enum(KB_ENTRY_STATUSES) }),
+  },
+  /** A draft of an entry's words was written: the first, or a new one beside the approved words. */
+  'knowledge_base_version.drafted': {
+    subject: 'knowledge_base_versions',
+    version: 1,
+    payload: z.strictObject({ entryId: id, version: z.number().int().min(1) }),
+  },
+  /** A draft still waiting was rewritten in place. */
+  'knowledge_base_version.revised': {
+    subject: 'knowledge_base_versions',
+    version: 1,
+    payload: z.strictObject({ entryId: id, version: z.number().int().min(1) }),
+  },
+  /** A draft was approved, by a signer of its topic's kind (or, for a seed row, by the ruling that signed it). */
+  'knowledge_base_version.approved': {
+    subject: 'knowledge_base_versions',
+    version: 1,
+    payload: z.strictObject({
+      entryId: id,
+      version: z.number().int().min(1),
+      signs: z.enum(KB_SIGNERS),
+    }),
+  },
+  /** Approved words a later approval replaced. They stay as history. */
+  'knowledge_base_version.superseded': {
+    subject: 'knowledge_base_versions',
+    version: 1,
+    payload: z.strictObject({ entryId: id, version: z.number().int().min(1), byVersionId: id }),
   },
   // The outbound gate (@handy-os/comms). A send is a pending turn first, then one of these.
   'turn.send_unknown': {

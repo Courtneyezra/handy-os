@@ -1,6 +1,6 @@
 # @handy-os/web
 
-The web app. Ben works his queue, reads the 8am brief and the handymen, the founder reads the week,
+The web app. Ben works his queue, reads the 8am brief and the handymen, the founder reads the week and manages settings,
 the handyman answers offers, checks quotes and works his day, and the customer has the quote page, the
 tracker and the web form:
 
@@ -37,6 +37,12 @@ tracker and the web form:
   Stored assumptions appear on each line; stored exclusions appear under **Not included** on the
   review document. Empty notes are hidden. The edit limits and read-only rates are owned by
   [the quoting guide](../../packages/quoting/README.md#the-handymans-envelope).
+  With no customer photo or video he can open, a banner says he is quoting from the description and
+  offers **Ask for photos** (successful asks are deduplicated per quote version; see
+  [the comms guide](../../packages/comms/README.md) for the shut-window path), and the review asks him
+  to tick every assumption, or the line itself where it states none, before **Send quote** or
+  **Ask Ben** is active. The ticks are not saved. Proved by `QuoteApproval.test.tsx` and the iPhone
+  journey.
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. Changes outside his steps go to Ben first. If an edited
   draft's pay preview fails, current
@@ -128,7 +134,18 @@ tracker and the web form:
   sit on Quality (`/desk/quality`) as well as the queue; their payout approval requirements are in
   [the money guide](../../packages/money/README.md#the-balance-invoice). Handymen
   (`/desk/handymen`) lists who can be offered work, their latest HMRC verification and recorded bank
-  payees. **Record HMRC verification** records HMRC’s answer after verification outside Handy;
+  payees. **Working days and days off** opens `/desk/handymen/:partyId/availability`:
+  Ben ticks working weekdays, enters hours and chooses **Confirm working week** to vouch for them
+  in his name. **Add a day** records a day off or a one-off working day with its own hours;
+  **Take back** makes that date follow the standing week again. Dates can be changed from today
+  up to a year ahead. If a change closes a day with held or booked Handy work, the panel names
+  the jobs before saving. **Keep the Handy job** saves the diary change with the work still in place;
+  **Ask Ben to move it** also raises a date clash. **Change nothing** cancels the change.
+  The panel shows who confirmed the week, flags an old confirmation and previews
+  the next two weeks after bookings and payment holds. The handyman's own availability screen is
+  not built yet. The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity)
+  owns how those hours become customer slots.
+  **Record HMRC verification** records HMRC’s answer after verification outside Handy;
   legal name and address must already be on the tax profile. **Record bank payee** takes the bank’s
   payee reference after setting him up in that bank, never a sort code or account number; a new
   reference replaces the active one for that bank. **Monthly CIS return** (`/desk/cis-return`), linked
@@ -162,38 +179,57 @@ tracker and the web form:
   card, also with a reason; [the money guide](../../packages/money/README.md#the-rules)
   owns the accounting effect and separate bank recovery requirement.
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
-  approved quote, the assigned handyman's name, the dates his diary can offer, and takes the deposit
-  in one step.
+  approved quote, the dates the assigned handyman's diary can offer, and books with payment in one step.
+  It is a port of the old system's contextual quote, markup and classes included, with Tailwind scoped
+  to the page (`tailwind.config.js`, `src/quote/tailwind.css`); the quote app loads only on a quote
+  link. It wears the skin of the handyman who accepted the job (ruling 45): his first name, and his
+  photo and introduction where his profile has them; with no handyman yet it is the business's own.
+  The parity checklist, the screenshot pairs and every unavoidable difference are in
+  [the port record](../../docs/quote-page-port/README.md).
+  - A quote priced before the customer sent any photo or video shows **This price assumes** in the
+    price column, with the kept jobs' assumptions, the line that a change on the day is agreed before
+    extra work, and **Add photos to confirm your price**. This opens the business's WhatsApp chat
+    when the customer has a phone and business WhatsApp is configured; otherwise it opens the
+    business email inbox when the customer has email and a sender inbox is configured. With neither
+    route, the page says **Call us or reply to describe it.** There is no upload page or SMS photo
+    link. Media received after approval replaces the photo action with **Thanks, we have your photos.**
   - A first visit opens with the loading animation, then an eligible welcome gift offer before the
     quote. The customer can pick one gift or continue without it. This browser remembers the opening
     and gift choice for the link when local storage is available; return visits go to the quote.
     The quote leads with its plain-English explanation, where it has one.
   - A selected gift appears as a £0 line and can be removed. If the kept work falls below the gift
-    floor, it is paused until the floor is met again. Active gift minutes count in the displayed
-    visit duration and availability preview. Eligibility and checkout rules belong to the
+    floor, it is paused until the floor is met again. Active gift and selected service-option minutes
+    count in the displayed visit duration and availability preview. Eligibility and checkout rules belong to the
     [API guide](../api/README.md#the-customers-choices-wp7); the port's sources and classification
     are in [the provenance record](../../docs/quote-flow-provenance.md).
-  - The customer approves or declines each unanswered line, and the last kept line cannot be declined.
+  - The customer crosses off any unanswered line to save it for another visit (declining it), and the
+    last kept line cannot be crossed off.
     Recorded answers remain fixed when a revision adds new lines.
-  - Where the quote offers date tiers, the customer picks Priority (while the diary has a day in its
-    reach, at its premium), Pick a Day, Flex (Most popular, the default) or Relax, then that tier's
-    days. Priority books only once the customer ticks the express request to start inside the
+  - Where the quote offers date tiers, they are tiles under "When suits you?", in the old card's
+    "Flexible" style: Pick a Day, Flex (Most popular, the default), Relax and Priority (while the diary
+    has a day in its reach, at its premium). The date grid shows the chosen tier's days: one date and
+    its part for Pick a Day and Priority, up to the tier's number of dates for Flex, none for Relax. Priority books only once the customer ticks the express request to start inside the
     14-day cancellation period (`EARLY_START_REQUEST`).
   - Selection previews refresh dates for the kept work and cache prices by quote version. A refreshed
     quote drops selected keys that no longer exist; a refused checkout refreshes partial prices and
     availability. Proved by `QuoteChoice.test.tsx`.
-  - The price shown is the API's for the lines kept at that tier. Their place is held while they pay,
-    and the deposit confirms it.
-  - **Add to your visit** lists the priced service options the API offers: a photo report, tenant
+  - The price shown is the API's for the lines kept at that tier. The customer chooses deposit then
+    balance or pay in full;
+    [the money guide](../../packages/money/README.md#the-rules) owns the payment terms.
+    Their place is held while they pay, and payment confirms it. An in-progress checkout shows its
+    recorded payment choice and amount; the [API guide](../api/README.md#the-customers-choices-wp7)
+    owns that response contract.
+  - **Add to your visit**, the old card's dashed slot under the jobs, opens to the priced service options the API offers: a photo report, tenant
     liaison, a guaranteed arrival window and key collection, each at the business's one price. A
     percentage is shown as words until the API prices the choice; adding or removing one asks the API
     for the total, the deposit and the days again. The options chosen are booked with the visit and
     shown afterwards as lines added to it. Proved by `ServiceOptions.test.tsx`; the rules are the
     [API guide](../api/README.md#the-customers-choices-wp7)'s.
   - Once booked, the job status reads approved, booked, on the way and complete. "Message us" asks the
-    business to WhatsApp them from its own number.
+    business to WhatsApp them from its own number. The paid card also offers calendar, call and policy
+    actions, described in [the port record](../../docs/quote-page-port/README.md#accepted-differences).
   - Proved by [the choice tests](src/quote/QuoteChoice.test.tsx) and the iPhone lane. The API rules are
-    in [the API guide](../api/README.md#the-customers-choices-wp7). The balance is said under the button. There is no pay-later option. Once booked, the
+    in [the API guide](../api/README.md#the-customers-choices-wp7). Any remaining balance is said under the button. There is no pay-later option. Once booked, the
     same link is the tracker (who is coming, when, and how far the visit has got), then the place extra
     work is accepted or declined (its scope list omits declined lines), then the finished work and
     the balance. Beside the price and on the finished job, one short note explains what booking
@@ -206,13 +242,49 @@ tracker and the web form:
     screen is for.
 - **The founder's week** (`/founder`), for whoever may manage the business: the last closed week and
   month against the one before. A figure this record cannot count says it is not available. A refund
-  that takes the job past Ben's £250, or one Ben moved there, is listed there; paying it stays with
+  that takes the job past Ben's configured limit, or one Ben moved there, is listed there; paying it stays with
   the provider.
 
 **Stuck work** (`/desk/queue`) lists exhausted queued work, newest first, with its attempt counts,
 last error and payload identifiers. It offers no retry action. The
 [screen regression](src/screens/DeskDeadLetters.test.tsx) covers the list and empty state;
 [the worker guide](../worker/README.md#durable-workflows-dbos-transact) owns the exhaustion policy.
+
+## Founder settings
+
+The **Settings** tab (`/founder/settings`) is available to people with `settings.manage`
+(owner and admin). Expand a row to see its details, signer, and latest change's actor, time and
+history count. Autonomy includes the `autonomy.level:*` family and its history. The page distinguishes
+stored values, defaults and controls still fixed in code. The
+[catalogue](../../packages/contracts/src/settings.ts) owns the groups and entries.
+
+Use **Change**, then **Preview**, to edit the price card (including emergency rates and materials
+markup), date-option prices, welcome-gift controls, service-option prices and availability, or Ben's
+refund limit. Deposit, handyman pay share, service area and cancellation terms also have previewed
+editors. Pick postcode districts on the service-area map or enter additional districts in its text
+field; the cancellation editor previews the generated customer line. Review the effects and
+optionally give a reason. Settings the founder decides alone offer **Make it live**; the others
+submit a change for a co-sign. Editing a value invalidates its preview; if another save changed the
+setting, preview again. Changes take effect without a pull request and enter the setting's history.
+The [desk guide](../../packages/desk/README.md#founder-setting-changes-waiting-for-a-co-sign)
+owns the co-sign rules. Pending changes appear on Settings and in Ben's exceptions queue, where an
+eligible signer can select **Co-sign and make it live** or **Decline**.
+
+Price-card previews replay recent eligible quotes, using a worked quote when none can be replayed,
+and include an emergency labour example when an emergency rate is set. Date and service options
+use worked prices. Sent quotes retain their base price and date options; changed service options
+and their prices apply to every quote not yet booked, including sent quotes. Welcome-gift previews
+count recent quotes meeting the amount threshold, rather than simulating full eligibility. Refund
+previews compare requests from the last 90 days under each limit, including earlier refunds on each
+job; they describe what would have needed the founder.
+
+[Screen coverage](src/screens/FounderSettings.test.tsx) and
+[API coverage](../api/src/routes.test.ts) exercise the view, previews, saves and access checks.
+
+The agents' house rules (voice, emoji, call offer, hours and work we cover), including the £300
+quote-call offer and call-offer criteria, remain staged for PR4 after messaging round 2. The bot
+line is edited and signed on the desk's Knowledge base page; the
+[knowledge-base guide](../../packages/desk/README.md#the-knowledge-base) owns its approval rules.
 
 ## Ben's call facts
 

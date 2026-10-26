@@ -12,14 +12,15 @@
  *   5. a bank holiday shuts a day only the standing week would have opened: he works one by typing
  *      the day in;
  *   6. the standing week opens a day only where somebody vouched for it;
- *   7. the window must cover a half day for that half to count;
+ *   7. his hours are split into a morning and an afternoon (`dayHalves`), each holding what its
+ *      length allows, up to a half day;
  *   8. what is already booked, or held for a customer who is paying, comes off the half it takes.
  */
 import { isEnglandBankHoliday } from './bank-holidays';
 import {
   HALF_DAYS,
   SLOT_CAPACITY_MIN,
-  timeRangeCoversSlot,
+  halfCapacity,
   type DayWindow,
   type HalfDay,
   type SlotType,
@@ -84,13 +85,13 @@ export function resolveDay(facts: DayFacts, now: Date): DayCapacity {
   const { window } = offer;
   const hour = day === today ? ukParts(now).hour : -1;
   const cutoff: Record<HalfDay, number> = { am: SAME_DAY_AM_CUTOFF_HOUR, pm: SAME_DAY_PM_CUTOFF_HOUR };
+  const room = halfCapacity(window);
   const freeMinutes = { am: 0, pm: 0 };
   for (const half of HALF_DAYS) {
     if (hour >= cutoff[half]) continue;
-    if (!timeRangeCoversSlot(window.startTime, window.endTime, half)) continue;
     // What is booked or held comes off the half it takes. Diary items of his own come off here too
     // when that table exists (plan 3.5).
-    freeMinutes[half] = Math.max(0, SLOT_CAPACITY_MIN[half] - (facts.taken?.[half] ?? 0));
+    freeMinutes[half] = Math.max(0, room[half] - (facts.taken?.[half] ?? 0));
   }
   return { day, offered: freeMinutes.am + freeMinutes.pm > 0, basis: offer.basis, window, freeMinutes };
 }

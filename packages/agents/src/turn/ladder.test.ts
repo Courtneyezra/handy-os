@@ -36,7 +36,10 @@ const ACTIONS = {
   },
   business_facts: {
     trigger: 'inbound',
-    uses: [{ name: 'business_facts', input: { topic: 'insurance' } }, reply('Yes, we are fully insured.')],
+    uses: [
+      { name: 'business_facts', input: { topic: 'insurance' } },
+      reply('We carry public liability insurance. [kb:insurance]'),
+    ],
   },
   'transition.not_serviceable': {
     trigger: 'inbound',
@@ -47,7 +50,15 @@ const ACTIONS = {
 function turn(action: keyof typeof ACTIONS, level: AutonomyLevel, reads: string[] = []) {
   const { trigger, uses } = ACTIONS[action];
   const ports: LeadPorts = {
-    facts: () => [{ key: 'insurance', answer: 'We carry public liability insurance.' }],
+    knowledge: () => [
+      {
+        versionId: 'insurance-v1',
+        key: 'insurance',
+        topic: 'insurance',
+        question: 'Are you insured?',
+        words: 'We carry public liability insurance.',
+      },
+    ],
     // Only the action under test is moved; every other stands at its launch level.
     autonomy: (asked) => {
       reads.push(asked);
@@ -118,8 +129,9 @@ describe('the autonomy ladder in the lead turn', () => {
       const result = await turn('business_facts', level);
       if (level === 'never') {
         expect(result.toolCalls[0]!.refused).toMatch(refusedAtNever);
-        // The reply itself is not a business answer, so it goes at the message's own level.
-        expect(result.replyAutonomy).toBe('auto');
+        // A reply citing the knowledge base is a business answer too: it is refused at never.
+        expect(result.toolCalls[1]!.refused).toMatch(refusedAtNever);
+        expect(result.reply).toBeNull();
         return;
       }
       expect(result.toolCalls.map((c) => c.refused ?? 'ran')).toEqual(['ran', 'ran']);
@@ -161,7 +173,7 @@ describe('the autonomy ladder in the lead turn', () => {
       leadCase: leadCase(),
       config: configFor('chat_scoping'),
       trigger: 'inbound',
-      ports: { facts: () => [] },
+      ports: { knowledge: () => [] },
       client: scripted(ACTIONS['transition.not_serviceable'].uses),
       context: { caseId: 'case-1', turnId: 'turn-1', runId: 'run-1' },
       now: NOW,
@@ -175,7 +187,7 @@ describe('the autonomy ladder in the lead turn', () => {
       config: configFor('chat_scoping'),
       trigger: 'inbound',
       ports: {
-        facts: () => [],
+        knowledge: () => [],
         autonomy: () => Promise.reject(new Error('the ladder is unreadable')),
       },
       client: scripted(ACTIONS.send_message.uses),

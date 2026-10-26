@@ -5,6 +5,10 @@
  * his rate an hour and the materials markup are shown read-only. The customer's price stays hidden;
  * his pay and available receipt costs are shown. A material not on the price list goes on with what
  * he paid and a photo of the receipt.
+ *
+ * With no photo or video from the customer that he can open, he is quoting from her description: the screen says so,
+ * he can ask her for photos in the chat, and he ticks every assumption before the quote goes, since
+ * those are what her page leads with ("This price assumes").
  */
 import type { HandymanQuoteLine, HandymanQuoteView } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
@@ -176,6 +180,40 @@ function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Re
     }),
   ];
   return lines.length ? { versionId: view.versionId, lines } : { versionId: view.versionId };
+}
+
+/** What he ticks on a quote with no photos: each assumption, or the line itself when it states none. */
+const confirmKeys = (line: DraftLine): string[] =>
+  line.assumptions.length
+    ? line.assumptions.map((_, index) => `${line.lineKey}:${index}`)
+    : [`${line.lineKey}:description`];
+
+/**
+ * His one ask for photos or a video: a fixed message through the business number, once for this
+ * version however often he taps. Her photos land on the job when she replies.
+ */
+function AskForPhotos({ jobId, versionId }: { jobId: string; versionId: string }) {
+  const ask = usePost('handymanMessage', { jobId }, ['handymanThread', 'jobSheet']);
+  const result = ask.data;
+  return (
+    <div className="hq-ask">
+      <Button
+        variant="ghost"
+        block={false}
+        busy={ask.isPending}
+        disabled={result?.outcome === 'sent'}
+        onClick={() =>
+          ask.mutate({ preset: 'ask_for_photos', idempotencyKey: `ask_for_photos:${versionId}` })
+        }
+      >
+        {result?.outcome === 'sent' ? 'Asked for photos' : 'Ask for photos'}
+      </Button>
+      {result?.outcome === 'sent' && <p role="status">Asked. What they send shows on this job.</p>}
+      {result?.outcome === 'blocked' && <p role="status">{result.explanations.join(' ')}</p>}
+      {result?.outcome === 'failed' && <p role="alert">{result.explanation}</p>}
+      {ask.isError && <p role="alert">That did not go. They have not been asked. Try again.</p>}
+    </div>
+  );
 }
 
 const back = (
@@ -627,6 +665,7 @@ function PersistedQuoteCheck({
     null,
   );
   const [updating, setUpdating] = useState(false);
+  const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(() => new Set());
   if (view.editable !== forEditable || (view.versionId !== forVersion && !decide.isPending && !decide.data)) {
     const restored = readReview(storageKey, view);
     setForVersion(view.versionId);
@@ -635,6 +674,7 @@ function PersistedQuoteCheck({
     setUpdating(false);
     setUnsureOpen(false);
     setConversationOpen(false);
+    setConfirmed(new Set());
     setDrafts(restored?.drafts ?? view.lines.map(toDraft));
     setPage(restored?.page ?? 0);
   }
@@ -692,8 +732,23 @@ function PersistedQuoteCheck({
   const outside = drafts.some(needsBen) || currentPreview?.needsBen === true;
   const capped = drafts.find((line) => !needsBen(line) && atMost(line));
   const pay = decide.data?.payPence ?? (changed ? currentPreview?.payPence : view.payPence);
+  const photos = (sheet.data?.photos ?? []).flatMap((photo, index) =>
+    photo.url && (photo.kind === 'customer_photo' || photo.kind === 'customer_video')
+      ? [
+          {
+            url: photo.url,
+            label: `Job ${photo.kind === 'customer_video' ? 'video' : 'photo'} ${index + 1}`,
+            kind: photo.kind === 'customer_video' ? ('video' as const) : ('photo' as const),
+          },
+        ]
+      : [],
+  );
+  // Quoting from her words: she has sent nothing, or nothing he can open on the job sheet.
+  const noMedia = photos.length === 0 && (view.withoutMedia === true || sheet.data !== undefined);
+  const toConfirm = noMedia ? drafts.flatMap(confirmKeys) : [];
+  const unconfirmed = toConfirm.filter((key) => !confirmed.has(key)).length;
   const submit = (request: Record<string, unknown>) => {
-    if (locked || drafts.length === 0 || drafts.some((line) => line.concern)) return;
+    if (locked || drafts.length === 0 || drafts.some((line) => line.concern) || unconfirmed > 0) return;
     decide.mutate(request, {
       onSuccess: (result) => {
         setNotice({
@@ -726,17 +781,6 @@ function PersistedQuoteCheck({
   const review = page >= drafts.length;
   const active = drafts[page];
   const unresolved = drafts.filter((line) => line.concern);
-  const photos = (sheet.data?.photos ?? []).flatMap((photo, index) =>
-    photo.url && (photo.kind === 'customer_photo' || photo.kind === 'customer_video')
-      ? [
-          {
-            url: photo.url,
-            label: `Job ${photo.kind === 'customer_video' ? 'video' : 'photo'} ${index + 1}`,
-            kind: photo.kind === 'customer_video' ? ('video' as const) : ('photo' as const),
-          },
-        ]
-      : [],
-  );
   const markConcern = (reason: string) => {
     if (!active || locked) return;
     setDrafts((current) =>
@@ -812,6 +856,14 @@ function PersistedQuoteCheck({
         <p className="hq-banner" role="status">
           Ben is checking a change.
         </p>
+      )}
+      {noMedia && view.editable && (
+        <section className="hq-banner hq-no-media" aria-label="No photos">
+          <p>
+            <b>No photos – quoting from description.</b> Check every assumption before you send.
+          </p>
+          <AskForPhotos jobId={jobId} versionId={view.versionId} />
+        </section>
       )}
       {!view.editable && (
         <p className="hq-banner">
@@ -903,6 +955,34 @@ function PersistedQuoteCheck({
                 Keep this quote unsent until you are happy with every line. These checks are saved on this
                 device for this quote version.
               </p>
+            </section>
+          )}
+          {toConfirm.length > 0 && view.editable && (
+            <section className="hq-review-flags hq-confirm" aria-label="Assumptions to confirm">
+              <h2>No photos: confirm what you are pricing</h2>
+              <p>The customer sees these as what the price assumes. Tick each one you have checked.</p>
+              {drafts.map((line) => (
+                <fieldset key={line.lineKey}>
+                  <legend>{line.description}</legend>
+                  {confirmKeys(line).map((key, index) => (
+                    <label key={key}>
+                      <input
+                        type="checkbox"
+                        checked={confirmed.has(key)}
+                        disabled={locked}
+                        onChange={(event) => {
+                          const next = new Set(confirmed);
+                          if (event.target.checked) next.add(key);
+                          else next.delete(key);
+                          setConfirmed(next);
+                        }}
+                      />
+                      <span>{line.assumptions[index] ?? 'Priced from the description alone'}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
+              <p>Something wrong? Ask for photos, or ask Ben to change the wording.</p>
             </section>
           )}
           <div className="hs-quote-paper" aria-label="Your quote">
@@ -1001,12 +1081,19 @@ function PersistedQuoteCheck({
                   </p>
                 )
               )}
+              {unconfirmed > 0 && (
+                <p className="hs-tiny">
+                  Tick {unconfirmed === 1 ? 'the last assumption' : `the ${unconfirmed} assumptions`} above to
+                  send.
+                </p>
+              )}
               <Button
                 size="lg"
                 busy={decide.isPending || checking}
                 disabled={
                   drafts.length === 0 ||
                   unresolved.length > 0 ||
+                  unconfirmed > 0 ||
                   (changed && (updating || currentPreview == null))
                 }
                 onClick={() => submit(body)}
@@ -1021,7 +1108,7 @@ function PersistedQuoteCheck({
               {capped && (
                 <Button
                   variant="ghost"
-                  disabled={decide.isPending || unresolved.length > 0}
+                  disabled={decide.isPending || unresolved.length > 0 || unconfirmed > 0}
                   onClick={() => askBen(capped)}
                 >
                   Ask Ben

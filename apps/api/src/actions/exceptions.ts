@@ -39,6 +39,7 @@ import {
   resolveException,
   resolveCommunicationRecovery,
   readProposedSend,
+  readRefundLimit,
   type OpenException,
 } from '@handy-os/desk';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
@@ -350,7 +351,7 @@ async function refundThroughProvider(
       if (
         pending === undefined &&
         !can(principal, 'business.manage') &&
-        refundAssignee(amountPence, refunded) === 'founder'
+        refundAssignee(amountPence, refunded, await readRefundLimit(scope)) === 'founder'
       ) {
         if (open.kind === 'refund') {
           await reassignException(scope, { key: open.key, to: 'founder', by, at: now });

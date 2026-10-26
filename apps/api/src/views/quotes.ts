@@ -4,6 +4,7 @@
  * A read, apart from nothing: approving and editing go through the one price writer. What the
  * handyman is shown is his pay, the steps he may take, and, read-only, the rates the quote is priced
  * at (his pay an hour and the materials markup, PRD requirement 17). A customer price is not in this view.
+ * It says when the customer has sent no photo or video, so he knows he is quoting from her words.
  * A quote that leaves the steps is raised on the exceptions table, which is the one queue.
  */
 import type { HandymanQuoteView, QuoteVersionStatus } from '@handy-os/contracts';
@@ -20,6 +21,7 @@ import {
 } from '@handy-os/quoting';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { DraftQuoteSource } from './handyman';
+import { mediaAtQuote } from './media';
 
 const { assignments, quotes, quoteVersions, skus } = schema;
 
@@ -89,6 +91,7 @@ export async function quoteForHandyman(
     pendingDecision: quote.held !== null,
     linkSent: current.status === 'approved' && (await quoteLinkWasSent(scope, current.id)),
     payPence: payOf(current, settings.handymanLabourSharePercent),
+    withoutMedia: (await mediaAtQuote(scope, jobId, null)).withoutMedia,
     maxSteps: settings.handymanMaxSteps,
     lines: current.lines.map((line) => {
       const step = line.aiMinutes == null ? null : stepMinutesFor(line.aiMinutes, settings.timeSteps);

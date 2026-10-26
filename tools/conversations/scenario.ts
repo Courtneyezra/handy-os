@@ -278,6 +278,34 @@ export const ScenarioFile = z
           z.string().regex(/^[\w-]+\.html$/, 'a page is an .html file in fixtures/pages'),
         )
         .optional(),
+      /** Seeded knowledge-base drafts Ben has checked and approved before the scenario starts, by key. */
+      knowledge_base: z
+        .strictObject({
+          approve: z.array(z.string().regex(/^[a-z][a-z0-9_]{1,47}$/)).min(1),
+          /** The insurance policy setting the insurance entry's {insurance_cover} is filled from. */
+          insurance_policy: z
+            .strictObject({
+              insurer: z.string().min(1),
+              valid_from: z.iso.date(),
+              valid_until: z.iso.date(),
+              limits: z.array(z.string().min(1)).min(1),
+            })
+            .optional(),
+          /** The service area setting (area.districts) the area entry's {area_summary} is filled from. */
+          service_area: z
+            .array(z.string().regex(/^[A-Z]{1,2}[0-9][0-9A-Z]?$/))
+            .min(1)
+            .optional(),
+          /** The cancellation terms setting (policy.cancellation) {cancellation_terms} is filled from. */
+          cancellation: z
+            .strictObject({
+              free_hours: z.number().int().min(0).max(168),
+              after: z.enum(['keep_deposit', 'keep_part', 'refund_all']),
+              kept_pence: z.number().int().positive().nullable().default(null),
+            })
+            .optional(),
+        })
+        .optional(),
     }),
     turns: z.array(turn).min(1),
     global_checks: checkList.default([]),

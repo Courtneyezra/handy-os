@@ -61,6 +61,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'quote.redraft': note,
     'quote.refresh_flex': note,
     'quote.flex_refresh': note,
+    'quote.flex_renew': note,
     'offer.notify': note,
     'offer.expire': note,
     'escalation.notify': note,

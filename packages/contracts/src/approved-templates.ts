@@ -174,16 +174,18 @@ export const HANDYMAN_NOTICE_COPY = {
 } as const;
 
 /**
- * Utility copy the call-first flow needs (WORK-PACKAGES.md WP2), proposed for approval. Like the
- * handyman notice, each sends only once the business configures its approved ContentSid in
- * `comms.approved_templates` as `{ "approved": true, "id": "HX..." }`; until then it resolves to
- * nothing and the missed-call flow raises a desk exception without sending legacy copy.
+ * Utility copy proposed for approval: what the call-first flow needs (WORK-PACKAGES.md WP2), and the
+ * handyman's ask for photos. Like the handyman notice, each sends only once the business configures
+ * its approved ContentSid in `comms.approved_templates` as `{ "approved": true, "id": "HX..." }`;
+ * until then it resolves to nothing, and the missed-call flow raises a desk exception without
+ * sending legacy copy, as the photo ask is held for Ben.
  *
  *   missed_call_utility_v2   a missed inbound call, named as a call (PRD requirement 4), in Ben's first person
  *   ben_missed_you_v2        Ben rang a lead and they did not answer, in his first person (ruling 89)
+ *   quote_photos_request_v1  the handyman asks for photos or a video of a job he is quoting without them
  *
- * Each is sent only while the customer's WhatsApp window is shut: inside it, the call bridge sends
- * the same meaning as free text (the captain, 23 Oct 2026).
+ * Each is sent only while the customer's WhatsApp window is shut: inside it, the same meaning goes
+ * as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's quick reply).
  */
 export const PROPOSED_TEMPLATES: Readonly<
   Record<
@@ -200,6 +202,15 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: "Hi {{1}}, it's Ben from Handy Services. Sorry I missed your call just now. Reply here with what needs doing, or leave it with me and I'll ring you back.",
     category: 'utility',
     variables: { '1': 'name' },
+  },
+  /**
+   * The handyman's "Ask for photos" on a quote he is checking, once the customer's WhatsApp window
+   * has shut. Inside the window the same ask goes as his fixed quick reply.
+   */
+  quote_photos_request_v1: {
+    body: "Hi {{1}}, we're pricing up {{2}} for you. Could you send us a few photos or a short video of it? Just reply to this message. If you send a video, talk us through what needs doing.",
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
   },
   ben_missed_you_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with a time that suits for a call, or send me a few photos or a quick video of the job and I'll get it priced up.",

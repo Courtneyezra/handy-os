@@ -4,6 +4,39 @@ The one availability resolver, working hours and bank holidays, holds and bookin
 callback diary. This file records the WP2 rule it holds (docs/handover/WORK-PACKAGES.md WP2), with
 the test that proves it.
 
+## Working days and capacity
+
+The [desk's working-days panel](../../apps/web/README.md) maintains the standing week and typed
+days through the shared availability route in `apps/api/src/availability.ts`. `diaries.manage`
+permits managing any handyman here; `diary.manage_own` permits only the caller's own diary.
+Writes record the caller's vouch through `setStandingDay` or `setTypedDay`. `clearTypedDay`
+records who withdrew an override and when, retaining the row; the resolver ignores cleared overrides.
+The API behavior is covered by `apps/api/src/availability.test.ts`.
+
+Capacity and route planning use each handyman's hours, split by `dayHalves` in
+`src/slot-times.ts`, rather than requiring those hours to cover fixed standard slots.
+That function owns the split rules; each half holds at most four hours of work. A normal
+08:00–17:00 day can therefore sell Morning, Afternoon or Full day. Existing bookings and live
+payment holds reduce the relevant half's capacity. Proved by `src/capacity.test.ts`; route-window
+coverage is in `packages/orchestration/src/suggest-slots.test.ts`.
+
+Bookings record the `dayHalves` start from the resolver's working window when placed. Date changes
+use that recorded start for the late-fee clock and the check that work has already started, even
+if the diary's hours later change.
+An 08:00–17:00 afternoon starts at 13:00 UK time; a standard 09:00–18:00 afternoon starts at
+14:00. Morning and Full day use the morning start. Proved by `src/date-change.test.ts`;
+the [money guide](../money/README.md#the-balance-invoice) owns the fee and its invoice treatment.
+
+Migration backfills older bookings through the resolver. If a start remains unresolved, date changes
+use the available window opening (or midnight if no window is known), without substituting standard
+hours. Covered by `src/date-change-diary.test.ts`.
+
+Payment confirms an uncontested hold even if its day has since closed, including a delayed webhook
+after hold expiry; the API raises a date clash for Ben and notifies the handyman of the booking.
+An expired hold on an open day must still fit the resolver's effective capacity; competing work
+can leave the paid job without a date. Covered by `src/bookings.test.ts` and
+`apps/api/src/booking-diary.test.ts`.
+
 ## Ben's call to a new lead (`src/call-task.ts`)
 
 Intake eligibility belongs to the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2).

@@ -4,14 +4,28 @@
  */
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { partyActor, systemActor, type PaymentOption, type PricedLine } from '@handy-os/contracts';
+import {
+  DEFAULT_DEPOSIT_PERCENT,
+  DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+  partyActor,
+  systemActor,
+  type PaymentOption,
+  type PricedLine,
+} from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { issueInvoice, recordCustomerPayment, type IssuedInvoice } from './invoices';
+import { paymentTermsOf, type PaymentTerms } from './payment-terms';
 import { setMoneySetting, setVatRegistration } from './settings';
 import { pricedLine } from './vat';
 
 export const TEST = systemActor('test');
+
+/** The terms a business has before it sets its own: all of the materials and 30% of the labour, 3% off in full. */
+export const TEST_PAYMENT_TERMS: PaymentTerms = paymentTermsOf(
+  DEFAULT_DEPOSIT_PERCENT,
+  DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
+);
 
 /** £86 of labour and £15 of materials: a repair within the Construction Industry Scheme. */
 export const REPAIR_LINES: PricedLine[] = [

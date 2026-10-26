@@ -2,7 +2,7 @@
  * @handy-os/db
  *
  * The schema, the business scope every query runs in (`withBusiness`), the one event path
- * (`appendEvent`), and the way work is queued for the worker (`enqueueJob`). Test databases and the
+ * (`appendEvent`), the one settings writer (`writeSetting`), and the way work is queued for the worker (`enqueueJob`). Test databases and the
  * synthetic seed are under `@handy-os/db/testing`.
  */
 export * as schema from './schema';
@@ -27,3 +27,11 @@ export {
   type NewQueueJob,
 } from './queue';
 export { databaseReady } from './ready';
+export {
+  readSettingHistory,
+  UnknownSettingError,
+  writeSetting,
+  type SettingVersion,
+  type SettingWrite,
+  type SettingWritten,
+} from './settings';

@@ -7,6 +7,7 @@ const GATES = ['packages/comms/src/gate.ts', 'packages/comms/src/providers/**/*.
 const PRICE_WRITER = 'packages/quoting/src/price-writer.ts';
 const LEDGER_WRITER = 'packages/money/src/ledger.ts';
 const SEED = 'packages/db/src/seed.ts';
+const SETTINGS_WRITER = 'packages/db/src/settings.ts';
 
 /** A call of `.insert(table)` or `.update(table)` on one of the named tables, however the table is reached. */
 const writeTo = (methods, tables) =>
@@ -27,6 +28,13 @@ const ONE_PRICE_WRITER = {
   selector: writeTo('insert|update', 'quoteVersions|quoteLines|quoteLineMaterials|estimateAdjustments'),
   message:
     'A price is written only by the one price writer (packages/quoting/src/price-writer.ts). Call draftQuote, approveOrEditQuote, decideHeldQuote, decideQuoteLines or recordImportedQuote instead of writing a quote row.',
+};
+
+// The one settings writer: only writeSetting changes a setting or adds to its history.
+const ONE_SETTINGS_WRITER = {
+  selector: writeTo('insert|update', 'settings|settingVersions'),
+  message:
+    "A setting is written only by the one settings writer (writeSetting in @handy-os/db). Call it, or the owning package's setter, instead of writing a settings row.",
 };
 
 // The one ledger: only postEntry writes a ledger entry or a posting.
@@ -63,39 +71,57 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrors: 'none' }],
     },
   },
-  // Four of the one-path rules are held here, as syntax the lint refuses outside the one file that
+  // Five of the one-path rules are held here, as syntax the lint refuses outside the one file that
   // may use it. `no-restricted-syntax` is one rule with one list, so each block below states the
   // whole list that applies to its files.
   {
     files: ['**/*.ts', '**/*.tsx'],
-    ignores: [EVENT_PATH, ...GATES, PRICE_WRITER, LEDGER_WRITER, SEED],
-    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PRICE_WRITER, ONE_LEDGER] },
+    ignores: [EVENT_PATH, ...GATES, PRICE_WRITER, LEDGER_WRITER, SEED, SETTINGS_WRITER],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ONE_EVENT_PATH,
+        ONE_GATE,
+        ONE_PRICE_WRITER,
+        ONE_LEDGER,
+        ONE_SETTINGS_WRITER,
+      ],
+    },
   },
   {
     // The one event path: only appendEvent writes the event record or its outbox.
     files: [EVENT_PATH],
-    rules: { 'no-restricted-syntax': ['error', ONE_GATE, ONE_PRICE_WRITER, ONE_LEDGER] },
+    rules: { 'no-restricted-syntax': ['error', ONE_GATE, ONE_PRICE_WRITER, ONE_LEDGER, ONE_SETTINGS_WRITER] },
   },
   {
     // The outbound gate asks the providers, and the adapters are the providers.
     files: GATES,
-    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_PRICE_WRITER, ONE_LEDGER] },
+    rules: {
+      'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_PRICE_WRITER, ONE_LEDGER, ONE_SETTINGS_WRITER],
+    },
   },
   {
     // The one price writer.
     files: [PRICE_WRITER],
-    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_LEDGER] },
+    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_LEDGER, ONE_SETTINGS_WRITER] },
   },
   {
     // postEntry's own file writes the ledger.
     files: [LEDGER_WRITER],
-    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PRICE_WRITER] },
+    rules: {
+      'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PRICE_WRITER, ONE_SETTINGS_WRITER],
+    },
   },
   {
     // The synthetic seed puts a quote and a ledger entry in every test database. The database holds
     // its ledger entry to the same rules (a balanced, append-only entry).
     files: [SEED],
-    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE] },
+    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_SETTINGS_WRITER] },
+  },
+  {
+    // writeSetting's own file writes a setting and its history.
+    files: [SETTINGS_WRITER],
+    rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PRICE_WRITER, ONE_LEDGER] },
   },
   {
     files: ['**/*.mjs'],

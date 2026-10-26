@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "note": "The knowledge base's seed (rulings 11, 168, 182, 267): draft entries for Ben to review on the desk's Knowledge base page, in the \"we\" voice, from the business facts docs/rulings.md records and the handyservices-app public website copy (marketing pages only; never past conversations, which the captain ruled are not accurate). Every draft needs its facts checked before it can be approved (factCheck needed; factCheckNote says where the sources disagree), and no agent reads a draft. Only an entry whose words a ruling already signed carries approvedBy. Entries marked TO CONFIRM are placeholders. Loaded once per key (loadKnowledgeBaseSeed, @handy-os/desk): an entry already in the store is never touched again.",
+  "entries": [
+    {
+      "key": "insurance",
+      "topic": "insurance",
+      "question": "Are you insured?",
+      "words": "Yes, we're fully insured: {insurance_cover}, and everyone we send is DBS checked.",
+      "source": "Rulings 140 (public liability current, everyone DBS checked) and 168 (name AXA); handyservices-app public website copy: AXA badge and landing pages (£2M public liability, underwritten by AXA).",
+      "factCheck": "needed",
+      "factCheckNote": "The cover is filled in from the insurance policy setting, so the agents say nothing about it until the policy (insurer AXA and its limits; the website says £2M public liability) is set and current."
+    },
+    {
+      "key": "area_covered",
+      "topic": "coverage",
+      "question": "Which areas do you cover?",
+      "words": "We cover {area_summary}.",
+      "source": "handyservices-app public website copy: landing page footers (Nottingham and Derby), the cleaning page (the only stated radius, 20 miles) and the named neighbourhoods.",
+      "factCheck": "needed",
+      "factCheckNote": "Only the cleaning page states a radius (20 miles); Chesterfield and Grantham pages exist but are unpublished."
+    },
+    {
+      "key": "guarantee",
+      "topic": "guarantee",
+      "question": "Do you guarantee your work?",
+      "words": "Yes. If anything we did isn't right, we come back and put it right at no charge within 12 months.",
+      "source": "Ruling 140 (the guarantee row: put right at no charge within 12 months) and ruling 74 (no-charge fix).",
+      "factCheck": "needed",
+      "factCheckNote": "The website disagrees with itself: 90 days on the main landing pages, 30 days on /v2, 12 months in the chat popup. Ruling 140 says 12 months."
+    },
+    {
+      "key": "how_soon",
+      "topic": "lead_time",
+      "question": "How soon can you come?",
+      "words": "We're usually able to get to you within a few days, depending on the job and where you are.",
+      "source": "Rulings 140 and 191: the lead-time line, his approved words everywhere.",
+      "factCheck": "needed"
+    },
+    {
+      "key": "working_hours",
+      "topic": "hours",
+      "question": "What days and hours do you work? Do you work weekends?",
+      "words": "We work {office_hours}.",
+      "source": "The desk's working hours (OFFICE_HOURS). No ruling records the hours customers are told.",
+      "factCheck": "needed",
+      "factCheckNote": "Whether evenings or weekends can be arranged is still to confirm; the website disagrees with itself (business page: evenings and weekends; search data: open 24/7)."
+    },
+    {
+      "key": "payment",
+      "topic": "payment",
+      "question": "How and when do I pay?",
+      "words": "You pay a deposit by card to book your day when you accept your quote, and the balance once the job's done. The deposit covers the materials and part of the labour, and the exact figure is on your quote.",
+      "source": "The quote page's book-and-pay (packages/money, packages/domain deposit.ts: the materials plus a share of the labour) and ruling 246 (the balance link).",
+      "factCheck": "needed",
+      "factCheckNote": "The website says the deposit is 30% of the quoted total; the quote page works it out as the materials plus a share of the labour."
+    },
+    {
+      "key": "deposit_refund",
+      "topic": "deposit_refund",
+      "question": "Do I get my deposit back if I cancel?",
+      "words": "If you need to, {cancellation_terms}. And if we ever have to cancel, you get a full refund.",
+      "source": "handyservices-app public website copy: the cancellation policy page. No ruling settles cancellation terms; ruling 139 keeps refund requests with Ben.",
+      "factCheck": "needed",
+      "factCheckNote": "Only the website's cancellation page states these terms; no ruling settles them."
+    },
+    {
+      "key": "how_pricing_works",
+      "topic": "pricing",
+      "question": "How does your pricing work?",
+      "words": "Your quote gives you a fixed price up front, worked out from the job, and that's the price you pay, with no hidden extras.",
+      "source": "handyservices-app public website copy: landing pages (a fixed price up front; the price we quote is the price, no hidden extras).",
+      "factCheck": "needed"
+    },
+    {
+      "key": "free_quote",
+      "topic": "pricing",
+      "question": "Do you charge for quotes or a call-out?",
+      "words": "No, the quote's free and there's no call-out charge.",
+      "source": "Ruling 74 (free quote, no call-out charge).",
+      "factCheck": "needed",
+      "factCheckNote": "Some website service pages still say small jobs start from about £89 \"including call-out\", and /v2 says the visit fee is waived over £58. Ruling 74 says no call-out charge."
+    },
+    {
+      "key": "price_rise",
+      "topic": "pricing",
+      "question": "Why has my price gone up?",
+      "words": "Our prices are dynamic and based on availability. If a quote you've opened runs out before you book, it's reissued at {reissue_uplift} above the first price, but if the delay was ours, we keep the price we first quoted.",
+      "source": "Rulings 180 and 184 (the price-rise explanation goes in the knowledge base), 142 and 229 (the automatic 5% reissue, published as written) and 141 (held price when the delay was ours).",
+      "factCheck": "needed"
+    },
+    {
+      "key": "how_to_book",
+      "topic": "booking",
+      "question": "How do I book?",
+      "words": "Once you've had your quote, you accept it on the quote page, pick a day that suits you from the diary and pay the deposit to secure it.",
+      "source": "Ruling 12 (picker for booking) and the quote page's book-and-pay.",
+      "factCheck": "needed"
+    },
+    {
+      "key": "reschedule",
+      "topic": "booking",
+      "question": "Can I change my booking date?",
+      "words": "Yes, you can move it from your quote page. It's {reschedule_terms}.",
+      "source": "Rulings 136 and 230 (free to move up to 24 hours before, £15 inside 24 hours); handyservices-app public website copy: the cancellation policy page says the same.",
+      "factCheck": "needed"
+    },
+    {
+      "key": "materials",
+      "topic": "materials",
+      "question": "Do I need to buy the parts, or do you bring them?",
+      "words": "We can supply the materials, priced on your quote, or use ones you've already bought.",
+      "source": "Ruling 140 (parts: \"We supply, they can request\"; an ordinary row any admin signs), already approved in the facts file this replaces.",
+      "approvedBy": "ruling:140"
+    },
+    {
+      "key": "what_we_do",
+      "topic": "services",
+      "question": "What jobs do you do?",
+      "words": "We take on everyday handyman work in the home: repairs, shelves and pictures, doors, taps, flat-pack, sealant, painting and decorating, tiling, fencing and small carpentry jobs.",
+      "source": "handyservices-app public website copy: the services list (handyman repairs, painting and decorating, plastering, tiling, carpentry, fencing and more), trimmed to the work the desk scopes.",
+      "factCheck": "needed",
+      "factCheckNote": "Website service pages also offer electrics and roofing, which are subcontracted trades."
+    },
+    {
+      "key": "work_we_dont_do",
+      "topic": "services",
+      "question": "Is there any work you don't do?",
+      "words": "TO CONFIRM (open with the captain): the list of work we do not cover. Recorded so far: gas work and asbestos (ruling 169), and electrical installation, which needs a registered electrician.",
+      "source": "Placeholder: the do-not-cover list is still open with the captain. Ruling 169 (regulated work: only gas and asbestos); handyservices-app public website copy: notifiable gas, full rewires and structural work go to specialist trades.",
+      "factCheck": "needed"
+    },
+    {
+      "key": "tidy_up",
+      "topic": "other",
+      "question": "Do you tidy up afterwards?",
+      "words": "Yes, we tidy up and take away the debris from the job when we finish.",
+      "source": "handyservices-app public website copy: /v2 included items (tidy-up and debris removal after we finish).",
+      "factCheck": "needed"
+    },
+    {
+      "key": "are_you_a_bot",
+      "topic": "other",
+      "question": "Am I talking to a bot or a real person?",
+      "words": "You're chatting with our assistant. Ben and the team see every conversation, and we can give you a ring if you'd rather talk.",
+      "source": "The captain's answer D7 to the settings design report, 25 Oct 2026: an honest one-line answer, these words, signed by the founder on the Knowledge base page.",
+      "factCheck": "needed",
+      "factCheckNote": "The captain's own words (D7); before signing, check it is true that Ben and the team see every conversation."
+    }
+  ]
+}

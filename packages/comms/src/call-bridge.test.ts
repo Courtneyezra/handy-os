@@ -5,7 +5,14 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { systemActor, type BridgeStatus } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type Database, type Transaction } from '@handy-os/db';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  writeSetting,
+  type Database,
+  type Transaction,
+} from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -14,7 +21,6 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { liftOptOut, recordOptOut, type Principal } from '@handy-os/identity';
-import { and, eq } from 'drizzle-orm';
 import {
   beginInboundCall,
   onAssigneeAnswered,
@@ -82,15 +88,10 @@ beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
   for (const business of [seeded.first, seeded.second])
-    await setSetting(
-      business,
-      'comms.approved_templates',
-      {
-        missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
-        ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
-      },
-      'value',
-    );
+    await setSetting(business, 'comms.approved_templates', {
+      missed_call_utility_v2: { approved: true, id: `HX${'a'.repeat(32)}` },
+      ben_missed_you_v2: { approved: true, id: `HX${'b'.repeat(32)}` },
+    });
   for (const business of [seeded.first, seeded.second]) {
     await withBusiness(t.db, business, (scope) =>
       openMaskedSession(
@@ -176,37 +177,8 @@ async function miss(bridgeId: string, business: SeededBusiness = seeded.first) {
   );
 }
 
-async function setSetting(business: SeededBusiness, key: string, value: unknown, kind: 'switch' | 'value') {
-  await withBusiness(t.db, business, async (scope) => {
-    const [existing] = await scope.tx
-      .select({ id: schema.settings.id })
-      .from(schema.settings)
-      .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, key)))
-      .limit(1);
-    const id = existing?.id ?? randomUUID();
-    if (existing) {
-      await scope.tx
-        .update(schema.settings)
-        .set({ value, kind, changedBy: TEST })
-        .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.id, id)));
-    } else {
-      await scope.tx.insert(schema.settings).values({
-        id,
-        businessId: scope.businessId,
-        key,
-        kind,
-        value,
-        changedBy: TEST,
-      });
-    }
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      actor: TEST,
-      subjectId: id,
-      payload: { key },
-      idempotencyKey: `setting.changed:${id}:${randomUUID()}`,
-    });
-  });
+async function setSetting(business: SeededBusiness, key: string, value: unknown) {
+  await withBusiness(t.db, business, (scope) => writeSetting(scope, { key, value, by: TEST }));
 }
 
 function contactOrderedDatabase(): Database {
@@ -686,7 +658,7 @@ describe('a handyman calling the customer', () => {
   });
 
   it('reads the notice when it is spoken, and keeps a call unrecorded when the switch is off', async () => {
-    await setSetting(seeded.first, 'call.recording_notice', 'Calls are kept on the job.', 'value');
+    await setSetting(seeded.first, 'call.recording_notice', 'Calls are kept on the job.');
     try {
       const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
       const twiml = await onAssigneeAnswered(
@@ -697,8 +669,8 @@ describe('a handyman calling the customer', () => {
         deps(),
       );
       expect(said(twiml)).toContain('Calls are kept on the job.');
-      await setSetting(seeded.first, 'call.recording_notice', 'A different notice.', 'value');
-      await setSetting(seeded.first, 'call.recording', false, 'switch');
+      await setSetting(seeded.first, 'call.recording_notice', 'A different notice.');
+      await setSetting(seeded.first, 'call.recording', false);
       const notice = await onBridgeNotice(t.db, seeded.first, call.bridgeId);
       expect(notice).toContain('A different notice.');
       await onCustomerDialEnded(
@@ -709,11 +681,11 @@ describe('a handyman calling the customer', () => {
         deps(),
       );
     } finally {
-      await setSetting(seeded.first, 'call.recording', true, 'switch');
-      await setSetting(seeded.first, 'call.recording_notice', DEFAULT_RECORDING_NOTICE, 'value');
+      await setSetting(seeded.first, 'call.recording', true);
+      await setSetting(seeded.first, 'call.recording_notice', DEFAULT_RECORDING_NOTICE);
     }
 
-    await setSetting(seeded.first, 'call.recording', false, 'switch');
+    await setSetting(seeded.first, 'call.recording', false);
     try {
       const call = placed(await placeAssignedCall(t.db, handyman(), { jobId: seeded.first.jobId }, deps()));
       const twiml = await onAssigneeAnswered(
@@ -736,7 +708,7 @@ describe('a handyman calling the customer', () => {
       );
       expect((await row(call.bridgeId)).recording).toBeNull();
     } finally {
-      await setSetting(seeded.first, 'call.recording', true, 'switch');
+      await setSetting(seeded.first, 'call.recording', true);
     }
   });
 
@@ -1079,7 +1051,7 @@ describe('an inbound call to the business number', () => {
 
   it('screens the assignee: his voicemail is a miss, and he is free once the office is rung', async () => {
     const office = '+441632960011';
-    await setSetting(business(), 'call.business_fallback_e164', office, 'value');
+    await setSetting(business(), 'call.business_fallback_e164', office);
     try {
       const callSid = sid();
       await beginInboundCall(
@@ -1145,13 +1117,13 @@ describe('an inbound call to the business number', () => {
       expect((await row(open!.id)).status).toBe('completed');
       expect(texts(business().customerPhone)).toHaveLength(before);
     } finally {
-      await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+      await setSetting(business(), 'call.business_fallback_e164', '');
     }
   });
 
   it("falls back to Ben's handset after the assignee misses, with no office handset set", async () => {
     const ben = '+441632960012';
-    await setSetting(business(), 'call.ben_e164', ben, 'value');
+    await setSetting(business(), 'call.ben_e164', ben);
     try {
       const callSid = sid();
       await beginInboundCall(
@@ -1187,13 +1159,13 @@ describe('an inbound call to the business number', () => {
       );
       expect(held?.count).toBe(1);
     } finally {
-      await setSetting(business(), 'call.ben_e164', '', 'value');
+      await setSetting(business(), 'call.ben_e164', '');
     }
   });
 
   it('ends as a miss and texts once when the caller hangs up while the assignee rings', async () => {
     const office = '+441632960012';
-    await setSetting(business(), 'call.business_fallback_e164', office, 'value');
+    await setSetting(business(), 'call.business_fallback_e164', office);
     try {
       const callSid = sid();
       await beginInboundCall(
@@ -1220,7 +1192,7 @@ describe('an inbound call to the business number', () => {
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
       expect(await callOf(open!.id)).toEqual({ status: 'no_answer', ended: true });
     } finally {
-      await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+      await setSetting(business(), 'call.business_fallback_e164', '');
     }
   });
 
@@ -1267,7 +1239,7 @@ describe('an inbound call to the business number', () => {
 
   it('a call before there is a job still reaches Ben, on its conversation, when it cannot be read', async () => {
     const office = '+441632960011';
-    await setSetting(business(), 'call.business_fallback_e164', office, 'value');
+    await setSetting(business(), 'call.business_fallback_e164', office);
     transcriber.text = null;
     try {
       const callSid = sid();
@@ -1301,12 +1273,12 @@ describe('an inbound call to the business number', () => {
       expect(cards).toEqual([{ job_id: null }]);
     } finally {
       transcriber.text = '[Handyman]: On my way.';
-      await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+      await setSetting(business(), 'call.business_fallback_e164', '');
     }
   });
 
   it('rings the office handset after the assignee, and never the number the customer called', async () => {
-    await setSetting(business(), 'call.business_fallback_e164', business().businessPhone, 'value');
+    await setSetting(business(), 'call.business_fallback_e164', business().businessPhone);
     try {
       const skipped = await beginInboundCall(
         t.db,
@@ -1332,11 +1304,11 @@ describe('an inbound call to the business number', () => {
       expect(missed).toContain('sent you a text');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
     } finally {
-      await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+      await setSetting(business(), 'call.business_fallback_e164', '');
     }
 
     const office = '+441632960010';
-    await setSetting(business(), 'call.business_fallback_e164', office, 'value');
+    await setSetting(business(), 'call.business_fallback_e164', office);
     try {
       const callSid = sid();
       await beginInboundCall(
@@ -1370,7 +1342,7 @@ describe('an inbound call to the business number', () => {
       expect(missed).toContain('sent you a text');
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
     } finally {
-      await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+      await setSetting(business(), 'call.business_fallback_e164', '');
     }
   });
 
@@ -1378,7 +1350,7 @@ describe('an inbound call to the business number', () => {
     'refuses a removed %s recipient on inbound retries and stale callbacks',
     async (leg) => {
       const office = '+441632960012';
-      await setSetting(business(), 'call.business_fallback_e164', office, 'value');
+      await setSetting(business(), 'call.business_fallback_e164', office);
       try {
         const allowed = deps({
           dialAllowed: stagingPhoneAllowed({
@@ -1424,14 +1396,14 @@ describe('an inbound call to the business number', () => {
         expect((await row(open!.id)).status).toBe(`ringing_${leg}`);
         await onInboundDialEnded(t.db, business(), open!.id, leg, ended, restricted);
       } finally {
-        await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+        await setSetting(business(), 'call.business_fallback_e164', '');
       }
     },
   );
 
   it('dials only allowlisted legs: a refused assignee is skipped to the office, a refused office to the text', async () => {
     const office = '+441632960012';
-    await setSetting(business(), 'call.business_fallback_e164', office, 'value');
+    await setSetting(business(), 'call.business_fallback_e164', office);
     try {
       const officeOnly = deps({ dialAllowed: stagingPhoneAllowed({ phones: [office], emails: [] }) });
       const skipped = sid();
@@ -1488,7 +1460,7 @@ describe('an inbound call to the business number', () => {
       expect(texts(business().customerPhone)).toHaveLength(before + 1);
       expect((await row(open!.id)).status).toBe('missed');
     } finally {
-      await setSetting(business(), 'call.business_fallback_e164', '', 'value');
+      await setSetting(business(), 'call.business_fallback_e164', '');
     }
   });
 
@@ -1520,7 +1492,7 @@ describe('an inbound call to the business number', () => {
     expect(loop).toContain('<Hangup/>');
     expect(await bridges()).toBe(count);
 
-    await setSetting(business(), 'call.bridge_enabled', false, 'switch');
+    await setSetting(business(), 'call.bridge_enabled', false);
     try {
       const callSid = sid();
       const off = await beginInboundCall(
@@ -1543,7 +1515,7 @@ describe('an inbound call to the business number', () => {
       );
       expect(cards?.n).toBe(0);
     } finally {
-      await setSetting(business(), 'call.bridge_enabled', true, 'switch');
+      await setSetting(business(), 'call.bridge_enabled', true);
     }
   });
 

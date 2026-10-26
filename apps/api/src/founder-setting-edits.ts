@@ -1,0 +1,785 @@
+/**
+ * Changing a founder setting from the settings page: the settings that can be changed in the app
+ * (`FOUNDER_SETTING_EDITS`), each read as the page edits it, held to its guardrails, previewed with
+ * nothing written, and saved through its owning package's setter (and so the one settings writer).
+ *
+ * A change goes live only after its preview (the captain's answer D1 of 25 Oct 2026): the preview
+ * re-prices recent quotes through the price rules where the change moves a price, and returns a key
+ * made from the setting, the value asked for and the value it replaces. A save must bring that key,
+ * so it is the value that was previewed, over the value that was there when it was.
+ *
+ * Co-sign persistence and eligibility are documented in packages/desk/README.md under
+ * "Founder setting changes waiting for a co-sign".
+ */
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  areaWords,
+  cancellationWords,
+  FOUNDER_SETTING_EDITS,
+  FOUNDER_SETTINGS,
+  refundAssignee,
+  type Actor,
+  type FounderSettingEdit,
+  type FounderSettingEditId,
+  type FounderSettingPreview,
+} from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import {
+  closeProposal,
+  lockProposal,
+  proposeSettingChange,
+  readCancellationPolicy,
+  readRefundLimit,
+  readServiceArea,
+  refundedOnJob,
+  setCancellationPolicy,
+  setRefundLimit,
+  setServiceArea,
+  type CosignSigner,
+} from '@handy-os/desk';
+import { depositFor, loadPaymentTerms, paymentPlan, paymentTermsOf, pricedLine } from '@handy-os/money';
+import {
+  flexTierPrices,
+  labourAtRate,
+  priceAtRateCard,
+  serviceOptionPence,
+  PRICE_FACTOR_PIPELINE,
+  replayPriceFactors,
+  type PriceFactorBasis,
+} from '@handy-os/domain';
+import {
+  loadEmergencyRate,
+  loadFlexConfig,
+  loadPriceCard,
+  loadPricingSettings,
+  loadServiceOptionsConfig,
+  loadWelcomeGiftConfig,
+  setPricingSetting,
+  setQuotingSetting,
+} from '@handy-os/quoting';
+import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { loadJobs } from './views/jobs';
+
+const { exceptions, quotes, quoteVersions } = schema;
+
+/** A change the guardrails refuse, in words the founder reads. */
+export class SettingEditRefused extends Error {
+  constructor(readonly reasons: string[]) {
+    super(reasons.join(' '));
+    this.name = 'SettingEditRefused';
+  }
+}
+
+/** The preview a save brought is not the preview of this value over the setting as it now stands. */
+export class StalePreviewError extends Error {
+  constructor() {
+    super('the setting changed, or the value is not the one previewed: preview it again');
+    this.name = 'StalePreviewError';
+  }
+}
+
+const pounds = (pence: number) => (pence % 100 === 0 ? `£${pence / 100}` : `£${(pence / 100).toFixed(2)}`);
+const RECENT_QUOTES = 20;
+
+type Change = FounderSettingPreview['changes'][number];
+type Quote = FounderSettingPreview['quotes'][number];
+
+interface Editable<K extends FounderSettingEditId> {
+  current(scope: BusinessScope): Promise<FounderSettingEdit<K>>;
+  /** Guardrails beyond the shape: what the value cannot be, given what it is now. */
+  check(edit: FounderSettingEdit<K>, current: FounderSettingEdit<K>): string[];
+  changes(before: FounderSettingEdit<K>, after: FounderSettingEdit<K>): Change[];
+  effects?(scope: BusinessScope, edit: FounderSettingEdit<K>): Promise<{ quotes: Quote[]; notes: string[] }>;
+  /** `cosignedBy` is the person who co-signed it, where the setting needs a co-sign. */
+  apply(
+    scope: BusinessScope,
+    edit: FounderSettingEdit<K>,
+    by: Actor,
+    reason: string | null,
+    cosignedBy?: Actor | null,
+  ): Promise<void>;
+}
+
+const changed = (label: string, before: string, after: string): Change[] =>
+  before === after ? [] : [{ label, before, after }];
+
+/** The latest version of each of the business's recent quotes, priced by the price rules, with its basis. */
+async function recentPricedQuotes(scope: BusinessScope) {
+  const rows = await scope.tx
+    .selectDistinctOn([quoteVersions.quoteId], {
+      jobId: quotes.jobId,
+      createdAt: quotes.createdAt,
+      pricing: quoteVersions.pricing,
+    })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(and(eq(quoteVersions.businessId, scope.businessId), sql`${quoteVersions.pricing} ? 'factorBasis'`))
+    .orderBy(quoteVersions.quoteId, desc(quoteVersions.versionNo));
+  const recent = rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, RECENT_QUOTES);
+  const jobs = await loadJobs(
+    scope,
+    recent.map((row) => row.jobId),
+  );
+  return recent.flatMap((row) => {
+    const basis = (row.pricing as { factorBasis?: PriceFactorBasis }).factorBasis;
+    const title = jobs.get(row.jobId)?.card.title;
+    return basis && basis.pipeline === PRICE_FACTOR_PIPELINE && title ? [{ title, basis }] : [];
+  });
+}
+
+const priceCard: Editable<'price_card'> = {
+  async current(scope) {
+    const card = await loadPriceCard(scope);
+    const emergency = await loadEmergencyRate(scope);
+    return {
+      hourlyPence: card.hourlyPence,
+      minimumChargePence: card.minimumChargePence,
+      materialsMarkupPercent: card.materialsMarkupBps / 100,
+      emergency: emergency
+        ? { hourlyPence: emergency.hourlyPence, minimumChargePence: emergency.minimumChargePence }
+        : null,
+    };
+  },
+  check(edit, current) {
+    const refused: string[] = [];
+    if (current.emergency && !edit.emergency)
+      refused.push('An emergency rate, once set, can be changed but not taken off.');
+    if (edit.emergency && edit.emergency.hourlyPence < edit.hourlyPence)
+      refused.push('The emergency hourly rate cannot be below the standard one.');
+    return refused;
+  },
+  changes(before, after) {
+    const rate = (e: FounderSettingEdit<'price_card'>['emergency']) =>
+      e ? `${pounds(e.hourlyPence)} an hour, ${pounds(e.minimumChargePence)} minimum` : 'not set';
+    return [
+      ...changed('Hourly rate', pounds(before.hourlyPence), pounds(after.hourlyPence)),
+      ...changed('Minimum charge', pounds(before.minimumChargePence), pounds(after.minimumChargePence)),
+      ...changed('Materials markup', `${before.materialsMarkupPercent}%`, `${after.materialsMarkupPercent}%`),
+      ...changed('Emergency rate', rate(before.emergency), rate(after.emergency)),
+    ];
+  },
+  async effects(scope, edit) {
+    const quotes = (await recentPricedQuotes(scope)).map(({ title, basis }) => ({
+      title,
+      beforePence: replayPriceFactors(basis).totalPence,
+      afterPence: replayPriceFactors({
+        ...basis,
+        card: {
+          ...basis.card,
+          hourlyPence: edit.hourlyPence,
+          minimumChargePence: edit.minimumChargePence,
+          materialsMarkupBps: edit.materialsMarkupPercent * 100,
+        },
+      }).totalPence,
+    }));
+    const current = await this.current(scope);
+    if (!quotes.length) {
+      const workedPrice = (card: FounderSettingEdit<'price_card'>) =>
+        priceAtRateCard(
+          [
+            {
+              key: 'worked',
+              minutes: 120,
+              materials: [{ ref: 'worked', quantity: 1, unitCostPence: 4_000 }],
+            },
+          ],
+          { ...card, materialsMarkupBps: card.materialsMarkupPercent * 100 },
+        ).totalPence;
+      quotes.push({
+        title: 'Worked quote: two hours of labour and £40 of materials',
+        beforePence: workedPrice(current),
+        afterPence: workedPrice(edit),
+      });
+    }
+    if (edit.emergency) {
+      const before = current.emergency ?? current;
+      quotes.push({
+        title: 'Emergency attendance: 90 minutes of labour',
+        beforePence: Math.max(labourAtRate(90, before.hourlyPence), before.minimumChargePence),
+        afterPence: Math.max(labourAtRate(90, edit.emergency.hourlyPence), edit.emergency.minimumChargePence),
+      });
+    }
+    return {
+      quotes,
+      notes: [
+        ...(!current.emergency && edit.emergency
+          ? [
+              'Emergency quoting is currently off; the emergency example compares with the current standard rate.',
+            ]
+          : []),
+        'Recent quotes re-priced at the new card, before any date tier the customer picks. Quotes already sent keep their price.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    const card = await loadPriceCard(scope);
+    if (card.hourlyPence !== edit.hourlyPence || card.minimumChargePence !== edit.minimumChargePence) {
+      // The markup is the business's one markup, not the card's: the card names its labour only.
+      await setQuotingSetting(
+        scope,
+        'quoting.price_card',
+        {
+          categoryHourlyPence: card.categoryHourlyPence,
+          categoryMinimumPence: card.categoryMinimumPence,
+          areas: card.areas,
+          version: card.version + 1,
+          hourlyPence: edit.hourlyPence,
+          minimumChargePence: edit.minimumChargePence,
+        },
+        by,
+        reason,
+      );
+    }
+    if (card.materialsMarkupBps !== edit.materialsMarkupPercent * 100)
+      await setPricingSetting(scope, 'materialsMarginPercent', edit.materialsMarkupPercent, by, reason);
+    const emergency = await loadEmergencyRate(scope);
+    if (
+      edit.emergency &&
+      (emergency?.hourlyPence !== edit.emergency.hourlyPence ||
+        emergency.minimumChargePence !== edit.emergency.minimumChargePence)
+    )
+      await setQuotingSetting(
+        scope,
+        'quoting.emergency_rate',
+        { version: (emergency?.version ?? 0) + 1, ...edit.emergency },
+        by,
+        reason,
+      );
+  },
+};
+
+/** The worked example the date options are shown on: a job of £240, £200 of it labour. */
+const EXAMPLE = { totalPence: 24_000, labourPence: 20_000 };
+
+const dateOptions: Editable<'date_options'> = {
+  async current(scope) {
+    const flex = await loadFlexConfig(scope);
+    return {
+      tiers: flex.tiers.map((tier) => ({
+        tier: tier.tier,
+        discountPercent: tier.discountBps / 100,
+        premium: tier.premium
+          ? {
+              labourPercent: tier.premium.labourBps / 100,
+              minPence: tier.premium.minPence,
+              maxPence: tier.premium.maxPence,
+            }
+          : null,
+      })),
+    };
+  },
+  check(edit, current) {
+    const refused: string[] = [];
+    const now = new Map(current.tiers.map((tier) => [tier.tier, tier]));
+    if (edit.tiers.length !== now.size || edit.tiers.some((tier) => !now.has(tier.tier)))
+      refused.push('The date options are changed in their amounts; which options there are stays as it is.');
+    for (const tier of edit.tiers) {
+      const was = now.get(tier.tier);
+      if (tier.tier === 'pick_a_day' && (tier.discountPercent !== 0 || tier.premium))
+        refused.push('Pick a Day stays at full price.');
+      if (was && !was.premium !== !tier.premium)
+        refused.push('Only the priority option carries a premium, and it keeps one.');
+      if (tier.premium && tier.discountPercent !== 0)
+        refused.push('An option with a premium takes nothing off.');
+      if (tier.premium && tier.premium.minPence > tier.premium.maxPence)
+        refused.push('A premium’s least cannot be more than its most.');
+    }
+    return [...new Set(refused)];
+  },
+  changes(before, after) {
+    const label = (tier: FounderSettingEdit<'date_options'>['tiers'][number]) =>
+      tier.premium
+        ? `${tier.premium.labourPercent}% on labour, ${pounds(tier.premium.minPence)} to ${pounds(tier.premium.maxPence)}`
+        : tier.discountPercent
+          ? `${tier.discountPercent}% off labour`
+          : 'full price';
+    const was = new Map(before.tiers.map((tier) => [tier.tier, tier]));
+    return after.tiers.flatMap((tier) =>
+      changed(
+        tier.tier.replaceAll('_', ' '),
+        was.has(tier.tier) ? label(was.get(tier.tier)!) : 'none',
+        label(tier),
+      ),
+    );
+  },
+  async effects(scope, edit) {
+    const flex = await loadFlexConfig(scope);
+    const next = {
+      ...flex,
+      tiers: flex.tiers.map((rule) => {
+        const tier = edit.tiers.find((t) => t.tier === rule.tier)!;
+        return {
+          ...rule,
+          discountBps: tier.discountPercent * 100,
+          premium: tier.premium
+            ? {
+                labourBps: tier.premium.labourPercent * 100,
+                minPence: tier.premium.minPence,
+                maxPence: tier.premium.maxPence,
+              }
+            : undefined,
+        };
+      }),
+    };
+    const before = flexTierPrices(flex, EXAMPLE.totalPence, EXAMPLE.labourPence);
+    const after = flexTierPrices(next, EXAMPLE.totalPence, EXAMPLE.labourPence);
+    return {
+      quotes: flex.tiers.map((rule, i) => ({
+        title: `${rule.label} on a £240 job, £200 of it labour`,
+        beforePence: before[i]!.totalPence,
+        afterPence: after[i]!.totalPence,
+      })),
+      notes: ['Quotes already sent keep the options they were sent with.'],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    const flex = await loadFlexConfig(scope);
+    await setQuotingSetting(
+      scope,
+      'quoting.flex_tiers',
+      {
+        ...flex,
+        tiers: flex.tiers.map((rule) => {
+          const tier = edit.tiers.find((t) => t.tier === rule.tier)!;
+          const rest = { ...rule };
+          delete rest.premium;
+          return {
+            ...rest,
+            discountBps: tier.discountPercent * 100,
+            ...(tier.premium
+              ? {
+                  premium: {
+                    labourBps: tier.premium.labourPercent * 100,
+                    minPence: tier.premium.minPence,
+                    maxPence: tier.premium.maxPence,
+                  },
+                }
+              : {}),
+          };
+        }),
+      },
+      by,
+      reason,
+    );
+  },
+};
+
+const welcomeGift: Editable<'welcome_gift'> = {
+  async current(scope) {
+    const gift = await loadWelcomeGiftConfig(scope);
+    return { enabled: gift.enabled, minQuotePence: gift.minQuotePence, maxMinutes: gift.maxMinutes };
+  },
+  check: () => [],
+  changes(before, after) {
+    return [
+      ...changed('Offered', before.enabled ? 'yes' : 'no', after.enabled ? 'yes' : 'no'),
+      ...changed('Smallest quote', pounds(before.minQuotePence), pounds(after.minQuotePence)),
+      ...changed('Longest gift job', `${before.maxMinutes} minutes`, `${after.maxMinutes} minutes`),
+    ];
+  },
+  async effects(scope, edit) {
+    const current = await this.current(scope);
+    const totals = (await recentPricedQuotes(scope)).map(({ basis }) => replayPriceFactors(basis).totalPence);
+    const qualifying = (gift: FounderSettingEdit<'welcome_gift'>) =>
+      gift.enabled ? totals.filter((total) => total >= gift.minQuotePence).length : 0;
+    return {
+      quotes: [],
+      notes: totals.length
+        ? [
+            `${qualifying(edit)} of the last ${totals.length} quotes would offer it to a first-time customer (${qualifying(current)} now).`,
+          ]
+        : [],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    const gift = await loadWelcomeGiftConfig(scope);
+    await setQuotingSetting(scope, 'quoting.welcome_gift', { ...gift, ...edit }, by, reason);
+  },
+};
+
+const serviceOptions: Editable<'service_options'> = {
+  async current(scope) {
+    const options = await loadServiceOptionsConfig(scope);
+    return {
+      options: Object.entries(options).map(([option, rule]) => ({
+        option: option as keyof typeof options,
+        enabled: rule.enabled,
+        fixedPence: rule.fixedPence,
+        percent: rule.percentBps / 100,
+      })),
+    };
+  },
+  check(edit, current) {
+    const known = new Set(current.options.map((o) => o.option));
+    return edit.options.length !== known.size || edit.options.some((o) => !known.has(o.option))
+      ? [
+          'The service options are changed in their prices and whether they are offered; which there are stays as it is.',
+        ]
+      : [];
+  },
+  changes(before, after) {
+    const was = new Map(before.options.map((o) => [o.option, o]));
+    const label = (o: FounderSettingEdit<'service_options'>['options'][number]) =>
+      o.enabled
+        ? o.percent
+          ? `${pounds(o.fixedPence)} plus ${o.percent}%`
+          : pounds(o.fixedPence)
+        : 'not offered';
+    return after.options.flatMap((o) =>
+      changed(
+        o.option.replaceAll('_', ' '),
+        was.has(o.option) ? label(was.get(o.option)!) : 'none',
+        label(o),
+      ),
+    );
+  },
+  async effects(scope, edit) {
+    const current = await this.current(scope);
+    const was = new Map(current.options.map((option) => [option.option, option]));
+    const price = (option: FounderSettingEdit<'service_options'>['options'][number]) =>
+      serviceOptionPence(
+        { fixedPence: option.fixedPence, percentBps: option.percent * 100 },
+        EXAMPLE.totalPence,
+      );
+    return {
+      quotes: edit.options.map((option) => ({
+        title: `${option.option.replaceAll('_', ' ')} on a £240 quote`,
+        beforePence: price(was.get(option.option)!),
+        afterPence: price(option),
+      })),
+      notes: [
+        'These are option prices added to the quote; disabled options are not offered. The new prices and offered options apply to every quote not yet booked, including quotes already sent.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    const options = await loadServiceOptionsConfig(scope);
+    await setQuotingSetting(
+      scope,
+      'quoting.service_options',
+      Object.fromEntries(
+        edit.options.map((o) => [
+          o.option,
+          { ...options[o.option], enabled: o.enabled, fixedPence: o.fixedPence, percentBps: o.percent * 100 },
+        ]),
+      ),
+      by,
+      reason,
+    );
+  },
+};
+
+const refundLimit: Editable<'refund_limit'> = {
+  async current(scope) {
+    return { pence: await readRefundLimit(scope) };
+  },
+  check: () => [],
+  changes: (before, after) => changed('Ben may refund on a job', pounds(before.pence), pounds(after.pence)),
+  async effects(scope, edit) {
+    const since = new Date(Date.now() - 90 * 24 * 60 * 60_000);
+    const rows = await scope.tx
+      .select({ context: exceptions.context, jobId: exceptions.jobId, raisedAt: exceptions.raisedAt })
+      .from(exceptions)
+      .where(
+        and(
+          eq(exceptions.businessId, scope.businessId),
+          eq(exceptions.kind, 'refund'),
+          gte(exceptions.raisedAt, since),
+        ),
+      );
+    const requests = rows.flatMap((row) => {
+      const amount = (row.context as { amountPence?: unknown }).amountPence;
+      return typeof amount === 'number' && row.jobId ? [{ ...row, amount, jobId: row.jobId }] : [];
+    });
+    const refunds = await Promise.all(
+      requests.map(async (request) => ({
+        amount: request.amount,
+        prior: await refundedOnJob(scope, request.jobId, request.raisedAt),
+      })),
+    );
+    const current = await readRefundLimit(scope);
+    const over = (limit: number) =>
+      refunds.filter(({ amount, prior }) => refundAssignee(amount, prior, limit) === 'founder').length;
+    return {
+      quotes: [],
+      notes: refunds.length
+        ? [
+            `${over(edit.pence)} of the ${refunds.length} refunds asked for in the last 90 days would have come to you (${over(current)} would have at the current limit).`,
+          ]
+        : ['No refund was asked for in the last 90 days.'],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setRefundLimit(scope, { pence: edit.pence, by, reason });
+  },
+};
+
+/** The worked job the deposit and pay share are shown on: £200 of labour and £40 of materials. */
+const WORKED_JOB = [pricedLine('carpentry', 'labour', 20_000), pricedLine('carpentry', 'materials', 4_000)];
+const percentOf = (bps: number) => Math.round(bps) / 100;
+
+const deposit: Editable<'deposit'> = {
+  async current(scope) {
+    const terms = await loadPaymentTerms(scope);
+    return {
+      labourPercent: Math.round(percentOf(terms.depositLabourBps)),
+      payInFullPercent: Math.round(percentOf(terms.payInFullDiscountBps)),
+    };
+  },
+  check: () => [],
+  changes: (before, after) => [
+    ...changed('Deposit on labour', `${before.labourPercent}%`, `${after.labourPercent}%`),
+    ...changed('Off for paying in full', `${before.payInFullPercent}%`, `${after.payInFullPercent}%`),
+  ],
+  async effects(scope, edit) {
+    const before = await this.current(scope);
+    const terms = (e: FounderSettingEdit<'deposit'>) => paymentTermsOf(e.labourPercent, e.payInFullPercent);
+    const full = (e: FounderSettingEdit<'deposit'>) =>
+      paymentPlan(WORKED_JOB, 'pay_in_full', terms(e)).totalGrossPence;
+    return {
+      quotes: [
+        {
+          title: 'Deposit on a £240 job, £200 of it labour',
+          beforePence: depositFor(WORKED_JOB, terms(before)),
+          afterPence: depositFor(WORKED_JOB, terms(edit)),
+        },
+        { title: 'The same job paid in full', beforePence: full(before), afterPence: full(edit) },
+      ],
+      notes: [
+        'All of the materials always come with the deposit. A checkout already opened keeps the terms it was opened under.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason, cosignedBy) {
+    await setPricingSetting(scope, 'depositPercent', edit.labourPercent, by, reason, cosignedBy);
+    await setPricingSetting(scope, 'payInFullDiscountPercent', edit.payInFullPercent, by, reason, cosignedBy);
+  },
+};
+
+const payShare: Editable<'pay_share'> = {
+  async current(scope) {
+    return { percent: Math.round((await loadPricingSettings(scope)).settings.handymanLabourSharePercent) };
+  },
+  check: () => [],
+  changes: (before, after) => changed('Handyman pay share', `${before.percent}%`, `${after.percent}%`),
+  async effects(scope, edit) {
+    const before = await this.current(scope);
+    return {
+      quotes: [
+        {
+          title: 'The handyman’s pay on £200 of labour',
+          beforePence: Math.round((20_000 * before.percent) / 100),
+          afterPence: Math.round((20_000 * edit.percent) / 100),
+        },
+      ],
+      notes: ['A quote already approved keeps the share it was priced with.'],
+    };
+  },
+  async apply(scope, edit, by, reason, cosignedBy) {
+    await setPricingSetting(scope, 'handymanLabourSharePercent', edit.percent, by, reason, cosignedBy);
+  },
+};
+
+const serviceArea: Editable<'service_area'> = {
+  async current(scope) {
+    return { districts: (await readServiceArea(scope)) ?? [] };
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed(
+      'Districts',
+      before.districts.length ? [...before.districts].sort().join(', ') : 'not set',
+      [...after.districts].sort().join(', '),
+    ),
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: [
+        `Customers asking where we work are told: we cover ${areaWords(edit.districts)}.`,
+        'Addresses outside these districts receive no quote; Ben approves the close. Each handyman’s radius is an additional matching constraint.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason, cosignedBy) {
+    await setServiceArea(scope, edit.districts, { by, reason, cosignedBy });
+  },
+};
+
+const cancellation: Editable<'cancellation'> = {
+  async current(scope) {
+    return readCancellationPolicy(scope);
+  },
+  check: () => [],
+  changes: (before, after) => changed('Cancelling', cancellationWords(before), cancellationWords(after)),
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: [
+        `Customers asking about cancelling are told: if you need to, ${cancellationWords(edit)}.`,
+        'A refund is still decided on the desk, and these terms do not override statutory cancellation rights, which still need a legal check.',
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason, cosignedBy) {
+    await setCancellationPolicy(scope, edit, { by, reason, cosignedBy });
+  },
+};
+
+const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
+  price_card: priceCard,
+  date_options: dateOptions,
+  welcome_gift: welcomeGift,
+  service_options: serviceOptions,
+  refund_limit: refundLimit,
+  deposit,
+  pay_share: payShare,
+  service_area: serviceArea,
+  cancellation,
+};
+
+/** Who co-signs a change to the setting, or null when the founder decides alone. */
+export const cosignerOf = (id: string): CosignSigner | null => {
+  const signer = FOUNDER_SETTINGS.find((entry) => entry.id === id)?.signer ?? 'founder';
+  return signer === 'founder' ? null : signer;
+};
+
+/** The setting's value as the settings page edits it. */
+export const currentEdit = <K extends FounderSettingEditId>(scope: BusinessScope, id: K) =>
+  (EDITABLE[id] as Editable<K>).current(scope);
+
+function parsed<K extends FounderSettingEditId>(id: K, raw: unknown): FounderSettingEdit<K> {
+  const result = FOUNDER_SETTING_EDITS[id].safeParse(raw);
+  if (!result.success)
+    throw new SettingEditRefused(
+      result.error.issues.map((issue) => `${issue.path.join('.') || 'value'}: ${issue.message}.`),
+    );
+  return result.data as FounderSettingEdit<K>;
+}
+
+const keyOf = (id: string, edit: unknown, current: unknown) =>
+  createHash('sha256').update(JSON.stringify({ id, edit, current })).digest('hex');
+
+/** What changing the setting to this would do, with nothing written. */
+export async function previewSettingEdit<K extends FounderSettingEditId>(
+  scope: BusinessScope,
+  id: K,
+  raw: unknown,
+): Promise<FounderSettingPreview> {
+  const editable = EDITABLE[id] as Editable<K>;
+  const edit = parsed(id, raw);
+  const current = await editable.current(scope);
+  const refused = editable.check(edit, current);
+  if (refused.length) throw new SettingEditRefused(refused);
+  const effects = editable.effects ? await editable.effects(scope, edit) : { quotes: [], notes: [] };
+  return { previewKey: keyOf(id, edit, current), changes: editable.changes(current, edit), ...effects };
+}
+
+const lockSetting = (scope: BusinessScope, id: string) =>
+  scope.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${scope.businessId}), hashtext(${`founder-setting:${id}`}))`,
+  );
+
+/**
+ * Change the setting to the value just previewed. A setting the founder decides alone goes live now;
+ * one that needs a co-sign waits for it, and the id of the waiting change is returned.
+ */
+export async function saveSettingEdit<K extends FounderSettingEditId>(
+  scope: BusinessScope,
+  id: K,
+  input: { edit: unknown; previewKey: string; reason?: string; by: Actor },
+): Promise<{ proposalId: string | null }> {
+  const editable = EDITABLE[id] as Editable<K>;
+  const edit = parsed(id, input.edit);
+  await lockSetting(scope, id);
+  const current = await editable.current(scope);
+  const refused = editable.check(edit, current);
+  if (refused.length) throw new SettingEditRefused(refused);
+  if (input.previewKey !== keyOf(id, edit, current)) throw new StalePreviewError();
+  const reason = input.reason?.trim() || null;
+  const signer = cosignerOf(id);
+  if (!signer) {
+    await editable.apply(scope, edit, input.by, reason);
+    return { proposalId: null };
+  }
+  const effects = editable.effects ? await editable.effects(scope, edit) : { quotes: [], notes: [] };
+  const proposalId = await proposeSettingChange(scope, {
+    settingId: id,
+    signer,
+    edit,
+    base: current,
+    preview: { changes: editable.changes(current, edit), ...effects },
+    reason,
+    by: input.by,
+  });
+  return { proposalId };
+}
+
+/** The co-sign was refused: by the person who asked, or by someone without the signer's right. */
+export class CosignRefused extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = 'CosignRefused';
+  }
+}
+
+/** The change no longer waits, or the setting changed since it was asked for. */
+export class ProposalClosedError extends Error {
+  constructor(readonly status: string) {
+    super(`the change is ${status}`);
+    this.name = 'ProposalClosedError';
+  }
+}
+
+/**
+ * Co-sign a waiting change, which makes it live, or decline it. `mayCosign` says whether the decider
+ * holds the signer's right (Ben's `approvals.decide`, or a second signer's `settings.manage`). A change
+ * asked for over a value the setting no longer holds goes stale instead of live.
+ */
+export async function decideProposal(
+  scope: BusinessScope,
+  proposalId: string,
+  input: { decision: 'approve' | 'decline'; by: Actor; mayCosign: (signer: CosignSigner) => boolean },
+): Promise<'approved' | 'declined' | 'stale'> {
+  const [identified] = await scope.tx
+    .select({ settingId: schema.settingProposals.settingId })
+    .from(schema.settingProposals)
+    .where(
+      and(
+        eq(schema.settingProposals.businessId, scope.businessId),
+        eq(schema.settingProposals.id, proposalId),
+      ),
+    );
+  if (!identified) throw new ProposalClosedError('not found');
+  await lockSetting(scope, identified.settingId);
+  const proposal = await lockProposal(scope, proposalId);
+  if (!proposal) throw new ProposalClosedError('not found');
+  if (proposal.status !== 'pending') throw new ProposalClosedError(proposal.status);
+  if (proposal.proposedBy === input.by)
+    throw new CosignRefused('a change is co-signed by someone other than the person who asked for it');
+  if (!input.mayCosign(proposal.signer)) throw new CosignRefused('only its signer may co-sign this change');
+  if (input.decision === 'decline') {
+    await closeProposal(scope, proposal, 'declined', input.by);
+    return 'declined';
+  }
+  const id = proposal.settingId as FounderSettingEditId;
+  const editable = EDITABLE[id] as Editable<typeof id>;
+  const current = await editable.current(scope);
+  if (!isDeepStrictEqual(current, proposal.base)) {
+    // Kept as stale, not thrown, so the record of it survives the transaction.
+    await closeProposal(scope, proposal, 'stale', input.by);
+    return 'stale';
+  }
+  await editable.apply(
+    scope,
+    parsed(id, proposal.edit),
+    proposal.proposedBy as Actor,
+    proposal.reason,
+    input.by,
+  );
+  await closeProposal(scope, proposal, 'approved', input.by);
+  return 'approved';
+}

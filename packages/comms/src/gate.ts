@@ -156,6 +156,7 @@ interface MessageContent {
    * fallback, vetoed only by the handyman holding that job).
    */
   postCallFollowup?: boolean;
+  mediaReplyRequired?: boolean;
   /**
    * The business's fixed lines the words carry (the gas line, a call offer and its times). Kept
    * with the send and handed back on a retry; they are on the record, never on the wire apart from
@@ -616,6 +617,8 @@ async function decide(
     return refuse('window_shut', 'post-call acknowledgement requires an approved WhatsApp template', {
       purpose,
     });
+  if (message.mediaReplyRequired && requested === 'sms')
+    return refuse('not_permitted', 'the customer cannot send photos by text', { purpose });
   const target = requested === 'email' ? email : phone;
   if (!requested || !target)
     return refuse(
@@ -820,6 +823,7 @@ async function decide(
       ...(work ? { scopeVersion: work.scopeVersion } : {}),
       ...(message.quoteVersionId ? { quoteVersionId: message.quoteVersionId } : {}),
       ...(postCallFollowup ? { postCallFollowup: true } : {}),
+      ...(message.mediaReplyRequired ? { mediaReplyRequired: true } : {}),
       ...(jobId ? { jobId } : {}),
     },
     idempotencyKey: recordedKey(key),
@@ -842,10 +846,11 @@ async function decide(
       template,
       postCallFollowup,
       smsFallbackAllowed:
-        !!masked ||
-        (message.sender !== 'contractor.message' &&
-          smsApproved &&
-          (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId)))),
+        !message.mediaReplyRequired &&
+        (!!masked ||
+          (message.sender !== 'contractor.message' &&
+            smsApproved &&
+            (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId))))),
       entry,
       sender: message.sender,
       from,
@@ -1871,6 +1876,7 @@ interface RecordedSend {
   scopeVersion?: number;
   quoteVersionId?: string;
   postCallFollowup?: boolean;
+  mediaReplyRequired?: boolean;
   datePicker?: boolean;
   unansweredSince?: string;
   sender: string | null;
@@ -1900,6 +1906,8 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
     scopeVersion: payload?.scopeVersion,
     quoteVersionId: payload?.quoteVersionId,
     postCallFollowup: (recorded?.payload as { postCallFollowup?: boolean } | undefined)?.postCallFollowup,
+    mediaReplyRequired: (recorded?.payload as { mediaReplyRequired?: boolean } | undefined)
+      ?.mediaReplyRequired,
     datePicker: (recorded?.payload as { datePicker?: boolean } | undefined)?.datePicker,
     unansweredSince: (recorded?.payload as { unansweredSince?: string } | undefined)?.unansweredSince,
     sender: sender ?? null,
@@ -2224,6 +2232,7 @@ async function fallbackPlan(
   const entry = senderEntry(sender ?? '');
   if (
     recorded.postCallFollowup ||
+    recorded.mediaReplyRequired ||
     !entry ||
     (!entry.smsWhenWhatsAppFails && !fallsBackToSms(whatsappFailure))
   )

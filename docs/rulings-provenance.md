@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 270 answers, the highest being 270, as at 25 Oct 2026                       |
-| sha256 of `docs/rulings.md` | `e4130157a773f6515b0f6afcab653879e4e94c9faa3f2791dc1ff115607caf9a`          |
+| sha256 of `docs/rulings.md` | `3c00328ee46042892471336dceddef6051f806b19069c75e4992402b627d492a`          |
 
 ## Is the copy current?
 
@@ -29,6 +29,8 @@ It prints `STALE` and exits 1 when the live record has moved on.
 
 Answers 264, 265 and 266 (23 Oct 2026) were added to this copy from the captain's words as firstmate
 relayed them, ahead of the live record. Answer 266 supersedes only the call clause of 264, marked in place.
+Answer 267 (25 Oct 2026) was added the same way, from the captain's words on the knowledge base as firstmate
+relayed them.
 Answers 268, 269 and 270 (25 Oct 2026) were added the same way.
 
 ## Classification pass

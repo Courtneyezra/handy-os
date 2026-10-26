@@ -8,7 +8,7 @@ import { createCaseFile, openEnquiryJob } from './database-store';
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { autonomySettingKey, partyActor, type DecisionVerdict } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -151,7 +151,7 @@ describe('the autonomy ladder, read from the decision log', () => {
       {
         type: 'setting.changed',
         actor: founder(),
-        payload: { key: autonomySettingKey(ACTION, 'plumbing_minor') },
+        payload: { key: autonomySettingKey(ACTION, 'plumbing_minor'), version: 1 },
       },
       {
         type: 'autonomy.level_changed',
@@ -421,18 +421,8 @@ it('refuses pooled promotion and retains segment eligibility with newer passing 
 
 it('does not inherit a stored global auto setting and still permits global demotion', async () => {
   await inFirst(async (scope) => {
-    const id = randomUUID();
     const key = autonomySettingKey('legacy_global', null);
-    await scope.tx
-      .insert(schema.settings)
-      .values({ id, businessId: scope.businessId, key, value: 'auto', changedBy: founder() });
-    await appendEvent(scope, {
-      type: 'setting.changed',
-      subjectId: id,
-      actor: founder(),
-      payload: { key },
-      idempotencyKey: `legacy:${id}`,
-    });
+    await writeSetting(scope, { key, value: 'auto', by: founder() });
     expect(await autonomyLevel(scope, 'legacy_global', 'fencing')).toBe('approve');
     await decide(scope, {
       count: 1,
@@ -496,17 +486,7 @@ it.each(['never', 'approve'] as const)(
       if (cap === 'never') await demoteAction(scope, { action, segment: null, by: founder() });
       else {
         const key = autonomySettingKey(action, null);
-        const id = randomUUID();
-        await scope.tx
-          .insert(schema.settings)
-          .values({ id, businessId: scope.businessId, key, value: cap, changedBy: founder() });
-        await appendEvent(scope, {
-          type: 'setting.changed',
-          actor: founder(),
-          subjectId: id,
-          payload: { key },
-          idempotencyKey: `cap:${id}`,
-        });
+        await writeSetting(scope, { key, value: cap, by: founder() });
       }
       await decide(scope, { count: 1, action, segment: 'fencing', verdicts: () => 'approved' });
     });
