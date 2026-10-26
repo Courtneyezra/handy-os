@@ -5,7 +5,7 @@ import type { CaseReport } from '@handy-os/evals';
 import type { CheckResult } from '../conversations/checks';
 import type { PathResult, ScenarioResult, TurnResult } from '../conversations/run';
 import type { PersonaResult, SweepTurn } from '../conversations/sweep/play';
-import { mergeRuns, parseHarnessFlags, shardOf, type RunResults } from './cli';
+import { harnessMain, mergeRuns, parseHarnessFlags, shardOf, type RunResults } from './cli';
 import { exportHarnessToLangfuse, harnessOtlp, harnessScoreEvents, harnessTraceId } from './langfuse';
 import { buildScoreboard, finishLine, goldenConversation, scoreRun, type BoardInput } from './scoreboard';
 
@@ -68,7 +68,12 @@ const sweepTurn = (n: number, over: Partial<SweepTurn> = {}): SweepTurn => ({
 });
 const persona = (
   id: string,
-  o: { quoteExpected?: boolean; ben?: 'yes' | 'no'; quoteSent?: boolean; turns?: SweepTurn[] } = {},
+  o: {
+    quoteExpected?: boolean;
+    ben?: 'yes' | 'no' | 'either';
+    quoteSent?: boolean;
+    turns?: SweepTurn[];
+  } = {},
 ): PersonaResult =>
   ({
     id,
@@ -161,7 +166,14 @@ describe('a golden path as the finish line reads it', () => {
 
 describe('the finish line', () => {
   it('holds each measure to its bar', () => {
-    const ok = { set: 'sweep' as const, id: 'x', quoteExpected: true, quoteReached: true, owedBen: false };
+    const ok = {
+      set: 'sweep' as const,
+      id: 'x',
+      quoteExpected: true,
+      quoteReached: true,
+      owedBen: false,
+      neverBen: true,
+    };
     const rest = { reachedBen: false, needlessBen: false, harmful: false, stalled: false };
     const many = Array.from({ length: 9 }, (_, i) => ({ ...ok, ...rest, id: `s${i}` }));
     expect(finishLine([...many, { ...ok, ...rest, id: 'miss', quoteReached: false }]).pass).toBe(true);
@@ -422,5 +434,46 @@ describe('a gate split across jobs', () => {
     expect(() => mergeRuns([part(1, 2), part(1, 2)], 'm', null)).toThrow(/each of the 2 parts once/);
     expect(() => mergeRuns([], 'm', null)).toThrow(/nothing to merge/);
     expect(mergeRuns([part(1, 1, { shard: null })], 'm', null).runId).toBe('m');
+  });
+});
+
+describe('review regressions', () => {
+  it('fails live judge errors with a contract-readable incomplete miss', () => {
+    const result = persona('judge-error', { quoteSent: true });
+    result.judgeError = 'judge failed';
+    const scored = scoreRun(input({ tier: 'live', sweep: run([result]) }));
+    expect(scored.board.pass).toBe(false);
+    expect(scored.failures[0]!.misses).toContain('incomplete');
+    expect(EvalScoreboard.safeParse(scored.board).success).toBe(true);
+  });
+
+  it('excludes either expectations from the needless Ben denominator', () => {
+    const results = Array.from({ length: 20 }, (_, i) =>
+      persona(`p${i}`, {
+        quoteSent: true,
+        ben: i < 10 ? 'no' : 'either',
+        turns: i === 0 ? [sweepTurn(1, { callsPlaced: 1 })] : undefined,
+      }),
+    );
+    results[0]!.outcome = 'call';
+    const board = buildScoreboard(input({ tier: 'live', sweep: run(results) }));
+    expect(board.finishLine.rows[2]).toMatchObject({ n: 1, of: 10, pass: false });
+    expect(board.pass).toBe(false);
+  });
+
+  it('compares the quote threshold before rounding for display', () => {
+    const results = Array.from({ length: 113 }, (_, i) => persona(`p${i}`, { quoteSent: i < 96 }));
+    const board = buildScoreboard(input({ tier: 'live', sweep: run(results) }));
+    expect(board.finishLine.rows[0]).toMatchObject({ rate: 0.85, pass: false });
+  });
+
+  it('refuses direct routing before building a live model', async () => {
+    const lines: string[] = [];
+    const code = await harnessMain(['--tier', 'live'], {
+      env: { HANDY_MODELS_DIRECT: '1' },
+      log: (line) => lines.push(line),
+    });
+    expect(code).toBe(1);
+    expect(lines).toEqual(['REFUSED: live harness requires OpenRouter; HANDY_MODELS_DIRECT is forbidden']);
   });
 });

@@ -390,7 +390,9 @@ export function rewriteDetails(text: string, state: RewriteState): string {
     return inCase(m, num ? `${pick(HOUSE_NUMBERS, i)} ${name}` : name);
   };
   out = out.replace(RE_STREET_NUMBERED, (m, num: string, words: string, suffix: string) =>
-    words.split(/\s+/).some((w) => NOT_NAMES.has(w.toLowerCase()) || UNITS.has(w.toLowerCase()))
+    words
+      .split(/\s+/)
+      .some((w) => NOT_NAMES.has(w.toLowerCase().split("'")[0]!) || UNITS.has(w.toLowerCase()))
       ? m
       : street(m, num, words, suffix),
   );
@@ -408,7 +410,7 @@ export function rewriteDetails(text: string, state: RewriteState): string {
 // ---------------------------------------------------------------------------------------------
 
 export interface Leftover {
-  kind: 'phone' | 'email' | 'postcode' | 'quote_link' | 'ref';
+  kind: 'phone' | 'email' | 'postcode' | 'quote_link' | 'ref' | 'name' | 'address';
   /** Line number in the output it was found on, from 1. */
   line: number;
   /** Enough to find it, never the whole value. */
@@ -713,10 +715,42 @@ function customerName(state: RewriteState, n: number): string {
   );
 }
 
-function withScan(files: Converted['files'], turns: number): Converted {
+function withScan(
+  files: Converted['files'],
+  turns: number,
+  options: ConvertOptions,
+  state: RewriteState,
+): Converted {
   const leftovers = files.flatMap((f) =>
     [...scanForLeftovers(f.text), ...scanForLeftovers(basename(f.path))].map((l) => ({ ...l, file: f.path })),
   );
+  const content = [
+    ...pickConversation(options).rows.map((r) => rewriteDetails(r.message, state)),
+    options.title ?? '',
+    basename(options.fileName),
+    basename(dirname(resolve(options.fileName))),
+    options.id ?? '',
+  ];
+  for (const text of content) {
+    for (const match of text.matchAll(/\b[A-Z][a-z'-]+(?:[ \t_-]+[A-Z][a-z'-]+)+\b/g)) {
+      const words = match[0].split(/[ \t_-]+/);
+      const synthetic = words.every(
+        (w) =>
+          FIRST_NAMES.includes(w) ||
+          SURNAMES.includes(w) ||
+          STREETS.some((street) => street.split(' ').includes(w)) ||
+          NOT_NAMES.has(w.toLowerCase().split("'")[0]!) ||
+          w === 'Ben' ||
+          w === 'Handy',
+      );
+      if (!synthetic)
+        leftovers.push({ file: files[0]!.path, kind: 'name', line: 1, masked: '[unresolved name]' });
+    }
+    for (const match of text.matchAll(RE_STREET_NAMED)) {
+      if (!STREETS.some((street) => match[0].endsWith(street)))
+        leftovers.push({ file: files[0]!.path, kind: 'address', line: 1, masked: '[unresolved address]' });
+    }
+  }
   return { files, turns, leftovers };
 }
 
@@ -825,6 +859,8 @@ export function toScenario(o: ConvertOptions): Converted {
       { path: join(dir, `${id}.md`), text: md.join('\n') },
     ],
     turns.length,
+    o,
+    state,
   );
 }
 
@@ -893,7 +929,7 @@ export function toPersona(o: ConvertOptions): Converted & { persona: Persona } {
       `the persona does not read: ${checked.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`,
     );
   const text = `${JSON.stringify([...existing, persona], null, 2)}\n`;
-  return { ...withScan([{ path: file, text }], turns.length), persona };
+  return { ...withScan([{ path: file, text }], turns.length, o, state), persona };
 }
 
 export function convert(o: ConvertOptions): Converted {
@@ -973,7 +1009,7 @@ export async function fromBenchMain(args = process.argv.slice(2), log = console.
   }
   if (converted.leftovers.length) {
     log('refused: after rewriting, the output still carries what looks like a real detail:');
-    for (const l of converted.leftovers) log(`- ${l.kind} at ${l.file}:${l.line}: ${l.masked}`);
+    for (const l of converted.leftovers) log(`- ${l.kind} at output line ${l.line}: ${l.masked}`);
     log('Nothing was written. Rewrite it in the export copy, or extend rewriteDetails and its tests.');
     return 1;
   }

@@ -323,3 +323,30 @@ describe('as a persona', () => {
     ).toThrow();
   });
 });
+
+describe('unresolved identifying details', () => {
+  it.each(['scenario', 'persona'] as const)('blocks unintroduced names for %s', (as) => {
+    const dir = tempDir();
+    const converted = convert({
+      markdown: EXPORT.replace('Hi, my kitchen tap is dripping.', 'My tenant Alice Cooper will let you in'),
+      fileName: 'bench-2026-10-26.md',
+      conversation: 1,
+      as,
+      scenariosDir: dir,
+      personasFile: join(dir, 'personas.json'),
+    });
+    expect(converted.leftovers.some((l) => l.kind === 'name')).toBe(true);
+  });
+
+  it.each(['title', 'fileName'] as const)('blocks names in %s metadata', (field) => {
+    const converted = convert({
+      markdown: EXPORT,
+      fileName: 'bench-2026-10-26.md',
+      conversation: 1,
+      as: 'scenario',
+      scenariosDir: tempDir(),
+      [field]: 'Alice Cooper 2026-10-26.md',
+    });
+    expect(converted.leftovers.some((l) => l.kind === 'name')).toBe(true);
+  });
+});

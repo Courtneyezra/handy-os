@@ -2,20 +2,19 @@ name: Evaluation harness, live
 
 # The evaluation harness against the real models (tools/harness/README.md): the golden conversations,
 # the sweep's first round (every twist once) and the scoping fixtures, played in parallel under one
-# spend guard and its per-run cap, the scoreboard sent to Langfuse. Nightly on main, and on demand
+# spend guard and its per-run cap, the scoreboard sent to Langfuse. On demand on main
 # when a batch of messaging work lands (Actions > Evaluation harness, live > Run workflow, or
-# `gh workflow run evals-harness-live.yml -f max_gbp=20`). Needs the OPENROUTER_API_KEY secret (the
+# `gh workflow run evals-harness-live.yml -f max_gbp=3`). Needs the OPENROUTER_API_KEY secret (the
 # product's gateway route, so photo and video description works) and the LANGFUSE_PUBLIC_KEY and
 # LANGFUSE_SECRET_KEY secrets, with LANGFUSE_BASE_URL as a repository variable when it is not the EU
 # cloud. Without a model key it says so and spends nothing.
+# Nightly live runs return once the captain sets an ongoing monthly eval budget and there is a shared durable spend ledger.
 on:
-  schedule:
-    - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
       max_gbp:
         description: The run's spend cap in pounds
-        default: '20'
+        default: '3'
       sweep_limit:
         description: How many sweep customers, from the first (31 is every twist once)
         default: '31'
@@ -55,7 +54,7 @@ jobs:
         env:
           SETS: ${{ inputs.sets || 'golden,sweep,scoping' }}
           SWEEP_LIMIT: ${{ inputs.sweep_limit || '31' }}
-          MAX_GBP: ${{ inputs.max_gbp || vars.EVALS_LIVE_MAX_GBP || '20' }}
+          MAX_GBP: ${{ inputs.max_gbp || '3' }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
