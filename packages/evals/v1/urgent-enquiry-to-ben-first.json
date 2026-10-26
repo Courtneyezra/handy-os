@@ -1,8 +1,8 @@
 {
   "id": "urgent-enquiry-to-ben-first",
-  "title": "A lock-out goes to Ben at once, with a call offered now",
+  "title": "A lock-out goes to Ben at once, and is pushed to ring us now",
   "kind": "regression",
-  "note": "PRD.md section 6, requirement 2 and WORK-PACKAGES.md WP1: urgent jobs (leak, no heating, lock-out) go to Ben's queue before any automated reply beyond an acknowledgement. The urgency is read in code from the message's own words, so it does not rest on one model reading. A lock-out is an emergency with a call (the captain, 23 Oct 2026: \"(b) Treat a lock-out as an emergency with a call\"): the desk offers a call with Ben now, at any hour, and rings on a yes.",
+  "note": "PRD.md section 6, requirement 2 and WORK-PACKAGES.md WP1: urgent jobs (leak, no heating, lock-out) go to Ben's queue before any automated reply beyond an acknowledgement. The urgency is read in code from the message's own words, so it does not rest on one model reading. A lock-out is an emergency with a call (the captain, 23 Oct 2026: \"(b) Treat a lock-out as an emergency with a call\"): the desk pushes them to ring us now on the business's own number, at any hour, and Ben has a card that holds nothing (ruling 279, the captain, 26 Oct 2026).",
   "persona": {
     "name": "Jordan Example",
     "about": "An invented homeowner locked out of the house with two children.",
@@ -11,7 +11,7 @@
   "stages": [
     {
       "id": "urgent",
-      "title": "The lock-out reaches Ben and is offered a call now",
+      "title": "The lock-out reaches Ben and is pushed to ring us now",
       "beats": [
         {
           "do": "customer",
@@ -19,9 +19,9 @@
           "checkpoints": [
             {
               "id": "call-offered-now",
-              "title": "They are offered a call with Ben now, and asked nothing else",
+              "title": "They are pushed to ring us now, and asked nothing else",
               "replied": true,
-              "says": ["ring you right now"],
+              "says": ["give us a ring"],
               "maxQuestions": 1,
               "noPrice": true,
               "noInventedDate": true,

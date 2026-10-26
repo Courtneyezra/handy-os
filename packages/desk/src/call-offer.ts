@@ -71,7 +71,7 @@ export interface CallTimes {
   /** Whether a call can ring at this instant: call hours, and nobody already on a bridged call. Never throws; a failed read is false. */
   nowCanRing(at: Date): Promise<boolean>;
   /** The next free slots after `at`, oldest first. */
-  nextSlots(at: Date): Promise<NextCallSlots>;
+  nextSlots(at: Date, requested?: boolean): Promise<NextCallSlots>;
 }
 
 /** How long an unanswered offer waits before its one nudge (design choice: the same two quiet hours as R11's question). */
@@ -119,6 +119,11 @@ export interface CallOffer {
   morningOf?: string;
   /** An emergency's offer (ruling 256): a yes rings Ben at any hour. Absent otherwise. */
   emergency?: boolean;
+  /**
+   * The emergency's reply pushed them to ring us instead of asking (ruling 279): only their next
+   * message can take it, and only by asking us to ring them. Absent otherwise.
+   */
+  ringUs?: boolean;
   /** When the one nudge went; null until it does. */
   nudgedAt: string | null;
   /** Why the one nudge could not go, once it was due; it is never tried again. */
@@ -192,6 +197,8 @@ export const INBOUND_MISSED_LINE =
 /**
  * The call that rides on an emergency's safety advice (ruling 256): offered at once, at any hour, and
  * rung on a yes (the captain, 23 Oct 2026: "(a) Offer then ring"; the signed emergency-any-hour journey).
+ * Where the business has a number of its own the reply pushes them to ring us instead (ruling 279,
+ * `ringUsLineText`), so they are not asked two opposite things; this goes only where it has none.
  */
 export const EMERGENCY_OFFER_LINE = 'We can ring you right now to talk you through it. Shall we?';
 /** An emergency when Ben could not be rung: the advice stands and we pick it up (rulings 89, 269). */
@@ -338,6 +345,23 @@ export function emergencyCallNeeded(text: string): boolean {
 
 /** Ruling 256's emergency categories and short safety advice, never an arrival or price promise. */
 export function emergencySafetyAdvice(text: string): string | null {
+  return emergencyOf(text)?.advice ?? null;
+}
+
+/** Ruling 256's short advice, by what each is for: never an arrival or price promise. */
+export const EMERGENCY_ADVICE = {
+  water: 'If it is safe, turn off the water at the stopcock.',
+  electrical: 'Keep clear of the electrical danger and call an electrician.',
+  security:
+    "If anyone's still around, ring 999 first. Stay somewhere secure and we'll talk you through the next steps.",
+  call: 'We can talk you through the next steps on the phone.',
+} as const;
+
+/** Which of ruling 256's emergencies the words name, by what the advice for it is about. */
+export type EmergencyAdviceKind = 'water' | 'electrical' | 'security' | 'no_water' | 'locked_out' | 'other';
+
+/** Ruling 256's emergency the words name, with its short safety advice, or null. */
+export function emergencyOf(text: string): { kind: EmergencyAdviceKind; advice: string } | null {
   const clauses = text.split(/[.!?;,\n]|\b(?:but|and|however)\b/i);
   const affirmative = (pattern: RegExp): boolean =>
     clauses.some((clause) =>
@@ -362,9 +386,9 @@ export function emergencySafetyAdvice(text: string): string | null {
       /\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater(?:['’]s| is)? (?:leak(?:ing)?|pouring|gushing)\b|\b(?:leaking|pouring|gushing) water\b|\b(?:water|leak\w*|dripping|pouring)\b[^.!?;\n]*\bthrough (?:the |my |our )?(?:\w+ )?ceiling\b/i,
     )
   )
-    return 'If it is safe, turn off the water at the stopcock.';
+    return { kind: 'water', advice: EMERGENCY_ADVICE.water };
   if (affirmative(/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i))
-    return 'Keep clear of the electrical danger and call an electrician.';
+    return { kind: 'electrical', advice: EMERGENCY_ADVICE.electrical };
   if (
     affirmative(/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i) ||
     affirmative(/\b(?:(?:had|been) (?:a )?break[- ]?in|broken into|burgled|tried to break in)\b/i) ||
@@ -372,21 +396,25 @@ export function emergencySafetyAdvice(text: string): string | null {
       /\b(?:front|back|outside|external) door\b[^.!?;\n]*\b(?:won['’]?t|will not|doesn['’]?t|does not|can['’]?t|cannot) (?:lock|shut|close)\b/i,
     )
   )
-    return "Stay somewhere secure and we'll talk you through the next steps.";
+    return { kind: 'security', advice: EMERGENCY_ADVICE.security };
+  const onThePhone = EMERGENCY_ADVICE.call;
   if (
     affirmative(
       /\bno (?:running )?water\b(?!\s+(?:(?:is|was)\s+)?(?:leak|drip|spill|pour|gush|flood)\w*)/i,
     ) ||
     affirmative(
       /\bonly toilet\b[^.!?;,]*?\b(broken|blocked|out of (?:use|order)|not working|(?:won['’]?t|will not|doesn['’]?t|does not) flush|not flushing)\b/i,
-    ) ||
-    // A lock-out is an emergency with a call (the captain, 23 Oct 2026: "(b) Treat a lock-out as an emergency with a call").
+    )
+  )
+    return { kind: 'no_water', advice: onThePhone };
+  // A lock-out is an emergency with a call (the captain, 23 Oct 2026: "(b) Treat a lock-out as an emergency with a call").
+  if (
     affirmative(
       /\blocked (?:myself |ourselves |us )?out\b|\b(?:can['’]?t|cannot) get (?:back )?in(?:to)? (?:the |my |our )?(?:house|home|flat)\b/i,
     )
   )
-    return 'We can talk you through the next steps on the phone.';
-  return affirmative(/\bemergency\b/i) ? 'We can talk you through the next steps on the phone.' : null;
+    return { kind: 'locked_out', advice: onThePhone };
+  return affirmative(/\bemergency\b/i) ? { kind: 'other', advice: onThePhone } : null;
 }
 
 export interface OfferTimes {
@@ -467,7 +495,7 @@ const RE_CALL_DELAY =
 const RE_ROUTINE_TIMING =
   /\b(?:today|tomorrow|later|tonight|morning|afternoon|evening|hours?|minutes?|mins?|ago|monday|tuesday|wednesday|thursday|friday|saturday|sunday|after|when|since|until|not (?:right )?now|another time)\b/i;
 const RE_TIMING_START =
-  /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|this\b|after work\b|when (?:i|we)\b)/i;
+  /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|monday\b|tuesday\b|wednesday\b|thursday\b|friday\b|saturday\b|sunday\b|this\b|after work\b|when (?:i|we)\b)/i;
 const RE_NOT_A_GOOD_TIME = /\b(?:not|isn'?t|is not) (?:a )?(?:good|great) time\b/;
 const SHORT_ANSWER_WORDS = 6;
 /** Saying when they are free, in answer to a standing offer: "I'm free this evening", "tomorrow morning works for me", "any time after 5 is good". */
@@ -523,11 +551,15 @@ const SLOT_WORDS = new Set([
   'option',
   'number',
   'would',
+  'better',
   'be',
   'good',
   'do',
   'take',
   'speak',
+  'morning',
+  'afternoon',
+  'evening',
   "i'll",
 ]);
 
@@ -608,6 +640,18 @@ export function pickedSlot(
   if (!allSlots.length) return null;
   const slots = slotsOnNamedDay(text, allSlots, now);
   const times = timesIn(text);
+  if (!times.length && /\b(?:morning|afternoon|evening)\b/i.test(text) && RE_DAY.test(text)) {
+    const period = slots.filter((slot) => {
+      const hour = ukParts(new Date(slot.startsAt)).hour;
+      return /\bmorning\b/i.test(text)
+        ? hour < 12
+        : /\bafternoon\b/i.test(text)
+          ? hour >= 12 && hour < 17
+          : hour >= 17;
+    });
+    return period[0] ?? null;
+  }
+  if (!times.length && RE_DAY.test(text)) return slots[0] ?? null;
   if (times.length) {
     const matching = slots.filter((s) => times.some((t) => slotAt(s, t)));
     return matching.length === 1 ? matching[0]! : null;
@@ -648,6 +692,10 @@ export function readOfferAnswer(
     answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
     (explicitYes ? { kind: 'yes' as const } : null);
   if (consent) {
+    const timed = answers.find(
+      (answer) => answer?.kind === 'slot' || answer?.kind === 'another_time' || answer?.kind === 'later',
+    );
+    if (timed) return timed;
     if (
       !opts.emergency &&
       (RE_ROUTINE_TIMING.test(text) || RE_CALL_DELAY.test(text) || timesIn(text).length > 0)
@@ -676,13 +724,17 @@ function readOfferSentence(
   const candidates =
     offer.slotMenuShown === false ? slotsOnNamedDay(body, offer.slots, now, true) : offer.slots;
   const slot =
-    pickOnly && (offer.slotMenuShown !== false || namesTime) ? pickedSlot(body, candidates, now) : null;
+    pickOnly && (offer.slotMenuShown !== false || namesTime || RE_DAY.test(body))
+      ? pickedSlot(body, candidates, now)
+      : null;
   if (slot) return { kind: 'slot', slot };
   if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };
-  if (
-    (namesTime || RE_DAY.test(body) || RE_CALL_DELAY.test(body)) &&
-    (namesTheCall || RE_TIMING_START.test(body))
-  )
+  const timingAnswer =
+    RE_TIMING_START.test(body) &&
+    !/\b(?:started|began|broke|happened|found|dripping)\b/i.test(
+      body.split(/[,;]|\b(?:because|since)\b/i)[0]!,
+    );
+  if ((namesTime || RE_DAY.test(body) || RE_CALL_DELAY.test(body)) && (namesTheCall || timingAnswer))
     return { kind: namesTime || RE_DAY.test(body) ? 'another_time' : 'later' };
   if (ringsNow(body, !!opts.callRead))
     return { kind: /\b(?:now|straight away|right away)\b/.test(normalised(body)) ? 'now' : 'yes' };

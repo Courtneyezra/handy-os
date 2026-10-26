@@ -1,9 +1,15 @@
 /**
  * The fixed safety lines (ruling 256: an emergency gets quick safety advice and goes to Ben). A
  * safety emergency is read in code from the customer's words (@handy-os/agents `safetyEmergencyIn`,
- * the case router's belts), and the line for its kind goes with no model writing it: on the case
- * router's escalation (the desk's `router_escalation` branch and the worker's router reply), in place
- * of the bare acknowledgement, and on the lead agent's turn, where nothing is scoped.
+ * the case router's belts), and the line for its kind goes with no model writing it: on the desk's
+ * emergency turn (@handy-os/agents `emergencyIn`), on the case router's escalation (the desk's
+ * `router_escalation` branch and the worker's router reply), in place of the bare acknowledgement,
+ * and on the lead agent's turn.
+ *
+ * Beside it goes the push to ring us (ruling 279, the captain, 26 Oct 2026: "push user to call us
+ * just incase ... but still proceed with messaging"): the business's own number, as its sender
+ * identity for calls holds it, never written here. With no number of its own, nothing is said about
+ * ringing us.
  *
  * A safety line is the one reply allowed two things every other reply is refused: an official
  * emergency number (no phone number otherwise, PRD.md section 7, rule 6), and immediate-action
@@ -46,6 +52,28 @@ export function withoutEmergencyNumbers(text: string): string {
 /** A safety line's words with its immediate-action wording taken out, for the date and time check. */
 export function withoutImmediateAction(text: string): string {
   return text.replace(/\bnow\b/gi, '');
+}
+
+/**
+ * The push to ring us (ruling 279), after the safety line: gas's line says to get outside first, so
+ * it asks for the ring once they are safe. `number` is the business's own, in E.164.
+ */
+export function ringUsLineText(number: string): string {
+  return `As soon as you're safe, give us a ring on ${spokenPhone(number)} and we'll talk you through it.`;
+}
+
+/**
+ * A UK number as people write it: a mobile as "07700 900090", a five-figure area code as
+ * "01632 960811", a four-figure one (011x, 01x1) as four, three and four figures, and a London one
+ * (02x) as three, four and four. Any other number as it is stored.
+ */
+export function spokenPhone(e164: string): string {
+  const uk = /^\+44(\d{9,10})$/.exec(e164.replace(/\s+/g, ''));
+  if (!uk) return e164;
+  const n = `0${uk[1]}`;
+  if (/^02/.test(n)) return `${n.slice(0, 3)} ${n.slice(3, 7)} ${n.slice(7)}`;
+  if (/^01(?:1|\d1)/.test(n)) return `${n.slice(0, 4)} ${n.slice(4, 7)} ${n.slice(7)}`;
+  return `${n.slice(0, 5)} ${n.slice(5)}`;
 }
 
 /** The fixed line for a safety emergency, as the desk sends it. */

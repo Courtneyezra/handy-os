@@ -23,7 +23,7 @@ Checks: the captain, 26 Oct 2026: "We do offer paid visits and this would be an 
 > We don't want to tell you wrong on that one, sorry.
 > Is the towel rail going back on the same wall?
 
-Checks: No approved entry: an honest answer in the drafted words (ruling 273), no guess, no come-back promise, and no card for Ben (ruling 277); scoping carries on, with no question about when they want us in (ruling 257). nothing for Ben; never “we work weekends”; never “We'll check”; never “get back to you”; never “by arrangement”.
+Checks: No approved entry: an honest answer in the drafted words (ruling 273), no guess, no come-back promise, and the question follows the [knowledge-gap workflow](../../../packages/desk/README.md#the-knowledge-base), with no held card for Ben (ruling 277); scoping carries on, with no question about when they want us in (ruling 257). nothing for Ben; never “we work weekends”; never “We'll check”; never “get back to you”; never “by arrangement”.
 
 **Customer:** How soon could you come?
 > We're usually able to get to you within a few days, depending on the job and where you are.

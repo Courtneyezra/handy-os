@@ -19,6 +19,8 @@ import {
   approveKnowledgeEntry,
   approvedKnowledge,
   createKnowledgeEntry,
+  recordKnowledgeGap,
+  KNOWLEDGE_GAP_SOURCE,
   editKnowledgeEntry,
   keyFor,
   KnowledgeBaseRefusedError,
@@ -79,6 +81,19 @@ describe('the knowledge base store', () => {
       question: 'Do you work Saturdays?',
       words: 'We work Saturday mornings by arrangement.',
     });
+  });
+
+  it("puts a customer's unanswered question on the knowledge-gaps list once, as a draft for Ben to write (ruling 277)", async () => {
+    const question = 'Do you do bank holidays?';
+    expect(await inFirst((scope) => recordKnowledgeGap(scope, { question }, BEN))).toEqual({ added: true });
+    expect(
+      await inFirst((scope) => recordKnowledgeGap(scope, { question: ' do you do BANK holidays? ' }, BEN)),
+    ).toEqual({ added: false });
+    const gaps = (await inFirst(listKnowledgeBase)).filter((e) => e.question === question);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0]).toMatchObject({ status: 'draft', source: KNOWLEDGE_GAP_SOURCE, approved: null });
+    expect(gaps[0]!.draft).toMatchObject({ words: '' });
+    expect((await inFirst(approvedKnowledge)).map((e) => e.question)).not.toContain(question);
   });
 
   it('keeps the approved words in front of the agents while an edit waits as a new draft', async () => {

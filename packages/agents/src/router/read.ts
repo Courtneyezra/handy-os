@@ -168,6 +168,7 @@ async function readRoute(
         intent: a.intent,
         asked: a.words.trim() || turn.body.slice(0, 200),
         ...(a.preference !== undefined ? { preference: a.preference } : {}),
+        ...(a.priceNegotiation !== undefined ? { priceNegotiation: a.priceNegotiation } : {}),
       }))
     : [];
   if (reading?.communication.kind !== 'all_contact') {

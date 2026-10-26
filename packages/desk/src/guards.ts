@@ -151,7 +151,7 @@ export interface GuardInput {
    * desk speaking twice off one message. The words are still composed, so the other seven run
    * over them unchanged.
    */
-  prompted?: 'customer_turn' | 'human_action' | 'call_offer_nudge';
+  prompted?: 'customer_turn' | 'human_action' | 'call_offer_nudge' | 'emergency_callback';
   /**
    * The quotes a figure may be read from right now (quoting/quoting-tools.ts liveFigureQuotes).
    * A cited quote line whose quote is not in here is refused: facts are append-only, so a revoked,
@@ -325,7 +325,8 @@ function lessLines(reply: string, lines: readonly FixedLine[]): string {
  * change of details (answer 253): the number in it is the customer's own house number or phone, and a
  * street named for a month is still their street. The call offer's lines are left out too: their days
  * and times are the free call slots this run read from the booked calls (desk/call-offer.ts), which is
- * the source the guards would otherwise ask for.
+ * the source the guards would otherwise ask for. So is an emergency's reply (ruling 279): its "now" and
+ * the business's own number are the safety line's and the business's.
  */
 function lessFixedLines(input: GuardInput): string {
   return lessLines(
@@ -335,6 +336,7 @@ function lessFixedLines(input: GuardInput): string {
         f.kind === 'read_back' ||
         isCallOfferLine(f) ||
         (f.kind === 'safety' && isSafetyLine(f.text)) ||
+        f.kind === 'emergency' ||
         (f.kind !== 'same_address' && f.kind !== 'details_answer' && KB_BACKED.has(f.kind)),
     ),
   );
@@ -816,6 +818,11 @@ function sentenceAround(text: string, from: number, to: number): string {
 }
 
 export function checkOneReply(input: GuardInput): GuardVerdict {
+  if (input.prompted === 'emergency_callback')
+    return {
+      result: 'pass',
+      note: 'the requested emergency callback has its own fixed confirmation after the safety reply',
+    };
   if (input.prompted === 'human_action')
     return {
       result: 'pass',
@@ -1085,7 +1092,10 @@ export function checkRegulated(input: GuardInput): GuardVerdict {
         `the reply engages with regulated work ("${engaged}", in "${sentence}"): only Ben's fixed line speaks of it`,
       );
   }
-  const subject = input.prompted === 'human_action' ? input.reply : input.turn.body;
+  const subject =
+    input.prompted === 'human_action' || input.prompted === 'emergency_callback'
+      ? input.reply
+      : input.turn.body;
   const match = regulatedMatch(subject);
   if (!match) return pass();
   const line = input.fixedLines.find((f) => f.kind === 'gas' || f.kind === 'asbestos');

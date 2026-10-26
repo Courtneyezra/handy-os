@@ -2,7 +2,7 @@
 import { systemActor } from '@handy-os/contracts';
 import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { raiseException } from '@handy-os/desk';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { isWithinClock, nextWorkingSlot, OFFICE_HOURS } from './working-hours';
 
 const { businesses, exceptions } = schema;
@@ -27,6 +27,14 @@ const time = new Intl.DateTimeFormat('en-GB', {
   hour12: true,
 });
 
+function callbackSlot(startsAt: string, endsAt: string): CallbackSlot {
+  const start = new Date(startsAt);
+  return {
+    startsAt,
+    endsAt,
+    label: `${day.format(start)}, ${time.format(start).replace(/\s/g, '').toLowerCase()}`,
+  };
+}
 async function reservations(scope: BusinessScope) {
   return scope.tx
     .select({ context: exceptions.context })
@@ -46,23 +54,19 @@ function occupied(rows: Awaited<ReturnType<typeof reservations>>, start: number,
     return callback && Date.parse(callback.startsAt) < end && Date.parse(callback.endsAt) > start;
   });
 }
-/** The next three free on-the-hour callbacks, in Ben's working hours. */
-export async function nextCallbackSlots(scope: BusinessScope, at: Date): Promise<CallbackSlot[]> {
+/** Free on-the-hour callbacks in Ben's working hours; returns up to `limit` (three by default). */
+export async function nextCallbackSlots(scope: BusinessScope, at: Date, limit = 3): Promise<CallbackSlot[]> {
   const rows = await reservations(scope);
   let cursor = Math.ceil((at.getTime() + 1) / HOUR) * HOUR;
   const slots: CallbackSlot[] = [];
-  for (let i = 0; i < 336 && slots.length < 3; i++) {
+  for (let i = 0; i < 336 && slots.length < limit; i++) {
     const start = nextWorkingSlot(new Date(cursor), OFFICE_HOURS);
     const end = new Date(start.getTime() + HALF_HOUR);
     if (
       isWithinClock(new Date(end.getTime() - 1), OFFICE_HOURS) &&
       !occupied(rows, start.getTime(), end.getTime())
     )
-      slots.push({
-        startsAt: start.toISOString(),
-        endsAt: end.toISOString(),
-        label: `${day.format(start)}, ${time.format(start).replace(/\s/g, '').toLowerCase()}`,
-      });
+      slots.push(callbackSlot(start.toISOString(), end.toISOString()));
     cursor = start.getTime() + HOUR;
   }
   return slots;
@@ -74,19 +78,41 @@ export async function bookCallback(
   slot: CallbackSlot,
   at: Date,
   jobId: string | null,
+  sourceTurnId?: string,
 ) {
   await scope.tx
     .select({ id: businesses.id })
     .from(businesses)
     .where(eq(businesses.id, scope.businessId))
     .for('update');
-  const key = `callback:${conversationId}:${slot.startsAt}`;
+  const key = `callback:${conversationId}:${sourceTurnId ?? slot.startsAt}`;
   const [prior] = await scope.tx
-    .select({ id: exceptions.id })
+    .select({ id: exceptions.id, context: exceptions.context })
     .from(exceptions)
-    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.publicKey, key)));
-  if (prior) return { ok: true as const, exceptionId: prior.id };
-  const available = await nextCallbackSlots(scope, at);
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        or(
+          eq(exceptions.publicKey, key),
+          and(
+            eq(exceptions.conversationId, conversationId),
+            eq(exceptions.reason, 'callback_booked'),
+            sql`${exceptions.context}->'callback'->>'startsAt' = ${slot.startsAt}`,
+            sql`${exceptions.context}->'callback'->>'endsAt' = ${slot.endsAt}`,
+          ),
+        ),
+      ),
+    );
+  if (prior) {
+    const reserved = (prior.context as { callback: { startsAt: string; endsAt: string } }).callback;
+    return {
+      ok: true as const,
+      exceptionId: prior.id,
+      slot: callbackSlot(reserved.startsAt, reserved.endsAt),
+    };
+  }
+  const start = Date.parse(slot.startsAt);
+  const available = start > at.getTime() ? await nextCallbackSlots(scope, new Date(start - 1)) : [];
   if (!available.some((s) => s.startsAt === slot.startsAt && s.endsAt === slot.endsAt))
     return { ok: false as const, reason: 'taken' as const, message: 'That callback is no longer free.' };
   const booked = await raiseException(scope, {
@@ -109,7 +135,7 @@ export async function bookCallback(
     },
     at,
   );
-  return { ok: true as const, exceptionId: booked.id };
+  return { ok: true as const, exceptionId: booked.id, slot: callbackSlot(slot.startsAt, slot.endsAt) };
 }
 /** The booked callback once its time has come; null once it is closed. Early, it throws, so the queue tries again. */
 export async function dueCallback(scope: BusinessScope, exceptionId: string, at: Date) {

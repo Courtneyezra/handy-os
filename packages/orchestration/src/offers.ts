@@ -566,6 +566,16 @@ async function assign(
     },
     now,
   );
+  // The customer hears who is taking the job, once for this assignment (ruling 276).
+  await enqueueJob(
+    scope,
+    {
+      type: 'customer.handyman_assigned',
+      payload: { assignmentId },
+      dedupeKey: `customer.handyman_assigned:${assignmentId}`,
+    },
+    now,
+  );
   const drafts = await scope.tx
     .select({ id: schema.quoteVersions.id })
     .from(schema.quoteVersions)

@@ -16,6 +16,7 @@ import {
   APPROVED_TEMPLATE_SETTING,
   APPROVED_TEMPLATES,
   CONTENT_SID,
+  PROPOSED_TEMPLATES,
   GATE_TAXONOMY,
   type OpsConfigSection,
   type OpsConfigView,
@@ -84,6 +85,25 @@ export async function opsConfig(scope: BusinessScope): Promise<OpsConfigView> {
       };
     })
     .sort((a, b) => a.purpose.localeCompare(b.purpose));
+  // Proposed copy waits on Twilio's approval: shown with no ContentSid until the business's setting
+  // marks it approved with one, so a template nothing can send yet is visible here, not on Ben's desk.
+  const proposed: OpsTemplate[] = Object.entries(PROPOSED_TEMPLATES)
+    .map(([purpose, template]) => {
+      const own = overrides[purpose];
+      const approved =
+        own && typeof own === 'object' && 'approved' in own && own.approved === true
+          ? overrideOf(overrides, purpose)
+          : null;
+      return {
+        purpose,
+        category: template.category,
+        body: template.body,
+        slots: slotsOf(template.variables),
+        contentSid: approved,
+        overridden: approved !== null,
+      };
+    })
+    .sort((a, b) => a.purpose.localeCompare(b.purpose));
   return {
     sections: [
       {
@@ -93,7 +113,7 @@ export async function opsConfig(scope: BusinessScope): Promise<OpsConfigView> {
         available: true,
         reason: null,
         source: `packages/contracts/src/approved-templates.ts, with the business's ${APPROVED_TEMPLATE_SETTING} setting`,
-        templates,
+        templates: [...templates, ...proposed],
       },
       {
         key: 'discount_tiers',

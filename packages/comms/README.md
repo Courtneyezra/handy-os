@@ -23,10 +23,12 @@ customer reply since its source turn prevents sending and leaves the card open. 
 
 The [product communication policy](../../README.md#notification-and-message-tone) owns the STOP
 response. Its fixed line goes as `system.opt_out_confirmation`, registered for SMS as well as
-WhatsApp and email, without model composition. This sender alone bypasses the stop's consent
-and conversation-control barriers and newer-inbound staleness checks: a later ordinary reply does
-not cancel it. An explicit human thread hold still blocks it, and retry idempotency prevents a
-second send. See `apps/worker/src/communication-intake.test.ts` and `src/gate.test.ts`.
+WhatsApp and email, without model composition. The same sender carries the stop's one question when
+the customer writes again (ruling 277), and the gate refuses it any words but those two fixed lines.
+This sender alone bypasses the stop's consent and conversation-control barriers and newer-inbound
+staleness checks: a later ordinary reply does not cancel it. An explicit human thread hold still
+blocks it, and retry idempotency prevents a second send. See
+`apps/worker/src/communication-intake.test.ts` and `src/gate.test.ts`.
 
 ## Split WhatsApp replies
 
@@ -72,7 +74,7 @@ per conversation and channel. The worker's intake raises Ben's card first. Prove
 Outbound SMS uses the approved-copy registry in `src/sms-policy.ts`; its first entry is the holding
 reply. Fixed booking, progress, extra-work, invoice and missed-call notices retain their existing
 SMS delivery path, with copy checked against their registered sender. The holding reply answers an
-inbound SMS once without a WhatsApp precondition. Other direct desk SMS requires approved copy and
+inbound SMS once without a WhatsApp precondition. Outside the emergency exception below, direct desk SMS requires approved copy and
 a recorded WhatsApp recipient rejection with no later WhatsApp inbound or delivery. Agent and
 holding-message fallback also require a prior inbound SMS from the exact recipient in the same
 business. Without that evidence, an undelivered message reaches Ben. System senders retain their
@@ -81,6 +83,13 @@ Proved by `src/sms-policy.test.ts` and the notice tests in
 `packages/orchestration/src/progress.test.ts` and `packages/money/src/balance.test.ts`.
 A form lead without a proven WhatsApp address is held when its reply cannot pass this gate;
 the desk's free text never goes by SMS.
+
+The [product emergency policy](../../README.md#notification-and-message-tone) has a fixed-copy
+SMS exception, checked by `emergencySms` in `src/sms-policy.ts` for `agent.desk`,
+`system.case_router` and `system.inbound_holding`. It needs no prior inbound SMS or WhatsApp
+rejection and bypasses the two-segment limit. `@handy-os/desk`'s `emergencyDelivery` selects the
+channel and body; the exception accepts only its emergency copy, with the optional holding
+pointer. Booking confirmations and which-job questions use separate gate sends.
 
 A handyman's own words (`contractor.message`) no longer bypass the approved-copy rule. By SMS they
 go only from his masked number on the job's live session (`src/masked-numbers.ts`, PRD.md requirement
@@ -102,6 +111,21 @@ Ordinary provider failures retain the usual failure explanation. The shut-window
 approved template or is held for Ben; it does not switch to email.
 Successful and uncertain sends retain their idempotency key; a definitive refusal or failure allows
 a fresh attempt. Proved by `src/handyman-thread.test.ts`.
+
+When a handyman takes a job, by accepting it or by Ben placing it with him, the customer is told his
+first name once for that assignment (ruling 276): "Good news, Dave's taking your job and will be in
+touch shortly." `assign` queues `customer.handyman_assigned`, and the worker sends it through
+the gate as `system.notification` on WhatsApp only, while his texts and calls reach her from the
+job's masked number (`src/handyman-assigned-notice.ts`). Inside her window it goes as free
+text; once the window has shut it goes as the proposed utility template `handyman_assigned_v1`
+(`PROPOSED_TEMPLATES`, which needs Twilio approval and its ContentSid configured). Until then the
+shut window is a quiet recorded skip, with the unapproved template shown on the ops console;
+no card is raised. A send with no channel provider or another refusal raises a `message_unsent` card.
+Nothing is sent, and nothing raised, when the assignment was released or the job has ended, while
+Ben has taken her over, after her stop, or when she has no phone number. A handyman with no first
+name on record, or whose personal data was erased, is never stood in for: the skip is recorded as
+`assignment.customer_notice_skipped`. Proved by `apps/worker/src/handyman-assigned-notice.test.ts`
+and the V1 journey `accepted-offer-contact-and-review`.
 
 Job-specific thread writes and call facts select the recorded job or bridge's case, even when a newer
 case is open for the same person. Proved by `src/multiple-case-records.test.ts`. Unsuccessful holding

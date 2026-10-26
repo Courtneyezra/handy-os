@@ -5,6 +5,7 @@
 import {
   escalateCallRecordingInScope,
   storeCallRecording,
+  notifyCustomerOfHandyman,
   notifyHandyman,
   relayMaskedTurn,
   tellCustomerOfNewHandyman,
@@ -41,6 +42,7 @@ import {
   type ScrewfixApify,
 } from '@handy-os/quoting';
 import { confirmPreference } from './preference-confirmation';
+import { askStopResume } from './stop-resume-check';
 import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
@@ -112,6 +114,10 @@ export function queueHandlers({
     'communication.confirm_preference': (work, now) => {
       if (!comms && !providers) throw new Error('preference confirmation transport is not configured');
       return confirmPreference(db, work, now, { gate: comms ?? { providers: providers! } });
+    },
+    'communication.stop_resume_check': (work, now) => {
+      if (!comms && !providers) throw new Error("the stop's question transport is not configured");
+      return askStopResume(db, work, now, { gate: comms ?? { providers: providers! } });
     },
     'case.released': async (work) => {
       const run = scopedCase?.();
@@ -207,6 +213,11 @@ export function queueHandlers({
         { providers: providers ?? null, now: () => now },
       );
     },
+    'customer.handyman_assigned': (work, now) =>
+      notifyCustomerOfHandyman(db, { businessId: work.businessId }, work.payload.assignmentId, {
+        providers: providers ?? null,
+        now: () => now,
+      }),
     'checkout.expire': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         expireCheckout(scope, work.payload.checkoutId, now),

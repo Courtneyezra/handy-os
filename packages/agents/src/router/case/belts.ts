@@ -228,6 +228,20 @@ export function scopingContinuation(
   return at.getTime() - only.lastActivityAt.getTime() <= RECENCY_WINDOW_MS ? only : null;
 }
 
+/** The ready and later stages whose own customer is carried on with whatever the reading guessed. */
+const OWN_CASE_STAGES: ReadonlySet<string> = new Set(['ready', 'quoted', 'accepted', 'booked', 'scheduled']);
+
+/**
+ * The case a customer's own message carries on with: the only case still being scoped
+ * (`scopingContinuation`), or the only ready, quoted or booked case, at any age (firstmate,
+ * 26 Oct 2026, for ruling 277: a haggle on a sent quote read at 0.5 went to Ben before the desk
+ * could hold the price). Null with more than one open case, or a case that is done.
+ */
+export function ownCaseContinuation(openCases: readonly OpenCase[], at: Date): OpenCase | null {
+  if (openCases.length !== 1) return null;
+  return OWN_CASE_STAGES.has(openCases[0]!.stage) ? openCases[0]! : scopingContinuation(openCases, at);
+}
+
 /** The words of a thanks, an ok, a cheers or a great: social or closing, asking nothing. */
 const ACK_WORD = String.raw`(?:ok(?:ay)?|okey dokey|alright|all right|cool|great|lovely|brilliant|brill|perfect|fab(?:ulous)?|fantastic|super|smashing|nice one|sound|sounds (?:good|great|lovely|perfect)|that(?:['’]?s| is) (?:great|lovely|fine|perfect|brilliant|good|grand)|no worries|no problem|will do|got it|noted|understood|cheers|ta|thanks|thank you|thankyou|thx|ty|many thanks|much appreciated|appreciated)`;
 /** What may follow those words: who they thank, and how much. */
@@ -264,4 +278,17 @@ export function plainAcknowledgement(text: string, mediaCount: number): string |
  */
 export function acknowledgementContinuation(openCases: readonly OpenCase[]): OpenCase | null {
   return openCases.length === 1 ? openCases[0]! : null;
+}
+
+/** An isolated electrical incident's damage update, with no fresh danger in its words. */
+export function isolatedElectricalFollowup(text: string, openCases: readonly OpenCase[]): boolean {
+  if (openCases.length !== 1) return false;
+  const recent = openCases[0]!.recent ?? [];
+  return (
+    recent.some((turn) => turn.from === 'customer' && safetyEmergencyIn(turn.words)?.kind === 'electrical') &&
+    recent.some((turn) => turn.from === 'us' && /switch the power off at the fuse box/i.test(turn.words)) &&
+    /\bpower(?:['’]s| is) off at the fuse box\b/i.test(text) &&
+    /\bplaster\b[^.!?]*\bsocket\b[^.!?]*\b(?:scorched|cracked)\b/i.test(text) &&
+    !Object.values(caseBelts(text)).some(Boolean)
+  );
 }

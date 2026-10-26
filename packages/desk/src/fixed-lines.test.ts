@@ -14,6 +14,8 @@ import {
   isHeldAckText,
   lateMediaAckLine,
   mediaNoun,
+  whichJobLine,
+  WHICH_JOB_QUESTION_START,
   type FixedLineKind,
 } from './fixed-lines';
 import type { TurnMedia } from './case-file';
@@ -116,6 +118,28 @@ const video = (id: string): TurnMedia => ({
   path: null,
   url: null,
   description: null,
+});
+
+describe('the which-job question names the jobs (ruling 277)', () => {
+  it('names each live job so the customer can answer in a word', () => {
+    expect(whichJobLine(['Replace kitchen tap', 'Fix the garden fence.'])).toBe(
+      'Which job is this about: replace kitchen tap, or fix the garden fence?',
+    );
+    expect(whichJobLine(['Hang a picture', 'Bleed the radiators', 'Fit a lock'])).toBe(
+      'Which job is this about: hang a picture, bleed the radiators, or fit a lock?',
+    );
+  });
+
+  it.each([
+    [['Replace kitchen tap', null]],
+    [['New enquiry', 'Replace kitchen tap']],
+    [['Replace kitchen tap', 'replace kitchen tap']],
+    [['Replace kitchen tap', 'x'.repeat(51)]],
+    [['Replace kitchen tap']],
+  ])('asks the plain question where a name would not help: %j', (names) => {
+    expect(whichJobLine(names)).toBe(DEFAULT_FIXED_LINES.which_job);
+    expect(whichJobLine(names).startsWith(WHICH_JOB_QUESTION_START)).toBe(true);
+  });
 });
 
 describe('the former held acknowledgement is known by its wording', () => {

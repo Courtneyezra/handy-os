@@ -143,6 +143,11 @@ export interface LeadCase {
   prefersText: boolean;
   /** The customer has already spoken to a person (Ben's call, or they rang in). */
   spokeToPerson: boolean;
+  /**
+   * The kinds of emergency the call that began this conversation already covered (the captain, 26 Oct
+   * 2026, on ruling 279): in the customer's words they are the job, not an emergency. Absent, none.
+   */
+  coveredEmergencies?: string[];
   quote: LeadQuoteRef | null;
   /** Replies the agent sent the customer in the last 24 hours. */
   repliesToday: number;
@@ -198,6 +203,12 @@ export interface LeadPorts {
   outOfAreaLine?(postcode: string): Promise<string | null>;
   /** Whether the matcher finds an eligible handyman for the drafted job. */
   coverage?(): Promise<boolean>;
+  /**
+   * A business question the knowledge base cannot answer yet, put on Ben's knowledge-gaps list as a
+   * draft entry for him to write (ruling 277): nothing is held and the conversation carries on.
+   * Absent, `flag_human` with `fact_not_approved` holds the question for Ben as before.
+   */
+  knowledgeGap?(input: { question: string; note: string }): Promise<void>;
   transitionStage?(to: JobStage): Promise<void>;
   /**
    * The action's level on the autonomy ladder now (`autonomyLevel`, @handy-os/desk), read at
@@ -313,8 +324,6 @@ export interface LeadToolContext {
   state: LeadToolState;
   effects: LeadEffect[];
   now: Date;
-  /** Replies a day the agent may send one customer (`send_message`). */
-  dailyReplyCap: number;
   /** What started the turn: a nudge's reply is the ladder's `nudge`, any other the ladder's `send_message`. */
   trigger?: LeadTrigger;
 }

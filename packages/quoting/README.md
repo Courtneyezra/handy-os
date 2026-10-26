@@ -110,7 +110,7 @@ is delivered through the outbound gate to
 the existing customer quote page, diary and deposit flow. This path creates no customer or enquiry.
 Receipt costs still require an existing uploaded receipt and are flagged for Ben when approved.
 
-Emergency contact follows [ruling 279](../../docs/rulings.md). When Ben prices one, **Price as an
+Emergency communication follows the [product policy](../../README.md#notification-and-message-tone). When Ben prices one, **Price as an
 emergency** prices every line's labour at the business's published emergency attendance rate
 (`quoting.emergency_rate`: an hourly rate and a job-level minimum). There is no default:
 until the business configures its rate, preview and send refuse with “Set the emergency attendance

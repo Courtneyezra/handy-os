@@ -5,12 +5,12 @@
  * unnamed is reported and nothing is lifted. Each stop is lifted through identity's `liftOptOut`
  * with a closed reason word on its event. The desk's stop holds on the person's open files are then
  * released, the stop's review card is closed, and the thread goes back to whoever had it before the
- * stop only if control is unchanged, nobody holds the thread, and no holds or open exceptions
- * remain. Confirmed uncertain readings use their resolved review history; unconfirmed readings
+ * stop only if control is unchanged, nobody holds the thread, and no hold or open exception has
+ * come since the stop took it. Confirmed uncertain readings use their resolved review history; unconfirmed readings
  * keep their confirm-or-decline card. Proved by `lift-stop.test.ts` and the journey
  * `ben-lifts-a-stop-messages-flow-again`.
  */
-import { EXCEPTION_CONTEXT, partyActor, type StopLiftReason } from '@handy-os/contracts';
+import { EXCEPTION_CONTEXT, partyActor, type Actor, type StopLiftReason } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   addressesOfParty,
@@ -20,7 +20,7 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import { conversationControl, setConversationControl } from '@handy-os/comms';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { OPT_OUT_HOLD, releaseItem } from './case-file';
 import { openCaseFilesOf, saveCaseFile } from './database-store';
 import { listOpenExceptions, resolveException } from './exceptions';
@@ -62,7 +62,25 @@ export async function liftStop(
   },
 ): Promise<StopLiftOutcome> {
   requireCapability(input.principal, 'contacts.lift_stop');
-  const by = partyActor(input.principal.partyId);
+  return liftAllContactStops(scope, { ...input, by: partyActor(input.principal.partyId) });
+}
+
+/**
+ * The lift itself, with no permission asked: `liftStop` asks it for a person, and the stop's own
+ * question asks it when the customer answers it with a clear yes (ruling 277), `by` the customer.
+ * `identifierIds` omitted names every address a stop is on.
+ */
+export async function liftAllContactStops(
+  scope: BusinessScope,
+  input: {
+    partyId: string;
+    identifierIds?: readonly string[];
+    reason: StopLiftReason;
+    by: Actor;
+    at: Date;
+  },
+): Promise<StopLiftOutcome> {
+  const by = input.by;
   const files = await openCaseFilesOf(scope, input.partyId, true);
   const jobIds = [...new Set(files.flatMap((file) => (file.jobId ? [file.jobId] : [])))].sort();
   for (const jobId of jobIds)
@@ -81,11 +99,12 @@ export async function liftStop(
   if (currentFiles.some((file) => file.jobId && !jobIds.includes(file.jobId)))
     throw new TypeError('the customer jobs changed; retry the lift');
   const addresses = new Set((await addressesOfParty(scope, input.partyId)).map((a) => a.identifierId));
-  if (!input.identifierIds.length || input.identifierIds.some((id) => !addresses.has(id)))
+  const { identifierIds } = input;
+  if (identifierIds && (!identifierIds.length || identifierIds.some((id) => !addresses.has(id))))
     throw new TypeError("a lift names only the person's own addresses");
-  const named = new Set(input.identifierIds);
   const stops = (await optOutsOfParty(scope, input.partyId)).filter((o) => o.scope === 'all');
   if (!stops.length) return { outcome: 'no_stop' };
+  const named = new Set(identifierIds ?? stops.map((stop) => stop.identifierId));
   const unnamed = new Set(stops.filter((o) => !named.has(o.identifierId)).map((o) => o.identifierId));
   if (unnamed.size) return { outcome: 'not_fully_named', unnamed: unnamed.size };
   for (const stop of stops)
@@ -162,25 +181,54 @@ export async function liftStop(
       }
       reviews.push(review);
     }
+    const current = await conversationControl(scope, conversation.id);
+    const review = reviews.find((review) => review.reviewRevision === current.revision);
+    if (
+      !review ||
+      review.previousControl === 'human' ||
+      current.control !== 'human' ||
+      current.humanHoldsThread
+    )
+      continue;
+    // What was already open when the stop took the thread lived beside the control it goes back to
+    // (a lead's call task, a reply held for Ben), so only what came since the stop keeps it: a card
+    // raised after the stop's hand-over on the record, or a hold placed after it.
+    const [handover] = await scope.tx
+      .select({ seq: schema.events.seq, at: schema.events.occurredAt })
+      .from(schema.events)
+      .where(and(eq(schema.events.businessId, scope.businessId), eq(schema.events.id, current.revision)));
     const files = await openCaseFilesOf(scope, input.partyId, true);
-    const pending = (await listOpenExceptions(scope)).some(
+    const open = (await listOpenExceptions(scope)).filter(
       (row) =>
         row.conversationId === conversation.id ||
         (row.jobId && files.some((file) => file.jobId === row.jobId)),
     );
-    const held = files.some((stored) =>
-      stored.file.held.some((item) => !stored.file.releases.some((release) => release.itemId === item.id)),
+    const raised = open.length
+      ? await scope.tx
+          .select({ id: schema.events.subjectId, seq: schema.events.seq })
+          .from(schema.events)
+          .where(
+            and(
+              eq(schema.events.businessId, scope.businessId),
+              eq(schema.events.type, 'exception.raised'),
+              inArray(
+                schema.events.subjectId,
+                open.map((row) => row.id),
+              ),
+            ),
+          )
+      : [];
+    const pending = open.some(
+      (row) => !handover || !raised.some((event) => event.id === row.id && event.seq < handover.seq),
     );
-    const current = await conversationControl(scope, conversation.id);
-    const review = reviews.find((review) => review.reviewRevision === current.revision);
-    if (
-      review &&
-      review.previousControl !== 'human' &&
-      current.control === 'human' &&
-      !current.humanHoldsThread &&
-      !pending &&
-      !held
-    )
+    const held = files.some((stored) =>
+      stored.file.held.some(
+        (item) =>
+          !stored.file.releases.some((release) => release.itemId === item.id) &&
+          !(handover && Date.parse(item.since) < handover.at.getTime()),
+      ),
+    );
+    if (!pending && !held)
       await setConversationControl(scope, {
         conversationId: conversation.id,
         control: review.previousControl,

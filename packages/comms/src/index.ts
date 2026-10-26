@@ -139,6 +139,12 @@ export {
   type InboundRefusal,
 } from './inbound';
 export {
+  HANDYMAN_ASSIGNED_TEMPLATE,
+  handymanAssignedWords,
+  notifyCustomerOfHandyman,
+  type HandymanAssignedResult,
+} from './handyman-assigned-notice';
+export {
   HANDYMAN_NOTICE_TEMPLATE,
   isSafeHandymanNotice,
   notifyHandyman,
@@ -146,7 +152,7 @@ export {
   type HandymanNoticeKind,
   type NoticeResult,
 } from './handyman-notice';
-export { detectOptOut, type OptOutMatch } from './opt-out-detect';
+export { detectOptOut, isBareAcknowledgement, isClearYes, type OptOutMatch } from './opt-out-detect';
 export {
   createDeepgramCallTranscriber,
   createDeepgramVoiceNoteTranscriber,

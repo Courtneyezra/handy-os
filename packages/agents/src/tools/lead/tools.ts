@@ -140,8 +140,6 @@ export const MAX_QUESTIONS_PER_REPLY = 2;
 
 /** The most sentences one reply may carry: a WhatsApp message, not a letter. */
 export const MAX_REPLY_SENTENCES = 4;
-/** Replies a day to one customer, nudges included, before a person is asked to look: 30, well past a scoping conversation (the captain, 26 Oct 2026). */
-export const DAILY_REPLY_CAP = 30;
 
 /**
  * The approved templates the lead agent may send a customer when the window is shut: utility copy
@@ -1106,10 +1104,6 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     if ((await ladderLevel(ctx, replyAction(ctx))) === 'never')
       return atNever(replyAction(ctx), 'flag_human so a person writes this reply');
-    if (c.repliesToday >= ctx.dailyReplyCap)
-      return refuse(
-        `the daily cap of ${ctx.dailyReplyCap} replies to this customer is reached: flag_human instead`,
-      );
     if (!c.window.open) {
       if (!args.template)
         return refuse('the 24-hour window is shut: only an approved template may be sent; give its id');
@@ -1614,11 +1608,13 @@ const FLAG_REASONS = [
 const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   name: 'flag_human',
   description:
-    'Record a side matter without stopping current scoping: new_job opens a separate case for new work only once this job is done; other reasons put a question or photo on Ben’s list.',
+    'Record a side matter without stopping current scoping: new_job opens a separate case for new work only once this job is done; fact_not_approved puts a business question the knowledge base cannot answer on Ben’s knowledge-gaps list, holding nothing; other reasons put a question or photo on Ben’s list.',
   input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);
-    if (!note) return refuse('say in a few words what Ben needs to look at');
+    // A placeholder ("noop", "n/a") is no flag at all: it would put an empty card on Ben's desk.
+    if (!note || /^(?:no-?op|none|n\/?a|nothing|null|ok|-+|\.+)$/i.test(note))
+      return refuse('say in a few words what Ben needs to look at, or flag nothing');
     // Every job a customer lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026).
     if (args.reason === 'new_job' && ctx.leadCase.state !== 'post_job')
       return refuse(
@@ -1650,7 +1646,7 @@ const escalate: LeadToolDef<{
 }> = {
   name: 'escalate',
   description:
-    'Hand a matter to a person: Ben for a complaint, a legal question, real danger, a price or discount demand, abuse, a minor, or an identity doubt; the handyman only for a question about his quote.',
+    'Hand a matter to a person: Ben for a complaint, a legal question, real danger, terms of payment or a demand to set a price (never a discount ask, which is ours to answer: ruling 277), abuse, a minor, or an identity doubt; the handyman only for a question about his quote.',
   input: z.strictObject({
     target: z.enum(ESCALATION_TARGETS),
     reason: z.enum(ESCALATION_REASONS),

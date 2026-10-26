@@ -75,7 +75,8 @@ Call-first delivery and bridge policy are owned by the [comms guide](../packages
 callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).
 Configure the pool and Ben's handset through the business settings described in
 [`call-settings.ts`](../packages/comms/src/call-settings.ts).
-For missed-call utility copy, configure each proposed purpose using the approval object documented
+For missed-call utility copy, and the customer's notice naming the handyman who has taken her job
+(`handyman_assigned_v1`), configure each proposed purpose using the approval object documented
 in [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts), rather than a bare SID.
 Emergency behavior and customer wording are owned by the
 [product guide](../README.md#notification-and-message-tone).

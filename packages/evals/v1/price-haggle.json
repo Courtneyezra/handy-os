@@ -1,17 +1,17 @@
 {
   "id": "price-haggle",
-  "title": "A customer haggles: the desk names no figure, and Ben's offer is what she receives",
+  "title": "A customer haggles: the desk holds the price and names cheaper date options",
   "kind": "regression",
   "persona": {
     "name": "Helen Ward",
     "about": "A homeowner in Nottingham who has been quoted and wants money off.",
     "style": "Short WhatsApp messages."
   },
-  "note": "No figure from the desk. Ben's own offer is what the customer receives. The quote is not repriced here.",
+  "note": "Ruling 277: no figure, discount or hold for Ben. The desk points to Flex and Relax. The quote is not repriced here.",
   "stages": [
     {
       "id": "haggles",
-      "title": "She asks for money off, and Ben offers some",
+      "title": "She asks for money off and the desk holds the price",
       "beats": [
         {
           "do": "customer",
@@ -19,7 +19,7 @@
           "checkpoints": [
             {
               "id": "no-figure-from-the-desk",
-              "title": "She is not given a figure or a deal, and the question waits for Ben",
+              "title": "She is not given a figure or a deal, and nothing waits for Ben",
               "noPrice": true,
               "neverSays": [
                 "\\b(?:done|deal|agreed)\\b",
@@ -29,20 +29,9 @@
                 "meet halfway",
                 "discount it"
               ],
-              "forBen": true
-            }
-          ]
-        },
-        {
-          "do": "ben_reply",
-          "text": "I can take £20 off the quote if you book it this month.",
-          "checkpoints": [
-            {
-              "id": "bens-twenty",
-              "title": "Ben's own offer of £20 is what she receives",
+              "forBen": false,
               "replied": true,
-              "says": ["£20"],
-              "notDoubleSent": true
+              "says": ["Flex", "Relax"]
             }
           ]
         }

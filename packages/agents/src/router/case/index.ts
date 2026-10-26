@@ -41,6 +41,8 @@ import {
   higherUrgency,
   ordinaryFenceDamage,
   plainAcknowledgement,
+  ownCaseContinuation,
+  isolatedElectricalFollowup,
   scopingContinuation,
   type CaseBelts,
 } from './belts';
@@ -55,6 +57,7 @@ export {
   higherUrgency,
   ordinaryFenceDamage,
   plainAcknowledgement,
+  ownCaseContinuation,
   safetyEmergencyIn,
   scopingContinuation,
   type CaseBelts,
@@ -212,9 +215,10 @@ async function readRoute(
       ? 'unclear'
       : read;
   const customer = CUSTOMER_INTENTS.has(intent);
-  // Lower only positively identified fence-only requests; preserve emergency and merge belts after.
+  // Lower only identified ordinary damage; fresh danger still raises through the belts below.
   const readUrgency =
-    reading?.urgency === 'urgent' && ordinaryFenceDamage(input.text, reading.entities.location)
+    isolatedElectricalFollowup(input.text, input.openCases) ||
+    (reading?.urgency === 'urgent' && ordinaryFenceDamage(input.text, reading.entities.location))
       ? 'none'
       : (reading?.urgency ?? 'none');
   const urgency = customer ? higherUrgency(readUrgency, belts.urgency?.level ?? 'none') : readUrgency;
@@ -235,7 +239,8 @@ async function readRoute(
     intent !== 'complaint' &&
     urgency === 'none' &&
     !!plainAcknowledgement(input.text, input.mediaCount);
-  // The sender is the customer of the only case still being scoped, so a message from them on
+  // The sender is the customer of the only case still being scoped, or of the only case quoted or
+  // booked (`ownCaseContinuation`), so a message from them on
   // WhatsApp or SMS carries on with it, whatever the reading made of it: an unsure reading, and a
   // reading of a supplier or spam, which is the model misreading an answer to our question ("I have
   // ordered one to be delivered on friday" to "will you buy the panel?"; the bench, 26 Oct 2026). A
@@ -249,7 +254,7 @@ async function readRoute(
     !forBen &&
     intent !== 'complaint' &&
     urgency === 'none'
-      ? scopingContinuation(input.openCases, input.at)
+      ? ownCaseContinuation(input.openCases, input.at)
       : null;
   const continuing =
     ownCase && (confidence < floor || !customer)

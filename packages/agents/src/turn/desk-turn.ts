@@ -119,7 +119,6 @@ export interface LeadDeskDeps {
   };
   /** In place of `LEAD_MODEL`. */
   model?: string;
-  dailyReplyCap?: number;
 }
 
 /** The draft a ready case started, as the gate reads it. */
@@ -443,7 +442,6 @@ export async function leadDeskTurn(
       context: { caseId: file.id, turnId: turnRef.turnId, runId: hooks.runId },
       now: hooks.now,
       ...(lead.model ? { model: lead.model } : {}),
-      ...(lead.dailyReplyCap ? { dailyReplyCap: lead.dailyReplyCap } : {}),
     });
   // The turn's decisions, in the order it made them, for the log once the turn has run its course.
   const logged: LeadLogEntry[] = [];
@@ -517,8 +515,19 @@ export async function leadDeskTurn(
       if (!lead.openCase) throw new Error('the second-case operation is not configured');
       await lead.openCase(file, turn, effect.note);
     }
+    // A business question the knowledge base cannot answer goes on Ben's knowledge-gaps list, not
+    // his held list (ruling 277): the customer has had the honest line and the conversation goes on.
+    const gaps = new Set<LeadEffect>();
+    const knowledgeGap = lead.ports(file, c).knowledgeGap;
+    for (const effect of r.effects) {
+      if (effect.kind !== 'flag_human' || effect.reason !== 'fact_not_approved' || !knowledgeGap) continue;
+      const asked = c.thread.findLast((m) => m.from === 'customer')?.text.trim();
+      await knowledgeGap({ question: asked || effect.note, note: effect.note });
+      gaps.add(effect);
+    }
     let held = false;
     for (const effect of r.effects) {
+      if (gaps.has(effect)) continue;
       if (effect.kind === 'transition' && effect.to === 'ready')
         await lead.ports(file, c).transitionStage?.('scoping');
       if (effect.kind === 'transition' && effect.to === 'not_serviceable' && effect.autonomy === 'auto') {

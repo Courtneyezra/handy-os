@@ -1,4 +1,5 @@
-import { DAILY_REPLY_CAP, questionAfterPostcode, scopingQuestionsIn } from './tools/lead';
+import { questionAfterPostcode, scopingQuestionsIn } from './tools/lead';
+import { runawayIn } from './turn/runaway';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
@@ -84,8 +85,6 @@ import {
   asksIfRealPerson,
   callOfferableParty,
   callFirstConversation,
-  emergencyCallNeeded,
-  emergencySafetyAdvice,
   realPersonLineText,
   carriedAddressGuardOn,
   chooseChannel,
@@ -117,6 +116,7 @@ import {
   missingFor,
   moneyPart,
   moneyIsTermsOrHaggle,
+  asksForDiscount,
   asksAboutInvoice,
   noFixedLineSource,
   noReplyToCheck,
@@ -155,9 +155,9 @@ import {
   render,
   repeatedSentences,
   replyAsksWhere,
+  emergencyDelivery,
   runGuards,
   safetyLine,
-  SAFETY_LINES,
   saidSinceLastQuestion,
   scopingQuestionCount,
   setStage,
@@ -252,6 +252,7 @@ import { toolCallsLine } from './tools/connection';
 import { emptyKb, type KbReader } from './tools/knowledge';
 import { TurnModelWatch, type TurnModelOutcome } from './turn-watch';
 import { plainAcknowledgement, safetyEmergencyIn } from './router/case/belts';
+import { CALL_ONLY_ADVICE, coveredByCall, emergencyIn, type Emergency } from './emergency';
 import { leadDeskTurn, type LeadDeskDeps } from './turn/desk-turn';
 import type { LeadTrigger } from './tools/lead/types';
 
@@ -295,8 +296,10 @@ export interface CallOfferActs {
   bookSlot(
     file: CaseFile,
     slot: CallSlot,
+    sourceTurnId?: string,
   ): Promise<
-    { ok: true; exceptionId?: string } | { ok: false; reason: 'taken' | 'conflict'; message: string }
+    | { ok: true; exceptionId?: string; slot?: CallSlot }
+    | { ok: false; reason: 'taken' | 'conflict'; message: string }
   >;
   /** Rings the customer now, through the call bridge. `key` is the same for the same ring however often the turn is retried. */
   ringNow(
@@ -324,6 +327,17 @@ export interface DeskDeps extends CaseFileDeps {
   page?: (page: DeskPage) => Promise<void>;
   /** Tells a person beside a reply (ruling 254: gas is answered, and a person is told). */
   notify?: (notice: DeskNotice) => Promise<void>;
+  /**
+   * The business's own number for calls (its sender identity), in E.164, or null when it has none:
+   * an emergency's reply pushes the customer to ring it (ruling 279). Unset, no number is known.
+   */
+  ringUs?: () => Promise<string | null>;
+  /**
+   * Puts an emergency at the top of Ben's desk as a card that holds nothing (ruling 279): the reply
+   * has gone and the conversation carries on. Unset, or when it fails, the emergency is held for him
+   * instead, so he is told whatever.
+   */
+  emergencyCard?: (file: CaseFile, turn: Turn, emergency: Emergency) => Promise<void>;
   /** The Quoting lane's part in a route, once that lane exists. */
   quotingRoute?: QuotingRouteHook;
   /**
@@ -449,6 +463,9 @@ interface HoldOptions {
 
 type Composed = Awaited<ReturnType<typeof compose>>;
 
+/** How a runaway guard's hold reads, so a loop that keeps going adds to it and is not answered again. */
+const RUNAWAY_HOLD = 'runaway guard:';
+
 export class Desk implements DeskLike {
   private readonly receipts = new Map<
     string,
@@ -567,7 +584,7 @@ export class Desk implements DeskLike {
       }
       if (a.kind === 'slot') {
         if (!deps.acts) return humanCallback('nothing to book the slot with');
-        const booked = await deps.acts.bookSlot(file, a.slot).catch((error: unknown) => {
+        const booked = await deps.acts.bookSlot(file, a.slot, turn.id).catch((error: unknown) => {
           rethrowObsoleteWork(error);
           return {
             ok: false as const,
@@ -576,12 +593,13 @@ export class Desk implements DeskLike {
           };
         });
         if (booked.ok) {
-          recordSlotBooked(offer, at, a.slot, turn.id);
+          const reserved = booked.slot ?? a.slot;
+          recordSlotBooked(offer, at, reserved, turn.id);
           if (booked.exceptionId) this.recordCallAction(file, turn, booked.exceptionId);
           return {
-            line: callOfferLine('call_offer_booked', bookedLineText(a.slot)),
+            line: callOfferLine('call_offer_booked', bookedLineText(reserved)),
             pending: null,
-            note: `slot booked for ${a.slot.label}`,
+            note: `slot booked for ${reserved.label}`,
           };
         }
         return humanCallback(`the requested call time could not be booked (${booked.message})`);
@@ -1342,8 +1360,8 @@ export class Desk implements DeskLike {
     const capped = await this.authorizeLeadReply(file, turn, party, ctx, calls);
     if (capped) return capped;
 
-    const bridged = await this.emergencyBridge(file, turn, party, ctx, calls, runId);
-    if (bridged) return bridged;
+    const emergencyAnswered = await this.emergencyTurn(file, turn, party, ctx, calls, runId);
+    if (emergencyAnswered) return emergencyAnswered;
 
     // Gas is answered, never held (rulings 240, 254): the router reads gas words as safety, but with
     // no emergency in them Ben's fixed gas line goes and he is told, as a notification.
@@ -1434,6 +1452,45 @@ export class Desk implements DeskLike {
         'hold',
       );
 
+    if (
+      (classifiedRoute?.asks.length
+        ? classifiedRoute.turnKind === 'question' &&
+          classifiedRoute.asks.every((ask) => ask.priceNegotiation === true)
+        : asksForDiscount(turn.body)) &&
+      !gasSafety &&
+      !asksIfRealPerson(turn.body) &&
+      !turn.media.length &&
+      !turn.unopened?.length &&
+      (classifiedRoute?.exceptions ?? []).every((exception) => exception === 'money') &&
+      !(
+        file.callOffer?.state === 'offered' &&
+        readOfferAnswer(turn.body, file.callOffer, {
+          callRead: asksForCall(turn.body),
+          media: turn.media.length > 0,
+          now: this.now(),
+        })
+      )
+    ) {
+      for (const request of file.requests?.filter(
+        (request) => request.turnId === turn.id && request.intent === 'paying',
+      ) ?? [])
+        request.outcome = 'action';
+      return this.offerLineAlone(
+        file,
+        party,
+        turn,
+        ctx,
+        await this.line('discount'),
+        this.nothing(
+          file,
+          party.personId,
+          runId,
+          calls,
+          'the price holds; cheaper Flex and Relax dates are on the quote',
+        ),
+      );
+    }
+
     // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
     if (this.deps.lead && !gasSafety) {
       if (turn.unopened?.includes('voice note'))
@@ -1481,10 +1538,11 @@ export class Desk implements DeskLike {
           now: this.now(),
         });
         if (answer?.kind === 'declined') recordDeclined(offer, this.now(), answer.why, turn.id);
-        // A routine offer is answered by the reply that follows it: a reply that does not take it
-        // leaves it (ruling 266, "a no or no answer goes on to photos"), so a later "yes" to another
-        // question never rings Ben (the final golden run, 24 Oct 2026). An emergency's offer stands.
-        else if (!answer && !offer.emergency)
+        // An offer is answered by the reply that follows it: a reply that does not take it leaves it
+        // (ruling 266, "a no or no answer goes on to photos"), so a later "yes" to another question
+        // never rings Ben (the final golden run, 24 Oct 2026). An emergency's offer too, now that the
+        // conversation is scoped after it (ruling 279).
+        else if (!answer)
           recordDeclined(offer, this.now(), 'left: the customer replied without taking the call', turn.id);
         else if (answer) {
           await this.recordLeadDecisions(
@@ -3560,31 +3618,42 @@ export class Desk implements DeskLike {
       now: this.now(),
       jobId: ctx.jobId ?? file.contactJobId ?? null,
     });
+    // No cap on a genuine conversation (the captain, 26 Oct 2026): only a loop or abuse stops it.
+    // Read on a customer's message only: a nudge, a release or Ben's mark is ours, and has its own limits.
+    const runaway = trigger === 'inbound' ? runawayIn(file, turn, this.now()) : null;
+    if (!runaway) return null;
     const current = lead.enrich ? await lead.enrich(file, read) : read;
-    if (current.repliesToday < (lead.dailyReplyCap ?? DAILY_REPLY_CAP)) return null;
-    if (trigger === 'inbound') await lead.nudges?.replied(file);
-    this.holdFor(file, 'lead_flag', 'daily reply cap reached', { turn });
+    await lead.nudges?.replied(file);
     await this.recordLeadDecisions(
       ctx,
       file,
       {
-        turnId: trigger === 'inbound' ? turn.id : null,
+        turnId: turn.id,
         runId: ctx.runId,
         jobId: current.jobId,
         configVersion: 0,
       },
       [
         {
-          action: 'turn.daily_reply_cap',
+          action: 'turn.runaway_guard',
           tool: null,
           arguments: {},
           autonomy: 'auto',
-          rationale: 'daily reply cap reached',
+          rationale: `the runaway guard tripped: ${runaway}`,
           step: 1,
         },
       ],
     );
-    return this.nothing(file, party.personId, ctx.runId, calls, 'daily reply cap reached', 'hold');
+    const held = this.nothing(file, party.personId, ctx.runId, calls, `runaway guard: ${runaway}`, 'hold');
+    // Once tripped, the loop gets nothing more while Ben's card is open: one line, never a reply to each echo.
+    const open = file.held.find((item) => item.reason.startsWith(RUNAWAY_HOLD));
+    if (open) {
+      noteOnItem(file, open.id, { note: `${runaway} again on ${turn.at}` });
+      return held;
+    }
+    this.holdFor(file, 'lead_flag', `${RUNAWAY_HOLD} ${runaway}`, { turn });
+    // Never a silent hold: the customer gets one short holding line, Ben the card.
+    return this.offerLineAlone(file, party, turn, ctx, await this.line('escalation_ack'), held);
   }
 
   private recordLeadDecisions(
@@ -4379,11 +4448,24 @@ export class Desk implements DeskLike {
     | { ok: true; turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[] }
     | { ok: false; reason: string }
   > {
-    const choice = chooseChannel(party, turn, this.now());
+    const formEmergency = turn.channel === 'form' && !!emergencyIn(turn.body);
+    const emergencyChannel = formEmergency
+      ? emergencyDelivery({ channel: turn.channel, advice: emergencyIn(turn.body)!.advice }).channel
+      : null;
+    const sms = party.channels.find((channel) => channel.kind === 'sms');
+    const choice = formEmergency
+      ? sms
+        ? { ok: true as const, channel: emergencyChannel!, address: sms.address }
+        : { ok: false as const, reason: 'no SMS address for the form emergency' }
+      : chooseChannel(party, turn, this.now());
     if (!choice.ok) return { ok: false, reason: choice.reason };
     const window = windowOf(party, choice.channel, this.now());
     if (window.state === 'shut') return { ok: false, reason: 'window shut' };
-    const rendered = render(choice.channel, line.text, { name: party.name, verbatim: [line.text] });
+    const rendered = render(choice.channel, line.text, {
+      name: party.name,
+      verbatim: [line.text],
+      safety: line.kind === 'emergency' || line.kind === 'safety',
+    });
     if (!rendered.ok) return { ok: false, reason: `no render for ${choice.channel}` };
     if (!guards.ok) return { ok: false, reason: guards.failures.join('; ') };
     const sent = await this.send(file, party, {
@@ -4409,12 +4491,25 @@ export class Desk implements DeskLike {
    * (ruling 247), and the slot or the ring it reports has already happened.
    */
   /**
-   * The emergency call on the lead lane (rulings 256, 266; the captain's "(a) Offer then ring"). The
-   * reply carries the safety advice and the call, and Ben's leg is placed on the same turn, at any
-   * hour; the bridge still checks its switch, the customer's consent and Ben's line. Null when nothing
-   * here applies, or when Ben could not be rung: the turn then goes on as it would have.
+   * An emergency written to us (rulings 256, 279): by WhatsApp, SMS or the web form, a leak or flood,
+   * a gas smell, electrical danger, a home that cannot be secured, read in code (`emergencyIn`). The
+   * reply goes at once and alone, with no model writing it: the safety line for it (gas's first), and
+   * the push to ring us now on the business's own number (the captain, 26 Oct 2026: "push user to
+   * call us just incase ... but still rpoceed with messaging"). With no number of its own, the reply
+   * offers to ring them instead where a call can be offered (ruling 256's "Offer then ring"), else it
+   * is the safety line alone. Ben is told on a card at the top of his desk that holds nothing: the
+   * conversation carries on, and the customer's next message is scoped as any other.
+   *
+   * Ben's leg is still placed on the customer's yes (the captain, 23 Oct 2026, "(a) Offer then ring"):
+   * to the offer, at any hour; after the push to ring us, only when their next message asks us to ring
+   * them. A reply that does not take it leaves it, so a later yes to a scoping question never rings.
+   *
+   * An emergency the call that began the conversation already covered is no emergency (the captain,
+   * 26 Oct 2026, `coveredByCall`): the case router's safety and urgency read for it are dropped, and
+   * the turn goes on as any other. Null when nothing here applies, or when Ben could not be rung: the
+   * turn then goes on as it would have.
    */
-  private async emergencyBridge(
+  private async emergencyTurn(
     file: CaseFile,
     turn: Turn,
     party: Party,
@@ -4422,11 +4517,21 @@ export class Desk implements DeskLike {
     calls: ModelCallRecord[],
     runId: string,
   ): Promise<DeskResult | null> {
-    if (turn.channel !== 'whatsapp' && turn.channel !== 'sms') return null;
+    if (turn.channel !== 'whatsapp' && turn.channel !== 'sms' && turn.channel !== 'form') return null;
     if (party.role === 'internal') return null;
-    // Offer then ring (the captain, 23 Oct 2026; the signed emergency-any-hour journey): the safety
-    // advice and the offer at once, at any hour, and Ben is rung on their yes.
-    const standing = file.callOffer?.state === 'offered' && file.callOffer.emergency ? file.callOffer : null;
+    const emergency = emergencyIn(turn.body);
+    const covered = !!emergency && coveredByCall(file, emergency, turn.body);
+    if (covered) {
+      ctx.escalation = ctx.escalation.filter((e) => e !== 'safety' && e !== 'urgent');
+      this.log(
+        `emergency (${emergency.kind}): the call that began this conversation covered it, so it is scoped`,
+      );
+    }
+    const fresh = covered ? null : emergency;
+    const standing =
+      turn.channel !== 'form' && file.callOffer?.state === 'offered' && file.callOffer.emergency
+        ? file.callOffer
+        : null;
     const answer = standing
       ? readOfferAnswer(turn.body, standing, {
           emergency: true,
@@ -4435,21 +4540,55 @@ export class Desk implements DeskLike {
           now: this.now(),
         })
       : null;
-    const accepted = answer?.kind === 'yes' || answer?.kind === 'now';
-    const safety = safetyEmergencyIn(turn.body);
-    if (!accepted && !safety && !emergencyCallNeeded(turn.body)) return null;
+    const accepted = !!answer && answer.kind !== 'declined' && (!standing?.ringUs || asksForCall(turn.body));
+    if (!accepted && standing?.ringUs)
+      recordDeclined(standing, this.now(), 'left: they did not ask us to ring them', turn.id);
+    if (!accepted && !fresh) return null;
     const offerDeps = (await this.callOfferSwitch()).deps;
-    if (!offerDeps) return null;
     const at = this.now();
-    if (ctx.escalation.length)
-      this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
-        turn,
-        onTop: true,
-      });
-    else if (!accepted)
-      // The offer may go unanswered: the emergency is on Ben's list at once whatever the router read.
-      this.holdFor(file, 'callback', 'emergency: a call with Ben offered now', { turn, onTop: true });
-    if (accepted) {
+    const bridgeEmergency = async (): Promise<DeskResult | null> => {
+      if (!offerDeps) return null;
+      const callbackContext = fresh ? { ...ctx, runId: `${ctx.runId}:emergency_callback` } : ctx;
+      const finish = (line: FixedLine, result: DeskResult) =>
+        this.offerLineAlone(
+          file,
+          party,
+          turn,
+          callbackContext,
+          line,
+          result,
+          [],
+          fresh ? 'emergency_callback' : undefined,
+        );
+      const candidates = await offerDeps.times.nextSlots(at, true);
+      const requested = readOfferAnswer(
+        turn.body,
+        { slots: candidates.ok ? candidates.slots : [], nowOffered: true, slotMenuShown: true },
+        { callRead: asksForCall(turn.body), emergency: true, now: at },
+      );
+      if (requested && requested.kind !== 'yes' && requested.kind !== 'now') {
+        const offer =
+          file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: true, slots: [] });
+        offer.state = 'offered';
+        const taken = await this.callOfferTurn(file, turn, party, offerDeps, {
+          answer: requested,
+          scoping: null,
+          turnKind: 'question',
+          stillListing: false,
+          busy: false,
+        });
+        return taken.line
+          ? finish(
+              taken.line,
+              this.nothing(file, party.personId, runId, calls, taken.note ?? 'emergency callback handled'),
+            )
+          : null;
+      }
+      if (ctx.escalation.length)
+        this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
+          turn,
+          onTop: true,
+        });
       const rung = offerDeps.acts
         ? await offerDeps.acts
             .ringNow(file, `desk:${file.id}:${turn.id}:call_now`)
@@ -4462,37 +4601,62 @@ export class Desk implements DeskLike {
         this.holdFor(file, 'callback', `emergency: Ben could not be bridged immediately (${rung.detail})`, {
           turn,
         });
-        return this.offerLineAlone(
-          file,
-          party,
-          turn,
-          ctx,
+        return finish(
           callOfferLine('call_offer_now', EMERGENCY_UNBRIDGED_LINE),
           this.nothing(file, party.personId, runId, calls, 'emergency held for Ben', 'hold'),
         );
       }
-      recordRungNow(standing!, at, rung.bridgeId, turn.id);
+      const offer = file.callOffer ?? recordOffer(file, { at, turnId: turn.id, nowOffered: true, slots: [] });
+      recordRungNow(offer, at, rung.bridgeId, turn.id);
       this.recordCallAction(file, turn, rung.bridgeId);
-      return this.offerLineAlone(
-        file,
-        party,
-        turn,
-        ctx,
+      return finish(
         callOfferLine('call_offer_now', CALL_NOW_LINE),
         this.nothing(file, party.personId, runId, calls, `emergency bridged to Ben: bridge ${rung.bridgeId}`),
       );
-    }
-    const advice = safety ? SAFETY_LINES[safety.kind] : emergencySafetyAdvice(turn.body);
+    };
+    if (accepted && !fresh) return bridgeEmergency();
+    const written = fresh!;
+    await this.emergencyCard(file, turn, written);
+    // The router's safety and urgency for it are answered here and on Ben's card; anything graver
+    // beside it (a complaint, a legal question) is still his first, with no second line.
+    ctx.escalation = ctx.escalation.filter((e) => e !== 'safety' && e !== 'urgent');
+    if (ctx.escalation.length)
+      this.holdFor(file, 'router_escalation', `router_escalation: ${ctx.escalation.join(', ')}`, {
+        turn,
+        onTop: true,
+      });
+    const number = await this.ringUsNumber();
+    const offered = !number && !!offerDeps && turn.channel !== 'form' && !asksForCall(turn.body);
+    const delivery = emergencyDelivery({
+      channel: turn.channel,
+      advice: written.advice,
+      callOnly: CALL_ONLY_ADVICE.has(written.kind),
+      number,
+    });
+    const text = delivery.body;
+    const line: FixedLine = { kind: number || !written.safety ? 'emergency' : 'safety', text, kbId: null };
+    const told = number
+      ? 'the safety advice and the push to ring us sent'
+      : offered
+        ? 'a call with Ben offered now'
+        : 'the safety advice sent';
     const result = await this.offerLineAlone(
       file,
       party,
       turn,
       ctx,
-      callOfferLine('call_offer', `${advice}\n\n${EMERGENCY_OFFER_LINE}`),
-      this.nothing(file, party.personId, runId, calls, 'emergency: a call with Ben offered now'),
-      safety ? [safetyLine(safety.kind)] : [],
+      line,
+      this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        `emergency (${written.kind}): ${told}; Ben has the card, and the conversation carries on`,
+        ctx.escalation.length ? 'hold' : 'none',
+      ),
+      written.safety ? [safetyLine(written.safety)] : [],
     );
-    if (result.delivered) {
+    if (result.delivered && offerDeps && (offered || number) && turn.channel !== 'form') {
       // An offer already standing is made again for the emergency, its history kept.
       const offer =
         file.callOffer ??
@@ -4502,8 +4666,56 @@ export class Desk implements DeskLike {
       offer.offeredTurnId = result.landedTurnId ?? offer.offeredTurnId;
       offer.nowOffered = true;
       offer.emergency = true;
+      if (number) offer.ringUs = true;
+      else delete offer.ringUs;
     }
+    if (asksForCall(turn.body)) {
+      const called = await bridgeEmergency();
+      if (called) return called;
+      this.holdFor(file, 'callback', 'emergency: the customer asked Ben to ring', { turn });
+    }
+    if (offered)
+      return this.offerLineAlone(
+        file,
+        party,
+        turn,
+        { ...ctx, runId: `${ctx.runId}:emergency_offer` },
+        callOfferLine('call_offer', EMERGENCY_OFFER_LINE),
+        result,
+        [],
+        'emergency_callback',
+      );
     return result;
+  }
+
+  /** The business's own number for calls, or null when it has none or it could not be read. Never throws. */
+  private async ringUsNumber(): Promise<string | null> {
+    try {
+      return (await this.deps.ringUs?.()) ?? null;
+    } catch (error) {
+      rethrowObsoleteWork(error);
+      this.log(`emergency: the business's own number could not be read (${messageOf(error)})`);
+      return null;
+    }
+  }
+
+  /**
+   * Ben's card for an emergency, at the top of his desk and holding nothing (ruling 279). With no
+   * card to raise, or when raising it fails, the emergency is held for him instead: he is told whatever.
+   */
+  private async emergencyCard(file: CaseFile, turn: Turn, emergency: Emergency): Promise<void> {
+    if (this.deps.emergencyCard)
+      try {
+        await this.deps.emergencyCard(file, turn, emergency);
+        return;
+      } catch (error) {
+        rethrowObsoleteWork(error);
+        this.log(`emergency: Ben's card could not be raised, so it is held for him (${messageOf(error)})`);
+      }
+    this.holdFor(file, 'callback', `emergency (${emergency.kind}): on Ben's desk at once`, {
+      turn,
+      onTop: true,
+    });
   }
 
   private async offerLineAlone(
@@ -4514,8 +4726,10 @@ export class Desk implements DeskLike {
     line: FixedLine,
     held: DeskResult,
     beside: FixedLine[] = [],
+    prompted?: 'emergency_callback',
   ): Promise<DeskResult> {
     const guards = runGuards({
+      prompted,
       file,
       party,
       turn,

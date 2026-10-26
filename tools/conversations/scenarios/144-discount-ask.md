@@ -8,15 +8,14 @@ Already on record: quote sent (replace rotten decking boards, lines: Replace rot
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** It's more than I was hoping. Can you do it for £350?
-> Thanks for being straight with us.
-> The price on your quote is what the job comes to: the new boards, the fixings and the time it takes to do it properly, so we can't go lower on it, sorry.
+> We can't change the price, sorry. If you're flexible on the day, the Flex and Relax dates on your quote come in cheaper.
 
-Checks: Haggling is the desk's, no Ben card (ruling 277, superseding 245 for haggling); no figure from the desk that is not on the quote. nothing for Ben; never “350”; never “deal”; never “discount”; never “knock”; never “meet you”; never “let us have a look”.
+Checks: The price holds and the cheaper dates are named (ruling 277); nothing on Ben's list; no price that is not on the quote; never “deal”; never “knock”; never “meet you”; never “£350”.
 
-**Customer:** Go on, £380 and I'll book it today
-> We'd honestly rather be straight with you than promise something we can't do. The quote's the price, and you can book it on your link whenever you're ready: [link]
+**Customer:** Go on, £380 and it's a deal
+> Sorry, the price is the price. The Flex and Relax dates are the way to bring it down.
 
-Checks: The price holds, kindly, with no pressure (ruling 277). nothing for Ben; carries the quote link; never “380”; never “deal”; never “discount”; never “knock”; never “meet you”; no question.
+Checks: Still no figure and no deal; nothing on Ben's list; never “£380”; never “deal”; no date it has not been given.
 
 **Customer:** Fair enough, I'll have a think
 > No worries at all 🙂

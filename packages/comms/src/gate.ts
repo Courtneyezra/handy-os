@@ -1,6 +1,6 @@
 import { hasNewerInbound } from './inbound-currentness';
 import { customerContactHeld, lockContact } from './contact-lock';
-import { approvedSms, notOnWhatsApp, systemSms } from './sms-policy';
+import { approvedSms, emergencySms, emergencyFollowupSms, notOnWhatsApp, systemSms } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
 import { takeThread, typingGap, withoutDashPunctuation, DEFAULT_FIXED_LINES } from '@handy-os/desk';
 /**
@@ -41,6 +41,7 @@ import {
   Actor,
   EXCEPTION_REASON,
   PREFERENCE_CONFIRMATIONS,
+  STOP_LINES,
   isUuid,
   SendLine,
   type LineType,
@@ -456,10 +457,11 @@ async function decide(
     (message.template || !Object.values(PREFERENCE_CONFIRMATIONS).some((text) => text === message.body))
   )
     return refuse('not_permitted', 'preference confirmation must use the fixed approved copy');
-  const stopConfirmation =
-    message.sender === 'system.opt_out_confirmation' &&
-    !message.template &&
-    message.body === PREFERENCE_CONFIRMATIONS.all_contact;
+  // A stop lets through its one line and its one question, as written, and nothing else (rulings
+  // 214 and 277): the sender that passes it may carry no other words.
+  const stopConfirmation = message.sender === 'system.opt_out_confirmation';
+  if (stopConfirmation && (message.template || !STOP_LINES.includes(message.body)))
+    return refuse('not_permitted', "a stop's line must be its fixed confirmation or its one question");
   const safety =
     (message.lines?.length ?? 0) > 0 &&
     message.lines!.every(
@@ -725,7 +727,15 @@ async function decide(
     }
   }
 
-  const smsApproved = await approvedSms(scope, body, message.sender);
+  const needsSmsApproval =
+    channel === 'sms' ||
+    (channel === 'whatsapp' &&
+      !message.mediaReplyRequired &&
+      message.sender !== 'contractor.message' &&
+      !!from.sms &&
+      (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId))));
+  const smsApproved =
+    needsSmsApproval && (await approvedSms(scope, body, message.sender, conversation?.conversationId));
   const [inboundSms] =
     channel === 'sms' &&
     message.sender === 'system.inbound_holding' &&
@@ -745,11 +755,22 @@ async function decide(
           )
           .limit(1)
       : [];
+  // An emergency's reply (ruling 279) goes to whoever has just written to us about it, by the form
+  // or by SMS: its copy is its evidence.
+  const emergency = channel === 'sms' && (await emergencySms(scope, body, message.sender));
+  const emergencyFollowup =
+    channel === 'sms' &&
+    !!conversation?.conversationId &&
+    (await emergencyFollowupSms(scope, body, message.sender, conversation.conversationId));
   if (
     channel === 'sms' &&
     !masked &&
     (!smsApproved ||
-      (!systemSms(message.sender) && !inboundSms && !(await notOnWhatsApp(scope, target.identifierId))))
+      (!systemSms(message.sender) &&
+        !inboundSms &&
+        !emergency &&
+        !emergencyFollowup &&
+        !(await notOnWhatsApp(scope, target.identifierId))))
   )
     return refuse(
       'not_permitted',
@@ -2270,7 +2291,8 @@ async function fallbackPlan(
     !to ||
     (sender === 'contractor.message' && !masked) ||
     (!sms && !masked) ||
-    (!masked && !(await approvedSms(scope, turn.body, sender as SenderKey))) ||
+    (!masked &&
+      !(await approvedSms(scope, turn.body, sender as SenderKey, turn.conversationId ?? undefined))) ||
     (!masked && !systemSms(sender as SenderKey) && !(await hasInboundSms(scope, turn.partyIdentifierId))) ||
     (!entry.smsWhenWhatsAppFails && !(await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)))
   )

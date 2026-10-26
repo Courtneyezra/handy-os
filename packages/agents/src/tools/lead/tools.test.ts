@@ -1006,6 +1006,14 @@ describe('the guards', () => {
     expect(done.effects).toEqual([{ kind: 'flag_human', reason: 'new_job', note }]);
   });
 
+  it.each(['noop', 'n/a', 'None', '-'])('refuses a flag whose note is a placeholder: %s', async (note) => {
+    const ctx = toolContext();
+    expect((await runLeadTool('flag_human', { reason: 'other', note }, ALL, ctx)).refused).toMatch(
+      /flag nothing/,
+    );
+    expect(ctx.effects).toEqual([]);
+  });
+
   it('never puts off to Ben whether we do everyday work (the bench, 22 Oct 2026)', async () => {
     const ctx = toolContext();
     const services = (await runLeadTool('business_facts', { topic: 'services' }, ALL, ctx)).result as {

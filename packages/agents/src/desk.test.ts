@@ -5,6 +5,7 @@ import { boundedScope } from './testing';
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  EMERGENCY_UNBRIDGED_LINE,
   DEFAULT_FIXED_LINES,
   SAFETY_LINES,
   OPT_OUT_HOLD,
@@ -16,6 +17,7 @@ import {
   invariantViolations,
   runsOf,
   appendTurn,
+  recordOffer,
   startFromPerson,
   type CallOfferDeps,
   type CallSlot,
@@ -862,6 +864,61 @@ describe('canonical request dispositions', () => {
   });
 });
 
+describe('a discount ask (ruling 277)', () => {
+  it.each([
+    'Can you do it for £350?',
+    'Any discount on that?',
+    "That's a bit steep, can you do it cheaper?",
+    "It's more than I was hoping. Can you do it for £350?",
+  ])(
+    'answers %s itself: the price holds, the cheaper dates are named, nothing is held for Ben',
+    async (words) => {
+      const door = tapDoor(['Thanks for asking.'], {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'paying',
+              exception: 'money',
+              turnKind: 'question',
+              asks: [
+                { intent: 'paying', words, priceNegotiation: words.includes('instalments') ? false : true },
+              ],
+            }),
+        },
+      });
+      const first = await door.message({ from: DRAMA_PHONE, text: words });
+      expect(first.file.held.filter((item) => item.exception === 'money')).toEqual([]);
+      expect(first.file.requests?.map((request) => request.outcome)).toEqual(['action']);
+      // The composer is handed the line to say verbatim; the guards hold it to those words.
+      expect(door.gate.sent.flatMap((message) => message.lines ?? [])).toContainEqual(
+        expect.objectContaining({ kind: 'discount', text: expect.stringContaining('Flex and Relax') }),
+      );
+    },
+  );
+
+  it('keeps terms of payment with Ben', async () => {
+    const words = 'Can I pay in instalments?';
+    const door = tapDoor([''], {
+      models: {
+        router: () =>
+          routerReading({
+            intent: 'paying',
+            exception: 'money',
+            turnKind: 'question',
+            asks: [
+              { intent: 'paying', words, priceNegotiation: words.includes('instalments') ? false : true },
+            ],
+          }),
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: words });
+    expect(first.file.held.filter((item) => item.exception === 'money')).toHaveLength(1);
+    expect(door.gate.sent.flatMap((message) => message.lines ?? [])).not.toContainEqual(
+      expect.objectContaining({ kind: 'discount' }),
+    );
+  });
+});
+
 describe('the call offer (rulings 250, 258, 259)', () => {
   const NOW = new Date('2026-10-06T14:00:00Z');
   const tick = (() => {
@@ -907,6 +964,22 @@ describe('the call offer (rulings 250, 258, 259)', () => {
         ...opts.models,
       },
     });
+
+  it('keeps a callback beside a discount on the legacy call path', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'mixed-call' }));
+    const door = offerDoor({
+      callOffer: {
+        ...callFirst({ ringNow }),
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: SLOTS }) },
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips' });
+    recordOffer(first.file, { at: NOW, turnId: null, nowOffered: true, slots: [] });
+    door.store.put(first.file);
+    const result = await door.message({ from: DRAMA_PHONE, text: 'Any discount? Can you ring me?' });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(result.received.join(' ')).not.toBe(DEFAULT_FIXED_LINES.discount);
+  });
 
   it.each(['2', 'the second one', 'tomorrow at 2pm', 'Wednesday at 2pm'])(
     'hands unsupported call time %s to a person without booking or repeating the question',
@@ -1027,7 +1100,14 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const offered = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     expect(offered.file.callOffer?.state).toBe('offered');
     const answer = await door.message({ from: DRAMA_PHONE, text });
-    if (!ring) expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
+    if (!ring) {
+      const needsPerson = /Tomorrow would be better|At 3pm/.test(text);
+      if (needsPerson) {
+        expect(answer.received.join(' ')).toContain(DEFAULT_FIXED_LINES.callback_to_ben);
+        expect(answer.file.held.some((item) => item.exception === 'callback')).toBe(true);
+        expect(answer.file.callOffer?.state).toBe('declined');
+      } else expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
+    }
     expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
   });
 
@@ -1056,7 +1136,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       text: 'Can you call me? There is a burnt socket sparking.',
     });
     expect(next.received.join(' ')).toContain(SAFETY_LINES.electrical);
-    expect(next.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    expect(next.received).toContain(EMERGENCY_UNBRIDGED_LINE);
+    expect(next.file.held.some((item) => item.exception === 'callback')).toBe(true);
   });
 
   it.each(['Just need a price please.', 'Price to remove a TV bracket please?'])(
@@ -1547,7 +1628,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
   });
 
-  it('offers a gas safety emergency the call even beside an ordinary callback request', async () => {
+  it('sends gas safety advice separately from handing an unconfirmed callback time to a person', async () => {
     const door = offerDoor({
       models: {
         composer: ({ n, user }) =>
@@ -1566,7 +1647,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     });
 
     expect(third.received.join(' ')).toContain(SAFETY_LINES.gas);
-    expect(third.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    expect(third.file.callOffer?.state).toBe('declined');
+    expect(third.received.join(' ')).toContain(DEFAULT_FIXED_LINES.callback_to_ben);
     expect(third.received.join(' ')).not.toMatch(/Wednesday 7 October/);
     expect(third.file.held.some((i) => i.exception === 'callback' && /tomorrow/.test(i.asked))).toBe(true);
   });

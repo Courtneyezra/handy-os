@@ -24,6 +24,7 @@ export * from './knowledge-base';
 export * from './business-policy';
 export * from './setting-proposals';
 export * from './lift-stop';
+export * from './stop-resume';
 export * from './internal-strings';
 export * from './lane-matchers';
 export * from './lane-registry';
@@ -134,3 +135,4 @@ export * from './pending-input';
 export { isInServiceArea } from './business-policy';
 
 export * from './transcription';
+export { emergencyDelivery } from './emergency-delivery';

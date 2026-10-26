@@ -31,6 +31,7 @@ import {
   readCommunicationRecovery,
   readRefundLimit,
   refundedOnJob,
+  WHICH_JOB_QUESTION_START,
   type OpenException,
 } from '@handy-os/desk';
 import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -418,8 +419,8 @@ async function runningFine(scope: BusinessScope, onTheQueue: ReadonlySet<string>
  * A customer's message that names no job, from a customer with more than one live job: one item per
  * live job, sharing the message (`which_job`). Ben puts it on one (`deskRouteHeldTurn`), which clears both.
  */
-export const messagesForWhichJob: ExceptionSource = async (scope) => {
-  const holds = await whichJobHolds(scope);
+export const messagesForWhichJob: ExceptionSource = async (scope, now) => {
+  const holds = await waitingOnTheCustomer(scope, await whichJobHolds(scope), now);
   const records = await loadJobs(
     scope,
     holds.map((hold) => hold.jobId),
@@ -443,6 +444,49 @@ export const messagesForWhichJob: ExceptionSource = async (scope) => {
       : [];
   });
 };
+
+/** How long a message the desk has asked "which job?" about waits for the customer's answer before it is Ben's. */
+export const WHICH_JOB_ANSWER_WAIT_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The holds still Ben's: one the desk has asked the customer about (the which-job question went
+ * after it) waits for their answer, which files it, for a day before it reaches his desk (ruling
+ * 277). A message acknowledged for an escalation was never asked about and is his at once.
+ */
+async function waitingOnTheCustomer<H extends { turnId: string; since: string }>(
+  scope: BusinessScope,
+  holds: H[],
+  now: Date,
+): Promise<H[]> {
+  const kept: H[] = [];
+  for (const hold of holds) {
+    if (now.getTime() - Date.parse(hold.since) >= WHICH_JOB_ANSWER_WAIT_MS) {
+      kept.push(hold);
+      continue;
+    }
+    const [held] = await scope.tx
+      .select({ conversationId: schema.turns.conversationId, at: schema.turns.occurredAt })
+      .from(schema.turns)
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, hold.turnId)));
+    const asked = held
+      ? (
+          await scope.tx
+            .select({ body: schema.turns.body, at: schema.turns.occurredAt })
+            .from(schema.turns)
+            .where(
+              and(
+                eq(schema.turns.businessId, scope.businessId),
+                eq(schema.turns.conversationId, held.conversationId),
+                eq(schema.turns.direction, 'outbound'),
+                eq(schema.turns.approver, 'system:case_router'),
+              ),
+            )
+        ).some((turn) => turn.at >= held.at && turn.body.startsWith(WHICH_JOB_QUESTION_START))
+      : false;
+    if (!asked) kept.push(hold);
+  }
+  return kept;
+}
 
 /** The message a `which_job` item holds, with the jobs it was held between. Null when none is held. */
 export async function heldTurn(scope: BusinessScope, turnId: string): Promise<HeldTurnView | null> {

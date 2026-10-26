@@ -45,7 +45,6 @@ export function toolContext(c: LeadCase = leadCase(), over: Partial<LeadToolCont
     state: { reply: null, slots: [], quotePence: [], quoteLink: null },
     effects: [],
     now: new Date('2026-10-20T10:00:00Z'),
-    dailyReplyCap: 8,
     ...over,
   };
 }

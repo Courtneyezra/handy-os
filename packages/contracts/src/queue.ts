@@ -65,6 +65,11 @@ export const QUEUE_REGISTRY = {
       scopeVersion: z.number().int().nullable(),
     }),
   },
+  /**
+   * The customer wrote again after a stop: the one question whether they want to keep hearing from
+   * us, asked once per stop (ruling 277). `turnId` is the message that prompted it.
+   */
+  'communication.stop_resume_check': { payload: z.strictObject({ consentId: id, turnId: id }) },
   /** Ben marked the case scoped: the lead agent's turn runs on it, so the gate passes and the draft starts. */
   'case.scoped': { payload: z.strictObject({ caseFileId: id }) },
   /** Unreviewed customer media reached its deadline: escalate to the founder. */
@@ -93,6 +98,11 @@ export const QUEUE_REGISTRY = {
   'offer.expire': { payload: z.strictObject({ offerId: id }) },
   /** Accepted work still awaits the handyman's quote review: tell Ben after two office hours. */
   'assignment.review': { payload: z.strictObject({ assignmentId: id }) },
+  /**
+   * A handyman has taken the job, by accepting it or by Ben placing it with him: tell the customer
+   * his first name, once for the assignment (ruling 276).
+   */
+  'customer.handyman_assigned': { payload: z.strictObject({ assignmentId: id }) },
   /**
    * A text to a handyman's masked number (PRD requirement 18). From a customer of his live job:
    * tell him, with a link to the job's messages in his app, never her words or her number. From his

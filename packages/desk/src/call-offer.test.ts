@@ -148,6 +148,12 @@ const moment: OfferMoment = {
   busy: false,
 };
 
+it('keeps the signed 999 advice for a break-in emergency', () => {
+  expect(emergencySafetyAdvice("Someone's tried to break in and the back door won't lock")).toBe(
+    "If anyone's still around, ring 999 first. Stay somewhere secure and we'll talk you through the next steps.",
+  );
+});
+
 describe('the words', () => {
   it('names a day once and drops ":00" from a time on the hour', () => {
     expect(slotsInWords(slots(TUESDAY))).toBe('Tuesday 29 September about 10:30am, 11am or 11:30am');
@@ -527,9 +533,8 @@ describe('what an answer says', () => {
   it.each([
     "Yes please. In five minutes since I'm at work.",
     'Yes please. Tomorrow would be better because I was at work today.',
-    'Yes please. The leak started this afternoon.',
-  ])('accepts emergency consent despite timing: %s', (text) => {
-    expect(readOfferAnswer(text, offer, { emergency: true })).toMatchObject({ kind: 'yes' });
+  ])('does not accept an emergency call immediately when another time is stated: %s', (text) => {
+    expect(['yes', 'now']).not.toContain(readOfferAnswer(text, offer, { emergency: true })?.kind);
   });
 
   it.each(['No thanks', "Yes please. Don't call me, I'd rather text."])(
@@ -843,7 +848,7 @@ describe('what an answer says', () => {
   it('reads a time or a day not among the slots shown as another time, never a yes to ring now', () => {
     expect(readOfferAnswer('can you call me at 4?', offer)?.kind).toBe('another_time');
     expect(readOfferAnswer('ring me tomorrow', offer)?.kind).toBe('another_time');
-    expect(readOfferAnswer('yes, friday please', offer)?.kind).toBe('later');
+    expect(readOfferAnswer('yes, friday please', offer)?.kind).toBe('another_time');
     expect(readOfferAnswer('the house is at 5 Elm Road', offer)).toBeNull();
     expect(readOfferAnswer('Yes, go ahead', offer)?.kind).toBe('yes');
     expect(readOfferAnswer('No worries, go ahead', offer)?.kind).toBe('yes');

@@ -165,9 +165,7 @@ Along the way, other journeys shape the same thread:
 - `date-change` and rulings 136, 230 and 252: moving a booked date is a link to pick a new one. Free up
   to 24 hours before. A £15 fee inside 24 hours, stated in the reply. The reply does not claim the date
   has already moved. The handyman is told of the new date.
-- `price-haggle`: the desk neither agrees a lower price nor names one. Ben decides, and his offer is carried in his words.
-- `knowledge-base-question`: insurance, the guarantee, areas covered and similar are answered in the
-  approved words, or held for Ben where no signed answer exists. No claim is made from an unsigned row.
+- `price-haggle` and `knowledge-base-question`: see the [message policy](#notification-and-message-tone).
 
 ### Handyman
 
@@ -300,8 +298,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   replied to it, nothing more is asked, what is still open is let go for the handyman to confirm on
   arrival, and the quote is drafted (ruling 268). Corrections to existing fields do not reset this
   allowance. See the [quoter guide](packages/agents/README.md#the-quote-agent-wp5) for reopen handling.
-  When the customer’s daily automated reply budget of 30 replies, including nudges, is spent, the request goes to Ben rather than
-  receiving another automated reply, including for date changes and call acceptance.
+  Long conversations have no daily reply cap (ruling 278). The [runaway guard](packages/agents/README.md#the-lead-agent-wp3)
+  owns the automated-loop and abuse checks and their holding reply.
   The [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns the one-reminder rule,
   question settlement and the guards on finishing scoping or promising a quote.
   The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
@@ -353,7 +351,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   written on a channel that is hers (ruling 176).
 - **Actions.** Submit. The success view acknowledges the enquiry. The desk continues on WhatsApp;
   a lead without proven WhatsApp history is held for Ben when the reply cannot pass the
-  [outbound channel policy](packages/comms/README.md).
+  [outbound channel policy](packages/comms/README.md). Emergencies follow the
+  [emergency message policy](#notification-and-message-tone).
 - **Empty.** The form before she has typed.
 - **Loading.** Submitting.
 - **Error.** A missing postcode or an empty description, said in plain words, with what she already typed kept.
@@ -1013,12 +1012,17 @@ including its variables, retain their punctuation.
 - A holding line while the quote is prepared, then silence until the link (rulings 155 and 247).
   Exceptions when drafting cannot proceed follow the [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3).
 - A stop gets one line, "No problem, you won't hear from us again.", once, and then silence (journey
-  `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026). Only whole-message STOP and UNSUBSCRIBE bypass
+  `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026), but for one question: when the customer
+  writes again after it (a bare "Thanks" or "Ok" is not writing again), they are asked once per stop,
+  "No problem. Do you want to keep hearing from us about your job? Reply YES if so." A clear yes in
+  their next message, read in code, lifts the stop, recorded on the contact with the reason
+  `customer_asked_to_resume`, and that message is answered as normal; anything else leaves the stop,
+  and nothing more is sent (ruling 277). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
   confidence score; an uncertain reading puts only the opt-out to Ben, without changing consent, and the rest
   of the message is answered (the captain's Q16 of 23 Oct 2026); a failed reading holds the turn. Except an unsure
   `none` whose source has no potential contact-withdrawal wording, or an unsure no-call reading
-  whose source has neither withdrawal wording nor a contact channel. A stop sent by
+  whose source has neither withdrawal wording nor a contact channel. Otherwise a stop sent by
   mistake or misread is lifted by Ben from the customer's thread, with a reason and a confirming
   tap, only when every address it is on is named (ruling 131, journey
   `ben-lifts-a-stop-messages-flow-again`). "I'll come back next month" means one acknowledgement
@@ -1035,6 +1039,14 @@ including its variables, retain their punctuation.
   ("two shelves not three") is ordinary scoping input and gets a reply; no scope review is opened.
   The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
 - A complaint gets the fixed complaint line, including on complaint follow-ups. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
+- A discount ask gets a polite fixed reply holding the price and pointing to the cheaper Flex and
+  Relax date options on the quote, with no invented figure or discount and no hold for Ben
+  (ruling 277). Payment terms, including instalments, payment plans and deposits, still go to Ben.
+- Business questions use only approved knowledge-base words. When no approved answer exists, the
+  desk says it does not have that detail to hand, promises no later reply, and offers a quick call
+  only if one is still due under the call policy below. Scoping continues without a hold; the
+  question becomes a draft for Ben under the [knowledge-base workflow](packages/desk/README.md#the-knowledge-base)
+  (ruling 277).
 - A new lead also puts a callback task on Ben's desk (out of hours, due the next working morning),
   with its deadline, opening messages,
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)
@@ -1065,22 +1077,26 @@ including its variables, retain their punctuation.
   Call offers and their nudge ask only about a call, without a photos alternative.
   Ordinary calls bridge only after the customer agrees with no timing words beside the yes; timing
   words lead to arranging a callback. No call is offered on a bare greeting.
-  A routine offer is left when the next customer reply does not take it, so a later yes to a
-  scoping question does not accept that offer. An emergency offer remains open.
+  An offer is left when the next customer reply does not take it, so a later yes to a scoping
+  question does not accept that offer; an emergency's too, now that scoping goes on after it.
 - Once the facts support a draft, a price request produces the draft and queues handyman review
   or matching before the desk reports progress. If it cannot draft, the customer gets a plain
   explanation that Ben needs to check it, with a visible exception.
   No acknowledgement promises an unqueued price.
-- The emergency implementation described here still follows the superseded call-offer flow;
-  [ruling 279](docs/rulings.md) owns the current requirement, exercised by the
-  [golden conversations](tools/conversations/README.md).
-  In eligible new-enquiry intake it sends safety advice and the offer of a call with Ben
-  now, at any hour, even with an existing call offer; their yes rings the recorded Ben bridge at
-  any hour (the captain, 23 Oct 2026: "(a) Offer then ring"). Water leaks or flooding, electrical
+- An emergency written to us by WhatsApp, SMS or the web form gets its safety advice (the gas line
+  first) and a push to ring us now on the business's own number for calls, its sender identity
+  (ruling 279, the captain, 26 Oct 2026: "push user to call us just incase ... but still rpoceed with
+  messaging"), at any hour. Ben gets a card on top of his desk that holds nothing, and the
+  conversation carries on: the next message is scoped as any other. A web form's goes by SMS, and an
+  SMS's holding reply carries it before the pointer to WhatsApp. A request to ring them follows the callback path: an immediate request rings the recorded Ben
+  bridge at any hour; a stated time is arranged as a callback. With no number of its own, the business offers the
+  call with Ben now instead and rings on their yes (the captain, 23 Oct 2026: "(a) Offer then ring").
+  The trouble a connected call already covered (the post-call template's job) is no emergency; a
+  new one after it is. Water leaks or flooding, electrical
   danger, inability to secure the home (a break-in, an outside door that will not lock), a lock-out
   (the captain: "(b) Treat a lock-out as an emergency with a call"), no water or the only toilet out
   of use, gas smell, carbon monoxide and structural danger are emergency categories (ruling 256);
-  a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, the enquiry waits for Ben.
+  a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, a callback waits for Ben.
   A missed Ben bridge retries once after five minutes, then asks when a call would suit, in the
   business's "we", even when no slots are free (a time then goes to Ben). A customer who misses Ben's
   call has the offer reopened, so the time they reply with is read as a callback time.

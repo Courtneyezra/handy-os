@@ -69,6 +69,7 @@ export type FixedLineKind =
   | 'bridge_customer_missed'
   | 'escalation_ack'
   | 'which_job'
+  | 'discount'
   | 'greeting';
 
 export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
@@ -108,11 +109,38 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // The one question the case router asks when a message could belong to more than one open case
   // and the words do not say which (WP1's still-ambiguous rule). A fixed line, so no model writes it.
   which_job: 'Which job is this about?',
+  // A discount ask (answer 277, the captain: discount haggling "doesnt need to go to ben"): the
+  // price holds, no figure and no discount is ever offered, and the cheaper dates on the quote are
+  // named. A fixed line, so no model can soften it into a deal.
+  discount:
+    "We can't change the price, sorry. If you're flexible on the day, the Flex and Relax dates on your quote come in cheaper.",
   // The answer to a greeting and nothing else (the composer's own rule, `composer.ts`). The case
   // router sends it as the whole reply to a first contact that says only hello, so no model
   // writes it and no case is opened for a turn with nothing in it.
   greeting: 'Hi, how can we help?',
 };
+
+/** How every which-job question starts, named or plain: what tells it apart from the router's other lines. */
+export const WHICH_JOB_QUESTION_START = 'Which job is this about';
+
+/**
+ * The which-job question naming the customer's live jobs, so they can answer in a word (ruling
+ * 277, the captain: a message that "doesn't say which job it's about" need not go to Ben):
+ * "Which job is this about: replace kitchen tap, or replace two fence panels?". A job with no
+ * usable name (none, a placeholder, or one too long for a question), or two the same, and the plain
+ * question stands.
+ */
+export function whichJobLine(names: readonly (string | null | undefined)[]): string {
+  const shown = names.map((name) => {
+    const words = name?.trim().replace(/[\s.?!,;:]+$/, '') ?? '';
+    return words && words.length <= 50 ? words.charAt(0).toLowerCase() + words.slice(1) : null;
+  });
+  // A job still called by its placeholder ("New enquiry"), or two called the same, tells the customer nothing.
+  const usable = shown.every((name) => name && !/^new enquiry$/i.test(name));
+  if (shown.length < 2 || !usable || new Set(shown.map((name) => name?.toLowerCase())).size < shown.length)
+    return DEFAULT_FIXED_LINES.which_job;
+  return `Which job is this about: ${shown.slice(0, -1).join(', ')}, or ${shown.at(-1)}?`;
+}
 
 /** The five whose words are Ben's to review; a default for one of these sends in dry run only. The other kinds are Goal 1 wording and send live. */
 export const KB_BACKED: ReadonlySet<FixedLine['kind']> = new Set<FixedLine['kind']>([
@@ -224,6 +252,9 @@ export function isCallOfferLine(line: { kind: string }): boolean {
  * Running late, Arrived, Need access). It is his to send, not the desk's, so it is not a
  * `FixedLineKind` and the knowledge base is not read for it. The wording guards skip it, as they
  * skip Ben's lines; a figure or a date in it is still read, and it is not in `KB_BACKED`.
+ *
+ * `emergency` is the desk's whole reply to an emergency (ruling 279): the safety line or advice for
+ * it and the push to ring us on the business's own number (./safety-lines.ts).
  */
 export interface FixedLine {
   kind:
@@ -236,7 +267,8 @@ export interface FixedLine {
     | 'details_answer'
     | CallOfferLineKind
     | 'handyman_preset'
-    | 'safety';
+    | 'safety'
+    | 'emergency';
   text: string;
   kbId: string | null;
 }

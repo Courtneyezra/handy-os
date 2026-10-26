@@ -1,11 +1,23 @@
+import { unresolvedJobHolds } from './live-jobs';
 import {
   APPROVED_TEMPLATES,
   PROPOSED_TEMPLATES,
   PREFERENCE_CONFIRMATIONS,
+  STOP_LINES,
   inboundHoldingBody,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, desc, eq } from 'drizzle-orm';
+import {
+  EMERGENCY_ADVICE,
+  ringUsLineText,
+  SAFETY_LINES,
+  emergencyDelivery,
+  whichJobLine,
+  bookedLineText,
+  CALL_NOW_LINE,
+  EMERGENCY_UNBRIDGED_LINE,
+} from '@handy-os/desk';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_MISSED_CALL_TEXT } from './call-settings';
 import type { SenderKey } from './sender-registry';
 import { senderIdentityFor } from './sender-identities';
@@ -32,7 +44,7 @@ export const APPROVED_SMS_TEMPLATES = {
   },
   opt_out_confirmation: {
     sender: 'system.opt_out_confirmation',
-    matches: (body: string) => body === PREFERENCE_CONFIRMATIONS.all_contact,
+    matches: (body: string) => STOP_LINES.includes(body),
   },
   inbound_holding: {
     sender: 'system.inbound_holding',
@@ -114,10 +126,139 @@ export const APPROVED_SMS_TEMPLATES = {
   },
 } as const;
 
-export async function approvedSms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
+/**
+ * An emergency's reply by SMS (ruling 279): the fixed safety line or ruling 256's advice for it, the
+ * push to ring us on the business's own number for calls, and, on the holding reply, the pointer to
+ * WhatsApp, in that order. Each part is fixed copy and nothing else may ride with it. It goes from
+ * the desk to a web form or an SMS, and from the holding reply to an SMS, with no other evidence:
+ * the person has just written to us about an emergency.
+ */
+export async function emergencySms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
+  if (sender !== 'agent.desk' && sender !== 'system.inbound_holding' && sender !== 'system.case_router')
+    return false;
+  const said = (text: string) =>
+    text
+      .replace(/\n\s*---\s*\n/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const call = await senderIdentityFor(scope, 'call');
+  const whatsapp = sender === 'system.inbound_holding' ? await senderIdentityFor(scope, 'whatsapp') : null;
+  const advice = [...Object.values(SAFETY_LINES), ...Object.values(EMERGENCY_ADVICE)];
+  const ring = call ? ringUsLineText(call.address) : null;
+  const pointer = whatsapp ? inboundHoldingBody(whatsapp.address) : null;
+  const heard = said(body);
+  return [null, ...advice].some((first) =>
+    [null, pointer].some((last) => {
+      return (
+        (!!first || !!ring) &&
+        said(
+          emergencyDelivery({ channel: 'sms', advice: first ?? '', number: call?.address, pointer: last })
+            .body,
+        ) === heard
+      );
+    }),
+  );
+}
+
+export async function emergencyFollowupSms(
+  scope: BusinessScope,
+  body: string,
+  sender?: SenderKey,
+  conversationId?: string,
+): Promise<boolean> {
+  if (!conversationId || (sender !== 'agent.desk' && sender !== 'system.case_router')) return false;
+  const cards = await scope.tx
+    .select({
+      reason: schema.exceptions.reason,
+      context: schema.exceptions.context,
+      conversationId: schema.exceptions.conversationId,
+    })
+    .from(schema.exceptions)
+    .where(
+      and(
+        eq(schema.exceptions.businessId, scope.businessId),
+        eq(schema.exceptions.conversationId, conversationId),
+        inArray(schema.exceptions.reason, ['urgent', 'safety', 'callback_booked']),
+      ),
+    );
+  const normalize = (text: string) =>
+    text
+      .replace(/\n\s*---\s*\n/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const said = normalize(body);
+  const emergencies = cards.filter((card) => card.reason === 'urgent' || card.reason === 'safety');
+  if (!emergencies.length) return false;
+  if (sender === 'system.case_router') {
+    for (const id of new Set(
+      emergencies.map((card) => card.conversationId).filter((id): id is string => !!id),
+    )) {
+      const holds = (
+        await Promise.all(
+          (['form', 'sms', 'whatsapp'] as const).map((channel) => unresolvedJobHolds(scope, id, channel)),
+        )
+      ).flat();
+      for (const hold of holds) {
+        const rows = await scope.tx
+          .select({ id: schema.jobs.id, title: schema.objectives.title })
+          .from(schema.jobs)
+          .innerJoin(
+            schema.objectives,
+            and(
+              eq(schema.objectives.businessId, schema.jobs.businessId),
+              eq(schema.objectives.id, schema.jobs.objectiveId),
+            ),
+          )
+          .where(and(eq(schema.jobs.businessId, scope.businessId), inArray(schema.jobs.id, hold.jobIds)));
+        if (
+          normalize(
+            whichJobLine(hold.jobIds.map((jobId) => rows.find((row) => row.id === jobId)?.title ?? null)),
+          ) === said
+        )
+          return true;
+      }
+    }
+  }
+
+  if ([CALL_NOW_LINE, EMERGENCY_UNBRIDGED_LINE].some((line) => normalize(line) === said)) return true;
+  return cards.some((card) => {
+    if (
+      card.reason !== 'callback_booked' ||
+      !emergencies.some((emergency) => emergency.conversationId === card.conversationId)
+    )
+      return false;
+    const callback = (card.context as { callback: { startsAt: string; endsAt: string } }).callback;
+    const start = new Date(callback.startsAt);
+    const day = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/London',
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    }).format(start);
+    const time = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/London',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+      .format(start)
+      .replace(/\s/g, '')
+      .toLowerCase();
+    return normalize(bookedLineText({ ...callback, label: `${day}, ${time}` })) === said;
+  });
+}
+
+export async function approvedSms(
+  scope: BusinessScope,
+  body: string,
+  sender?: SenderKey,
+  conversationId?: string,
+): Promise<boolean> {
   const own = await senderIdentityFor(scope, 'whatsapp');
   return (
     (!!own && APPROVED_SMS_TEMPLATES.inbound_holding.matches(body, own.address)) ||
+    (await emergencySms(scope, body, sender)) ||
+    (await emergencyFollowupSms(scope, body, sender, conversationId)) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
       (template) =>
         template.sender !== 'system.inbound_holding' && template.sender === sender && template.matches(body),

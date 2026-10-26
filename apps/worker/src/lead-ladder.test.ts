@@ -259,7 +259,6 @@ describe('the autonomy ladder holds the lead agent’s sends', () => {
         state: { reply: null, slots: [], quotePence: [], quoteLink: null },
         effects: [],
         now: now(),
-        dailyReplyCap: 8,
       },
     );
     expect(repeated.refused).toMatch(/asked already/);

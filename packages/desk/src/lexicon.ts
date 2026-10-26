@@ -301,6 +301,19 @@ export function moneyQuestionMatch(text: string): string | null {
 export const RE_MONEY_TERMS =
   /\b(?:call[- ]?out (?:fee|charge)|(?:hourly|day|daily|labour) rates?|your rates?|per hour|minimum (?:charge|fee)|deposit|cheap(?:er|est)?|expensive|discount|any cheaper)\b|(?:\b(?:charge|cost|much|pay)|£\s*\d+)\s*(?:\w+\s+){0,2}(?:an|by the) hour\b/i;
 
+/** Terms of business and of payment: a fee, a rate, a deposit, instalments or a payment plan. Ben's, never the desk's to settle (answer 277 leaves them with him). */
+const RE_TERMS_NOT_DISCOUNT =
+  /\b(?:instal(?:l)?ments?|payment plan|pay (?:it )?(?:monthly|weekly|later|in (?:parts|stages|bits))|call[- ]?out (?:fee|charge)|(?:hourly|day|daily|labour) rates?|your rates?|per hour|minimum (?:charge|fee)|deposit)\b/i;
+
+/**
+ * Asking us to bring the price down and nothing about terms: "can you do it for £350?", "any
+ * discount?", "that's a bit steep". The desk answers it itself, holding the price and naming the
+ * cheaper Flex and Relax dates on the quote, and Ben need not see it (answer 277).
+ */
+export function asksForDiscount(text: string): boolean {
+  return haggles(text) && !RE_TERMS_NOT_DISCOUNT.test(text) && !RE_PAYMENT_TERMS.test(text);
+}
+
 /** Money words the quote itself will not settle: a term of business, a discount or a haggle. Ben's before a quote as after one. */
 export function moneyIsTermsOrHaggle(text: string): boolean {
   return RE_MONEY_TERMS.test(text) || haggles(text);

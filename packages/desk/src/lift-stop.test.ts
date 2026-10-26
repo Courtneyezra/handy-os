@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { conversationControl, ensureConversation, setConversationControl } from '@handy-os/comms';
 import { raiseCommunicationRecovery, resolveException } from './exceptions';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
+import { partyActor, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -18,7 +18,7 @@ import {
   PermissionDeniedError,
   recordOptOut,
 } from '@handy-os/identity';
-import { allContactStops, liftStop } from './lift-stop';
+import { allContactStops, liftAllContactStops, liftStop } from './lift-stop';
 
 const BY = systemActor('test-fixture');
 const AT = new Date('2026-10-22T09:00:00Z');
@@ -204,5 +204,66 @@ it.each(['desk', 'handyman'] as const)(
         );
       });
     }
+  },
+);
+
+// Ruling 277: the customer's own clear yes lifts the stop through the same lift, unchecked, naming
+// every address it is on. A card already open when the stop took the thread lived beside the control
+// it goes back to; only one raised since the stop keeps the thread with a person.
+it.each([false, true])(
+  'lifts every stop for the customer, and a card raised since the stop keeps the thread: %s',
+  async (since) => {
+    await withBusiness(t.db, business, async (scope) => {
+      const partyId = await createParty(scope, { displayName: 'Test Resume', createdFrom: 'staff', by: BY });
+      const phone = await addIdentifier(scope, {
+        partyId,
+        address: { kind: 'email', value: `${randomUUID()}@example.invalid` },
+        source: 'staff',
+        by: BY,
+      });
+      const { conversationId } = await ensureConversation(scope, partyId, BY);
+      await setConversationControl(scope, { conversationId, control: 'desk', by: BY });
+      const prior = await conversationControl(scope, conversationId);
+      const other = () =>
+        raiseCommunicationRecovery(scope, {
+          jobId: null,
+          conversationId,
+          sourceId: randomUUID(),
+          failureKind: 'unresolved_hold',
+          by: BY,
+        });
+      if (!since) await other();
+      await setConversationControl(scope, { conversationId, control: 'human', by: BY });
+      const current = await conversationControl(scope, conversationId);
+      await raiseCommunicationRecovery(scope, {
+        jobId: null,
+        conversationId,
+        sourceId: randomUUID(),
+        failureKind: 'unresolved_hold',
+        by: BY,
+        communicationReview: {
+          requiresConfirmation: false,
+          sourceTurnIds: [randomUUID()],
+          proposedKind: 'all_contact',
+          confidence: 1,
+          threshold: 0.9,
+          previousControl: 'desk',
+          previousRevision: prior.revision,
+          reviewRevision: current.revision,
+        },
+      });
+      await recordOptOut(scope, { identifierId: phone, partyId, scope: 'all', by: BY });
+      if (since) await other();
+      expect(
+        await liftAllContactStops(scope, {
+          partyId,
+          reason: 'customer_asked_to_resume',
+          by: partyActor(partyId),
+          at: AT,
+        }),
+      ).toEqual({ outcome: 'lifted', lifted: 1 });
+      expect(await optOutsOfParty(scope, partyId)).toEqual([]);
+      expect((await conversationControl(scope, conversationId)).control).toBe(since ? 'human' : 'desk');
+    });
   },
 );

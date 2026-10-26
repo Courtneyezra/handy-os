@@ -34,3 +34,13 @@ export const PREFERENCE_CONFIRMATIONS = {
   /** The one line after a stop, then silence (the captain, 23 Oct 2026, Q15). */
   all_contact: "No problem, you won't hear from us again.",
 } as const;
+
+/**
+ * The one question after a stop (ruling 277): asked once per stop, when the customer writes again
+ * after it, whether they want to keep hearing from us. A clear yes to it lifts the stop.
+ */
+export const STOP_RESUME_QUESTION =
+  'No problem. Do you want to keep hearing from us about your job? Reply YES if so.';
+
+/** The only words a stop lets through: its one line and its one question (rulings 214 and 277). */
+export const STOP_LINES: readonly string[] = [PREFERENCE_CONFIRMATIONS.all_contact, STOP_RESUME_QUESTION];

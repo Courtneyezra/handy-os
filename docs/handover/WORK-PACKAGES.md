@@ -43,7 +43,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 **Build.**
 - A case router in front of the desk, on Haiku 5.5, with GA structured output `{intent, case_id?, urgency, confidence, entities}`; the full intent taxonomy from the design proposal (`new_enquiry`, `quote_followup`, `booked_job`, `post_job`, `complaint`, `handyman_ops`, `recruitment`, `supplier_or_spam`, `unclear`) as a closed vocabulary in `packages/contracts`.
 - Deterministic pre-filters before the model: known handyman and supplier numbers, system SMS patterns, bounce headers, webform bot check.
-- Case attachment rules: contact plus recency plus content; one open case attaches; several disambiguate by content; still ambiguous is held for Ben until WP3 sends the fixed which-job question.
+- Case attachment and ambiguous messages follow the [case-router guide](../../packages/agents/README.md#the-case-router-wp1).
 - Escalation rule: low confidence, `complaint`, safety or legal content, and urgency go to Ben's queue before any reply beyond an acknowledgement.
 - SMS and email inbound get one holding reply from a fixed template ("Thanks, we handle enquiries on WhatsApp at <number>; your message is with the team", which promises no reply, under the 18 Sep 2026 ruling that no desk line promises to come back) and land in Ben's queue; neither is a conversational channel in this release. The approved-template rule for outbound SMS is built in WP2.
 
@@ -65,7 +65,7 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 - Call-task eligibility follows the [worker guide](../../apps/worker/README.md#the-call-first-flow-wp2); context and deadlines follow the [scheduling guide](../../packages/scheduling/README.md). Offers follow the [product call policy](../../README.md#notification-and-message-tone).
 - Operative-first bridge: `calls.create` to Ben from the business line selected by the [comms masking rules](../../packages/comms/README.md#masked-numbers-wp6) with `machineDetection`; whisper TwiML (`<Gather numDigits="1">` with job, customer, area, recording notice; press 1 to connect); `<Dial callerId="pool" record="record-from-answer-dual" recordingStatusCallback action="/after-dial">` the customer after a `<Say>` recording notice. On an inbound call, `DialCallStatus` no-answer or busy records the caller's voicemail; on Ben's bridge a customer no-answer follows the [missed-call delivery policy](../../packages/comms/README.md#the-call-first-flow-wp2).
 - Recording callback: fetch dual-channel audio, Deepgram Nova-3 batch with `en-GB`, diarisation and keyterms, extraction step into the case file (facts only), `call.ended` event, follow-up under the [product call policy](../../README.md#notification-and-message-tone).
-- Template-first contact for web-form leads: outbound SMS is allowed only for approved templates when the number is not on WhatsApp (line type checked first, PRD requirement 4), so a web-form lead with no WhatsApp history gets an approved template rather than SMS free text.
+- Web-form contact follows the [outbound channel policy](../../packages/comms/README.md#sms-and-email-are-not-conversational-srcinbound-holdingts), including its fixed emergency-copy exception.
 - Missed inbound calls: voicemail and the same transcript path; delivery follows the [comms policy](../../packages/comms/README.md#the-call-first-flow-wp2).
 
 **Where.** `packages/comms/src/call-bridge.ts` and neighbours, `apps/api/src/webhooks.ts`, `packages/desk`, `packages/agents/src/tools`.
@@ -82,10 +82,10 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 
 **Build.**
 - Turn loop extracted from `desk.ts` into `packages/agents/src/turn/`: load case, bounded tool loop (tool-call budget per turn), one reply, gate, persist, exit. State-scoped instruction blocks and tool mounting read from a `state_config` table.
-- Typed tools with guards in `packages/agents/src/tools/`: `update_brief`, `analyse_media`, `offer_call`, `business_facts` (facts file in the repo with an eval set), `send_message` (window and daily caps), `transition` (via WP0), `read_quote` and `read_case_notes` (contact identity), `record_response`, `propose_slots` (diary-backed only), `flag_human`, `escalate`. No price tool exists. Each guard refuses with a reason the agent receives.
+- Typed tools with guards in `packages/agents/src/tools/`: `update_brief`, `analyse_media`, `offer_call`, `business_facts` (facts file in the repo with an eval set), `send_message` (window checks; loop protection follows the [lead-agent guide](../../packages/agents/README.md#the-lead-agent-wp3)), `transition` (via WP0), `read_quote` and `read_case_notes` (contact identity), `record_response`, `propose_slots` (diary-backed only), `flag_human`, `escalate`. No price tool exists. Each guard refuses with a reason the agent receives.
 - `human_holds_thread` flag with `human.took_thread` and `human.released_thread` events; the agent is muted while set.
 - Nudge schedule as DBOS sleeps with cancellation on reply; question budget enforced in code.
-- Which-job question: when case attachment is still ambiguous after content (WP1), the desk sends a fixed question asking which job the message is about, instead of holding the turn for Ben.
+- Which-job question: follows the [case-router guide](../../packages/agents/README.md#the-case-router-wp1); the [desk guide](../../apps/web/README.md) owns when Ben sees the card.
 - Side intents inside a turn: FAQ, pricing (no number, policy answer), availability (diary tool only), out-of-scope service (close as `not_serviceable` at approve level), new job (second case), complaint (acknowledge and escalate).
 - Decision log write (`agent.decided`) on every turn with rationale and autonomy level.
 - Stage vocabulary: `transition` (WP0) validates against `JOB_STAGES`; add `chat_scoping` and `not_serviceable` to it (EVALS.md section 3 and PRD section 8 name them), separate from the desk's conversation stages in `packages/desk/src/case-file.ts`.

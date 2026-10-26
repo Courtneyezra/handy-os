@@ -13,6 +13,8 @@ import {
   type DeskDeps,
   type ModelLayer,
   type ProductLinkReader,
+  type Emergency,
+  CALL_ONLY_ADVICE,
 } from '@handy-os/agents';
 import {
   reconcilePendingSends,
@@ -24,6 +26,9 @@ import {
   recordClassifiedOptOut,
   sendHoldingReply,
   sendMessage,
+  senderIdentityFor,
+  customerInputSequence,
+  placeBenCall,
   type Providers,
   type BridgeDeps,
   type CustomerMediaDeps,
@@ -40,9 +45,13 @@ import {
   approvedScopeJobIds,
   raiseQuoteReview,
   threadHoldOfParty,
+  asksForCall,
+  readOfferAnswer,
+  raiseException,
   DEFAULT_FIXED_LINES,
-  SAFETY_LINES,
-  type SafetyEmergencyKind,
+  whichJobLine,
+  emergencyDelivery,
+  bookedLineText,
   type EnquiryLocation,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
@@ -51,6 +60,7 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
+import { nextCallbackSlots, bookCallback } from '@handy-os/scheduling';
 import { dateChangeLane } from './date-change';
 import { createDeskGate } from './desk-gate';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
@@ -59,6 +69,7 @@ import { leadAgentFor } from './lead-agent';
 import { quotingLane } from './quote-draft';
 import { communicationOf, classifyInboundCommunication } from './communication-intake';
 import { reviewCommunicationScope, routeOf, type RouterReplyKind } from './desk-intake';
+import { raiseEmergencyCard } from './case-routing';
 import { deskInputGuard, type DeskClaimGuard } from './desk-currentness';
 
 /**
@@ -297,6 +308,24 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
             leadAgentFor(db, context, deps.now, deps.leadNudges, deps.assertCurrent, deps.readProductLink),
         }
       : {}),
+    // An emergency's reply pushes them to ring the business's own number for calls, and Ben's card
+    // for it holds nothing (ruling 279).
+    ringUs:
+      deps.desk?.ringUs ??
+      (async () =>
+        (await withBusiness(db, context, (scope) => senderIdentityFor(scope, 'call')))?.address ?? null),
+    emergencyCard:
+      deps.desk?.emergencyCard ??
+      ((_file, turn, emergency) =>
+        withBusiness(db, context, async (scope) => {
+          await deps.assertCurrent?.(scope);
+          await raiseEmergencyCard(scope, {
+            turnId: turn.id,
+            emergency,
+            by: systemActor('desk'),
+            at: (deps.now ?? (() => new Date()))(),
+          });
+        })),
     threadHold: async (_file, partyId) =>
       (await withBusiness(db, context, (scope) => threadHoldOfParty(scope, partyId))) ?? {
         held: false,
@@ -375,6 +404,97 @@ export async function workDeskQueue(
   await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
   await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
   const threshold = communicationThreshold(deps.desk?.communicationThreshold);
+  const placeEmergencyCallback = async (turnId: string, claim?: DeskClaimGuard) => {
+    const [source] = await withBusiness(db, context, (scope) =>
+      scope.tx
+        .select({
+          conversationId: schema.turns.conversationId,
+          body: schema.turns.body,
+          channel: schema.turns.channel,
+        })
+        .from(schema.turns)
+        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId))),
+    );
+    if (!source) throw new Error('the emergency turn is missing');
+    if (!asksForCall(source.body)) return;
+    const at = deps.now?.() ?? new Date();
+    const slots = await withBusiness(db, context, (scope) => nextCallbackSlots(scope, at, 80));
+    const answer = readOfferAnswer(
+      source.body,
+      { slots, nowOffered: true, slotMenuShown: true },
+      { now: at, callRead: true, emergency: true },
+    );
+    if (answer?.kind === 'slot') {
+      const booked = await withBusiness(db, context, async (scope) => {
+        await claim?.assertCurrent(scope);
+        return bookCallback(scope, source.conversationId, answer.slot, at, null, turnId);
+      });
+      if (booked.ok) {
+        const [conversation] = await withBusiness(db, context, (scope) =>
+          scope.tx
+            .select({ partyId: schema.conversations.partyId })
+            .from(schema.conversations)
+            .where(
+              and(
+                eq(schema.conversations.businessId, scope.businessId),
+                eq(schema.conversations.id, source.conversationId),
+              ),
+            ),
+        );
+        if (!conversation?.partyId) throw new Error('the callback conversation has no customer');
+        await sendMessage(
+          db,
+          context,
+          {
+            sender: 'system.case_router',
+            approver: systemActor('case_router'),
+            toPartyId: conversation.partyId,
+            preparedThrough: await withBusiness(db, context, (scope) =>
+              customerInputSequence(scope, conversation.partyId!),
+            ),
+            channel: emergencyDelivery({ channel: source.channel, advice: '' }).channel,
+            body: bookedLineText(booked.slot),
+            idempotencyKey: `emergency_callback:${turnId}:booked`,
+          },
+          {
+            providers: deps.providers,
+            now: deps.now,
+            ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+          },
+        );
+        return;
+      }
+    }
+    const immediate = answer?.kind === 'now' || answer?.kind === 'yes';
+    const called =
+      immediate && deps.bridge?.voice
+        ? await placeBenCall(
+            db,
+            context,
+            { conversationId: source.conversationId, jobId: null, runId: `emergency:${turnId}:call_now` },
+            {
+              ...deps.bridge,
+              providers: deps.providers,
+              now: deps.now,
+              ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+            },
+          )
+        : { ok: false };
+    if (!called.ok)
+      await withBusiness(db, context, async (scope) => {
+        await claim?.assertCurrent(scope);
+        await raiseException(scope, {
+          kind: 'held',
+          reason: 'callback',
+          key: `held:emergency_callback:${turnId}`,
+          conversationId: source.conversationId,
+          jobId: null,
+          context: {},
+          by: systemActor('case_router'),
+          at: deps.now?.() ?? new Date(),
+        });
+      });
+  };
   const queueDeps: QueueDeps = {
     classifyCommunication: (turnId, claim) =>
       classifyInboundCommunication(db, context, turnId, {
@@ -427,9 +547,34 @@ export async function workDeskQueue(
             partyId: string,
             turnId: string,
             kind: RouterReplyKind,
-            safety?: SafetyEmergencyKind,
+            emergency?: Emergency,
             claim?: DeskClaimGuard,
+            jobIds?: readonly string[],
+            callbackTurnId?: string,
           ) => {
+            const question =
+              (kind === 'question' || emergency) && jobIds?.length
+                ? whichJobLine(await withBusiness(db, context, (scope) => jobTitles(scope, jobIds)))
+                : DEFAULT_FIXED_LINES.which_job;
+            // A safety emergency is told to ring us beside its safety line (ruling 279), and asked which
+            // job it is about, so the conversation is not left waiting on Ben.
+            const ringUs = emergency
+              ? await withBusiness(db, context, (scope) => senderIdentityFor(scope, 'call'))
+              : null;
+            const [source] = await withBusiness(db, context, (scope) =>
+              scope.tx
+                .select({ channel: schema.turns.channel })
+                .from(schema.turns)
+                .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId))),
+            );
+            const emergencyReply = emergency
+              ? emergencyDelivery({
+                  channel: source?.channel ?? 'whatsapp',
+                  advice: emergency.advice,
+                  callOnly: CALL_ONLY_ADVICE.has(emergency.kind),
+                  number: ringUs?.address,
+                })
+              : null;
             await sendMessage(
               db,
               context,
@@ -438,15 +583,14 @@ export async function workDeskQueue(
                 preparedThrough: turnId,
                 approver: systemActor('case_router'),
                 toPartyId: partyId,
-                channel: 'whatsapp',
+                channel: emergencyReply?.channel ?? 'whatsapp',
                 body:
-                  kind === 'question'
-                    ? DEFAULT_FIXED_LINES.which_job
+                  emergencyReply?.body ??
+                  (kind === 'question'
+                    ? question
                     : kind === 'greeting'
                       ? DEFAULT_FIXED_LINES.greeting
-                      : safety
-                        ? SAFETY_LINES[safety]
-                        : DEFAULT_FIXED_LINES.escalation_ack,
+                      : DEFAULT_FIXED_LINES.escalation_ack),
                 idempotencyKey: `case_${kind}:${turnId}`,
               },
               {
@@ -455,6 +599,26 @@ export async function workDeskQueue(
                 ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
               },
             );
+            if (emergencyReply && jobIds && jobIds.length > 1)
+              await sendMessage(
+                db,
+                context,
+                {
+                  sender: 'system.case_router',
+                  approver: systemActor('case_router'),
+                  toPartyId: partyId,
+                  preparedThrough: turnId,
+                  channel: emergencyReply.channel,
+                  body: question,
+                  idempotencyKey: `case_question:${turnId}`,
+                },
+                {
+                  providers: deps.providers,
+                  now: deps.now,
+                  ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+                },
+              );
+            if (emergency && callbackTurnId) await placeEmergencyCallback(callbackTurnId, claim);
           },
         }
       : {}),
@@ -466,9 +630,26 @@ export async function workDeskQueue(
               now: deps.now,
               ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
             });
+            if (reply.emergency) await placeEmergencyCallback(reply.emergency.sourceTurnId, claim);
           },
         }
       : {}),
   };
   return runDeskQueue(db, context, queueDeps);
+}
+
+/** Each job's display title, in the order asked, for the which-job question; null where a job has none. */
+async function jobTitles(scope: BusinessScope, jobIds: readonly string[]): Promise<(string | null)[]> {
+  const rows = await scope.tx
+    .select({ id: schema.jobs.id, title: schema.objectives.title })
+    .from(schema.jobs)
+    .innerJoin(
+      schema.objectives,
+      and(
+        eq(schema.objectives.businessId, schema.jobs.businessId),
+        eq(schema.objectives.id, schema.jobs.objectiveId),
+      ),
+    )
+    .where(and(eq(schema.jobs.businessId, scope.businessId), inArray(schema.jobs.id, [...jobIds])));
+  return jobIds.map((id) => rows.find((row) => row.id === id)?.title ?? null);
 }

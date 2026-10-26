@@ -9,7 +9,7 @@ import {
   composerWrites,
   classifiedSource,
 } from '@handy-os/agents/testing';
-import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import {
   receiveMessage,
   receiveEmail,
@@ -27,7 +27,7 @@ import {
   type TestDatabase,
   type SeededBusiness,
 } from '@handy-os/db/testing';
-import { PREFERENCE_CONFIRMATIONS, partyActor, systemActor } from '@handy-os/contracts';
+import { PREFERENCE_CONFIRMATIONS, STOP_RESUME_QUESTION, partyActor, systemActor } from '@handy-os/contracts';
 import { loadPrincipal, optOutBarring } from '@handy-os/identity';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
@@ -93,7 +93,7 @@ async function inbound(channel: 'sms' | 'whatsapp' | 'email', body: string, phon
   if (result.outcome !== 'recorded') throw new Error(result.outcome);
   return { ...result, phone };
 }
-const clientFor = (kind = 'none', confidence = 1) =>
+const clientFor = (kind = 'none', confidence = 1, reply = 'What work do you need?') =>
   new FakeModelClient({
     router: ({ system }) =>
       system === CASE_ROUTER_SYSTEM
@@ -106,7 +106,7 @@ const clientFor = (kind = 'none', confidence = 1) =>
           }
         : routerReading({ communication: { kind, confidence } }),
     specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
-    composer: () => composerWrites('What work do you need?'),
+    composer: () => composerWrites(reply),
   });
 async function run(client: FakeModelClient, options: { holdingReply?: boolean; caseRouter?: boolean } = {}) {
   clock += 10_000;
@@ -556,7 +556,7 @@ it('preference confirmation sends the fixed line as written, through the gate, o
 });
 
 // The captain, 23 Oct 2026, Q15: "(b) One line: 'No problem, you won't hear from us again.'", then silence.
-it('confirms a STOP with the one line, once, and sends nothing after it', async () => {
+it('confirms a STOP with the one line, once, and sends nothing after it but its one question', async () => {
   const source = await inbound('whatsapp', 'STOP');
   const text = "No problem, you won't hear from us again.";
   const before = providers.messaging.sent.length;
@@ -564,10 +564,14 @@ it('confirms a STOP with the one line, once, and sends nothing after it', async 
   expect(await consents(source.partyId)).toEqual([expect.objectContaining({ scope: 'all' })]);
   await flushConfirmation(source.turnId);
   expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([text]);
-  // A later message gets nothing, and no second confirmation is queued.
+  // A later message gets only the stop's one question (ruling 277), and no second confirmation.
   await inbound('whatsapp', 'What was the price for the gutters again?', source.phone);
   await run(clientFor('none'), { holdingReply: true, caseRouter: true });
-  expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([text]);
+  await queuePass();
+  expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([
+    text,
+    STOP_RESUME_QUESTION,
+  ]);
 });
 
 it.each(['whatsapp', 'sms'] as const)(
@@ -598,6 +602,176 @@ it('keeps an explicit human thread hold on the STOP acknowledgement', async () =
   const before = providers.messaging.sent.length;
   expect(await flushConfirmation(source.turnId)).toMatchObject({ outcome: 'refused' });
   expect(providers.messaging.sent.length).toBe(before);
+});
+
+// Ruling 277: a stop sent by mistake. After the stop's one line, the customer who writes again is
+// asked one question, once per stop; a clear yes in their next message lifts the stop, and anything
+// else leaves it, with nothing more sent.
+const STOP_LINE = PREFERENCE_CONFIRMATIONS.all_contact;
+async function queuePass() {
+  clock += 1_000;
+  await createWorker({
+    db: db.db,
+    clock: now,
+    handlers: queueHandlers({
+      db: db.db,
+      providers,
+      comms: { providers, now },
+      payments: createFakePaymentProvider(),
+      notifier: createHandymanNotifier(db.db, providers),
+    }),
+  }).runDue();
+}
+/** A customer writes, the desk reads it, and the queue runs what it left. */
+async function says(body: string, phone?: string, client = clientFor('none')) {
+  const turn = await inbound('whatsapp', body, phone);
+  await run(client, { caseRouter: true });
+  await queuePass();
+  return turn;
+}
+const sentTo = (phone: string) =>
+  providers.messaging.sent.filter((send) => send.to === phone).map((send) => send.body);
+const liveStops = (partyId: string) =>
+  db.admin(
+    "select id from consents where kind='opt_out' and scope='all' and lifted_at is null and party_identifier_id in (select id from party_identifiers where party_id=$1)",
+    [partyId],
+  );
+const questionJobs = (partyId: string) =>
+  db.admin(
+    "select id from queue.jobs where business_id=$1 and type='communication.stop_resume_check' and payload->>'consentId' in (select c.id::text from consents c join party_identifiers i on i.id=c.party_identifier_id where i.party_id=$2)",
+    [business.businessId, partyId],
+  );
+
+it('asks a customer who writes again after a stop one question, once, and sends nothing more', async () => {
+  const stop = await says('STOP');
+  expect(sentTo(stop.phone)).toEqual([STOP_LINE]);
+  await says('Sorry, my son sent that. Can you still quote for the gutters?', stop.phone);
+  expect(sentTo(stop.phone)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  // The next message is the answer: not a yes, so the stop stands, and nothing more is ever asked.
+  await says('What was the price for the gutters again?', stop.phone);
+  await says('Hello?', stop.phone);
+  expect(sentTo(stop.phone)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  expect(await liveStops(stop.partyId)).toHaveLength(1);
+  expect(await questionJobs(stop.partyId)).toHaveLength(1);
+});
+
+it('lifts a pending STOP recovery on YES without consulting a failing communication model', async () => {
+  const stop = await says('STOP');
+  await says('Sorry, my son sent that. Can you still quote for the gutters?', stop.phone);
+  expect(sentTo(stop.phone)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  const client = new FakeModelClient({
+    router: ({ system }) => {
+      if (system === COMMUNICATION_SYSTEM) throw new Error('communication model timed out');
+      return system === CASE_ROUTER_SYSTEM
+        ? {
+            intent: 'new_enquiry',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.99,
+            entities: { job: null, location: null, when: null },
+          }
+        : routerReading();
+    },
+    specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
+    composer: () => composerWrites('What work do you need?'),
+  });
+  await says('YES', stop.phone, client);
+  expect(await liveStops(stop.partyId)).toEqual([]);
+  expect(client.calls.filter((call) => call.system === COMMUNICATION_SYSTEM)).toEqual([]);
+  const decisions = await db.admin<{ payload: { arguments: { outcome: string } } }>(
+    "select payload from events where business_id=$1 and type='router.decided' and payload->>'action'='communication.stop_resume_answer' and payload->>'turnId' in (select id::text from turns where conversation_id=$2)",
+    [business.businessId, stop.conversationId],
+  );
+  expect(decisions.map((row) => row.payload.arguments.outcome)).toEqual(['lifted']);
+});
+
+it('lifts the stop when the answer to its question is a clear yes, and the desk answers again', async () => {
+  // A customer the desk was answering: the thread goes back to it once the stop is lifted.
+  const stop = await says('Can you clear my gutters?');
+  expect(sentTo(stop.phone)).toEqual(['What work do you need?']);
+  await says('STOP', stop.phone);
+  await says('Sorry, my son sent that. Can you still quote for the gutters?', stop.phone);
+  expect(sentTo(stop.phone).slice(1)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
+    (row) =>
+      row.conversationId === stop.conversationId &&
+      row.kind === 'held' &&
+      row.context.recovery?.communicationReview,
+  );
+  // The stop is still on Ben's list while it stands.
+  expect(card?.kind === 'held' ? card.context.recovery?.communicationReview?.proposedKind : undefined).toBe(
+    'all_contact',
+  );
+  const answer = 'No problem at all, thanks for letting us know.';
+  await says('Yes please', stop.phone, clientFor('none', 1, answer));
+  expect(await liveStops(stop.partyId)).toEqual([]);
+  const lifted = await db.admin<{ actor: string; payload: unknown }>(
+    "select actor,payload from events where business_id=$1 and type='consent.lifted' and subject_id in (select c.id from consents c join party_identifiers i on i.id=c.party_identifier_id where i.party_id=$2)",
+    [business.businessId, stop.partyId],
+  );
+  expect(lifted).toEqual([
+    { actor: partyActor(stop.partyId), payload: { reason: 'customer_asked_to_resume' } },
+  ]);
+  expect(
+    (await withBusiness(db.db, business, listOpenExceptions)).filter(
+      (row) =>
+        row.conversationId === stop.conversationId &&
+        row.kind === 'held' &&
+        row.context.recovery?.communicationReview,
+    ),
+  ).toEqual([]);
+  expect(
+    (await withBusiness(db.db, business, (scope) => conversationControl(scope, stop.conversationId))).control,
+  ).not.toBe('human');
+  // Messages flow again: the yes is answered as normal.
+  expect(sentTo(stop.phone).slice(3)).toEqual([answer]);
+});
+
+it('keeps the stop when the answer is not a clear yes, and a later yes changes nothing', async () => {
+  const stop = await says('STOP');
+  await says('Sorry, my son sent that. Can you still quote for the gutters?', stop.phone);
+  await says('no thanks', stop.phone);
+  await says('Yes', stop.phone);
+  expect(sentTo(stop.phone)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  expect(await liveStops(stop.partyId)).toHaveLength(1);
+  expect(
+    await db.admin(
+      "select id from events where business_id=$1 and type='consent.lifted' and subject_id in (select c.id from consents c join party_identifiers i on i.id=c.party_identifier_id where i.party_id=$2)",
+      [business.businessId, stop.partyId],
+    ),
+  ).toEqual([]);
+});
+
+it('does not ask a customer who only says thanks after a stop', async () => {
+  const stop = await says('STOP');
+  await says('Thanks', stop.phone);
+  await says('👍', stop.phone);
+  expect(sentTo(stop.phone)).toEqual([STOP_LINE]);
+  expect(await questionJobs(stop.partyId)).toEqual([]);
+});
+
+it('does not ask a customer who stops again before the question goes', async () => {
+  const stop = await says('STOP');
+  await inbound('whatsapp', 'Sorry, my son sent that.', stop.phone);
+  await run(clientFor('none'), { caseRouter: true });
+  await says('STOP', stop.phone);
+  await says('Yes', stop.phone);
+  expect(sentTo(stop.phone)).toEqual([STOP_LINE]);
+  expect(await liveStops(stop.partyId)).toHaveLength(1);
+});
+
+it('asks a second stop its own question once the first was lifted', async () => {
+  const stop = await says('STOP');
+  await says('Sorry, my son sent that. Can you still quote for the gutters?', stop.phone);
+  await says('Yes', stop.phone);
+  expect(await liveStops(stop.partyId)).toEqual([]);
+  const before = sentTo(stop.phone).length;
+  await says('STOP', stop.phone);
+  await says('Sorry, wrong button again', stop.phone);
+  await says('Thanks for your patience', stop.phone);
+  expect(sentTo(stop.phone).slice(before)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  expect(await liveStops(stop.partyId)).toHaveLength(1);
+  expect(await questionJobs(stop.partyId)).toHaveLength(2);
 });
 
 async function flushConfirmation(turnId: string) {

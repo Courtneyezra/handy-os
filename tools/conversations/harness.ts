@@ -255,6 +255,8 @@ async function preparePlay(
   // yes to the call offer rings him on the fake voice provider (call first, ruling 266).
   await setTestSetting(database.db, business, 'call.ben_e164', '+441632960811', now());
   await setTestSetting(database.db, business, 'call.pool_numbers', ['+447700900996'], now());
+  // The site's origin, as production configures it, so the lead reads the quote link it can send back.
+  await setTestSetting(database.db, business, 'app.public_origin', ORIGIN, now());
 
   // ---- the API: the customer's webhook, the quote page, and the handyman's and Ben's routes --------
   const farOff = new Date(now().getTime() + 3 * 365 * 86_400_000);

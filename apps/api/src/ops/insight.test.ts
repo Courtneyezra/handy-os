@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   API_ROUTES,
   APPROVED_TEMPLATES,
+  PROPOSED_TEMPLATES,
   BUSINESS_HEADER,
   GATE_TAXONOMY,
   systemActor,
@@ -140,7 +141,15 @@ describe('the ops console’s read-only routes', () => {
     const view = API_ROUTES.opsConfig.response.parse(await (await ask('opsConfig', 'operator')).json());
     const templates = view.sections.find((s) => s.key === 'templates')!;
     expect(templates.available).toBe(true);
-    expect(templates.templates).toHaveLength(Object.keys(APPROVED_TEMPLATES).length);
+    expect(templates.templates).toHaveLength(
+      Object.keys(APPROVED_TEMPLATES).length + Object.keys(PROPOSED_TEMPLATES).length,
+    );
+    // Proposed copy waiting on Twilio shows with no ContentSid, so it is seen here and not on Ben's desk.
+    expect(templates.templates!.find((x) => x.purpose === 'handyman_assigned_v1')).toMatchObject({
+      body: "Good news, {{1}}'s taking your job and will be in touch shortly.",
+      slots: ['handyman'],
+      contentSid: null,
+    });
     expect(templates.templates!.find((x) => x.purpose === 'quote_ready_link')).toMatchObject({
       category: 'utility',
       slots: ['name', 'link'],

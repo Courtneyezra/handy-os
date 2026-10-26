@@ -1349,7 +1349,10 @@ export function createV1Door(
         'comms.approved_templates':
           journey.fixture === 'cold-offer-approved'
             ? { handy_handyman_notice: { id: `HX${'8'.repeat(32)}`, approved: true } }
-            : {},
+            : journey.fixture === 'accepted-contact'
+              ? // Her window has shut: she hears his name by the approved template (ruling 276).
+                { handyman_assigned_v1: { id: `HX${'6'.repeat(32)}`, approved: true } }
+              : {},
       })) {
         await writeSetting(scope, { key, value, by: FIXTURE });
       }
@@ -1357,7 +1360,11 @@ export function createV1Door(
     });
     play.phone = phone;
     const skill = `v1_${randomUUID().slice(0, 8)}`;
-    const handyman = await addTestHandyman(db, business, { skills: [skill], now: now() });
+    const handyman = await addTestHandyman(db, business, {
+      skills: [skill],
+      now: now(),
+      ...(journey.fixture === 'accepted-contact' ? { displayName: 'Dave Example' } : {}),
+    });
     await giveLine(handyman);
     const workerPhone = nextPhone();
     await withBusiness(db, business, (scope) =>
@@ -2855,9 +2862,9 @@ export function createV1Door(
       const before = await caseState();
       play.refused = null;
       await act(beat, journey);
-      // An emergency is offered the call at once on the lead lane, at any hour, and Ben is rung on
-      // the customer's yes (ruling 256; the captain, 23 Oct 2026: "(a) Offer then ring"). This
-      // partial play has no yes, so nothing rings.
+      // An emergency is pushed at once to ring us on the business's own number, at any hour, and Ben
+      // is rung only when the customer asks us to ring them (rulings 256, 279). This partial play has
+      // no such ask, so nothing rings.
       // A stop's one confirming line (the captain's Q15) is queued work, as the production worker runs it.
       if (
         journey.id === 'stop-and-opt-out' &&
@@ -2869,9 +2876,9 @@ export function createV1Door(
       }
       if (journey.id === 'emergency-any-hour' && beat.do === 'customer' && /pouring/.test(beat.text ?? '')) {
         if (voice.placed.length > voiceAt)
-          throw new Error('the emergency rang Ben before the customer said yes');
-        const offered = providers.messaging.sent.slice(sentAt).some((m) => /ring you right now/.test(m.body));
-        if (!offered) throw new Error('the emergency was not offered a call with Ben now');
+          throw new Error('the emergency rang Ben before the customer asked us to ring');
+        const pushed = providers.messaging.sent.slice(sentAt).some((m) => /give us a ring on/.test(m.body));
+        if (!pushed) throw new Error('the emergency was not pushed to ring us now');
       }
       if (
         journey.id === 'web-form-lead' &&

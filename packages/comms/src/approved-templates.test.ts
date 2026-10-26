@@ -130,4 +130,26 @@ describe('approved templates at the outbound gate', () => {
     await expect(send({ '1': '' }, seeded.first, 'quote_ready_link')).rejects.toThrow('needs link');
     expect(providers.messaging.sent).toHaveLength(before);
   });
+
+  it("never stands in for a handyman's name: an approved template refuses it missing", async () => {
+    await withBusiness(t.db, seeded.second, async (scope) => {
+      await writeSetting(scope, {
+        key: APPROVED_TEMPLATE_SETTING,
+        value: { handyman_assigned_v1: { id: `HX${'5'.repeat(32)}`, approved: true } },
+        by: systemActor('test'),
+      });
+    });
+    const before = providers.messaging.sent.length;
+    for (const missing of [{}, { '1': '' }, { '1': 'undefined' }] as Record<string, string>[])
+      await expect(send(missing, seeded.second, 'handyman_assigned_v1')).rejects.toThrow('needs handyman');
+    expect(providers.messaging.sent).toHaveLength(before);
+    expect(await send({ '1': 'Dave' }, seeded.second, 'handyman_assigned_v1')).toMatchObject({
+      outcome: 'sent',
+      channel: 'whatsapp',
+    });
+    expect(providers.messaging.sent.at(-1)).toMatchObject({
+      template: { id: `HX${'5'.repeat(32)}`, variables: { '1': 'Dave' } },
+      body: "Good news, Dave's taking your job and will be in touch shortly.",
+    });
+  });
 });

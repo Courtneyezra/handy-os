@@ -11,17 +11,23 @@ import { customerInputSequence } from '@handy-os/comms';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM, emergencyIn } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   KNOWN_SUPPLIERS_SETTING,
   receiveEmail,
+  receiveForm,
   receiveMessage,
   unresolvedJobHolds,
   sendMessage,
 } from '@handy-os/comms';
-import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { ROUTER_LOW_CONFIDENCE_SETTING, partyActor, systemActor } from '@handy-os/contracts';
+import { createFakeProviders, createFakeVoiceProvider, type FakeProviders } from '@handy-os/comms/testing';
+import {
+  ROUTER_LOW_CONFIDENCE_SETTING,
+  inboundHoldingBody,
+  partyActor,
+  systemActor,
+} from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -33,6 +39,7 @@ import {
   listOpenExceptions,
   openCaseFileOf,
   resolveException,
+  raiseEscalation,
   openCaseFilesOf,
   readDecisionLog,
   recordAgentDecision,
@@ -40,8 +47,11 @@ import {
   saveCaseFile,
   DEFAULT_FIXED_LINES,
   SAFETY_LINES,
+  ringUsLineText,
+  bookedLineText,
 } from '@handy-os/desk';
 import { handleInboundTurn, type RouterReplyKind } from './desk-intake';
+import { bookCallback } from '@handy-os/scheduling';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
 let t: TestDatabase;
@@ -279,19 +289,16 @@ describe('routing a message to a case', () => {
     expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
   });
 
-  it("a lock-out gets the emergency call offer and Ben's card before any model reply", async () => {
+  it("a lock-out is pushed to ring us, with Ben's card that holds nothing, before any model reply (ruling 279)", async () => {
     const phone = mobile();
     const client = models();
     const arrived = await writesIn(phone, "I'm locked out, the front door latch has jammed and I'm outside");
     await workDeskQueue(t.db, business, worker(client));
-    expect(sentTo(phone).map((m) => m.body)).toEqual([
-      'We can talk you through the next steps on the phone.',
-      'We can ring you right now to talk you through it. Shall we?',
-    ]);
+    expect(sentTo(phone).map((m) => m.body)).toEqual([ringUsLineText(business.businessPhone)]);
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
-    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: urgent']);
-    // WP9: the hold is an escalation card on Ben's queue, ranked by what is at stake.
+    expect(stored.file.held).toEqual([]);
+    // WP9: an escalation card on Ben's queue, ranked by what is at stake.
     const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     expect(
       cards
@@ -326,22 +333,204 @@ describe('routing a message to a case', () => {
     ).toEqual([{ kind: 'escalation', reason: 'urgent' }]);
   });
 
-  it('a safety emergency gets the fixed safety line, with the gas emergency number, and Ben’s card', async () => {
+  it('a safety emergency gets the fixed safety line, with the gas emergency number, the push to ring us, and Ben’s card', async () => {
     const phone = mobile();
     const client = models();
     const arrived = await writesIn(phone, "I can smell gas in the kitchen, it's quite strong");
     await workDeskQueue(t.db, business, worker(client));
-    // The safety advice stays verbatim, followed by the approved emergency call offer.
-    expect(words(sentTo(phone))).toBe(
-      `${SAFETY_LINES.gas} We can ring you right now to talk you through it. Shall we?`,
-    );
+    // The safety advice stays verbatim and goes first, then the push to ring us on the business's own number (ruling 279).
+    expect(words(sentTo(phone))).toBe(`${SAFETY_LINES.gas} ${ringUsLineText(business.businessPhone)}`);
     expect(words(sentTo(phone))).toContain('0800 111 999');
     expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
-    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: safety, urgent']);
+    expect(stored.file.held).toEqual([]);
     const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     expect(cards.filter((e) => e.conversationId === arrived.conversationId).map((e) => e.kind)).toEqual([
       'escalation',
+    ]);
+  });
+
+  it('a leak over WhatsApp is pushed to ring us, Ben has a card that holds nothing, and the next message is answered (ruling 279)', async () => {
+    const phone = mobile();
+    const client = models();
+    const arrived = await writesIn(phone, 'Water is pouring through my kitchen ceiling');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(words(sentTo(phone))).toBe(`${SAFETY_LINES.water} ${ringUsLineText(business.businessPhone)}`);
+    const cardsOf = async () =>
+      (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope)))
+        .filter((e) => e.conversationId === arrived.conversationId)
+        .map((e) => ({ kind: e.kind, reason: e.reason }));
+    expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
+    const heldOn = async () =>
+      (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!.file.held;
+    expect(await heldOn()).toEqual([]);
+
+    await writesIn(phone, "The stopcock's off now, it came through by the kitchen light");
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    expect(await heldOn()).toEqual([]);
+    expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
+  });
+
+  it('scopes an isolated electrical damage update despite an emergency model reading, keeping the urgent card without a hold', async () => {
+    const phone = mobile();
+    const client = models(() => reading({ urgency: 'emergency' }));
+    const arrived = await writesIn(phone, 'There is a burning smell from the socket in the kitchen');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(words(sentTo(phone))).toBe(`${SAFETY_LINES.electrical} ${ringUsLineText(business.businessPhone)}`);
+    const cardsOf = async () =>
+      (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope)))
+        .filter((e) => e.conversationId === arrived.conversationId)
+        .map((e) => ({ kind: e.kind, reason: e.reason }));
+    expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
+    const heldOn = async () =>
+      (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!.file.held;
+    expect(await heldOn()).toEqual([]);
+
+    await writesIn(
+      phone,
+      "Power's off at the fuse box. The plaster round the socket is scorched and cracked too",
+    );
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    expect(await heldOn()).toEqual([]);
+    expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
+  });
+
+  it('an emergency by SMS gets the safety line, the push to ring us and the pointer to WhatsApp, with Ben’s card on top (ruling 279)', async () => {
+    const phone = mobile();
+    const client = models();
+    const arrived = await writesIn(phone, 'Water is pouring through my kitchen ceiling', 'sms');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(routedCalls(client)).toEqual([]);
+    const [reply, ...more] = sentTo(phone);
+    expect(more).toEqual([]);
+    expect(reply).toMatchObject({ channel: 'sms' });
+    expect(reply!.body.split('\n\n')).toEqual([
+      SAFETY_LINES.water,
+      ringUsLineText(business.businessPhone),
+      inboundHoldingBody(business.businessPhone),
+    ]);
+    const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+      (e) => e.conversationId === arrived.conversationId,
+    );
+    expect(cards.map((e) => ({ kind: e.kind, reason: e.reason }))).toEqual(
+      expect.arrayContaining([
+        { kind: 'escalation', reason: 'safety' },
+        { kind: 'held', reason: 'inbound_sms_email' },
+      ]),
+    );
+    // An ordinary SMS after it still gets the one holding reply.
+    await writesIn(phone, 'Also can you fix a cupboard hinge?', 'sms');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).at(-1)!.body).toBe(inboundHoldingBody(business.businessPhone));
+  });
+
+  it.each([false, true])(
+    'sends a form gas emergency by SMS after earlier WhatsApp, with a shut window=%s',
+    async (shut) => {
+      const phone = mobile();
+      await writesIn(phone, 'Please fix my tap');
+      await workDeskQueue(t.db, business, worker(models()));
+      if (shut) clock += 2 * 24 * 60 * 60_000;
+      const count = sentTo(phone).length;
+      const arrived = await receiveForm(
+        t.db,
+        business,
+        { submissionId: randomUUID(), name: 'Test Lead', phone, message: 'I can smell gas in the kitchen' },
+        { now },
+      );
+      expect(arrived.outcome).toBe('recorded');
+      await workDeskQueue(t.db, business, worker(models()));
+      const replies = sentTo(phone).slice(count);
+      expect(replies.length).toBeGreaterThan(0);
+      expect(replies.every((message) => message.channel === 'sms')).toBe(true);
+      expect(words(replies)).toBe(`${SAFETY_LINES.gas} ${ringUsLineText(business.businessPhone)}`);
+    },
+  );
+
+  it('delivers form emergency advice and its booked callback confirmation as separate SMS messages', async () => {
+    const previousClock = clock;
+    clock = Date.parse('2028-10-03T11:00:00Z');
+    const phone = mobile();
+    const count = sentTo(phone).length;
+    const arrived = await receiveForm(
+      t.db,
+      business,
+      {
+        submissionId: randomUUID(),
+        name: 'Test Lead',
+        phone,
+        message: 'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?',
+      },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    const slot = {
+      startsAt: new Date(now().getTime() + 24 * 60 * 60_000).toISOString(),
+      endsAt: new Date(now().getTime() + 24 * 60 * 60_000 + 30 * 60_000).toISOString(),
+      label: 'Wednesday 4 October, 12:00pm',
+    };
+    await workDeskQueue(t.db, business, {
+      ...worker(models()),
+      desk: {
+        client: models(),
+        callOffer: {
+          enabled: async () => null,
+          times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots: [slot] }) },
+          acts: {
+            ringNow: async () => {
+              throw new Error('must book');
+            },
+            bookSlot: async (_file, selected, sourceTurnId) =>
+              withBusiness(t.db, business, (scope) =>
+                bookCallback(scope, arrived.conversationId, selected, now(), null, sourceTurnId),
+              ),
+          },
+        },
+      },
+    });
+    const replies = sentTo(phone).slice(count);
+    expect(replies.map((message) => message.channel)).toEqual(['sms', 'sms']);
+    expect(words([replies[0]!])).toBe(`${SAFETY_LINES.water} ${ringUsLineText(business.businessPhone)}`);
+    const booked = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).find(
+      (card) => card.conversationId === arrived.conversationId && card.reason === 'callback_booked',
+    );
+    expect(booked).toBeDefined();
+    const callback = (booked!.context as { callback: { startsAt: string; endsAt: string } }).callback;
+    expect(replies[1]!.body).toBe(
+      bookedLineText({
+        ...callback,
+        label: slot.label,
+      }),
+    );
+    expect(replies[1]!.body).not.toContain('stopcock');
+    clock = previousClock;
+  });
+
+  it('an emergency on the web form gets the safety line and the push to ring us by SMS, with Ben’s card (ruling 279)', async () => {
+    const phone = mobile();
+    const arrived = await receiveForm(
+      t.db,
+      business,
+      {
+        submissionId: randomUUID(),
+        name: 'Test Lead',
+        phone,
+        message: "There's water pouring through my kitchen ceiling",
+      },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(`the form was ${arrived.outcome}`);
+    await workDeskQueue(t.db, business, worker(models()));
+    const sent = sentTo(phone);
+    expect(sent.map((m) => m.channel)).toEqual(sent.map(() => 'sms'));
+    expect(words(sent)).toBe(`${SAFETY_LINES.water} ${ringUsLineText(business.businessPhone)}`);
+    const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+      (e) => e.conversationId === arrived.conversationId,
+    );
+    expect(cards.map((e) => ({ kind: e.kind, reason: e.reason }))).toEqual([
+      { kind: 'escalation', reason: 'safety' },
     ]);
   });
 
@@ -427,7 +616,7 @@ describe('routing a message to a case', () => {
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone)[0]!.body).toBe(DEFAULT_FIXED_LINES.escalation_ack);
     expect(words(sentTo(phone).slice(1))).toBe(
-      `${SAFETY_LINES.gas} We can ring you right now to talk you through it. Shall we?`,
+      `${SAFETY_LINES.gas} ${ringUsLineText(business.businessPhone)}`,
     );
   });
 
@@ -750,11 +939,18 @@ describe('case attachment controls intake', () => {
     await workDeskQueue(t.db, business, unsure);
     await writesIn(phone, 'Also I can smell gas in the kitchen');
     await workDeskQueue(t.db, business, unsure);
-    expect(
-      sentTo(phone)
-        .slice(count)
-        .map((m) => m.body.replace(/\s+/g, ' ')),
-    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack, SAFETY_LINES.gas]);
+    const [ack, emergency, question, ...more] = sentTo(phone)
+      .slice(count)
+      .map((m) => m.body);
+    expect(more).toEqual([]);
+    expect(ack).toBe(DEFAULT_FIXED_LINES.escalation_ack);
+    // The safety line first, the push to ring us, and which job it is about (ruling 279).
+    expect(emergency!.split('\n\n').slice(0, 2)).toEqual([
+      SAFETY_LINES.gas,
+      ringUsLineText(business.businessPhone),
+    ]);
+    expect(emergency).not.toContain('Which job is this about');
+    expect(question).toContain('Which job is this about');
     const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
       (e) => e.kind === 'escalation' && e.conversationId === tap.conversationId,
     );
@@ -1081,6 +1277,87 @@ it('reuses a prior case-linked router decision without writing the idempotency k
   );
 });
 
+it.each([
+  ["The front door won't lock", false],
+  ["The front door won't lock", true],
+  ['I locked myself out of the house', false],
+  ['I locked myself out of the house', true],
+  ['Water is leaking in the hallway', false],
+  ['Water is leaking in the hallway', true],
+] as const)('answers an ambiguous emergency %s with an existing escalation=%s', async (text, prior) => {
+  const phone = mobile();
+  await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
+  await writesIn(phone, 'A separate fence enquiry please');
+  await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
+  const unsure = worker(models(() => reading({ intent: 'unclear', confidence: 0.3 })));
+  if (prior) {
+    await writesIn(phone, 'I want them doing together please');
+    await workDeskQueue(t.db, business, unsure);
+  }
+  const count = sentTo(phone).length;
+  const incoming = await writesIn(phone, text);
+  if (text.includes('hallway') && prior)
+    await withBusiness(t.db, business, (scope) =>
+      raiseEscalation(scope, {
+        subjectId: incoming.turnId,
+        turnId: incoming.turnId,
+        conversationId: incoming.conversationId,
+        jobId: null,
+        escalations: ['low_confidence'],
+        by: systemActor('case_router'),
+        at: now(),
+      }),
+    );
+  const pass = await workDeskQueue(t.db, business, unsure);
+  expect(pass.turns.at(-1)?.outcome).toMatchObject({ outcome: 'held_for_job' });
+  const replies = sentTo(phone)
+    .slice(count)
+    .map((message) => message.body);
+  expect(replies).toHaveLength(2);
+  expect(replies[0]).toContain(ringUsLineText(business.businessPhone));
+  if (text.includes('front door')) expect(replies[0]).toContain(emergencyIn(text)!.advice);
+  expect(replies[0]).not.toContain('Which job is this about');
+  expect(replies[1]).toContain('Which job is this about');
+  const cards = () =>
+    withBusiness(t.db, business, async (scope) =>
+      (await listOpenExceptions(scope)).filter(
+        (card) => card.kind === 'escalation' && card.key === `escalation:${incoming.turnId}`,
+      ),
+    );
+  const initialCards = await cards();
+  expect(initialCards).toHaveLength(1);
+  expect(initialCards[0]).toMatchObject({
+    reason: 'urgent',
+    context: { escalations: expect.arrayContaining(['urgent']) },
+  });
+  if (text.includes('hallway'))
+    expect(initialCards[0]!.context).toMatchObject({
+      escalations: expect.arrayContaining(['low_confidence']),
+    });
+  const replayed: unknown[] = [];
+  await handleInboundTurn(t.db, business, incoming.turnId, {
+    now,
+    quietMs: 0,
+    caseRouter: { client: models() },
+    desk: {
+      handleTurn: async () => {
+        throw new Error('must remain ambiguous');
+      },
+      clockPass: async () => {
+        throw new Error('must remain ambiguous');
+      },
+    },
+    routerReply: async (_party, _turn, _kind, emergency) => {
+      replayed.push(emergency);
+    },
+  });
+  expect(replayed).toEqual([emergencyIn(text)]);
+  expect(await cards()).toEqual(initialCards);
+});
+
 it('an escalated burst that names no one case gets the safety line when it is a safety emergency', async () => {
   const phone = mobile();
   await writesIn(phone, 'Please fix my tap');
@@ -1093,11 +1370,18 @@ it('an escalated burst that names no one case gets the safety line when it is a 
   await writesIn(phone, 'Water is pouring through the kitchen ceiling, can you update me?');
   const pass = await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'unclear' }))));
   expect(pass.turns.at(-1)?.outcome).toMatchObject({ outcome: 'held_for_job' });
-  expect(
-    sentTo(phone)
-      .slice(count)
-      .map((m) => m.body),
-  ).toEqual([SAFETY_LINES.water]);
+  const [emergency, question, ...more] = sentTo(phone)
+    .slice(count)
+    .map((m) => m.body);
+  expect(more).toEqual([]);
+  // The safety line first, the push to ring us, and which job it is about, so the conversation goes
+  // on while Ben has the card (ruling 279).
+  expect(emergency!.split('\n\n').slice(0, 2)).toEqual([
+    SAFETY_LINES.water,
+    ringUsLineText(business.businessPhone),
+  ]);
+  expect(emergency).not.toContain('Which job is this about');
+  expect(question).toContain('Which job is this about');
 });
 
 it.each([
@@ -1181,4 +1465,144 @@ it.each([
   ).toHaveLength(1);
   await workDeskQueue(t.db, business, worker(client));
   expect(sentTo(phone)).toHaveLength(count + 1);
+});
+
+it.each(['whatsapp', 'sms'] as const)(
+  'books an emergency callback from its own source on %s despite a later address',
+  async (channel) => {
+    const phone = mobile();
+    await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    const incoming = await writesIn(
+      phone,
+      'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?',
+      channel,
+    );
+    clock += 1000;
+    await writesIn(phone, 'The address is 10 Example Street', channel);
+    const voice = createFakeVoiceProvider();
+    await workDeskQueue(t.db, business, {
+      ...worker(models(() => reading({ intent: 'unclear', confidence: 0.3 }))),
+      bridge: { voice, providers, now, publicBaseUrl: 'https://api.handy.example.invalid' },
+    });
+    expect(voice.placed).toEqual([]);
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    const booked = cards.filter(
+      (card) => card.reason === 'callback_booked' && card.conversationId === incoming.conversationId,
+    );
+    expect(booked).toHaveLength(1);
+    const confirmation = sentTo(phone).filter((message) => message.body.startsWith("OK, we'll ring you on"));
+    expect(confirmation).toHaveLength(1);
+    expect(confirmation[0]!.body).not.toContain('stopcock');
+    const start = (booked[0]!.context as { callback: { startsAt: string } }).callback.startsAt;
+    const requestedDay = new Date(now().getTime() + 86_400_000).toISOString().slice(0, 10);
+    expect(start.slice(0, 10)).toBe(requestedDay);
+    const hour = Number(
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/London',
+        hour: 'numeric',
+        hourCycle: 'h23',
+      }).format(new Date(start)),
+    );
+    expect(hour).toBeGreaterThanOrEqual(12);
+    expect(hour).toBeLessThan(17);
+  },
+);
+
+it.each([false, true])(
+  'delivers an ambiguous form gas emergency by SMS with a shut WhatsApp window=%s',
+  async (shut) => {
+    const phone = mobile();
+    await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    aWeekLater();
+    if (!shut) await writesIn(phone, 'We supply trade stock, would you like our catalogue?');
+    if (!shut)
+      await workDeskQueue(
+        t.db,
+        business,
+        worker(models(() => reading({ intent: 'supplier_or_spam', confidence: 1 }))),
+      );
+    const count = sentTo(phone).length;
+    const arrived = await receiveForm(
+      t.db,
+      business,
+      { submissionId: randomUUID(), name: 'Test Lead', phone, message: 'I smell gas' },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    const client = models(() => reading({ intent: 'unclear', confidence: 0.3 }));
+    await workDeskQueue(t.db, business, worker(client));
+    const replies = sentTo(phone).slice(count);
+    expect(replies.map((message) => message.channel)).toEqual(['sms', 'sms']);
+    expect(words([replies[0]!])).toBe(`${SAFETY_LINES.gas} ${ringUsLineText(business.businessPhone)}`);
+    expect(replies[1]!.body).toContain('Which job is this about');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).slice(count)).toEqual(replies);
+  },
+);
+
+it('bridges an ambiguous emergency callback beside its safety reply and preserves the callback on replay', async () => {
+  const phone = mobile();
+  await writesIn(phone, 'Please fix my tap');
+  await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
+  await writesIn(phone, 'A separate fence enquiry please');
+  await workDeskQueue(t.db, business, worker(models()));
+  aWeekLater();
+  await withBusiness(t.db, business, async (scope) => {
+    await writeSetting(scope, { key: 'call.ben_e164', value: '+441632960811', by: systemActor('test') });
+    await writeSetting(scope, {
+      key: 'call.pool_numbers',
+      value: ['+447700900996'],
+      by: systemActor('test'),
+    });
+  });
+  const voice = createFakeVoiceProvider();
+  const count = sentTo(phone).length;
+  const incoming = await writesIn(phone, 'Water is pouring through the ceiling. Can you ring me?');
+  const client = models(() => reading({ intent: 'unclear', confidence: 0.3 }));
+  await workDeskQueue(t.db, business, {
+    ...worker(client),
+    bridge: { voice, providers, now, publicBaseUrl: 'https://api.handy.example.invalid' },
+  });
+  expect(
+    sentTo(phone)
+      .slice(count)
+      .map((message) => message.body)
+      .join(' '),
+  ).toContain(SAFETY_LINES.water);
+  expect(
+    sentTo(phone)
+      .slice(count)
+      .map((message) => message.body)
+      .join(' '),
+  ).toContain(ringUsLineText(business.businessPhone));
+  expect(voice.placed).toHaveLength(1);
+  expect(voice.placed[0]).toMatchObject({ to: '+441632960811' });
+  const requests: boolean[] = [];
+  await handleInboundTurn(t.db, business, incoming.turnId, {
+    now,
+    quietMs: 0,
+    caseRouter: { client },
+    desk: {
+      handleTurn: async () => {
+        throw new Error('must remain ambiguous');
+      },
+      clockPass: async () => {
+        throw new Error('must remain ambiguous');
+      },
+    },
+    routerReply: async (_party, _turn, _kind, _emergency, _claim, _jobs, callRequested) => {
+      requests.push(!!callRequested);
+    },
+  });
+  expect(requests).toEqual([true]);
 });

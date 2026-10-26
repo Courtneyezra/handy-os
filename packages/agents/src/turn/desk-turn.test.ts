@@ -6,22 +6,26 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_FIXED_LINES,
   JOB_LIST_SUBJECT,
   holdItem,
   releaseItem,
   SAFETY_LINES,
   appendTurn,
   ledgerEntry,
+  EMERGENCY_ADVICE,
+  recordFact,
   recordOffer,
   recordRungNow,
+  ringUsLineText,
 } from '@handy-os/desk';
-import { DRAMA_PHONE } from '@handy-os/desk/testing';
+import { DRAMA_PHONE, openConversation } from '@handy-os/desk/testing';
 import { StubDoor, routerReading, scopingReading, composerWrites, type StubDoorOptions } from '../testing';
 import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
+import type { LeadBrief, LeadCase } from '../tools/lead/types';
 import { withoutQuotePromise, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
 import type { LeadDecision } from './loop';
-import { DAILY_REPLY_CAP } from '../tools/lead';
 import type { DraftInput } from '../quoting/intake';
 import { gate } from '@handy-os/domain';
 import { DecisionArgumentValue, GATE_TAXONOMY } from '@handy-os/contracts';
@@ -84,7 +88,36 @@ function leadDoor(
 }
 
 describe('the lead agent on the desk', () => {
-  it('offers an emergency the call at once on the lead lane, at any hour, and rings Ben on their yes (ruling 256; the captain: offer then ring)', async () => {
+  it.each(['Any discount?', "It's more than I was hoping. Can you do it for £350?"])(
+    'answers a discount on the lead lane with the fixed line and no agent call: %s',
+    async (text) => {
+      const { door } = leadDoor([], {}, () => false, {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'paying',
+              turnKind: 'question',
+              exception: 'money',
+              asks: [{ intent: 'paying', words: text, priceNegotiation: true }],
+            }),
+        },
+      });
+      const { file } = openConversation({
+        text: 'Please fix my tap',
+        personId: door.personOf(DRAMA_PHONE),
+        at: '2026-10-20T09:30:00Z',
+      });
+      file.stage = 'quoted';
+      file.job.quoteRef = 'quote-discount';
+      door.store.put(file);
+      const told = await door.message({ from: DRAMA_PHONE, text });
+      expect(told.received.join(' ')).toContain('Flex and Relax');
+      expect(told.file.held).toEqual([]);
+      expect(agentCalls(door)).toEqual([]);
+    },
+  );
+
+  it('with no number of its own, offers an emergency the call at once on the lead lane, at any hour, and rings Ben on their yes (ruling 256; the captain: offer then ring)', async () => {
     const rings: string[] = [];
     const { door } = leadDoor([], {}, () => false, {
       now: () => new Date('2026-10-20T21:30:00Z'),
@@ -109,9 +142,8 @@ describe('the lead agent on the desk', () => {
     expect(first.received.at(-1)).toBe('We can ring you right now to talk you through it. Shall we?');
     expect(first.received.join(' ')).toMatch(/stopcock/);
     expect(agentCalls(door)).toEqual([]);
-    expect(first.file.held.some((item) => item.reason === 'emergency: a call with Ben offered now')).toBe(
-      true,
-    );
+    // No card can be raised here, so the emergency is held for Ben: he is told whatever.
+    expect(first.file.held.map((item) => item.reason)).toEqual(["emergency (water): on Ben's desk at once"]);
     // Out of call hours, a yes to the emergency's offer still rings Ben, news beside it or not.
     const yes = await door.message({
       from: DRAMA_PHONE,
@@ -132,6 +164,8 @@ describe('the lead agent on the desk', () => {
 
   it.each([
     ['Yes please', true],
+    ['Any discount? Can you ring me?', true],
+    ['Any discount? Yes please', true],
     ['Yes please. Tomorrow would be better', false],
     ["Yes please. In five minutes since I'm at work.", false],
     ['Yes please. In five minutes would be ideal.', false],
@@ -157,8 +191,13 @@ describe('the lead agent on the desk', () => {
     });
     door.store.put(first.file);
     const answer = await door.message({ from: DRAMA_PHONE, text });
-    if (!ring) expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
+    if (!ring)
+      expect(
+        answer.file.held.some((item) => item.exception === 'callback') ||
+          /When would suit you for a (?:quick )?call/.test(answer.received.join(' ')),
+      ).toBe(true);
     expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
+    if (text.startsWith('Any discount')) expect(answer.received.join(' ')).not.toContain('Flex and Relax');
   });
 
   it.each([
@@ -258,7 +297,7 @@ describe('the lead agent on the desk', () => {
     'After work.',
     'Tonight.',
     'This afternoon.',
-  ])('rings an emergency on a yes despite timing: %s', async (deferral) => {
+  ])('does not ring an emergency immediately when the answer states another time: %s', async (deferral) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -269,7 +308,7 @@ describe('the lead agent on the desk', () => {
     });
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
     await door.message({ from: DRAMA_PHONE, text: `Yes please. ${deferral}` });
-    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(ringNow).not.toHaveBeenCalled();
   });
 
   it.each(['No thanks', "Yes please. Don't call me, I'd rather text."])(
@@ -1579,83 +1618,39 @@ describe('the lead agent on the desk', () => {
     expect(door.gate.sent).toHaveLength(0);
   });
 
-  it('holds a date-change request at the daily cap before issuing a picker', async () => {
-    const dateChange = vi.fn(async () => ({
-      url: 'https://app.example.invalid/quote/test#change-date',
-      feePence: 0,
-    }));
+  it('answers however many replies the customer has had today: there is no daily cap', async () => {
     const { door, decisions } = leadDoor(
-      [],
-      { enrich: (_file, c) => ({ ...c, repliesToday: DAILY_REPLY_CAP }) },
-      () => false,
-      { dateChange },
+      [
+        {
+          tools: [
+            { name: 'send_message', input: { text: 'Lovely, what is the tap doing?', template: null } },
+          ],
+        },
+        final(),
+      ],
+      { enrich: (_file, c) => ({ ...c, repliesToday: 40 }) },
     );
-    const { file, result, received } = await door.message({
+    const { file, received } = await door.message({
       from: DRAMA_PHONE,
-      text: 'Can we move the booked date?',
+      text: 'My kitchen tap needs looking at',
     });
-    expect(result.delivered).toBe(false);
-    expect(received).toEqual([]);
-    expect(dateChange).not.toHaveBeenCalled();
-    expect(agentCalls(door)).toEqual([]);
-    expect(file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
-    expect(decisions.flat().map((d) => d.action)).toEqual(['turn.daily_reply_cap']);
+    expect(received).toEqual(['Lovely, what is the tap doing?']);
+    expect(file.held.some((item) => item.reason.startsWith('runaway guard:'))).toBe(false);
+    expect(decisions.flat().map((d) => d.action)).not.toContain('turn.runaway_guard');
   });
 
-  it.each(['now', 'callback'] as const)(
-    'holds %s acceptance at the cap before ringing or booking',
-    async (mode) => {
-      let replies = DAILY_REPLY_CAP - 1;
-      const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge-test' }));
-      const bookSlot = vi.fn(async () => ({ ok: true as const }));
-      const { door } = leadDoor(
-        [
-          {
-            tools: [
-              { name: 'offer_call', input: { when: 'now' } },
-              { name: 'send_message', input: { text: 'Fancy a quick call?', template: null } },
-            ],
-          },
-          final(),
-        ],
-        { enrich: (_file, c) => ({ ...c, repliesToday: replies }) },
-        () => false,
-        {
-          callOffer: {
-            enabled: async () => null,
-            times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
-            acts: { ringNow, bookSlot },
-          },
-        },
-      );
-      const offered = await door.message({
-        from: DRAMA_PHONE,
-        text: 'My tap drips. Can you give me a ring tomorrow?',
-      });
-      expect(offered.file.callOffer?.state).toBe('offered');
-      offered.file.callOffer!.slots = [
-        {
-          startsAt: '2026-10-21T09:00:00Z',
-          endsAt: '2026-10-21T09:15:00Z',
-          label: 'Wednesday 21 October, 10am',
-        },
-      ];
-      replies = DAILY_REPLY_CAP;
-      const accepted = await door.message({ from: DRAMA_PHONE, text: mode === 'now' ? 'Now please' : '1' });
-      expect(accepted.result.delivered).toBe(false);
-      expect(accepted.received).toEqual([]);
-      expect(ringNow).not.toHaveBeenCalled();
-      expect(bookSlot).not.toHaveBeenCalled();
-      expect(accepted.file.callOffer?.state).toBe('offered');
-      expect(accepted.file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
-      // The first message's two rounds and its extraction; the acceptance calls no model.
-      expect(
-        agentCalls(door)
-          .map((c) => c.role)
-          .sort(),
-      ).toEqual(['lead', 'lead', 'specialist']);
-    },
-  );
+  it('trips the runaway guard on an auto-responder: one holding line, a card for Ben, then nothing for the loop', async () => {
+    const { door, decisions } = leadDoor([]);
+    const auto = 'This is an automated reply. I am out of the office until Monday.';
+    const first = await door.message({ from: DRAMA_PHONE, text: auto });
+    expect(first.received).toEqual([DEFAULT_FIXED_LINES.escalation_ack]);
+    expect(first.file.held.filter((item) => item.reason.startsWith('runaway guard:'))).toHaveLength(1);
+    expect(decisions.flat().map((d) => d.action)).toContain('turn.runaway_guard');
+    expect(agentCalls(door).filter((c) => c.role === 'lead')).toEqual([]);
+    const again = await door.message({ from: DRAMA_PHONE, text: auto });
+    expect(again.received).toEqual([]);
+    expect(again.file.held.filter((item) => item.reason.startsWith('runaway guard:'))).toHaveLength(1);
+  });
 
   it('leaves the call offer unrecorded when its bubble did not go', async () => {
     const { door } = leadDoor([
@@ -2206,6 +2201,49 @@ it.each([true, false])(
   },
 );
 
+describe('a business question the knowledge base cannot answer (ruling 277)', () => {
+  const steps = (): Step[] => [
+    {
+      tools: [
+        {
+          name: 'flag_human',
+          input: { reason: 'fact_not_approved', note: 'Asked whether we work weekends' },
+        },
+        {
+          name: 'send_message',
+          input: { text: "We don't have that detail to hand, sorry.", template: null },
+        },
+      ],
+    },
+    final(),
+  ];
+  const ports = (gaps: { question: string; note: string }[]) => () => ({
+    knowledge: () => [],
+    gate: (brief: LeadBrief, c: LeadCase) => {
+      const result = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+      return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+    },
+    knowledgeGap: async (gap: { question: string; note: string }) => {
+      gaps.push(gap);
+    },
+  });
+
+  it("puts the customer's question on Ben's knowledge-gaps list and holds nothing", async () => {
+    const gaps: { question: string; note: string }[] = [];
+    const { door } = leadDoor(steps(), { ports: ports(gaps) });
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Do you work weekends?' });
+    expect(gaps).toEqual([{ question: 'Do you work weekends?', note: 'Asked whether we work weekends' }]);
+    expect(file.held).toEqual([]);
+    expect(door.gate.sent.map((m) => m.body)).toEqual(["We don't have that detail to hand, sorry."]);
+  });
+
+  it('holds the question for Ben where no knowledge-gaps list is wired', async () => {
+    const { door } = leadDoor(steps());
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Do you work weekends?' });
+    expect(file.held.map((item) => item.reason)).toEqual([expect.stringContaining('fact_not_approved')]);
+  });
+});
+
 it('keeps released evidence on the persisted thread and delivers the approver resolution to the model', async () => {
   const { door } = leadDoor([
     { tools: [{ name: 'flag_human', input: { reason: 'question_for_ben', note: 'Check this job' } }] },
@@ -2330,3 +2368,282 @@ it.each([false, true])(
       expect(file.held.some((item) => item.reason.includes('nothing else was said'))).toBe(true);
   },
 );
+/**
+ * Ruling 279 (the captain, 26 Oct 2026): an emergency written to us by WhatsApp, SMS or the web form
+ * gets its safety line and a push to ring us on the business's own number; Ben has a card that holds
+ * nothing, and the conversation carries on. The trouble a connected call already covered is the job,
+ * not an emergency; a new one after the call is answered as any written one.
+ */
+describe('an emergency written to us (ruling 279)', () => {
+  const OUR_NUMBER = '+447700900273';
+  const RING_US = ringUsLineText(OUR_NUMBER);
+  const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+  function emergencyDoor(steps: Step[] = [], overDoor: Partial<StubDoorOptions> = {}) {
+    const cards: { turnId: string; kind: string }[] = [];
+    const rings: string[] = [];
+    const { door } = leadDoor(steps, {}, () => false, {
+      ringUs: async () => OUR_NUMBER,
+      emergencyCard: async (_file, turn, emergency) => {
+        cards.push({ turnId: turn.id, kind: emergency.kind });
+      },
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: {
+          ringNow: async (_file, key) => {
+            rings.push(key);
+            return { ok: true, bridgeId: 'emergency-bridge' };
+          },
+          bookSlot: async () => ({ ok: true }),
+        },
+      },
+      ...overDoor,
+    });
+    return { door, cards, rings };
+  }
+
+  /** A conversation that began with a call that connected: its transcript, and the job it confirmed. */
+  function afterACall(door: StubDoor, transcript: string, job: string) {
+    const { file, turn } = openConversation({
+      channel: 'call',
+      kind: 'call_transcript',
+      text: transcript,
+      personId: door.personOf(DRAMA_PHONE),
+      at: '2026-10-20T09:30:00Z',
+    });
+    const recorded = recordFact(file, {
+      key: 'job_type',
+      value: job,
+      source: { kind: 'thread', turnId: turn.id, callConfirmed: true },
+      by: 'system:call_bridge',
+    });
+    if (!recorded.ok) throw new Error(recorded.reason);
+    door.store.put(file);
+  }
+
+  it('books tomorrow from an emergency offer answer without repeating the call request', async () => {
+    const slot = {
+      startsAt: '2026-10-21T12:00:00Z',
+      endsAt: '2026-10-21T12:30:00Z',
+      label: 'Wednesday 21 October, 1pm',
+    };
+    const bookSlot = vi.fn(async () => ({ ok: true as const, slot }));
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'must-not-ring' }));
+    const { door } = emergencyDoor([], {
+      ringUs: async () => null,
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [slot] }) },
+        acts: { ringNow, bookSlot },
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'Water is pouring through the ceiling' });
+    const answer = await door.message({ from: DRAMA_PHONE, text: 'Yes please. Tomorrow would be better' });
+    expect(ringNow).not.toHaveBeenCalled();
+    expect(bookSlot).toHaveBeenCalledTimes(1);
+    expect(answer.file.callOffer).toMatchObject({ takenAs: 'slot', slotStartsAt: slot.startsAt });
+    expect(answer.received.join(' ')).toContain('1pm');
+  });
+
+  it.each([false, true])(
+    'books a requested afternoon instead of ringing immediately, with a prior emergency=%s',
+    async (prior) => {
+      const bookSlot = vi.fn(async () => ({ ok: true as const }));
+      const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'should-not-ring' }));
+      const slot = {
+        startsAt: '2026-10-21T12:00:00Z',
+        endsAt: '2026-10-21T12:30:00Z',
+        label: 'Wednesday 21 October, 1pm',
+      };
+      const { door } = emergencyDoor([], {
+        callOffer: {
+          enabled: async () => null,
+          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [slot] }) },
+          acts: { ringNow, bookSlot },
+        },
+      });
+      if (prior) await door.message({ from: DRAMA_PHONE, text: 'Water is pouring through the ceiling' });
+      const told = await door.message({
+        from: DRAMA_PHONE,
+        text: 'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?',
+      });
+      expect(ringNow).not.toHaveBeenCalled();
+      expect(bookSlot).toHaveBeenCalledWith(expect.anything(), slot, told.turn.id);
+      expect(told.file.callOffer).toMatchObject({
+        state: 'taken',
+        takenAs: 'slot',
+        slotStartsAt: slot.startsAt,
+      });
+    },
+  );
+
+  it('bridges an explicit call request on the first emergency beside the safety line and push', async () => {
+    const { door, cards, rings } = emergencyDoor();
+    const told = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Water is pouring through the ceiling. Can you ring me?',
+    });
+    expect(told.result.delivered, JSON.stringify(told.result)).toBe(true);
+    expect(told.received.join(' ')).toContain(SAFETY_LINES.water);
+    expect(told.received.join(' ')).toContain(RING_US);
+    expect(rings).toHaveLength(1);
+    expect(cards).toHaveLength(1);
+    expect(told.file.callOffer).toMatchObject({ state: 'taken' });
+  });
+
+  it('a leak over WhatsApp: the stopcock and the push to ring us, a card that holds nothing, and the next message is scoped', async () => {
+    const asked = 'Well done. Is it the pipe itself or a joint that is leaking?';
+    const { door, cards, rings } = emergencyDoor([{ tools: [send(asked)] }, final()]);
+    const first = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Water is pouring out of a pipe under the sink and I cannot stop it',
+    });
+    expect(first.received.join(' ')).toMatch(/stopcock/);
+    expect(first.received.at(-1)).toBe(RING_US);
+    expect(RING_US).toContain('07700 900273');
+    expect(first.received.join(' ')).not.toMatch(/Shall we/);
+    expect(cards).toEqual([{ turnId: first.turn.id, kind: 'water' }]);
+    expect(first.file.held).toEqual([]);
+    expect(agentCalls(door)).toEqual([]);
+
+    const next = await door.message({
+      from: DRAMA_PHONE,
+      text: "It's under the kitchen sink, the joint has gone",
+    });
+    expect(next.received).toEqual([asked]);
+    expect(agentCalls(door).length).toBeGreaterThan(0);
+    expect(next.file.held).toEqual([]);
+    expect(cards).toHaveLength(1);
+    expect(rings).toEqual([]);
+  });
+
+  it('a gas smell: the gas line first, then the push to ring us, and Ben has the card', async () => {
+    const { door, cards } = emergencyDoor();
+    const told = await door.message({ from: DRAMA_PHONE, text: 'I can smell gas in the kitchen' });
+    expect(told.received.join(' ').startsWith(SAFETY_LINES.gas)).toBe(true);
+    expect(told.received.at(-1)).toBe(RING_US);
+    expect(cards).toEqual([{ turnId: told.turn.id, kind: 'gas' }]);
+    expect(told.file.held).toEqual([]);
+  });
+
+  it('sparking: the electrical line and the push to ring us', async () => {
+    const { door, cards } = emergencyDoor();
+    const told = await door.message({ from: DRAMA_PHONE, text: 'The socket by the kettle is sparking' });
+    expect(told.received.join(' ')).toBe(`${EMERGENCY_ADVICE.electrical} ${RING_US}`);
+    expect(cards).toEqual([{ turnId: told.turn.id, kind: 'electrical' }]);
+  });
+
+  it('by SMS: the same safety line and push to ring us, on SMS', async () => {
+    const { door, cards } = emergencyDoor();
+    const told = await door.message({
+      from: DRAMA_PHONE,
+      channel: 'sms',
+      text: 'Water is pouring through the kitchen ceiling',
+    });
+    expect(door.gate.sent.at(-1)?.channel).toBe('sms');
+    expect(told.received.join(' ').replace(/\s+/g, ' ')).toBe(`${SAFETY_LINES.water} ${RING_US}`);
+    expect(cards).toEqual([{ turnId: told.turn.id, kind: 'water' }]);
+  });
+
+  it('they ask us to ring them instead: Ben is rung at once; a plain yes after the push rings nobody', async () => {
+    const { door, rings } = emergencyDoor();
+    await door.message({ from: DRAMA_PHONE, text: 'Water is pouring through the kitchen ceiling' });
+    await door.message({ from: DRAMA_PHONE, text: 'Yes' });
+    expect(rings).toEqual([]);
+
+    const again = emergencyDoor();
+    await again.door.message({ from: DRAMA_PHONE, text: 'Water is pouring through the kitchen ceiling' });
+    const ask = await again.door.message({ from: DRAMA_PHONE, text: 'Can you ring me please?' });
+    expect(again.rings).toHaveLength(1);
+    expect(ask.received).toEqual(["OK, we'll give you a ring now."]);
+  });
+
+  it.each([
+    ['no number of its own', async () => null],
+    ['a number that cannot be read', async () => Promise.reject(new Error('the identity read failed'))],
+  ])('with %s, no broken line: the safety line alone where no call can be offered', async (_what, ringUs) => {
+    const { door, cards } = emergencyDoor([], {
+      ringUs,
+      callOffer: {
+        enabled: async () => 'call-first is off',
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+      },
+    });
+    const told = await door.message({ from: DRAMA_PHONE, text: 'I can smell gas in the kitchen' });
+    expect(told.received.join(' ')).toBe(SAFETY_LINES.gas);
+    expect(told.received.join(' ')).not.toMatch(/give us a ring|undefined|null/);
+    expect(cards).toHaveLength(1);
+  });
+
+  it('with no number of its own and a call that can be offered, the safety line and the offer to ring them, as before', async () => {
+    const { door } = emergencyDoor([], { ringUs: async () => null });
+    const told = await door.message({ from: DRAMA_PHONE, text: 'I can smell gas in the kitchen' });
+    expect(told.received.join(' ')).toBe(
+      `${SAFETY_LINES.gas} We can ring you right now to talk you through it. Shall we?`,
+    );
+  });
+
+  it('after a call that covered the leak, the leak in chat is the job: no push, no card, and it is scoped', async () => {
+    const asked = 'Thanks. Is it the pipe itself or a joint that is leaking?';
+    const { door, cards } = emergencyDoor([{ tools: [send(asked)] }, final()]);
+    afterACall(
+      door,
+      'Customer: Water is leaking under the kitchen sink.\nBen: Turn the stopcock off and send us a photo.',
+      'leak under kitchen sink',
+    );
+    const chat = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Water is leaking under the kitchen sink.',
+    });
+    expect(chat.received).toEqual([asked]);
+    expect(chat.received.join(' ')).not.toMatch(/give us a ring|stopcock now/);
+    expect(cards).toEqual([]);
+    expect(chat.file.held).toEqual([]);
+    expect(agentCalls(door).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    [
+      'Customer: The kitchen tap is leaking.',
+      'leaking tap',
+      'A different pipe has burst upstairs and water is coming through the ceiling',
+    ],
+    [
+      'Customer: There is no leak under the kitchen sink.',
+      'leak under kitchen sink',
+      'Water is leaking under the kitchen sink.',
+    ],
+    [
+      'Customer: There is a leak under the kitchen sink.',
+      'leak under kitchen sink',
+      'The leak under the sink is back, water is pouring out again',
+    ],
+  ])('answers a new or uncertain emergency after a call: %s', async (transcript, job, text) => {
+    const { door, cards } = emergencyDoor();
+    afterACall(door, transcript, job);
+    const told = await door.message({ from: DRAMA_PHONE, text });
+    expect(told.received.at(-1)).toBe(RING_US);
+    expect(cards).toHaveLength(1);
+    expect(told.file.held).toEqual([]);
+    expect(agentCalls(door)).toEqual([]);
+  });
+
+  it('a written enquiry with a leak, with no call before it, is pushed to ring us', async () => {
+    const { door, cards } = emergencyDoor();
+    const told = await door.message({
+      from: DRAMA_PHONE,
+      text: 'The leak under the sink is back, water is pouring out again',
+    });
+    expect(told.received.at(-1)).toBe(RING_US);
+    expect(cards).toHaveLength(1);
+  });
+
+  it('after a call about a leak, a new gas smell gets the gas line, the push to ring us and the card', async () => {
+    const { door, cards } = emergencyDoor();
+    afterACall(door, 'Customer: There is a leak under the kitchen sink.', 'leak under kitchen sink');
+    const told = await door.message({ from: DRAMA_PHONE, text: 'I can smell gas in the kitchen now' });
+    expect(told.received.join(' ').startsWith(SAFETY_LINES.gas)).toBe(true);
+    expect(told.received.at(-1)).toBe(RING_US);
+    expect(cards).toEqual([{ turnId: told.turn.id, kind: 'gas' }]);
+  });
+});

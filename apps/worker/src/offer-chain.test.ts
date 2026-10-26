@@ -201,13 +201,16 @@ describe('somebody answers', () => {
     await answer(first, near, 'accepted', after(10));
 
     at.now = after(30);
-    expect(await worker.runDue()).toEqual({ done: 3, retried: 0, dead: 0 });
+    // His notices and the customer's notice of his name (ruling 276) run too; with no channel
+    // configured here, each is held for Ben.
+    expect(await worker.runDue()).toEqual({ done: 4, retried: 0, dead: 0 });
     expect(notifier.notices).toHaveLength(1);
     expect(await eventsOf(jobId)).toEqual([
       'offer.made 1',
       'offer.responded accepted',
       'assignment.made',
       'conversation.control_changed',
+      'exception.raised message_unsent',
       'exception.raised message_unsent',
       'exception.raised message_unsent',
     ]);
@@ -247,7 +250,7 @@ describe('somebody answers', () => {
     // He answers (in the app) before the worker has got to the notice.
     await answer(first, near, 'accepted', after(1));
     expect(await process(notifier, { now: after(2) }).worker.runDue()).toEqual({
-      done: 3,
+      done: 4,
       retried: 0,
       dead: 0,
     });

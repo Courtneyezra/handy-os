@@ -1,3 +1,4 @@
+import { isClearYes } from '@handy-os/comms';
 import { newerCallPreference } from '@handy-os/identity';
 import { and, asc, eq, isNull, or } from 'drizzle-orm';
 import {
@@ -21,6 +22,7 @@ import {
   recordAgentDecision,
   saveCaseFile,
   raiseCommunicationRecovery,
+  readStopResume,
   turnWords,
 } from '@handy-os/desk';
 import { contactInputGuard, type DeskClaimGuard } from './desk-currentness';
@@ -186,11 +188,17 @@ async function classifySingleCommunication(
         scopeAmendment: false,
         call: null,
       }
-    : await classifyCommunication(
-        deps.client,
-        turnWords(input.row),
-        earlier.map((t) => turnWords(t)).join('\n'),
-      );
+    : isClearYes(turnWords(input.row))
+      ? {
+          verdict: { kind: 'none', confidence: 1 } as CommunicationVerdict,
+          scopeAmendment: false,
+          call: null,
+        }
+      : await classifyCommunication(
+          deps.client,
+          turnWords(input.row),
+          earlier.map((t) => turnWords(t)).join('\n'),
+        );
   const confident = read.verdict && read.verdict.confidence >= deps.threshold;
   // A failed reading or a sure stop holds the conversation; an unsure withdrawal or preference only
   // puts it to Ben, and the desk answers the rest of the message (the captain, 23 Oct 2026, Q16).
@@ -225,6 +233,16 @@ async function classifySingleCommunication(
         await saveCaseFile(scope, stored, { by: actor, now: deps.now() });
       }
     }
+    // After a stop: a later message is asked the stop's one question, and the answer to it is read
+    // here, before the desk sees the turn, so a clear yes is answered as normal (ruling 277).
+    if (read.verdict)
+      await readStopResume(scope, {
+        partyId: input.partyId,
+        turnId,
+        words: turnWords(input.row),
+        stopping: flagged,
+        at: deps.now(),
+      });
     if (blocked || review) {
       const pending = await scope.tx
         .select({ context: schema.exceptions.context })
