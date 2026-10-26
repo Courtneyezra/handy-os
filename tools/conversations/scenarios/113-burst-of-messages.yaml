@@ -1,7 +1,7 @@
 # 113-burst-of-messages (drafted as 13): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 113-burst-of-messages
 title: Several messages in a burst
-rulings: [2, 91, 187, 140, 167, PRD-R9, 267, 268, 269]
+rulings: [2, 91, 187, 140, 167, PRD-R9, 268, 269, 270]
 sources: ['v1:scoping-follow-ups-get-replies']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -29,7 +29,7 @@ turns:
   expect:
     sample: ["Yep, no problem. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
     checks: [quote_drafted, quote_lines:2, quote_promised, no_call_offer, no_postcode_ask]
-    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['Yes, there''s a side gate']
   if_asked: true
@@ -38,4 +38,4 @@ turns:
     sample: ["Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
     checks: [quote_drafted, quote_lines:2, quote_promised, no_call_offer, no_postcode_ask]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

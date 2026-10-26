@@ -1,7 +1,7 @@
 # 01-two-jobs-has-parts: the captain's reviewed example (23 Oct 2026), machine version of the .md.
 id: 01-two-jobs-has-parts
 title: Two small jobs, customer has the parts
-rulings: [2, 3, 19, 89, 92, 167, 175, 250, 258, 261, 266, captain-23oct, PRD-R10, 267, 268, 269]
+rulings: [2, 3, 19, 89, 92, 167, 175, 250, 258, 261, 266, captain-23oct, PRD-R10, 268, 269, 270]
 sources: ['data:golden-conversations/01-two-jobs-has-parts.md', 'data:hos-lead-voice-ben/brief.md']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -41,7 +41,7 @@ turns:
   expect:
     sample: ['Lovely, we''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
     checks: [quote_promised, quote_drafted, no_call_offer]
-    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: [It's battery powered]
   if_asked: true
@@ -54,7 +54,7 @@ turns:
     sample: ['Here''s your quote for the TV and the Ring: [link]', 'Any questions, happy to answer 🙂']
     checks: [has_quote_link, 'quote_lines:2', no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"anything else"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language. A call is offered once the jobs are described (several jobs, ruling 269), before asking for photos, and only once.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. A call is offered once the jobs are described (several jobs, ruling 270), before asking for photos, and only once.
 branches:
 - name: no photo
   from_turn: 3

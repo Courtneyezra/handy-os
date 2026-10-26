@@ -58,7 +58,7 @@ export const ROUTER_LOW_CONFIDENCE_SETTING = 'router.low_confidence';
 /**
  * The one holding reply an SMS or an email gets (WORK-PACKAGES.md WP1; PRD.md requirement 4):
  * neither is a conversational channel in the first release. As the captain approved it on the golden
- * conversations (23 Oct 2026, Q22: "(a) As drafted"), in the business's "we" (ruling 268), with the
+ * conversations (23 Oct 2026, Q22: "(a) As drafted"), in the business's "we" (ruling 269), with the
  * number named so an email can use it too. `{{whatsapp}}` is the business's own WhatsApp number, as its
  * sender identity holds it.
  */

@@ -23,7 +23,7 @@ Checks: `one_reply`; `single_case`; `asks_question`; `no_quote_promise`; `no_pos
 **Customer:** yes just one door please. How much?
 > Lovely, just the one. We'll price it once we know a bit more about the door.
 
-Checks: one small clear job gets no call offer (ruling 269): `routes_to_open_case`; `no_generic_ack`; `no_call_offer`; `no_price`; `no_postcode_ask`; `no_phrase:"send the quote"`; `no_phrase:"quote over"`; `no_phrase:"from what you've told us"`.
+Checks: one small clear job gets no call offer (ruling 270): `routes_to_open_case`; `no_generic_ack`; `no_call_offer`; `no_price`; `no_postcode_ask`; `no_phrase:"send the quote"`; `no_phrase:"quote over"`; `no_phrase:"from what you've told us"`.
 
 **Customer:** Its just a normal door
 > No worries.
@@ -47,7 +47,7 @@ Checks: `asks_postcode`; `no_quote_drafted`; `no_call_offer`.
 > Cheers, got the postcode.
 > We'll get it priced up and send the quote over to you.
 
-Checks: `quote_promised`; `quote_drafted`; `no_call_offer`. One extra question after the postcode is fine (ruling 267): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+Checks: `quote_promised`; `quote_drafted`; `no_call_offer`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** No, it's fine
 > Lovely. We'll get it priced up and send the quote over to you.
@@ -71,8 +71,8 @@ _(Nothing is sent back by the desk.)_
 Checks: `silent`; `routes_to_handyman`; `no_escalation`.
 
 ## Whole-conversation rules
-- The business's "we" (ruling 268); never "I", "the handyman", "Ben will…", a faceless "the team", or
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", or
   the generic "we've got your message" on a clear message.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply.
-- Call offer (ruling 269): only for several jobs, a job hard to judge, work likely over about £300, or a customer struggling to explain; this one door gets none. A customer who asks for a call is rung.
+- Call offer (ruling 270): only for several jobs, a job hard to judge, work likely over about £300, or a customer struggling to explain; this one door gets none. A customer who asks for a call is rung.

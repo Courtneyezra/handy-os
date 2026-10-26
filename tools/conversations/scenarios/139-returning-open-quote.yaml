@@ -31,5 +31,5 @@ turns:
     sample: ['Here''s your updated quote with the back door handle on: [link]', 'Any questions, happy to answer 🙂']
     checks: [has_quote_link, 'quote_lines:2', no_price]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 open_questions: [F2, F5]

@@ -53,7 +53,7 @@ Checks: `asks_postcode`; `no_quote_promise`; `no_call_offer`.
 **Customer:** NG7 4DU
 > Lovely, we'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_promised`; `quote_drafted`; `no_call_offer`. One extra question after the postcode is fine (ruling 267): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+Checks: `quote_promised`; `quote_drafted`; `no_call_offer`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** No, none of them are fire doors
 > Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
@@ -64,4 +64,4 @@ Checks: price promised; quote drafted; no call offer.
 
 - Never "is that everything?" or "anything else on the list?".
 - At most 3 bubbles a reply; a reply's question is never lost.
-- The business's "we" (ruling 268); calls follow the [product call policy](../../../README.md#notification-and-message-tone).
+- The business's "we" (ruling 269); calls follow the [product call policy](../../../README.md#notification-and-message-tone).

@@ -111,7 +111,7 @@ export function askParts(question: string): string[] {
 
 /**
  * A reminded question with a later customer reply needs no further ask, and once the one question
- * after the postcode has its reply (`afterPostcodeAnswered`, ruling 267) neither does any question
+ * after the postcode has its reply (`afterPostcodeAnswered`, ruling 268) neither does any question
  * with a later reply. The turn must check that reply before settling it: preserve a supplied answer,
  * otherwise record not known for the handyman to confirm on arrival.
  */

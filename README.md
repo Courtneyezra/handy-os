@@ -296,7 +296,7 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   already hold it; no quote is drafted without it (ruling 264). Once the postcode is in and scoping
   needs nothing more, one more question about the job is allowed, and only one; once the customer has
   replied to it, nothing more is asked, what is still open is let go for the handyman to confirm on
-  arrival, and the quote is drafted (ruling 267). The quoter then asks nothing; before that question,
+  arrival, and the quote is drafted (ruling 268). The quoter then asks nothing; before that question,
   its reopen asks one question at most.
   When the customer’s daily automated reply budget is spent, the request goes to Ben rather than
   receiving another automated reply, including for date changes and call acceptance.
@@ -951,7 +951,7 @@ The handyman's primary action is a full-width button. Decline is always availabl
 
 Customer messages sound like a friendly local Nottingham handyman: warm, brief, and specific to what she
 just said. The desk writes for the business as "we" ("We'll give you a ring"), never "I", "me" or "the
-handyman", never about Ben in the third person and never as a faceless business (ruling 268, superseding
+handyman", never about Ben in the third person and never as a faceless business (ruling 269, superseding
 the first person of ruling 89). The lead agent's reply is refused if it says "I", "me", "my" or "the handyman".
 Use UK English, contractions and the customer's words for the work. Ask “What's the postcode?”
 or “How many doors need doing?” Warmth comes from paying attention, without stock enquiry thanks,
@@ -979,9 +979,9 @@ including its variables, retain their punctuation.
   bubble causes the whole reply to be refused before staging.
 - Once the job and roughly where it is are known, the lead agent asks once for a photo or a short
   video of the spot to help price it, and never insists when the customer hesitates (ruling 3).
-  Where a call is offered (ruling 269), it comes first: on several jobs no photo or video is asked
+  Where a call is offered (ruling 270), it comes first: on several jobs no photo or video is asked
   for while the call is still to be offered, and the ask never rides on the offer itself; it comes
-  once the offer is turned down or left unanswered, or when no call is offered (rulings 250, 266, 269).
+  once the offer is turned down or left unanswered, or when no call is offered (rulings 250, 266, 270).
 - One light detail from a photo, then move on (ruling 92). If an image or video turn is still
   waiting for a reply after five seconds, the desk can send one receipt acknowledgement before
   the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.
@@ -1021,7 +1021,7 @@ including its variables, retain their punctuation.
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)
   owns working-hour deadlines and replay behavior; the [comms guide](packages/comms/README.md)
   owns the operative-first bridge and missed-call policy.
-- A call only where it helps (ruling 269, superseding 266's offer on every enquiry): the lead agent
+- A call only where it helps (ruling 270, superseding 266's offer on every enquiry): the lead agent
   offers a call for several jobs, a job hard to judge from a description and photos, work likely
   over about £300, or a customer struggling to explain; a small, clear single job gets no offer and
   goes straight to the photo ask. Several jobs on the brief make the offer due; for one job it is

@@ -1,7 +1,7 @@
 # 114-message-while-reply-pending (drafted as 14): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 114-message-while-reply-pending
 title: A message arrives while the reply is being written
-rulings: [2, 91, 4, PRD-R9, 268, 269]
+rulings: [2, 91, 4, PRD-R9, 269, 270]
 sources: ['README:notification-and-message-tone']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -21,7 +21,7 @@ turns:
     sample: ['Hi, this is Handy 👋 Yes, we can put that up for you, good that you''ve got the bracket.', 'What''s the wall like, plasterboard or brick?']
     checks: [one_reply, asks_question, 'no_phrase:"got the bracket?"', 'no_phrase:"how big"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: second message after the first reply went
   from_turn: 0
@@ -36,7 +36,7 @@ branches:
     after_seconds: 20
     expect:
       sample: ["Lovely, thanks.", "If you can send a photo of the wall it's going on, that helps us price it."]
-      # Ruling 269: one small clear job gets no call offer, so the photo ask comes once it is described.
+      # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
       checks: [one_reply, no_phrase:"bracket?", no_phrase:"how big", asks_photo, no_call_offer, no_postcode_ask]
   - customer: ["No thanks, happy to text"]
     media: []

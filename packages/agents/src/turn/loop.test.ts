@@ -462,7 +462,7 @@ describe('the lead turn loop', () => {
     expect(callLine(described)).toMatch(/^call: not offered yet, and due on this turn/);
     // Not on the first reply, not before a job is described, not once offered, not to a text-only customer.
     expect(callLine({ ...described, thread: described.thread.slice(0, 1) })).toBe('call: not offered yet');
-    // One job is the agent's judgement (ruling 269): offered only where it helps.
+    // One job is the agent's judgement (ruling 270): offered only where it helps.
     expect(callLine({ ...described, brief: { category: null, fields: {}, questions: [] } })).toMatch(
       /^call: not offered yet; one job, so offer it only if it is hard to judge/,
     );

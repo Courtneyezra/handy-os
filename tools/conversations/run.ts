@@ -94,7 +94,7 @@ const QUOTE_CHECKS = new Set<Check['kind']>([
 
 /**
  * The turn's own checks, and the scenario's global ones when the desk itself wrote a reply. `deferred`:
- * the reply asked its one question after the postcode (ruling 267), so the quote's checks wait for the
+ * the reply asked its one question after the postcode (ruling 268), so the quote's checks wait for the
  * `if_asked` turn and this one asks one question at most.
  */
 const checksFor = (turn: Turn, s: Scenario, replied: boolean, deferred = false): Check[] => {
@@ -150,7 +150,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
       play = await openPlay(s, hooks.client);
       hooks.onPlay?.(play);
       out.setup = [...play.setupNotes];
-      // The turn before asked its one question after the postcode in place of the quote (ruling 267).
+      // The turn before asked its one question after the postcode in place of the quote (ruling 268).
       let asked = false;
       for (const [i, turn] of path.turns.entries()) {
         if (hooks.client.stopped()) break;

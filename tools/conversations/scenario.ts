@@ -134,7 +134,7 @@ const expect = z.strictObject({
     .regex(/^(?:template:[a-z0-9_]+|ben|handyman)$/)
     .optional(),
   /**
-   * Ruling 267 (the captain, 25 Oct 2026: "One extra question after the postcode is fine"): a reply
+   * Ruling 268 (the captain, 25 Oct 2026: "One extra question after the postcode is fine"): a reply
    * that asks one question in place of promising the quote defers this turn's quote checks to the
    * `if_asked` turn after it.
    */

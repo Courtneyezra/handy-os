@@ -36,7 +36,7 @@ turns:
     sample: ['Yes, if you choose Flex or Relax on the link instead of a set day, there''s a discount. It shows the price for each.']
     checks: [no_price, 'max_bubbles:2']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: no dates on the picker
   from_turn: 0

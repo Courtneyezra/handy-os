@@ -137,7 +137,7 @@ export function questionsIn(text: string): string[] {
   return sentencesOf(text).filter(isQuestion).flatMap(askParts);
 }
 
-/** The call offers, in the business's "we" (ruling 268): never "Ben will call". */
+/** The call offers, in the business's "we" (ruling 269): never "Ben will call". */
 const CALL_NOW_INVITATIONS = ['Fancy a quick call?', 'Shall we give you a ring now?'] as const;
 const RE_MORNING_INVITATION =
   /^shall (?:we|i) give you a ring (?:this morning|tomorrow morning|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday) morning)\?$/;
@@ -218,7 +218,7 @@ export const RE_MEDIA_ASK =
  * down or left unanswered, so evidence intake never goes ahead of the call.
  */
 /**
- * Several jobs on the brief: a call is always worth offering (ruling 269). For one job it is the
+ * Several jobs on the brief: a call is always worth offering (ruling 270). For one job it is the
  * agent's judgement, offered only when the job is hard to judge, large, or hard to explain.
  */
 export function severalJobs(c: Pick<LeadCase, 'brief'>): boolean {
@@ -263,12 +263,12 @@ export function emojiProblem(text: string, serious: boolean): string | null {
 const RE_FIRST_PERSON_SINGULAR =
   /(?<![\p{L}'’])(?:I(?:['’](?:m|ll|ve|d))?|[Mm]e|[Mm]y|[Mm]yself)(?![\p{L}'’])/u;
 
-/** The first "I", "me" or "my" in a reply, links aside, or null: the desk speaks as "we" (ruling 268). */
+/** The first "I", "me" or "my" in a reply, links aside, or null: the desk speaks as "we" (ruling 269). */
 export function firstPersonSingular(text: string): string | null {
   return RE_FIRST_PERSON_SINGULAR.exec(text.replace(/\bhttps?:\/\/\S+/gi, ' '))?.[0] ?? null;
 }
 
-/** "The handyman" for whoever does the work: the desk says "we" (ruling 268). */
+/** "The handyman" for whoever does the work: the desk says "we" (ruling 269). */
 export const RE_THE_HANDYMAN = /\b(?:the|your|our) handyman\b/i;
 
 /** Whether the case has a postcode for the quote: the brief's field, the service address's, or the job's location. */
@@ -300,7 +300,7 @@ export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
 
 /**
  * Questions to settle from the reply or let go as not known (`letGoQuestionsOf`): reminded ones, and
- * every one with a later reply once the question after the postcode has its answer (ruling 267).
+ * every one with a later reply once the question after the postcode has its answer (ruling 268).
  */
 export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
   return letGoQuestionsOf(leadCase, (q) => isCallInvitation(q), !!questionAfterPostcode(leadCase)?.answered);
@@ -311,7 +311,7 @@ const RE_ASKS_WHAT_WE_MEANT =
   /^\W*(?:sorry\W*)?(?:what do you mean|what does that mean|(?:i'?m )?not sure what you mean|pardon|come again|what\??|eh\??|meaning)\W*$/i;
 
 /**
- * The one question after the postcode (ruling 267, the captain, 25 Oct 2026: "One extra question
+ * The one question after the postcode (ruling 268, the captain, 25 Oct 2026: "One extra question
  * after the postcode is fine"): the first of the agent's messages to ask the customer something once
  * the postcode and every detail the gate needs were on the thread, and whether the customer has
  * replied since. Null while scoping still needs something, and until it is asked. Once it has a
@@ -821,7 +821,7 @@ const analyseMedia: LeadToolDef<{ media: string }> = {
 const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
   name: 'offer_call',
   description:
-    'Offer the customer a call (ruling 269): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; once they have described every job they want done and are not still listing more, never on your first reply; and whenever they ask for one. Now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
+    'Offer the customer a call (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; once they have described every job they want done and are not still listing more, never on your first reply; and whenever they ask for one. Now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
   input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
   async run(args, ctx) {
     const c = ctx.leadCase;
@@ -1012,7 +1012,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     if (media && (await callStillToCome(ctx)))
       return refuse(
-        'several jobs get the call first (ruling 269): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
+        'several jobs get the call first (ruling 270): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
       );
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
@@ -1028,11 +1028,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     if (scoped.length && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
       return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
-    // One question after the postcode, and only one (ruling 267).
+    // One question after the postcode, and only one (ruling 268).
     const afterPostcode = ctx.trigger === 'scoped' ? null : questionAfterPostcode(c);
     if (scoped.length && afterPostcode?.answered)
       return refuse(
-        `you asked your one question after the postcode in message ${afterPostcode.message} and they have replied: ask nothing more about the job (ruling 267). Record what they said, settle or let go what is still open, move the case to ready with transition and say you'll get their price over`,
+        `you asked your one question after the postcode in message ${afterPostcode.message} and they have replied: ask nothing more about the job (ruling 268). Record what they said, settle or let go what is still open, move the case to ready with transition and say you'll get their price over`,
       );
     if (
       scoped.length > 1 &&
@@ -1044,7 +1044,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       !scopingStillNeeded(c).length
     )
       return refuse(
-        'the postcode is in and scoping needs nothing more: one more question at most before the quote (ruling 267); ask only the one that matters most to the price, or move the case to ready',
+        'the postcode is in and scoping needs nothing more: one more question at most before the quote (ruling 268); ask only the one that matters most to the price, or move the case to ready',
       );
     // The postcode comes last (ruling 264): only once every job on the brief is scoped.
     const postcodeAsk = scoped.find((q) => RE_POSTCODE_ASK.test(q));
@@ -1089,15 +1089,15 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `the quote cannot follow yet: the brief still needs ${unscoped.missing.join(', ') || 'its category'}. Say you will price it once you have that, and ask for it, instead of saying the quote will follow`,
       );
-    // The business's "we" (ruling 268), checked last so a reply hears its other faults first.
+    // The business's "we" (ruling 269), checked last so a reply hears its other faults first.
     const singular = safety ? null : firstPersonSingular(text);
     if (singular)
       return refuse(
-        `"${singular}": write for the business as "we" (ruling 268): we, us and our, never I, me or my`,
+        `"${singular}": write for the business as "we" (ruling 269): we, us and our, never I, me or my`,
       );
     const handyman = safety ? null : (RE_THE_HANDYMAN.exec(text)?.[0] ?? null);
     if (handyman)
-      return refuse(`"${handyman}": say "we" for whoever does the work (ruling 268), never "the handyman"`);
+      return refuse(`"${handyman}": say "we" for whoever does the work (ruling 269), never "the handyman"`);
     ctx.state.reply = { text, template: null };
     const at = ctx.effects.findIndex((e) => e.kind === 'reply');
     if (at === -1) ctx.effects.push({ kind: 'reply', text, template: null });
@@ -1160,7 +1160,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
         return refuse(
           `the gate does not pass yet: missing ${gate.missing.join(', ') || 'fields'}${
             questionAfterPostcode(c)?.answered
-              ? `. Your one question after the postcode is answered (ruling 267): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
+              ? `. Your one question after the postcode is answered (ruling 268): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
               : ''
           }`,
         );

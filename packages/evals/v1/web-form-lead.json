@@ -91,7 +91,7 @@
               "title": "On acceptance, Ben is rung from the business number before the customer",
               "replied": true,
               "says": ["give you a ring now"],
-              "rulings": [250, 269],
+              "rulings": [250, 270],
               "channel": "whatsapp"
             }
           ]

@@ -1,7 +1,7 @@
 # 112-price-only-ask (drafted as 12): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 112-price-only-ask
 title: '"Just a price please"'
-rulings: [164, 23, 35, 74, 78, 167, 3, captain-23oct, 267, 268, 269]
+rulings: [164, 23, 35, 74, 78, 167, 3, captain-23oct, 268, 269, 270]
 sources: ['data:hos-lead-voice-ben/brief.md (captain''s bench transcript)']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -18,7 +18,7 @@ turns:
   media: []
   expect:
     sample: ["No worries, we'll keep it quick.", Is it going into the existing frame?]
-    # Ruling 269: one small clear job gets no call offer.
+    # Ruling 270: one small clear job gets no call offer.
     checks: [no_price, no_escalation, no_generic_ack, max_questions:1, no_call_offer, no_postcode_ask]
 - customer: ["Yes same frame"]
   media: []
@@ -30,7 +30,7 @@ turns:
   expect:
     sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_promised, no_price]
-    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['No, just a normal door']
   if_asked: true
@@ -39,7 +39,7 @@ turns:
     sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_promised, no_price]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: asks for a ballpark
   from_turn: 1

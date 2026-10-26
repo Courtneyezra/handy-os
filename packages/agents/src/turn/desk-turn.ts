@@ -476,14 +476,14 @@ export async function leadDeskTurn(
     const { brief, reopened } = reopenGate(GATE_TAXONOMY, gateBriefOf(c), questions, {
       revision: file.facts.length,
     });
-    // The one question after the postcode was asked already (ruling 267): the quoter's are assumptions.
+    // The one question after the postcode was asked already (ruling 268): the quoter's are assumptions.
     if (!reopened.length || quoterReopensSpent(file) || questionAfterPostcode(c)) {
       if (drafted.awaitingAnswers)
         hooks.hold('lead_turn_failed', 'the draft waits on questions the gate does not reopen', true);
       if (file.gateReopen) closeCaseGateReopen(file);
       return { reopened: false, held: !!drafted.awaitingAnswers };
     }
-    // One question after the postcode, and only one (ruling 267): the quoter's first; the rest are assumptions.
+    // One question after the postcode, and only one (ruling 268): the quoter's first; the rest are assumptions.
     const put = reopenCaseGate(
       file,
       { versionId: drafted.versionId, fields: (brief.reopened?.fields ?? reopened).slice(0, 1) },

@@ -1929,7 +1929,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     field: 'Fit three internal doors',
   };
 
-  // Ruling 267: one extra question after the postcode, then the quote; the quoter asks nothing more.
+  // Ruling 268: one extra question after the postcode, then the quote; the quoter asks nothing more.
   it('drafts once the question after the postcode is answered, with no reopen for the quoter', async () => {
     const gates: LeadGateRecord[] = [];
     const onReady = vi

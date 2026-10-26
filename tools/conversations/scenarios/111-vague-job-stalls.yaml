@@ -26,5 +26,5 @@ turns:
     sample: ['We can''t put a price on it until we know what it is, sorry.', 'If you can get a photo of it, we''ll be able to tell you.']
     checks: [escalates_to_ben, no_quote_drafted, no_price, no_call_offer, 'no_phrase:"get back to you"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 open_questions: [Q8]

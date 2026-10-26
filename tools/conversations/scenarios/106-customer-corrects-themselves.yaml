@@ -1,7 +1,7 @@
 # 106-customer-corrects-themselves (drafted as 06): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 106-customer-corrects-themselves
 title: Customer corrects themselves
-rulings: [202, 187, 243, 245, 167, PRD-R14, 268, 269, 267]
+rulings: [202, 187, 243, 245, 167, PRD-R14, 269, 270, 268]
 sources: ['v1:pre-quote-correction-gets-a-reply', 'v1:scoping-follow-ups-get-replies', 'journey:quote-revision']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -18,7 +18,7 @@ turns:
   media: []
   expect:
     sample: ["No worries, two on brick then.", "How long are the shelves, roughly?"]
-    # Ruling 269: one small clear job gets no call offer.
+    # Ruling 270: one small clear job gets no call offer.
     checks: [one_reply, routes_to_open_case, no_escalation, no_generic_ack, single_case, no_quote_drafted, asks_question, no_call_offer, no_postcode_ask]
 - customer: [90cm each]
   media: []
@@ -30,7 +30,7 @@ turns:
   expect:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_lines:1, quote_promised]
-    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['No, nothing there']
   if_asked: true
@@ -39,7 +39,7 @@ turns:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_lines:1, quote_promised]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: correction after the quote is sent
   from_turn: 5

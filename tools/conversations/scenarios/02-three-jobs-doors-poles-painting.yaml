@@ -3,7 +3,7 @@
 # bubble, no "is that everything?", each job scoped before the postcode, no early quote promise).
 id: 02-three-jobs-doors-poles-painting
 title: Three jobs, doors, curtain poles and a room to paint
-rulings: [2, 3, 92, 167, 175, 264, 265, captain-23oct, 267, 268, 269]
+rulings: [2, 3, 92, 167, 175, 264, 265, captain-23oct, 268, 269, 270]
 sources: ['data:hos-local-messaging-chat/debug-447700900703.md']
 open_questions: [Q12]
 setup:
@@ -53,7 +53,7 @@ turns:
   expect:
     sample: ["Lovely, we'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
     checks: [quote_promised, quote_drafted, no_call_offer]
-    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['No, none of them are fire doors']
   if_asked: true
@@ -62,4 +62,4 @@ turns:
     sample: ["Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
     checks: [quote_promised, quote_drafted, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"', 'no_phrase:"anything else"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time, about the jobs themselves, before the postcode. Never corporate or process language. Ben offers a call once, when the jobs are described, before asking for photos.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time, about the jobs themselves, before the postcode. Never corporate or process language. Ben offers a call once, when the jobs are described, before asking for photos.

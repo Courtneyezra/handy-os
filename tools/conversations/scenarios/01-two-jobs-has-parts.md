@@ -38,7 +38,7 @@ Checks: postcode asked only after scoping is complete and only because it was no
 **Customer:** NG7 2AB
 > Lovely, we'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: price promised only now, with nothing open. One extra question after the postcode is fine (ruling 267): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+Checks: price promised only now, with nothing open. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** It's battery powered
 > Lovely, we'll get your price over shortly. It'll come as a link where you can pick a day that suits.
@@ -59,7 +59,7 @@ Checks: one visit, two lines; price from the rate card, not the model.
 Checks: no insisting (ruling 3); photos never re-asked.
 
 ## Whole-conversation rules
-- The business's "we" (ruling 268); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
 - Call first: offered once, when the jobs are described, before any photo ask (ruling 266).

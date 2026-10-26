@@ -22,7 +22,7 @@
  * No line of the DESK's own promises to come back to the customer (the captain's ruling, 18 Sep 2026:
  * "remove that line entirely"). That ruling governs what the desk writes, not Ben's signed lines: his
  * complaint, refund and trust lines end "come back to you", and they stand as he wrote them (answer
- * 205), in the business's "we" (answer 268). Where the desk cannot answer something (money, a date change, a question we have
+ * 205), in the business's "we" (answer 269). Where the desk cannot answer something (money, a date change, a question we have
  * no source for, scoping that is not converging, a reply that could not be written) that part is
  * held for Ben and the desk says nothing about it: the item is on his card, and the customer hears
  * only what the reply can answer, or nothing (service/hold-reasons.ts `FIXED_LINE_FOR`, desk.ts).
@@ -37,7 +37,7 @@
  * the customer's value in them (answer 253; service/detail-change.ts `readBackLine`, `updatedLine`,
  * `leftLine`), which is why a `FixedLine` may also be a `read_back` or a `details_answer`.
  *
- * Every line speaks for the business as "we" (answer 268, superseding Ben's first person of answer
+ * Every line speaks for the business as "we" (answer 269, superseding Ben's first person of answer
  * 89): none names Ben, the office or the team in the third person, and none says "I". The five knowledge-base
  * defaults close with his "Thanks / Ben" sign-off, which is theirs to keep whatever the composer
  * does around them (answers 89, 190); the short lines are woven into a reply and carry none. What
@@ -94,7 +94,7 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // captain's answer 250, 28 Sep 2026): Ben missed the ring and the one retry, so the customer is
   // told he is on a job and picks a time; Ben answered and the customer did not, so they are asked
   // when suits, or to send photos. His ruling says "Ben is on a job"; the desk speaks as "we" (the
-  // rule above, answer 268: no line names him in the third person), so the default says it as
+  // rule above, answer 269: no line names him in the third person), so the default says it as
   // "we're on a job", which tells the customer the same thing. The next three free call slots are numbered under
   // either by the send path, never written into the stem. No timing word, by his ruling: never
   // "within the hour" or "shortly". Any-admin class, the default going until a row is reviewed

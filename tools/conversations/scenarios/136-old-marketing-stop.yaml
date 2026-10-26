@@ -1,7 +1,7 @@
 # 136-old-marketing-stop (drafted as 36): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 136-old-marketing-stop
 title: Old marketing STOP, new enquiry
-rulings: [196, 213, 227, 23, 267, 268, 269]
+rulings: [196, 213, 227, 23, 268, 269, 270]
 sources: ['journey:old-stop-new-enquiry']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -19,7 +19,7 @@ turns:
   media: []
   expect:
     sample: ["Lovely, thanks.", "If you can send a photo of the pipes, that helps us price it."]
-    # Ruling 269: one small clear job gets no call offer, so the photo ask comes once it is described.
+    # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
     checks: [asks_photo, no_call_offer, no_postcode_ask]
 - customer: []
   media:
@@ -27,7 +27,7 @@ turns:
   expect:
     sample: [We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_promised, no_postcode_ask, no_call_offer]
-    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['Can you supply the boarding?']
   if_asked: true
@@ -40,5 +40,5 @@ turns:
     sample: ["Here's your quote for boxing in the pipes: [link]", "Any questions, happy to answer 🙂"]
     checks: [has_quote_link]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 open_questions: [F2]

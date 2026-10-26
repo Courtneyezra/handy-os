@@ -1,7 +1,7 @@
 # 140-returning-completed-job (drafted as 40): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 140-returning-completed-job
 title: Past customer with new work
-rulings: [148, 220, 224, 225, 175, 187, 257, 46, 250, 268, 269]
+rulings: [148, 220, 224, 225, 175, 187, 257, 46, 250, 269, 270]
 sources: ['journey:returning-customer']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -19,7 +19,7 @@ turns:
   media: []
   expect:
     sample: ["Lovely, thanks.", "Is it just the one tile?"]
-    # Ruling 269: one small clear job gets no call offer.
+    # Ruling 270: one small clear job gets no call offer.
     checks: [no_postcode_ask, no_phrase:"NG9", max_questions:1, no_day_of_job_ask, no_call_offer]
 - customer: ["Yes, just the one tile."]
   media: []
@@ -27,4 +27,4 @@ turns:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, no_price]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

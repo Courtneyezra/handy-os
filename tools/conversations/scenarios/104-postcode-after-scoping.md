@@ -17,7 +17,7 @@ Checks: asks a question; no postcode ask; no call offer; no price promised yet; 
 > Ah, a bay, thanks.
 > If you can send a photo of the window, that helps us price it.
 
-Checks: One small clear job gets no call offer (ruling 269), so the photo is asked for once the job is described. asks for a photo; no call offer; no postcode ask.
+Checks: One small clear job gets no call offer (ruling 270), so the photo is asked for once the job is described. asks for a photo; no call offer; no postcode ask.
 
 **Customer:** Can't really, I'm at work
 > No problem at all.
@@ -39,7 +39,7 @@ Checks: A partial postcode never starts a quote (ruling 167). asks for the postc
 **Customer:** NG5 3BT sorry
 > Lovely, thanks. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: price promised; quote drafted. One extra question after the postcode is fine (ruling 267): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+Checks: price promised; quote drafted. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** Not sure, it's an older house
 > No worries. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
@@ -56,14 +56,14 @@ _After turn 4 above._
 Checks: A place word is not a postcode (ruling 167). asks for the postcode; no quote drafted.
 
 ## Whole-conversation rules
-- The business's "we" (ruling 268); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer (ruling 269): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources
 
-- Rulings and PRD: 3, 167, 175, 257, captain-23oct, 267, 268, 269
+- Rulings and PRD: 3, 167, 175, 257, captain-23oct, 268, 269, 270
 - Also: journey:quote-to-booking

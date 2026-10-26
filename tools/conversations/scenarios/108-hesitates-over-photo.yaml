@@ -1,7 +1,7 @@
 # 108-hesitates-over-photo (drafted as 08): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 108-hesitates-over-photo
 title: Customer hesitates over a photo
-rulings: [3, 19, 167, captain-23oct, PRD-R10, 268, 269, 267]
+rulings: [3, 19, 167, captain-23oct, PRD-R10, 269, 270, 268]
 sources: ['data:golden-conversations/01-two-jobs-has-parts.md (no-photo branch)']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -18,7 +18,7 @@ turns:
   media: []
   expect:
     sample: [Thanks., 'If you can send a quick video of the door catching, that''s best for pricing it.']
-    # Ruling 269: one small clear job gets no call offer, so the photo ask comes once it is described.
+    # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
     checks: [asks_photo, no_call_offer]
 - customer: ['Do I have to? Not great with my phone']
   media: []
@@ -35,7 +35,7 @@ turns:
   expect:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, no_photo_ask]
-    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['No, it''s just the back door']
   if_asked: true
@@ -44,4 +44,4 @@ turns:
     sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, no_photo_ask]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

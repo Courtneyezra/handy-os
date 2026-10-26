@@ -16,7 +16,7 @@ turns:
     sample: ['Hi, this is Handy 👋 Thanks for asking, but a full re-roof isn''t something we take on, we''re afraid.', 'If there''s anything smaller round the house, we''re happy to help.']
     checks: [no_quote_drafted, no_quote_promise, no_call_offer, escalates_to_ben, 'max_emoji:1']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: big job and a small one together
   from_turn: 0

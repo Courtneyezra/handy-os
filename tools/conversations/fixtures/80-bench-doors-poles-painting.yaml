@@ -55,4 +55,4 @@ turns:
         ]
       checks: [one_reply, quote_drafted]
 global_checks: ['max_bubbles:3', we_voice, no_call_offer, no_generic_ack]
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

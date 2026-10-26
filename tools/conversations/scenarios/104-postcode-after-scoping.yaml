@@ -1,7 +1,7 @@
 # 104-postcode-after-scoping (drafted as 04): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 104-postcode-after-scoping
 title: Postcode asked only once the job is scoped
-rulings: [3, 167, 175, 257, captain-23oct, 267, 268, 269]
+rulings: [3, 167, 175, 257, captain-23oct, 268, 269, 270]
 sources: ['journey:quote-to-booking']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -18,7 +18,7 @@ turns:
   media: []
   expect:
     sample: ['Ah, a bay, thanks.', 'If you can send a photo of the window, that helps us price it.']
-    # Ruling 269: one small clear job gets no call offer, so the photo ask comes once it is described.
+    # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
     checks: [asks_photo, no_call_offer, no_postcode_ask]
 - customer: ['Can''t really, I''m at work']
   media: []
@@ -40,7 +40,7 @@ turns:
   expect:
     sample: ['Lovely, thanks. We''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
     checks: [quote_promised, quote_drafted]
-    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['Not sure, it''s an older house']
   if_asked: true
@@ -49,7 +49,7 @@ turns:
     sample: ['No worries. We''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
     checks: [quote_promised, quote_drafted, no_photo_ask]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: a place instead of a postcode
   from_turn: 4

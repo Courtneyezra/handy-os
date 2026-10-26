@@ -194,7 +194,7 @@ export const INBOUND_MISSED_LINE =
  * rung on a yes (the captain, 23 Oct 2026: "(a) Offer then ring"; the signed emergency-any-hour journey).
  */
 export const EMERGENCY_OFFER_LINE = 'We can ring you right now to talk you through it. Shall we?';
-/** An emergency when Ben could not be rung: the advice stands and we pick it up (rulings 89, 268). */
+/** An emergency when Ben could not be rung: the advice stands and we pick it up (rulings 89, 269). */
 export const EMERGENCY_UNBRIDGED_LINE = "We'll pick this up as soon as we can.";
 
 /** Ask when suits after consent, without listing a clock menu. */

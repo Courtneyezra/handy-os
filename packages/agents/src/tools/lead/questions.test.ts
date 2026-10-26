@@ -578,7 +578,7 @@ describe('the guards over open questions', () => {
   });
 
   it('keeps the case out of ready while a question is open, until it is marked settled', async () => {
-    // The postcode comes after the question, so it is not the one question after the postcode (ruling 267).
+    // The postcode comes after the question, so it is not the one question after the postcode (ruling 268).
     const c = leadCase({
       thread: thread(
         ['customer', 'hi'],
@@ -769,7 +769,7 @@ describe('a price asked while scoping is open', () => {
   });
 });
 
-// Ruling 267 (the captain, 25 Oct 2026): "One extra question after the postcode is fine". The one
+// Ruling 268 (the captain, 25 Oct 2026): "One extra question after the postcode is fine". The one
 // question asked once the postcode and every detail the gate needs are in, then nothing more.
 describe('the one question after the postcode', () => {
   const door = (...more: Array<['customer' | 'agent', string]>) =>
@@ -811,7 +811,7 @@ describe('the one question after the postcode', () => {
     expect(questionAfterPostcode(c)).toBeNull();
     expect(await send(c, 'Lovely. Is it a fire door?')).toBeUndefined();
     expect(await send(c, 'Lovely. Is it a fire door? Is it a standard size?')).toMatch(
-      /one more question at most before the quote \(ruling 267\)/,
+      /one more question at most before the quote \(ruling 268\)/,
     );
   });
 

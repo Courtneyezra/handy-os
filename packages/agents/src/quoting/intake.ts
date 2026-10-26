@@ -217,7 +217,7 @@ export interface QuotingDeps {
   /** The lead agent's case passed the gate: the draft is asked for in the gate's terms (`DraftInput.gate`). */
   gatePassed?: boolean;
   /**
-   * The customer has had the one question after the postcode (ruling 267): the draft's questions are
+   * The customer has had the one question after the postcode (ruling 268): the draft's questions are
    * its assumptions, as once the case has had its reopen.
    */
   questionAfterPostcode?: boolean;

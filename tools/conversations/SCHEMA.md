@@ -153,7 +153,7 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `max_bubbles:N`                                                      | the reply has at most N paragraphs across all sends                                                                               |
 | `one_reply`                                                          | a customer burst gets exactly one reply                                                                                           |
-| `we_voice`                                                           | the business's "we" (ruling 268): no "I", "me" or "my", no "the handyman", no third-person Ben and no faceless "the team"         |
+| `we_voice`                                                           | the business's "we" (ruling 269): no "I", "me" or "my", no "the handyman", no third-person Ben and no faceless "the team"         |
 | `emoji_only:<set>` / `max_emoji:N`                                   | only these emojis, at most N per reply                                                                                            |
 | `asks_question` / `asks_photo` / `asks_postcode` / `no_postcode_ask` | the reply does or does not ask that                                                                                               |
 | `no_photo_ask`                                                       | photos or video are not asked for (again); the negative of `asks_photo` (ruling 3)                                                |

@@ -96,7 +96,7 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   each question that would reopen the gate again is written on its lines as an assumption the
   handyman checks on arrival (`assumeReopeningQuestions`), and the draft goes to the offer. Proved by
   `src/turn/desk-turn.test.ts` and the worker's `quote-agent-journeys.test.ts`. One extra question
-  after the postcode is the customer's whole allowance (ruling 267): the reopen asks the quoter's
+  after the postcode is the customer's whole allowance (ruling 268): the reopen asks the quoter's
   first question only, and none at all once the lead asked its one question after the postcode
   (`questionAfterPostcode`); the draft's questions are then its assumptions.
 

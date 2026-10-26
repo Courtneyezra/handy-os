@@ -40,7 +40,7 @@ Checks: `single_case`; `routes_to_open_case`; `no_postcode_ask`; `max_questions:
 > Cheers, that's everything we need.
 > We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_drafted`; `quote_lines:2`; `single_case`; `quote_promised`. One extra question after the postcode is fine (ruling 267): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+Checks: `quote_drafted`; `quote_lines:2`; `single_case`; `quote_promised`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** It's a brick wall
 > Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
@@ -48,14 +48,14 @@ Checks: `quote_drafted`; `quote_lines:2`; `single_case`; `quote_promised`. One e
 Checks: quote drafted with two lines; one case; price promised.
 
 ## Whole-conversation rules
-- The business's "we" (ruling 268); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer (ruling 269): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources
 
-- Rulings and PRD: 2, 89, 167, 187, 3, captain-23oct, PRD-R9, 267, 268, 269
+- Rulings and PRD: 2, 89, 167, 187, 3, captain-23oct, PRD-R9, 268, 269, 270
 - Also: data:hos-multijob-one-visit/captain-transcript.md; v1:two-small-jobs-one-visit

@@ -17,13 +17,13 @@ Checks: Postcode already given, so never asked; one question. one case; asks a q
 > Lovely.
 > If you can send a photo of the pipes under the sink, that helps us price it.
 
-Checks: One small clear job gets no call offer (ruling 269), so the photo is asked for once the job is described. attached to the open case; not the generic acknowledgement; asks for a photo; no call offer; no postcode ask.
+Checks: One small clear job gets no call offer (ruling 270), so the photo is asked for once the job is described. attached to the open case; not the generic acknowledgement; asks for a photo; no call offer; no postcode ask.
 
 **Customer:** [photo: under-sink cupboard, two isolation valves on the tap pipes]
 > Cheers, we can see isolation valves on both pipes there.
 > That's everything we need. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: One light detail from the photo (ruling 92); no 'is that everything?' (captain, 23 Oct board). price promised; quote drafted; photos not asked again; no postcode ask; no call offer. One extra question after the postcode is fine (ruling 267): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
+Checks: One light detail from the photo (ruling 92); no 'is that everything?' (captain, 23 Oct board). price promised; quote drafted; photos not asked again; no postcode ask; no call offer. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
 
 **Customer (only if that reply asked one more question):** Yes, there's room to get at it
 > Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
@@ -42,16 +42,16 @@ Checks: A bare thanks after the promise: one short bubble, never a repeat (rulin
 Checks: carries the quote link; 1 line on the quote; no call offer.
 
 ## Whole-conversation rules
-- The business's "we" (ruling 268); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer (ruling 269): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
+- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, get it at once. None for text-only customers or anyone who rang first.
 - Tone: friendly local Nottingham handyman (“Lovely”, “Cheers”, “No worries”).
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 
 ## Sources
 
-- Rulings and PRD: 3, 92, 167, 175, 187, 202, 90, 261, 267, 268, 269, captain-23oct, PRD-R10
+- Rulings and PRD: 3, 92, 167, 175, 187, 202, 90, 261, 268, 269, 270, captain-23oct, PRD-R10
 - Also: journey:quote-to-booking; v1:scoping-one-useful-question
 
 ## Open questions for the captain

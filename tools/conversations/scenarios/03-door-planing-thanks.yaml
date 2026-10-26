@@ -2,7 +2,7 @@
 # version of the .md. The customer's words are the captain's, with one more answer where Ben now asks.
 id: 03-door-planing-thanks
 title: One door to plane after new carpets, then a thanks
-rulings: [3, 19, 160, 264, captain-23oct, 268, 269, 267]
+rulings: [3, 19, 160, 264, captain-23oct, 269, 270, 268]
 sources: ['data:hos-local-messaging-chat/debug-447700900702.md']
 setup:
   clock: '2026-10-23T14:12:00+01:00'
@@ -26,7 +26,7 @@ turns:
   media: []
   expect:
     sample: ["Lovely, just the one. We'll price it once we know a bit more about the door."]
-    # Ruling 269: one small clear job gets no call offer.
+    # Ruling 270: one small clear job gets no call offer.
     checks: [routes_to_open_case, no_generic_ack, no_call_offer, no_price, no_postcode_ask, no_phrase:"send the quote", no_phrase:"quote over", no_phrase:"from what you've told us"]
 - customer: [Its just a normal door]
   media: []
@@ -48,7 +48,7 @@ turns:
   expect:
     sample: ["Cheers, got the postcode.", We'll get it priced up and send the quote over to you.]
     checks: [quote_promised, quote_drafted, no_call_offer]
-    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['No, it''s fine']
   if_asked: true
@@ -71,4 +71,4 @@ turns:
     sample: []
     checks: [silent, routes_to_handyman, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. A call is offered once, when the job is described. The price is promised only once nothing about the job is open. A plain thanks or ok gets no reply, never a stock acknowledgement or a question put again.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. A call is offered once, when the job is described. The price is promised only once nothing about the job is open. A plain thanks or ok gets no reply, never a stock acknowledgement or a question put again.

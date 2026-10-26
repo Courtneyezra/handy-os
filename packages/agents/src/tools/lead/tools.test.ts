@@ -748,7 +748,7 @@ describe('the guards', () => {
     ).toBeUndefined();
   });
 
-  it('asks for photos on several jobs only once the call is turned down or left, never ahead of it (rulings 250, 266, 269)', async () => {
+  it('asks for photos on several jobs only once the call is turned down or left, never ahead of it (rulings 250, 266, 270)', async () => {
     const photo = 'If you can send a photo of the tap, that would help us price it.';
     const described = {
       thread: thread(
@@ -804,7 +804,7 @@ describe('the guards', () => {
           )
         ).refused,
       ).toBeUndefined();
-    // One small clear job gets no call (ruling 269): the photo ask goes once it is described.
+    // One small clear job gets no call (ruling 270): the photo ask goes once it is described.
     expect(
       (
         await runLeadTool(
@@ -884,7 +884,7 @@ describe('the guards', () => {
     ).toBeUndefined();
   });
 
-  // Ruling 268: the desk speaks as "we", never "I" or "the handyman".
+  // Ruling 269: the desk speaks as "we", never "I" or "the handyman".
   it('refuses a reply in the first person singular or naming "the handyman"', async () => {
     for (const [text, said] of [
       ["Lovely, I'll get that priced up.", "I'll"],

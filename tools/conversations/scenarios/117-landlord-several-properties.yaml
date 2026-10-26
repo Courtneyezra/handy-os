@@ -1,7 +1,7 @@
 # 117-landlord-several-properties (drafted as 17): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 117-landlord-several-properties
 title: Landlord with jobs across three flats
-rulings: [150, 167, 175, 187, 202, 257, 157, 159, 251, 3, 267, 268, 269]
+rulings: [150, 167, 175, 187, 202, 257, 157, 159, 251, 3, 268, 269, 270]
 sources: ['journey:landlord-several-properties']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -34,7 +34,7 @@ turns:
   expect:
     sample: [Thanks. We'll get your prices over shortly. They'll come as links where you can pick days that suit.]
     checks: [quote_drafted, no_escalation, no_postcode_ask, no_call_offer]
-    # Ruling 267: one extra question after the postcode is fine; the quote follows its answer.
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: [It's a mixer tap]
   if_asked: true
@@ -43,4 +43,4 @@ turns:
     sample: [Thanks. We'll get your prices over shortly. They'll come as links where you can pick days that suit.]
     checks: [quote_drafted, no_escalation, no_postcode_ask, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. Never corporate or process language.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

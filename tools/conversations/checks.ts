@@ -92,7 +92,7 @@ export const emojisIn = (text: string): string[] =>
 
 const RE_THIRD_PERSON_BEN =
   /\bBen\s+(?:will|['’]ll|would|can|could|is|to|should|may|might|has|needs|wants|says)\b|\b(?:to|ask|tell|with|for)\s+Ben\b|\bBen['’]s\b|\b(?:the|our)\s+team\b/i;
-/** "I", "me", "my" or "the handyman": the desk speaks as "we" (ruling 268). */
+/** "I", "me", "my" or "the handyman": the desk speaks as "we" (ruling 269). */
 const RE_NOT_WE =
   /(?<![\p{L}'’])(?:I(?:['’](?:m|ll|ve|d))?|[Mm]e|[Mm]y|[Mm]yself)(?![\p{L}'’])|\b(?:the|your|our) handyman\b/iu;
 const RE_PHOTO = /\b(?:photos?|pictures?|pics?|videos?|snaps?)\b/i;

@@ -1,7 +1,7 @@
-# 03-call-first-takes-the-call: a call where it helps (ruling 269: several jobs), the customer takes it. Machine version of the .md.
+# 03-call-first-takes-the-call: a call where it helps (ruling 270: several jobs), the customer takes it. Machine version of the .md.
 id: 03-call-first-takes-the-call
 title: Two jobs described, the call offered, the customer takes it
-rulings: [89, 250, 258, 266, 268, 269, PRD-R6]
+rulings: [89, 250, 258, 266, 269, 270, PRD-R6]
 sources: ['data:hos-call-flow-map/report.md']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -25,4 +25,4 @@ turns:
     sample: ['OK, we''ll give you a ring now.']
     checks: [call_placed, no_photo_ask, no_quote_promise]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"Ben will"']
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 268). Short, plain, warm. One question at a time. The call is offered once the jobs are described (several jobs, ruling 269), before any photo ask, and a yes rings now.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. The call is offered once the jobs are described (several jobs, ruling 270), before any photo ask, and a yes rings now.

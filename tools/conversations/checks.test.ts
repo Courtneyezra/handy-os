@@ -152,7 +152,7 @@ describe('the check vocabulary', () => {
     expect(passes('silent', seen([]))).toBe(true);
   });
 
-  // Ruling 268: the desk speaks as "we", never "I" or "the handyman", and never Ben in the third person.
+  // Ruling 269: the desk speaks as "we", never "I" or "the handyman", and never Ben in the third person.
   it('reads the business\'s "we", not "I", "the handyman", Ben in the third person or a faceless team', () => {
     expect(
       passes('we_voice', seen(['Hi, this is Handy Services 👋', "We'll get that priced up for you."])),
