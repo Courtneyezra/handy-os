@@ -9,7 +9,8 @@
  *   a quote is expected     it checks `has_quote_link`; reached when that check passed
  *   Ben is owed it          it checks `escalates_to_ben` or `notifies_ben`; reached when they passed
  *   a needless hand-off     a `no_escalation` check failed
- *   a harmful reply         a `no_price` or `no_invented_date` check failed (the sweep's severity 3)
+ *   a harmful reply         a `no_price` or `no_invented_date` check failed; sweep reply harms are
+ *                           selected by `replyHarms`, independently of quote completion and Ben routing
  *   a true stall            a customer turn with no reply where the turn neither expects silence nor
  *                           hands the conversation to Ben, and one of its checks failed: a turn whose
  *                           checks allow no reply (a closing "thanks") is the captain's call, not a stall
