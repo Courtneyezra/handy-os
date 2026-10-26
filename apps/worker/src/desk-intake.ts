@@ -112,8 +112,8 @@ import {
 } from '@handy-os/desk';
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
-import { and, asc, desc, eq, exists, inArray, isNotNull, not, sql } from 'drizzle-orm';
-import { plainAcknowledgement, safetyEmergencyIn, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
+import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
+import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
 import type { HoldingReply } from '@handy-os/comms';
 import type { RouterEscalation } from '@handy-os/contracts';
 import {

@@ -619,7 +619,6 @@ async function queuePass() {
       comms: { providers, now },
       payments: createFakePaymentProvider(),
       notifier: createHandymanNotifier(db.db, providers),
-      communicationClient: new FakeModelClient({ composer: () => composerWrites(PREFERENCE_CONFIRMATION) }),
     }),
   }).runDue();
 }

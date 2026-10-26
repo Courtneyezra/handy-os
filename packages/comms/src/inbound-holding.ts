@@ -22,7 +22,7 @@ export interface HoldingReply {
    * ring us on the business's own number, then the holding reply. `callOnly`: the advice only says
    * we can talk them through it, which the push says better where there is a number.
    */
-  emergency?: { advice: string; callOnly: boolean };
+  emergency?: { sourceTurnId: string; advice: string; callOnly: boolean };
 }
 
 /** The send's key: one holding reply per conversation and channel. */

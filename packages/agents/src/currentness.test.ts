@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+  SAFETY_LINES,
   appendTurn,
   customerTurnOf,
   recordFact,
@@ -562,10 +563,11 @@ it.each([
   expect(file.job.quoteRef).toBe('quote-history');
   expect(file.held.some((h) => h.reason.startsWith('scope_changed:'))).toBe(true);
   expect(rings).toBe(0);
-  expect(gate.sent).toHaveLength(emergency ? 1 : 0);
+  expect(gate.sent).toHaveLength(emergency ? 2 : 0);
   expect(result.decision).toBe(emergency ? 'none' : 'hold');
   if (emergency) {
-    expect(gate.sent[0]!.body).toContain('We can ring you right now to talk you through it. Shall we?');
+    expect(gate.sent[0]!.body.split('\n---\n').join(' ')).toBe(SAFETY_LINES.water);
+    expect(gate.sent[1]!.body).toBe('We can ring you right now to talk you through it. Shall we?');
     expect(file.callOffer).toMatchObject({ state: 'offered', emergency: true });
     const consent = inbound(
       file,

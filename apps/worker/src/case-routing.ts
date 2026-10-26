@@ -223,7 +223,13 @@ export async function holdNotConversational(
     jobId: row.jobId,
     preparedThrough: read.length ? [turnId, ...read] : turnId,
     ...(emergency
-      ? { emergency: { advice: emergency.advice, callOnly: CALL_ONLY_ADVICE.has(emergency.kind) } }
+      ? {
+          emergency: {
+            sourceTurnId: turnId,
+            advice: emergency.advice,
+            callOnly: CALL_ONLY_ADVICE.has(emergency.kind),
+          },
+        }
       : {}),
   };
 }

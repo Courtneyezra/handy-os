@@ -5,6 +5,7 @@ import { boundedScope } from './testing';
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  EMERGENCY_UNBRIDGED_LINE,
   DEFAULT_FIXED_LINES,
   SAFETY_LINES,
   OPT_OUT_HOLD,
@@ -1099,7 +1100,14 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     const offered = await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
     expect(offered.file.callOffer?.state).toBe('offered');
     const answer = await door.message({ from: DRAMA_PHONE, text });
-    if (!ring) expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
+    if (!ring) {
+      const needsPerson = /Tomorrow would be better|At 3pm/.test(text);
+      if (needsPerson) {
+        expect(answer.received.join(' ')).toContain(DEFAULT_FIXED_LINES.callback_to_ben);
+        expect(answer.file.held.some((item) => item.exception === 'callback')).toBe(true);
+        expect(answer.file.callOffer?.state).toBe('declined');
+      } else expect(answer.received.join(' ')).toMatch(/When would suit you for a (?:quick )?call/);
+    }
     expect(ringNow).toHaveBeenCalledTimes(ring ? 1 : 0);
   });
 
@@ -1128,7 +1136,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
       text: 'Can you call me? There is a burnt socket sparking.',
     });
     expect(next.received.join(' ')).toContain(SAFETY_LINES.electrical);
-    expect(next.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    expect(next.received).toContain(EMERGENCY_UNBRIDGED_LINE);
+    expect(next.file.held.some((item) => item.exception === 'callback')).toBe(true);
   });
 
   it.each(['Just need a price please.', 'Price to remove a TV bracket please?'])(
@@ -1619,7 +1628,7 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(unsaved.callOffer).toMatchObject({ state: 'offered', offeredTurnId: first.landedTurnId });
   });
 
-  it('offers a gas safety emergency the call even beside an ordinary callback request', async () => {
+  it('sends gas safety advice separately from handing an unconfirmed callback time to a person', async () => {
     const door = offerDoor({
       models: {
         composer: ({ n, user }) =>
@@ -1638,7 +1647,8 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     });
 
     expect(third.received.join(' ')).toContain(SAFETY_LINES.gas);
-    expect(third.file.callOffer).toMatchObject({ state: 'offered', emergency: true });
+    expect(third.file.callOffer?.state).toBe('declined');
+    expect(third.received.join(' ')).toContain(DEFAULT_FIXED_LINES.callback_to_ben);
     expect(third.received.join(' ')).not.toMatch(/Wednesday 7 October/);
     expect(third.file.held.some((i) => i.exception === 'callback' && /tomorrow/.test(i.asked))).toBe(true);
   });

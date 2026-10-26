@@ -26,7 +26,6 @@ import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-c
 import type { LeadBrief, LeadCase } from '../tools/lead/types';
 import { withoutQuotePromise, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
 import type { LeadDecision } from './loop';
-import { DAILY_REPLY_CAP } from '../tools/lead';
 import type { DraftInput } from '../quoting/intake';
 import { gate } from '@handy-os/domain';
 import { DecisionArgumentValue, GATE_TAXONOMY } from '@handy-os/contracts';

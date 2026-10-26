@@ -630,11 +630,7 @@ export async function workDeskQueue(
               now: deps.now,
               ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
             });
-            if (reply.emergency) {
-              if (typeof reply.preparedThrough !== 'string')
-                throw new Error('an emergency holding reply must identify its source turn');
-              await placeEmergencyCallback(reply.preparedThrough, claim);
-            }
+            if (reply.emergency) await placeEmergencyCallback(reply.emergency.sourceTurnId, claim);
           },
         }
       : {}),
