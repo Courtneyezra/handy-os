@@ -359,9 +359,15 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
             { action: 'handyman_approves_quote', note: null, expect: noExpect() },
             n,
           );
-          if (result.turns.at(-1)?.error?.includes('no open offer')) {
+          const refused = result.turns.at(-1)?.error ?? '';
+          if (refused.includes('no open offer')) {
             result.turns.pop();
             result.errors.pop();
+          } else if (/newest quote version is approved, not a draft/.test(refused)) {
+            // A returning customer's earlier quote, approved before the conversation: nothing to approve.
+            result.turns.pop();
+            result.errors.pop();
+            approved = obs.quoteVersions;
           } else approved = after.quoteVersions;
           if (after.replies.some((r) => QUOTE_LINK.test(r.body))) result.quoteSent = true;
           const more = handedIn(result.turns.at(-1)!);
