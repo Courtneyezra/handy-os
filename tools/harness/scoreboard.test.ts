@@ -5,7 +5,7 @@ import type { CaseReport } from '@handy-os/evals';
 import type { CheckResult } from '../conversations/checks';
 import type { PathResult, ScenarioResult, TurnResult } from '../conversations/run';
 import type { PersonaResult, SweepTurn } from '../conversations/sweep/play';
-import { parseHarnessFlags } from './cli';
+import { mergeRuns, parseHarnessFlags, shardOf, type RunResults } from './cli';
 import { exportHarnessToLangfuse, harnessLangfuseEvents } from './langfuse';
 import { buildScoreboard, finishLine, goldenConversation, scoreRun, type BoardInput } from './scoreboard';
 
@@ -323,5 +323,70 @@ describe('the flags', () => {
     expect(() => parseHarnessFlags(['--sets', 'golden,nope'])).toThrow(/--sets/);
     expect(() => parseHarnessFlags(['--allow-parallel'])).toThrow(/Unknown argument/);
     expect(parseHarnessFlags(['--tier', 'live', '--max-run-gbp', '2']).spend.maxRunGbp).toBe(2);
+  });
+});
+
+describe('a gate split across jobs', () => {
+  it('takes --shard K/N at the gate only', () => {
+    expect(parseHarnessFlags(['--shard', '2/4']).shard).toEqual({ k: 2, n: 4 });
+    expect(() => parseHarnessFlags(['--shard', '5/4'])).toThrow(/K\/N/);
+    expect(() => parseHarnessFlags(['--tier', 'live', '--shard', '1/2'])).toThrow(/one guarded run/);
+    expect(() => parseHarnessFlags(['--merge', 'dir', '--shard', '1/2'])).toThrow(/only --out/);
+  });
+
+  it('splits each list into parts that are the whole list once, balanced by weight', () => {
+    const items = [9, 1, 1, 1, 5, 4, 3, 2, 2, 8];
+    const parts = [1, 2, 3].map((k) => shardOf(items, (w) => w, { k, n: 3 }));
+    expect(parts.flat().sort((a, b) => a - b)).toEqual([...items].sort((a, b) => a - b));
+    const loads = parts.map((p) => p.reduce((a, b) => a + b, 0));
+    expect(Math.max(...loads) - Math.min(...loads)).toBeLessThanOrEqual(1);
+    expect(shardOf(items, (w) => w, { k: 2, n: 3 })).toEqual(parts[1]);
+  });
+
+  const part = (k: number, n: number, over: Partial<RunResults> = {}): RunResults => ({
+    version: 1,
+    runId: `part-${k}`,
+    tier: 'gate',
+    startedAt: `2026-10-26T12:0${k}:00.000Z`,
+    endedAt: `2026-10-26T12:1${k}:00.000Z`,
+    commit: 'abc',
+    shard: { k, n },
+    golden: null,
+    sweep: null,
+    scoping: null,
+    ...over,
+  });
+
+  it('merges the parts into one run, its sets whole', () => {
+    const merged = mergeRuns(
+      [
+        part(2, 2, { sweep: { results: [persona('s002')], spentPence: 0, durationMs: 50 } }),
+        part(1, 2, {
+          sweep: { results: [persona('s001')], spentPence: 0, durationMs: 70 },
+          scoping: {
+            results: [fixture('scoping-a', true)],
+            status: 'error',
+            note: 'boom',
+            spentPence: 0,
+            durationMs: 1,
+          },
+        }),
+      ],
+      'merged',
+      null,
+    );
+    expect(merged).toMatchObject({ runId: 'merged', tier: 'gate', commit: 'abc', golden: null });
+    expect(merged.startedAt).toBe('2026-10-26T12:01:00.000Z');
+    expect(merged.endedAt).toBe('2026-10-26T12:12:00.000Z');
+    expect(merged.sweep!.results.map((r) => r.id).sort()).toEqual(['s001', 's002']);
+    expect(merged.sweep!.durationMs).toBe(70);
+    expect(merged.scoping).toMatchObject({ status: 'error', note: 'boom' });
+    expect(buildScoreboard(merged).sets.find((x) => x.set === 'sweep')!.items).toBe(2);
+  });
+
+  it('refuses a merge missing a part, or with one twice', () => {
+    expect(() => mergeRuns([part(1, 3), part(3, 3)], 'm', null)).toThrow(/each of the 3 parts once/);
+    expect(() => mergeRuns([part(1, 2), part(1, 2)], 'm', null)).toThrow(/each of the 2 parts once/);
+    expect(() => mergeRuns([], 'm', null)).toThrow(/nothing to merge/);
   });
 });

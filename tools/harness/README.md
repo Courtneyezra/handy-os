@@ -15,6 +15,7 @@ pnpm evals                                   # the gate: scripted models, free, 
 pnpm evals --only 01,s001,scoping-tap        # ids or prefixes, across the sets
 pnpm evals --sets golden,scoping --concurrency 4
 pnpm evals --only-failed eval-results/harness/<run>/scoreboard.json    # what that run left failing
+pnpm evals --shard 2/6 --out parts/2 && pnpm evals --merge parts         # the gate split, as CI runs it
 # live, on demand: the real models through the product's gateway (OpenRouter), under the spend guard
 pnpm evals --tier live --credentials /path/to/openrouter.env --max-run-gbp 20 --max-day-gbp 100 \
   --langfuse-credentials /path/to/langfuse.env
@@ -45,8 +46,9 @@ which live is held to the finish line's rates and at the gate to every customer 
   `../evals/scripted-lead.ts` play an ideal desk through the real production path, the router's
   plumbing, the lead's turn loop and tools, the guards, the gate, the quote agent's plumbing and the
   one outbound gate. What fails is the code, never the wording. It books nothing on the machine's
-  ledger and takes no lock. CI runs it on every pull request (`harness-gate` in
-  `.github/workflows/ci.yml`). What the scripted desk cannot play is named, with why, in
+  ledger and takes no lock. CI runs it on every pull request, split across six jobs
+  (`harness-gate-part`, each `--shard K/6`, balanced by how long each item takes) and merged into one
+  scoreboard by `harness-gate` (`--merge`), the check that decides (`.github/workflows/ci.yml`). What the scripted desk cannot play is named, with why, in
   `FAKE_UNPLAYABLE` (`../conversations/fake.ts`): reported on the scoreboard as outside the gate, and
   held to the bar live.
 - **Live** (`--tier live`): the model layer as the environment configures it. Use the product's
@@ -76,6 +78,7 @@ nightly cap (£20 when unset). Without a model key it says so and spends nothing
 - `scoreboard.json`: the run (`EvalScoreboard` in `@handy-os/contracts`): the finish line, each set's
   row and the twenty worst failures; `scoreboard.md`, the same to read;
 - `failures.json`: every failure, ranked, which `--only-failed` reads;
+- `results.json`: each set's results as played, which `--merge` reads back;
 - `golden/report.md` and `report.json`, `sweep/personas/*.json` and `summary.md`, and
   `scoping/scoping.report.json`: each set's own report, as its own runner writes it.
 
