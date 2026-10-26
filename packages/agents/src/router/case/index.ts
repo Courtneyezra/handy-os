@@ -194,10 +194,6 @@ async function readRoute(
   const { reading, call, error } = await readCase(input, client);
   const read: RouterIntent = reading?.intent ?? 'unclear';
   const floor = options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE;
-  // Work of ours named, then something that failed, is the model's to read when that is all the words
-  // say: a sure reading of a customer's new work stands ("you replaced my kitchen tap a while back.
-  // Now a bathroom tile has cracked, could you quote?", golden conversation 140). A complaint stated
-  // in so many words, and an unsure or failed reading, keep the belt.
   const found = caseBelts(input.text);
   const belts =
     found.complaint &&

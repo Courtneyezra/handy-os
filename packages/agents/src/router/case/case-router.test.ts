@@ -1130,6 +1130,10 @@ it('keeps a time-off attendance question on its booked-job route without escalat
 });
 
 it.each([
+  'You fitted my kitchen tap last week. It is leaking again',
+  'You fitted my kitchen tap last week. This is leaking again, could you quote?',
+  'You fitted my kitchen tap last week. The kitchen tap is leaking, can you replace it?',
+  'You fitted my kitchen tap last week. Now a bathroom tile has cracked.',
   'The shelf you put up has fallen down, I want it redone',
   'Hi, you replaced my kitchen tap a while back and it has cracked.',
   'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',

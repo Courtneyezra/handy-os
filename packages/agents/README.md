@@ -557,7 +557,8 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
 - **Belts.** A complaint, safety or legal content and an urgent job are read in code from the
   message's own words (`belts.ts`). A belt raises `complaint` over another customer intent and urgency to its own level.
   A confident customer-intent reading can dismiss an implied complaint that only names earlier
-  work and a later failure; an explicitly stated complaint, or an unsure or failed reading, keeps
+  work and a later sentence naming a different item that failed and asking for new work;
+  a failure of the same item, an explicitly stated complaint, or an unsure or failed reading, keeps
   the complaint belt. Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), including the
   ordinary jobs a belt must not fire on (weather, the name Sue, insurance liability questions and
   positive attendance). The same outcome table covers contextual legal threats, including an

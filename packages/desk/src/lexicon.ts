@@ -83,8 +83,8 @@ const NOT_TO_THIRD = String.raw`(?!\s+(?:to|with|against|from)\s+(?:the\s+|my\s+
  * Work we did, named as ours, then something failed within a few words: "the shelf you put up has
  * fallen down". It reads past a full stop, so "you replaced my kitchen tap a while back. Now a
  * bathroom tile has cracked" matches too, though the tile is new work (golden conversation 140):
- * across a sentence, it is the model's to read (`RE_COMPLAINT_STATED`, the case router's
- * `complaintStated`). Within one sentence ("you replaced my kitchen tap a while back and it has
+ * across a sentence, only a different named item with a new-work request is the model's to read
+ * (`statedComplaintMatch`, the case router's `complaintStated`). Within one sentence ("you replaced my kitchen tap a while back and it has
  * cracked") it is a complaint in so many words.
  */
 const ourWorkFailed = (gap: string) =>
@@ -128,6 +128,32 @@ export const RE_COMPLAINT_STATED = new RegExp(
   ].join('|'),
   'im',
 );
+
+export function statedComplaintMatch(text: string): string | null {
+  const stated = RE_COMPLAINT_STATED.exec(text);
+  if (stated) return stated[0];
+  for (const failure of text.matchAll(new RegExp(OUR_WORK_FAILED, 'gim'))) {
+    const before = text.slice(0, failure.index);
+    const boundary = Math.max(...['.', '?', '!', '\n'].map((mark) => before.lastIndexOf(mark)));
+    const sentence = text.slice(boundary + 1).split(/[.?!\n]/)[0]!;
+    const subject =
+      /^\s*(?:now\s+)?(?:a|an|the|my|our)\s+([a-z]+(?:\s+[a-z]+){0,3}?)\s+(?:has|have|is|are|keeps)\b/i.exec(
+        sentence,
+      );
+    const earlier = before.slice(0, boundary);
+    const item = subject?.[1]?.split(/\s+/).at(-1);
+    const different =
+      item &&
+      !/\b(?:it|this|that|they)\b/i.test(subject![1]!) &&
+      !new RegExp(String.raw`\b${item}\b`, 'i').test(earlier);
+    const requested =
+      /\b(?:quote|price|(?:could|can|would) you|need\b[^.?!\n]*\b(?:doing|fitting|replacing))\b/i.test(
+        sentence,
+      );
+    if (!different || !requested) return failure[0];
+  }
+  return null;
+}
 
 export function complaintMatch(text: string): string | null {
   const m = RE_COMPLAINT.exec(text);

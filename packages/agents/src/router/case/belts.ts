@@ -14,7 +14,7 @@
  */
 import {
   RE_COMPLAINT,
-  RE_COMPLAINT_STATED,
+  statedComplaintMatch,
   RE_REFUND,
   regulatedMatch,
   type SafetyEmergencyKind,
@@ -69,13 +69,10 @@ export interface CaseBelts {
   urgency: { level: Exclude<UrgencyLevel, 'none'>; words: string } | null;
 }
 
-/**
- * Whether the words state a complaint in so many words, beyond naming work of ours and then something
- * that failed ("you replaced my tap a while back. Now a tile has cracked"): that alone is the model's
- * to read, a stated complaint never is.
- */
 export function complaintStated(text: string): boolean {
-  return [RE_REFUND, RE_COMPLAINT_STATED, ...COMPLAINT].some((pattern) => pattern.test(text));
+  return (
+    statedComplaintMatch(text) !== null || [RE_REFUND, ...COMPLAINT].some((pattern) => pattern.test(text))
+  );
 }
 
 /** Every belt over one message's words. */
