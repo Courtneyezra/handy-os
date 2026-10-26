@@ -86,6 +86,8 @@ const worker = (client: FakeModelClient): DeskWorkerDeps => ({
 });
 
 async function writesIn(from: string, body: string) {
+  // Each new message follows the previous reply, even with the frozen test clock.
+  clock += 1_000;
   const arrived = await receiveMessage(
     t.db,
     business,
