@@ -169,7 +169,8 @@ turns:
       checks: [one_reply, single_case, quote_promised, quote_drafted, quote_lines:1]
   - action: handyman_approves_quote
     expect:
-      checks: [one_reply, has_quote_link, quote_lines:1]
+      # Two sends: his name as he takes the job (ruling 272), then the quote link.
+      checks: [has_quote_link, quote_lines:1, 'says_any:"taking your job"']
 global_checks: [we_voice, judge_min:4]
 judge: Friendly.
 `,
@@ -308,7 +309,10 @@ judge: Friendly.
   expect(exit).toBe(0);
   // The photo reached the lead agent as the scenario described it, through the media path.
   expect(leadSaw).toContain('A bare plasterboard wall above a desk.');
-  expect(second!.replies[0]).toMatch(/\/q\/[A-Za-z0-9_-]+/);
+  expect(second!.replies).toEqual([
+    "Good news, Test's taking your job and will be in touch shortly.",
+    expect.stringMatching(/\/q\/[A-Za-z0-9_-]+/),
+  ]);
   expect(existsSync(join(root, 'guard', 'spend.jsonl'))).toBe(true);
 }, 300_000);
 
