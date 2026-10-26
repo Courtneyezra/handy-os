@@ -372,6 +372,31 @@ describe('routing a message to a case', () => {
     expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
   });
 
+  it('scopes an isolated electrical damage update despite an emergency model reading, keeping the urgent card without a hold', async () => {
+    const phone = mobile();
+    const client = models(() => reading({ urgency: 'emergency' }));
+    const arrived = await writesIn(phone, 'There is a burning smell from the socket in the kitchen');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(words(sentTo(phone))).toBe(`${SAFETY_LINES.electrical} ${ringUsLineText(business.businessPhone)}`);
+    const cardsOf = async () =>
+      (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope)))
+        .filter((e) => e.conversationId === arrived.conversationId)
+        .map((e) => ({ kind: e.kind, reason: e.reason }));
+    expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
+    const heldOn = async () =>
+      (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!.file.held;
+    expect(await heldOn()).toEqual([]);
+
+    await writesIn(
+      phone,
+      "Power's off at the fuse box. The plaster round the socket is scorched and cracked too",
+    );
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    expect(await heldOn()).toEqual([]);
+    expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
+  });
+
   it('an emergency by SMS gets the safety line, the push to ring us and the pointer to WhatsApp, with Ben’s card on top (ruling 273)', async () => {
     const phone = mobile();
     const client = models();

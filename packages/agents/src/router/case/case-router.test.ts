@@ -821,13 +821,15 @@ describe('routeCase', () => {
   // confidence before the desk could hold the price. The only quoted or booked case is carried on too,
   // at any age; a complaint or urgent words still go to Ben.
   it.each([
+    ['a ready case with a sent quote', open('case:ready', 'replace decking', 'ready', 240), 'new_enquiry'],
+    ['a ready case of unknown age', open('case:ready', 'replace decking', 'ready'), 'new_enquiry'],
     ['a sent quote', open('case:deck', 'replace rotten decking boards', 'quoted', 72), 'quote_followup'],
     ['a booked job', open('case:fence', 'replace two fence panels', 'booked', 240), 'booked_job'],
   ])(
     'the customer of the only case carries on with %s, whatever the reading guessed',
     async (_, theCase, routed) => {
       for (const [intent, confidence] of [
-        ['unclear', 0.5],
+        ['unclear', 0.35],
         ['supplier_or_spam', 0.8],
       ] as const) {
         const client = new FakeModelClient({ router: () => reading({ intent, confidence }) });
@@ -1217,4 +1219,34 @@ it('the baseline complaint override leaves new work beside our earlier work to t
   expect(route.belts.complaint).toBeNull();
   expect(route.intent).toBe('new_enquiry');
   expect(route.escalations).toEqual([]);
+});
+
+it('scopes isolated electrical damage after safety advice, preserving fresh danger', async () => {
+  const electrical = {
+    ...open('case:socket', 'socket and plaster damage', 'scoping', 1),
+    recent: [
+      { from: 'customer' as const, words: "There's a burning smell from a socket in the kitchen" },
+      {
+        from: 'us' as const,
+        words:
+          "Please keep everyone away from it and, if it's safe to, switch the power off at the fuse box now.",
+      },
+    ],
+  };
+  const text = "Power's off at the fuse box. The plaster round the socket is scorched and cracked too";
+  const client = new FakeModelClient({
+    router: () => reading({ urgency: 'emergency', case_id: electrical.ref }),
+  });
+  expect(await routeCase(input(text, { openCases: [electrical] }), client)).toMatchObject({
+    caseId: electrical.ref,
+    urgency: 'none',
+    escalations: [],
+    toHuman: false,
+  });
+  for (const extra of [' The socket is sparking', ' I smell gas', ' My solicitor says you are liable']) {
+    expect(
+      (await routeCase(input(text + extra, { openCases: [electrical] }), client)).escalations.length,
+    ).toBeGreaterThan(0);
+  }
+  expect((await routeCase(input(text), client)).escalations).toContain('urgent');
 });
