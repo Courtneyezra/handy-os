@@ -11,11 +11,13 @@
  * Everyone is invented, on Ofcom's drama numbers.
  */
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import {
   beginInboundCall,
+  callFile,
   noteBridgeRecording,
   onBridgeAccepted,
   onInboundDialEnded,
@@ -32,7 +34,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createCaseFile, listOpenExceptions, openEnquiryJob } from '@handy-os/desk';
+import { createCaseFile, listOpenExceptions, openEnquiryJob, openCaseFileOf, hasRung } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
@@ -296,9 +298,60 @@ describe('after a customer rings in', () => {
     const card = (await cards(customer.conversationId)).find((c) => c.reason === 'call_on_handyman_job');
     expect(card).toMatchObject({ jobId: customer.jobIds[0] });
     expect(card?.context).toMatchObject({ callTurnId: expect.any(String) });
+    if (card?.kind !== 'held') throw new Error('missing held call card');
+    const [callTurn] = await t.admin<{ body: string }>('select body from turns where id=$1', [
+      card!.context.callTurnId,
+    ]);
+    expect(callTurn!.body).toBe(recording ? words : '');
     expect(sentTo(customer.phone)).toEqual([]);
     await setTestSetting(t.db, business, 'call.recording', true, now());
   });
+
+  it.each([false, true])(
+    'keeps call offers available while Ben rings without accepting, live notes=%s',
+    async (notes) => {
+      const phone = mobile();
+      const call = await ring(phone);
+      if (notes)
+        await withBusiness(t.db, business, async (scope) => {
+          const [bridge] = await scope.tx
+            .select()
+            .from(schema.bridgeCalls)
+            .where(eq(schema.bridgeCalls.id, call.id));
+          const held = await callFile(scope, bridge!);
+          expect(held!.file.parties[0]!.alreadyRung).toBe(false);
+          expect(hasRung(held!.file, held!.file.parties[0]!)).toBe(false);
+        });
+      await writes(phone, 'Hi, can you fix a tap?');
+      tick(10_000);
+      await work();
+      const [party] = await t.admin<{ customer_party_id: string }>(
+        'select customer_party_id from bridge_calls where id=$1',
+        [call.id],
+      );
+      const held = await withBusiness(t.db, business, (scope) =>
+        openCaseFileOf(scope, party!.customer_party_id),
+      );
+      expect(held).not.toBeNull();
+      expect(held!.file.parties[0]!.alreadyRung).toBe(false);
+      expect(hasRung(held!.file, held!.file.parties[0]!)).toBe(false);
+      await onInboundDialEnded(
+        t.db,
+        business,
+        call.id,
+        'business',
+        { dialStatus: 'completed', dialCallSid: null, durationSeconds: 30 },
+        deps(),
+      );
+      tick(10 * 60_000);
+      await writes(phone, 'Can we talk?');
+      tick(10_000);
+      const before = offers.length;
+      await work();
+      expect(offers.slice(before).length).toBeGreaterThan(0);
+      expect(offers.slice(before).join('\n')).not.toContain('they have already spoken to you');
+    },
+  );
 
   it('never asks "Which job is this about?" after a call Ben took that names neither case', async () => {
     const customer = await withCases(['tap repair', 'fence repair'], false);

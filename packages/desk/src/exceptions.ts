@@ -190,9 +190,14 @@ export async function raiseException<K extends ExceptionKind>(
   const open = await findOpen(scope, input.key);
   if (open) {
     if (
-      (input.kind === 'payout_failed' || input.kind === 'anomaly') &&
-      (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))
+      ((input.kind === 'payout_failed' || input.kind === 'anomaly') &&
+        (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))) ||
+      (input.kind === 'held' &&
+        input.reason === 'call_on_handyman_job' &&
+        open.reason === input.reason &&
+        open.jobId !== jobId)
     ) {
+      const updatedJobId = input.kind === 'held' ? jobId : open.jobId;
       const [changes] = await scope.tx
         .select({ n: sql<number>`count(*)::int` })
         .from(events)
@@ -205,7 +210,7 @@ export async function raiseException<K extends ExceptionKind>(
         );
       await scope.tx
         .update(exceptions)
-        .set({ reason: input.reason, context })
+        .set({ reason: input.reason, context, jobId: updatedJobId })
         .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, open.id)));
       await appendEvent(scope, {
         type: 'exception.context_changed',
@@ -216,7 +221,14 @@ export async function raiseException<K extends ExceptionKind>(
         occurredAt: input.at ?? new Date(),
         ...(open.jobId ? { jobId: open.jobId } : {}),
       });
-      return toOpen({ ...open, kind: input.kind, reason: input.reason, context, assignee: open.assignee });
+      return toOpen({
+        ...open,
+        kind: input.kind,
+        reason: input.reason,
+        context,
+        jobId: updatedJobId,
+        assignee: open.assignee,
+      });
     }
     return toOpen({ ...open, kind: input.kind, assignee: open.assignee });
   }

@@ -205,6 +205,7 @@ describe('outside call hours', () => {
     expect(call.twiml).not.toContain('<Dial');
     expect(said(call.twiml)).toContain("We're closed now, we'll ring you back on Monday from 8am.");
     expect(call.twiml).toContain('<Record ');
+    await onInboundDialEnded(t.db, business, call.bridge.id, 'business', ended('completed'), deps());
     const cards = await openCards(call.bridge.conversation_id);
     expect(cards.map((c) => c.reason)).toEqual(['call_task']);
     expect(cards[0]).toMatchObject({ key: exceptionKey.callTask(call.bridge.conversation_id!) });

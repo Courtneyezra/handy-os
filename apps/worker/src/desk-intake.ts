@@ -1508,19 +1508,17 @@ async function hasRungBefore(scope: BusinessScope, conversationId: string): Prom
         eq(turns.conversationId, conversationId),
         eq(turns.channel, 'call'),
         eq(turns.direction, 'inbound'),
-        not(
-          exists(
-            scope.tx
-              .select({ id: bridgeCalls.id })
-              .from(bridgeCalls)
-              .where(
-                and(
-                  eq(bridgeCalls.businessId, turns.businessId),
-                  eq(bridgeCalls.turnId, turns.id),
-                  inArray(bridgeCalls.status, ['missed', 'customer_missed']),
-                ),
+        exists(
+          scope.tx
+            .select({ id: bridgeCalls.id })
+            .from(bridgeCalls)
+            .where(
+              and(
+                eq(bridgeCalls.businessId, turns.businessId),
+                eq(bridgeCalls.turnId, turns.id),
+                inArray(bridgeCalls.status, ['connected', 'completed']),
               ),
-          ),
+            ),
         ),
       ),
     )

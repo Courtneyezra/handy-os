@@ -14,7 +14,7 @@
  * and it stays where the bridge put it. Ben's own outbound calls are placed from a case, so they are
  * not routed again.
  */
-import { attributeTurnToJob, holdForWhichJob, liveJobsOf } from '@handy-os/comms';
+import { attributeTurnToJob, holdForWhichJob, liveJobsOf, reconcileInboundCallCard } from '@handy-os/comms';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { raiseCallTask } from '@handy-os/scheduling';
 import { NOT_A_CUSTOMER_ROLES, openCaseFilesOf, raiseException, type Role } from '@handy-os/desk';
@@ -115,6 +115,7 @@ export async function routeCallTurn(
         jobId: row.jobId,
       });
     }
+    await reconcileInboundCallCard(scope, turnId, row.jobId, now);
     if (decided.escalations.length)
       return { kind: 'held', partyId: row.partyId, jobIds: [row.jobId], ask: false };
     return { kind: 'case', jobId: row.jobId, fresh: false };
@@ -168,6 +169,7 @@ export async function routeCallTurn(
           occurredAt: now,
         });
       }
+      await reconcileInboundCallCard(scope, turnId, null, now);
       await holdForWhichJob(scope, { turnIds: [turnId], jobIds: candidates, by: CASE_ROUTER });
     }
     if (routed.escalations.length)
@@ -227,6 +229,7 @@ export async function routeCallTurn(
     // A new case's job is opened with its case file, which takes the turn then (call-facts.ts).
     if (jobId) await attributeTurnToJob(scope, { turnId, jobId, by: CASE_ROUTER, selected: true });
   }
+  await reconcileInboundCallCard(scope, turnId, jobId, now);
   return { kind: 'case', jobId, fresh };
 }
 

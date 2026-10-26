@@ -1,4 +1,3 @@
-import { liveJobsOf } from './live-jobs';
 import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
 /**
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
@@ -34,7 +33,7 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  */
 import { randomUUID } from 'node:crypto';
 import { callHoursReopen, nextCallbackSlots, outOfCallHours, raiseCallTask } from '@handy-os/scheduling';
-import { ensureBridgeTurn, storedCallFile } from './call-facts';
+import { ensureBridgeTurn, storedCallFile, reconcileInboundCallCard } from './call-facts';
 import {
   exceptionKey,
   systemActor,
@@ -1724,26 +1723,7 @@ async function finishConnected(
         { ...finished, conversationId: finished.conversationId, turnId: completed?.turnId ?? null },
         now,
       );
-    if (
-      completed?.turnId &&
-      finished.direction === 'inbound' &&
-      !finished.contractorPartyId &&
-      finished.customerPartyId &&
-      finished.conversationId &&
-      finished.jobId &&
-      (await liveJobsOf(scope, finished.customerPartyId, true)).some((job) => job.jobId === finished.jobId)
-    )
-      await raiseException(scope, {
-        kind: 'held',
-        reason: 'call_on_handyman_job',
-        context: { callTurnId: completed.turnId },
-        key: `call_on_handyman_job:${finished.id}`,
-        jobId: finished.jobId,
-        conversationId: finished.conversationId,
-        urgency: 70,
-        by: BRIDGE,
-        at: now,
-      });
+    if (completed?.turnId) await reconcileInboundCallCard(scope, completed.turnId, finished.jobId, now);
     if (completed?.turnId)
       await appendEvent(scope, {
         type: 'turn.call_completed',
