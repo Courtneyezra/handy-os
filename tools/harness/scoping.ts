@@ -38,7 +38,9 @@ export function scopingFixtures(only: readonly string[]): { fixtures: ScopingFix
   };
 }
 
-export async function playScoping(o: ScopingOptions): Promise<{ cases: CaseReport[]; stopped: string | null }> {
+export async function playScoping(
+  o: ScopingOptions,
+): Promise<{ cases: CaseReport[]; stopped: string | null }> {
   const { fixtures, problems } = scopingFixtures(o.only);
   if (problems.length) throw new Error(`the scoping fixtures do not load: ${problems.join('; ')}`);
   const tools = recordedTools();

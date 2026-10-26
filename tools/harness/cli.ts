@@ -25,7 +25,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { enableSpendMeter, modelLayer, type ModelClient } from '@handy-os/agents';
-import { EVAL_SETS, EvalFailure, hasModelKey, modelKeyEnv, type EvalSet, type EvalTier } from '@handy-os/contracts';
+import {
+  EVAL_SETS,
+  EvalFailure,
+  hasModelKey,
+  modelKeyEnv,
+  type EvalSet,
+  type EvalTier,
+} from '@handy-os/contracts';
 import {
   beginGuard,
   EXIT_SPEND,
@@ -115,7 +122,8 @@ export function parseHarnessFlags(args: readonly string[]): HarnessFlags {
     };
     const whole = (name: string, min: number, max: number) => {
       const n = Number(value());
-      if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name} is a whole number from ${min} to ${max}`);
+      if (!Number.isInteger(n) || n < min || n > max)
+        throw new Error(`${name} is a whole number from ${min} to ${max}`);
       return n;
     };
     if ((k === '--max-run-gbp' || k === '--max-day-gbp') && takeSpendFlag(k, value, f.spend)) continue;
@@ -156,7 +164,10 @@ export function failedIn(scoreboardPath: string): Record<EvalSet, string[]> {
 function commitOf(): string | null {
   if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
   try {
-    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', ['rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
   } catch {
     return null;
   }
@@ -171,7 +182,10 @@ export interface HarnessRuntime {
   log?: (line: string) => void;
 }
 
-export async function harnessMain(args = process.argv.slice(2), runtime: HarnessRuntime = {}): Promise<number> {
+export async function harnessMain(
+  args = process.argv.slice(2),
+  runtime: HarnessRuntime = {},
+): Promise<number> {
   const log = runtime.log ?? console.log;
   const env = runtime.env ?? process.env;
   const flags = parseHarnessFlags(args);
@@ -187,11 +201,12 @@ export async function harnessMain(args = process.argv.slice(2), runtime: Harness
   const pick = (set: EvalSet, id: string) =>
     (!flags.only.length || flags.only.some((o) => id.startsWith(o))) && (!failed || failed[set].includes(id));
   const wants = (set: EvalSet) => flags.sets.includes(set) && (!failed || failed[set].length > 0);
-  const scenarios = wants('golden')
-    ? goldenScenarios([]).filter((s) => pick('golden', s.id))
-    : [];
+  const scenarios = wants('golden') ? goldenScenarios([]).filter((s) => pick('golden', s.id)) : [];
   const personas = wants('sweep')
-    ? PERSONAS.filter((p) => pick('sweep', p.id)).slice(0, flags.sweepLimit ?? (live ? LIVE_SWEEP_DEFAULT : PERSONAS.length))
+    ? PERSONAS.filter((p) => pick('sweep', p.id)).slice(
+        0,
+        flags.sweepLimit ?? (live ? LIVE_SWEEP_DEFAULT : PERSONAS.length),
+      )
     : [];
   const fixtures = wants('scoping') ? scopingFixtures([]).fixtures.filter((f) => pick('scoping', f.id)) : [];
   if (!scenarios.length && !personas.length && !fixtures.length) {
@@ -226,7 +241,9 @@ export async function harnessMain(args = process.argv.slice(2), runtime: Harness
   const capPence = Math.round((spend.maxRunGbp ?? 5) * 100);
   if (live) {
     const spent = messagingSpentPence(runtime.ledgerDir ?? spendDir());
-    log(`messaging budget: ${gbp(spent)} of ${gbp(MESSAGING_BUDGET.pence)} spent since ${MESSAGING_BUDGET.since}`);
+    log(
+      `messaging budget: ${gbp(spent)} of ${gbp(MESSAGING_BUDGET.pence)} spent since ${MESSAGING_BUDGET.since}`,
+    );
     if (spent + capPence > MESSAGING_BUDGET.pence) {
       log(
         `REFUSED: the messaging budget has ${gbp(MESSAGING_BUDGET.pence - spent)} left, less than this run's ${gbp(capPence)} cap. Nothing was driven.`,
@@ -367,9 +384,9 @@ export async function harnessMain(args = process.argv.slice(2), runtime: Harness
     }
   };
 
-  let golden: SetRun<ScenarioResult> | null = null;
-  let sweep: SetRun<PersonaResult> | null = null;
-  let scoping: SetRun<CaseReport> | null = null;
+  let golden: SetRun<ScenarioResult> | null;
+  let sweep: SetRun<PersonaResult> | null;
+  let scoping: SetRun<CaseReport> | null;
   try {
     [golden, sweep, scoping] = await Promise.all([goldenRun(), sweepRun(), scopingRun()]);
   } finally {
@@ -405,11 +422,15 @@ export async function harnessMain(args = process.argv.slice(2), runtime: Harness
   if (langfuseEnv.LANGFUSE_PUBLIC_KEY)
     try {
       log(
-        await exportHarnessToLangfuse(board, {
-          golden: golden?.results ?? [],
-          sweep: sweep?.results ?? [],
-          scoping: scoping?.results ?? [],
-        }, langfuseEnv),
+        await exportHarnessToLangfuse(
+          board,
+          {
+            golden: golden?.results ?? [],
+            sweep: sweep?.results ?? [],
+            scoping: scoping?.results ?? [],
+          },
+          langfuseEnv,
+        ),
       );
     } catch (error) {
       log(`Langfuse: not sent (${errored(error)})`);

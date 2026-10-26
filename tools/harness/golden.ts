@@ -31,9 +31,12 @@ export interface GoldenOptions {
 }
 
 /** The scenarios to play, and the files that did not read as one. */
-export const goldenScenarios = (only: readonly string[], dir = SCENARIOS_DIR) => loadScenarios(dir, [...only]);
+export const goldenScenarios = (only: readonly string[], dir = SCENARIOS_DIR) =>
+  loadScenarios(dir, [...only]);
 
-export async function playGolden(o: GoldenOptions): Promise<{ report: RunReport; results: ScenarioResult[] }> {
+export async function playGolden(
+  o: GoldenOptions,
+): Promise<{ report: RunReport; results: ScenarioResult[] }> {
   const loaded = goldenScenarios(o.only, o.dir);
   const report: RunReport = {
     runId: o.runId,

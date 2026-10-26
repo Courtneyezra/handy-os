@@ -9,8 +9,17 @@ import { parseHarnessFlags } from './cli';
 import { exportHarnessToLangfuse, harnessLangfuseEvents } from './langfuse';
 import { buildScoreboard, finishLine, goldenConversation, scoreRun, type BoardInput } from './scoreboard';
 
-const check = (name: string, pass = true): CheckResult => ({ check: name, pass, detail: pass ? null : 'why' });
-const turn = (n: number, checks: CheckResult[], replies = ['Hi, Ben here.'], customer = ['Hi']): TurnResult => ({
+const check = (name: string, pass = true): CheckResult => ({
+  check: name,
+  pass,
+  detail: pass ? null : 'why',
+});
+const turn = (
+  n: number,
+  checks: CheckResult[],
+  replies = ['Hi, Ben here.'],
+  customer = ['Hi'],
+): TurnResult => ({
   n,
   replayed: false,
   customer,
@@ -151,10 +160,17 @@ describe('the finish line', () => {
     const rest = { reachedBen: false, needlessBen: false, harmful: false, stalled: false };
     const many = Array.from({ length: 9 }, (_, i) => ({ ...ok, ...rest, id: `s${i}` }));
     expect(finishLine([...many, { ...ok, ...rest, id: 'miss', quoteReached: false }]).pass).toBe(true);
-    const twoMissed = [...many.slice(0, 8), ...['a', 'b'].map((id) => ({ ...ok, ...rest, id, quoteReached: false }))];
+    const twoMissed = [
+      ...many.slice(0, 8),
+      ...['a', 'b'].map((id) => ({ ...ok, ...rest, id, quoteReached: false })),
+    ];
     expect(finishLine(twoMissed).rows[0]).toMatchObject({ n: 8, of: 10, rate: 0.8, pass: false });
     expect(finishLine([{ ...ok, ...rest, stalled: true }]).rows[1]!.pass).toBe(false);
-    expect(finishLine([{ ...ok, ...rest, owedBen: true }]).rows[4]).toMatchObject({ n: 0, of: 1, pass: false });
+    expect(finishLine([{ ...ok, ...rest, owedBen: true }]).rows[4]).toMatchObject({
+      n: 0,
+      of: 1,
+      pass: false,
+    });
     expect(finishLine([]).pass).toBe(true);
   });
 });
@@ -256,7 +272,9 @@ describe('the run in Langfuse', () => {
     const runScores = events
       .filter((e) => e.type === 'score-create' && (e.body as { traceId: string }).traceId === board.runId)
       .map((e) => (e.body as { name: string }).name);
-    expect(runScores).toEqual(expect.arrayContaining(['pass', 'finish_line', 'quotes_reached', 'golden_pass_rate']));
+    expect(runScores).toEqual(
+      expect.arrayContaining(['pass', 'finish_line', 'quotes_reached', 'golden_pass_rate']),
+    );
     const text = JSON.stringify(events);
     expect(text).not.toContain('Ben here');
     expect(text).not.toContain('customer: Hi');

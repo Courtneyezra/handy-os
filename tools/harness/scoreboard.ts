@@ -95,7 +95,10 @@ export function sweepConversation(r: PersonaResult): Conversation {
 const share = (n: number, of: number) => (of ? Math.round((n / of) * 1000) / 1000 : null);
 
 /** The five measures and their bars, over every conversation played. */
-export function finishLine(conversations: readonly Conversation[]): { pass: boolean; rows: EvalMeasureRow[] } {
+export function finishLine(conversations: readonly Conversation[]): {
+  pass: boolean;
+  rows: EvalMeasureRow[];
+} {
   const quoteable = conversations.filter((c) => c.quoteExpected);
   const reached = quoteable.filter((c) => c.quoteReached).length;
   const neverBen = conversations.filter((c) => !c.owedBen);
