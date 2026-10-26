@@ -82,7 +82,7 @@ Conversation \`16fc4d2a-6232-4dd8-ac18-e5d9f7c64750\`.
 
 const dirs: string[] = [];
 const tempDir = () => {
-  const dir = mkdtempSync(join(tmpdir(), 'from-bench-'));
+  const dir = mkdtempSync(join(tmpdir(), 'from-bench-fixture'));
   dirs.push(dir);
   return dir;
 };
@@ -530,4 +530,143 @@ describe('explicit names in every case', () => {
     expect(output).not.toBe('');
     expect((lines.join('\n') + output).toLowerCase()).not.toMatch(/qorvin|zindle/);
   });
+});
+
+describe('shared Unicode identity detectors', () => {
+  const introductions = [
+    'my name is qorvin zindle',
+    'my name is Łorvin Żindle',
+    "I'm called Łorvin Żindle",
+    'I am Łorvin Żindle.',
+    "I'm Łorvin Żindle, can you help?",
+    'this is Łorvin Żindle speaking',
+    "it's Łorvin Żindle here",
+    'Łorvin Żindle here',
+    'Thanks, Łorvin Żindle',
+    'Hi Łorvin Żindle, can you help?',
+  ];
+
+  it.each(introductions)('rewrites and scans %s', (text) => {
+    for (const original of [text, text.toLowerCase(), text.toUpperCase()]) {
+      expect(scanForLeftovers(original).some((item) => item.kind === 'name')).toBe(true);
+      const rewritten = rewriteDetails(original, newRewriteState());
+      expect(rewritten.toLowerCase()).not.toMatch(/qorvin|zindle|łorvin|żindle/);
+      expect(scanForLeftovers(rewritten)).toEqual([]);
+    }
+  });
+
+  it.each([
+    "My socket is cracked. It's sparking badly.",
+    "I'm looking for a plumber.",
+    'This is leaking badly.',
+    'Hi, my kitchen tap is dripping.',
+    'Thanks for getting in touch.',
+  ])('preserves the job description: %s', (text) => {
+    expect(rewriteDetails(text, newRewriteState())).toBe(text);
+    expect(scanForLeftovers(text)).toEqual([]);
+  });
+
+  it('learns Unicode contact names and replaces standalone mentions', () => {
+    const state = newRewriteState();
+    learnFieldName('Łorvin Żindle', state);
+    expect(rewriteDetails('Łorvin Żindle needs a tap fixed', state)).toBe('Amira Testwell needs a tap fixed');
+    expect(scanForLeftovers('ŁORVIN ŻINDLE', ['Łorvin Żindle']).some((l) => l.kind === 'name')).toBe(true);
+  });
+
+  it.each(['I live on', 'I live at', "I'm on", 'address is', ''])(
+    'rewrites and scans unnumbered Unicode streets after %s',
+    (prefix) => {
+      for (const address of ['rosewood avenue', 'Łąkowa street', '14 rosewood avenue']) {
+        const text = [prefix, address].filter(Boolean).join(' ');
+        expect(scanForLeftovers(text).some((l) => l.kind === 'address')).toBe(true);
+        const rewritten = rewriteDetails(text, newRewriteState());
+        expect(rewritten.toLowerCase()).not.toMatch(/rosewood|łąkowa/);
+        expect(scanForLeftovers(rewritten)).toEqual([]);
+      }
+    },
+  );
+
+  it.each(['scenario', 'persona'] as const)(
+    'writes synthetic details and preserves safety as %s',
+    async (as) => {
+      const dir = tempDir();
+      const file = join(dir, 'bench-2026-10-26.md');
+      const message =
+        "my name is Łorvin Żindle. I live on rosewood avenue. My socket is cracked. It's sparking badly.";
+      writeFileSync(file, EXPORT.replace('Hi, my kitchen tap is dripping.', message));
+      const lines: string[] = [];
+      expect(
+        await fromBenchMain(
+          [
+            file,
+            '--conversation',
+            '1',
+            '--as',
+            as,
+            '--dir',
+            dir,
+            '--personas',
+            join(dir, 'personas.json'),
+            '--write',
+          ],
+          (line) => lines.push(line),
+        ),
+      ).toBe(0);
+      const output = readdirSync(dir)
+        .filter((name) => name !== 'bench-2026-10-26.md')
+        .map((name) => readFileSync(join(dir, name), 'utf8'))
+        .join('\n');
+      expect((output + lines.join('\n')).toLowerCase()).not.toMatch(/łorvin|żindle|rosewood/);
+      expect(output).toContain("My socket is cracked. It's sparking badly.");
+    },
+  );
+
+  it.each(['scenario', 'persona'] as const)('accepts operator-supplied addresses as %s', async (as) => {
+    const dir = tempDir();
+    const file = join(dir, 'bench-2026-10-26.md');
+    writeFileSync(
+      file,
+      EXPORT.replace('Hi, my kitchen tap is dripping.', 'The tap at Łorvin House is dripping.'),
+    );
+    const lines: string[] = [];
+    expect(
+      await fromBenchMain(
+        [
+          file,
+          '--conversation',
+          '1',
+          '--as',
+          as,
+          '--dir',
+          dir,
+          '--personas',
+          join(dir, 'personas.json'),
+          '--addresses',
+          'Łorvin House',
+          '--write',
+        ],
+        (line) => lines.push(line),
+      ),
+    ).toBe(0);
+    const output = readdirSync(dir)
+      .filter((name) => name !== 'bench-2026-10-26.md')
+      .map((name) => readFileSync(join(dir, name), 'utf8'))
+      .join('\n');
+    expect((output + lines.join('\n')).toLowerCase()).not.toContain('łorvin house');
+    expect(output).toContain('12 Testing Road');
+  });
+});
+
+it.each(['scenario', 'persona'] as const)('rejects supplied addresses remaining in %s metadata', (as) => {
+  const converted = convert({
+    markdown: EXPORT,
+    fileName: 'ŁORVIN HOUSE-2026-10-26.md',
+    conversation: 1,
+    as,
+    title: 'Tap at ŁORVIN HOUSE',
+    addresses: ['Łorvin House'],
+    scenariosDir: tempDir(),
+    personasFile: join(tempDir(), 'personas.json'),
+  });
+  expect(converted.leftovers.some((item) => item.kind === 'address')).toBe(true);
 });

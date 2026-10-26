@@ -1,6 +1,6 @@
 /**
  * `pnpm evals:from-bench <export.md> --conversation <N> --as scenario|persona [--id <slug>]
- * [--title "..."] [--names "name,name"] [--write]`: a bench conversation made into a golden scenario or a sweep persona the
+ * [--title "..."] [--names "name,name"] [--addresses "address,address"] [--write]`: a bench conversation made into a golden scenario or a sweep persona the
  * day its bug is found, so the bug is pinned by a test (tools/conversations/README.md, "From a bench
  * conversation").
  *
@@ -185,15 +185,6 @@ const PLAIN_SUFFIXES =
   'Road|Rd|Street|Lane|Avenue|Ave|Drive|Crescent|Cres|Grove|Gardens|Gdns|Terrace|Mews|Boulevard';
 /** All suffixes: numbered streets ignore case; unnumbered streets require capitals. */
 const ALL_SUFFIXES = `${PLAIN_SUFFIXES}|Close|Way|Place|Court|Square|Parade|Vale|St|Dr|Rise|Hill|View|Walk|Row|Green|Park`;
-const RE_STREET_NUMBERED = new RegExp(
-  `\\b(\\d{1,4}[a-zA-Z]?),?[ \\t]+((?:[A-Za-z][A-Za-z'-]*[ \\t]+){0,2}[A-Za-z][A-Za-z'-]*)[ \\t]+(${ALL_SUFFIXES})\\b\\.?`,
-  'gi',
-);
-const RE_STREET_NAMED = new RegExp(
-  `\\b(?:(\\d{1,4}[a-zA-Z]?),?[ \\t]+)?((?:[A-Z][a-z'-]+[ \\t]+)?[A-Z][a-z'-]+)[ \\t]+(${ALL_SUFFIXES})\\b\\.?`,
-  'g',
-);
-
 /** Quantities a number may come before, so "2 hours drive" is not an address. */
 const UNITS = new Set(
   'hour hours hr hrs min mins minute minutes mile miles metre metres meter meters m mm cm ft foot feet inch inches x by car cars doors door panels panel'.split(
@@ -224,13 +215,13 @@ const NOT_NAMES = new Set(
     'nottingham derby leicester uk england the a an mr mrs ms miss sir madam guys folks everyone ' +
     'whatsapp sms email phone mobile number postcode address road street lane avenue close drive ' +
     'way crescent grove place court gardens terrace mews hill park view walk row green square ' +
-    'regards best wishes soon speak talk chat x xx xxx tap door fence shower boiler kitchen bathroom'
+    'regards best wishes soon speak speaking talk chat x xx xxx tap door fence shower boiler kitchen bathroom sparking badly cracked broken leaking dripping blocked burning'
   ).split(/\s+/),
 );
 const STREET_WORDS = new Set(ALL_SUFFIXES.toLowerCase().split('|'));
 
 const looksLikeName = (word: string) =>
-  /^[a-z][a-z'-]+$/i.test(word) && !NOT_NAMES.has(word.toLowerCase().replace(/'s$/, ''));
+  /^\p{L}[\p{L}\p{M}'’-]*$/iu.test(word) && !NOT_NAMES.has(word.toLowerCase().replace(/'s$/, ''));
 
 /** The name in a candidate of one or two words, or null: capitalised words, not common ones, not a street. */
 function nameIn(candidate: string, after: string): string | null {
@@ -256,50 +247,61 @@ function learnName(state: RewriteState, name: string): void {
   if (!state.map.has(`name:${key(first)}`)) state.map.set(`name:${key(first)}`, invented.first);
 }
 
-const NAME_WORDS = `[A-Za-z][a-z'-]+(?:[ \\t]+[A-Za-z][a-z'-]+)?`;
-/** "my name is X", "I'm X", "this is X", "it's X", "Mr X". */
-const RE_INTRO = new RegExp(
-  `\\b(?:my name is|my name's|name is|name's|i'm|i am|this is|it's|its|mr|mrs|ms|miss|dr)\\.?[ \\t]+(${NAME_WORDS})`,
-  'gi',
-);
-/** "X here", at the start of a message or after a greeting. */
-const RE_HERE = /([A-Z][a-z'-]+(?:[ \t]+[A-Z][a-z'-]+)?)[ \t]+here\b/gi;
-/** A sign-off at the end of a message: "Thanks, X". */
-const RE_SIGN_OFF = new RegExp(
-  `\\b(?:thanks|thank you|thankyou|many thanks|cheers|regards|kind regards|best wishes|best|ta|thx|speak soon|from)[ \\t]*[,!.-]*\\s+(${NAME_WORDS})[ \\t]*[.!]*\\s*$`,
-  'gi',
-);
-/** Someone addressed by name: "Hi X", "Thanks X" (Ben greeting a customer by their profile name). */
-const RE_ADDRESSED = new RegExp(
-  `\\b(?:hi|hello|hiya|hey|morning|afternoon|evening|thanks|thank you|cheers|dear|lovely|sorry)[ \\t]*,?[ \\t]+(${NAME_WORDS})\\b`,
-  'gi',
-);
+const NAME_WORDS = String.raw`\p{L}[\p{L}\p{M}'’-]*(?:[ \t]+\p{L}[\p{L}\p{M}'’-]*)?`;
+const NAME_END = String.raw`(?=[ \t]*(?:$|[,.!?]|\bhere\b|\bfrom\b|\bspeaking\b))`;
+const NAME_PATTERNS = [
+  String.raw`\b(?:my name is|my name's|i'm called|i am called)[ \t]+(${NAME_WORDS})`,
+  String.raw`\b(?:i'm|i am|this is)[ \t]+(${NAME_WORDS})${NAME_END}`,
+  String.raw`\bit's[ \t]+(${NAME_WORDS})[ \t]+here\b`,
+  String.raw`(?:^|[.!?]\s+)(${NAME_WORDS})[ \t]+here\b`,
+  String.raw`\b(?:thanks|thank you|thankyou|many thanks|cheers|regards|kind regards|best wishes|best|ta|thx|speak soon|from)[ \t]*[,!.-]*\s+(${NAME_WORDS})[ \t]*[.!]*\s*$`,
+  String.raw`\b(?:hi|hello|hiya|hey|thanks|thank you|cheers)[ \t]*,?[ \t]+(${NAME_WORDS})`,
+].map((pattern) => new RegExp(pattern, 'gimu'));
 
-/** Learn the personal names a text introduces, so they are replaced wherever they appear. */
 export function learnNames(text: string, state: RewriteState): void {
-  for (const m of text.matchAll(RE_INTRO)) {
-    const name = nameIn(m[1]!, text.slice(m.index + m[0].length));
-    if (name) learnName(state, name);
+  for (const pattern of NAME_PATTERNS) {
+    for (const m of text.matchAll(pattern)) {
+      const name = nameIn(m[1]!, text.slice(m.index + m[0].length));
+      if (name) learnName(state, name);
+    }
   }
-  for (const m of text.matchAll(RE_HERE)) {
-    const before = text.slice(0, m.index).trim();
-    if (
-      before &&
-      !/[,.!?]$/.test(before) &&
-      !/^(?:hi|hello|hiya|hey|morning)(?:[ ,]+ben)?[ ,]*$/i.test(before)
-    )
-      continue;
-    const name = nameIn(m[1]!, '');
-    if (name) learnName(state, name);
-  }
-  for (const m of text.matchAll(RE_SIGN_OFF)) {
-    const name = nameIn(m[1]!, '');
-    if (name) learnName(state, name);
-  }
-  for (const m of text.matchAll(RE_ADDRESSED)) {
-    const name = nameIn(m[1]!, text.slice(m.index + m[0].length));
-    if (name) learnName(state, name);
-  }
+}
+
+function streetMatches(text: string): RegExpMatchArray[] {
+  const excluded = [
+    ...UNITS,
+    'i',
+    'live',
+    'on',
+    'at',
+    'my',
+    "i'm",
+    'address',
+    'is',
+    'the',
+    'and',
+    'in',
+    'it',
+    'to',
+    'from',
+    'a',
+    'of',
+    'for',
+    'need',
+    'needs',
+    'by',
+    'with',
+    'please',
+    'can',
+    'you',
+    'help',
+  ].join('|');
+  const word = String.raw`(?!(?:${excluded})\b)\p{L}[\p{L}\p{M}'’-]*`;
+  const pattern = new RegExp(
+    String.raw`(?<![\p{L}\p{N}])(?:(\d{1,4}[a-z]?),?[ \t]+)?((?:${word}[ \t]+){0,2}${word})[ \t]+(${ALL_SUFFIXES})(?!\p{L})`,
+    'giu',
+  );
+  return [...text.matchAll(pattern)];
 }
 
 /** Learn a name given in a field (the customer's or contact's name): its capitalised words. */
@@ -333,8 +335,8 @@ function replaceNames(text: string, state: RewriteState): string {
     .sort((a, b) => b.length - a.length);
   if (!known.length) return text;
   const re = new RegExp(
-    `\\b(?:${known.map((n) => escapeRe(n).replace(/ /g, '[ \\t]+')).join('|')})\\b`,
-    'gi',
+    `(?<![\\p{L}\\p{M}])(?:${known.map((n) => escapeRe(n).replace(/ /g, '[ \\t]+')).join('|')})(?![\\p{L}\\p{M}])`,
+    'giu',
   );
   return text.replace(re, (m) => {
     const key = m.toLowerCase().replace(/[ \t]+/g, ' ');
@@ -380,24 +382,19 @@ export function rewriteDetails(text: string, state: RewriteState): string {
     return m === m.toLowerCase() ? spaced.toLowerCase() : spaced;
   });
   const street = (m: string, num: string | undefined, words: string, suffix: string) => {
+    if (STREETS.some((street) => street.toLowerCase() === `${words} ${suffix}`.toLowerCase())) return m;
     const key = `${words} ${suffix}`.toLowerCase().replace(/\s+/g, ' ');
     const i = Number(remember(state, 'street', key, (n) => String(n)));
     const name = pick(STREETS, i);
     return inCase(m, num ? `${pick(HOUSE_NUMBERS, i)} ${name}` : name);
   };
-  out = out.replace(RE_STREET_NUMBERED, (m, num: string, words: string, suffix: string) =>
-    words
-      .split(/\s+/)
-      .some((w) => NOT_NAMES.has(w.toLowerCase().split("'")[0]!) || UNITS.has(w.toLowerCase()))
-      ? m
-      : street(m, num, words, suffix),
-  );
-  out = out.replace(RE_STREET_NAMED, (m, num: string | undefined, words: string, suffix: string) =>
-    STREETS.includes(`${words.split(/\s+/).at(-1)} ${suffix}`) ||
-    words.split(/\s+/).some((w) => NOT_NAMES.has(w.toLowerCase()))
-      ? m
-      : street(m, num, words, suffix),
-  );
+  for (const [key, replacement] of state.map) {
+    if (!key.startsWith('address:')) continue;
+    out = out.replace(new RegExp(escapeRe(key.slice(8)), 'giu'), replacement);
+  }
+  for (const m of streetMatches(out).reverse()) {
+    out = out.slice(0, m.index) + street(m[0], m[1], m[2]!, m[3]!) + out.slice(m.index! + m[0].length);
+  }
   return replaceNames(out, state);
 }
 
@@ -419,7 +416,11 @@ const mask = (s: string) => `${s.slice(0, 2)}… (${s.length} characters)`;
  * What in an output still looks like a real detail: a phone number outside the drama ranges, an
  * email address outside `.invalid`, a postcode not on the invented list, a quote link or a reference.
  */
-export function scanForLeftovers(text: string, names: readonly string[] = []): Leftover[] {
+export function scanForLeftovers(
+  text: string,
+  names: readonly string[] = [],
+  addresses: readonly string[] = [],
+): Leftover[] {
   const found: Leftover[] = [];
   const introduced = newRewriteState();
   learnNames(text, introduced);
@@ -433,17 +434,17 @@ export function scanForLeftovers(text: string, names: readonly string[] = []): L
       if (!ALLOWED_POSTCODES.has(normalPostcode(m[1]!, m[2]!, m[3]!))) add('postcode', m[0]);
     for (const m of line.matchAll(/\/q\/[A-Za-z0-9_-]{4,}/g)) add('quote_link', m[0]);
     for (const m of line.matchAll(RE_UUID)) add('ref', m[0]);
-    for (const m of line.matchAll(RE_STREET_NUMBERED)) {
-      if (
-        !m[2]!.split(/\s+/).some((w) => UNITS.has(w.toLowerCase())) &&
-        !STREETS.some((street) => `${m[2]} ${m[3]}`.toLowerCase() === street.toLowerCase())
-      )
+    for (const m of streetMatches(line)) {
+      if (!STREETS.some((street) => `${m[2]} ${m[3]}`.toLowerCase() === street.toLowerCase()))
         add('address', m[0]);
+    }
+    for (const address of addresses) {
+      for (const m of line.matchAll(new RegExp(escapeRe(address), 'giu'))) add('address', m[0]);
     }
     const normalized = line.replace(/[_-]/g, ' ');
     for (const name of new Set([
       ...COMMON_NAMES,
-      ...introducedNames,
+      ...introducedNames.map((name) => name.replace(/[_-]/g, ' ')),
       ...names.map((n) => n.toLowerCase().replace(/[_-]/g, ' ')),
     ])) {
       if (
@@ -454,7 +455,10 @@ export function scanForLeftovers(text: string, names: readonly string[] = []): L
           )
       )
         continue;
-      const re = new RegExp(`(?<![a-z])${escapeRe(name).replace(/ /g, '[ \\t]+')}(?![a-z])`, 'gi');
+      const re = new RegExp(
+        `(?<![\\p{L}\\p{M}])${escapeRe(name).replace(/ /g, '[ \\t]+')}(?![\\p{L}\\p{M}])`,
+        'giu',
+      );
       for (const m of normalized.matchAll(re)) add('name', m[0]);
     }
   });
@@ -702,6 +706,7 @@ export interface ConvertOptions {
   id?: string;
   title?: string;
   names?: string[];
+  addresses?: string[];
   scenariosDir?: string;
   personasFile?: string;
 }
@@ -745,9 +750,15 @@ function withScan(
   options: ConvertOptions,
   state: RewriteState,
 ): Converted {
+  const addresses = [...state.map.keys()]
+    .filter((key) => key.startsWith('address:'))
+    .map((key) => key.slice(8));
   const names = [...state.map.keys()].filter((key) => key.startsWith('name:')).map((key) => key.slice(5));
   const leftovers = files.flatMap((f) =>
-    [...scanForLeftovers(f.text, names), ...scanForLeftovers(basename(f.path), names)].map((l) => ({
+    [
+      ...scanForLeftovers(f.text, names, addresses),
+      ...scanForLeftovers(basename(f.path), names, addresses),
+    ].map((l) => ({
       ...l,
       file: f.path,
     })),
@@ -757,7 +768,7 @@ function withScan(
     basename(dirname(resolve(options.fileName))),
     options.id ?? '',
   ]) {
-    leftovers.push(...scanForLeftovers(text, names).map((l) => ({ ...l, file: files[0]!.path })));
+    leftovers.push(...scanForLeftovers(text, names, addresses).map((l) => ({ ...l, file: files[0]!.path })));
   }
   return { files, turns, leftovers };
 }
@@ -767,6 +778,11 @@ export function toScenario(o: ConvertOptions): Converted {
   const c = pickConversation(o);
   const state = newRewriteState();
   for (const name of o.names ?? []) learnName(state, name);
+  for (const address of o.addresses ?? [])
+    state.map.set(
+      `address:${address.toLowerCase()}`,
+      `${pick(HOUSE_NUMBERS, state.count.street)} ${pick(STREETS, state.count.street++)}`,
+    );
   const turns = turnsOf(c, state);
   const dir = o.scenariosDir ?? SCENARIOS_DIR;
   const number = nextScenarioNumber(dir);
@@ -885,6 +901,11 @@ export function toPersona(o: ConvertOptions): Converted & { persona: Persona } {
   const c = pickConversation(o);
   const state = newRewriteState();
   for (const name of o.names ?? []) learnName(state, name);
+  for (const address of o.addresses ?? [])
+    state.map.set(
+      `address:${address.toLowerCase()}`,
+      `${pick(HOUSE_NUMBERS, state.count.street)} ${pick(STREETS, state.count.street++)}`,
+    );
   const turns = turnsOf(c, state);
   const file = o.personasFile ?? BENCH_PERSONAS_FILE;
   const existing = benchPersonasIn(file);
@@ -960,7 +981,7 @@ async function writeConverted(c: Converted): Promise<void> {
 }
 
 const USAGE =
-  'usage: pnpm evals:from-bench <export.md> --conversation <N> --as scenario|persona [--id <slug>] [--title "..."] [--names "name,name"] [--write] [--dir <scenarios>] [--personas <file.json>]';
+  'usage: pnpm evals:from-bench <export.md> --conversation <N> --as scenario|persona [--id <slug>] [--title "..."] [--names "name,name"] [--addresses "address,address"] [--write] [--dir <scenarios>] [--personas <file.json>]';
 
 function readArgs(args: string[]) {
   try {
@@ -973,6 +994,7 @@ function readArgs(args: string[]) {
         id: { type: 'string' },
         title: { type: 'string' },
         names: { type: 'string' },
+        addresses: { type: 'string' },
         write: { type: 'boolean', default: false },
         dir: { type: 'string' },
         personas: { type: 'string' },
@@ -1014,6 +1036,10 @@ export async function fromBenchMain(args = process.argv.slice(2), log = console.
       names: values.names
         ?.split(',')
         .map((name) => name.trim())
+        .filter(Boolean),
+      addresses: values.addresses
+        ?.split(',')
+        .map((address) => address.trim())
         .filter(Boolean),
       scenariosDir: values.dir ? resolve(values.dir) : undefined,
       personasFile: values.personas ? resolve(values.personas) : undefined,

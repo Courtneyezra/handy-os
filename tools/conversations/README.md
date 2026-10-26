@@ -40,7 +40,11 @@ link is rewritten to an invented one first, the same original to the same invent
 Postcode districts the harness cannot locate become the out-of-area synthetic postcode `LN1 1AA`,
 so unsupported locations remain out of area.
 
-Use `--names "Qorvin Zindle,Another Name"` to supply identifying names the export did not introduce.
+Use `--names "Qorvin Zindle,Another Name"` to supply identifying names the export did not introduce,
+and `--addresses "Example House,Another Building"` for addresses needing an explicit replacement.
+Names in explicit introductions, greetings, sign-offs and contact fields are matched in any case,
+including Unicode letters. Street addresses are rewritten and scanned in any case, with or without
+a house number; descriptive clauses such as "It's sparking badly" stay intact.
 The final scan checks numbers, email addresses and postcodes, plus learned names, a built-in list of
 common UK first names and surnames, supplied names and numbered street addresses. Name and numbered
 street checks are case-insensitive and cover metadata as well as messages, for both scenario and
