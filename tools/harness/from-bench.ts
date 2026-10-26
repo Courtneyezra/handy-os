@@ -1,6 +1,6 @@
 /**
  * `pnpm evals:from-bench <export.md> --conversation <N> --as scenario|persona [--id <slug>]
- * [--title "..."] [--write]`: a bench conversation made into a golden scenario or a sweep persona the
+ * [--title "..."] [--names "name,name"] [--write]`: a bench conversation made into a golden scenario or a sweep persona the
  * day its bug is found, so the bug is pinned by a test (tools/conversations/README.md, "From a bench
  * conversation").
  *
@@ -195,7 +195,7 @@ const PLAIN_SUFFIXES =
 /** Every suffix, matched only as a capitalised street name. */
 const ALL_SUFFIXES = `${PLAIN_SUFFIXES}|Close|Way|Place|Court|Square|Parade|Vale|St|Dr|Rise|Hill|View|Walk|Row|Green|Park`;
 const RE_STREET_NUMBERED = new RegExp(
-  `\\b(\\d{1,4}[a-zA-Z]?),?[ \\t]+((?:[A-Za-z][A-Za-z'-]*[ \\t]+){0,2}[A-Za-z][A-Za-z'-]*)[ \\t]+(${PLAIN_SUFFIXES})\\b\\.?`,
+  `\\b(\\d{1,4}[a-zA-Z]?),?[ \\t]+((?:[A-Za-z][A-Za-z'-]*[ \\t]+){0,2}[A-Za-z][A-Za-z'-]*)[ \\t]+(${ALL_SUFFIXES})\\b\\.?`,
   'gi',
 );
 const RE_STREET_NAMED = new RegExp(
@@ -234,14 +234,6 @@ const NOT_NAMES = new Set(
     'whatsapp sms email phone mobile number postcode address road street lane avenue close drive ' +
     'way crescent grove place court gardens terrace mews hill park view walk row green square ' +
     'regards best wishes soon speak talk chat x xx xxx tap door fence shower boiler kitchen bathroom'
-  ).split(/\s+/),
-);
-/** Names that are also everyday words: replaced only where they are capitalised. */
-const WORD_NAMES = new Set(
-  (
-    'will may rose bill grace hope joy mark pat sue ray dawn faith june summer rob jack frank art sky ' +
-    'eve max guy gene april holly ivy iris ruby amber jade pearl daisy rich carol penny brook autumn ' +
-    'august chase drew glen hunter lance miles nick norm reed roy sandy terry wade ward victor sunny'
   ).split(/\s+/),
 );
 const STREET_WORDS = new Set(ALL_SUFFIXES.toLowerCase().split('|'));
@@ -327,6 +319,18 @@ export function learnFieldName(value: string, state: RewriteState): void {
   if (words.length) learnName(state, words.join(' '));
 }
 
+const COMMON_NAMES = new Set(
+  (
+    'alice cooper sarah pemberton bob john james michael david robert william richard thomas ' +
+    'daniel christopher matthew anthony peter andrew stephen simon nicholas patrick george ' +
+    'joseph oliver harry jack charlie alfie freddie archie henry arthur noah theo ' +
+    'emma olivia amelia sophia isabella charlotte emily jessica sophie hannah lucy katie ' +
+    'rebecca rachel laura claire helen susan elizabeth margaret patricia jennifer linda ' +
+    'smith jones taylor brown williams wilson evans davies johnson thompson robinson ' +
+    'wright walker edwards hughes clarke harris lewis jackson wood turner martin'
+  ).split(/\s+/),
+);
+
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function replaceNames(text: string, state: RewriteState): string {
@@ -341,7 +345,6 @@ function replaceNames(text: string, state: RewriteState): string {
   );
   return text.replace(re, (m) => {
     const key = m.toLowerCase().replace(/[ \t]+/g, ' ');
-    if (WORD_NAMES.has(key) && !/^[A-Z]/.test(m)) return m;
     return inCase(m, state.map.get(`name:${key}`) ?? m);
   });
 }
@@ -423,7 +426,7 @@ const mask = (s: string) => `${s.slice(0, 2)}… (${s.length} characters)`;
  * What in an output still looks like a real detail: a phone number outside the drama ranges, an
  * email address outside `.invalid`, a postcode not on the invented list, a quote link or a reference.
  */
-export function scanForLeftovers(text: string): Leftover[] {
+export function scanForLeftovers(text: string, names: readonly string[] = []): Leftover[] {
   const found: Leftover[] = [];
   text.split('\n').forEach((line, i) => {
     const add = (kind: Leftover['kind'], value: string) =>
@@ -434,6 +437,22 @@ export function scanForLeftovers(text: string): Leftover[] {
       if (!ALLOWED_POSTCODES.has(normalPostcode(m[1]!, m[2]!, m[3]!))) add('postcode', m[0]);
     for (const m of line.matchAll(/\/q\/[A-Za-z0-9_-]{4,}/g)) add('quote_link', m[0]);
     for (const m of line.matchAll(RE_UUID)) add('ref', m[0]);
+    for (const m of line.matchAll(RE_STREET_NUMBERED)) {
+      if (
+        !m[2]!.split(/\s+/).some((w) => UNITS.has(w.toLowerCase())) &&
+        !STREETS.some((street) => `${m[2]} ${m[3]}`.toLowerCase() === street.toLowerCase())
+      )
+        add('address', m[0]);
+    }
+    const normalized = line.replace(/[_-]/g, ' ');
+    for (const name of new Set([
+      ...COMMON_NAMES,
+      ...names.map((n) => n.toLowerCase().replace(/[_-]/g, ' ')),
+    ])) {
+      if ([...FIRST_NAMES, ...SURNAMES].some((synthetic) => synthetic.toLowerCase() === name)) continue;
+      const re = new RegExp(`(?<![a-z])${escapeRe(name).replace(/ /g, '[ \\t]+')}(?![a-z])`, 'gi');
+      for (const m of normalized.matchAll(re)) add('name', m[0]);
+    }
   });
   return found;
 }
@@ -678,6 +697,7 @@ export interface ConvertOptions {
   /** A slug for the id; taken from the customer's first message otherwise. */
   id?: string;
   title?: string;
+  names?: string[];
   scenariosDir?: string;
   personasFile?: string;
 }
@@ -721,35 +741,19 @@ function withScan(
   options: ConvertOptions,
   state: RewriteState,
 ): Converted {
+  const names = [...state.map.keys()].filter((key) => key.startsWith('name:')).map((key) => key.slice(5));
   const leftovers = files.flatMap((f) =>
-    [...scanForLeftovers(f.text), ...scanForLeftovers(basename(f.path))].map((l) => ({ ...l, file: f.path })),
+    [...scanForLeftovers(f.text, names), ...scanForLeftovers(basename(f.path), names)].map((l) => ({
+      ...l,
+      file: f.path,
+    })),
   );
-  const content = [
-    ...pickConversation(options).rows.map((r) => rewriteDetails(r.message, state)),
-    options.title ?? '',
+  for (const text of [
     basename(options.fileName),
     basename(dirname(resolve(options.fileName))),
     options.id ?? '',
-  ];
-  for (const text of content) {
-    for (const match of text.matchAll(/\b[A-Z][a-z'-]+(?:[ \t_-]+[A-Z][a-z'-]+)+\b/g)) {
-      const words = match[0].split(/[ \t_-]+/);
-      const synthetic = words.every(
-        (w) =>
-          FIRST_NAMES.includes(w) ||
-          SURNAMES.includes(w) ||
-          STREETS.some((street) => street.split(' ').includes(w)) ||
-          NOT_NAMES.has(w.toLowerCase().split("'")[0]!) ||
-          w === 'Ben' ||
-          w === 'Handy',
-      );
-      if (!synthetic)
-        leftovers.push({ file: files[0]!.path, kind: 'name', line: 1, masked: '[unresolved name]' });
-    }
-    for (const match of text.matchAll(RE_STREET_NAMED)) {
-      if (!STREETS.some((street) => match[0].endsWith(street)))
-        leftovers.push({ file: files[0]!.path, kind: 'address', line: 1, masked: '[unresolved address]' });
-    }
+  ]) {
+    leftovers.push(...scanForLeftovers(text, names).map((l) => ({ ...l, file: files[0]!.path })));
   }
   return { files, turns, leftovers };
 }
@@ -758,6 +762,7 @@ function withScan(
 export function toScenario(o: ConvertOptions): Converted {
   const c = pickConversation(o);
   const state = newRewriteState();
+  for (const name of o.names ?? []) learnName(state, name);
   const turns = turnsOf(c, state);
   const dir = o.scenariosDir ?? SCENARIOS_DIR;
   const number = nextScenarioNumber(dir);
@@ -875,6 +880,7 @@ const benchPersonasIn = (path: string): Persona[] => loadBenchPersonas(path, [])
 export function toPersona(o: ConvertOptions): Converted & { persona: Persona } {
   const c = pickConversation(o);
   const state = newRewriteState();
+  for (const name of o.names ?? []) learnName(state, name);
   const turns = turnsOf(c, state);
   const file = o.personasFile ?? BENCH_PERSONAS_FILE;
   const existing = benchPersonasIn(file);
@@ -950,7 +956,7 @@ async function writeConverted(c: Converted): Promise<void> {
 }
 
 const USAGE =
-  'usage: pnpm evals:from-bench <export.md> --conversation <N> --as scenario|persona [--id <slug>] [--title "..."] [--write] [--dir <scenarios>] [--personas <file.json>]';
+  'usage: pnpm evals:from-bench <export.md> --conversation <N> --as scenario|persona [--id <slug>] [--title "..."] [--names "name,name"] [--write] [--dir <scenarios>] [--personas <file.json>]';
 
 function readArgs(args: string[]) {
   try {
@@ -962,6 +968,7 @@ function readArgs(args: string[]) {
         as: { type: 'string' },
         id: { type: 'string' },
         title: { type: 'string' },
+        names: { type: 'string' },
         write: { type: 'boolean', default: false },
         dir: { type: 'string' },
         personas: { type: 'string' },
@@ -1000,6 +1007,10 @@ export async function fromBenchMain(args = process.argv.slice(2), log = console.
       as,
       id: values.id,
       title: values.title,
+      names: values.names
+        ?.split(',')
+        .map((name) => name.trim())
+        .filter(Boolean),
       scenariosDir: values.dir ? resolve(values.dir) : undefined,
       personasFile: values.personas ? resolve(values.personas) : undefined,
     });
