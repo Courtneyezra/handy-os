@@ -1,1 +1,0 @@
-Known follow-up: scenario 140’s mixed-work wording returns to main’s complaint-belt behavior in this PR. The batch fix after the messaging sweep will use the AI to distinguish “our work failed” from “new work”, rather than adding more word rules.
