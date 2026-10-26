@@ -14,7 +14,6 @@ import {
   ledgerEntry,
   recordOffer,
   recordRungNow,
-  REQUESTED_CALL_SLOTS,
 } from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { StubDoor, routerReading, scopingReading, composerWrites, type StubDoorOptions } from '../testing';
@@ -112,9 +111,10 @@ describe('the lead agent on the desk', () => {
     expect(first.file.held.some((item) => item.reason === 'emergency: a call with Ben offered now')).toBe(
       true,
     );
+    // Out of call hours, a yes to the emergency's offer still rings Ben, news beside it or not.
     const yes = await door.message({
       from: DRAMA_PHONE,
-      text: 'Yes please ring me',
+      text: "Yes please ring me. Found the stopcock, it's off",
     });
     expect(rings).toHaveLength(1);
     expect(yes.file.callOffer).toMatchObject({ state: 'taken', takenAs: 'now', bridgeId: 'leak-bridge' });
@@ -131,15 +131,13 @@ describe('the lead agent on the desk', () => {
 
   it.each([
     ['Yes please', true],
-    ["Yes please, it's not a good time", false],
-    ["Yes please ring me. Found the stopcock, it's off", true],
-    ['Yes please, Tomorrow would be better', false],
-    ["Yes please, In five minutes since I'm at work.", false],
-    ['Yes please, In five minutes would be ideal.', false],
-    ['Yes please, At 3pm if possible.', false],
-    ['Yes please, In five minutes if possible.', false],
-    ['Yes please. The leak started this afternoon.', true],
-    ['Yes please. It began an hour ago.', true],
+    ['Yes please. Tomorrow would be better', false],
+    ["Yes please. In five minutes since I'm at work.", false],
+    ['Yes please. In five minutes would be ideal.', false],
+    ['Yes please. At 3pm if possible.', false],
+    ['Yes please. In five minutes if possible.', false],
+    ['Yes please. The leak started this afternoon.', false],
+    ['Yes please. It began an hour ago.', false],
   ])('uses the shared reader on the lead ordinary-call path: %s', async (text, ring) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'ordinary-bridge' }));
     const { door } = leadDoor([], {}, () => false, {
@@ -170,7 +168,8 @@ describe('the lead agent on the desk', () => {
     'This afternoon the leak started.',
     'After work the door broke.',
     'The leak started five minutes ago.',
-  ])('rings on a yes followed by job news: %s', async (news) => {
+    'Found the stopcock, it is off.',
+  ])('rings on a yes beside job news: %s', async (news) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -181,28 +180,6 @@ describe('the lead agent on the desk', () => {
     });
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
     await door.message({ from: DRAMA_PHONE, text: `Yes please. ${news}` });
-    expect(ringNow).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    "Yes please ring me. Found the stopcock, it's off",
-    "Yes please ring me, I've turned it off at the stopcock",
-    "Yes call me, I'm free now",
-    "Yes I'm home now",
-    "Yes ring me, it's flat 2",
-    'Yes ring me, I switched it off before messaging',
-    'Give me a buzz. Found the stopcock',
-  ])('rings on emergency consent with job news: %s', async (text) => {
-    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
-    const { door } = leadDoor([], {}, () => false, {
-      callOffer: {
-        enabled: async () => null,
-        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
-        acts: { ringNow, bookSlot: async () => ({ ok: true }) },
-      },
-    });
-    await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
-    await door.message({ from: DRAMA_PHONE, text });
     expect(ringNow).toHaveBeenCalledTimes(1);
   });
 
@@ -228,7 +205,7 @@ describe('the lead agent on the desk', () => {
     expect(accepted.file.callOffer).toMatchObject({ state: 'taken', bridgeId: 'safety-bridge' });
   });
 
-  it('rings an unqualified accepted emergency call alongside a photo', async () => {
+  it('rings an accepted emergency call alongside a photo and job news', async () => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'photo-bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -240,7 +217,7 @@ describe('the lead agent on the desk', () => {
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
     const accepted = await door.message({
       from: DRAMA_PHONE,
-      text: 'Yes please ring me',
+      text: 'Yes please ring me. Here is the leak.',
       media: [
         { id: 'leak-photo', kind: 'image', mime: 'image/jpeg', path: null, url: null, description: null },
       ],
@@ -280,7 +257,7 @@ describe('the lead agent on the desk', () => {
     'After work.',
     'Tonight.',
     'This afternoon.',
-  ])('defers emergency consent carrying timing: %s', async (deferral) => {
+  ])('rings an emergency on a yes despite timing: %s', async (deferral) => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge' }));
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -290,8 +267,8 @@ describe('the lead agent on the desk', () => {
       },
     });
     await door.message({ from: DRAMA_PHONE, text: 'Water is pouring out of a pipe and I cannot stop it' });
-    await door.message({ from: DRAMA_PHONE, text: `Yes please, ${deferral}` });
-    expect(ringNow).not.toHaveBeenCalled();
+    await door.message({ from: DRAMA_PHONE, text: `Yes please. ${deferral}` });
+    expect(ringNow).toHaveBeenCalledTimes(1);
   });
 
   it.each(['No thanks', "Yes please. Don't call me, I'd rather text."])(
@@ -345,85 +322,6 @@ describe('the lead agent on the desk', () => {
     expect(result.received.at(-1)).toBe("OK, we'll give you a ring now.");
   });
 
-  // The captain, 25 Oct 2026 (ruling 269): "a customer who asks for a call is always rung", with
-  // no offer first (golden conversation 129).
-  it('rings a customer who asks for a call now, in one line, with no model asked', async () => {
-    const rings: string[] = [];
-    const { door } = leadDoor(
-      [
-        { tools: [{ name: 'send_message', input: { text: 'Is it a wooden worktop?', template: null } }] },
-        final(),
-      ],
-      {},
-      () => false,
-      {
-        callOffer: {
-          enabled: async () => null,
-          times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
-          acts: {
-            ringNow: async (_file, key) => {
-              rings.push(key);
-              return { ok: true, bridgeId: 'bridge' };
-            },
-            bookSlot: async () => ({ ok: true }),
-          },
-        },
-      },
-    );
-    await door.message({ from: DRAMA_PHONE, text: 'I need a new kitchen worktop fitting' });
-    const asked = await door.message({
-      from: DRAMA_PHONE,
-      text: 'Can you give me a ring instead? Easier to explain',
-    });
-    expect(asked.received).toEqual(["OK, we'll give you a ring now."]);
-    expect(rings).toHaveLength(1);
-    expect(asked.file.callOffer).toMatchObject({ state: 'taken' });
-    expect(asked.file.callOffer?.history.map((h) => h.event)).toContain('rung_now');
-  });
-
-  it('books the time a customer names when they ask to be rung then, and says so in one line', async () => {
-    const slot = (hour: number) => ({
-      startsAt: `2026-10-20T${String(hour - 1).padStart(2, '0')}:00:00Z`,
-      endsAt: `2026-10-20T${String(hour - 1).padStart(2, '0')}:30:00Z`,
-      label: `Tuesday 20 October, ${hour > 12 ? hour - 12 : hour}${hour >= 12 ? 'pm' : 'am'}`,
-    });
-    const limits: Array<number | undefined> = [];
-    const booked: string[] = [];
-    const { door } = leadDoor(
-      [
-        { tools: [{ name: 'send_message', input: { text: 'Is it a wooden worktop?', template: null } }] },
-        final(),
-      ],
-      {},
-      () => false,
-      {
-        callOffer: {
-          enabled: async () => null,
-          times: {
-            nowCanRing: async () => true,
-            nextSlots: async (_at, limit) => {
-              limits.push(limit);
-              return { ok: true, slots: [slot(12), slot(13), slot(14), slot(15)] };
-            },
-          },
-          acts: {
-            ringNow: async () => ({ ok: true, bridgeId: 'bridge' }),
-            bookSlot: async (_file, s) => {
-              booked.push(s.startsAt);
-              return { ok: true };
-            },
-          },
-        },
-      },
-    );
-    await door.message({ from: DRAMA_PHONE, text: 'I need a new kitchen worktop fitting' });
-    const asked = await door.message({ from: DRAMA_PHONE, text: 'Could you ring me at 3 instead?' });
-    expect(booked).toEqual(['2026-10-20T14:00:00Z']);
-    expect(limits).toContain(REQUESTED_CALL_SLOTS);
-    expect(asked.received).toHaveLength(1);
-    expect(asked.received[0]).toMatch(/^OK, we'll ring you on .*3pm/);
-  });
-
   // The final golden run (24 Oct 2026, 03-door-planing-thanks): the call offered, a reply that did
   // not take it, a question about the door, and "Yes its inside..." rang Ben.
   it('lets a routine offer lapse when the reply does not take it, so a later yes to another question rings nobody', async () => {
@@ -474,7 +372,7 @@ describe('the lead agent on the desk', () => {
     expect(later.received.join(' ')).not.toMatch(/give you a ring/);
   });
 
-  it('offers the call once the job is described, and rings a customer who declined and then asks (rulings 250, 269)', async () => {
+  it('offers the call once the job is described, and again only when a customer who declined asks (ruling 250)', async () => {
     const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
     const offer = { name: 'offer_call', input: { when: 'now' } };
     const { door } = leadDoor([
@@ -488,6 +386,8 @@ describe('the lead agent on the desk', () => {
       { tools: [offer, send('Got it, thanks.\n\nFancy a quick call?')] },
       { tools: [send('Got it, thanks.')] },
       final(),
+      { tools: [offer, send('Of course.\n\nFancy a quick call?')] },
+      final(),
     ]);
     await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips all the time. NG9 2AB' });
     const offered = await door.message({ from: DRAMA_PHONE, text: 'Yes, a mixer' });
@@ -496,10 +396,9 @@ describe('the lead agent on the desk', () => {
     expect(declined.file.callOffer).toMatchObject({ state: 'declined' });
     const quiet = await door.message({ from: DRAMA_PHONE, text: 'It is the hot side that drips' });
     expect(quiet.received).toEqual(['Got it, thanks.']);
-    // A customer who asks for a call is rung, with no offer first (ruling 269).
     const asked = await door.message({ from: DRAMA_PHONE, text: 'Actually, can you give me a ring?' });
-    expect(asked.received).toEqual(["OK, we'll give you a ring now."]);
-    expect(asked.file.callOffer).toMatchObject({ state: 'taken' });
+    expect(asked.received).toEqual(['Of course.', 'Fancy a quick call?']);
+    expect(asked.file.callOffer).toMatchObject({ state: 'offered', nowOffered: true });
   });
 
   it.each([

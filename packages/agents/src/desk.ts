@@ -137,9 +137,6 @@ import {
   photosWaitForOffer,
   pickLineText,
   readOfferAnswer,
-  callRequestOf,
-  requestedSlot,
-  REQUESTED_CALL_SLOTS,
   recordAskedAfterDecline,
   recordDeclined,
   recordFact,
@@ -1442,10 +1439,6 @@ export class Desk implements DeskLike {
           return this.nothing(file, party.personId, runId, calls, 'no date picker is available');
       }
       const offerDeps = (await this.callOfferSwitch()).deps;
-      const asked = offerDeps
-        ? await this.callOnRequest(file, turn, party, offerDeps, ctx, calls, runId)
-        : null;
-      if (asked) return asked;
       const offer = file.callOffer;
       if (offerDeps && offer?.state === 'offered') {
         const answer = readOfferAnswer(turn.body, offer, {
@@ -4351,74 +4344,6 @@ export class Desk implements DeskLike {
    * hour; the bridge still checks its switch, the customer's consent and Ben's line. Null when nothing
    * here applies, or when Ben could not be rung: the turn then goes on as it would have.
    */
-  /**
-   * A customer who asks for a call is rung (the captain, 25 Oct 2026, ruling 269: "a customer who
-   * asks for a call is always rung"), with no offer first: now, where a call can ring, or at the
-   * clock time they named when it is free. Null, and the turn goes on as before, when they do not
-   * ask, an offer is already standing, or neither can be done (the lead then offers the morning).
-   */
-  private async callOnRequest(
-    file: CaseFile,
-    turn: Turn,
-    party: Party,
-    deps: CallOfferDeps & { acts?: CallOfferActs },
-    ctx: RunContext,
-    calls: ModelCallRecord[],
-    runId: string,
-  ): Promise<DeskResult | null> {
-    if (turn.channel !== 'whatsapp' && turn.channel !== 'sms') return null;
-    if (party.role === 'internal' || party.prefersText || file.callOffer?.state === 'offered') return null;
-    const request = callRequestOf(turn.body);
-    if (!request || !deps.acts) return null;
-    const at = this.now();
-    let answer: OfferAnswer;
-    let slots: CallSlot[] = [];
-    if (request === 'now') {
-      if (!(await deps.times.nowCanRing(at))) return null;
-      answer = { kind: 'now' };
-    } else {
-      const read = await deps.times.nextSlots(at, REQUESTED_CALL_SLOTS);
-      const slot = read.ok ? requestedSlot(turn.body, read.slots, at) : null;
-      if (!slot) return null;
-      slots = [slot];
-      answer = { kind: 'slot', slot };
-    }
-    const previous = file.callOffer;
-    recordOffer(file, { at, turnId: turn.id, nowOffered: request === 'now', slots });
-    if (previous) file.callOffer!.history = [...previous.history, ...file.callOffer!.history];
-    const taken = await this.callOfferTurn(file, turn, party, deps, {
-      answer,
-      scoping: null,
-      turnKind: 'acknowledgement',
-      stillListing: false,
-      busy: false,
-    });
-    if (!taken.line) return null;
-    await this.recordLeadDecisions(
-      ctx,
-      file,
-      { turnId: turn.id, runId, jobId: ctx.jobId ?? file.contactJobId ?? null, configVersion: 0 },
-      [
-        {
-          action: 'turn.call_request',
-          tool: null,
-          arguments: { request },
-          autonomy: 'auto',
-          rationale: 'the customer asked for a call',
-          step: 1,
-        },
-      ],
-    );
-    return this.offerLineAlone(
-      file,
-      party,
-      turn,
-      ctx,
-      taken.line,
-      this.nothing(file, party.personId, runId, calls, taken.note ?? 'call requested'),
-    );
-  }
-
   private async emergencyBridge(
     file: CaseFile,
     turn: Turn,
@@ -4434,6 +4359,7 @@ export class Desk implements DeskLike {
     const standing = file.callOffer?.state === 'offered' && file.callOffer.emergency ? file.callOffer : null;
     const answer = standing
       ? readOfferAnswer(turn.body, standing, {
+          emergency: true,
           callRead: asksForCall(turn.body),
           media: turn.media.length > 0,
           now: this.now(),

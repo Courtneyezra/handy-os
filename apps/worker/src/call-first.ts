@@ -74,9 +74,9 @@ export function callFirst(
           return false;
         }
       },
-      nextSlots: async (at, limit) => {
+      nextSlots: async (at) => {
         try {
-          return { ok: true, slots: await read((scope) => nextCallbackSlots(scope, at, limit)) };
+          return { ok: true, slots: await read((scope) => nextCallbackSlots(scope, at)) };
         } catch {
           return { ok: false, reason: 'Ben’s diary could not be read' };
         }

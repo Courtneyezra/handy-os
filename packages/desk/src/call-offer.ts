@@ -70,8 +70,8 @@ export type NextCallSlots = { ok: true; slots: CallSlot[] } | { ok: false; reaso
 export interface CallTimes {
   /** Whether a call can ring at this instant: call hours, and nobody already on a bridged call. Never throws; a failed read is false. */
   nowCanRing(at: Date): Promise<boolean>;
-  /** The next free slots after `at`, oldest first: three, or `limit` to match a time the customer named. */
-  nextSlots(at: Date, limit?: number): Promise<NextCallSlots>;
+  /** The next free slots after `at`, oldest first. */
+  nextSlots(at: Date): Promise<NextCallSlots>;
 }
 
 /** How long an unanswered offer waits before its one nudge (design choice: the same two quiet hours as R11's question). */
@@ -433,15 +433,15 @@ const RE_DAY =
   /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tonight|tomorrow|weekend|(?:this|in the) (?:morning|afternoon|evening))\b/i;
 /** A call asked of us in words addressed to us. Never a bare "a ring" or "the slot", which name things on the job. */
 const RE_CALL_PHRASE =
-  /\b(?:(?:call|ring|phone|bell) (?:me|us)|give (?:me|us) a (?:quick )?(?:call|ring|bell|buzz)|call now|ring now)\b/;
+  /\b(?:(?:call|ring|phone|bell) (?:me|us)|give (?:me|us) a (?:quick )?(?:call|ring|bell)|a ring back|call now|ring now)\b/;
 /** The phrases of a yes to a call now, each an answer on its own. */
 const RE_YES_PHRASE =
-  /\b(?:go on|go ahead|right now|straight away|right away|that would be (?:great|good)|that'?d be (?:great|good)|sounds good|is good|is fine)\b/g;
+  /\b(?:go on|go ahead|right now|straight away|right away|that would be (?:great|good)|that'?d be (?:great|good)|sounds good|is good|is fine|i'?m free)\b/g;
 /** Politeness that reads like a phrase: never a yes on its own. */
-const RE_POLITE_PHRASE = /\b(?:no (?:worries|problem)|instead|easier to explain)\b/g;
+const RE_POLITE_PHRASE = /\bno (?:worries|problem)\b/g;
+/** The only words a turn that rings may carry besides a call phrase and the phrases above: a yes, "now", and politeness. */
 const YES_WORDS = new Set(['yes', 'yeah', 'yep', 'yup', 'sure', 'please', 'now', 'asap', 'works']);
 const POLITE_WORDS = new Set([
-  'actually',
   'ok',
   'okay',
   'can',
@@ -462,8 +462,10 @@ const RE_PUT_OFF =
   /\b(?:not (?:right )?now|now (?:is(?:n'?t| not)|does(?:n'?t| not)|won'?t|would(?:n'?t| not))|can'?t (?:talk|speak|do) (?:right )?now|another time|busy (?:right )?now|at work)\b/;
 const RE_CALL_DELAY =
   /\b(?:later|after work|when (?:i|we) (?:get|am|are|arrive) home|when i['’]?m home|in (?:[a-z0-9-]+\s+){1,5}(?:hours?|minutes?|mins?))\b/i;
+const RE_ROUTINE_TIMING =
+  /\b(?:today|tomorrow|later|tonight|morning|afternoon|evening|hours?|minutes?|mins?|ago|monday|tuesday|wednesday|thursday|friday|saturday|sunday|after|when|since|until|not (?:right )?now|another time)\b/i;
 const RE_TIMING_START =
-  /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|this\b|after\b|before\b|around\b|about\b|between\b|until\b|once\b|when\b)/i;
+  /^(?:(?:yes|yeah|yep|sure|ok|okay|maybe)(?: please)?[, ]+)?(?:but )?(?:(?:can|could) we do )?(?:in\b|at\b|later\b|tonight\b|tomorrow\b|this\b|after work\b|when (?:i|we)\b)/i;
 const RE_NOT_A_GOOD_TIME = /\b(?:not|isn'?t|is not) (?:a )?(?:good|great) time\b/;
 const SHORT_ANSWER_WORDS = 6;
 /** Saying when they are free, in answer to a standing offer: "I'm free this evening", "tomorrow morning works for me", "any time after 5 is good". */
@@ -479,36 +481,26 @@ const normalised = (body: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+/**
+ * Whether the turn is an unambiguous yes to a call now, the one reading that may ring Ben: once one
+ * call phrase and the yes phrases are taken out, every word left is a yes, "now" or politeness, and a
+ * yes is there (a call phrase, the router's callback read, or a yes word). Anything else in the turn,
+ * a time, a day, a deferral or words about the job, and it does not ring. Thanks alone is not a yes.
+ */
 function ringsNow(text: string, callRead: boolean): boolean {
-  const body = normalised(text);
-  if (
-    RE_DAY.test(body) ||
-    RE_PUT_OFF.test(body) ||
-    RE_NOT_A_GOOD_TIME.test(body) ||
-    RE_CALL_DELAY.test(body) ||
-    timesIn(text).length ||
-    new RegExp(RE_TIME.source, 'i').test(text) ||
-    /\b(?:when|once|until|later|provided|upon)\b|\b(?:after|before)\s+(?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|work|breakfast|lunch|dinner|bed)\b|\bas soon as\b|\bif (?:i|we)\b|\bat (?:noon|lunch(?:time)?|midday|midnight|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half)\b|\bquarter to\b|\bnext (?:week|month|year)\b|\b(?:around|about|between)\s+(?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\b(?:mon|tue|tues|wed|weds|thu|thur|thurs|fri|sat|sun|eve)\b/.test(
-      body,
-    )
-  )
-    return false;
-  return (
-    asksForCall(text) ||
-    RE_CALL_PHRASE.test(body) ||
-    callRead ||
-    /^(?:yes|yeah|yep|yup|sure)\b/.test(body) ||
-    /^(?:(?:no worries|no problem|ok|okay)\s+)?(?:go on|go ahead|that works|that would be (?:great|good)|that'd be (?:great|good)|sounds good)\b/.test(
-      body,
-    ) ||
-    /^(?:(?:ok|okay) )?now(?: please| is good)?$/.test(body)
-  );
+  let rest = normalised(text);
+  const phrase = RE_CALL_PHRASE.test(rest);
+  rest = rest.replace(RE_CALL_PHRASE, ' ').replace(RE_POLITE_PHRASE, ' ');
+  const yesPhrase = new RegExp(RE_YES_PHRASE.source).test(rest);
+  const words = rest.replace(RE_YES_PHRASE, ' ').split(' ').filter(Boolean);
+  if (!words.every((w) => YES_WORDS.has(w) || POLITE_WORDS.has(w))) return false;
+  return phrase || callRead || yesPhrase || words.some((w) => YES_WORDS.has(w));
 }
 /** A time as a customer types one: "10:30", "10.30am", "11am", "at 2", "half 10". */
 const RE_TIME =
   /\b(?:(half)\s+(\d{1,2})|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)|(\d{1,2})[:.](\d{2})|at\s+(\d{1,2})(?![\d:.]))\b/gi;
 function callTimeWords(text: string): string {
-  return text.replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
+  return text.replace(/\babout\s+(?=\d)/gi, 'at ').replace(/^\s*(\d{1,2})\s*([.!]?)\s*$/, 'at $1$2');
 }
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 /** Day and ordinal words recognised as callback answers, never as numbered booking choices. */
@@ -547,14 +539,11 @@ function slotPickOnly(text: string): boolean {
   return rest
     .split(' ')
     .filter(Boolean)
-    .every(
-      (w) => (YES_WORDS.has(w) && w !== 'now' && w !== 'asap') || POLITE_WORDS.has(w) || SLOT_WORDS.has(w),
-    );
+    .every((w) => YES_WORDS.has(w) || POLITE_WORDS.has(w) || SLOT_WORDS.has(w));
 }
 
 /** Every hour and minute the text names, each with whether it said am or pm. */
 function timesIn(text: string): Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> {
-  if (!slotPickOnly(text)) return [];
   text = callTimeWords(text);
   const out: Array<{ hour: number; minute: number; meridiem: 'am' | 'pm' | null }> = [];
   for (const m of Array.from(text.matchAll(RE_TIME))) {
@@ -568,9 +557,7 @@ function timesIn(text: string): Array<{ hour: number; minute: number; meridiem: 
     else if (m[6]) out.push({ hour: Number(m[6]), minute: Number(m[7]), meridiem: null });
     else if (m[8]) out.push({ hour: Number(m[8]), minute: 0, meridiem: null });
   }
-  return out.length === 1
-    ? out.filter((t) => t.hour >= 0 && t.hour <= 23 && t.minute >= 0 && t.minute < 60)
-    : [];
+  return out.filter((t) => t.hour >= 0 && t.hour <= 23 && t.minute >= 0 && t.minute < 60);
 }
 
 /** Whether a slot starts at the time named: am and pm as said, else the working-day reading of a bare hour (2 is 2pm). */
@@ -626,28 +613,6 @@ export function pickedSlot(
   return null;
 }
 
-/** The free call slots read to match a time a customer named when asking for a call: three working days of hours. */
-export const REQUESTED_CALL_SLOTS = 30;
-
-/**
- * A customer asking to be called, with no offer standing (the captain, 25 Oct 2026, ruling 269: "a
- * customer who asks for a call is always rung"): `now`, or `timed` when they name when ("ring me at
- * 3", "call me tomorrow"); null when they do not ask.
- */
-export function callRequestOf(text: string): 'now' | 'timed' | null {
-  if (!asksForCall(text)) return null;
-  const requests = text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => asksForCall(sentence));
-  return requests.length && requests.every((sentence) => ringsNow(sentence, true)) ? 'now' : 'timed';
-}
-
-/** The one free slot at the clock time a call request names, on the day it names or today. */
-export function requestedSlot(text: string, slots: readonly CallSlot[], now: Date): CallSlot | null {
-  const times = timesIn(text);
-  if (!times.length) return null;
-  const matching = slotsOnNamedDay(text, slots, now, true).filter((s) => times.some((t) => slotAt(s, t)));
-  return matching.length === 1 ? matching[0]! : null;
-}
-
 /**
  * Read consent or a requested clock time against the standing offer's resolver candidates.
  * A short time answer books only one unambiguous match; bare hours are clock times, never menu
@@ -659,7 +624,7 @@ export function requestedSlot(text: string, slots: readonly CallSlot[], now: Dat
 export function readOfferAnswer(
   text: string,
   offer: Pick<CallOffer, 'slots' | 'nowOffered' | 'slotMenuShown'>,
-  opts: { callRead?: boolean; media?: boolean; now?: Date } = {},
+  opts: { callRead?: boolean; media?: boolean; now?: Date; emergency?: boolean } = {},
 ): OfferAnswer | null {
   const sentences = text.split(/(?<=[.!?])\s+|\n+/).filter((sentence) => sentence.trim());
   const explicitYes = sentences.some((sentence) => /^\s*(?:yes|yeah|yep|yup|sure)\b/i.test(sentence));
@@ -667,24 +632,27 @@ export function readOfferAnswer(
     opts.media &&
     !opts.callRead &&
     !explicitYes &&
-    !sentences.some(
-      (sentence) =>
-        asksForCall(sentence) || RE_CALL_PHRASE.test(normalised(sentence)) || ringsNow(sentence, false),
-    );
+    !sentences.some((sentence) => RE_CALL_PHRASE.test(normalised(sentence)) || ringsNow(sentence, false));
   const answers = sentences.map((sentence) =>
     readOfferSentence(sentence, offer, {
       now: opts.now,
-      callRead: sentences.length === 1 ? opts.callRead : asksForCall(sentence),
+      callRead: sentences.length === 1 ? opts.callRead : RE_CALL_PHRASE.test(normalised(sentence)),
     }),
   );
   const declined = answers.find((answer) => answer?.kind === 'declined');
   if (declined) return declined;
   if (photosInstead) return { kind: 'declined', why: 'they sent photos instead' };
-  const consent = answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes');
-  if (consent) return consent;
-  if (answers.some((answer) => answer?.kind === 'slot') && !timesIn(text).length)
-    return { kind: 'another_time' };
-
+  const consent =
+    answers.find((answer) => answer?.kind === 'now' || answer?.kind === 'yes') ??
+    (explicitYes ? { kind: 'yes' as const } : null);
+  if (consent) {
+    if (
+      !opts.emergency &&
+      (RE_ROUTINE_TIMING.test(text) || RE_CALL_DELAY.test(text) || timesIn(text).length > 0)
+    )
+      return { kind: 'later' };
+    return consent;
+  }
   return (
     answers.find((answer) => answer?.kind === 'later' || answer?.kind === 'another_time') ??
     answers.find((answer) => answer?.kind === 'slot') ??
@@ -699,7 +667,7 @@ function readOfferSentence(
 ): OfferAnswer | null {
   const body = text.trim();
   if (RE_DECLINED.test(body)) return { kind: 'declined', why: 'they chose photos or turned the call down' };
-  const namesTheCall = !!opts.callRead || asksForCall(body) || RE_CALL_PHRASE.test(normalised(body));
+  const namesTheCall = !!opts.callRead || RE_CALL_PHRASE.test(normalised(body));
   const pickOnly = slotPickOnly(body);
   const namesTime = timesIn(body).length > 0;
   const now = opts.now ?? new Date();
@@ -709,8 +677,6 @@ function readOfferSentence(
     pickOnly && (offer.slotMenuShown !== false || namesTime) ? pickedSlot(body, candidates, now) : null;
   if (slot) return { kind: 'slot', slot };
   if (RE_BARE_NO.test(body)) return { kind: 'declined', why: 'they said no to the call' };
-  if (/^\s*(?:yes|yeah|yep|yup|sure)\b/i.test(body) && !ringsNow(body, !!opts.callRead))
-    return { kind: 'later' };
   if (
     (namesTime || RE_DAY.test(body) || RE_CALL_DELAY.test(body)) &&
     (namesTheCall || RE_TIMING_START.test(body))
@@ -721,10 +687,6 @@ function readOfferSentence(
   const said = normalised(body);
   const otherTime =
     timesIn(body).length > 0 ||
-    new RegExp(RE_TIME.source, 'i').test(body) ||
-    /^(?:after|before|at|about|around|between)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(
-      body,
-    ) ||
     RE_DAY.test(body) ||
     (pickOnly && /\b(?:first|1st|earliest|second|2nd|middle|third|3rd|last|latest)\b/i.test(body));
   const short = said.split(' ').length <= SHORT_ANSWER_WORDS;
@@ -732,7 +694,7 @@ function readOfferSentence(
   // Saying when they are free is an answer to the offer, never a time for a visit: "I'm free this evening" names a
   // time for the call rather than a visit, so it receives the callback fallback (the journey catalogue of 4 Oct 2026,
   // ranked fix 7, where it was read as a visit time and the reply about it refused).
-  const freeThen = said.split(' ').length <= FREE_WHEN_WORDS && RE_FREE_WHEN.test(said);
+  const freeThen = otherTime && said.split(' ').length <= FREE_WHEN_WORDS && RE_FREE_WHEN.test(said);
   if (namesTheCall || shortAnswer || freeThen || (pickOnly && otherTime) || RE_NOT_A_GOOD_TIME.test(said))
     return { kind: otherTime ? 'another_time' : 'later' };
   return null;
