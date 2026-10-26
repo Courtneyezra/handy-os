@@ -758,7 +758,7 @@ The lead `ready` action validates WP0’s job transition to `scoping`; the conve
 
 Decision steps are allocated once across each desk run, including deterministic date/call paths, loop actions and failure outcomes. The unbooked-reschedule regression in the worker’s `src/lead-agent.test.ts` verifies unique persisted keys and a delivered reply after fallthrough.
 
-The desk authorizes the customer-wide daily reply budget before deterministic replies, call acceptance or the lead loop, including nudges. The [product scoping guide](../../README.md#s1--scoping-thread) own the customer-facing handoff; its held reason is `daily reply cap reached`. Date-change and call-acceptance regressions are in `src/turn/desk-turn.test.ts`; cross-case counting is in the worker’s `src/lead-agent.test.ts`.
+There is no daily reply cap (the captain, 26 Oct 2026: "what if the replies are needed?"): a genuine conversation is answered however long it runs. Before deterministic replies, call acceptance or the lead loop, including nudges, the desk runs the runaway guard (`src/turn/runaway.ts`), which trips only on an automated loop or abuse: a known auto-responder, our own words echoed back, the same message again and again, or a burst of our replies to messages that bring nothing new. Its thresholds are named constants there. On a trip the customer gets one short holding line and Ben a card (`runaway guard: …`); while that card is open the loop is noted on it and answered no more. Regressions are in `src/turn/runaway.test.ts` and `src/turn/desk-turn.test.ts`.
 
 The [lead tool tests](src/tools/lead/tools.test.ts) prove a validated optional call invitation can
 accompany readiness in either call order, while scoping questions still block readiness.

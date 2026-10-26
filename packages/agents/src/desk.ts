@@ -1,4 +1,5 @@
-import { DAILY_REPLY_CAP, questionAfterPostcode, scopingQuestionsIn } from './tools/lead';
+import { questionAfterPostcode, scopingQuestionsIn } from './tools/lead';
+import { runawayIn } from './turn/runaway';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
@@ -449,6 +450,9 @@ interface HoldOptions {
 }
 
 type Composed = Awaited<ReturnType<typeof compose>>;
+
+/** How a runaway guard's hold reads, so a loop that keeps going adds to it and is not answered again. */
+const RUNAWAY_HOLD = 'runaway guard:';
 
 export class Desk implements DeskLike {
   private readonly receipts = new Map<
@@ -3577,31 +3581,42 @@ export class Desk implements DeskLike {
       now: this.now(),
       jobId: ctx.jobId ?? file.contactJobId ?? null,
     });
+    // No cap on a genuine conversation (the captain, 26 Oct 2026): only a loop or abuse stops it.
+    // Read on a customer's message only: a nudge, a release or Ben's mark is ours, and has its own limits.
+    const runaway = trigger === 'inbound' ? runawayIn(file, turn, this.now()) : null;
+    if (!runaway) return null;
     const current = lead.enrich ? await lead.enrich(file, read) : read;
-    if (current.repliesToday < (lead.dailyReplyCap ?? DAILY_REPLY_CAP)) return null;
-    if (trigger === 'inbound') await lead.nudges?.replied(file);
-    this.holdFor(file, 'lead_flag', 'daily reply cap reached', { turn });
+    await lead.nudges?.replied(file);
     await this.recordLeadDecisions(
       ctx,
       file,
       {
-        turnId: trigger === 'inbound' ? turn.id : null,
+        turnId: turn.id,
         runId: ctx.runId,
         jobId: current.jobId,
         configVersion: 0,
       },
       [
         {
-          action: 'turn.daily_reply_cap',
+          action: 'turn.runaway_guard',
           tool: null,
           arguments: {},
           autonomy: 'auto',
-          rationale: 'daily reply cap reached',
+          rationale: `the runaway guard tripped: ${runaway}`,
           step: 1,
         },
       ],
     );
-    return this.nothing(file, party.personId, ctx.runId, calls, 'daily reply cap reached', 'hold');
+    const held = this.nothing(file, party.personId, ctx.runId, calls, `runaway guard: ${runaway}`, 'hold');
+    // Once tripped, the loop gets nothing more while Ben's card is open: one line, never a reply to each echo.
+    const open = file.held.find((item) => item.reason.startsWith(RUNAWAY_HOLD));
+    if (open) {
+      noteOnItem(file, open.id, { note: `${runaway} again on ${turn.at}` });
+      return held;
+    }
+    this.holdFor(file, 'lead_flag', `${RUNAWAY_HOLD} ${runaway}`, { turn });
+    // Never a silent hold: the customer gets one short holding line, Ben the card.
+    return this.offerLineAlone(file, party, turn, ctx, await this.line('escalation_ack'), held);
   }
 
   private recordLeadDecisions(

@@ -336,7 +336,6 @@ describe('the lead agent in the worker', () => {
       state: { reply: null, slots: [], quotePence: [], quoteLink: null },
       effects: [],
       now: now(),
-      dailyReplyCap: 8,
     };
     delete c.brief.fields.postcode;
     const recorded = await runLeadTool(
@@ -406,7 +405,6 @@ describe('the lead agent in the worker', () => {
       state: { reply: null, slots: [], quotePence: [], quoteLink: null },
       effects: [],
       now: now(),
-      dailyReplyCap: 8,
     };
     expect((await runLeadTool('read_case_notes', {}, ctx.config.tools, ctx)).result).toEqual({
       notes: ['Use the side gate for access.'],
@@ -637,7 +635,6 @@ describe('lead service boundaries', () => {
       effects: [],
       state: { reply: null, slots: [], quotePence: [], quoteLink: null },
       now: now(),
-      dailyReplyCap: 8,
     };
     expect((await runLeadTool('offer_call', { when: 'now' }, ['offer_call'], ctx)).refused).toMatch(
       /already been offered in this conversation/,
@@ -645,54 +642,20 @@ describe('lead service boundaries', () => {
   });
 });
 
-describe('the customer reply cap', () => {
-  it('counts replies across cases for both inbound turns and nudges', async () => {
+describe('no daily reply cap (the captain, 26 Oct 2026)', () => {
+  it('answers every genuine message of a long day, across cases, with no hold for Ben', async () => {
     const phone = mobile();
-    const client = scriptedLead(Array.from({ length: 10 }, () => 'Thanks.'));
-    // A cap of 8 here keeps the test short; the business's own is DAILY_REPLY_CAP (30).
-    const deps = {
-      ...worker(client),
-      desk: { client, lead: { ...leadAgentFor(t.db, business, now), dailyReplyCap: 8 } },
-    };
-    for (let i = 0; i < 7; i++) {
-      await writesIn(phone, `Tap detail ${i}`);
+    const client = scriptedLead(Array.from({ length: 12 }, () => 'Thanks.'));
+    const deps = worker(client);
+    for (let i = 0; i < 10; i++) {
+      await writesIn(phone, `Tap detail ${i}: it drips from the spout when it is turned off`);
       later(QUIET_MS);
       await workDeskQueue(t.db, business, deps);
     }
-    const firstId = await openCaseOf(phone);
-    const first = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, firstId));
-    const lead = leadAgentFor(t.db, business, now);
-    later(1_000);
-    await lead.openCase!(
-      first!.file,
-      first!.file.turns.findLast((t) => t.direction === 'inbound')!,
-      'Repair the separate gate',
-    );
-    const secondId = await openCaseOf(phone);
-    expect(secondId).not.toBe(firstId);
-    await writesIn(phone, 'The gate needs a new hinge');
-    later(QUIET_MS);
-    await workDeskQueue(t.db, business, deps);
-    expect(wiresTo(phone)).toHaveLength(8);
-    const second = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, secondId));
-    const from = second!.file.turns.findLast((t) => t.direction === 'outbound')!;
-    const due = leadNudgeDue(t.db, business, () => deskFor(t.db, business, deps), now);
-    expect(
-      await due({
-        businessId: business.businessId,
-        caseFileId: secondId,
-        fromTurnId: from.id,
-        nudge: 1,
-        workingHoursOnly: false,
-      }),
-    ).toBe('skipped');
-    expect(wiresTo(phone)).toHaveLength(8);
-    await writesIn(phone, 'Any news on the hinge?');
-    later(QUIET_MS);
-    await workDeskQueue(t.db, business, deps);
-    expect(wiresTo(phone)).toHaveLength(8);
-    const held = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, secondId));
-    expect(held!.file.held.some((h) => h.reason === 'daily reply cap reached')).toBe(true);
+    expect(wiresTo(phone)).toHaveLength(10);
+    const id = await openCaseOf(phone);
+    const file = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, id));
+    expect(file!.file.held.some((h) => h.reason.startsWith('runaway guard:'))).toBe(false);
   });
 });
 
@@ -959,7 +922,6 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
       state: { reply: null, slots: [], quotePence: [], quoteLink: null },
       effects: [],
       now: now(),
-      dailyReplyCap: 8,
     };
     await withBusiness(isolated.db, seeded, async (scope) => {
       await scope.tx

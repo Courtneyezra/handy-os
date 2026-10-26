@@ -6,6 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_FIXED_LINES,
   JOB_LIST_SUBJECT,
   holdItem,
   releaseItem,
@@ -1580,83 +1581,39 @@ describe('the lead agent on the desk', () => {
     expect(door.gate.sent).toHaveLength(0);
   });
 
-  it('holds a date-change request at the daily cap before issuing a picker', async () => {
-    const dateChange = vi.fn(async () => ({
-      url: 'https://app.example.invalid/quote/test#change-date',
-      feePence: 0,
-    }));
+  it('answers however many replies the customer has had today: there is no daily cap', async () => {
     const { door, decisions } = leadDoor(
-      [],
-      { enrich: (_file, c) => ({ ...c, repliesToday: DAILY_REPLY_CAP }) },
-      () => false,
-      { dateChange },
+      [
+        {
+          tools: [
+            { name: 'send_message', input: { text: 'Lovely, what is the tap doing?', template: null } },
+          ],
+        },
+        final(),
+      ],
+      { enrich: (_file, c) => ({ ...c, repliesToday: 40 }) },
     );
-    const { file, result, received } = await door.message({
+    const { file, received } = await door.message({
       from: DRAMA_PHONE,
-      text: 'Can we move the booked date?',
+      text: 'My kitchen tap needs looking at',
     });
-    expect(result.delivered).toBe(false);
-    expect(received).toEqual([]);
-    expect(dateChange).not.toHaveBeenCalled();
-    expect(agentCalls(door)).toEqual([]);
-    expect(file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
-    expect(decisions.flat().map((d) => d.action)).toEqual(['turn.daily_reply_cap']);
+    expect(received).toEqual(['Lovely, what is the tap doing?']);
+    expect(file.held.some((item) => item.reason.startsWith('runaway guard:'))).toBe(false);
+    expect(decisions.flat().map((d) => d.action)).not.toContain('turn.runaway_guard');
   });
 
-  it.each(['now', 'callback'] as const)(
-    'holds %s acceptance at the cap before ringing or booking',
-    async (mode) => {
-      let replies = DAILY_REPLY_CAP - 1;
-      const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge-test' }));
-      const bookSlot = vi.fn(async () => ({ ok: true as const }));
-      const { door } = leadDoor(
-        [
-          {
-            tools: [
-              { name: 'offer_call', input: { when: 'now' } },
-              { name: 'send_message', input: { text: 'Fancy a quick call?', template: null } },
-            ],
-          },
-          final(),
-        ],
-        { enrich: (_file, c) => ({ ...c, repliesToday: replies }) },
-        () => false,
-        {
-          callOffer: {
-            enabled: async () => null,
-            times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
-            acts: { ringNow, bookSlot },
-          },
-        },
-      );
-      const offered = await door.message({
-        from: DRAMA_PHONE,
-        text: 'My tap drips. Can you give me a ring tomorrow?',
-      });
-      expect(offered.file.callOffer?.state).toBe('offered');
-      offered.file.callOffer!.slots = [
-        {
-          startsAt: '2026-10-21T09:00:00Z',
-          endsAt: '2026-10-21T09:15:00Z',
-          label: 'Wednesday 21 October, 10am',
-        },
-      ];
-      replies = DAILY_REPLY_CAP;
-      const accepted = await door.message({ from: DRAMA_PHONE, text: mode === 'now' ? 'Now please' : '1' });
-      expect(accepted.result.delivered).toBe(false);
-      expect(accepted.received).toEqual([]);
-      expect(ringNow).not.toHaveBeenCalled();
-      expect(bookSlot).not.toHaveBeenCalled();
-      expect(accepted.file.callOffer?.state).toBe('offered');
-      expect(accepted.file.held.some((item) => item.reason === 'daily reply cap reached')).toBe(true);
-      // The first message's two rounds and its extraction; the acceptance calls no model.
-      expect(
-        agentCalls(door)
-          .map((c) => c.role)
-          .sort(),
-      ).toEqual(['lead', 'lead', 'specialist']);
-    },
-  );
+  it('trips the runaway guard on an auto-responder: one holding line, a card for Ben, then nothing for the loop', async () => {
+    const { door, decisions } = leadDoor([]);
+    const auto = 'This is an automated reply. I am out of the office until Monday.';
+    const first = await door.message({ from: DRAMA_PHONE, text: auto });
+    expect(first.received).toEqual([DEFAULT_FIXED_LINES.escalation_ack]);
+    expect(first.file.held.filter((item) => item.reason.startsWith('runaway guard:'))).toHaveLength(1);
+    expect(decisions.flat().map((d) => d.action)).toContain('turn.runaway_guard');
+    expect(agentCalls(door).filter((c) => c.role === 'lead')).toEqual([]);
+    const again = await door.message({ from: DRAMA_PHONE, text: auto });
+    expect(again.received).toEqual([]);
+    expect(again.file.held.filter((item) => item.reason.startsWith('runaway guard:'))).toHaveLength(1);
+  });
 
   it('leaves the call offer unrecorded when its bubble did not go', async () => {
     const { door } = leadDoor([

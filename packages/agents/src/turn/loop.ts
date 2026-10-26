@@ -74,7 +74,6 @@ import type {
 } from '../models/shape';
 import { safetyEmergencyIn } from '../router/case/belts';
 import {
-  DAILY_REPLY_CAP,
   citationsIn,
   knowledgeBlock,
   knowledgeFor,
@@ -131,7 +130,6 @@ export interface LeadTurnInput {
   context: CallContext;
   now: Date;
   model?: string;
-  dailyReplyCap?: number;
 }
 
 export type LeadTurnExit = 'answered' | 'budget' | 'muted' | 'error';
@@ -320,7 +318,6 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     state: { reply: null, slots: [], quotePence: [], quoteLink: null },
     effects: [],
     now: input.now,
-    dailyReplyCap: input.dailyReplyCap ?? DAILY_REPLY_CAP,
     trigger: input.trigger,
   };
   const calls: ModelCallRecord[] = [];

@@ -140,8 +140,6 @@ export const MAX_QUESTIONS_PER_REPLY = 2;
 
 /** The most sentences one reply may carry: a WhatsApp message, not a letter. */
 export const MAX_REPLY_SENTENCES = 4;
-/** Replies a day to one customer, nudges included, before a person is asked to look: 30, well past a scoping conversation (the captain, 26 Oct 2026). */
-export const DAILY_REPLY_CAP = 30;
 
 /**
  * The approved templates the lead agent may send a customer when the window is shut: utility copy
@@ -1106,10 +1104,6 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     if ((await ladderLevel(ctx, replyAction(ctx))) === 'never')
       return atNever(replyAction(ctx), 'flag_human so a person writes this reply');
-    if (c.repliesToday >= ctx.dailyReplyCap)
-      return refuse(
-        `the daily cap of ${ctx.dailyReplyCap} replies to this customer is reached: flag_human instead`,
-      );
     if (!c.window.open) {
       if (!args.template)
         return refuse('the 24-hour window is shut: only an approved template may be sent; give its id');

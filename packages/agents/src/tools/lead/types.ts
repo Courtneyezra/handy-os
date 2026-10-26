@@ -319,8 +319,6 @@ export interface LeadToolContext {
   state: LeadToolState;
   effects: LeadEffect[];
   now: Date;
-  /** Replies a day the agent may send one customer (`send_message`). */
-  dailyReplyCap: number;
   /** What started the turn: a nudge's reply is the ladder's `nudge`, any other the ladder's `send_message`. */
   trigger?: LeadTrigger;
 }

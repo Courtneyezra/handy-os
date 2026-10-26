@@ -119,7 +119,6 @@ export interface LeadDeskDeps {
   };
   /** In place of `LEAD_MODEL`. */
   model?: string;
-  dailyReplyCap?: number;
 }
 
 /** The draft a ready case started, as the gate reads it. */
@@ -443,7 +442,6 @@ export async function leadDeskTurn(
       context: { caseId: file.id, turnId: turnRef.turnId, runId: hooks.runId },
       now: hooks.now,
       ...(lead.model ? { model: lead.model } : {}),
-      ...(lead.dailyReplyCap ? { dailyReplyCap: lead.dailyReplyCap } : {}),
     });
   // The turn's decisions, in the order it made them, for the log once the turn has run its course.
   const logged: LeadLogEntry[] = [];
