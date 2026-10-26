@@ -77,8 +77,8 @@ first where the sample turns the address away), and the judge gives
 4/5. It books nothing on the machine's ledger and takes no lock. It tests the runner, not the desk:
 CI runs it (`play.test.ts`).
 
-The scripted models do not draft quotes. Scenario 01 therefore ends with an `error` at turn 7 under
-`--fake`, when the handyman approval step finds no draft; a fake run is not evidence of messaging quality.
+The scripted models do not draft quotes. Scenario 01 therefore ends with an `error` under `--fake`
+when the handyman approval step finds no draft; a fake run is not evidence of messaging quality.
 
 ## Output
 

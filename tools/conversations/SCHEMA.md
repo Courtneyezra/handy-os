@@ -76,7 +76,7 @@ branches: # optional alternative paths from a named turn
   Ben) or `handyman`. The voice checks (`global_checks`) and the judge do not apply to it.
 - Silence is `sample: []` with the `silent` check.
 - `expect.one_question_first: true` allows a question in place of the quote: when the reply asks
-  a question, quote checks (`quote_promised`, `quote_drafted`, `quote_lines`, `rate_card_priced`)
+  a question, quote checks (`quote_promised`, `quote_drafted`, `quote_lines`, `rate_card_priced`, `excluded_line`)
   are deferred and `max_questions:1` applies. A following customer turn with `if_asked: true`
   runs only in that case; put the deferred quote checks on that turn.
 
