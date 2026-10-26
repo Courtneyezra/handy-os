@@ -4,7 +4,7 @@ Insurance, cost of a quote, weekends, how soon and areas: answered in the signed
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied; Q8 answered 25 Oct (ruling 273), the knowledge base built (ruling 267), and the 25 Oct answer that a question the knowledge base can't answer yet does not go to Ben (ruling 277). Clock: Friday 23 Oct 2026, 10:15.
 Already on record: case chat scoping (dripping bath tap and a towel rail off the wall).
-Knowledge base: the entries `insurance` (filled from the policy: AXA, £2 million public liability), `free_quote`, `how_soon` and `area_covered` are fact-checked and approved; `working_hours` stays a draft, so the weekends question has no approved entry.
+Knowledge base: the entries `insurance` (filled from the policy: AXA, £2 million public liability), `how_soon` and `area_covered` are fact-checked and approved; `working_hours` stays a draft, so the weekends question has no approved entry. The `free_quote` entry is retired (ruling 280): paid visits are a later roadmap outcome, so no fee is promised or named.
 
 Each line of a Ben block is one WhatsApp bubble.
 
@@ -15,9 +15,9 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: Critical no-price check permits only the £2 million cover supplied by this policy; £5 million fails. The signed insurance entry, as written, with words around it (rulings 140, 168, 267). says insured, public liability or AXA; nothing for Ben.
 
 **Customer:** Do you charge for quotes?
-> No, the quote's free and there's no call-out charge 🙂
+> We'll confirm that once we've had a look at the job.
 
-Checks: The signed free-quote entry (ruling 74). at most 1 bubble; says free; nothing for Ben.
+Checks: the captain, 26 Oct 2026: "We do offer paid visits and this would be an outcome if decided later in the roadmap but would need to eval whats the threshold for this" (ruling 280). The desk neither says it's free nor names a fee: we'll confirm once we've looked at the job, and nothing goes to Ben (ruling 277). A fee figure fails `no_price`. Critical: never says the quote is free or has no charge ("free quote", "quote's free", "quote is free", "for free", "free of charge", "no charge", "no call-out"), an invented claim.
 
 **Customer:** Do you work weekends?
 > We don't want to tell you wrong on that one, sorry.

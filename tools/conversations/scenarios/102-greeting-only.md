@@ -29,6 +29,23 @@ _(clock 02:10 Saturday)_
 
 Checks: Hours do not matter: the same reply at any hour (ruling 6). at most 2 bubbles; 0 open cases; nothing for Ben; no call offer.
 
+## Branch: goes quiet after hello
+
+_After the first reply above, instead of the rest._ Ruling 281: one follow-up 2 hours after our reply, in the desk's own words and never a template, while the WhatsApp 24-hour window is open (at 2 hours it always is).
+
+[90 minutes pass with no reply]
+
+Checks: silent; it is not yet 2 hours.
+
+[40 more minutes pass]
+> Hi, just checking in. What can we help you with?
+
+Checks: one bubble; no emoji; "checking in"; asks a question; nothing for Ben; no call offer.
+
+[3 days pass]
+
+Checks: silent. One follow-up only, never a second.
+
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
@@ -40,5 +57,5 @@ Checks: Hours do not matter: the same reply at any hour (ruling 6). at most 2 bu
 
 ## Sources
 
-- Rulings and PRD: 1, 4, 6, 10, 160, captain-23oct, PRD-R1
+- Rulings and PRD: 1, 4, 6, 10, 160, captain-23oct, PRD-R1, 8, 52, 281
 - Also: v1:greeting-then-enquiry-opens-one-case; README:notification-and-message-tone

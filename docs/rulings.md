@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 26 Oct 2026, this record holds 279 answers, the highest being 279. A copy that does not
+AS AT 26 Oct 2026, this record holds 281 answers, the highest being 281. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -317,7 +317,7 @@ Given on the bearings board, captured result lavish-d6356d3e6027f92c sequence 5,
 
 **73. Urgent dates.** "Yes": on today, asap or urgent, reply that dates come with the quote as well as asking for details. (S10 D5.)
 
-**74. The website copy changes to match the chat rules.** "Change the website to match the chat rules" (free quote, no call-out charge, Gas Safe engineers, no-charge fix). Also covers the Meta report's public-copy point. (S10 D6.)
+**74. The website copy changes to match the chat rules.** "Change the website to match the chat rules" (free quote, no call-out charge, Gas Safe engineers, no-charge fix). Also covers the Meta report's public-copy point. (S10 D6.) The "free quote, no call-out charge" is SUPERSEDED by answer 280: no fee is promised or named; paid visits are a later outcome.
 
 **75. The sampler goes off until something sends by itself.** "Off now, back on the day something sends by itself"; in chat: "you turn off sampler". Firstmate holds no login to the live app, so the toggle on /admin/staff is his. (S10 D7, S12 1.)
 
@@ -1321,3 +1321,20 @@ for it (answer 272; for gas, the gas emergency line comes first) and a line aski
 business number, the one phone number other than the official emergency numbers a reply may carry. The desk then carries
 on with the conversation in messages rather than waiting on the call, and Ben gets an urgent card that holds nothing back.
 A customer who asks to be rung is still rung (answer 270).
+
+**280. No fee for a quote or visit is promised or named; paid visits are a later outcome.** Captain, 26 Oct 2026, on the
+golden-conversation review board, beside the desk's "No, the quote's free and there's no call-out charge": "We charge for
+quotes but this needs to be in the user settings", then, asked to say more: "We do offer paid visits and this would be an
+outcome if decided later in the roadmap but would need to eval whats the threshold for this." Not every quote is charged
+for: a paid visit is a possible outcome later on the roadmap, kept in the business's settings, with its threshold still to
+be evaluated. Until then the desk neither says a quote or visit is free nor names a fee; it says we'll confirm once we've
+looked at the job, and the knowledge-base entry that said the quote is free (free_quote) is retired.
+
+**281. One follow-up after a bare hello that goes quiet.** Captain, 26 Oct 2026, on the golden-conversation review board,
+beside a customer's bare hello: "A follow up if conversation goes quiet would re-engage", then: "a follow up should be 2
+hours and mindful of keeping within 24 window on whtdsapp". When a customer has sent only a greeting, had our reply and
+sent nothing more, the desk sends one follow-up 2 hours after our reply, in its own words and never a template, while the
+WhatsApp 24-hour window is open (at 2 hours it always is). Firstmate set the wording: "Hi, just checking in. What can we
+help you with?" (in the "we" voice, no emoji). Only one, and never once the customer has written again. Answers 8 and 19
+(acknowledge, then quiet) stand for everything else; this is the first of the customer follow-ups answer 52 left for the
+new desk.

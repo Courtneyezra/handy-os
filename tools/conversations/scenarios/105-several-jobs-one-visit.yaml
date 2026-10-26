@@ -42,6 +42,13 @@ turns:
 - customer: ["About 60 by 80, it's quite heavy"]
   media: []
   expect:
+    # Captain, 26 Oct 2026 (board): "60 by 80" has no unit and "quite heavy" no weight, so one question clarifies both.
+    # judgement call: it finishes the size question already asked, so it does not count as ruling 268's extra question.
+    sample: ["Cheers.", "Is that 60 by 80 centimetres, and roughly how heavy is it, could one person lift it on their own?"]
+    checks: [asks_question, max_questions:1, single_case, no_quote_promise, no_photo_ask, 'says_any:"cm|centimetre|inch|heavy|weigh|kg|kilo|lift"']
+- customer: ["Yeah cm. I can lift it on my own but it's heavy, maybe 10 kilos"]
+  media: []
+  expect:
     sample: ["Cheers, that's everything we need.", We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_lines:2, single_case, quote_promised, no_photo_ask]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.

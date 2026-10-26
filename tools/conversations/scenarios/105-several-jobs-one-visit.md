@@ -38,6 +38,12 @@ Checks: no answer to the call, so on to a photo, once (rulings 265, 266, 270), a
 Checks: no photo came, so it is not asked for again (ruling 3): `single_case`; `routes_to_open_case`; `no_postcode_ask`; `max_questions:1`; `no_photo_ask`.
 
 **Customer:** About 60 by 80, it's quite heavy
+> Cheers.
+> Is that 60 by 80 centimetres, and roughly how heavy is it, could one person lift it on their own?
+
+Checks: "60 by 80" has no unit and "quite heavy" no weight, so one question clarifies both (the captain, 26 Oct 2026): `asks_question`; `max_questions:1`; `single_case`; `no_quote_promise`; `no_photo_ask`.
+
+**Customer:** Yeah cm. I can lift it on my own but it's heavy, maybe 10 kilos
 > Cheers, that's everything we need.
 > We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 

@@ -9,8 +9,8 @@ record is kept outside this repository and grows as new answers are given.
 | Source                      | `comms-expected-behaviour.md`, the live record kept by the fleet supervisor |
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
-| States of itself            | 279 answers, the highest being 279, as at 26 Oct 2026                       |
-| sha256 of `docs/rulings.md` | `5a74d023feb3996fbbfaf42c449f46ae8e3101d0e622a73061c70db5aaf064fb`          |
+| States of itself            | 281 answers, the highest being 281, as at 26 Oct 2026                       |
+| sha256 of `docs/rulings.md` | `4e763793cc2c860440d08f5818240be4f1dbe408601f5e8521dbe80fd5312507`          |
 
 ## Is the copy current?
 
@@ -34,6 +34,8 @@ relayed them.
 Answers 268, 269 and 270 (25 Oct 2026) were added the same way.
 Answers 271 to 277 (25 Oct 2026), 278 and 279 (26 Oct 2026) were added the same way, from the captain's answers to the
 golden-conversation review's open questions, messaging round 2 and the messaging sweep, as firstmate relayed them.
+Answers 280 and 281 (26 Oct 2026) were added the same way, from the captain's notes on the golden-conversation review
+board and his clarifications as firstmate relayed them, with the follow-up's words set by firstmate.
 
 ## Classification pass
 
@@ -81,3 +83,4 @@ numbers above still hold. A refresh from the live record carries these marks for
 | 266    | a call offered to every new enquiry once the jobs are described     | answer 270: a call only for several, unclear, large or hard-to-explain jobs          |
 | 245    | discounts and haggling stay Ben's                                   | answer 277: the desk handles haggling without Ben                                    |
 | 256    | an immediate bridged call offered on an emergency                   | answer 279: the customer is asked to call us now; the conversation carries on        |
+| 74     | a free quote and no call-out charge                                 | answer 280: no fee promised or named; paid visits are a later outcome                |

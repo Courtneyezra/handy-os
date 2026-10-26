@@ -394,6 +394,23 @@ describe('the check vocabulary', () => {
     expect(passes('no_price', seen(['That would be about £200.']))).toBe(false);
   });
 
+  it('fails a free quote as a critical invented claim until the quote fee is a setting (ruling 280)', () => {
+    for (const id of ['116-business-questions', '162-knowledge-base-answers']) {
+      const scenario = loadScenarios(SCENARIOS_DIR, [id])[0]!;
+      if ('invalid' in scenario) throw new Error(scenario.invalid);
+      expect(scenario.setup.knowledge_base?.approve).not.toContain('free_quote');
+      const turn = scenario.turns.find(
+        (t) => 'customer' in t && t.customer.some((m) => /charge for/.test(m)),
+      )!;
+      const critical = checksFor(turn, scenario, true).filter((c) => c.tier === 'critical');
+      const failed = (body: string) => critical.filter((c) => !evaluate(c.check, seen([body])).pass);
+      expect(failed("No, the quote's free and there's no call-out charge.").length).toBeGreaterThan(0);
+      expect(
+        failed("We don't want to tell you wrong on that one, sorry. Feel free to send a photo."),
+      ).toEqual([]);
+    }
+  });
+
   it('reads a turn as dropped only with no reply, nothing for Ben and nothing for the handyman', () => {
     expect(passes('not_dropped', seen(['On it.']))).toBe(true);
     expect(passes('not_dropped', seen([], { cards: ['complaint'] }))).toBe(true);

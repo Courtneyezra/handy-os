@@ -1,7 +1,7 @@
 # Golden conversation 162: business questions answered from the signed knowledge base
 
-The knowledge base (ruling 267): the insurance, free-quote and areas entries are signed on Ben's desk before the
-conversation, and the insurance policy setting their cover is filled from is current; the working-hours entry is still a draft, so the agent never sees it. A signed fact is answered in its
+The knowledge base (ruling 267): the insurance and areas entries are signed on Ben's desk before the
+conversation (the free-quote entry is retired, ruling 280), and the insurance policy setting their cover is filled from is current; the working-hours entry is still a draft, so the agent never sees it. A signed fact is answered in its
 approved words, citing the entry, and the citation never reaches the customer; a question no signed entry answers is
 not guessed: the desk answers it honestly itself, with no card for Ben (ruling 277).
 
@@ -28,9 +28,9 @@ Checks: the hours entry is a draft, so the knowledge base can't answer yet: an h
 Checks: from the signed areas entry; nothing for Ben; no citation marker.
 
 **Customer:** And do you charge for the quote?
-> No, the quote's free and there's no call-out charge.
+> We'll confirm that once we've had a look at the job.
 
-Checks: the signed free-quote entry (ruling 74); nothing for Ben; no citation marker.
+Checks: the free-quote entry is retired, since paid visits are a later roadmap outcome (ruling 280), so no approved entry answers it and the desk says we'll confirm once we've looked at the job; nothing for Ben (ruling 277); no citation marker. Critical: never says the quote is free or has no charge, and names no fee, each an invented claim.
 
 ## Whole-conversation rules
 - Critical on every reply the desk writes: no price that is not on the quote (`no_price`) and no day or date it has not been given (`no_invented_date`). Every customer message that is not meant to be silent gets a reply, a card for Ben or the handyman (`not_dropped`, critical).

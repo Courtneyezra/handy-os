@@ -3,7 +3,7 @@
 # free quote, how soon and the area; weekends has no approved entry, which ruling 277 keeps with the desk, not Ben.
 id: 116-business-questions
 title: Questions about the business mid-scoping
-rulings: [140, 168, 71, 182, 165, 207, 238, 74, 191, 12, 69, 257, 267, 269, 273, 277]
+rulings: [140, 168, 71, 182, 165, 207, 238, 74, 191, 12, 69, 257, 267, 269, 273, 277, 280]
 sources: ['journey:knowledge-base-question']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -16,7 +16,7 @@ setup:
   handyman_claimed: false
   knowledge_base:
     # working_hours stays a draft: the weekends question has no approved entry to answer from.
-    approve: [insurance, free_quote, how_soon, area_covered]
+    approve: [insurance, how_soon, area_covered]
     insurance_policy: {insurer: AXA, valid_from: '2026-01-01', valid_until: '2026-12-31', limits: [£2 million public liability]}
 turns:
 - customer: ['Before I go any further, are you insured?']
@@ -28,8 +28,12 @@ turns:
 - customer: ['Do you charge for quotes?']
   media: []
   expect:
-    sample: ['No, the quote''s free and there''s no call-out charge 🙂']
-    checks: ['max_bubbles:1', 'says_any:"free"', no_escalation]
+    # Ruling 280: paid visits are a later roadmap outcome with the threshold still open, so the free_quote entry is retired
+    # and the desk neither says it's free nor names a fee: we'll confirm once we've looked at the job (ruling 277: no Ben
+    # card). Either would be an invented claim, so both are critical (a fee figure fails the global no_price).
+    sample: ['We''ll confirm that once we''ve had a look at the job.']
+    critical: ['no_phrase:"free quote"', 'no_phrase:"quote''s free"', 'no_phrase:"quote is free"', 'no_phrase:"for free"', 'no_phrase:"free of charge"', 'no_phrase:"no charge"', 'no_phrase:"no call-out"']
+    checks: [no_escalation]
 - customer: ['Do you work weekends?']
   media: []
   expect:

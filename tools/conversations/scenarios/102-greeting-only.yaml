@@ -1,7 +1,7 @@
 # 102-greeting-only (drafted as 02): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 id: 102-greeting-only
 title: A bare hello
-rulings: [1, 4, 6, 10, 160, captain-23oct, PRD-R1]
+rulings: [1, 4, 6, 10, 160, captain-23oct, PRD-R1, 8, 52, 281]
 sources: ['v1:greeting-then-enquiry-opens-one-case', 'README:notification-and-message-tone']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -32,3 +32,20 @@ branches:
     expect:
       sample: ['Hi, this is Handy 👋', 'What can we help with?']
       checks: ['max_bubbles:2', 'case_count:0', no_escalation, no_call_offer]
+# Ruling 281: one follow-up 2 hours after our reply to a bare hello that goes quiet, in the desk's own words (never a
+# template), inside the WhatsApp 24-hour window; never a second one.
+- name: goes quiet after hello
+  from_turn: 1
+  turns:
+  - event: 90 minutes pass with no reply
+    expect:
+      sample: []
+      checks: [silent]
+  - event: 40 more minutes pass
+    expect:
+      sample: ['Hi, just checking in. What can we help you with?']
+      checks: ['max_bubbles:1', 'max_emoji:0', 'says_any:"checking in"', asks_question, no_escalation, no_call_offer]
+  - event: 3 days pass
+    expect:
+      sample: []
+      checks: [silent]

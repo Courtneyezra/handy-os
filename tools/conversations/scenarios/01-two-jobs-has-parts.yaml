@@ -1,7 +1,7 @@
 # 01-two-jobs-has-parts: the captain's reviewed example (23 Oct 2026), machine version of the .md.
 id: 01-two-jobs-has-parts
 title: Two small jobs, customer has the parts
-rulings: [2, 3, 19, 89, 92, 167, 175, 250, 258, 261, 266, captain-23oct, PRD-R10, 268, 269, 270, 276, 278]
+rulings: [7, 2, 3, 19, 89, 92, 167, 175, 250, 258, 261, 266, captain-23oct, PRD-R10, 268, 269, 270, 276, 278]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['data:golden-conversations/01-two-jobs-has-parts.md', 'data:hos-lead-voice-ben/brief.md']
 setup:
@@ -27,12 +27,18 @@ turns:
     checks: [routes_to_open_case, no_generic_ack, call_offered, no_photo_ask, no_postcode_ask]
 - customer: []
   media:
-  - {kind: photo, describe: plasterboard wall at TV height}
+  - {kind: photo, describe: "painted wall at TV height, a socket below it"}
   - {kind: photo, describe: front door frame}
   expect:
-    sample: ['Cheers, that''s plasterboard by the look of it, so we''ll fix it into the studs.', 'How big is the TV, roughly?']
+    # Captain, 26 Oct 2026 (board): a photo can't tell plasterboard from solid wall, so we ask, and a knock helps.
+    sample: ['Cheers for the photos.', 'Do you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.']
     # Ruling 278: photos instead of the call turn it down; the reply just carries on, with no "we won't call" text.
-    checks: [asks_question, 'max_questions:1', no_photo_ask, no_postcode_ask, no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+    checks: [asks_question, 'max_questions:1', no_photo_ask, no_postcode_ask, no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"', 'no_phrase:"by the look of it"', 'says_any:"knock|hollow|solid"']
+- customer: [Sounds hollow when I knock]
+  media: []
+  expect:
+    sample: ['Lovely, we''ll fix it into the studs then.', 'How big is the TV, roughly?']
+    checks: [asks_question, 'max_questions:1', no_photo_ask, no_postcode_ask, no_quote_promise]
 - customer: [55 inch]
   media: []
   expect:
@@ -56,6 +62,12 @@ turns:
     sample: ['Here''s your quote for the TV and the Ring: [link]', 'Test will be doing the jobs for us.', 'Any questions, happy to answer 🙂']
     # Ruling 276: the quote message names the handyman who accepted. Under £300 there is no call line (Q3 a, D4 a).
     checks: [has_quote_link, 'quote_lines:2', names_handyman, no_call_offer]
+- customer: [Is the doorbell on that same price?]
+  media: []
+  expect:
+    # Captain, 26 Oct 2026 (board): after "Any questions", the desk still answers, from the quote itself (ruling 7).
+    sample: ['Yes, both jobs are on the one quote, the TV and the Ring.']
+    checks: [no_escalation, 'max_bubbles:2', 'says_any:"both|Ring|doorbell"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"anything else"']
 global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. A call is offered once the jobs are described (several jobs, ruling 270), before asking for photos, and only once.

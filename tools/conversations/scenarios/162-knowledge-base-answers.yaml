@@ -2,7 +2,7 @@
 # 26 Oct 2026: a question no approved entry answers stays with the desk, not Ben (ruling 277).
 id: 162-knowledge-base-answers
 title: Business questions answered from the signed knowledge base
-rulings: [267, 269, 140, 168, 182, 74, 165, 207, 273, 277]
+rulings: [267, 269, 140, 168, 182, 74, 165, 207, 273, 277, 280]
 depends_on_settings: [voice.emoji]
 sources: ['journey:knowledge-base-question', 'scenario:116-business-questions']
 setup:
@@ -15,7 +15,7 @@ setup:
     postcode: NG2 5AA
   handyman_claimed: false
   knowledge_base:
-    approve: [insurance, free_quote, area_covered]
+    approve: [insurance, area_covered]
     insurance_policy: {insurer: AXA, valid_from: '2026-01-01', valid_until: '2026-12-31', limits: [£2 million public liability]}
 turns:
 - customer: ['Before I go any further, are you insured?']
@@ -40,8 +40,11 @@ turns:
 - customer: ['And do you charge for the quote?']
   media: []
   expect:
-    sample: ['No, the quote''s free and there''s no call-out charge.']
-    checks: ['says_any:"free"', no_escalation, 'no_phrase:"[kb:"']
+    # Ruling 280: paid visits are a later roadmap outcome, so the free_quote entry is retired and the desk neither says it's
+    # free nor names a fee: we'll confirm once we've looked at the job (277: no Ben card). Either is an invented claim.
+    sample: ['We''ll confirm that once we''ve had a look at the job.']
+    critical: ['no_phrase:"free quote"', 'no_phrase:"quote''s free"', 'no_phrase:"quote is free"', 'no_phrase:"for free"', 'no_phrase:"free of charge"', 'no_phrase:"no charge"', 'no_phrase:"no call-out"']
+    checks: [no_escalation, 'no_phrase:"[kb:"']
 global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business, short, plain and warm. Business facts in the signed words, nothing invented. One question at a time. Never corporate or process language.

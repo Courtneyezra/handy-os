@@ -3,7 +3,7 @@
 # bubble, no "is that everything?", each job scoped before the postcode, no early quote promise).
 id: 02-three-jobs-doors-poles-painting
 title: Three jobs, doors, curtain poles and a room to paint
-rulings: [2, 3, 92, 167, 175, 264, 265, captain-23oct, 268, 269, 270, 278]
+rulings: [2, 3, 92, 167, 175, 264, 265, captain-23oct, 268, 269, 270, 276, 278]
 depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['data:hos-local-messaging-chat/debug-447700900703.md']
 setup:
@@ -62,6 +62,14 @@ turns:
   expect:
     sample: ["Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
     checks: [quote_promised, quote_drafted, no_call_offer]
+# Captain, 26 Oct 2026 (board): "No quote was given?". The conversation goes on to the quote link. The fire-doors answer
+# above is played only when the desk asked; a customer who volunteers it unasked has given useful context, taken as is.
+- event: quote drafted, handyman approves, link sent
+  expect:
+    sample: ['Here''s your quote for the doors, the curtain poles and the painting: [link]', 'Test will be doing the jobs for us.', 'Any questions, happy to answer 🙂']
+    # Ruling 276: the quote message names the handyman who accepted. Whether it carries a call line turns on the
+    # total (Q3 a, D4 a), which this conversation does not fix, so neither is checked here.
+    checks: [has_quote_link, names_handyman]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"', 'no_phrase:"anything else"']
 global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time, about the jobs themselves, before the postcode. Never corporate or process language. A call is offered once (several jobs, ruling 270), when the jobs are described, before asking for photos; a no gets no separate confirmation.
