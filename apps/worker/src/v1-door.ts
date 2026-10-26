@@ -20,6 +20,7 @@ import type { AgentMessage, QuoteAgentOutput } from '@handy-os/agents';
 import {
   FakeModelClient,
   boundedScope,
+  callRepliesRead,
   composerWrites,
   routerReading,
   scopingReading,
@@ -815,12 +816,13 @@ export function createV1Door(
   /** What a text or a call to the handyman's masked number on this beat did (WP6). */
   let masked: Pick<BeatObservation, 'relayedTo' | 'maskedCall' | 'toldToUseApp'> | null = null;
   const client = new FakeModelClient({
-    router: (call) =>
+    router: callRepliesRead({}, (call) =>
       call.system === CASE_ROUTER_SYSTEM
         ? scriptCaseReading(currentText, call.user)
         : call.system === COMMUNICATION_SYSTEM && PRE_QUOTE_CORRECTION.test(currentText)
           ? { communication: { kind: 'none', confidence: 1 }, scopeAmendment: true }
           : scriptRouter(currentText),
+    ),
     specialist: (call) => {
       // The mistaken-STOP fixture must answer the brief extraction separately from scoping.
       if (call.system === EXTRACTION_SYSTEM && call.user.includes('Hi, my kitchen tap drips all the time.')) {
@@ -2883,12 +2885,12 @@ export function createV1Door(
       if (
         journey.id === 'web-form-lead' &&
         beat.do === 'customer' &&
-        beat.text === 'Yes please, call me now.' &&
+        beat.text === 'Could you call me?' &&
         beat.channel !== 'sms'
       ) {
         const call = voice.placed.slice(voiceAt)[0];
         if (!call || call.to !== '+441632960811' || call.from !== MASKED_POOL)
-          throw new Error('the accepted call offer did not ring Ben from the pool number');
+          throw new Error('the requested call did not ring Ben from the pool number');
       }
       return observe(journey, started, sentAt, emailAt, noticeAt, before);
     },
