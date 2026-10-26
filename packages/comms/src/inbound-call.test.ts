@@ -197,7 +197,8 @@ describe('a caller who has said stop', () => {
 });
 
 describe('outside call hours', () => {
-  it('rings nobody, names the morning truly, and raises the call task for it', async () => {
+  it.each([true, false])('rings nobody and raises the morning task with call-first=%s', async (enabled) => {
+    await setTestSetting(t.db, business, 'call.first_enabled', enabled, now);
     now = SATURDAY_NIGHT;
     const call = await ring(mobile());
     expect(call.bridge.status).toBe('missed');
@@ -207,6 +208,7 @@ describe('outside call hours', () => {
     const cards = await openCards(call.bridge.conversation_id);
     expect(cards.map((c) => c.reason)).toEqual(['call_task']);
     expect(cards[0]).toMatchObject({ key: exceptionKey.callTask(call.bridge.conversation_id!) });
+    await setTestSetting(t.db, business, 'call.first_enabled', true, now);
   });
 
   it('says the captain’s words when the next morning is tomorrow, and gives a known job its call task too', async () => {

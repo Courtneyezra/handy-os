@@ -1,3 +1,4 @@
+import { liveJobsOf } from './live-jobs';
 import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
 /**
  * Calls through business-owned numbers; masking policy is owned by ../README.md.
@@ -1723,6 +1724,26 @@ async function finishConnected(
         { ...finished, conversationId: finished.conversationId, turnId: completed?.turnId ?? null },
         now,
       );
+    if (
+      completed?.turnId &&
+      finished.direction === 'inbound' &&
+      !finished.contractorPartyId &&
+      finished.customerPartyId &&
+      finished.conversationId &&
+      finished.jobId &&
+      (await liveJobsOf(scope, finished.customerPartyId, true)).some((job) => job.jobId === finished.jobId)
+    )
+      await raiseException(scope, {
+        kind: 'held',
+        reason: 'call_on_handyman_job',
+        context: { callTurnId: completed.turnId },
+        key: `call_on_handyman_job:${finished.id}`,
+        jobId: finished.jobId,
+        conversationId: finished.conversationId,
+        urgency: 70,
+        by: BRIDGE,
+        at: now,
+      });
     if (completed?.turnId)
       await appendEvent(scope, {
         type: 'turn.call_completed',
@@ -2403,7 +2424,7 @@ async function openInbound(scope: BusinessScope, open: OpenInbound): Promise<str
       .where(
         and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'call.first_enabled')),
       );
-    if (firstEnabled?.value !== false) {
+    if (open.closed || firstEnabled?.value !== false) {
       const row = await lockBridge(scope, bridgeId);
       const withTurn = row && (await ensureBridgeTurn(scope, row));
       if (withTurn?.turnId)

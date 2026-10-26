@@ -745,32 +745,6 @@ async function prepare(
     if (jobId) {
       await attributeTurnToJob(scope, { turnId: row.id, jobId, by: DESK_INTAKE });
       await settleHandoff(scope, row, jobId, 'call', now);
-      // Ben took a call about a job a handyman holds: nothing is scoped or sent, so his card is what
-      // follows it up (the captain, 26 Oct 2026). A call the handyman took himself is his.
-      if (row.body.trim() && live.some((job) => job.jobId === jobId)) {
-        const [bridge] = await scope.tx
-          .select({
-            id: bridgeCalls.id,
-            direction: bridgeCalls.direction,
-            status: bridgeCalls.status,
-            contractorPartyId: bridgeCalls.contractorPartyId,
-          })
-          .from(bridgeCalls)
-          .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.turnId, row.id)))
-          .limit(1);
-        if (bridge?.direction === 'inbound' && bridge.status === 'completed' && !bridge.contractorPartyId)
-          await raiseException(scope, {
-            kind: 'held',
-            reason: 'call_on_handyman_job',
-            context: { callTurnId: row.id },
-            key: `call_on_handyman_job:${bridge.id}`,
-            jobId,
-            conversationId: row.conversationId,
-            urgency: 70,
-            by: DESK_INTAKE,
-            at: now,
-          });
-      }
     }
     return skipped('call');
   }

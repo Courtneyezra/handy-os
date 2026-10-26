@@ -754,6 +754,75 @@ describe('input and ownership that land during the post-call read', () => {
 
 describe('post-call template selection and delivery', () => {
   it.each([
+    [
+      'Please send a video of the tap.',
+      "Hi Alex, good to speak just now. As we said, could you send us a quick video of your leaking kitchen tap? It helps us see exactly what's needed to price it.",
+    ],
+    [
+      'Send over photos here.',
+      "Hi Alex, good to speak just now about your leaking kitchen tap. Whenever you get a chance, send us the photos we talked about and we'll get your price over.",
+    ],
+    [
+      'We will continue on WhatsApp.',
+      "Hi Alex, thanks for getting in touch. If you can send us a quick video of the job, showing the area and what needs doing, we'll get it priced up.",
+    ],
+  ])('delivers approved open-window copy and SMS fallback for %s', async (discussion, body) => {
+    const phone = `+447700900${phoneIndex++}`;
+    await receiveMessage(
+      t.db,
+      seeded.first,
+      {
+        channel: 'whatsapp',
+        from: phone,
+        to: seeded.first.businessPhone,
+        body: 'Please help with the tap.',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => new Date(at.getTime() - 60_000) },
+    );
+    const call = await inbound(phone);
+    await finish(call, transcript.replace('Send over photos here.', discussion));
+    await work();
+    expect(sent(call)).toHaveLength(1);
+    expect(sent(call)[0]?.body).toBe(body);
+    const [delivery] = await t.admin<{ id: string }>(
+      'select t.delivery_id as id from turns t join conversations c on c.business_id = t.business_id and c.id = t.conversation_id where t.body = $1 and c.party_id = $2',
+      [body, call.customer_party_id],
+    );
+    await deliveryReported(
+      t.db,
+      seeded.first,
+      { deliveryId: delivery!.id, status: 'failed', code: 63024 },
+      { providers, now },
+    );
+    expect(sent(call)).toHaveLength(2);
+    expect(sent(call).at(-1)).toMatchObject({ channel: 'sms', body });
+    const broken = createFakeProviders(randomUUID());
+    broken.messaging.failNext('whatsapp', call.phone, 63024);
+    expect(
+      await sendMessage(
+        t.db,
+        seeded.first,
+        {
+          sender: 'system.call_bridge',
+          approver: systemActor('call_bridge'),
+          preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+            customerInputSequence(scope, call.customer_party_id),
+          ),
+          toPartyId: call.customer_party_id,
+          channel: 'whatsapp',
+          postCallFollowup: true,
+          body,
+          idempotencyKey: randomUUID(),
+        },
+        { providers: broken, now },
+      ),
+    ).toMatchObject({ outcome: 'sent', channel: 'sms' });
+    expect(broken.messaging.sent).toHaveLength(1);
+    expect(broken.messaging.sent[0]).toMatchObject({ channel: 'sms', body });
+  });
+
+  it.each([
     ['Send over photos here.', 'post_call_followup_v1'],
     ['Please send a video of the tap.', '1_contact_generic'],
     ['We will continue on WhatsApp.', 'video_request'],

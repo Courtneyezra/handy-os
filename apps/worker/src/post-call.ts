@@ -436,7 +436,7 @@ export async function handleCallTurn(
         )
         .limit(1);
       return {
-        recentFollowUp: recent.length > 0,
+        recentFollowUp: (prepared.voicemail && !!bridge.missedTextTurnId) || recent.length > 0,
         stopped: !!(await optOutBarring(scope, held.partyId, 'service_reply')),
       };
     });

@@ -263,7 +263,8 @@ async function withCases(labels: string[], handyman: boolean) {
 }
 
 describe('after a customer rings in', () => {
-  it('leaves Ben a card with the words when he takes a call about a handyman’s job', async () => {
+  it.each([true, false])('leaves Ben a card for a handyman’s job with recording=%s', async (recording) => {
+    await setTestSetting(t.db, business, 'call.recording', recording, now());
     const customer = await withCases(['tap repair'], true);
     const call = await ring(customer.phone);
     // The handyman's phone is first; he does not pick up, so Ben's rings and he takes it.
@@ -277,13 +278,26 @@ describe('after a customer rings in', () => {
     );
     const words =
       '[Customer]: Hi, it is about the tap repair, what time is he coming tomorrow?\n[Ben]: I will check with him and come back to you.';
-    await benTakes(call, words);
+    await onBridgeAccepted(t.db, business, call.id, '1', deps());
+    await onInboundDialEnded(
+      t.db,
+      business,
+      call.id,
+      'business',
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+      deps(),
+    );
+    expect(
+      (await cards(customer.conversationId)).filter((c) => c.reason === 'call_on_handyman_job'),
+    ).toHaveLength(1);
+    if (recording) await transcribe(call.callSid, words);
     tick(30_000);
     await work();
     const card = (await cards(customer.conversationId)).find((c) => c.reason === 'call_on_handyman_job');
     expect(card).toMatchObject({ jobId: customer.jobIds[0] });
     expect(card?.context).toMatchObject({ callTurnId: expect.any(String) });
     expect(sentTo(customer.phone)).toEqual([]);
+    await setTestSetting(t.db, business, 'call.recording', true, now());
   });
 
   it('never asks "Which job is this about?" after a call Ben took that names neither case', async () => {
@@ -318,6 +332,7 @@ describe('after a customer rings in', () => {
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
       deps(),
     );
+    tick(20 * 60_000);
     await transcribe(call.callSid, '[Customer]: Hi, it is about the tap, please ring me back.');
     tick(30_000);
     await work();
