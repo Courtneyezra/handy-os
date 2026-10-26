@@ -16,9 +16,14 @@ import { createHash } from 'node:crypto';
 import type { Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { can, loadPrincipal, parsePhone } from '@handy-os/identity';
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import { loadCallSettings } from './call-settings';
-import { maskedSessionForJob, renumberMaskedSessions } from './masked-sessions';
+import {
+  lockMasking,
+  maskedSessionForJob,
+  openMaskedSession,
+  renumberMaskedSessions,
+} from './masked-sessions';
 
 const { contractorProfiles, events } = schema;
 
@@ -114,7 +119,7 @@ export async function setMaskedNumber(
   const number = input.maskedNumber === null ? null : parsePhone(input.maskedNumber);
   if (input.maskedNumber !== null && !number) throw new MaskedNumberError('not_in_pool');
   // One change to the business's numbers at a time, so two handymen are never given the same one.
-  await scope.tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`masking:${scope.businessId}`}))`);
+  await lockMasking(scope);
   const [profile] = await scope.tx
     .select({ id: contractorProfiles.id, maskedNumber: contractorProfiles.maskedNumber })
     .from(contractorProfiles)
@@ -160,5 +165,48 @@ export async function setMaskedNumber(
     partyId: input.partyId,
   });
   await renumberMaskedSessions(scope, { contractorPartyId: input.partyId, number, by: input.by }, now);
+  if (number) {
+    const { jobs, assignments, maskedSessions } = schema;
+    const missing = await scope.tx
+      .select({ jobId: jobs.id, customerPartyId: jobs.customerPartyId })
+      .from(jobs)
+      .innerJoin(
+        assignments,
+        and(
+          eq(assignments.businessId, jobs.businessId),
+          eq(assignments.jobId, jobs.id),
+          eq(assignments.contractorPartyId, input.partyId),
+          eq(assignments.role, 'lead'),
+          isNull(assignments.releasedAt),
+        ),
+      )
+      .leftJoin(
+        maskedSessions,
+        and(
+          eq(maskedSessions.businessId, jobs.businessId),
+          eq(maskedSessions.jobId, jobs.id),
+          eq(maskedSessions.state, 'open'),
+        ),
+      )
+      .where(
+        and(
+          eq(jobs.businessId, scope.businessId),
+          isNull(jobs.closedAt),
+          notInArray(jobs.stage, ['done', 'closed', 'cancelled', 'not_serviceable']),
+          isNull(maskedSessions.id),
+        ),
+      );
+    for (const job of missing)
+      await openMaskedSession(
+        scope,
+        {
+          ...job,
+          contractorPartyId: input.partyId,
+          number,
+          by: input.by,
+        },
+        now,
+      );
+  }
   return { maskedNumber: number };
 }

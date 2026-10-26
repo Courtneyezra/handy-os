@@ -22,10 +22,14 @@ import { randomUUID } from 'node:crypto';
 import { isUuid, type Actor, type MaskedSessionCloseReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { parsePhone } from '@handy-os/identity';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { DEFAULT_MASKED_GRACE_DAYS } from './call-settings';
 
 const { maskedSessions } = schema;
+
+export async function lockMasking(scope: BusinessScope): Promise<void> {
+  await scope.tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`masking:${scope.businessId}`}))`);
+}
 
 export interface MaskedSession {
   id: string;
@@ -98,6 +102,7 @@ export async function openMaskedSession(
   },
   now: Date = new Date(),
 ): Promise<MaskedSession | null> {
+  await lockMasking(scope);
   if (!isUuid(input.jobId)) throw new TypeError('a masked session belongs to a job: jobId must be a uuid');
   const number = input.number ? parsePhone(input.number) : null;
   if (!number) return null;
@@ -137,7 +142,7 @@ export async function openMaskedSession(
 
 async function insertSession(
   scope: BusinessScope,
-  session: Omit<MaskedSession, 'id'>,
+  session: Omit<MaskedSession, 'id'> & { openedAt?: Date },
   by: Actor,
   now: Date,
 ): Promise<MaskedSession> {
@@ -146,7 +151,7 @@ async function insertSession(
     businessId: scope.businessId,
     ...session,
     state: 'open' as const,
-    openedAt: now,
+    openedAt: session.openedAt ?? now,
   };
   await scope.tx.insert(maskedSessions).values(row);
   await appendEvent(scope, {
@@ -174,6 +179,7 @@ export async function renumberMaskedSessions(
   input: { contractorPartyId: string; number: string | null; by: Actor },
   now: Date = new Date(),
 ): Promise<number> {
+  await lockMasking(scope);
   const rows = await scope.tx
     .select()
     .from(maskedSessions)
@@ -200,6 +206,7 @@ export async function renumberMaskedSessions(
         customerPartyId: row.customerPartyId,
         contractorPartyId: row.contractorPartyId,
         expiresAt: row.expiresAt,
+        openedAt: row.openedAt,
       },
       input.by,
       now,
@@ -215,6 +222,7 @@ export async function endMaskedSession(
   input: { jobId: string; graceDays?: number; by: Actor },
   now: Date = new Date(),
 ): Promise<MaskedSession | null> {
+  await lockMasking(scope);
   const [row] = await scope.tx
     .select()
     .from(maskedSessions)
@@ -250,6 +258,7 @@ export async function closeMaskedSession(
   input: { jobId: string; reason: MaskedSessionCloseReason; by: Actor },
   now: Date = new Date(),
 ): Promise<boolean> {
+  await lockMasking(scope);
   const [row] = await scope.tx
     .select()
     .from(maskedSessions)

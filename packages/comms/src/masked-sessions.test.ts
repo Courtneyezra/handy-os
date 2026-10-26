@@ -9,11 +9,16 @@ import { systemActor } from '@handy-os/contracts';
 import { withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
+  realPostgres,
+  type RealPostgres,
   seedTestBusinesses,
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { openEnquiryJob } from '@handy-os/desk';
+import { setTestSetting } from './test-settings';
+import { setMaskedNumber } from './masked-numbers';
+import { openJobMaskedSession } from './masked-relay';
 import { createParty } from '@handy-os/identity';
 import {
   closeMaskedSession,
@@ -148,13 +153,17 @@ describe('a masked session per job, on its handyman’s number (TECHNICAL-DECISI
     const live = await jobFor(customer);
     const over = await jobFor(customer);
     await open(live, customer, handyman, '+447700900541');
-    await open(over, customer, handyman, '+447700900541');
+    await open(over, customer, handyman, '+447700900541', new Date(NOW.getTime() + 60_000));
     const ended = await inFirst((scope) =>
       endMaskedSession(scope, { jobId: over, graceDays: 7, by: BY }, NOW),
     );
     expect(
       await inFirst((scope) =>
-        renumberMaskedSessions(scope, { contractorPartyId: handyman, number: '+447700900542', by: BY }, NOW),
+        renumberMaskedSessions(
+          scope,
+          { contractorPartyId: handyman, number: '+447700900542', by: BY },
+          new Date(NOW.getTime() + 120_000),
+        ),
       ),
     ).toBe(2);
     expect(await inFirst((scope) => maskedSessionForJob(scope, live, NOW))).toMatchObject({
@@ -165,6 +174,22 @@ describe('a masked session per job, on its handyman’s number (TECHNICAL-DECISI
       poolNumber: '+447700900542',
       expiresAt: ended!.expiresAt,
     });
+    expect(
+      (
+        await inFirst((scope) =>
+          maskedSessionsAt(scope, { number: '+447700900542', customerPartyId: customer }, NOW),
+        )
+      ).map((session) => session.jobId),
+    ).toEqual([over, live]);
+    expect(
+      await t.admin(
+        'select job_id, opened_at from masked_sessions where contractor_party_id = $1 and state = $2 order by opened_at',
+        [handyman, 'open'],
+      ),
+    ).toEqual([
+      { job_id: live, opened_at: NOW },
+      { job_id: over, opened_at: new Date(NOW.getTime() + 60_000) },
+    ]);
     await inFirst((scope) =>
       renumberMaskedSessions(scope, { contractorPartyId: handyman, number: null, by: BY }, NOW),
     );
@@ -187,5 +212,104 @@ describe('a masked session per job, on its handyman’s number (TECHNICAL-DECISI
         maskedSessionsAt(scope, { number: '+447700900551', customerPartyId: customer }, NOW),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('number changes serialize with session lifecycle', () => {
+  let pg: RealPostgres;
+  let fixtures: SeededBusinesses;
+  beforeAll(async () => {
+    pg = await realPostgres('masking_lifecycle');
+    fixtures = await seedTestBusinesses(pg.db);
+    await setTestSetting(pg.db, fixtures.first, 'call.pool_numbers', ['+447700900561', '+447700900562'], NOW);
+  });
+  afterAll(async () => {
+    if (pg) await pg.close();
+  });
+
+  async function waiting() {
+    await expect
+      .poll(
+        async () =>
+          (
+            await pg.admin<{ n: number }>(
+              "select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted",
+            )
+          )[0]!.n,
+      )
+      .toBeGreaterThan(0);
+  }
+
+  it('opens on the committed new number and preserves grace across a waiting renumber', async () => {
+    const context = fixtures.first;
+    const contractorPartyId = context.parties.contractor;
+    const jobId = context.jobId;
+    let unlock = () => {};
+    let entered = () => {};
+    const ready = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const hold = new Promise<void>((resolve) => {
+      unlock = resolve;
+    });
+    const changing = withBusiness(pg.db, context, async (scope) => {
+      await setMaskedNumber(
+        scope,
+        { partyId: contractorPartyId, maskedNumber: '+447700900561', by: BY },
+        NOW,
+      );
+      entered();
+      await hold;
+    });
+    await ready;
+    const opening = withBusiness(pg.db, context, (scope) =>
+      openJobMaskedSession(scope, { jobId, contractorPartyId, by: BY }, NOW),
+    );
+    try {
+      await waiting();
+    } finally {
+      unlock();
+    }
+    await changing;
+    expect(await opening).toMatchObject({ poolNumber: '+447700900561', expiresAt: null });
+
+    let releaseEnd = () => {};
+    let endEntered = () => {};
+    const endReady = new Promise<void>((resolve) => {
+      endEntered = resolve;
+    });
+    const endHold = new Promise<void>((resolve) => {
+      releaseEnd = resolve;
+    });
+    const ending = withBusiness(pg.db, context, async (scope) => {
+      await endMaskedSession(scope, { jobId, graceDays: 2, by: BY }, NOW);
+      endEntered();
+      await endHold;
+    });
+    await endReady;
+    const moving = withBusiness(pg.db, context, (scope) =>
+      setMaskedNumber(
+        scope,
+        {
+          partyId: contractorPartyId,
+          maskedNumber: '+447700900562',
+          by: BY,
+        },
+        NOW,
+      ),
+    );
+    try {
+      await waiting();
+    } finally {
+      releaseEnd();
+    }
+    await ending;
+    await moving;
+    expect(
+      await withBusiness(pg.db, context, (scope) => maskedSessionForJob(scope, jobId, NOW)),
+    ).toMatchObject({
+      poolNumber: '+447700900562',
+      expiresAt: new Date(NOW.getTime() + 2 * 86_400_000),
+    });
   });
 });

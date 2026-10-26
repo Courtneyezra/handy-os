@@ -42,6 +42,7 @@ import { customerInputSequence } from './inbound-currentness';
 import { handymanOnLine, maskedNumberOf } from './masked-numbers';
 import {
   endMaskedSession,
+  lockMasking,
   maskedSessionForJob,
   maskedSessionsAt,
   openMaskedSession,
@@ -70,6 +71,7 @@ export async function openJobMaskedSession(
   input: { jobId: string; contractorPartyId: string; by: Actor },
   now: Date,
 ): Promise<MaskedSession | null> {
+  await lockMasking(scope);
   const [job] = await scope.tx
     .select({ customerPartyId: jobs.customerPartyId })
     .from(jobs)

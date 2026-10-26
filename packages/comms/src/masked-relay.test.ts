@@ -65,6 +65,7 @@ let seeded: SeededBusinesses;
 let providers: FakeProviders;
 const now = new Date('2026-10-08T12:00:00Z');
 let serial = 300;
+let sessionSerial = 0;
 const mobile = () => `+447700900${serial++}`;
 
 const business = () => seeded.first;
@@ -78,6 +79,7 @@ beforeAll(async () => {
   await setTestSetting(t.db, business(), 'call.pool_numbers', POOL, now);
   await setTestSetting(t.db, business(), 'call.ben_e164', BEN, now);
   await setTestSetting(t.db, business(), 'app.public_origin', ORIGIN, now);
+  await release(business().jobId);
   await inFirst((scope) => setMaskedNumber(scope, { partyId: handyman(), maskedNumber: HIS, by: TEST }, now));
   // His WhatsApp is open, so the business's notices to him arrive there.
   await receiveMessage(
@@ -159,7 +161,11 @@ async function placedJob(
   });
   await lead(jobId, contractor, options.accepted ?? false);
   const session = await inFirst((scope) =>
-    openJobMaskedSession(scope, { jobId, contractorPartyId: contractor, by: TEST }, now),
+    openJobMaskedSession(
+      scope,
+      { jobId, contractorPartyId: contractor, by: TEST },
+      new Date(now.getTime() - 600_000 + sessionSerial++ * 1000),
+    ),
   );
   return { partyId, phone, jobId, session: session! };
 }
@@ -266,6 +272,34 @@ describe('Ben gives a handyman one of the business’s numbers', () => {
     expect(events).toEqual([{ payload: { partyId: other.partyId, assigned: true } }]);
     expect(await refusal(null)).toBeNull();
     expect(await inFirst((scope) => businessLines(scope))).toEqual([BUSINESS_LINE, ...SPARE]);
+  });
+
+  it('giving a number recovers current lead jobs, including after withdrawal', async () => {
+    const other = await anotherHandyman(null);
+    const live = await placedJob({ to: other.partyId, accepted: true });
+    const released = await placedJob({ to: other.partyId });
+    await release(released.jobId);
+    const finished = await placedJob({ to: other.partyId });
+    await finishJob(finished.jobId);
+    for (const number of [SPARE[0]!, null, SPARE[0]!]) {
+      await inFirst((scope) =>
+        setMaskedNumber(scope, { partyId: other.partyId, maskedNumber: number, by: TEST }, now),
+      );
+      expect(await inFirst((scope) => maskedSessionForJob(scope, live.jobId, now))).toEqual(
+        number ? expect.objectContaining({ poolNumber: number, contractorPartyId: other.partyId }) : null,
+      );
+      expect(await inFirst((scope) => maskedSessionForJob(scope, released.jobId, now))).toBeNull();
+      expect(await inFirst((scope) => maskedSessionForJob(scope, finished.jobId, now))).toBeNull();
+      if (number) {
+        expect(await text(live.phone, number, 'Can you confirm the time?')).toMatchObject({
+          outcome: 'recorded',
+          masked: { from: 'customer', jobId: live.jobId },
+        });
+      }
+    }
+    await inFirst((scope) =>
+      setMaskedNumber(scope, { partyId: other.partyId, maskedNumber: null, by: TEST }, now),
+    );
   });
 
   it('Ben’s call to a new lead shows a business line, never a handyman’s number', async () => {
