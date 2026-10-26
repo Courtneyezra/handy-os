@@ -2285,8 +2285,8 @@ it.each([false, true])(
               name: 'send_message',
               input: {
                 text: onlyPromise
-                  ? "I'll get it priced up and send the quote over."
-                  : "Lovely, three shelves it is. I'll get it priced up and send the quote over.",
+                  ? "We'll get it priced up and send the quote over."
+                  : "Lovely, three shelves it is. We'll get it priced up and send the quote over.",
                 template: null,
               },
             },

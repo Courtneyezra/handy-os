@@ -216,7 +216,7 @@ describe('SMS and email are not conversational', () => {
     await writesIn(phone, "I've a large mirror and some pictures I'd like put up.", 'sms');
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone).map((m) => m.body)).toEqual([
-      `Hi, it's Ben from Handy. I'm on WhatsApp at ${business.businessPhone}, message me there and I'll get you sorted.`,
+      `Hi, this is Handy Services. We're on WhatsApp at ${business.businessPhone}, message us there and we'll get you sorted.`,
     ]);
   });
 

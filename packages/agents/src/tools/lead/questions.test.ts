@@ -880,9 +880,18 @@ describe('the one question after the postcode', () => {
     expect(await send(c, 'No worries. Is the door a standard size?')).toMatch(
       /you asked your one question after the postcode in message 4 and they have replied/,
     );
-    expect(await send(c, "No worries, we'll get your price over shortly.")).toBeUndefined();
     const ctx = toolContext(c, { ports });
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: "No worries, we'll get your price over shortly.", template: null },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
   });
 
   // Golden conversation 01 (25 Oct 2026): the postcode came to our ask for it, the wall was asked

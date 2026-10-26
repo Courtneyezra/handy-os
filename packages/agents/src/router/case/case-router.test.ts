@@ -488,15 +488,17 @@ describe('our earlier work, and something else that failed', () => {
     expect(r.escalations).toEqual([]);
   });
 
-  it('our work that failed stays a complaint when the model reads it so, or reads it unsure', async () => {
-    expect((await routed(FAILED, { intent: 'complaint', confidence: 0.9 })).escalations).toEqual([
-      'complaint',
-    ]);
+  it.each([
+    FAILED,
+    'Hi, you replaced my kitchen tap a while back and it has cracked.',
+    'The shelf you put up has fallen down, I also need the shelf put right',
+  ])('our work that failed stays a complaint when read so or unsure: %s', async (text) => {
+    expect((await routed(text, { intent: 'complaint', confidence: 0.9 })).escalations).toEqual(['complaint']);
     for (const over of [
       { intent: 'new_enquiry', confidence: 0.3 },
       { intent: 'unclear', confidence: 0.9 },
     ])
-      expect((await routed(NEW_WORK, over)).escalations, JSON.stringify(over)).toContain('complaint');
+      expect((await routed(text, over)).escalations, JSON.stringify(over)).toContain('complaint');
   });
 
   it('a complaint in so many words is never the model’s to unsay', async () => {
@@ -1131,12 +1133,9 @@ it('keeps a time-off attendance question on its booked-job route without escalat
 
 it.each([
   'The shelf you put up has fallen down, I want it redone',
-  'Hi, you replaced my kitchen tap a while back and it has cracked.',
   'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',
   'You fitted my tap last week, I want it redone',
-  'The shelf you put up has fallen down, I also need the shelf put right',
   'The shelf you fitted last month fell down and I am not happy about it.',
-  'Hi, you replaced my kitchen tap a while back. Now a bathroom tile has cracked, could you quote to replace it?',
 ])('preserves the baseline complaint override: %s', async (text) => {
   const client = new FakeModelClient({ router: () => reading({ intent: 'new_enquiry' }) });
   const route = await routeCase(

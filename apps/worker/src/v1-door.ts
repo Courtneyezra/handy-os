@@ -2776,6 +2776,8 @@ export function createV1Door(
       else play.phone = PHONE[journey.id] ?? nextPhone();
       if (journey.start?.seed?.optOut === 'marketing') await prepareMarketingStop(journey);
       if (LEAD_OFFER_JOURNEYS.includes(journey.id)) await prepareLeadOffer();
+      if (journey.id === 'two-small-jobs-one-visit')
+        await addTestHandyman(db, business, { skills: ['general_fixing'], now: now() });
       // The business drafts with the quote agent for its journeys only, and with the engine for every
       // other: the quote agent is the default drafter, so the engine is named, not assumed.
       const quoteAgent = QUOTE_AGENT_JOURNEYS.includes(journey.id);
