@@ -67,9 +67,10 @@ completed results from the other lanes are retained, but a successful subset can
   `--sweep-limit` says otherwise. A full live run (the golden set, the first round and the fixtures)
   costs about £16.
 
-The three sets play at once, and the conversations share `--concurrency` (default 8) between them,
+The three sets play at once. Golden and sweep conversations share `--concurrency` (default 8),
 each on its own private PostgreSQL: about 140 MB a conversation, so eight at once fits beside other
-work on a 15 GB machine.
+work on a 15 GB machine. Scoping fixtures use recorded tools without a database, with up to four
+fixtures playing alongside the conversations.
 
 `.github/workflows/evals-harness-live.yml` runs the live tier on main on demand (Actions,
 or `gh workflow run evals-harness-live.yml -f max_gbp=3`), for when a batch of messaging work lands.
@@ -84,7 +85,8 @@ and there is a shared durable spend ledger. Without a model key it says so and s
 
 - `scoreboard.json`: the run (`EvalScoreboard` in `@handy-os/contracts`): the finish line, each set's
   row and the twenty worst failures; `scoreboard.md`, the same to read;
-- `failures.json`: every failure, ranked, which `--only-failed` reads;
+- `failures.json`: every failure, ranked, including selected items that produced no result after an
+  error or spend stop. `--only-failed` reads this file beside the supplied scoreboard to retry them;
 - `results.json`: each set's results as played, which `--merge` reads back;
 - `golden/report.md` and `report.json`, `sweep/personas/*.json` and `summary.md`, and
   `scoping/scoping.report.json`: each set's own report, as its own runner writes it.
