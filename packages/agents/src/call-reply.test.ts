@@ -67,6 +67,19 @@ describe('the call reply', () => {
     expect(read.reply).toEqual({ kind: 'now', time: '' });
   });
 
+  it.each(['Can you ring me tomorrow afternoon?', 'Can you ring me, but not now?', 'Call me in ten minutes'])(
+    'keeps a deferred call request from the not-an-answer floor: %s',
+    async (text) => {
+      const result = await readCallReply(reader({ answer: 'not_an_answer', time: '' }), {
+        text,
+        thread: thread(text),
+        offered: 'now',
+      });
+      expect(result.by).toBe('model');
+      expect(result.reply).toEqual({ kind: 'later', time: '' });
+    },
+  );
+
   it('asks no model with no call offered and no word about a call', async () => {
     const client = reader({ error: 'not asked' });
     const text = 'The leak is around the base';
@@ -82,6 +95,12 @@ describe('the call reply', () => {
     ['Yes ring me after I finish dinner', 'later'],
     ['Give me a buzz. Found the stopcock', 'now'],
     ['Can you ring me tomorrow afternoon?', 'later'],
+    ['Can you ring me, but not now?', 'later'],
+    ['Call me in ten minutes', 'later'],
+    ['Call me in 2 hours', 'later'],
+    ['Call me soon', 'later'],
+    ['Call me in a bit', 'later'],
+    ['Call me when you can', 'later'],
     ["Yes please, it's not a good time", null],
     ['The leak is around the base', null],
   ] as const)('never rings on a guess when the model cannot read %j', async (text, kind) => {
@@ -92,5 +111,6 @@ describe('the call reply', () => {
     });
     expect(read.by).toBe('fallback');
     expect(read.reply?.kind ?? null).toBe(kind);
+    expect(read.reply?.needsCallback ?? false).toBe(kind === 'later');
   });
 });

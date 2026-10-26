@@ -444,7 +444,7 @@ export type OfferAnswer =
   | { kind: 'declined'; why: string }
   | { kind: 'slot'; slot: CallSlot }
   | { kind: 'now' }
-  | { kind: 'later' }
+  | { kind: 'later'; needsCallback?: true }
   | { kind: 'another_time' }
   | { kind: 'yes' };
 
@@ -463,6 +463,7 @@ export interface CallReply {
   /** The customer's own words for when the call should be, on `later` and `at_time`; empty otherwise. */
   time: string;
   why?: string;
+  needsCallback?: true;
 }
 /** What the reply answers: a call offered now or for a named morning, our push to ring us, or no offer at all. */
 export type CallOfferedAs = 'now' | 'morning' | 'ring_us' | 'none';
@@ -574,7 +575,9 @@ export function offerAnswerOf(
     const slot = pickedSlot(when, candidates, now);
     if (slot) return { kind: 'slot', slot };
   }
-  return { kind: reply.kind === 'at_time' && when ? 'another_time' : 'later' };
+  return reply.kind === 'at_time' && when
+    ? { kind: 'another_time' }
+    : { kind: 'later', ...(reply.needsCallback ? { needsCallback: true } : {}) };
 }
 
 /** A time as a customer types one: "10:30", "10.30am", "11am", "at 2", "half 10". */
@@ -621,7 +624,7 @@ function slotsOnNamedDay(
   defaultToday = false,
 ): readonly CallSlot[] {
   const weekday = WEEKDAYS.findIndex((d) => new RegExp(`\\b${d}\\b`, 'i').test(text));
-  const relative = /\btoday\b/i.test(text)
+  const relative = /\b(?:today|tonight|this (?:morning|afternoon|evening))\b/i.test(text)
     ? 0
     : /\btomorrow\b/i.test(text)
       ? 1
@@ -647,27 +650,32 @@ export function pickedSlot(
   now: Date = new Date(),
 ): CallSlot | null {
   if (!allSlots.length) return null;
+  const rest = callTimeWords(text)
+    .replace(RE_TIME, '')
+    .replace(
+      /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|this|morning|afternoon|evening|on|at)\b/gi,
+      '',
+    )
+    .replace(/[\s,.!?]+/g, '');
+  if (rest) return null;
+  const period = /\b(morning|afternoon|evening)\b/i.exec(text)?.[1]?.toLowerCase();
   if (
-    /\b(?:before|after|until|by|not|next|week|january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(
-      text,
-    ) ||
-    /\d[/-]\d|\b\d{1,2}(?:st|nd|rd|th)\b/i.test(text) ||
-    /\d/.test(callTimeWords(text).replace(RE_TIME, ''))
+    period &&
+    !/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|this)\b/i.test(text)
   )
     return null;
-  const slots = slotsOnNamedDay(text, allSlots, now);
-  const times = timesIn(text);
-  if (!times.length && /\b(?:morning|afternoon|evening)\b/i.test(text) && RE_DAY.test(text)) {
-    const period = slots.filter((slot) => {
-      const hour = ukParts(new Date(slot.startsAt)).hour;
-      return /\bmorning\b/i.test(text)
-        ? hour < 12
-        : /\bafternoon\b/i.test(text)
-          ? hour >= 12 && hour < 17
-          : hour >= 17;
-    });
-    return period[0] ?? null;
+  if (period && /\b(?:today|this (?:morning|afternoon|evening))\b/i.test(text)) {
+    const hour = ukParts(now).hour;
+    if ((period === 'morning' && hour >= 12) || (period === 'afternoon' && hour >= 17)) return null;
   }
+  const slots = slotsOnNamedDay(text, allSlots, now).filter((slot) => {
+    const hour = ukParts(new Date(slot.startsAt)).hour;
+    return (
+      !period ||
+      (period === 'morning' ? hour < 12 : period === 'afternoon' ? hour >= 12 && hour < 17 : hour >= 17)
+    );
+  });
+  const times = timesIn(text);
   if (!times.length && RE_DAY.test(text)) return slots[0] ?? null;
   if (times.length) {
     const matching = slots.filter((s) => times.some((t) => slotAt(s, t)));

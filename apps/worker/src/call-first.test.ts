@@ -407,15 +407,25 @@ describe('production call-first', () => {
     expect(client.calls.filter((call) => call.role !== 'router')).toEqual([]);
   });
 
-  it('asks when suits and holds a callback when an emergency call defers and the model fails', async () => {
+  it.each([
+    ['Can you ring me tomorrow afternoon?', true],
+    ['Can you ring me, but not now?', true],
+    ['Call me in ten minutes', true],
+    ['Can you ring me tomorrow afternoon?', false],
+  ] as const)('asks when suits for a deferred emergency call: %s (model fails: %s)', async (text, fails) => {
     const phone = `+447700900${n++}`;
     const arrived = await write(phone, 'Emergency: water is pouring out and I cannot stop it.');
     await work(new FakeModelClient({ router: () => routerReading() }));
     const before = voice.placed.length;
-    await write(phone, 'Can you ring me tomorrow afternoon?');
+    await write(phone, text);
     await work(
       new FakeModelClient({
-        router: (call) => (callReplySource(call) !== null ? { error: 'provider down' } : routerReading()),
+        router: (call) =>
+          callReplySource(call) !== null
+            ? fails
+              ? { error: 'provider down' }
+              : { answer: 'not_an_answer', time: '' }
+            : routerReading(),
       }),
     );
     expect(voice.placed.slice(before)).toEqual([]);
@@ -423,7 +433,7 @@ describe('production call-first', () => {
       'When would suit you for a quick call?',
     );
     const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
-    expect(stored?.file.held.some((item) => item.exception === 'callback')).toBe(true);
+    expect(stored?.file.held.some((item) => item.exception === 'callback')).toBe(fails);
   });
 
   it('pushes an emergency outside normal hours to ring us, and rings Ben only when they ask us to ring (rulings 256, 279)', async () => {

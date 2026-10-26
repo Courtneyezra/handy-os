@@ -648,11 +648,44 @@ describe('what a reply does to the offer', () => {
     'by 11am',
     'not 11am',
     'Tuesday next week',
+    'this weekend',
+    'weekend',
+    'tonight',
+    'in two days at 11am',
+    'Christmas morning',
+    'this time tomorrow at 11am',
     'Tuesday 6 October at 11am',
     'Tuesday 6th at 11am',
   ])('hands unsupported time qualifiers to a person: %s', (time) => {
     expect(pickedSlot(time, offer.slots, TUESDAY)).toBeNull();
     expect(offerAnswerOf(read('at_time', time), time, offer, TUESDAY)).toEqual({ kind: 'another_time' });
+  });
+
+  it('keeps this morning on today and never selects tomorrow morning after it has passed', () => {
+    const morning = offer.slots[0]!;
+    const tomorrow = {
+      ...morning,
+      startsAt: '2026-09-30T09:30:00Z',
+      endsAt: '2026-09-30T10:00:00Z',
+    };
+    const morningOffer = { ...offer, slots: [morning, tomorrow], slotMenuShown: true };
+    expect(offerAnswerOf(read('at_time', 'this morning'), 'this morning', morningOffer, TUESDAY)).toEqual({
+      kind: 'slot',
+      slot: morning,
+    });
+    const afternoon = new Date('2026-09-29T14:00:00Z');
+    for (const kind of ['at_time', 'later'] as const) {
+      expect(offerAnswerOf(read(kind, 'this morning'), 'this morning', morningOffer, afternoon)).toEqual({
+        kind: kind === 'at_time' ? 'another_time' : 'later',
+      });
+    }
+  });
+
+  it('carries a failed-reading callback requirement through the offer answer', () => {
+    expect(
+      offerAnswerOf({ kind: 'later', time: '', needsCallback: true }, 'Call me later', offer, TUESDAY),
+    ).toEqual({ kind: 'later', needsCallback: true });
+    expect(offerAnswerOf(read('later'), 'Call me later', offer, TUESDAY)).toEqual({ kind: 'later' });
   });
 
   it('picks a slot only on the day the customer names', () => {

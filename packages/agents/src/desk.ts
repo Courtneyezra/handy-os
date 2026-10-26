@@ -725,7 +725,7 @@ export class Desk implements DeskLike {
         return timesAgain(`a call now could not ring (${rung.detail})`);
       }
       if (a.kind === 'later') {
-        holdCallback('the customer requested a call time to arrange');
+        if (a.needsCallback) holdCallback('the customer requested a call time to arrange');
         return timesAgain(`the customer requested a call time to arrange: ${turn.body.trim()}`);
       }
       return timesAgain(

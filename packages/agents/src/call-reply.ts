@@ -46,7 +46,7 @@ const OFFER_WORDS: Record<CallOfferedAs, string> = {
 const RE_CALL_WORD = /\b(?:call\w*|ring\w*|rung|phon\w*|bell|buzz|talk\w*|speak\w*|chat)\b/i;
 
 const RE_DEFERRED_CALL =
-  /\b(?:tomorrow|later|after|tonight|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b\d{1,2}(?:[:.]\d{2}|\s*(?:am|pm)\b)|\b(?:at|around|about)\s+\d{1,2}\b/i;
+  /\b(?:not now|in a bit|minutes?|hours?|soon|when|today|weekend|noon|midnight|before|until|tomorrow|later|after|tonight|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b\d{1,2}(?:[:.]\d{2}|\s*(?:am|pm)\b)|\b(?:at|around|about)\s+\d{1,2}\b/i;
 
 const squashed = (text: string) => text.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
 
@@ -92,7 +92,7 @@ export async function readCallReply(
       const own = !!time && squashed(input.text).includes(squashed(time));
       let kind = out.answer;
       if (kind === 'at_time' && !own) kind = 'later';
-      if (kind === 'not_an_answer' && asked) kind = 'now';
+      if (kind === 'not_an_answer' && asked) kind = RE_DEFERRED_CALL.test(input.text) ? 'later' : 'now';
       const timed = kind === 'at_time' || kind === 'later';
       return {
         reply: {
@@ -108,7 +108,11 @@ export async function readCallReply(
     rethrowObsoleteWork(error);
   }
   return {
-    reply: asked ? { kind: RE_DEFERRED_CALL.test(input.text) ? 'later' : 'now', time: '' } : null,
+    reply: asked
+      ? RE_DEFERRED_CALL.test(input.text)
+        ? { kind: 'later', time: '', needsCallback: true }
+        : { kind: 'now', time: '' }
+      : null,
     by: 'fallback',
     call,
   };

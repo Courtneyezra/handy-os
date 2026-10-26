@@ -488,7 +488,7 @@ export async function workDeskQueue(
             },
           )
         : { ok: false };
-    if (!called.ok)
+    if (!called.ok && (answer?.kind !== 'later' || answer.needsCallback))
       await withBusiness(db, context, async (scope) => {
         await claim?.assertCurrent(scope);
         await raiseException(scope, {
