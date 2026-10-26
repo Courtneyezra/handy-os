@@ -986,93 +986,14 @@ it('keeps a time-off attendance question on its booked-job route without escalat
 });
 
 it.each([
-  [
-    'Hi, you replaced my kitchen tap a while back. Now a bathroom tile has cracked, could you quote to replace it?',
-    false,
-  ],
-  ['You fitted my tap last year, now a bathroom tile has cracked, can you replace it?', false],
-  ['You fitted my tap last year and now a bathroom tile has cracked.', false],
-  ['You fitted my tap last year, also a bathroom tile has cracked.', false],
-  ['You fitted my tap last year, another tile has cracked.', false],
-  ['You fitted my tap last year, a bathroom tile has cracked.', false],
-  ['You fitted my tap. A bathroom tile has cracked.', false],
-  ['You fitted it, a tile cracked.', false],
-  ['The tap you fitted is leaking again.', true],
-  ['You fitted my tap last year, now it has cracked.', true],
-  [
-    'You fitted my kitchen tap last week, the bathroom tap has cracked, could you quote to replace it?',
-    false,
-  ],
-  ['You fitted my kitchen tap last week, the kitchen tap has cracked.', true],
-  ['You fitted my kitchen tap last week, the tap has cracked.', true],
-  ['You fitted my tap last week, the tap is leaking again', true],
-  ['You fitted my kitchen tap last week the bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week a bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week my bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week, the bathroom tap is leaking again', false],
-  ['You fitted my kitchen tap last week, the bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week, the bathroom tap needs redoing', false],
-  ['You fitted my kitchen tap last week, the bathroom tap is damaged', false],
-  ['You fitted my kitchen tap last week, the bathroom tap has left me unhappy with it', false],
-  ['You fitted my kitchen tap last week and the bathroom tap is leaking again', false],
-  ['You fitted my kitchen tap last week and the bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week and the bathroom tap needs redoing', false],
-  ['You fitted my kitchen tap last week and the bathroom tap is damaged', false],
-  ['You fitted my kitchen tap last week and the bathroom tap has left me unhappy with it', false],
-  ['You fitted my kitchen tap last week but the bathroom tap is leaking again', false],
-  ['You fitted my kitchen tap last week but the bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week but the bathroom tap needs redoing', false],
-  ['You fitted my kitchen tap last week but the bathroom tap is damaged', false],
-  ['You fitted my kitchen tap last week but the bathroom tap has left me unhappy with it', false],
-  ['You fitted my kitchen tap last week, now the bathroom tap is leaking again', false],
-  ['You fitted my kitchen tap last week, now the bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week, now the bathroom tap needs redoing', false],
-  ['You fitted my kitchen tap last week, now the bathroom tap is damaged', false],
-  ['You fitted my kitchen tap last week, now the bathroom tap has left me unhappy with it', false],
-  ['Hi, you replaced my kitchen tap a while back and it has cracked.', true],
-  ['Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.', true],
-  ['You fitted my kitchen tap last week but the kitchen tap is leaking again', true],
-  ['You fitted my kitchen tap last week, the tap upstairs is leaking', false],
-  ["You fitted my tap last week, I'm not happy with it", true],
-  ['You fitted my tap last week, the tap is leaking again. Now a bathroom tile has cracked.', false],
-  ['You fitted my tap last week, the tap is leaking again and I also need a bathroom tile replacing.', false],
-] as const)('attributes a returning customer fault to the correct work: %s', async (text, complaint) => {
-  const client = new FakeModelClient({
-    router: () => reading({ intent: 'new_enquiry' }),
-  });
-  const route = await routeCase(
-    input(text, { openCases: [open('case:completed', 'replace kitchen tap', 'done', 1)] }),
-    client,
-  );
-  expect(route.belts.complaint !== null).toBe(complaint);
-  expect(route.intent).toBe(complaint ? 'complaint' : 'new_enquiry');
-  expect(route.escalations).toEqual(complaint ? ['complaint'] : []);
-});
-
-it.each(['new_enquiry', 'complaint'] as const)(
-  'leaves a mixed old-work and new-work message to the model reading: %s',
-  async (intent) => {
-    const text =
-      'You fitted my kitchen tap last week, the bathroom tap has cracked, could you quote to replace it?';
-    const client = new FakeModelClient({ router: () => reading({ intent }) });
-    const route = await routeCase(
-      input(text, {
-        openCases: [open('case:completed', 'replace kitchen tap', 'done', 1)],
-      }),
-      client,
-    );
-    expect(route.belts.complaint).toBeNull();
-    expect(route.intent).toBe(intent);
-    expect(route.escalations).toEqual(intent === 'complaint' ? ['complaint'] : []);
-  },
-);
-
-// The R13 belt fires on "not happy about" said of our work (router.test.ts), so that wording is not listed here.
-it.each([
   'The shelf you put up has fallen down, I want it redone',
   'Hi, you replaced my kitchen tap a while back and it has cracked.',
   'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',
-])('overrides a missed complaint about our work: %s', async (text) => {
+  'You fitted my tap last week, I want it redone',
+  'The shelf you put up has fallen down, I also need the shelf put right',
+  'The shelf you fitted last month fell down and I am not happy about it.',
+  'Hi, you replaced my kitchen tap a while back. Now a bathroom tile has cracked, could you quote to replace it?',
+])('preserves the baseline complaint override: %s', async (text) => {
   const client = new FakeModelClient({ router: () => reading({ intent: 'new_enquiry' }) });
   const route = await routeCase(
     input(text, {

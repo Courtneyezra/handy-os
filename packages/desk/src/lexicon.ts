@@ -61,6 +61,7 @@ const BAD = String.raw`(?:terrible|awful|dreadful|shocking|appalling|shoddy|botc
 const UNHAPPY = String.raw`(?:unhappy|not happy|not satisfied|dissatisfied|disappointed|not impressed|let down)`;
 const NOT_THEIRS = String.raw`(?!\s+(?:(?:by|from|on|of|with)\s+(?:the\s+|an?\s+|my\s+|our\s+)?(?:last|previous|old|another|other|former)|(?:(?:i|we)\s+(?:got|had)\s+)?elsewhere|(?:by|from)\s+someone else)\b)`;
 const WE_DID = String.raw`\b(?:you|ben|your (?:guy|lad|man|men|team|fitter|handyman))\s+(?:put up|fitted|installed|did|fixed|built|laid|hung|replaced|repaired|made)\b`;
+const NOT_REPEAT = String.raw`(?<!\b(?:also|now|too|as well)\s+(?:(?:i|we)\s+)?)`;
 const NOT_TO_THIRD = String.raw`(?!\s+(?:to|with|against|from)\s+(?:the\s+|my\s+|our\s+|a\s+|next door'?s?\s+)?(?:council|landlord|letting agent|agent|neighbours?|management|housing|insurer|builder)\b)`;
 export const RE_COMPLAINT = new RegExp(
   [
@@ -70,7 +71,7 @@ export const RE_COMPLAINT = new RegExp(
     // Unhappy or disappointed with us or our work, or saying so after naming what we did.
     NOT_BEFORE +
       String.raw`\b${UNHAPPY}\b(?:\s+\w+){0,2}?\s+(?:with|about|by|in)\s+(?:how\s+)?(?:(?:the|this|that)\s+)?(?:(?:last|recent|latest|whole|first)\s+)?(?:${US}|${OUR_WORK})\b${NOT_THEIRS}`,
-    String.raw`(?<=\b${US}\b[^.?!\n]{0,60}\b(?:i|we)(?:'m|'re| am| are| was| were| feel| felt)?\s+(?:\w+\s+)?)${UNHAPPY}\b(?:\s+\w+){0,2}?\s+(?:with|about|by|in)\b(?=\s+it\b)`,
+    String.raw`(?<=\b${US}\b[^.?!\n]{0,60}\b(?:i|we)(?:'m|'re| am| are| was| were| feel| felt)?\s+(?:\w+\s+)?)${UNHAPPY}\b(?:\s+\w+){0,2}?\s+(?:with|about|by|in)\b`,
     // A bad word said of us or of our work: "your last job was rubbish", "you did a terrible job", "the work was shoddy",
     // "poor workmanship" opening a clause; never a previous trader's ("the last handyman did a terrible job").
     String.raw`\b${US}\b(?!\s+(?:think|thinks|see|can see|could see|tell|can tell|reckon|know|agree|mean|say|said|notice|noticed)\b)(?:\s+\w+){0,3}?\s+(?:was|were|is|are|been|has been|have been|looks?|looked|did a|do a|done a|made a)\s+(?:(?:really|absolutely|totally|completely|so|very|bloody)\s+)?${BAD}\b`,
@@ -78,13 +79,14 @@ export const RE_COMPLAINT = new RegExp(
     String.raw`\bthe (?:fitter|lad|guy|man|handyman|bloke)(?: (?:you|ben) sent)?\s+(?:was|were|is|has been)\s+(?:(?:really|absolutely|totally|completely|so|very|bloody)\s+)?${BAD}\b${NOT_THEIRS}`,
     String.raw`(?:^|[.?!,;:]\s*|\b(?:what|such|honestly|really)\s+)(?:(?:a|an|such a)\s+)?${BAD}\s+${OUR_WORK}\b${NOT_THEIRS}`,
     // Work of ours that failed, was left, or damaged something, or that they want redone.
-    String.raw`${WE_DID}\s+(?:the|my|our|a)\s+(?<previousQualifier>(?:\w+\s+){0,3}?)(?<previousObject>\w+)\b(?:\s+(?:last\s+\w+|a while back))?(?:[,;:]|\s+(?:and|but))\s*(?:now\s+)?(?:(?:(?:the|my|our)\s+(?:\k<previousQualifier>)?\k<previousObject>|it|this|that)\s+(?:(?:is|are|was|were|has|have|had|been|still|already|left|me|us)\s+){0,6}${NOT_BEFORE}\b(?:leaking|leaks|cracked|broken|snapped|fallen (?:off|down|apart)|stopped working|came away|come away|come loose|peeling|not working|not happy|unhappy|damaged|scratched|ruined|broke|wrecked|(?:needs?|wants?)\s+(?:redoing|to be redone|putting right))|(?:i['’]?m|i am|we['’]?re|we are)\s+${UNHAPPY}\s+(?:with|about)\s+it)(?:\s+(?:again|with it|about it))?\b(?![\s\S]*\b(?:now\s+(?:a|another)|also\s+need\s+(?:a|an|another|the|my|our))\b)`,
+    String.raw`(?<=${WE_DID}[^.?!\n]{0,60})${NOT_REPEAT}\b(?:want|need|expect)(?:ing)? (?:it|this|that) (?:redone|redoing|put right)\b`,
+    String.raw`${WE_DID}\s+(?:the|my|our)\s+(?<done>\w+)\b[^.?!\n]{0,60}?\b(?:${NOT_REPEAT}(?:want|need|expect)(?:ing)?\s+the\s+\k<done>\s+(?:redone|redoing|put right)|the\s+\k<done>\s+(?:needs|wants)\s+(?:redoing|to be redone|putting right))\b`,
     // Something we did, named as ours, that has since failed or left them unhappy: "the shelf you put up has fallen off, not happy".
-    String.raw`\b(?:the|my|our)\s+(?:\w+\s+){1,4}(?:you|ben)\s+(?:put up|fitted|fixed|installed|did|repaired|painted|replaced)(?:\s+last\s+\w+)?\s+(?:(?:has|have|had|is|are|was|were|still|already)\s+){0,3}${NOT_BEFORE}(?:fallen (?:off|down|apart)|broken|snapped|leaking|leaks|stopped working|came away|come away|come loose|cracked|peeling|not working)(?:\s+(?:again|the wall|off the wall))?(?:,?\s+(?:not happy|I am not happy about it)(?: at all)?)?\b(?![\s\S]*\b(?:now\s+(?:a|another)|also\s+need\s+(?:a|an|another|the|my|our))\b)`,
-    String.raw`\b${US}\b\s+(?:(?:have|has|had|just|already)\s+){0,2}\b(?:damaged|scratched|cracked|ruined|broke|wrecked|left (?:a|the) mess|never (?:turned|showed) up|didn'?t (?:turn|show) up|no[- ]showed)\b`,
+    String.raw`(?<=\b(?:you|ben)\s+(?:put up|fitted|fixed|installed|did|repaired|painted|replaced)\b[\s\S]{0,80}?)(?:${NOT_BEFORE}\b(?:fallen (?:off|down|apart)|broken|snapped|leaking|leaks|stopped working|came away|come away|come loose|cracked|peeling|not working)|\b(?:not happy|unhappy))\b`,
+    String.raw`\b${US}\b[^.?!\n]{0,20}\b(?:damaged|scratched|cracked|ruined|broke|wrecked|left (?:a|the) mess|never (?:turned|showed) up|didn'?t (?:turn|show) up|no[- ]showed)\b`,
     String.raw`\b(?:trading standards|ombudsman|small claims|citizens'? advice|(?:leave|leaving|give|giving|write|writing|post|posting|put|putting) (?:you )?(?:a )?(?:bad|one[- ]star|1[- ]star|negative) review)\b`,
   ].join('|'),
-  'i',
+  'im',
 );
 
 export function complaintMatch(text: string): string | null {

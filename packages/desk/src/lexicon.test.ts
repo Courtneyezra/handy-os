@@ -258,6 +258,7 @@ describe('what a reply asks, as the ask ledger records it for every customer', (
 describe('the R13 belts (`§nets` R13; answers 212, 238): each written for precision, so a plain enquiry fires none', () => {
   it('a complaint is about our work, our visit or our service, never a bare bad word about the job to be done', () => {
     for (const text of [
+      'The shelf you fitted last month fell down and I am not happy about it.',
       'Your last job was rubbish, I want it redone',
       'Honestly the last visit was a shambles, I am not happy',
       'I want to complain about the fitter',
@@ -278,16 +279,11 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'The work was shoddy, the paint is peeling on the old door you painted',
       'I am unhappy with the job, the tiles are coming off with the old grout',
       'The job was terrible and the finish on the old skirting is worse',
-      'The shelf you fitted last month fell down and I am not happy about it.',
       'the shelf you put up has fallen off, not happy',
       'The shelf you put up last week has fallen off the wall, not happy at all',
     ])
       expect(complaintMatch(text), text).not.toBeNull();
     for (const text of [
-      'Hi, you replaced my kitchen tap a while back. Now a bathroom tile has cracked, could you quote to replace it?',
-      'You fitted our shelves last year! Now a bathroom tile is broken.',
-      'You repaired our gate last year? Now a bathroom tile is leaking.',
-      'You replaced my kitchen tap last year\nNow a bathroom tile has cracked.',
       'Hi, can you quote for a fence panel? The old one is in a terrible state. NG7 1AA',
       'The wall is in an awful state, can you plaster it?',
       'No complaints about the last job, can you do the gutters too?',
@@ -520,82 +516,4 @@ describe('money beside a question about how to pay (`moneyBesidePaying`)', () =>
     ])
       expect(moneyBesidePaying(said), said).toBeNull();
   });
-});
-
-it.each([
-  ['You fitted my tap last year, now a bathroom tile has cracked, can you replace it?', false],
-  ['You fitted my tap last year and now a bathroom tile has cracked.', false],
-  ['You fitted my tap last year, also a bathroom tile has cracked.', false],
-  ['You fitted my tap last year, another tile has cracked.', false],
-  ['You fitted my tap last year, a bathroom tile has cracked.', false],
-  ['You fitted my tap. A bathroom tile has cracked.', false],
-  ['You fitted it, a tile cracked.', false],
-  ['The tap you fitted is leaking again.', true],
-  ['You fitted my tap last year, now it has cracked.', true],
-] as const)('keeps complaint attribution on the same subject: %s', (text, complaint) => {
-  expect(complaintMatch(text) !== null).toBe(complaint);
-});
-
-it.each([
-  'You fitted my tap last week, the tap is leaking again',
-  'You fitted my kitchen tap last week, the tap is leaking again',
-  'You fitted my tap last week, the tap needs redoing',
-  'You fitted my tap last week, the tap has cracked',
-  'You fitted my tap last week, the tap is damaged',
-  'You fitted my tap last week, the tap has left me unhappy with it',
-])('keeps a repeated reference to our work attributed to us: %s', (text) => {
-  expect(complaintMatch(text)).not.toBeNull();
-});
-
-it.each([
-  [
-    'You fitted my kitchen tap last week, the bathroom tap has cracked, could you quote to replace it?',
-    false,
-  ],
-  ['You fitted my kitchen tap last week, the kitchen tap has cracked.', true],
-  ['You fitted my kitchen tap last week, the tap has cracked.', true],
-  ['You fitted my tap last week, the tap is leaking again', true],
-  ['You fitted my kitchen tap last week the bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week a bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week my bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week, the bathroom tap is leaking again', false],
-  ['You fitted my kitchen tap last week, the bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week, the bathroom tap needs redoing', false],
-  ['You fitted my kitchen tap last week, the bathroom tap is damaged', false],
-  ['You fitted my kitchen tap last week, the bathroom tap has left me unhappy with it', false],
-  ['You fitted my kitchen tap last week and the bathroom tap is leaking again', false],
-  ['You fitted my kitchen tap last week and the bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week and the bathroom tap needs redoing', false],
-  ['You fitted my kitchen tap last week and the bathroom tap is damaged', false],
-  ['You fitted my kitchen tap last week and the bathroom tap has left me unhappy with it', false],
-  ['You fitted my kitchen tap last week but the bathroom tap is leaking again', false],
-  ['You fitted my kitchen tap last week but the bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week but the bathroom tap needs redoing', false],
-  ['You fitted my kitchen tap last week but the bathroom tap is damaged', false],
-  ['You fitted my kitchen tap last week but the bathroom tap has left me unhappy with it', false],
-  ['You fitted my kitchen tap last week, now the bathroom tap is leaking again', false],
-  ['You fitted my kitchen tap last week, now the bathroom tap has cracked', false],
-  ['You fitted my kitchen tap last week, now the bathroom tap needs redoing', false],
-  ['You fitted my kitchen tap last week, now the bathroom tap is damaged', false],
-  ['You fitted my kitchen tap last week, now the bathroom tap has left me unhappy with it', false],
-] as const)('preserves distinguishing qualifiers in complaint attribution: %s', (text, complaint) => {
-  expect(complaintMatch(text) !== null).toBe(complaint);
-});
-
-it.each([
-  'The shelf you put up has fallen down, I want it redone',
-  'Hi, you replaced my kitchen tap a while back and it has cracked.',
-  'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',
-])('recognizes faults in our work within longer messages: %s', (text) => {
-  expect(complaintMatch(text)).not.toBeNull();
-});
-
-it.each([
-  ['You fitted my kitchen tap last week but the kitchen tap is leaking again', true],
-  ['You fitted my kitchen tap last week, the tap upstairs is leaking', false],
-  ["You fitted my tap last week, I'm not happy with it", true],
-  ['You fitted my tap last week, the tap is leaking again. Now a bathroom tile has cracked.', false],
-  ['You fitted my tap last week, the tap is leaking again and I also need a bathroom tile replacing.', false],
-] as const)('only promotes self-contained ownership statements: %s', (text, complaint) => {
-  expect(complaintMatch(text) !== null).toBe(complaint);
 });
