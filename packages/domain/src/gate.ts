@@ -368,15 +368,23 @@ export function gateFieldSlug(words: string): string {
     .replace(/_+$/, '');
 }
 
+export function resolveGateFieldKey(field: string, keys: readonly string[]): string | null {
+  const exact = field.trim();
+  return keys.find((key) => key === exact) ?? keys.find((key) => key === gateFieldSlug(exact)) ?? null;
+}
+
 /**
  * The key a quoter's question reopens: the category's field when it names one, else what it names
  * as a slug (the quote agent may name a line, "Fit three internal doors", where it means a field),
  * else `open_question_<id>`. Never free text: the key is a brief field and a decision-log argument.
  */
-function reopenKey(category: GateCategoryRule | null, q: QuoterOpenQuestion): string {
+function reopenKey(fields: readonly GateFieldRule[], q: QuoterOpenQuestion): string {
   const named = gateFieldSlug(q.field ?? '');
-  const own = category?.fields.find((f) => f.key === q.field?.trim() || f.key === named);
-  if (own) return own.key;
+  const own = resolveGateFieldKey(
+    q.field ?? '',
+    fields.map((field) => field.key),
+  );
+  if (own) return own;
   return /^[a-z]/.test(named) ? named : gateFieldSlug(`open_question_${q.id}`);
 }
 
@@ -396,7 +404,7 @@ export function reopenGate(
   const reopening = questions.filter((q) => rules.reopenImpacts.includes(q.impact));
   const ignored = questions.filter((q) => !rules.reopenImpacts.includes(q.impact));
   if (!reopening.length) return { brief, reopened: [], ignored };
-  const category = categoryRule(rules, brief.category);
+  const accepted = acceptedFields(rules, brief);
   const fields = new Map<string, GateFieldRule>();
   const previous = brief.reopened;
   if (previous)
@@ -404,8 +412,8 @@ export function reopenGate(
       if (!fieldMet(rule, brief.fields[rule.key], previous.atRevision)) fields.set(rule.key, rule);
   const reopened: GateFieldRule[] = [];
   for (const q of reopening) {
-    const base = reopenKey(category, q);
-    const canonical = category?.fields.find((f) => f.key === base);
+    const base = reopenKey(accepted, q);
+    const canonical = accepted.find((f) => f.key === base);
     if (canonical && OPEN_FIELD_VALUES.includes(String(brief.fields[canonical.key]?.value))) {
       ignored.push(q);
       continue;
@@ -415,7 +423,7 @@ export function reopenGate(
       let collision = 0;
       while (
         (fields.has(key) && fields.get(key)!.label !== q.question) ||
-        category?.fields.some((f) => f.key === key)
+        accepted.some((f) => f.key === key)
       ) {
         const id = gateFieldSlug(q.id).slice(0, 20) || 'question';
         const suffix = `_${id}${collision ? `_${collision}` : ''}`;

@@ -28,7 +28,7 @@ import {
   type QuoteAgentInput,
   type QuoteAgentTools,
 } from '@handy-os/agents';
-import { gateFieldSlug } from '@handy-os/domain';
+import { resolveGateFieldKey } from '@handy-os/domain';
 import { isJobCategory, isUuid, type JobCategory } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { approvedKnowledge, loadCaseFile, type CaseFile } from '@handy-os/desk';
@@ -386,7 +386,8 @@ export async function draftWithQuoteAgent(
   const draft = assumeReopeningQuestions(
     run.draft,
     (question) =>
-      !!input.assumeOpenQuestions || !!input.openFields?.includes(gateFieldSlug(question.field ?? '')),
+      !!input.assumeOpenQuestions ||
+      resolveGateFieldKey(question.field ?? '', input.openFields ?? []) !== null,
   );
   const awaitingAnswers = !!input.holdForAnswers && reopensGate(draft);
   const drafted = await draftAgentQuote(

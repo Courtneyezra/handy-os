@@ -1,3 +1,4 @@
+import { jobFieldKey } from '@handy-os/domain';
 /**
  * The WP5 journeys on a quote agent door: `draft-quote-flex-dates-reach-handyman` and
  * `handyman-clarifies-and-redraft` (packages/evals/v1, fixture `scoped-job`). Scripted beats, fakes
@@ -450,9 +451,15 @@ describe('the WP5 journeys on the quote agent door', () => {
     ).toEqual([{ type: 'offer.start' }]);
   });
 
-  it.each(['not_known', 'other'])(
-    'offers a draft with an open wall type (%s) as an assumption',
-    async (value) => {
+  it.each([
+    ['not_known', false],
+    ['other', false],
+    ['not_known', true],
+    ['other', true],
+  ] as const)(
+    'offers a draft with an open wall type (%s, two jobs: %s) as an assumption',
+    async (value, multiple) => {
+      const wallKey = multiple ? jobFieldKey('wall_type', 'fit shelves') : 'wall_type';
       const jobId = await addTestJob(t.db, business, {
         customerPartyId: business.parties.customer,
         postcode: 'NG9 1AA',
@@ -465,8 +472,9 @@ describe('the WP5 journeys on the quote agent door', () => {
         at: NOW.toISOString(),
       });
       for (const [key, factValue] of [
-        ['category', 'shelving'],
-        ['wall_type', value],
+        ['category', multiple ? 'odd_jobs' : 'shelving'],
+        ...(multiple ? [['job_type', 'fit shelves; fit door']] : []),
+        [wallKey, value],
       ])
         expect(
           recordFact(file, {
@@ -486,7 +494,10 @@ describe('the WP5 journeys on the quote agent door', () => {
         {
           jobId,
           caseFile: file,
-          lines: [{ lineId: 'shelves', title: 'Put up shelves', category: 'shelving' }],
+          lines: [
+            { lineId: 'shelves', title: 'Put up shelves', category: 'shelving' },
+            ...(multiple ? [{ lineId: 'door', title: 'Fit door', category: 'door_fitting' as const }] : []),
+          ],
           gate: { redraftOf: null, answers: [] },
         },
         {
@@ -496,7 +507,7 @@ describe('the WP5 journeys on the quote agent door', () => {
             client: new FakeModelClient({
               specialist: () => ({
                 ...FIRST,
-                open_questions: [{ question: 'What is the wall type?', impact: 'high', field: 'wall_type' }],
+                open_questions: [{ question: 'What is the wall type?', impact: 'high', field: wallKey }],
               }),
             }),
             now: () => NOW,

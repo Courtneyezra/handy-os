@@ -138,6 +138,7 @@ export {
   categoryRule,
   gate,
   gateFieldSlug,
+  resolveGateFieldKey,
   listedJobs,
   questionBudgetOf,
   OPEN_FIELD_VALUES,

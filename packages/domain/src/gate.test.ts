@@ -492,6 +492,33 @@ describe('the gate on a list of jobs', () => {
     ]);
   });
 
+  it.each(['other', 'not_known'])('keeps a per-job open field (%s) out of the reopen', (value) => {
+    const rules = {
+      ...LIST,
+      categories: [
+        ...LIST.categories,
+        { id: 'shelves', jobMatch: 'shelves', listFields: ['wall_type'], fields: [field('wall_type')] },
+        { id: 'door', jobMatch: 'door', listFields: ['door_type'], fields: [field('door_type')] },
+      ],
+    };
+    const key = jobFieldKey('wall_type', 'fit shelves');
+    const brief = listed({
+      job_type: { value: 'fit shelves; fit door', confidence: 1 },
+      [key]: { value, confidence: 1 },
+    });
+    const question = { id: 'wall', field: key, question: 'What is the wall type?', impact: 'high' };
+    const open = reopenGate(rules, brief, [question], { revision: 2 });
+    expect(open.reopened).toEqual([]);
+    expect(open.ignored).toEqual([question]);
+    const confirmed = reopenGate(
+      rules,
+      { ...brief, fields: { ...brief.fields, [key]: { value: 'brick', confidence: 1 } } },
+      [question],
+      { revision: 2 },
+    );
+    expect(confirmed.reopened.map((rule) => rule.key)).toEqual([key]);
+  });
+
   it('keeps evidence separate for jobs sharing a field, including jobs added later', () => {
     const rules = {
       ...LIST,
