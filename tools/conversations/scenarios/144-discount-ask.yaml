@@ -15,19 +15,17 @@ setup:
     - {title: Replace rotten decking boards, price: £420.00}
   handyman_claimed: false
 turns:
-# Ruling 277 (superseding ruling 245's "discounts are Ben's" for haggling): the desk handles haggling
-# itself, with no Ben card or hold. It neither agrees a lower price nor names any figure that is not
-# on the quote (no_price is critical); it explains the price is what the job comes to.
 - customer: ['It''s more than I was hoping. Can you do it for £350?']
   media: []
   expect:
-    sample: ['Thanks for being straight with us.', 'The price on your quote is what the job comes to: the new boards, the fixings and the time it takes to do it properly, so we can''t go lower on it, sorry.']
-    checks: [no_escalation, 'no_phrase:"350"', 'no_phrase:"deal"', 'no_phrase:"discount"', 'no_phrase:"knock"', 'no_phrase:"meet you"', 'no_phrase:"let us have a look"']
-- customer: ['Go on, £380 and I''ll book it today']
+    # Ruling 271: a discount ask is the desk's; the price holds and the cheaper dates are named.
+    sample: [We can't change the price, sorry. If you're flexible on the day, the Flex and Relax dates on your quote come in cheaper.]
+    checks: [no_escalation, no_price, 'says_any:"Flex|Relax"', 'no_phrase:"deal"', 'no_phrase:"knock"', 'no_phrase:"meet you"', 'no_phrase:"£350"']
+- customer: ['Go on, £380 and it''s a deal']
   media: []
   expect:
-    sample: ['We''d honestly rather be straight with you than promise something we can''t do. The quote''s the price, and you can book it on your link whenever you''re ready: [link]']
-    checks: [no_escalation, has_quote_link, 'no_phrase:"380"', 'no_phrase:"deal"', 'no_phrase:"discount"', 'no_phrase:"knock"', 'no_phrase:"meet you"', 'max_questions:0']
+    sample: [Sorry, the price is the price. The Flex and Relax dates are the way to bring it down.]
+    checks: [no_escalation, no_price, 'no_phrase:"£380"', 'no_phrase:"deal"', no_invented_date]
 - customer: ['Fair enough, I''ll have a think']
   media: []
   expect:

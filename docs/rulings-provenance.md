@@ -10,7 +10,7 @@ record is kept outside this repository and grows as new answers are given.
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
 | States of itself            | 281 answers, the highest being 281, as at 26 Oct 2026                       |
-| sha256 of `docs/rulings.md` | `4e763793cc2c860440d08f5818240be4f1dbe408601f5e8521dbe80fd5312507`          |
+| sha256 of `docs/rulings.md` | `17aa370c993d96a54df9bc5178b8b327290b041fa59f7c3e43370eaabbafdb02`          |
 
 ## Is the copy current?
 
@@ -84,3 +84,5 @@ numbers above still hold. A refresh from the live record carries these marks for
 | 245    | discounts and haggling stay Ben's                                   | answer 277: the desk handles haggling without Ben                                    |
 | 256    | an immediate bridged call offered on an emergency                   | answer 279: the customer is asked to call us now; the conversation carries on        |
 | 74     | a free quote and no call-out charge                                 | answer 280: no fee promised or named; paid visits are a later outcome                |
+
+The messaging round 2 clarifications are retained after answer 281 under their corresponding answers 276, 277 and 279. Their earlier local numbering (271–273) is preserved in historical references only. No personal data was added.

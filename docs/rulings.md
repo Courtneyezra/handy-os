@@ -1338,3 +1338,41 @@ WhatsApp 24-hour window is open (at 2 hours it always is). Firstmate set the wor
 help you with?" (in the "we" voice, no emoji). Only one, and never once the customer has written again. Answers 8 and 19
 (acknowledge, then quiet) stand for everything else; this is the first of the customer follow-ups answer 52 left for the
 new desk.
+
+## Messaging round 2 clarifications (26 Oct 2026)
+
+The following clarifies answers 276–279; the round-2 record used numbers 271–273 before the records were reconciled. Its specific choices supersede the earlier defaults for those answers, including answer 278's daily cap.
+
+**Answer 277 clarification. What does not need to go to Ben: discount haggling, a gap in the knowledge base, a stop sent by mistake, and a
+message that names neither of two live jobs.** Captain, 25 Oct 2026: "discount haggling, anything the knowledge base
+can't answer yet, "stop" requests sent by mistake, a message from a customer with two live jobs that doesn't say which
+job it's about, so Ben puts it on the right one doesnt need to go to ben." How each is handled, as proposed with his
+answer (he may adjust them): a discount ask is answered by the desk, which holds the price politely, never invents a
+discount or a figure, and points to the cheaper Flex and Relax date options on the quote; terms of payment (instalments,
+a payment plan) stay Ben's. A business question the knowledge base cannot answer yet: the desk says honestly we don't
+have that detail to hand, offers a quick call where answer 270 allows one, and carries on; the question is put on
+Ben's knowledge-gaps list (a draft entry for him to write), not held. A stop sent by mistake: after a stop the desk
+sends nothing but its one line, except one question when the customer writes again as if they did not mean it,
+asking whether they want to keep hearing from us; a clear yes lifts the stop, recorded on the contact, and anything
+else leaves it in place. A customer with two live jobs whose message does not say which it is about: the desk asks
+which, naming the jobs shortly, and files the message on the one they name.
+
+**Answer 276 clarification. The customer hears the handyman's name when he takes the job.** Captain, 25 Oct 2026, on the golden-
+conversation tuning: "tell them the handyman's name". When a handyman accepts a job, or Ben places it with him, the
+customer gets one short message in the "we" voice naming him by his first name and saying he will be in touch, once,
+through the one gate; outside the 24-hour window it goes as an approved template. Its words, on
+firstmate's call for him the next day: "Good news, Dave's taking your job and will be in touch shortly.", saying
+"shortly" and not "on this number", because the handyman's texts and calls come from the job's masked number.
+
+**Answer 279 clarification. An emergency is told to ring us, and the messaging goes on (builds on answer 256).** Captain, 26 Oct 2026: "If
+something is detected as an emergency then push user to call us just incase (if incoming from webfrom/sms/whatsapp) but
+still rpoceed with messaging?" When a message that comes in by the web form, SMS or WhatsApp is read as an emergency
+(a leak or flooding, a gas smell, electrical danger, a home that cannot be secured), the reply goes at once with the
+safety line for it, the gas line first for gas, and a clear push to ring us now on the business's own number, as the
+business's settings hold it. The conversation then carries on as any other: the desk keeps scoping the job. Ben is still
+paged and the card sits at the top of his desk, but it no longer holds the reply. His clarification, the same day: "When
+we say coming in form above  -meaning if came from a call and sent a whatsapp tempplate to iniate conversation it would
+be appart that its not an emergency?" A conversation that began with a phone call that connected, and went on from the
+WhatsApp template sent after it, is not treated as an emergency for what the call already covered, and the customer is
+not told to ring us: they have just spoken to us. A new emergency that appears later in any chat (water now coming
+through the ceiling, a smell of gas) still gets the safety line, the push to ring us and the urgent card.
