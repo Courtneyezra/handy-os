@@ -978,3 +978,30 @@ it.each(['date picker', 'call offer'])(
     expect(file.held.some((item) => item.reason.startsWith('send_refused:'))).toBe(false);
   },
 );
+
+
+it('includes failed audio in the original complaint acknowledgement send', async () => {
+  const file = openedOn('The shelf you fitted has fallen down, I am not happy.', at.toISOString());
+  const source = file.turns[0]!;
+  source.unopened = ['voice note'];
+  const gate = new RecordingGate();
+  const result = await new Desk({
+    client: new FakeModelClient({
+      router: () =>
+        routerReading({
+          intent: 'complaint_refund_trust',
+          exception: 'complaint',
+          asks: [{ intent: 'complaint_refund_trust', words: source.body }],
+        }),
+    }),
+    gate,
+    now: () => at,
+  }).handleTurn(file, source);
+  expect(result.delivered).toBe(true);
+  expect(gate.asked).toHaveLength(1);
+  expect(gate.sent).toHaveLength(1);
+  expect(gate.sent[0]!.lines.map((line) => line.kind)).toEqual(['complaint', 'voice_note_unavailable']);
+  expect(gate.sent[0]!.body).toContain("We can't listen to voice notes here. Can you type it out for us?");
+  expect(file.held.some((item) => item.exception === 'complaint')).toBe(true);
+  expect(file.held.some((item) => item.reason.startsWith('send_refused:'))).toBe(false);
+});

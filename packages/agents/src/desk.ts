@@ -1372,6 +1372,8 @@ export class Desk implements DeskLike {
           `to Ben first: ${why}; the open escalation already acknowledged them`,
           'hold',
         );
+      if (!emergency && turn.unopened?.includes('voice note'))
+        ctx.voiceNoteLine = await this.line('voice_note_unavailable');
       return this.offerLineAlone(
         file,
         party,
