@@ -14,6 +14,8 @@ import {
   modelLayer,
   prewarmModelCache,
   tracedRecording,
+  transcribeRoute,
+  voiceNotesThroughTheLayer,
 } from '@handy-os/agents';
 import {
   createResendProvider,
@@ -24,6 +26,7 @@ import {
   createCustomerMediaProvider,
   createTwilioVoiceProvider,
   createDeepgramCallTranscriber,
+  createDeepgramVoiceNoteTranscriber,
   DEEPGRAM_MODEL,
   readCallRecording,
   stagingPhoneAllowed,
@@ -131,10 +134,24 @@ export function workerComposition(
   const transcriber: typeof recordingTranscriber = {
     transcribe: (call) => tracedRecording(() => recordingTranscriber.transcribe(call), DEEPGRAM_MODEL),
   };
+  // A customer's voice note, through the layer's transcribe route on the same Deepgram key (ruling 206).
+  const voiceNotes = {
+    provider: media.provider,
+    transcribe: voiceNotesThroughTheLayer(
+      modelLayer({
+        transcribe: transcribeRoute(
+          createDeepgramVoiceNoteTranscriber({ apiKey: config.deepgramApiKey, ...fetched }),
+        ),
+      }),
+    ),
+    onFailure: (about: { turnId: string; stage: string; status?: number; reason?: string }) =>
+      reportFailure({ about: 'voice note transcription', ...about }, new Error('voice note not transcribed')),
+  };
   return {
     providers,
     bridge,
     media,
+    voiceNotes,
     /** Where a retention pass deletes aged-out files from. */
     files: objects,
     scoping: {
@@ -185,17 +202,18 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
   const system = openSystemPool(config.databaseUrl);
-  const { providers, bridge, media, files, scoping, handlers, materialsImport } = workerComposition(
-    handle.db,
-    config,
-    undefined,
-    env,
-    () => deskDeps.leadNudges,
-    () => (context, caseFileId, releasedItemId) =>
-      leadScopedTurn(handle.db, context, (assertCurrent) =>
-        deskFor(handle.db, context, { ...deskDeps, assertCurrent }),
-      )(caseFileId, releasedItemId),
-  );
+  const { providers, bridge, media, voiceNotes, files, scoping, handlers, materialsImport } =
+    workerComposition(
+      handle.db,
+      config,
+      undefined,
+      env,
+      () => deskDeps.leadNudges,
+      () => (context, caseFileId, releasedItemId) =>
+        leadScopedTurn(handle.db, context, (assertCurrent) =>
+          deskFor(handle.db, context, { ...deskDeps, assertCurrent }),
+        )(caseFileId, releasedItemId),
+    );
   let started = false;
   const server = startHealthServer({
     port: config.workerPort,
@@ -212,6 +230,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     providers,
     locatePostcode,
     media,
+    voiceNotes,
     desk: { scoping, communicationThreshold: confidenceThreshold },
     publicBaseUrl: config.webBaseUrl,
     bridge,

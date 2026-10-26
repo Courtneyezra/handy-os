@@ -878,6 +878,17 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ documentId: id.optional() }),
   },
+  /** A customer's voice notes on the turn, transcribed at intake: their words are now the turn's (ruling 206). */
+  'turn.voice_note_transcribed': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ notes: z.number().int().positive() }),
+  },
+  'turn.voice_note_failed': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ notes: z.number().int().positive() }),
+  },
   'ledger.entry_posted': {
     subject: 'ledger_entries',
     version: 1,

@@ -3,10 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { createMediaDescriber, modelLayer } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, createMediaDescriber, modelLayer } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
-import { receiveMessage, readHandymanThread, type InboundMedia } from '@handy-os/comms';
-import { createFakeProviders } from '@handy-os/comms/testing';
+import {
+  receiveMessage,
+  readHandymanThread,
+  transcribeCustomerVoiceNotes,
+  type InboundMedia,
+} from '@handy-os/comms';
+import { createFakeProviders, createFakeVoiceNoteTranscriber } from '@handy-os/comms/testing';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { systemActor } from '@handy-os/contracts';
 import { and, eq } from 'drizzle-orm';
@@ -27,7 +32,8 @@ import {
 } from '@handy-os/desk';
 import { JOURNEY_MEDIA_DIR, V1_MEDIA_DIR } from '@handy-os/evals';
 import { memoryObjectStore } from '@handy-os/money';
-import { workDeskQueue } from './desk-worker';
+import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
+import { handleInboundTurn } from './desk-intake';
 import { mediaReviewDue } from './media-review';
 
 const NOW = new Date('2026-10-09T09:00:00Z');
@@ -558,4 +564,327 @@ it('copies media before routing an accepted job to its handyman and sends no des
     body: '',
     unopened: ['voice note'],
   });
+});
+
+const voiceNote = { bytes: new Uint8Array([0x4f, 0x67, 0x67, 0x53, 1, 2, 3]), contentType: 'audio/ogg' };
+
+it('transcribes a voice note before the router reads it, answers it like typed words and meters its minutes on the turn', async () => {
+  const received = await arrive([{ contentType: 'audio/ogg', ref: 'voice-words' }]);
+  const providers = createFakeProviders(randomUUID());
+  const client = models();
+  const fake = createFakeVoiceNoteTranscriber(() => 'My kitchen tap is dripping, I am in NG7 3EF.', 9);
+  const deps = {
+    providers,
+    now: () => NOW,
+    quietMs: 0,
+    voiceNotes: { provider: { read: async () => voiceNote }, transcribe: fake.transcribe },
+    desk: { client },
+  };
+  await workDeskQueue(t.db, seeded.first, deps);
+  await workDeskQueue(t.db, seeded.first, deps);
+  expect(fake.heard).toEqual([expect.objectContaining({ bytes: voiceNote.bytes, mime: 'audio/ogg' })]);
+  expect(fake.heard[0]!.keyterms!.length).toBeGreaterThan(0);
+  const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
+  expect(sent.map((m) => m.body)).toEqual(['Thanks for what you sent. What is the postcode for the job?']);
+  // The opt-out classifier reads it first, then the router, like a typed message.
+  const [communication, router] = client.calls.filter((call) => call.role === 'router');
+  expect(JSON.parse(communication!.user)).toMatchObject({
+    currentSource: 'My kitchen tap is dripping, I am in NG7 3EF.',
+  });
+  expect(router!.user).toContain(
+    'My kitchen tap is dripping, I am in NG7 3EF. [sent as a voice note: the words are transcribed]',
+  );
+  const [row] = await withBusiness(t.db, seeded.first, (scope) =>
+    scope.tx.select().from(schema.turns).where(eq(schema.turns.id, received.turnId)),
+  );
+  expect(row!.body).toBe('My kitchen tap is dripping, I am in NG7 3EF.');
+  expect(row!.media).toEqual([
+    expect.objectContaining({
+      voiceNote: 'transcribed',
+      ref: 'voice-words',
+      seconds: 9,
+      model: 'fake-transcriber',
+    }),
+  ]);
+  const events = await withBusiness(t.db, seeded.first, (scope) =>
+    scope.tx
+      .select({ payload: schema.events.payload })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.subjectId, received.turnId),
+          eq(schema.events.type, 'turn.voice_note_transcribed'),
+        ),
+      ),
+  );
+  expect(events).toEqual([{ payload: { notes: 1 } }]);
+  const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  const turn = kept!.file.turns.find((turn) => turn.id === received.turnId)!;
+  expect(turn).toMatchObject({ body: 'My kitchen tap is dripping, I am in NG7 3EF.', voiceNotes: 1 });
+  expect(turn.unopened ?? []).toEqual([]);
+  const metered = kept!.file.runs!.filter((run) => run.kind === 'voice_note');
+  expect(metered).toEqual([
+    expect.objectContaining({
+      runId: `voice-note:${received.turnId}`,
+      turnId: received.turnId,
+      calls: [expect.objectContaining({ role: 'transcribe', audioSeconds: 9, turnId: received.turnId })],
+    }),
+  ]);
+  expect(metered[0]!.calls[0]!.costPence).toBeCloseTo((9 / 60) * 0.0056 * 0.78 * 100, 6);
+});
+
+it('asks for a voice note typed when it cannot be transcribed, and keeps it unopened', async () => {
+  const received = await arrive([{ contentType: 'audio/ogg', ref: 'voice-silent' }]);
+  const providers = createFakeProviders(randomUUID());
+  const failures: unknown[] = [];
+  const deps = {
+    providers,
+    now: () => NOW,
+    quietMs: 0,
+    voiceNotes: {
+      provider: { read: async () => voiceNote },
+      transcribe: createFakeVoiceNoteTranscriber(() => null).transcribe,
+      onFailure: (about: unknown) => failures.push(about),
+    },
+    desk: { client: models() },
+  };
+  await workDeskQueue(t.db, seeded.first, deps);
+  const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
+  expect(sent.map((m) => m.body)).toContain(DEFAULT_FIXED_LINES.voice_note_unavailable);
+  expect(failures).toEqual([
+    {
+      turnId: received.turnId,
+      stage: 'transcription',
+      reason: 'the fake transcriber could not hear the voice note',
+    },
+  ]);
+  const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  const turn = kept!.file.turns.find((turn) => turn.id === received.turnId)!;
+  expect(turn).toMatchObject({ body: '', unopened: ['voice note'] });
+  expect(turn.voiceNotes).toBeUndefined();
+  expect(kept!.file.runs?.some((run) => run.kind === 'voice_note')).toBe(false);
+});
+
+it.each(['transcription', 'media'])(
+  'transcribes notes joining during %s before consuming the burst',
+  async (stage) => {
+    const first = await arrive([{ contentType: 'audio/ogg', ref: 'first-note' }]);
+    let joined: Awaited<ReturnType<typeof arrive>> | undefined;
+    let joinPending = true;
+    let mediaArrival: Promise<void> | undefined;
+    const join = async () => {
+      if (!joinPending) return;
+      joinPending = false;
+      joined = await arrive([{ contentType: 'audio/ogg', ref: 'joined-note' }], '', first.phone);
+    };
+    const fake = createFakeVoiceNoteTranscriber(() => 'My kitchen tap is dripping.', 9);
+    const client = models();
+    const deps = {
+      providers: createFakeProviders(randomUUID()),
+      now: () => NOW,
+      quietMs: 0,
+      voiceNotes: {
+        provider: { read: async () => voiceNote },
+        transcribe: async (input: Parameters<typeof fake.transcribe>[0]) => {
+          if (stage === 'transcription') await join();
+          return fake.transcribe(input);
+        },
+      },
+      ...(stage === 'media'
+        ? {
+            media: {
+              store: memoryObjectStore({ durability: 'stored' }),
+              provider: {
+                read: async () => {
+                  mediaArrival ??= join();
+                  return image;
+                },
+              },
+            },
+          }
+        : {}),
+      desk: { client },
+    };
+    if (stage === 'media') await arrive([{ contentType: 'image/jpeg', ref: 'photo' }], '', first.phone);
+    await workDeskQueue(t.db, seeded.first, deps);
+    await workDeskQueue(t.db, seeded.first, deps);
+    await mediaArrival;
+    expect(joined).toBeDefined();
+    expect(fake.heard).toHaveLength(2);
+    const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, first.partyId));
+    expect(kept!.file.turns.find((turn) => turn.id === joined!.turnId)).toMatchObject({
+      body: 'My kitchen tap is dripping.',
+      voiceNotes: 1,
+    });
+    const readings = client.calls.filter((call) => call.role === 'router');
+    expect(readings.some((call) => call.user.includes('sent as a voice note'))).toBe(true);
+  },
+);
+
+it.each(['download', 'transcription', 'throw'])(
+  'keeps a failed %s attempt final when the desk retries a saved unopened turn',
+  async (stage) => {
+    const received = await arrive([{ contentType: 'audio/ogg', ref: 'failed-once' }]);
+    let retry = false;
+    const read = vi.fn(async () => {
+      if (!retry && stage === 'download') throw new Error('unavailable');
+      return voiceNote;
+    });
+    const fake = createFakeVoiceNoteTranscriber(() => (retry ? 'My kitchen tap is dripping.' : null));
+    const transcribe = vi.fn(async (input: Parameters<typeof fake.transcribe>[0]) => {
+      if (!retry && stage === 'throw') throw new Error('unavailable');
+      return fake.transcribe(input);
+    });
+    const voiceNotes = { provider: { read }, transcribe };
+    await expect(
+      handleInboundTurn(t.db, seeded.first, received.turnId, {
+        now: () => NOW,
+        quietMs: 0,
+        voiceNotes,
+        desk: {
+          handleTurn: async () => {
+            throw new Error('desk failed after preparation');
+          },
+          clockPass: async () => {
+            throw new Error('unexpected clock pass');
+          },
+        },
+      }),
+    ).rejects.toThrow();
+    const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+    expect(before!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
+      body: '',
+      unopened: ['voice note'],
+    });
+    retry = true;
+    const providers = createFakeProviders(randomUUID());
+    await workDeskQueue(t.db, seeded.first, {
+      providers,
+      now: () => NOW,
+      quietMs: 0,
+      voiceNotes,
+      desk: { client: models() },
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(transcribe).toHaveBeenCalledTimes(stage === 'download' ? 0 : 1);
+    const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+    const turn = kept!.file.turns.find((turn) => turn.id === received.turnId)!;
+    expect(turn).toMatchObject({ body: '', unopened: ['voice note'] });
+    expect(turn.voiceNotes).toBeUndefined();
+    expect(
+      providers.messaging.sent
+        .filter((message) => message.to === received.phone)
+        .map((message) => message.body),
+    ).toContain(DEFAULT_FIXED_LINES.voice_note_unavailable);
+    const [row] = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx.select().from(schema.turns).where(eq(schema.turns.id, received.turnId)),
+    );
+    expect(row!.media).toEqual([
+      { ref: 'failed-once', contentType: 'audio/ogg', voiceNote: 'failed', unopened: 'voice note' },
+    ]);
+    const failures = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select()
+        .from(schema.events)
+        .where(
+          and(eq(schema.events.subjectId, received.turnId), eq(schema.events.type, 'turn.voice_note_failed')),
+        ),
+    );
+    expect(failures.map((event) => event.payload)).toEqual([{ notes: 1 }]);
+  },
+);
+
+it('reconciles an already landed voice note and meters it once when transcription succeeds', async () => {
+  const received = await arrive([{ contentType: 'audio/ogg', ref: 'late-words' }]);
+  await expect(
+    handleInboundTurn(t.db, seeded.first, received.turnId, {
+      now: () => NOW,
+      quietMs: 0,
+      desk: {
+        handleTurn: async () => {
+          throw new Error('desk failed after landing');
+        },
+        clockPass: async () => {
+          throw new Error('unexpected clock');
+        },
+      },
+    }),
+  ).rejects.toThrow();
+  const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  expect(before!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
+    body: '',
+    unopened: ['voice note'],
+  });
+  const fake = createFakeVoiceNoteTranscriber(() => 'My kitchen tap is dripping.', 9);
+  const voiceNotes = { provider: { read: async () => voiceNote }, transcribe: fake.transcribe };
+  expect(await transcribeCustomerVoiceNotes(t.db, seeded.first, received.turnId, voiceNotes)).toBe(1);
+  expect(await transcribeCustomerVoiceNotes(t.db, seeded.first, received.turnId, voiceNotes)).toBe(0);
+  const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  const [row] = await withBusiness(t.db, seeded.first, (scope) =>
+    scope.tx.select().from(schema.turns).where(eq(schema.turns.id, received.turnId)),
+  );
+  expect(kept!.file.turns.find((turn) => turn.id === received.turnId)).toMatchObject({
+    body: row!.body,
+    unopened: [],
+    voiceNotes: 1,
+  });
+  expect(row!.body).toBe('My kitchen tap is dripping.');
+  expect(fake.heard).toHaveLength(1);
+  const runs = kept!.file.runs!.filter((run) => run.kind === 'voice_note');
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({
+    runId: `voice-note:${received.turnId}`,
+    turnId: received.turnId,
+    calls: [expect.objectContaining({ role: 'transcribe', audioSeconds: 9 })],
+  });
+  expect(runs[0]!.calls[0]!.costPence).toBeCloseTo((9 / 60) * 0.0056 * 0.78 * 100, 6);
+});
+
+it('asks for an audio-only voice note typed under the production flags when it cannot be transcribed, never a silent hold for Ben', async () => {
+  // The bench, 26 Oct 2026: an empty message read as unclear at 0.2 and held for Ben with the
+  // holding line, so the customer was never asked to type it.
+  // Earlier tests' queued turns are worked first, so the router calls below are this message's alone.
+  await workDeskQueue(t.db, seeded.first, {
+    providers: createFakeProviders(randomUUID()),
+    now: () => NOW,
+    quietMs: 0,
+    desk: { client: models() },
+  });
+  const received = await arrive([{ contentType: 'audio/ogg', ref: 'bench-voice' }]);
+  const providers = createFakeProviders(randomUUID());
+  const client = new FakeModelClient({
+    router: (call) =>
+      call.system === CASE_ROUTER_SYSTEM
+        ? {
+            intent: 'unclear',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.2,
+            entities: { job: null, location: null, when: null },
+          }
+        : routerReading(),
+  });
+  await workDeskQueue(t.db, seeded.first, {
+    providers,
+    now: () => NOW,
+    quietMs: 0,
+    ...PRODUCTION_DESK_FLAGS,
+    voiceNotes: {
+      provider: { read: async () => voiceNote },
+      transcribe: createFakeVoiceNoteTranscriber(() => null).transcribe,
+    },
+    desk: { client },
+  });
+  const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
+  expect(sent.map((message) => message.body)).toEqual([DEFAULT_FIXED_LINES.voice_note_unavailable]);
+  // With no words to read, the router is not asked: it could only guess and give it to Ben.
+  expect(client.calls.some((call) => call.system === CASE_ROUTER_SYSTEM)).toBe(false);
+  const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  expect(kept!.file.held).toEqual([]);
+  // Only the routine call-first task every new lead gets: nothing holds the message for Ben.
+  expect(
+    (await withBusiness(t.db, seeded.first, listOpenExceptions))
+      .filter((item) => item.conversationId === kept!.conversationId)
+      .map((item) => item.reason),
+  ).toEqual(['call_task']);
 });

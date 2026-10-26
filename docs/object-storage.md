@@ -74,8 +74,28 @@ media until a person answers or description succeeds. Closed or released reviews
 retries do not reset the deadline or duplicate the escalation. The deadline is shown on the desk.
 No dimensions or diagnosis are inferred when description fails. Download or validation failures
 remain unreadable provider pointers: the customer is asked to resend, type the details or choose a
-call. Unsupported voice notes are named on the turn and get an honest text-or-call alternative;
-no transcript is invented. After offer acceptance, the unsupported attachment is visible in his
+call. A customer's voice note is transcribed by Deepgram at intake (ruling 206), before the
+opt-out classifier, the router and the desk read the burst: the worker reads the audio from the
+provider with the same media credentials, sends it to the model layer's transcribe route, and drops
+it. No audio is stored, so none outlives the provider's own copy; the words become the turn's text,
+marked as a voice note, and are kept and aged out like any typed message (`conversation`
+retention). The Deepgram minutes are metered once per turn as a `voice_note` run. If a case file
+already holds the turn when transcription succeeds, the same transaction updates its saved words,
+unopened attachments and voice-note count, and records the metering run if absent.
+A note that cannot be downloaded or transcribed logs `about: "voice note transcription"`
+with the turn id, the stage and a
+safe reason. Its media entry is marked failed with a `turn.voice_note_failed` event in the same
+transaction; later intake passes and queue retries do not attempt it again. It stays named as
+unopened on the turn and gets the honest ask to type it;
+no transcript is invented. Failed voice notes do not open Ben's media-review card. On the lead
+path, the ask to type it is an extra bubble in the same send as an ordinary reply, date-picker
+reply, call-offer reply, complaint acknowledgement or escalation acknowledgement, including when
+text or a readable photo accompanies the note. Existing opt-out and thread-muting controls still
+apply. Safety lines and the emergency bridge carry no extra voice-note bubble; Ben handles the
+emergency in person. The intake and saved-turn regressions are in
+`apps/worker/src/customer-media.test.ts`; single-send and complaint fallback regressions are in
+`packages/agents/src/currentness.test.ts`.
+After offer acceptance, an untranscribed voice note is visible in his
 thread so he can choose how to follow up himself. Readable text accompanying an unavailable attachment
 continues through the existing subject handling, including refund, complaint and regulated-work holds
 and notifications, before the attachment fallback is added. A customer who sends no photo follows

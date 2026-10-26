@@ -235,6 +235,7 @@ export const TURN: Census<Turn> = {
   twilioMessageSid: { kind: 'minted', why: "Twilio's id for an inbound WhatsApp message" },
   mediaFailed: { kind: 'value', why: 'a count' },
   voicemail: { kind: 'value', why: 'a flag' },
+  voiceNotes: { kind: 'value', why: 'a count' },
   unopened: {
     kind: 'value',
     why: "what the customer would call what they sent ('voice note', 'document'), which the reply is meant to say",
@@ -467,6 +468,7 @@ export const MODEL_CALL: Census<ModelCallRecord> = {
   cacheWriteTokens: { kind: 'value', why: 'a count' },
   costPence: { kind: 'value', why: 'a cost' },
   durationMs: { kind: 'value', why: 'a duration' },
+  audioSeconds: { kind: 'value', why: 'a duration' },
   caseId: { kind: 'minted', why: "the case file's id" },
   turnId: { kind: 'minted', why: 'a turn id' },
   runId: { kind: 'minted', why: 'a run id' },

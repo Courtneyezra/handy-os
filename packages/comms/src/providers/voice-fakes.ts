@@ -2,7 +2,12 @@
  * In-memory stand-ins for placing a call and transcribing one. Nothing here reaches a network.
  */
 import { refuseProductionHost } from '@handy-os/contracts';
-import type { CallTranscriptRequest, CallTranscriber } from './deepgram';
+import type {
+  CallTranscriptRequest,
+  CallTranscriber,
+  VoiceNoteAudio,
+  VoiceNoteTranscriber,
+} from './deepgram';
 import type { VoiceCallRequest, VoiceProvider } from './voice';
 
 export interface FakeVoiceProvider extends VoiceProvider {
@@ -62,4 +67,33 @@ export function createFakeTranscriber(text: string | null = '[Handyman]: On my w
     },
   };
   return transcriber;
+}
+
+export interface FakeVoiceNoteTranscriber {
+  readonly transcribe: VoiceNoteTranscriber;
+  /** Every voice note it was handed, in order. */
+  readonly heard: VoiceNoteAudio[];
+}
+
+/**
+ * A voice-note transcriber that answers from a script: `words` is handed each voice note's audio
+ * and returns its transcript, or null for a note that could not be transcribed.
+ */
+export function createFakeVoiceNoteTranscriber(
+  words: (audio: VoiceNoteAudio) => string | null = () =>
+    'Hiya, can someone come and look at a dripping tap?',
+  seconds = 6,
+): FakeVoiceNoteTranscriber {
+  refuseProductionHost('the fake voice-note transcriber');
+  const heard: VoiceNoteAudio[] = [];
+  return {
+    heard,
+    async transcribe(audio) {
+      heard.push(audio);
+      const text = words(audio);
+      return text
+        ? { ok: true, text, seconds, model: 'fake-transcriber', durationMs: 0 }
+        : { ok: false, reason: 'the fake transcriber could not hear the voice note' };
+    },
+  };
 }

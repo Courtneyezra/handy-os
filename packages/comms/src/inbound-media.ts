@@ -1,9 +1,19 @@
+import {
+  loadCaseFile,
+  saveCaseFile,
+  recordRun,
+  transcriptionCall,
+  turnWords,
+  type CaseFile,
+} from '@handy-os/desk';
 /** Customer files are copied only from recorded, authenticated inbound turns. */
 import { createHash } from 'node:crypto';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type Database, type BusinessContext } from '@handy-os/db';
 import type { ObjectStore } from '@handy-os/money';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { loadCallSettings } from './call-settings';
+import type { VoiceNoteTranscriber } from './providers/deepgram';
 
 export const MAX_CUSTOMER_PHOTO_BYTES = 5 * 1024 * 1024;
 export const MAX_CUSTOMER_VIDEO_BYTES = 16 * 1024 * 1024;
@@ -303,4 +313,234 @@ export async function storeCustomerTurnMedia(
       });
     });
   }
+}
+
+// ---------------------------------------------------------------- voice notes
+
+/** A voice note the worker transcribed: its words are the turn's, and what it billed is kept to meter on the turn. */
+export interface TranscribedVoiceNote {
+  voiceNote: 'transcribed';
+  ref: string;
+  contentType: string;
+  /** Seconds of audio the transcriber billed. */
+  seconds: number;
+  model: string;
+  durationMs: number;
+}
+
+/** The voice notes on a turn's media record that were transcribed; an untranscribed one is still `unopened`. */
+export function inboundVoiceNotes(media: unknown): TranscribedVoiceNote[] {
+  return Array.isArray(media)
+    ? media.filter(
+        (item: unknown): item is TranscribedVoiceNote =>
+          !!item &&
+          typeof item === 'object' &&
+          'voiceNote' in item &&
+          item.voiceNote === 'transcribed' &&
+          'ref' in item &&
+          typeof item.ref === 'string',
+      )
+    : [];
+}
+
+/** A voice note still waiting for its words, with the provider's pointer to its audio. */
+function pendingVoiceNotes(media: unknown): { ref: string; contentType: string }[] {
+  return Array.isArray(media)
+    ? media.flatMap((item: unknown) =>
+        item &&
+        typeof item === 'object' &&
+        'unopened' in item &&
+        item.unopened === 'voice note' &&
+        !('voiceNote' in item) &&
+        'ref' in item &&
+        typeof item.ref === 'string'
+          ? [
+              {
+                ref: item.ref,
+                contentType:
+                  'contentType' in item && typeof item.contentType === 'string'
+                    ? item.contentType
+                    : 'audio/ogg',
+              },
+            ]
+          : [],
+      )
+    : [];
+}
+
+export function meterVoiceNotes(file: CaseFile, row: typeof schema.turns.$inferSelect): void {
+  const notes = inboundVoiceNotes(row.media);
+  const runId = `voice-note:${row.id}`;
+  if (!notes.length || file.runs?.some((run) => run.runId === runId)) return;
+  const kept = recordRun(
+    file,
+    {
+      runId,
+      turnId: row.id,
+      kind: 'voice_note',
+      decision: null,
+      calls: notes.map((note) => transcriptionCall(note.model, note.seconds, note.durationMs)),
+    },
+    { now: () => row.occurredAt },
+  );
+  if (!kept.ok) throw new Error(`turn ${row.id}'s voice notes could not be metered: ${kept.reason}`);
+}
+
+export interface VoiceNoteDeps {
+  provider: CustomerMediaProvider;
+  /** The model layer's transcribe route (ruling 206). */
+  transcribe: VoiceNoteTranscriber;
+  /** Only ids, the failed stage and a safe reason: never the audio, the words, provider URLs or credentials. */
+  onFailure?: (about: {
+    turnId: string;
+    stage: 'download' | 'transcription';
+    status?: number;
+    reason?: string;
+  }) => void;
+}
+
+/**
+ * Transcribe each voice note on an inbound turn and make its words the turn's text, so the router,
+ * the lead agent and the brief read it like a typed message. The audio is read from the provider,
+ * sent to the transcriber and dropped: it is never stored here, so no audio outlives the provider's
+ * own copy, and the words are kept as the turn's like any other message (`conversation` retention).
+ * A note that cannot be read or transcribed stays unopened, and the desk asks for it typed
+ * (`voice_note_unavailable`). Returns how many notes were transcribed.
+ */
+export async function transcribeCustomerVoiceNotes(
+  db: Database,
+  context: BusinessContext,
+  turnId: string,
+  deps: VoiceNoteDeps,
+): Promise<number> {
+  const { turns } = schema;
+  const pending = await withBusiness(db, context, async (scope) => {
+    const [turn] = await scope.tx
+      .select({ media: turns.media, redactedAt: turns.redactedAt })
+      .from(turns)
+      .where(
+        and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId), eq(turns.direction, 'inbound')),
+      );
+    if (!turn || turn.redactedAt) return null;
+    const notes = pendingVoiceNotes(turn.media);
+    return notes.length ? { notes, keyterms: (await loadCallSettings(scope)).keyterms } : null;
+  });
+  if (!pending) return 0;
+  const heard: TranscribedVoiceNote[] = [];
+  const failed: { ref: string; contentType: string; voiceNote: 'failed'; unopened: 'voice note' }[] = [];
+  const words = new Map<string, string>();
+  for (const note of pending.notes) {
+    let audio: { bytes: Uint8Array; contentType: string };
+    try {
+      audio = await deps.provider.read(note.ref);
+    } catch (error) {
+      failed.push({ ...note, voiceNote: 'failed', unopened: 'voice note' });
+      deps.onFailure?.({
+        turnId,
+        stage: 'download',
+        ...(error instanceof CustomerMediaDownloadError ? { status: error.status } : {}),
+      });
+      continue;
+    }
+    const mime = /^audio\//i.test(audio.contentType) ? audio.contentType : note.contentType;
+    let result: Awaited<ReturnType<VoiceNoteTranscriber>>;
+    try {
+      result = await deps.transcribe({ bytes: audio.bytes, mime, keyterms: pending.keyterms });
+    } catch {
+      failed.push({ ...note, voiceNote: 'failed', unopened: 'voice note' });
+      deps.onFailure?.({ turnId, stage: 'transcription' });
+      continue;
+    }
+    if (!result.ok) {
+      failed.push({ ...note, voiceNote: 'failed', unopened: 'voice note' });
+      deps.onFailure?.({ turnId, stage: 'transcription', reason: result.reason });
+      continue;
+    }
+    words.set(note.ref, result.text);
+    heard.push({
+      voiceNote: 'transcribed',
+      ref: note.ref,
+      contentType: mime,
+      seconds: result.seconds,
+      model: result.model,
+      durationMs: result.durationMs,
+    });
+  }
+  if (!heard.length && !failed.length) return 0;
+  return withBusiness(db, context, async (scope) => {
+    const [turn] = await scope.tx
+      .select()
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)))
+      .for('update');
+    if (!turn || turn.redactedAt || !Array.isArray(turn.media)) return 0;
+    // Only notes still unopened are replaced, so a retry after a commit adds nothing twice.
+    const still = new Set(pendingVoiceNotes(turn.media).map((note) => note.ref));
+    const done = heard.filter((note) => still.has(note.ref));
+    const unavailable = failed.filter((note) => still.has(note.ref));
+    if (!done.length && !unavailable.length) return 0;
+    const byRef = new Map<string, TranscribedVoiceNote | (typeof failed)[number]>(
+      [...done, ...unavailable].map((note) => [note.ref, note]),
+    );
+    const media = (turn.media as unknown[]).map((item) => {
+      const [note] = pendingVoiceNotes([item]);
+      return (note && byRef.get(note.ref)) ?? item;
+    });
+    const body = done.length
+      ? [turn.body.trim(), ...done.map((note) => words.get(note.ref)!)].filter(Boolean).join('\n')
+      : turn.body;
+    await scope.tx
+      .update(turns)
+      .set({ body, media })
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+    if (done.length)
+      await appendEvent(scope, {
+        type: 'turn.voice_note_transcribed',
+        actor: systemActor('voice-notes'),
+        subjectId: turnId,
+        payload: { notes: done.length },
+        idempotencyKey: `turn.voice_note_transcribed:${turnId}:${createHash('sha256')
+          .update(done.map((note) => note.ref).join('\n'))
+          .digest('hex')
+          .slice(0, 16)}`,
+        channel: turn.channel,
+        ...(turn.jobId ? { jobId: turn.jobId } : {}),
+      });
+    if (done.length) {
+      const files = await scope.tx
+        .select({ id: schema.caseFiles.id })
+        .from(schema.caseFiles)
+        .where(
+          and(
+            eq(schema.caseFiles.businessId, scope.businessId),
+            sql`exists (select 1 from jsonb_array_elements(${schema.caseFiles.record}->'turns') as saved_turn where saved_turn->>'id' = ${turnId})`,
+          ),
+        );
+      for (const file of files) {
+        const held = await loadCaseFile(scope, file.id);
+        if (!held) continue;
+        const saved = held.file.turns.find((entry) => entry.id === turnId);
+        if (!saved) continue;
+        saved.body = turnWords({ ...turn, body });
+        saved.unopened = inboundUnopened(media);
+        saved.voiceNotes = inboundVoiceNotes(media).length;
+        meterVoiceNotes(held.file, { ...turn, body, media });
+        await saveCaseFile(scope, held, { by: systemActor('voice-notes') });
+      }
+    }
+    if (unavailable.length)
+      await appendEvent(scope, {
+        type: 'turn.voice_note_failed',
+        actor: systemActor('voice-notes'),
+        subjectId: turnId,
+        payload: { notes: unavailable.length },
+        idempotencyKey: `turn.voice_note_failed:${turnId}:${createHash('sha256')
+          .update(unavailable.map((note) => note.ref).join('\n'))
+          .digest('hex')
+          .slice(0, 16)}`,
+        channel: turn.channel,
+        ...(turn.jobId ? { jobId: turn.jobId } : {}),
+      });
+    return done.length;
+  });
 }

@@ -5,6 +5,7 @@ import {
   mediaCountLabel,
   mediaFailedNote,
   turnsAsRead,
+  voiceNoteNote,
   type CaseFile,
   type Intent,
   type Turn,
@@ -65,7 +66,7 @@ export function threadFor(file: CaseFile, turn: Turn): string {
     .slice(-12)
     .map(
       (t) =>
-        `${isTurnOf(t, turn) ? '>> ' : ''}${t.direction === 'inbound' ? 'customer' : 'desk'}: ${[t.body || (t.media.length ? `[${mediaCountLabel(t.media)}]` : ''), mediaFailedNote(t)].filter(Boolean).join(' ') || '[empty]'}`,
+        `${isTurnOf(t, turn) ? '>> ' : ''}${t.direction === 'inbound' ? 'customer' : 'desk'}: ${[t.body || (t.media.length ? `[${mediaCountLabel(t.media)}]` : ''), voiceNoteNote(t), mediaFailedNote(t)].filter(Boolean).join(' ') || '[empty]'}`,
     );
   return lines.join('\n');
 }

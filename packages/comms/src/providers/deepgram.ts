@@ -122,3 +122,78 @@ export function createDeepgramCallTranscriber(config: DeepgramConfig): CallTrans
     },
   };
 }
+
+/** A voice note's request query: one speaker on one channel, so no channels and no diarisation. */
+export function deepgramVoiceNoteQuery(keyterms: readonly string[] = []): string {
+  const query = new URLSearchParams({
+    model: DEEPGRAM_MODEL,
+    language: DEEPGRAM_LANGUAGE,
+    smart_format: 'true',
+    punctuate: 'true',
+  });
+  for (const term of keyterms) query.append('keyterm', term);
+  return query.toString();
+}
+
+export interface VoiceNoteAudio {
+  bytes: Uint8Array;
+  /** The type the provider served it as: WhatsApp's is `audio/ogg`. */
+  mime: string;
+  keyterms?: readonly string[];
+}
+
+/** What a voice note's transcription came to: its words and the seconds of audio billed, or why not. */
+export type VoiceNoteTranscript =
+  | { ok: true; text: string; seconds: number; model: string; durationMs: number }
+  | { ok: false; reason: string };
+
+/** The model layer's transcribe route for voice notes (ruling 206). Never throws. */
+export type VoiceNoteTranscriber = (audio: VoiceNoteAudio) => Promise<VoiceNoteTranscript>;
+
+/**
+ * A customer's voice note transcribed by Deepgram: the same model and language as a call, one
+ * channel, the business's keyterms. Nobody speaking is a failure, so the desk asks for it typed
+ * rather than reading an empty message. Nothing is kept here: the audio is sent and dropped.
+ */
+export function createDeepgramVoiceNoteTranscriber(config: {
+  apiKey: string;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  apiUrl?: string;
+}): VoiceNoteTranscriber {
+  if (!config.apiKey) throw new Error('the Deepgram transcriber needs an API key');
+  const doFetch = config.fetch ?? globalThis.fetch;
+  const base = `${(config.apiUrl ?? 'https://api.deepgram.com').replace(/\/$/, '')}/v1/listen`;
+  return async (audio) => {
+    if (audio.bytes.byteLength === 0) return { ok: false, reason: 'the voice note is empty' };
+    const started = Date.now();
+    let response: Response;
+    try {
+      response = await doFetch(`${base}?${deepgramVoiceNoteQuery(audio.keyterms)}`, {
+        method: 'POST',
+        headers: { authorization: `Token ${config.apiKey}`, 'content-type': audio.mime },
+        body: Buffer.from(audio.bytes),
+        signal: AbortSignal.timeout(config.timeoutMs ?? 30_000),
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        reason: `Deepgram could not be reached: ${error instanceof Error ? error.name : 'error'}`,
+      };
+    }
+    const payload = (await response.json().catch(() => null)) as
+      (DeepgramBody & { metadata?: { duration?: unknown } }) | null;
+    if (!response.ok) return { ok: false, reason: `Deepgram refused the voice note (${response.status})` };
+    const said = payload?.results?.channels?.[0]?.alternatives?.[0]?.transcript;
+    const text = typeof said === 'string' ? said.trim() : '';
+    if (!text) return { ok: false, reason: 'nobody spoke in the voice note' };
+    const duration = payload?.metadata?.duration;
+    return {
+      ok: true,
+      text,
+      seconds: typeof duration === 'number' && Number.isFinite(duration) && duration > 0 ? duration : 0,
+      model: DEEPGRAM_MODEL,
+      durationMs: Date.now() - started,
+    };
+  };
+}

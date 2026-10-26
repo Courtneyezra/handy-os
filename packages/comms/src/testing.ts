@@ -9,8 +9,10 @@ export {
 } from './providers/fakes';
 export {
   createFakeTranscriber,
+  createFakeVoiceNoteTranscriber,
   createFakeVoiceProvider,
   type FakeTranscriber,
+  type FakeVoiceNoteTranscriber,
   type FakeVoiceProvider,
 } from './providers/voice-fakes';
 export { signSvix, signTwilio } from './webhook-signatures';

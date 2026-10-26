@@ -3,7 +3,11 @@
  * read the answer. No network.
  */
 import { describe, expect, it } from 'vitest';
-import { createDeepgramCallTranscriber, transcriptFromDeepgram } from './deepgram';
+import {
+  createDeepgramCallTranscriber,
+  createDeepgramVoiceNoteTranscriber,
+  transcriptFromDeepgram,
+} from './deepgram';
 import { createResendProvider } from './resend';
 import { createTwilioProvider } from './twilio';
 import { ProviderSendError } from './types';
@@ -348,5 +352,65 @@ describe('the Deepgram transcriber', () => {
     expect(url.searchParams.get('diarize')).toBe('true');
     expect(url.searchParams.get('multichannel')).toBe('true');
     expect(url.searchParams.getAll('keyterm')).toEqual(['fence panel', 'gravel board']);
+  });
+});
+
+describe('the Deepgram voice-note transcriber (ruling 206)', () => {
+  it('sends the voice note in its own format on one channel and returns its words with the seconds billed', async () => {
+    const { fetch, calls } = stubFetch(() =>
+      json(200, {
+        metadata: { duration: 7.5 },
+        results: { channels: [{ alternatives: [{ transcript: ' My tap is dripping. ' }] }] },
+      }),
+    );
+    const transcribe = createDeepgramVoiceNoteTranscriber({ apiKey: 'dg_test', fetch });
+    expect(
+      await transcribe({ bytes: Uint8Array.from([1, 2, 3]), mime: 'audio/ogg', keyterms: ['artex'] }),
+    ).toEqual({
+      ok: true,
+      text: 'My tap is dripping.',
+      seconds: 7.5,
+      model: 'nova-3',
+      durationMs: expect.any(Number),
+    });
+    const url = new URL(calls[0]!.url);
+    expect(url.searchParams.get('model')).toBe('nova-3');
+    expect(url.searchParams.get('language')).toBe('en-GB');
+    expect(url.searchParams.has('multichannel')).toBe(false);
+    expect(url.searchParams.has('diarize')).toBe(false);
+    expect(url.searchParams.getAll('keyterm')).toEqual(['artex']);
+    expect(calls[0]?.init.headers).toMatchObject({
+      authorization: 'Token dg_test',
+      'content-type': 'audio/ogg',
+    });
+  });
+
+  it('comes back with a reason, never words, when nobody spoke, the provider refuses or cannot be reached', async () => {
+    const silent = stubFetch(() =>
+      json(200, { results: { channels: [{ alternatives: [{ transcript: '' }] }] } }),
+    );
+    expect(
+      await createDeepgramVoiceNoteTranscriber({ apiKey: 'dg_test', fetch: silent.fetch })({
+        bytes: Uint8Array.from([1]),
+        mime: 'audio/ogg',
+      }),
+    ).toEqual({ ok: false, reason: 'nobody spoke in the voice note' });
+    const refused = stubFetch(() => json(401, { err_code: 'INVALID_AUTH' }));
+    expect(
+      await createDeepgramVoiceNoteTranscriber({ apiKey: 'dg_test', fetch: refused.fetch })({
+        bytes: Uint8Array.from([1]),
+        mime: 'audio/ogg',
+      }),
+    ).toEqual({ ok: false, reason: 'Deepgram refused the voice note (401)' });
+    const down = (async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch;
+    expect(
+      await createDeepgramVoiceNoteTranscriber({ apiKey: 'dg_test', fetch: down })({
+        bytes: Uint8Array.from([1]),
+        mime: 'audio/ogg',
+      }),
+    ).toEqual({ ok: false, reason: 'Deepgram could not be reached: TypeError' });
+    expect(() => createDeepgramVoiceNoteTranscriber({ apiKey: '' })).toThrow(/API key/);
   });
 });
