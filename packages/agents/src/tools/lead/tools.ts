@@ -30,6 +30,7 @@ import {
   RE_DATE_TIME_DURATION,
   RE_FIGURE,
   asksForCall,
+  contentWords,
   internalMechanicsMatch,
   isQuestion,
   isSafetyLine,
@@ -245,6 +246,9 @@ export function customerAskedForCall(leadCase: Pick<LeadCase, 'requests' | 'thre
 /** A sentence asking the customer for a photo or a video. */
 export const RE_MEDIA_ASK =
   /\b(?:send|share|snap|take|grab|pop|attach|upload)\b[^.?!\n]*\b(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|videos?)\b[^.?!\n]*\b(?:would help|will help|that'?d help)\b/i;
+
+/** Words a field's label uses to frame the question, not to name what it is about. */
+const FRAMING_WORDS: ReadonlySet<string> = new Set(['whether', 'which', 'what']);
 
 /** A customer saying photos or a video are on their way ("I'll send one tonight", "will do later"). */
 const RE_MEDIA_PROMISE =
@@ -1192,6 +1196,17 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (media && !mediaAsks && evidenceAskSpent(c))
       return refuse(
         'a first photo ask now would hold up the quote: the postcode is in and what they did not answer is quoted from their description; carry on to the quote',
+      );
+    // Golden conversation 166's third live run (26 Oct 2026): after the postcode, the posts were
+    // asked about in words although the quote already took them from the description.
+    const reasked = scopedFromDescription(c).find((f) => {
+      // A label's "whether" or "which" frames the field; it is not what a question asks about.
+      const about = new Set([...contentWords(f.label)].filter((w) => !FRAMING_WORDS.has(w)));
+      return about.size > 0 && questions.some((q) => [...about].every((w) => contentWords(q).has(w)));
+    });
+    if (reasked)
+      return refuse(
+        `${reasked.key} (${reasked.label}) is quoted from their description and the quote says so: never ask about it again, in words or for a photo`,
       );
     if (media && mediaAsks >= 2)
       return refuse(

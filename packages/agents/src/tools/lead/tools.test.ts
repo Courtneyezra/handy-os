@@ -2379,6 +2379,43 @@ describe('the one photo ask', () => {
     );
   });
 
+  // Golden conversation 166's third live run (26 Oct 2026): after the postcode the posts were asked
+  // about in words, although the quote already took them from the description.
+  it('refuses a question about a detail quoted from the description', async () => {
+    const ctx = toolContext(
+      leadCase({
+        thread: thread(
+          ['customer', 'One 5ft fence panel blew down, I have a new one'],
+          ['agent', 'If you can send a photo of the posts either side of the gap, that helps us price it.'],
+          ['customer', 'no id just like a price if possible?'],
+          ['agent', "What's the postcode for the job?"],
+          ['customer', 'NG5 1AB'],
+        ),
+        brief: {
+          category: 'fence_repair',
+          fields: {
+            job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 },
+            panel_count: { value: 1, confidence: 0.95, evidence: 1 },
+            panel_height_ft: { value: 5, confidence: 0.95, evidence: 1 },
+            side_access: { value: true, confidence: 0.95, evidence: 3 },
+            customer_supplies_panels: { value: true, confidence: 0.95, evidence: 1 },
+            postcode: { value: 'NG5 1AB', confidence: 0.95, evidence: 5 },
+          },
+          questions: [],
+        },
+      }),
+    );
+    const send = (text: string) => runLeadTool('send_message', { text, template: null }, ALL, ctx);
+    expect(
+      (
+        await send(
+          "Cheers, that's the postcode sorted.\n\nLast thing: are the posts either side of the gap sound and upright?",
+        )
+      ).refused,
+    ).toMatch(/post_condition .* never ask about it again/);
+    expect((await send('Cheers. Is there anywhere to park outside?')).refused).toBeUndefined();
+  });
+
   it('allows one reminder, only in the reply that asks for the postcode once scoping is done', async () => {
     const fence = (
       lines: [LeadCase['thread'][number]['from'], string][],

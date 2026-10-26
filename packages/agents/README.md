@@ -111,7 +111,8 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   line rather than being lost; for a single-job case, every line gets it. The fallback also applies
   once the postcode is in and a question we reminded them of went unanswered (`evidenceAskSpent`), and a first photo ask is then refused, as it would
   hold up the quote. `send_message` allows one light reminder, only in the reply that asks for the
-  postcode once scoping needs nothing else, and never a second. Proved by
+  postcode once scoping needs nothing else, and never a second; it also refuses a question about a
+  detail the quote took from the description. Proved by
   `src/tools/lead/tools.test.ts`, `src/turn/desk-case.test.ts` and golden conversation 166.
 
 The live quote suite (`pnpm evals:gate --suite quote --mode live`) runs it under the spend guard.
