@@ -10,8 +10,9 @@
  *   3. belts        a complaint, safety or legal content and an urgent job are read in code too, and
  *                   raise the reading; an urgent reading of ordinary fence damage is held at none; a
  *                   greeting and nothing else from someone with no open case is a first contact; a
- *                   message to the only open case while it is still being scoped carries on with it,
- *                   and so does more work read as a new enquiry (`./belts.ts`)
+ *                   message from the customer of the only case still being scoped carries on with
+ *                   it whatever the reading, and so does more work read as a new enquiry; a message
+ *                   from someone with an open case is never dropped as no one's (`./belts.ts`)
  *   4. attach       contact, recency and content put the message on a case, or ask (`./attach.ts`)
  *   5. escalate     low confidence, a complaint, safety, legal and urgency go to Ben's queue before
  *                   any reply beyond an acknowledgement (`./escalate.ts`)
@@ -30,7 +31,7 @@ import {
 import type { ModelCallRecord } from '@handy-os/desk';
 import { span, tracing } from '@handy-os/telemetry';
 import type { ModelClient } from '../../models/clients';
-import { attachCase } from './attach';
+import { attachCase, NO_CASE_INTENTS } from './attach';
 import {
   acknowledgementContinuation,
   caseBelts,
@@ -87,7 +88,10 @@ export interface CaseRoute {
   confidence: number;
   /** What the message names, in the sender's words. Never put on an event. */
   entities: Partial<Record<keyof CaseReading['entities'], string>>;
-  /** Below the confidence floor with no belt deciding it: a person reads it, not the desk. */
+  /**
+   * Below the confidence floor with no belt deciding it, or read as no customer's from someone with
+   * an open case and not carried on with it: a person reads it, not the desk.
+   */
   toHuman: boolean;
   /** Why it goes to Ben's queue before any reply beyond an acknowledgement; empty when it does not. */
   escalations: RouterEscalation[];
@@ -99,10 +103,11 @@ export interface CaseRoute {
    */
   greeting: boolean;
   /**
-   * A message on WhatsApp to the only open case while it is still being scoped (`scopingContinuation`),
-   * or a plain thanks or ok to the only open case at any stage (`acknowledgementContinuation`), read
-   * below the floor with nothing else in it for Ben: it carries on with that case, read in code
-   * whatever the model's confidence, and the desk answers it there.
+   * A message on WhatsApp or SMS from the customer of the only case still being scoped
+   * (`scopingContinuation`), read below the floor or read as no customer's, or a plain thanks or ok
+   * to the only open case at any stage (`acknowledgementContinuation`) read below the floor, with
+   * nothing else in it for Ben: it carries on with that case, read in code whatever the model's
+   * intent or confidence, and the desk answers it there.
    */
   continuation: boolean;
   /** The pre-filter stopped it before the model; null when it reached the model. */
@@ -218,24 +223,35 @@ async function readRoute(
     intent !== 'complaint' &&
     urgency === 'none' &&
     !!plainAcknowledgement(input.text, input.mediaCount);
-  // A message on WhatsApp that can only be about the one case still being scoped carries on with it,
-  // however unsure the reading, and so does a plain thanks or ok to the only open case at any stage:
-  // a sure reading attaches by the rules as they stand. Anything a person must see first (a
-  // complaint, safety, legal or urgent words, or a reading of a complaint or of urgency) and a failed
-  // reading go to Ben as before.
-  const continuing =
-    customer &&
+  // The sender is the customer of the only case still being scoped, so a message from them on
+  // WhatsApp or SMS carries on with it, whatever the reading made of it: an unsure reading, and a
+  // reading of a supplier or spam, which is the model misreading an answer to our question ("I have
+  // ordered one to be delivered on friday" to "will you buy the panel?"; the bench, 26 Oct 2026). A
+  // plain thanks or ok to the only open case carries on at any stage. A sure customer reading
+  // attaches by the rules as they stand. Anything a person must see first (a complaint, safety,
+  // legal or urgent words, or a reading of a complaint or of urgency) and a failed reading go to Ben
+  // as before.
+  const ownCase =
     !!reading &&
-    confidence < floor &&
-    input.channel === 'whatsapp' &&
+    (input.channel === 'whatsapp' || input.channel === 'sms') &&
     !forBen &&
     intent !== 'complaint' &&
     urgency === 'none'
-      ? (scopingContinuation(input.openCases, input.at) ??
-        (plainAcknowledgement(input.text, input.mediaCount)
-          ? acknowledgementContinuation(input.openCases)
-          : null))
+      ? scopingContinuation(input.openCases, input.at)
       : null;
+  const continuing =
+    ownCase && (confidence < floor || !customer)
+      ? ownCase
+      : customer &&
+          !!reading &&
+          confidence < floor &&
+          input.channel === 'whatsapp' &&
+          !forBen &&
+          intent !== 'complaint' &&
+          urgency === 'none' &&
+          plainAcknowledgement(input.text, input.mediaCount)
+        ? acknowledgementContinuation(input.openCases)
+        : null;
   // A photo or video with no words, from someone with no open case: a first enquiry shown rather than
   // told (golden conversation 109), which the desk looks at and asks about, never Ben's to read first.
   const shown =
@@ -247,8 +263,12 @@ async function readRoute(
     !forBen &&
     urgency === 'none';
   // A belt decided it in code: the intent or the urgency stands on the words, whatever the confidence.
-  const beltDecided = customer && (forBen || greeting || acknowledgement || !!continuing || shown);
-  const toHuman = confidence < floor && !beltDecided;
+  const beltDecided = !!continuing || (customer && (forBen || greeting || acknowledgement || shown));
+  // A message from someone with an open case is never dropped as no one's: read as a supplier's, a
+  // handyman's or a recruit's and not carried on above, a person reads it (the bench, 26 Oct 2026:
+  // an answer read as spam at 0.8 got no reply and nothing on Ben's desk).
+  const unplaced = !continuing && !!input.openCases.length && NO_CASE_INTENTS.has(intent);
+  const toHuman = (confidence < floor && !beltDecided) || unplaced;
   // More work while the only open case is still being scoped is that case's: every job a customer
   // lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026). "Some jobs"
   // then "a toilet seat and a picture" opened a second case beside the first on the bench.

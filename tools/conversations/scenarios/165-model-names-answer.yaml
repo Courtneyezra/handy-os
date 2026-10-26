@@ -1,0 +1,26 @@
+# 165-model-names-answer: the captain's bench conversation of 26 Oct 2026 (+447700900290), written
+# from the captain's account: the answer to the lead's own question, two shower model names, was read
+# as spam at 0.8 and dropped, with no reply and nothing on Ben's desk. The case around it, and the
+# number (the bench's is the seeded business's own here), are invented.
+id: 165-model-names-answer
+title: Shower model names in answer to our question, read in context
+rulings: [3, 19, captain-26oct]
+sources: ['bench:447700900290']
+setup:
+  clock: '2026-10-26T10:15:00+00:00'
+  customer: {name: Jo Invented, phone: '+447700900165'}
+  open_cases:
+  - kind: case
+    stage: chat_scoping
+    job: swap an electric shower for a new one
+    postcode: NG9 2AA
+    last_desk_message: No problem. Which Triton model is fitted at the moment, and which new one are you after?
+  handyman_claimed: false
+turns:
+- customer: [Triton T80Z, Triton Amore 9.5kw]
+  media: []
+  expect:
+    sample: ['Lovely, T80Z out and the Amore in.', 'Have you got the new one already, or do you need us to get it?']
+    checks: [one_reply, routes_to_open_case, no_escalation, no_generic_ack, single_case]
+global_checks: ['max_bubbles:3', first_person_ben, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"']
+judge: Friendly local Nottingham handyman texting as Ben in the first person. Short, plain, warm. One question at a time. The customer is answering Ben's own question with the two models, so the reply takes the answer and carries on with the job; it is never silent.

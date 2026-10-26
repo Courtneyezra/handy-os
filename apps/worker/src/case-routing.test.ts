@@ -444,6 +444,56 @@ describe('routing a message to a case', () => {
       cards.filter((e) => e.conversationId === enquiry.conversationId && e.kind === 'escalation'),
     ).toEqual([]);
   });
+
+  // The captain's bench (26 Oct 2026, +447700900290): the answer to the lead's question was read as
+  // a supplier's or spam at 0.8 and dropped, with no reply and nothing on Ben's desk.
+  it('an answer to our question read as spam is shown that question and answered on the case being scoped', async () => {
+    let replies = 0;
+    const client = new FakeModelClient({
+      router: (call) =>
+        call.system !== CASE_ROUTER_SYSTEM
+          ? routerReading()
+          : call.user.includes('Triton T80Z')
+            ? reading({ intent: 'supplier_or_spam', confidence: 0.8 })
+            : reading(),
+      specialist: () =>
+        scopingReading({
+          facts: [{ key: 'job_type', value: 'replace electric shower' }],
+          answeredSubjects: ['job'],
+        }),
+      composer: () =>
+        composerWrites(
+          replies++
+            ? 'Lovely, the Amore it is. Is the shower over the bath or in a cubicle?'
+            : "Thanks, I can help with that. What's the postcode for the job?",
+        ),
+    });
+    const phone = mobile();
+    const enquiry = await writesIn(phone, 'Can you swap my electric shower for a new one?');
+    await workDeskQueue(t.db, business, worker(client));
+    const answer = await writesIn(phone, 'Triton T80Z fitted now, want the Triton Amore 9.5kw');
+    await workDeskQueue(t.db, business, worker(client));
+    const read = routedCalls(client).filter(
+      (c) => c.system === CASE_ROUTER_SYSTEM && c.user.includes('Triton T80Z'),
+    );
+    expect(read).toHaveLength(1);
+    expect(read[0]!.user).toContain(`- us: "Thanks, I can help with that. What's the postcode for the job?"`);
+    expect(read[0]!.user).toContain('- customer: "Can you swap my electric shower for a new one?"');
+    expect(sentTo(phone).at(-1)?.body).toMatch(/over the bath or in a cubicle/);
+    const [decided] = await routingOf(answer.turnId);
+    expect(decided!.payload.arguments).toMatchObject({
+      intent: 'new_enquiry',
+      confidence: 0.8,
+      attachment: 'only_open',
+      toHuman: false,
+      escalated: false,
+      continuation: true,
+    });
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(
+      cards.filter((e) => e.conversationId === enquiry.conversationId && e.kind === 'escalation'),
+    ).toEqual([]);
+  });
 });
 
 describe('case attachment controls intake', () => {

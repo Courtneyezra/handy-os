@@ -746,6 +746,107 @@ describe('routeCase', () => {
     });
   });
 
+  // The captain's bench (26 Oct 2026): answers to the lead's own question on the only case still
+  // being scoped, read as a supplier's or spam. +447700900701 at 0.6 went to Ben as low confidence;
+  // +447700900290 at 0.8 was dropped as no one's, with no reply and nothing on Ben's desk.
+  const panel = open('case:panel', 'replace fence panel', 'scoping', 0.1);
+  const shower = open('case:shower', 'replace electric shower', 'scoping', 0.1);
+  it.each([
+    ['the ordered panel', panel, 'I have ordered one to be delivered on friday'],
+    ['the shower models', shower, 'Triton T80Z fitted now\nWant the Triton Amore 9.5kw'],
+  ])(
+    'the customer of the only case being scoped carries on with it, read as spam or a supplier at any confidence: %s',
+    async (_, theCase, text) => {
+      for (const intent of ['supplier_or_spam', 'handyman_ops', 'recruitment'])
+        for (const confidence of [0.6, 0.8])
+          for (const channel of ['whatsapp', 'sms'] as const) {
+            const client = new FakeModelClient({ router: () => reading({ intent, confidence }) });
+            expect(
+              await routeCase(input(text, { channel, openCases: [theCase] }), client),
+              `${intent} ${confidence} ${channel}`,
+            ).toMatchObject({
+              intent: 'new_enquiry',
+              caseId: theCase.ref,
+              attachment: 'only_open',
+              continuation: true,
+              toHuman: false,
+              escalations: [],
+              confidence,
+            });
+          }
+    },
+  );
+
+  it('the case reader is shown the latest messages on a case, ending with our question', async () => {
+    const client = new FakeModelClient({ router: () => reading({ case_id: 'case:panel' }) });
+    await routeCase(
+      input('I have ordered one to be delivered on friday', {
+        openCases: [
+          {
+            ...panel,
+            recent: [
+              { from: 'customer', words: 'One fence panel blew down' },
+              { from: 'us', words: 'No worries. Will you buy the panel, or shall we supply it?' },
+            ],
+          },
+        ],
+      }),
+      client,
+    );
+    const user = client.calls[0]!.user;
+    expect(user).toContain('Latest on case:panel, oldest first:');
+    expect(user).toContain('- customer: "One fence panel blew down"');
+    expect(user).toContain('- us: "No worries. Will you buy the panel, or shall we supply it?"');
+    expect(user.indexOf('Will you buy the panel')).toBeLessThan(user.indexOf('Message:'));
+    expect(client.calls[0]!.system).toContain('Read the message as the reply to our last one');
+  });
+
+  it('a message read as no customer’s, from someone with an open case it cannot carry on with, goes to Ben and is never dropped', async () => {
+    const spam = new FakeModelClient({
+      router: () => reading({ intent: 'supplier_or_spam', confidence: 0.8 }),
+    });
+    const text = 'I have ordered one to be delivered on friday';
+    // Quoted, gone quiet, or on a form: the case is the one open, so it lands there for Ben.
+    for (const over of [
+      { openCases: [{ ...panel, stage: 'quoted' }] },
+      { openCases: [{ ...panel, lastActivityAt: null }] },
+      { openCases: [panel], channel: 'form' as const },
+    ])
+      expect(await routeCase(input(text, over), spam)).toMatchObject({
+        caseId: 'case:panel',
+        attachment: 'only_open',
+        continuation: false,
+        toHuman: true,
+        escalations: ['low_confidence'],
+      });
+    // Two open cases keep today's rule, and the sender is not asked which: Ben is.
+    expect(
+      await routeCase(
+        input(text, { openCases: [panel, open('case:tap', 'kitchen tap', 'scoping', 1)] }),
+        spam,
+      ),
+    ).toMatchObject({ attachment: 'ambiguous', toHuman: true, escalations: ['low_confidence'], ask: false });
+    // A complaint, safety, legal or urgent words, or an urgent reading, still go to Ben first.
+    expect(
+      await routeCase(input('Your handyman was rude to me', { openCases: [panel] }), spam),
+    ).toMatchObject({ continuation: false, escalations: expect.arrayContaining(['complaint']) });
+    const urgent = new FakeModelClient({
+      router: () => reading({ intent: 'supplier_or_spam', urgency: 'urgent', confidence: 0.8 }),
+    });
+    expect(await routeCase(input(text, { openCases: [panel] }), urgent)).toMatchObject({
+      continuation: false,
+      toHuman: true,
+      escalations: ['low_confidence', 'urgent'],
+    });
+    // Someone with no open case is a supplier or spam as read, with no case.
+    expect(await routeCase(input('Buy our SEO package', { openCases: [] }), spam)).toMatchObject({
+      intent: 'supplier_or_spam',
+      attachment: 'none',
+      toHuman: false,
+      escalations: [],
+    });
+  });
+
   it('the continuation belt never fires on several cases, a case past scoping or gone quiet, a form, a failed reading or a sure one', async () => {
     const unsure = new FakeModelClient({ router: () => reading({ confidence: 0.5 }) });
     const lowOn = async (over: Partial<CaseRouterInput>) => {
