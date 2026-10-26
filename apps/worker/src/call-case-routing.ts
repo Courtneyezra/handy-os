@@ -94,7 +94,10 @@ export async function routeCallTurn(
     .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.turnId, turnId)))
     .for('update');
   if (!bridge || bridge.direction !== 'inbound') return { kind: 'unrouted' };
-  if (NOT_A_CUSTOMER_ROLES.has(await roleOf(row.partyId))) return { kind: 'skipped' };
+  if (NOT_A_CUSTOMER_ROLES.has(await roleOf(row.partyId))) {
+    await reconcileInboundCallCard(scope, turnId, null, now);
+    return { kind: 'skipped' };
+  }
 
   // The call's turn is queued more than once (recorded, completed, transcribed): the first reading
   // puts the call on its case, and later passes take that decision as it stands.
@@ -137,6 +140,11 @@ export async function routeCallTurn(
     router,
     now,
   );
+  const jobId =
+    routed.prefiltered || ['none', 'ambiguous', 'new'].includes(routed.attachment) || !routed.caseId
+      ? null
+      : jobOfRef(routed.caseId, files);
+  await reconcileInboundCallCard(scope, turnId, jobId, now);
   if (routed.prefiltered || routed.attachment === 'none') return { kind: 'skipped' };
   const candidates = openCases.map((c) => jobOfRef(c.ref, files)).filter((id): id is string => !!id);
   if (routed.attachment === 'ambiguous' || routed.escalations.length) {
@@ -169,7 +177,6 @@ export async function routeCallTurn(
           occurredAt: now,
         });
       }
-      await reconcileInboundCallCard(scope, turnId, null, now);
       await holdForWhichJob(scope, { turnIds: [turnId], jobIds: candidates, by: CASE_ROUTER });
     }
     if (routed.escalations.length)
@@ -192,7 +199,6 @@ export async function routeCallTurn(
     };
   }
   const fresh = routed.attachment === 'new' || !routed.caseId;
-  const jobId = fresh ? null : jobOfRef(routed.caseId!, files);
   if (fresh && bridge.status === 'missed' && bridge.conversationId) {
     const [enabled] = await scope.tx
       .select({ value: schema.settings.value })
@@ -229,7 +235,6 @@ export async function routeCallTurn(
     // A new case's job is opened with its case file, which takes the turn then (call-facts.ts).
     if (jobId) await attributeTurnToJob(scope, { turnId, jobId, by: CASE_ROUTER, selected: true });
   }
-  await reconcileInboundCallCard(scope, turnId, jobId, now);
   return { kind: 'case', jobId, fresh };
 }
 
