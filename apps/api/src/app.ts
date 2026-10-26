@@ -171,7 +171,12 @@ import { jobSheet } from './views/sheet';
 import { createQuotePageRoutes, type QuotePageDeps } from './quote-page';
 import { createChannelRoutes, handleClerkWebhook, type ChannelRouteDeps } from './webhooks';
 import { mountOpsConsole } from './ops';
-import type { EvalRunSource } from '@handy-os/evals';
+import {
+  scoreboardSourceFrom,
+  scoreboardView,
+  type EvalRunSource,
+  type ScoreboardSource,
+} from '@handy-os/evals';
 
 export interface AppOptions {
   auth: Auth;
@@ -229,6 +234,11 @@ export interface AppOptions {
    * Langfuse when `LANGFUSE_*` is set, or none.
    */
   evalRuns?: EvalRunSource | null;
+  /**
+   * Where the founder's scoreboard page reads the evaluation harness's runs from. Absent, the
+   * environment chooses: Langfuse when `LANGFUSE_*` is set, else `HANDY_EVAL_RESULTS_DIR`, or none.
+   */
+  evalScoreboards?: ScoreboardSource | null;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -329,6 +339,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     delivery,
     payments,
     channels,
+    evalScoreboards = scoreboardSourceFrom(process.env),
   } = options;
   assertRoutingConfigured();
   const app = new Hono<Env>();
@@ -700,6 +711,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   }
   serve('founderView', ({ scope, now }) => founderView(scope, now));
   serve('founderSettings', ({ scope, principal }) => founderSettings(scope, viewerOf(principal)));
+  serve('founderEvals', () => scoreboardView(evalScoreboards));
   serve('deskHeldTurn', async ({ scope, params }) => {
     const { turnId } = params;
     return isUuid(turnId) ? heldTurn(scope, turnId) : null;

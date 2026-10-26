@@ -297,6 +297,17 @@ Voice, hours and work we cover remain fixed in code. The bot line is edited and 
 desk's Knowledge base page; the
 [knowledge-base guide](../../packages/desk/README.md#the-knowledge-base) owns its approval rules.
 
+## The scoreboard
+
+The **Scoreboard** tab (`/founder/scoreboard`) is for the founder and Ben (`business.manage` or
+`desk.view_all`). It shows the evaluation harness's latest run of each tier: the gate against the
+scripted models and the live run against the real ones. Each run shows its finish line, how each set
+did, and its worst failures. A tier with no run says so, and a source that cannot be read says why.
+The page only reads; nothing on it starts a run. The
+[evals guide](../../packages/evals/README.md) owns where the runs are read from.
+[Screen coverage](src/screens/FounderScoreboard.test.tsx) and
+[API coverage](../api/src/founder-evals.test.ts) exercise the view and who may read it.
+
 ## Ben's call facts
 
 Above the exceptions queue at `/desk`, **Your calls** shows Ben's active calls and completed calls

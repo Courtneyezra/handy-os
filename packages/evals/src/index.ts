@@ -100,3 +100,4 @@ export * from './decision-log';
 export * from './langfuse-export';
 export * from './eval-history';
 export * from './binding';
+export * from './scoreboard-source';
