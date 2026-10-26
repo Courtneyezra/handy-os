@@ -1186,23 +1186,23 @@ whole catalogue is expected to pass.
 
 **Done when** all fifteen catalogue journeys are green:
 
-| Journey                       | What it locks for the design                                               |
-| ----------------------------- | -------------------------------------------------------------------------- |
-| `quote-to-booking`            | The golden path: scope, quote, question, book, ask to move the date        |
-| `web-form-lead`               | See [web-form behavior](#web-form--not-drawn)                              |
-| `call-first`                  | [Call-first behavior](#notification-and-message-tone)                      |
-| `complaint`                   | Ben's line, then the conversation carries on                               |
-| `date-change`                 | The picker, and the £15 fee inside 24 hours                                |
-| `emergency-any-hour`          | See the [emergency call rules](#notification-and-message-tone)             |
-| `goes-quiet-then-returns`     | One acknowledgement, no chase, nothing asked twice                         |
-| `knowledge-base-question`     | Approved words only                                                        |
-| `landlord-several-properties` | Several jobs are asked for one by one and quoted. Still no landlord portal |
-| `old-stop-new-enquiry`        | A new enquiry is answered even after an old campaign stop                  |
-| `price-haggle`                | The desk names no new figure                                               |
-| `quote-revision`              | Added work replaces the quote when the revision is sent                    |
-| `returning-customer`          | Known, and the address is not spoken back                                  |
-| `stop-and-opt-out`            | A stop gets one confirming line, then silence                              |
-| `booked-job-questions`        | See the [signed journey](packages/evals/journeys/booked-job-questions.json)                      |
+| Journey                       | What it locks for the design                                                |
+| ----------------------------- | --------------------------------------------------------------------------- |
+| `quote-to-booking`            | The golden path: scope, quote, question, book, ask to move the date         |
+| `web-form-lead`               | See [web-form behavior](#web-form--not-drawn)                               |
+| `call-first`                  | [Call-first behavior](#notification-and-message-tone)                       |
+| `complaint`                   | Ben's line, then the conversation carries on                                |
+| `date-change`                 | The picker, and the £15 fee inside 24 hours                                 |
+| `emergency-any-hour`          | See the [emergency call rules](#notification-and-message-tone)              |
+| `goes-quiet-then-returns`     | One acknowledgement, no chase, nothing asked twice                          |
+| `knowledge-base-question`     | Approved words only                                                         |
+| `landlord-several-properties` | Several jobs are asked for one by one and quoted. Still no landlord portal  |
+| `old-stop-new-enquiry`        | A new enquiry is answered even after an old campaign stop                   |
+| `price-haggle`                | The desk names no new figure                                                |
+| `quote-revision`              | Added work replaces the quote when the revision is sent                     |
+| `returning-customer`          | Known, and the address is not spoken back                                   |
+| `stop-and-opt-out`            | A stop gets one confirming line, then silence                               |
+| `booked-job-questions`        | See the [signed journey](packages/evals/journeys/booked-job-questions.json) |
 
 ### Later phases, so the design leaves room
 
