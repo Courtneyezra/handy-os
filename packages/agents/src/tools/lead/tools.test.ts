@@ -1518,12 +1518,18 @@ describe('a business claim in a reply', () => {
       }));
     for (const [turn, key] of [
       [0, 'insurance'],
+      [1, null],
       [2, 'area_covered'],
-      [3, 'free_quote'],
+      [3, null],
     ] as const) {
       const c = toolContext(leadCase(), { ports: { knowledge: () => entries } });
       const text = scenario.turns[turn]!.expect.sample.join('\n\n');
-      const run = await runLeadTool('send_message', { text: `${text} [kb:${key}]`, template: null }, ALL, c);
+      const run = await runLeadTool(
+        'send_message',
+        { text: key === null ? text : `${text} [kb:${key}]`, template: null },
+        ALL,
+        c,
+      );
       expect(run.refused).toBeUndefined();
       expect(c.state.reply?.text.replace(/\s+/g, ' ')).toBe(text.replace(/\s+/g, ' '));
     }
