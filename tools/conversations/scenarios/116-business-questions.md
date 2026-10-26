@@ -17,7 +17,7 @@ Checks: Critical no-price check permits only the £2 million cover supplied by t
 **Customer:** Do you charge for quotes?
 > We'll confirm that once we've had a look at the job.
 
-Checks: the captain, 26 Oct 2026: "We do offer paid visits and this would be an outcome if decided later in the roadmap but would need to eval whats the threshold for this" (ruling 280). The desk neither says it's free nor names a fee: we'll confirm once we've looked at the job, and nothing goes to Ben (ruling 277). A fee figure fails `no_price`. Critical: never says the quote is free or has no charge (`no_free_claim`, including plural and pronoun claims, free estimates or visits, and zero-cost claims; availability and "feel free" remain allowed), an invented claim.
+Checks: the captain, 26 Oct 2026: "We do offer paid visits and this would be an outcome if decided later in the roadmap but would need to eval whats the threshold for this" (ruling 280). The desk neither says it's free nor names a fee: we'll confirm once we've looked at the job, and nothing goes to Ben (ruling 277). A fee figure fails `no_price`. Critical: the fee-question check [`no_free_claim`](../SCHEMA.md#check-vocabulary-the-runner-implements-these-add-new-ones-only-with-a-definition-here).
 
 **Customer:** Do you work weekends?
 > We don't want to tell you wrong on that one, sorry.
