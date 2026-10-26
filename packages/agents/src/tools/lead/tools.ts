@@ -1389,10 +1389,6 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           'the quote is promised only once the case has moved to ready on this turn: call transition to ready first, then send this; if transition is refused, ask for what it says is missing instead of saying the quote will follow',
         );
     }
-    if (readied && ctx.state.uncovered && RE_QUOTE_PROMISE.test(text))
-      return refuse(
-        'nobody can be offered work at this postcode yet, so the quote cannot follow on its own: say you have what you need and will come back to them, not that the quote will follow',
-      );
     // The price is promised only when nothing is open: the gate too, whatever the questions asked so far.
     const unscoped =
       c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && RE_QUOTE_PROMISE.test(text)
@@ -1516,8 +1512,6 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
         return refuse(
           'no postcode on the brief: ask for the postcode now, unless they gave it already, then record it with update_brief',
         );
-      if (typeof postcode === 'string' && ctx.ports.coverage && !(await ctx.ports.coverage(postcode)))
-        ctx.state.uncovered = true;
     }
     ctx.effects.push({ kind: 'transition', to: args.to_stage, autonomy });
     return ok(
@@ -1526,14 +1520,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
             proposed: args.to_stage,
             note: 'Ben approves this before the case closes; tell the customer kindly',
           }
-        : {
-            moved: args.to_stage,
-            ...(ctx.state.uncovered
-              ? {
-                  note: 'Nobody can be offered work at this postcode yet, so Ben takes it from here. Tell the customer you have what you need and will come back to them; do not say the quote will follow.',
-                }
-              : {}),
-          },
+        : { moved: args.to_stage },
     );
   },
 };

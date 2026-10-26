@@ -447,6 +447,7 @@ export async function leadDeskTurn(
     });
   // The turn's decisions, in the order it made them, for the log once the turn has run its course.
   const logged: LeadLogEntry[] = [];
+  let uncovered = false;
   const flush = async () => {
     const entries = logged.splice(0);
     if (!entries.length) return;
@@ -545,6 +546,18 @@ export async function leadDeskTurn(
     if (!drafted) return { held, reopened: false, undrafted: false };
     try {
       const reopened = reopen(drafted, c);
+      if (!reopened.reopened && !reopened.held) {
+        const coverage = lead.ports(file, c).coverage;
+        uncovered = coverage ? !(await coverage()) : false;
+        if (uncovered) {
+          hooks.hold(
+            'lead_turn_failed',
+            'the ready draft is uncovered: nobody is eligible to be offered this job; come back to the customer',
+            true,
+          );
+          return { held: true, reopened: false, undrafted: true };
+        }
+      }
       return { held: reopened.held || held, reopened: reopened.reopened, undrafted: reopened.held };
     } catch (error) {
       rethrowObsoleteWork(error);
@@ -641,7 +654,11 @@ export async function leadDeskTurn(
     file.stage !== 'ready' &&
     !result.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
     RE_QUOTE_PROMISE.test(result.reply.text);
-  const text = undrafted || unbacked ? withoutQuotePromise(result.reply.text) : result.reply.text;
+  const corrected = undrafted || unbacked ? withoutQuotePromise(result.reply.text) : result.reply.text;
+  const text =
+    uncovered && RE_QUOTE_PROMISE.test(result.reply.text)
+      ? [corrected, "I'll come back to you."].filter(Boolean).join('\n\n')
+      : corrected;
   if (!template && !text) {
     const why =
       'the quote promise was removed: the case moved back to scoping or the draft could not proceed, and nothing else was said';

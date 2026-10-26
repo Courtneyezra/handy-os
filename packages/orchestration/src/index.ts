@@ -43,7 +43,6 @@ export {
 } from './job-progress';
 export {
   JobNotFoundError,
-  anyoneCovers,
   jobNeeds,
   MATCH_HORIZON_DAYS,
   matchJob,

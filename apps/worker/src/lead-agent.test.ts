@@ -1,3 +1,4 @@
+import { addTestHandyman, addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
 /**
  * The lead agent as the worker runs it, end to end over the embedded database: a lead arrives
  * through the channel layer, the worker's desk hands the turn to the lead agent, its state config is
@@ -1074,4 +1075,43 @@ describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each it
     );
     expect(sent.map((m) => m.body)).toEqual(['No worries, we can sort that.', 'Fancy a quick call?']);
   });
+});
+
+it.each(['missing skill', 'no capacity'])('coverage uses matcher eligibility: %s', async (reason) => {
+  const skill = `coverage-${randomUUID()}`;
+  const jobId = await addTestJob(t.db, business, {
+    customerPartyId: business.parties.customer,
+    skills: [skill],
+    location: TEST_CENTRE,
+  });
+  await addTestHandyman(t.db, business, {
+    skills: reason === 'missing skill' ? ['different-skill'] : [skill],
+    days: reason === 'no capacity' ? [] : [1, 2, 3, 4, 5],
+    base: TEST_CENTRE,
+    now: now(),
+  });
+  const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
+  if (!stored) throw new Error('missing case');
+  const c: LeadCase = {
+    caseId: stored.file.id,
+    jobId,
+    state: 'chat_scoping',
+    thread: [],
+    channel: 'whatsapp',
+    window: { open: true },
+    identity: { proven: true },
+    workingHours: true,
+    brief: { category: null, fields: {}, questions: [] },
+    questionsAsked: 0,
+    callOffered: false,
+    prefersText: false,
+    spokeToPerson: false,
+    quote: null,
+    repliesToday: 0,
+    humanHoldsThread: false,
+  };
+  const coverage = leadAgentFor(t.db, business, now).ports(stored.file, c).coverage!;
+  expect(await coverage()).toBe(false);
+  await addTestHandyman(t.db, business, { skills: [skill], base: TEST_CENTRE, now: now() });
+  expect(await coverage()).toBe(true);
 });

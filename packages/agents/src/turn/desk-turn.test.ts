@@ -1990,6 +1990,39 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(new Set(steps).size).toBe(steps.length);
   });
 
+  it.each([false, true])(
+    'checks eligibility after drafting before releasing a quote promise (eligible: %s)',
+    async (eligible) => {
+      let drafted = false;
+      const coverage = vi.fn(async () => {
+        expect(drafted).toBe(true);
+        return eligible;
+      });
+      const { door } = leadDoor([{ tools: [scoped, ready, send(PROMISE)] }, final()], {
+        onReady: async () => {
+          drafted = true;
+          return { versionId: 'draft', openQuestions: [], awaitingAnswers: false };
+        },
+        ports: () => ({
+          knowledge: () => [],
+          coverage,
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      });
+      const { file, received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+      expect(coverage).toHaveBeenCalledOnce();
+      if (eligible) expect(received.join(' ')).toContain('send the quote');
+      else {
+        expect(received.join(' ')).not.toContain('send the quote');
+        expect(received.join(' ')).toContain("I'll come back to you.");
+        expect(file.held.some((item) => item.reason.includes('nobody is eligible'))).toBe(true);
+      }
+    },
+  );
+
   it('sends the staged reply without its promise when the draft does not start, and holds the draft', async () => {
     const onReady = vi
       .fn<NonNullable<LeadDeskDeps['onReady']>>()

@@ -194,11 +194,8 @@ export interface LeadPorts {
   serviceArea?(postcode: string): Promise<boolean>;
   /** The honest line for a postcode outside the service area (`outOfAreaWords`); null when it is inside or no area is set. */
   outOfAreaLine?(postcode: string): Promise<string | null>;
-  /**
-   * Whether the job could be offered to anyone at this postcode: it is placed on the map and inside
-   * some handyman's area. False, the quote cannot follow on its own and Ben takes it from there.
-   */
-  coverage?(postcode: string): Promise<boolean>;
+  /** Whether the matcher finds an eligible handyman for the drafted job. */
+  coverage?(): Promise<boolean>;
   transitionStage?(to: JobStage): Promise<void>;
   /**
    * The action's level on the autonomy ladder now (`autonomyLevel`, @handy-os/desk), read at
