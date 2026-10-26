@@ -1359,20 +1359,24 @@ export class Desk implements DeskLike {
       // Until Ben closes the case's escalation, a later message joins his card and gets the
       // acknowledgement again: silence there left a customer writing "Hello?" into nothing (the
       // sweep's s035, 26 Oct 2026). Nothing beyond it is said before Ben has it (PRD requirement 2).
-      // Once Ben has written to them himself the conversation is his, and the desk's line would only
-      // talk over him (golden conversation 151: "Thursday morning's fine" after Ben's own reply).
+      // Two later messages join the card without it: once Ben has written to them himself the
+      // conversation is his, and on a case already acknowledged, a message the router only could not
+      // read is Ben's to answer (golden conversation 151: "Thursday morning's fine" after Ben's own
+      // reply, read at low confidence).
+      const acknowledged = file.held.some((item) => item.reason.startsWith('router_escalation:'));
       const lastOut = file.turns.findLast((t) => t.direction === 'outbound');
       const benWriting = !!lastOut?.approver?.startsWith('party:');
+      const unread = acknowledged && ctx.escalation.every((e) => e === 'low_confidence');
       this.holdFor(file, 'router_escalation', `router_escalation: ${why}`, { turn, onTop: true });
       // A safety emergency gets its fixed safety line in place of the acknowledgement (ruling 256).
       const emergency = safetyEmergencyIn(turn.body);
-      if (benWriting && !emergency && !ctx.escalation.includes('complaint'))
+      if ((benWriting || unread) && !emergency && !ctx.escalation.includes('complaint'))
         return this.nothing(
           file,
           party.personId,
           runId,
           calls,
-          `to Ben first: ${why}; Ben is writing to them himself`,
+          `to Ben first: ${why}; ${benWriting ? 'Ben is writing to them himself' : 'the open escalation already acknowledged them'}`,
           'hold',
         );
       return this.offerLineAlone(

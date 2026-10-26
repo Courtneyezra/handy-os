@@ -411,27 +411,38 @@ describe('routing a message to a case', () => {
   });
 
   // The local messaging bench (22 Oct 2026): each later message on an escalated case sent "looking at
-  // it now" again while Ben's card for the first was still open.
-  // The sweep (26 Oct 2026, s035): a later message met silence until the customer wrote "Hello?".
-  it('while the case has an escalation open, a later message joins Ben’s card and is acknowledged again; a safety line still goes', async () => {
+  // it now" again while Ben's card for the first was still open. A message the router only could not
+  // read joins the card quietly; a safety line still goes.
+  it('while the case has an escalation open, a later message read at low confidence joins Ben’s card without the acknowledgement again; a safety line still goes', async () => {
     const client = models(() => ({ error: 'overloaded' }));
     const phone = mobile();
     const arrived = await writesIn(phone, 'Can you fix a gate?');
     await workDeskQueue(t.db, business, worker(client));
     await writesIn(phone, 'It is the side gate');
     await workDeskQueue(t.db, business, worker(client));
-    expect(sentTo(phone).map((m) => m.body)).toEqual([
-      DEFAULT_FIXED_LINES.escalation_ack,
-      DEFAULT_FIXED_LINES.escalation_ack,
-    ]);
+    expect(sentTo(phone).map((m) => m.body)).toEqual([DEFAULT_FIXED_LINES.escalation_ack]);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
     expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: low_confidence']);
     await writesIn(phone, 'Also I can smell gas in the kitchen');
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone)[0]!.body).toBe(DEFAULT_FIXED_LINES.escalation_ack);
-    expect(words(sentTo(phone).slice(2))).toBe(
+    expect(words(sentTo(phone).slice(1))).toBe(
       `${SAFETY_LINES.gas} We can ring you right now to talk you through it. Shall we?`,
     );
+  });
+
+  // The sweep (26 Oct 2026): a later message on a held case met silence until the customer wrote
+  // "Hello?". One the router holds for something it read is acknowledged again.
+  it('while the case has an escalation open, a later message held for what it says is answered again', async () => {
+    const client = models(() => ({ error: 'overloaded' }));
+    const phone = mobile();
+    await writesIn(phone, 'Can you fix a gate?');
+    await workDeskQueue(t.db, business, worker(client));
+    await writesIn(phone, 'If it is not sorted I will take this to the small claims court');
+    await workDeskQueue(t.db, business, worker(client));
+    const sent = sentTo(phone).map((m) => m.body);
+    expect(sent[0]).toBe(DEFAULT_FIXED_LINES.escalation_ack);
+    expect(sent.length).toBeGreaterThan(1);
   });
 
   // The local messaging bench (22 Oct 2026): every follow-up to the case still being scoped was read
