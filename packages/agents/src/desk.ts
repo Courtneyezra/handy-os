@@ -419,6 +419,7 @@ interface RunContext {
   /** The call offer's answer this turn (which time suits, the slot booked, the ring now) until it has gone: it goes alone wherever the turn ends without it. */
   offerAnswerLine: FixedLine | null;
   priceStatus?: FixedLine | null;
+  voiceNoteLine?: FixedLine;
   /** The job the intake already opened for this conversation. Null, and the quoting lane looks it up. */
   jobId: string | null;
   /** The turn is the assigned handyman's unless the date picker answers it: no other lane runs. */
@@ -1425,9 +1426,11 @@ export class Desk implements DeskLike {
 
     // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
     if (this.deps.lead && !gasSafety) {
+      if (turn.unopened?.includes('voice note'))
+        ctx.voiceNoteLine = await this.line('voice_note_unavailable');
       const withVoiceFallback = async (result: DeskResult): Promise<DeskResult> =>
-        turn.unopened?.includes('voice note')
-          ? this.offerLineAlone(file, party, turn, ctx, await this.line('voice_note_unavailable'), result)
+        ctx.voiceNoteLine && !result.delivered
+          ? this.offerLineAlone(file, party, turn, ctx, ctx.voiceNoteLine, result)
           : result;
       if (dateChangeMatch(turn.body)) {
         await this.recordLeadDecisions(
@@ -3491,6 +3494,7 @@ export class Desk implements DeskLike {
         bubbles: rendered.bubbles,
         runId,
         key: `${ctx.turnId}:date-change`,
+        attachmentLine: ctx.voiceNoteLine,
         datePicker: true,
         lines: [],
         factIds,
@@ -3683,6 +3687,7 @@ export class Desk implements DeskLike {
             : this.send(file, party, {
                 ...input,
                 runId: ctx.runId,
+                attachmentLine: ctx.voiceNoteLine,
                 lines: [],
                 factIds: [],
                 kbIds: [],
@@ -3797,6 +3802,7 @@ export class Desk implements DeskLike {
       key: string;
       /** The business's fixed lines the words carry. */
       lines: GateLine[];
+      attachmentLine?: FixedLine;
       factIds: string[];
       kbIds: string[];
       calls: ModelCallRecord[];
@@ -3818,6 +3824,13 @@ export class Desk implements DeskLike {
       }
     | { ok: false; reason: string }
   > {
+    const attachment = input.attachmentLine;
+    if (attachment && !input.lines.some((line) => line.kind === attachment.kind))
+      input = {
+        ...input,
+        bubbles: [...input.bubbles, { text: attachment.text, gapMs: 0 }],
+        lines: [...input.lines, attachment],
+      };
     const receipt = this.receipts.get(input.runId);
     if (receipt?.timer) {
       clearTimeout(receipt.timer);
@@ -4369,6 +4382,7 @@ export class Desk implements DeskLike {
       bubbles: rendered.bubbles,
       runId: ctx.runId,
       key: `${ctx.turnId}:${line.kind}`,
+      attachmentLine: ctx.voiceNoteLine,
       lines: [line],
       factIds: [],
       kbIds,

@@ -3,12 +3,14 @@ import {
   appendTurn,
   customerTurnOf,
   recordFact,
+  recordOffer,
   scopeFactIds,
   registerRequests,
   holdItem,
   type CaseFile,
 } from '@handy-os/desk';
 import { Desk } from './desk';
+import { stateConfigMap } from './turn/config';
 import { openedOn } from './test-support';
 import {
   RecordingGate,
@@ -897,22 +899,41 @@ it.each([false, true])('asks for failed audio typed beside readable content (pho
         },
       },
     ];
+  const configs = stateConfigMap();
+  const gate = new RecordingGate();
   let leadCalls = 0;
   const result = await new Desk({
-    client: new FakeModelClient({ router: () => routerReading() }),
-    gate: new RecordingGate(),
+    client: new FakeModelClient({
+      router: () => routerReading(),
+      lead: ({ messages }) => {
+        leadCalls++;
+        return messages?.at(-1)?.role === 'tool_results'
+          ? { final: { rationale: 'Asked for the postcode.', outcome: 'replied', declined: false } }
+          : {
+              tools: [
+                {
+                  name: 'send_message',
+                  input: { text: 'What is the postcode for the job?', template: null },
+                },
+              ],
+            };
+      },
+    }),
+    gate,
     now: () => at,
     reviewCustomerMedia: true,
     lead: {
-      config: () => {
-        leadCalls++;
-        return null;
-      },
+      config: (state) => configs.get(state) ?? null,
       ports: () => ({ knowledge: () => [] }),
       recordDecisions: async () => {},
     },
   }).handleTurn(file, source);
-  expect(leadCalls).toBe(1);
+  expect(leadCalls).toBeGreaterThan(0);
+  expect(gate.asked).toHaveLength(1);
+  expect(gate.sent).toHaveLength(1);
+  expect(gate.sent[0]!.body).toContain('What is the postcode for the job?');
+  expect(gate.sent[0]!.body).toContain("I can't listen to voice notes here. Can you type it out for me?");
+  expect(file.held.some((item) => item.reason.startsWith('send_refused:'))).toBe(false);
   expect(result.delivered).toBe(true);
   expect(result.bubbles.map((bubble) => bubble.text).join(' ')).toContain(
     "I can't listen to voice notes here. Can you type it out for me?",
@@ -920,3 +941,41 @@ it.each([false, true])('asks for failed audio typed beside readable content (pho
   expect(file.held.some((item) => item.reason.startsWith('customer_media_review:'))).toBe(false);
   expect(source.body).toBe('My kitchen tap drips; details in the voice note.');
 });
+
+it.each(['date picker', 'call offer'])(
+  'sends the voice fallback beside the lead %s reply once',
+  async (kind) => {
+    const file = openedOn(
+      kind === 'date picker' ? 'Can we move the booking?' : 'Yes please ring me now.',
+      at.toISOString(),
+    );
+    const source = file.turns[0]!;
+    source.unopened = ['voice note'];
+    if (kind === 'call offer')
+      recordOffer(file, { at, turnId: null, nowOffered: true, slots: [] });
+    const gate = new RecordingGate();
+    const result = await new Desk({
+      client: new FakeModelClient({ router: () => routerReading() }),
+      gate,
+      now: () => at,
+      dateChange: async () => ({ url: 'https://app.example.invalid/quote/test#change-date', feePence: 0 }),
+      callOffer: {
+        enabled: async () => null,
+        times: { nowCanRing: async () => true, nextSlots: async () => ({ ok: true, slots: [] }) },
+        acts: {
+          ringNow: async () => ({ ok: true, bridgeId: 'test-bridge' }),
+          bookSlot: async () => ({ ok: true }),
+        },
+      },
+      lead: { config: () => null, ports: () => ({ knowledge: () => [] }), recordDecisions: async () => {} },
+    }).handleTurn(file, source);
+    expect(result.delivered).toBe(true);
+    expect(gate.asked).toHaveLength(1);
+    expect(gate.sent[0]!.body).toContain(
+      kind === 'date picker' ? 'Choose a new date' : "OK, I'll give you a ring now.",
+    );
+    expect(gate.sent[0]!.body).toContain("I can't listen to voice notes here. Can you type it out for me?");
+    expect(gate.sent[0]!.lines.filter((line) => line.kind === 'voice_note_unavailable')).toHaveLength(1);
+    expect(file.held.some((item) => item.reason.startsWith('send_refused:'))).toBe(false);
+  },
+);
