@@ -2512,3 +2512,11 @@ describe('words that are not a date the diary must give', () => {
     expect(undiariedDate('We could come round now.', toolContext())).toBe('now');
   });
 });
+
+// The open answers a listed field takes are one list in contracts (the taxonomy) and one in domain
+// (the reopen rule), which import nothing of each other: they must agree.
+it('the gate taxonomy and the reopen rule name the same open answers', async () => {
+  const { GATE_OPEN_VALUES } = await import('@handy-os/contracts');
+  const { OPEN_FIELD_VALUES } = await import('@handy-os/domain');
+  expect([...OPEN_FIELD_VALUES]).toEqual([...GATE_OPEN_VALUES]);
+});

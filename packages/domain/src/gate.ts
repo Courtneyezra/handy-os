@@ -85,6 +85,15 @@ export interface GateBriefField {
  */
 export const EXPLICIT_ANSWER_CONFIDENCE = 0.9;
 
+/**
+ * The answers every listed field takes besides its own terms: one outside the list, and the
+ * customer not knowing (contracts' `GATE_OPEN_VALUES`, which adds them to each listed field). The
+ * handyman confirms either on arrival, so the quoter's question about such a field is the quote's
+ * assumption and never sends it back to the customer (the sweep rerun, 26 Oct 2026: a wall the
+ * customer could not name was reopened, promised a quote on every turn and never drafted).
+ */
+export const OPEN_FIELD_VALUES: readonly string[] = ['other', 'not_known'];
+
 /** The fields the quoter's questions put back, at the brief revision the reopen was made at. */
 export interface GateReopen {
   fields: readonly GateFieldRule[];
@@ -397,6 +406,10 @@ export function reopenGate(
   for (const q of reopening) {
     const base = reopenKey(category, q);
     const canonical = category?.fields.find((f) => f.key === base);
+    if (canonical && OPEN_FIELD_VALUES.includes(String(brief.fields[canonical.key]?.value))) {
+      ignored.push(q);
+      continue;
+    }
     let key = base;
     if (!canonical) {
       let collision = 0;

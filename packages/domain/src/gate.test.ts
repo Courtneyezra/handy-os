@@ -223,6 +223,25 @@ describe('the gate reopened on the quoter questions', () => {
     ]);
   });
 
+  // The sweep rerun (26 Oct 2026): a field the customer said they could not tell is the quote's
+  // assumption, confirmed on arrival; asking it again promised a quote that was never drafted.
+  it('never reopens a field the customer could not answer in our terms', () => {
+    for (const value of ['not_known', 'other']) {
+      const brief = tapBrief({
+        fields: { ...tapBrief().fields, tap_type: { value, confidence: 0.9, revision: 2 } },
+      });
+      const { reopened, ignored } = reopenGate(RULES, brief, questions, { revision: 3 });
+      expect(
+        reopened.map((r) => r.key),
+        value,
+      ).toEqual(['isolation_valve']);
+      expect(
+        ignored.map((q) => q.id),
+        value,
+      ).toEqual(['q3', 'q2']);
+    }
+  });
+
   it('passes again once the reopened fields are answered after the reopen, and asks for nothing else', () => {
     const { brief } = reopenGate(RULES, tapBrief(), questions, { revision: 3 });
     const answered: GateBriefInput = {

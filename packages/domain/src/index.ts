@@ -140,6 +140,7 @@ export {
   gateFieldSlug,
   listedJobs,
   questionBudgetOf,
+  OPEN_FIELD_VALUES,
   reopenGate,
   requiredFields,
   acceptedFields,
