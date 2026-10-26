@@ -777,20 +777,21 @@ async function prepare(
     await syncControl(scope, standing.file, from.partyId, row.conversationId, now);
     const held = await saveCaseFile(scope, standing, { by: DESK_INTAKE, now });
     const route = await routeOf(scope, standing, live, handed.turnIds, leadAgent);
-    const classification = router
-      ? await classifyBurst(
-          scope,
-          caseRouterInput(
-            customerTurnOf(handed.turnIds.map((id) => standing!.file.turns.find((t) => t.id === id)!)),
-            role,
-            openCases,
+    const handedTurns = handed.turnIds.map((id) => standing!.file.turns.find((t) => t.id === id)!);
+    // As below: a voice note alone that could not be transcribed is the desk's, never the router's.
+    const voiceNoteAlone =
+      handedTurns.every((t) => !t.body.trim() && !t.media.length) &&
+      handedTurns.some((t) => t.unopened?.includes('voice note'));
+    const classification =
+      router && !voiceNoteAlone
+        ? await classifyBurst(
+            scope,
+            caseRouterInput(customerTurnOf(handedTurns), role, openCases, now),
+            handed.turnIds.at(-1)!,
+            router,
             now,
-          ),
-          handed.turnIds.at(-1)!,
-          router,
-          now,
-        )
-      : undefined;
+          )
+        : undefined;
     return { go: true, held, turnIds: handed.turnIds, holder, route, classification };
   }
 
@@ -846,7 +847,13 @@ async function prepare(
   }
 
   let classification: RoutedBurst | undefined;
-  if (router) {
+  // A voice note alone that could not be transcribed has no words for the router to read: it would
+  // read it as unclear and hold it for Ben (the bench, 26 Oct 2026). It goes to the desk unrouted,
+  // which asks for it typed.
+  const voiceNoteAlone =
+    burst.every((t) => !turnWords(t).trim() && !inboundDocumentIds(t.media).length) &&
+    burst.some((t) => inboundUnopened(t.media).includes('voice note'));
+  if (router && !voiceNoteAlone) {
     classification = await classifyBurst(
       scope,
       {

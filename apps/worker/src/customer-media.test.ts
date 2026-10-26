@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { createMediaDescriber, modelLayer } from '@handy-os/agents';
+import { CASE_ROUTER_SYSTEM, createMediaDescriber, modelLayer } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
   receiveMessage,
@@ -32,7 +32,7 @@ import {
 } from '@handy-os/desk';
 import { JOURNEY_MEDIA_DIR, V1_MEDIA_DIR } from '@handy-os/evals';
 import { memoryObjectStore } from '@handy-os/money';
-import { workDeskQueue } from './desk-worker';
+import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
 import { handleInboundTurn } from './desk-intake';
 import { mediaReviewDue } from './media-review';
 
@@ -838,4 +838,53 @@ it('reconciles an already landed voice note and meters it once when transcriptio
     calls: [expect.objectContaining({ role: 'transcribe', audioSeconds: 9 })],
   });
   expect(runs[0]!.calls[0]!.costPence).toBeCloseTo((9 / 60) * 0.0056 * 0.78 * 100, 6);
+});
+
+it('asks for an audio-only voice note typed under the production flags when it cannot be transcribed, never a silent hold for Ben', async () => {
+  // The bench, 26 Oct 2026: an empty message read as unclear at 0.2 and held for Ben with the
+  // holding line, so the customer was never asked to type it.
+  // Earlier tests' queued turns are worked first, so the router calls below are this message's alone.
+  await workDeskQueue(t.db, seeded.first, {
+    providers: createFakeProviders(randomUUID()),
+    now: () => NOW,
+    quietMs: 0,
+    desk: { client: models() },
+  });
+  const received = await arrive([{ contentType: 'audio/ogg', ref: 'bench-voice' }]);
+  const providers = createFakeProviders(randomUUID());
+  const client = new FakeModelClient({
+    router: (call) =>
+      call.system === CASE_ROUTER_SYSTEM
+        ? {
+            intent: 'unclear',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.2,
+            entities: { job: null, location: null, when: null },
+          }
+        : routerReading(),
+  });
+  await workDeskQueue(t.db, seeded.first, {
+    providers,
+    now: () => NOW,
+    quietMs: 0,
+    ...PRODUCTION_DESK_FLAGS,
+    voiceNotes: {
+      provider: { read: async () => voiceNote },
+      transcribe: createFakeVoiceNoteTranscriber(() => null).transcribe,
+    },
+    desk: { client },
+  });
+  const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
+  expect(sent.map((message) => message.body)).toEqual([DEFAULT_FIXED_LINES.voice_note_unavailable]);
+  // With no words to read, the router is not asked: it could only guess and give it to Ben.
+  expect(client.calls.some((call) => call.system === CASE_ROUTER_SYSTEM)).toBe(false);
+  const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
+  expect(kept!.file.held).toEqual([]);
+  // Only the routine call-first task every new lead gets: nothing holds the message for Ben.
+  expect(
+    (await withBusiness(t.db, seeded.first, listOpenExceptions))
+      .filter((item) => item.conversationId === kept!.conversationId)
+      .map((item) => item.reason),
+  ).toEqual(['call_task']);
 });
