@@ -92,11 +92,15 @@ export function scriptedClient(): {
         ? [{ name: 'offer_call', input: { when: 'next_working_morning' } }]
         : []),
     // A sample's `[link]` is the case's quote link, sent the next round from the quote just read.
-    ...(linked() ? [] : [leadSend(
-      postcode && sample.some((b) => /\bwe don't cover\b/i.test(b))
-        ? sample.join('\n\n')
-        : cited(sample.join('\n\n') || 'Thanks, noted.', system),
-    )]),
+    ...(linked()
+      ? []
+      : [
+          leadSend(
+            postcode && sample.some((b) => /\bwe don't cover\b/i.test(b))
+              ? sample.join('\n\n')
+              : cited(sample.join('\n\n') || 'Thanks, noted.', system),
+          ),
+        ]),
   ]);
   const fake = new FakeModelClient({
     router: (call) =>

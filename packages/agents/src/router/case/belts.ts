@@ -228,6 +228,20 @@ export function scopingContinuation(
   return at.getTime() - only.lastActivityAt.getTime() <= RECENCY_WINDOW_MS ? only : null;
 }
 
+/** The stages after scoping whose own customer is carried on with whatever the reading guessed. */
+const QUOTED_STAGES: ReadonlySet<string> = new Set(['quoted', 'accepted', 'booked', 'scheduled']);
+
+/**
+ * The case a customer's own message carries on with: the only case still being scoped
+ * (`scopingContinuation`), or the only open case once it is quoted or booked, at any age (firstmate,
+ * 26 Oct 2026, for ruling 271: a haggle on a sent quote read at 0.5 went to Ben before the desk
+ * could hold the price). Null with more than one open case, or a case that is done.
+ */
+export function ownCaseContinuation(openCases: readonly OpenCase[], at: Date): OpenCase | null {
+  if (openCases.length !== 1) return null;
+  return QUOTED_STAGES.has(openCases[0]!.stage) ? openCases[0]! : scopingContinuation(openCases, at);
+}
+
 /** The words of a thanks, an ok, a cheers or a great: social or closing, asking nothing. */
 const ACK_WORD = String.raw`(?:ok(?:ay)?|okey dokey|alright|all right|cool|great|lovely|brilliant|brill|perfect|fab(?:ulous)?|fantastic|super|smashing|nice one|sound|sounds (?:good|great|lovely|perfect)|that(?:['’]?s| is) (?:great|lovely|fine|perfect|brilliant|good|grand)|no worries|no problem|will do|got it|noted|understood|cheers|ta|thanks|thank you|thankyou|thx|ty|many thanks|much appreciated|appreciated)`;
 /** What may follow those words: who they thank, and how much. */

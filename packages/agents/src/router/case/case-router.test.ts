@@ -736,12 +736,8 @@ describe('routeCase', () => {
       toHuman: false,
       escalations: [],
     });
-    // Words, an open case or a form keep the rules as they stand.
-    for (const over of [
-      { text: 'hmm' },
-      { openCases: [open('case:tap', 'kitchen tap', 'quoted', 1)] },
-      { channel: 'form' as const },
-    ])
+    // Words or a form keep the rules as they stand. (The only quoted case is carried on: ruling 271's bench.)
+    for (const over of [{ text: 'hmm' }, { channel: 'form' as const }])
       expect(await routeCase({ ...input('', { mediaCount: 1 }), ...over }, client)).toMatchObject({
         toHuman: true,
         escalations: ['low_confidence'],
@@ -821,6 +817,50 @@ describe('routeCase', () => {
     },
   );
 
+  // Firstmate, 26 Oct 2026, for ruling 271: a haggle on a sent quote read at 0.5 went to Ben as low
+  // confidence before the desk could hold the price. The only quoted or booked case is carried on too,
+  // at any age; a complaint or urgent words still go to Ben.
+  it.each([
+    ['a sent quote', open('case:deck', 'replace rotten decking boards', 'quoted', 72), 'quote_followup'],
+    ['a booked job', open('case:fence', 'replace two fence panels', 'booked', 240), 'booked_job'],
+  ])(
+    'the customer of the only case carries on with %s, whatever the reading guessed',
+    async (_, theCase, routed) => {
+      for (const [intent, confidence] of [
+        ['unclear', 0.5],
+        ['supplier_or_spam', 0.8],
+      ] as const) {
+        const client = new FakeModelClient({ router: () => reading({ intent, confidence }) });
+        expect(
+          await routeCase(
+            input("It's more than I was hoping. Can you do it for £350?", { openCases: [theCase] }),
+            client,
+          ),
+          `${intent} ${confidence}`,
+        ).toMatchObject({
+          intent: routed,
+          caseId: theCase.ref,
+          continuation: true,
+          toHuman: false,
+          escalations: [],
+        });
+      }
+      const complaint = new FakeModelClient({
+        router: () => reading({ intent: 'complaint', confidence: 0.5 }),
+      });
+      expect(
+        await routeCase(
+          input('I am not happy with the quote and I want to complain', { openCases: [theCase] }),
+          complaint,
+        ),
+      ).toMatchObject({
+        intent: 'complaint',
+        continuation: false,
+        escalations: expect.arrayContaining(['complaint']),
+      });
+    },
+  );
+
   it('the case reader is shown the latest messages on a case, ending with our question', async () => {
     const client = new FakeModelClient({ router: () => reading({ case_id: 'case:panel' }) });
     await routeCase(
@@ -850,9 +890,8 @@ describe('routeCase', () => {
       router: () => reading({ intent: 'supplier_or_spam', confidence: 0.8 }),
     });
     const text = 'I have ordered one to be delivered on friday';
-    // Quoted, gone quiet, or on a form: the case is the one open, so it lands there for Ben.
+    // Gone quiet in scoping, or on a form: the case is the one open, so it lands there for Ben.
     for (const over of [
-      { openCases: [{ ...panel, stage: 'quoted' }] },
       { openCases: [{ ...panel, lastActivityAt: null }] },
       { openCases: [panel], channel: 'form' as const },
     ])
@@ -898,7 +937,8 @@ describe('routeCase', () => {
       expect(r).toMatchObject({ continuation: false, toHuman: true, escalations: ['low_confidence'] });
     };
     await lowOn({ openCases: [shelves, open('case:tap', 'kitchen tap', 'first_contact', 1)] });
-    for (const stage of ['quoted', 'booked', 'enquiry']) await lowOn({ openCases: [{ ...shelves, stage }] });
+    // A quoted or booked case is carried on (firstmate, 26 Oct 2026); a stage before scoping is not.
+    await lowOn({ openCases: [{ ...shelves, stage: 'enquiry' }] });
     await lowOn({ openCases: [open('case:shelves', 'fit floating shelves', 'scoping', 49)] });
     await lowOn({ openCases: [open('case:shelves', 'fit floating shelves', 'scoping')] });
     await lowOn({ openCases: [shelves], channel: 'form' });
@@ -992,11 +1032,21 @@ describe('routeCase', () => {
           ask: false,
         });
     }
-    // Once quoted; at ready, with no quote yet, the desk takes what they add (scopingContinuation).
+    // Once quoted, the only case's own customer is carried on whatever the reading (firstmate, 26 Oct
+    // 2026, for ruling 271): the desk, not Ben, takes a photo or a word more on it.
     const quotedDoor = { ...door, stage: 'quoted' };
-    await toBen('Thanks', { openCases: [quotedDoor], mediaCount: 1 });
-    await toBen('Thanks, but the door is a fire door', { openCases: [quotedDoor] });
-    await toBen('Thanks for nothing', { openCases: [quotedDoor] });
+    for (const [text, mediaCount] of [
+      ['Thanks', 1],
+      ['Thanks, but the door is a fire door', 0],
+    ] as const)
+      expect(
+        await routeCase(input(text, { openCases: [quotedDoor], mediaCount }), client),
+        text,
+      ).toMatchObject({
+        continuation: true,
+        toHuman: false,
+        escalations: [],
+      });
     await toBen('Thanks', { openCases: [door], channel: 'form' });
     // A complaint in the words is read first, whatever comes with it.
     expect(
