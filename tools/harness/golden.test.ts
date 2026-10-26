@@ -4,17 +4,19 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { ModelClient } from '@handy-os/agents';
 import type { SpendGuard } from '@handy-os/evals';
+import type * as ConversationRun from '../conversations/run';
+import type * as ConversationScenario from '../conversations/scenario';
 import { runScenario, type ScenarioResult } from '../conversations/run';
 import { loadScenarios, type Scenario } from '../conversations/scenario';
 import { playGolden } from './golden';
 import { goldenSetRun } from './cli';
 
 vi.mock('../conversations/run', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../conversations/run')>()),
+  ...(await importOriginal<typeof ConversationRun>()),
   runScenario: vi.fn(),
 }));
 vi.mock('../conversations/scenario', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../conversations/scenario')>()),
+  ...(await importOriginal<typeof ConversationScenario>()),
   loadScenarios: vi.fn(),
 }));
 

@@ -463,9 +463,12 @@ export function escalationReason(words: string): string {
 /** The approved call invitation a sample makes, and when it is for. */
 export function invitationIn(sample: readonly string[]): 'now' | 'next_working_morning' | null {
   const lines = sample.flatMap((b) => sentencesOf(b)).map((s) => s.trim());
-  if (lines.some((s) => /^(?:Fancy a quick call|Shall I give you a ring now)\?$/.test(s))) return 'now';
+  if (lines.some((s) => /^(?:Fancy a quick call|Shall (?:I|we) give you a ring now)\?$/.test(s)))
+    return 'now';
   if (
-    lines.some((s) => /^Shall I give you a ring (?:this morning|tomorrow morning|on \w+ morning)\?$/.test(s))
+    lines.some((s) =>
+      /^Shall (?:I|we) give you a ring (?:this morning|tomorrow morning|on \w+ morning)\?$/.test(s),
+    )
   )
     return 'next_working_morning';
   return null;
@@ -512,7 +515,14 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
       escalated = true;
     }
   }
-  const sample = e.sample.join('\n\n');
+  // Keep the media request without claiming an unapproved pricing policy.
+  const sample = e.sample
+    .map((bubble) =>
+      /\b(?:photo|video|picture)s?\b/i.test(bubble) && /\bbest for pricing\b/i.test(bubble)
+        ? bubble.replace(/,?\s*that's best for pricing it\./i, '.')
+        : bubble,
+    )
+    .join('\n\n');
   if (/£|\[link\]/i.test(sample) && view.quote !== 'none' && view.quote !== 'draft')
     tools.push({ name: 'read_quote', input: { quote_ref: null } });
   let readied = false;
