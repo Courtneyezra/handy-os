@@ -1,10 +1,11 @@
 /**
  * THE STALL WATCH: a customer with an open case is never left with nothing.
  *
- * Every inbound customer turn on an open case ends, within `CUSTOMER_WAITING_MS` (@handy-os/desk),
- * in one of three things:
+ * Inbound customer turns on open cases are checked after `CUSTOMER_WAITING_MS` (@handy-os/desk).
+ * Handyman-routed turns instead get `HANDYMAN_WAITING_MS`, counted only within offer hours.
+ * The watch looks for one of three things:
  *
- *   a reply     a message to the customer recorded on the conversation after it;
+ *   a reply     a later outbound message in the conversation with status sent or delivered;
  *   a card      a card on Ben's desk about the conversation raised after it, an open one that names
  *               it, or the message held for Ben to put on one of the customer's live jobs;
  *   a silence   a no-reply the product rules allow (`NO_REPLY_ALLOWED`): a plain thanks or ok, a known

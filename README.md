@@ -320,7 +320,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   Required escalations, such as a complaint or refund for Ben to review, are said in plain words.
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
 - **Error.** Send failures follow the [delivery recovery rules](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation).
-  She is not shown an error code. A photo that did not arrive is asked for once, in plain words.
+  Unanswered open cases have a [customer waiting safety net](docs/comms-recovery.md#customer-waiting-safety-net)
+  on Ben’s desk. She is not shown an error code. A photo that did not arrive is asked for once, in plain words.
 - **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
   The mini preview may have to be the template's image, so the preview still shows on that send.
 - **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes

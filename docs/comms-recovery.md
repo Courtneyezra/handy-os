@@ -51,6 +51,32 @@ holds are not projected as generic failures; their acknowledgement follows the
 [product communication policy](../README.md#notification-and-message-tone). A human-controlled
 conversation remains under human control throughout recovery.
 
+## Customer waiting safety net
+
+The worker's stall watch (`apps/worker/src/customer-waiting.ts`) runs every 20 seconds on a
+clock independent of the inbound desk pass. On an open case or live job, an unanswered customer
+turn becomes eligible after two minutes. Handyman-routed turns instead get 30 minutes counted
+within the existing handyman offer hours (08:00–20:00 UK time); their cards are raised only within
+those hours, with reason `with_the_handyman`.
+
+A reply counts only when a later outbound turn in the conversation is `sent` (provider acceptance)
+or `delivered`; a pending send does not suppress or clear the card. Deliberate no-reply outcomes
+in `NO_REPLY_ALLOWED`, an all-contact opt-out, and messages already visible to Ben as a card or
+held for job selection are excluded. Calls and non-customer senders are outside this watch.
+
+There is no age cutoff: after an outage, still-unanswered turns remain eligible. The watch raises
+one **Customer waiting: no reply sent** recovery card for the latest stalled turn per conversation,
+using `raiseCustomerWaiting` and failure kind `customer_waiting`. No second stall card is raised
+while that conversation's first is open; recovery identity also prevents duplicating a card for
+the same turn. `turn.intake_settled` supplies the intake's last reason, or the watch reports the
+queue state when there is no settlement. The card uses the general recovery disposition above.
+A later sent reply, or another open card taking over the same turn, automatically clears it on
+the next watch pass. Raising a card does not itself send a reply or notify Ben externally.
+
+Synthetic coverage in `apps/worker/src/customer-waiting.test.ts` includes pending sends,
+handyman offer-hours allowance, intentional silence, held messages, queue failures and a
+25-hour outage; `apps/web/src/screens/DeskExceptions.test.tsx` covers the card label.
+
 ## Verification
 
 `tools/v1/communication-recovery.test.ts` runs the real inbound consumer and authenticated desk API on
