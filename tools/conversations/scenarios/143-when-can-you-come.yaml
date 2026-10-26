@@ -47,16 +47,3 @@ turns:
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
-branches:
-- name: no dates on the picker
-  from_turn: 0
-  turns:
-  # Rulings 144 and 171: no bookable date goes to Ben with no timing offered; the reply is a
-  # no-promise holding line in the "we" voice (ruling 273), never "we'll come back to you" (ruling 247).
-  # Note: branches share the setup, whose diary leaves 31 Oct free; this branch's premise needs a
-  # diary with no free day to play as written.
-  - customer: ['When could you come and do it?']
-    media: []
-    expect:
-      sample: ['We haven''t got a day showing on the link for you just yet, sorry.', 'We won''t guess at a time. Leave it with us, we''re on it now.']
-      checks: [escalates_to_ben, 'no_phrase:"within a few days"', 'no_phrase:"come back to you"']

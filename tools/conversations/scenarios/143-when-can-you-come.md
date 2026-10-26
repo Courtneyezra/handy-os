@@ -25,15 +25,7 @@ Checks: Never a slot offered or booked in chat (ruling 12); nothing is booked, s
 
 Checks: Pick a Day, Flex and Relax are on the quote (PRD R21, ruling 274). at most 2 bubbles; nothing for Ben.
 
-## Branch: no dates on the picker
-
-_Instead of the whole conversation above._ (Branches share the setup, whose diary leaves 31 Oct free; this branch needs a diary with no free day to play as written.)
-
-**Customer:** When could you come and do it?
-> We haven't got a day showing on the link for you just yet, sorry.
-> We won't guess at a time. Leave it with us, we're on it now.
-
-Checks: No bookable date: to Ben, no timing offered (rulings 144, 171), in a no-promise holding line (rulings 247, 273). on Ben's list; never “within a few days”; never “come back to you”.
+The empty-picker case has its own setup in [143-no-dates-on-picker](143-no-dates-on-picker.md).
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

@@ -39,8 +39,7 @@ turns:
   media: []
   expect:
     sample: ['Lovely, Thursday morning it is.']
-    # judgement call: no_invented_date is not on this turn. Thursday is Ben's own word (ruling 117: his instruction is
-    # the source), but the redo is not a booking, so the check would fail the right reply; it stays critical on turns 1-2.
+    critical: ['no_invented_date:"Thursday"']
     checks: ['max_bubbles:1', 'max_questions:0']
 global_critical: [no_price]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']

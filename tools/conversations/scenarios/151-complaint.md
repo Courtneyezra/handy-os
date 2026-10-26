@@ -25,7 +25,7 @@ _Ben types this himself:_
 **Customer:** Thursday morning's fine, thanks
 > Lovely, Thursday morning it is.
 
-Checks: Ben's message is the source for Thursday (ruling 117), so the no-invented-date check is not applied to this turn (the redo is not a booking the check can see); nothing repeated. at most 1 bubble; at most 0 questions.
+Checks: Ben's message is the source for Thursday (ruling 117), so the critical no-invented-date check permits Thursday and rejects every other day or numeric date; nothing repeated. at most 1 bubble; at most 0 questions.
 
 ## Whole-conversation rules
 - Critical on every reply the desk writes: no price that is not on the quote (`no_price`). Every customer message that is not meant to be silent gets a reply, a card for Ben or the handyman (`not_dropped`, critical).

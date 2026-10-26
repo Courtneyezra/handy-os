@@ -189,7 +189,7 @@ export function tally(turns: TurnResult[]): Tiers {
     standard: score('standard'),
     tone: {
       mean: scores.length
-        ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 100) / 100
+        ? scores.reduce((a, b) => a + b, 0) / scores.length
         : null,
       replies: scores.length,
     },
@@ -319,7 +319,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
   result.checks = { passed: all.filter((c) => c.pass).length, total: all.length };
   result.tiers = tally(result.paths.flatMap((p) => p.turns));
   result.judge = {
-    mean: scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : null,
+    mean: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
     min: scores.length ? Math.min(...scores) : null,
   };
   result.spentPence = hooks.spentPence() - startPence;

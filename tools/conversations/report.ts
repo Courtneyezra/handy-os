@@ -43,7 +43,7 @@ export function tierLines(report: RunReport): string[] {
   return [
     `critical: ${ratio(t.critical)} (${percent(t.critical)}; target 100%, ${met(t.critical, TIER_TARGETS.critical)})${failedCritical.length ? `; failed: ${failedCritical.join('; ')}` : ''}`,
     `standard: ${ratio(t.standard)} (${percent(t.standard)}; target ${TIER_TARGETS.standard * 100}%, ${met(t.standard, TIER_TARGETS.standard)})`,
-    `tone: ${t.tone.mean === null ? '-' : `${t.tone.mean}/5`} mean over ${t.tone.replies} replies (target ${TIER_TARGETS.tone}/5, ${t.tone.mean === null ? 'nothing judged' : t.tone.mean >= TIER_TARGETS.tone ? 'met' : 'MISSED'})`,
+    `tone: ${t.tone.mean === null ? '-' : `${Math.round(t.tone.mean * 100) / 100}/5`} mean over ${t.tone.replies} replies (target ${TIER_TARGETS.tone}/5, ${t.tone.mean === null ? 'nothing judged' : t.tone.mean >= TIER_TARGETS.tone ? 'met' : 'MISSED'})`,
   ];
 }
 const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\n+/g, ' / ');
@@ -57,7 +57,7 @@ export function summaryTable(report: RunReport): string {
       `${s.checks.passed}/${s.checks.total}`,
       ratio(s.tiers.critical),
       ratio(s.tiers.standard),
-      s.judge.mean === null ? '-' : `${s.judge.mean}/${s.judge.min}`,
+      s.judge.mean === null ? '-' : `${Math.round(s.judge.mean * 10) / 10}/${s.judge.min}`,
       pence(s.spentPence),
     ]),
   ];
@@ -85,7 +85,7 @@ export function markdown(report: RunReport): string {
     '| --- | --- | --- | --- | --- | --- | --- |',
     ...report.scenarios.map(
       (s) =>
-        `| ${s.id} | ${s.status} | ${s.checks.passed}/${s.checks.total} | ${ratio(s.tiers.critical)} | ${ratio(s.tiers.standard)} | ${s.judge.mean === null ? '-' : `${s.judge.mean}/${s.judge.min}`} | ${pence(s.spentPence)} |`,
+        `| ${s.id} | ${s.status} | ${s.checks.passed}/${s.checks.total} | ${ratio(s.tiers.critical)} | ${ratio(s.tiers.standard)} | ${s.judge.mean === null ? '-' : `${Math.round(s.judge.mean * 10) / 10}/${s.judge.min}`} | ${pence(s.spentPence)} |`,
     ),
   ];
   for (const s of report.scenarios) {

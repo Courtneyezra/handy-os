@@ -65,6 +65,7 @@ export const COUNT_CHECKS = [
 export type Check =
   | { kind: (typeof PLAIN_CHECKS)[number]; text: string }
   | { kind: (typeof COUNT_CHECKS)[number]; n: number; text: string }
+  | { kind: 'no_invented_date'; allowedDay: string; text: string }
   | { kind: 'emoji_only'; allowed: string[]; text: string }
   | { kind: 'excluded_line'; topic: string; text: string }
   | { kind: 'template_sent'; template: string; text: string }
@@ -96,6 +97,12 @@ export function parseCheck(text: string): Check {
     if (!Number.isInteger(n) || n < 0) throw new Error(`${text}: ${name} takes a whole number`);
     if (name === 'judge_min' && (n < 1 || n > 5)) throw new Error(`${text}: the judge scores 1 to 5`);
     return { kind: name as (typeof COUNT_CHECKS)[number], n, text };
+  }
+  if (name === 'no_invented_date' && value) {
+    const allowedDay = quoted(text, value);
+    if (!/^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$/.test(allowedDay))
+      throw new Error(`${text}: takes a full weekday name`);
+    return { kind: 'no_invented_date', allowedDay, text };
   }
   if (name === 'emoji_only' && value) return { kind: 'emoji_only', allowed: graphemes(value), text };
   if (name === 'excluded_line' && value?.trim()) return { kind: 'excluded_line', topic: value.trim(), text };

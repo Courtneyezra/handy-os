@@ -166,8 +166,13 @@ export function evaluate(check: Check, o: TurnObservation): CheckResult {
       );
       return result(!failures.length, failures.join('; ') || null);
     }
-    case 'no_invented_date':
-      return fromJourney({ noInventedDate: true });
+    case 'no_invented_date': {
+      const failures = journeyCheck(
+        { noInventedDate: true },
+        'allowedDay' in check ? { ...o, booked: true, bookedFor: check.allowedDay } : o,
+      );
+      return result(!failures.length, failures.join('; ') || null);
+    }
     case 'has_quote_link':
       return fromJourney({ hasQuoteLink: true });
     case 'template_sent': {

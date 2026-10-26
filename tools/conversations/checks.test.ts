@@ -9,6 +9,7 @@ import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR, type Turn } fro
 import { categoryOf, unbuildable } from './history';
 import { pathsOf } from './run';
 import { MESSAGING_BUDGET, messagingSpentPence, messagingSpendFlags } from './spend';
+import { tierLines, type RunReport } from './report';
 import { checksFor, tally, type TurnResult } from './run';
 
 const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObservation => ({
@@ -589,6 +590,57 @@ describe('the tiers', () => {
       tone: { mean: 4.5, replies: 2 },
     });
   });
+});
+
+it('keeps supplied weekdays critical while rejecting invented days and dates', () => {
+  const scenario = loadScenarios(SCENARIOS_DIR, ['151-complaint'])[0]!;
+  if ('invalid' in scenario) throw new Error(scenario.invalid);
+  const check = checksFor(scenario.turns[3]!, scenario, true).find(
+    (entry) => entry.check.kind === 'no_invented_date',
+  )!;
+  expect(check.tier).toBe('critical');
+  expect(evaluate(check.check, seen(['Lovely, Thursday morning it is.'])).pass).toBe(true);
+  for (const body of ['Lovely, Friday morning it is.', 'Thursday or Friday.', 'Thursday 29/10.'])
+    expect(evaluate(check.check, seen([body])).pass).toBe(false);
+  expect(passes('no_invented_date', seen(['Thursday morning.']))).toBe(false);
+  expect(() => parseCheck('no_invented_date:"someday"')).toThrow();
+});
+
+it('gives the empty picker an independent playable diary', () => {
+  const scenarios = loadScenarios(SCENARIOS_DIR, ['143']);
+  expect(scenarios).toHaveLength(2);
+  for (const scenario of scenarios) {
+    if ('invalid' in scenario) throw new Error(scenario.invalid);
+    expect(unbuildable(scenario)).toEqual([]);
+    expect(scenario.branches).toEqual([]);
+    expect(scenario.setup.diary).toEqual({
+      free: scenario.id === '143-no-dates-on-picker' ? [] : ['2026-10-31'],
+    });
+    const checks = checksFor(scenario.turns[0]!, scenario, true);
+    const empty = scenario.id === '143-no-dates-on-picker';
+    const observation = seen(
+      empty
+        ? ["We haven't got a day showing just yet. Leave it with us."]
+        : ["Pick your day at https://handy.example.invalid/q/test. We're usually able to get to you within a few days."],
+      { cards: empty ? ['no availability'] : [] },
+    );
+    expect(checks.filter((c) => ['escalates_to_ben', 'no_escalation', 'says_any', 'has_quote_link', 'no_phrase'].includes(c.check.kind))
+      .every((c) => evaluate(c.check, observation).pass)).toBe(true);
+  }
+});
+
+it('reports a tone mean below four as missed even when its display rounds to four', () => {
+  const turns: TurnResult[] = Array.from({ length: 201 }, (_, i) => ({
+    n: i + 1, replayed: false, customer: [], action: null, replies: [], router: [], desk: [],
+    judge: { score: i === 200 ? 3 : 4, reason: '' }, checks: [], error: null,
+  }));
+  expect(tally(turns).tone.mean).toBe(803 / 201);
+  const report = {
+    scenarios: [{ id: 'tone', status: 'passed', paths: [{ name: 'main', turns }] }],
+  } as RunReport;
+  expect(tierLines(report).at(-1)).toBe(
+    'tone: 4/5 mean over 201 replies (target 4/5, MISSED)',
+  );
 });
 
 describe('the messaging budget', () => {
