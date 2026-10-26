@@ -7,6 +7,7 @@
  * no key is read and nothing is spent. Everyone here is invented, on Ofcom's drama numbers.
  */
 import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
@@ -182,20 +183,34 @@ const settlementOf = (turnId: string) =>
     [turnId],
   );
 
+/** Historical dropped intake: current routing may now correctly answer the same words. */
+async function skippedIntake(turnId: string) {
+  await withBusiness(t.db, business, async (scope) => {
+    const [event] = await scope.tx
+      .select({ id: schema.events.id })
+      .from(schema.events)
+      .where(and(eq(schema.events.subjectId, turnId), eq(schema.events.type, 'turn.recorded')));
+    await scope.tx
+      .update(schema.eventOutbox)
+      .set({ status: 'delivered', deliveredAt: now() })
+      .where(eq(schema.eventOutbox.eventId, event!.id));
+    await appendEvent(scope, {
+      type: 'turn.intake_settled',
+      actor: systemActor('desk-intake'),
+      subjectId: turnId,
+      payload: { outcome: 'skipped', reason: 'router_unattached' },
+      idempotencyKey: `test:skipped-intake:${turnId}`,
+      occurredAt: now(),
+    });
+  });
+}
+
 describe('the stall watch', () => {
   it('cards an answer the router read as nobody’s case, once the bound has passed, and only once', async () => {
     nextDay();
     const customer = await openCase();
     const answer = await writesIn(customer.phone, 'SW1A 1AA');
-    const pass = await workDeskQueue(
-      t.db,
-      business,
-      worker(models(() => reading({ intent: 'supplier_or_spam', confidence: 0.8 }))),
-    );
-    expect(pass.turns).toContainEqual({
-      turnId: answer.turnId,
-      outcome: { outcome: 'skipped', reason: 'router_unattached' },
-    });
+    await skippedIntake(answer.turnId);
     expect(await settlementOf(answer.turnId)).toEqual([
       { payload: { outcome: 'skipped', reason: 'router_unattached' } },
     ]);
@@ -220,7 +235,7 @@ describe('the stall watch', () => {
     // The same turn again, and a second unanswered one on the same conversation: still the one card.
     expect((await watch(PAST_BOUND + 30_000)).raised).toEqual([]);
     const again = await writesIn(customer.phone, 'Did you get my postcode?');
-    await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'supplier_or_spam' }))));
+    await skippedIntake(again.turnId);
     expect(again.turnId).toBeTruthy();
     expect((await watch(PAST_BOUND * 2)).raised).toEqual([]);
     expect(await stallCards(customer.conversationId)).toHaveLength(1);
@@ -230,7 +245,7 @@ describe('the stall watch', () => {
     nextDay();
     const customer = await openCase();
     const answer = await writesIn(customer.phone, 'SW1A 1AA');
-    await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'supplier_or_spam' }))));
+    await skippedIntake(answer.turnId);
     expect((await watch(PAST_BOUND)).raised).toEqual([answer.turnId]);
     clock += PAST_BOUND;
     await sendMessage(
