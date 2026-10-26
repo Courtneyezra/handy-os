@@ -263,8 +263,13 @@ describe('the lead turn loop', () => {
       'ran',
       'ran',
       'you made this exact update_brief call already on this turn and nothing has changed since: your reply is staged, so stop calling tools and give your closing answer',
-      'this update_brief records nothing new: your reply is staged, so stop calling tools and give your closing answer',
+      // An empty update_brief is answered as done, not refused.
+      'ran',
     ]);
+    expect(result.toolCalls.at(-1)?.result).toEqual({
+      recorded: [],
+      note: 'nothing new to record, and nothing was: your reply is staged, so stop calling tools and give your closing answer',
+    });
     // Every round was offered the same tools, the ones for the category the turn began with.
     const rounds = client.calls.filter((c) => c.role === 'lead');
     expect(rounds).toHaveLength(5);

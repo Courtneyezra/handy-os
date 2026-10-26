@@ -587,16 +587,23 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         ? 'your reply is staged, so stop calling tools and give your closing answer'
         : 'do something else, or give your closing answer';
       const again = made.get(said) === progress();
-      const call =
-        again || (use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category))
+      // An update_brief with nothing in it is no mistake to put right: it is answered as done, so the
+      // model goes on to its reply rather than spending a round on a refusal (the sweep, 26 Oct
+      // 2026: about a fifth of the lead's rounds went on these two).
+      const call: LeadToolCall = again
+        ? {
+            name: use.name,
+            args: use.input,
+            preconditions: [],
+            refused: `you made this exact ${use.name} call already on this turn and nothing has changed since: ${next}`,
+            result: null,
+          }
+        : use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category)
           ? {
               name: use.name,
               args: use.input,
               preconditions: [],
-              refused: again
-                ? `you made this exact ${use.name} call already on this turn and nothing has changed since: ${next}`
-                : `this update_brief records nothing new: ${next}`,
-              result: null,
+              result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
             }
           : await runLeadTool(use.name, use.input, config.tools, ctx);
       made.set(said, progress());
