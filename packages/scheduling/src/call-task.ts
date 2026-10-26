@@ -13,8 +13,8 @@ import { and, eq, or, sql } from 'drizzle-orm';
 import { loadCallSettings } from '@handy-os/comms';
 import { raiseException } from '@handy-os/desk';
 import { isEnglandBankHoliday } from './bank-holidays';
-import { addWorkingMinutes, isWithinClock, OFFICE_HOURS } from './working-hours';
-import { ukDay } from './uk-time';
+import { addWorkingMinutes, isWithinClock, nextWorkingSlot, OFFICE_HOURS } from './working-hours';
+import { addDays, ukDay, ukParts } from './uk-time';
 
 const CALL_TASK = systemActor('call_first');
 /** A call task in working hours is near the top of Ben's queue; one for the morning sits lower. */
@@ -31,6 +31,21 @@ export function callTaskDue(at: Date, minutes: number): Date {
 /** Whether a lead at `at` came in outside Ben's call hours (a weekday 08:00 to 18:00, not a bank holiday). */
 export function outOfCallHours(at: Date): boolean {
   return !isWithinClock(at, OFFICE_HOURS) || isEnglandBankHoliday(ukDay(at));
+}
+
+/**
+ * When call hours open next after `at`, out of hours: the UK hour, and the weekday only when that is
+ * neither today nor tomorrow, so a closed line names the day truly ("on Monday from 8am").
+ */
+export function callHoursReopen(at: Date): { at: Date; hour: number; weekday: number | null } {
+  const opens = nextWorkingSlot(at, {
+    ...OFFICE_HOURS,
+    excludes: (instant) => isEnglandBankHoliday(ukDay(instant)),
+  });
+  const day = ukDay(opens);
+  const near = day === ukDay(at) || day === addDays(ukDay(at), 1);
+  const parts = ukParts(opens);
+  return { at: opens, hour: parts.hour, weekday: near ? null : parts.weekday };
 }
 
 export async function raiseCallTask(

@@ -11,6 +11,7 @@ import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents
 import {
   beginInboundCall,
   noteBridgeRecording,
+  onBridgeAccepted,
   onInboundDialEnded,
   receiveMessage,
   recordCallRecording,
@@ -220,6 +221,7 @@ async function rings(
       { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
       deps,
     );
+  if (!missed) await onBridgeAccepted(t.db, business, bridge!.id, '1', deps);
   await onInboundDialEnded(
     t.db,
     business,

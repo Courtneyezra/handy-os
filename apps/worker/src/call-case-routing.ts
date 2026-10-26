@@ -181,7 +181,13 @@ export async function routeCallTurn(
         by: CASE_ROUTER,
         at: now,
       });
-    return { kind: 'held', partyId: row.partyId, jobIds: candidates, ask: routed.ask };
+    // Ben was on an answered call: he knows which job it was, so the customer is not asked again.
+    return {
+      kind: 'held',
+      partyId: row.partyId,
+      jobIds: candidates,
+      ask: routed.ask && bridge.status !== 'completed',
+    };
   }
   const fresh = routed.attachment === 'new' || !routed.caseId;
   const jobId = fresh ? null : jobOfRef(routed.caseId!, files);

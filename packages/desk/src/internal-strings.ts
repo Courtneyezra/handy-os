@@ -234,6 +234,7 @@ export const TURN: Census<Turn> = {
   providerMessageId: { kind: 'minted', why: "a provider's message id" },
   twilioMessageSid: { kind: 'minted', why: "Twilio's id for an inbound WhatsApp message" },
   mediaFailed: { kind: 'value', why: 'a count' },
+  voicemail: { kind: 'value', why: 'a flag' },
   unopened: {
     kind: 'value',
     why: "what the customer would call what they sent ('voice note', 'document'), which the reply is meant to say",

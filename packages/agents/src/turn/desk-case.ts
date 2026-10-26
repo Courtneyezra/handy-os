@@ -244,7 +244,8 @@ export function leadCaseOf(
     ...(opts.callFirst === undefined ? {} : { callFirst: opts.callFirst }),
     prefersText:
       party.prefersText || messages.some((m) => m.from === 'customer' && /\btext only\b/i.test(m.text)),
-    spokeToPerson: party.alreadyRung || messages.some((m) => m.from === 'call'),
+    // A connected call is a person spoken to (ruling 259); a voicemail is not (the captain, 26 Oct 2026).
+    spokeToPerson: party.alreadyRung || file.turns.some((t) => t.kind === 'call_transcript' && !t.voicemail),
     quote: file.job.quoteRef
       ? {
           ref: file.job.quoteRef,

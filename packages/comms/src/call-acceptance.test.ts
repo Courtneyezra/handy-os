@@ -43,7 +43,8 @@ afterAll(() => expect(checkedDials).toBeGreaterThan(0));
 const TEST = systemActor('test');
 const BEN = '+441632960080';
 const OFFICE = '+441632960081';
-const NOW = new Date('2026-10-11T09:00:00Z');
+// A Monday morning, inside call hours: outside them an inbound call rings nobody.
+const NOW = new Date('2026-10-12T09:00:00Z');
 const deps = {
   publicBaseUrl: 'https://voice.example.invalid',
   now: () => NOW,
@@ -341,7 +342,7 @@ describe('offer acceptance controls inbound customer calls', () => {
       { dialStatus: 'no-answer', durationSeconds: null, dialCallSid: null },
       deps,
     );
-    expect(miss).toContain('sent you a text');
+    expect(miss).toContain('sent you a message');
     await onInboundDialEnded(
       t.db,
       seeded.first,

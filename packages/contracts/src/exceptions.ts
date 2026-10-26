@@ -295,6 +295,8 @@ export const EXCEPTION_CONTEXT = {
     completionId: id.optional(),
     failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)).optional(),
     callback: z.strictObject({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
+    /** The call turn a call card is about (a withheld caller, a call on a handyman's job): its words are read from it. */
+    callTurnId: id.optional(),
     /**
      * Ben's call to a new lead (reason `call_task`; PRD requirements 5 and 8): when it is due, whether
      * the lead came in out of hours (so it is due the next working morning), the message that opened

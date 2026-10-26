@@ -709,6 +709,8 @@ export const HeldException = z.object({
       media: z.array(z.object({ documentId: id, url: z.string().nullable() })),
     })
     .optional(),
+  /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed. */
+  callWords: z.string().optional(),
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
   turnId: id.optional(),
   recovery: z

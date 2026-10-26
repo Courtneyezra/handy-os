@@ -728,6 +728,69 @@ describe('GET /v1/desk/exceptions', () => {
 });
 
 describe('Ben’s call to a new lead on the desk (WP2)', () => {
+  it('shows a call card with what was said on the call it names', async () => {
+    await isolatedRouteFixtures(async () => {
+      const [conversation] = await t.admin<{ id: string }>(
+        'select id from conversations where business_id = $1 limit 1',
+        [seeded.first.businessId],
+      );
+      const callTurnId = randomUUID();
+      const key = `call_on_handyman_job:${callTurnId}`;
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const [original] = await scope.tx
+          .select()
+          .from(schema.turns)
+          .where(
+            and(
+              eq(schema.turns.businessId, scope.businessId),
+              eq(schema.turns.conversationId, conversation!.id),
+            ),
+          )
+          .limit(1);
+        await scope.tx.insert(schema.turns).values({
+          ...original!,
+          id: callTurnId,
+          direction: 'inbound',
+          channel: 'call',
+          body: '[Customer]: What time is he coming tomorrow?\n[Ben]: I will check with him.',
+          media: [],
+          deliveryId: null,
+          occurredAt: new Date(original!.occurredAt.getTime() + 1000),
+        });
+        await appendEvent(scope, {
+          type: 'turn.recorded',
+          subjectId: callTurnId,
+          actor: systemActor('test'),
+          payload: { conversationId: conversation!.id, direction: 'inbound', channel: 'call' },
+          idempotencyKey: `test:${callTurnId}`,
+        });
+        await raiseException(scope, {
+          kind: 'held',
+          reason: 'call_on_handyman_job',
+          key,
+          conversationId: conversation!.id,
+          jobId: null,
+          urgency: 70,
+          context: { callTurnId },
+          by: systemActor('test'),
+          at: NOW,
+        });
+      });
+      try {
+        const { items } = await read('deskExceptions', { as: 'operator' });
+        expect(items.find((item) => item.id === key)).toMatchObject({
+          kind: 'held',
+          reason: 'call_on_handyman_job',
+          callWords: '[Customer]: What time is he coming tomorrow?\n[Ben]: I will check with him.',
+        });
+      } finally {
+        await withBusiness(t.db, seeded.first, (scope) =>
+          resolveException(scope, { key, resolution: 'cleared', by: systemActor('test'), at: NOW }),
+        );
+      }
+    });
+  });
+
   it('shows the call task with its enquiry reference, contact and opening message', async () => {
     await isolatedRouteFixtures(async () => {
       const [conversation] = await t.admin<{ id: string }>(

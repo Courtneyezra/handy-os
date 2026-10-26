@@ -229,6 +229,11 @@ export interface Turn {
    */
   twilioMessageSid?: string;
   /**
+   * Inbound call turns only: the call was a voicemail, or a note left when nobody answered, so
+   * nobody spoke to the customer on it (the captain, 26 Oct 2026). Absent on a connected call.
+   */
+  voicemail?: boolean;
+  /**
    * Inbound only: how many photos or videos the customer sent that never reached us (an MMS on
    * SMS, a download that failed), so the desk knows they tried rather than reading an empty turn.
    */
@@ -961,7 +966,8 @@ export function open(input: OpenInput, deps: CaseFileDeps = {}): Outcome<CaseFil
       },
     ],
     prefersText: false,
-    alreadyRung: input.channel === 'call',
+    // Opened on their call: they have spoken to us, unless it was a voicemail nobody answered.
+    alreadyRung: input.channel === 'call' && !input.firstTurn.voicemail,
     callOffered: false,
   };
   const file: CaseFile = {

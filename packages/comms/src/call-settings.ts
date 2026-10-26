@@ -9,7 +9,9 @@
  *   call.business_fallback_e164   the office handset used when call.ben_e164 is unset.
  *                                 Unset, that leg is skipped. The number the customer already
  *                                 dialled is never used here.
- *   call.missed_call_text         the one text when an inbound call does not connect.
+ *   call.missed_call_text         read but not sent: a missed inbound call is told in Ben's words
+ *                                 inside the WhatsApp window, else by the approved missed-call
+ *                                 template (`missed_call_utility_v2`) once it is configured.
  *   call.customer_missed_text     the one text when the customer does not answer a call the
  *                                 handyman placed.
  *   call.voice                    the text-to-speech voice for the notice and the whisper.

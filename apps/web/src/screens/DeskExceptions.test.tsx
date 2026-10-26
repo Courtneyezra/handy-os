@@ -100,6 +100,23 @@ describe('the exceptions queue', () => {
     );
   });
 
+  it('says what a call card is about in words, with what was said on the call', async () => {
+    const withheld: ExceptionItem = {
+      ...held,
+      id: 'withheld_call:bridge-1',
+      job: null,
+      customerName: 'Withheld number',
+      reason: 'withheld_call',
+      urgency: 60,
+      callWords: '[Customer]: Hi, I need a door fixed in NG9.',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [withheld] }) } });
+    expect(await screen.findByText(/A withheld number rang/)).toBeVisible();
+    expect(screen.getByText(/I need a door fixed in NG9/)).toBeVisible();
+    expect(screen.getByText('There is no number to ring or text back.')).toBeVisible();
+    expect(screen.queryByText(/held this for a person/)).toBeNull();
+  });
+
   it('identifies an undelivered handyman notice without claiming the customer was messaged', async () => {
     const unsent: ExceptionItem = {
       id: 'message_unsent:worker-1',

@@ -78,6 +78,7 @@ import {
   approverFor,
   holdItem,
   loadCaseFile,
+  raiseException,
   restrictedScopeReview,
   supersedePricedScopeRequests,
   canonical,
@@ -126,7 +127,7 @@ import { raiseCallTask } from '@handy-os/scheduling';
 import { routeCallTurn } from './call-case-routing';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 
-const { documents, eventOutbox, events, jobs, parties, partyIdentifiers, turns } = schema;
+const { bridgeCalls, documents, eventOutbox, events, jobs, parties, partyIdentifiers, turns } = schema;
 
 /** The system, putting a recorded turn in front of the desk. The reply itself is the desk's own. */
 export const DESK_INTAKE: Actor = systemActor('desk_intake');
@@ -744,6 +745,32 @@ async function prepare(
     if (jobId) {
       await attributeTurnToJob(scope, { turnId: row.id, jobId, by: DESK_INTAKE });
       await settleHandoff(scope, row, jobId, 'call', now);
+      // Ben took a call about a job a handyman holds: nothing is scoped or sent, so his card is what
+      // follows it up (the captain, 26 Oct 2026). A call the handyman took himself is his.
+      if (row.body.trim() && live.some((job) => job.jobId === jobId)) {
+        const [bridge] = await scope.tx
+          .select({
+            id: bridgeCalls.id,
+            direction: bridgeCalls.direction,
+            status: bridgeCalls.status,
+            contractorPartyId: bridgeCalls.contractorPartyId,
+          })
+          .from(bridgeCalls)
+          .where(and(eq(bridgeCalls.businessId, scope.businessId), eq(bridgeCalls.turnId, row.id)))
+          .limit(1);
+        if (bridge?.direction === 'inbound' && bridge.status === 'completed' && !bridge.contractorPartyId)
+          await raiseException(scope, {
+            kind: 'held',
+            reason: 'call_on_handyman_job',
+            context: { callTurnId: row.id },
+            key: `call_on_handyman_job:${bridge.id}`,
+            jobId,
+            conversationId: row.conversationId,
+            urgency: 70,
+            by: DESK_INTAKE,
+            at: now,
+          });
+      }
     }
     return skipped('call');
   }
@@ -1493,7 +1520,10 @@ async function openFor(
   return opened.value;
 }
 
-/** Whether a call from this person is on the record: they have had the touch point a call offer is for (ruling 259). */
+/**
+ * Whether a call from this person is on the record: they have had the touch point a call offer is
+ * for (ruling 259). A voicemail is not one: nobody answered it (the captain, 26 Oct 2026).
+ */
 async function hasRungBefore(scope: BusinessScope, conversationId: string): Promise<boolean> {
   const [call] = await scope.tx
     .select({ id: turns.id })
@@ -1504,6 +1534,20 @@ async function hasRungBefore(scope: BusinessScope, conversationId: string): Prom
         eq(turns.conversationId, conversationId),
         eq(turns.channel, 'call'),
         eq(turns.direction, 'inbound'),
+        not(
+          exists(
+            scope.tx
+              .select({ id: bridgeCalls.id })
+              .from(bridgeCalls)
+              .where(
+                and(
+                  eq(bridgeCalls.businessId, turns.businessId),
+                  eq(bridgeCalls.turnId, turns.id),
+                  inArray(bridgeCalls.status, ['missed', 'customer_missed']),
+                ),
+              ),
+          ),
+        ),
       ),
     )
     .limit(1);

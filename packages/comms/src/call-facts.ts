@@ -140,6 +140,8 @@ export async function callFile(
   const withTurn = await ensureBridgeTurn(scope, bridge);
   if (!withTurn) return null;
   bridge = withTurn;
+  // Nobody answered: what is on the call is their voicemail (or Ben's note), not a conversation.
+  const voicemail = bridge.status === 'missed' || bridge.status === 'customer_missed';
   const [turn] = await scope.tx
     .select()
     .from(schema.turns)
@@ -175,6 +177,7 @@ export async function callFile(
           kind: turn.body.trim() ? 'call_transcript' : 'system',
           body: turn.body,
           media: [],
+          ...(voicemail ? { voicemail: true } : {}),
         },
       },
       { now: () => bridge.occurredAt, newId: (prefix) => (prefix === 'turn' ? turn.id : randomUUID()) },
@@ -198,6 +201,7 @@ export async function callFile(
   if (landed) {
     landed.body = turn.body;
     landed.kind = turn.body.trim() ? 'call_transcript' : 'system';
+    if (voicemail) landed.voicemail = true;
   } else {
     const result = appendTurn(held.file, {
       id: turn.id,
@@ -215,10 +219,11 @@ export async function callFile(
       media: [],
       runId: null,
       approver: null,
+      ...(voicemail ? { voicemail: true } : {}),
     });
     if (!result.ok) throw new Error(result.reason);
   }
-  held.file.parties[0]!.alreadyRung = true;
+  if (!voicemail) held.file.parties[0]!.alreadyRung = true;
   for (const address of await addressesOfParty(scope, customerPartyId)) {
     const kind = address.kind === 'email' ? 'email' : address.kind === 'phone_e164' ? 'sms' : null;
     if (kind && !held.file.parties[0]!.channels.some((c) => c.kind === kind))

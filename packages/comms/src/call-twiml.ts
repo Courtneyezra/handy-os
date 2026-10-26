@@ -15,8 +15,8 @@ export const SCREEN_SECONDS = 8;
 export const NO_ANSWER_LINE = 'No answer.';
 /** What the assignee hears when the customer may no longer be connected. */
 export const REFUSED_LINE = 'Sorry, this customer cannot be connected now.';
-/** What the customer hears when nobody answered and a text was sent. */
-export const MISSED_AND_TEXTED_LINE = 'Sorry we missed you. We have sent you a text.';
+/** What the customer hears when nobody answered and a message was sent (WhatsApp, or a text). */
+export const MISSED_AND_TEXTED_LINE = 'Sorry we missed you. We have sent you a message.';
 /** What the customer hears when nobody answered and no text could be sent. */
 export const MISSED_LINE = 'Sorry we missed you.';
 /** What the caller hears after the missed-call line, before the voicemail tone. */
@@ -188,16 +188,55 @@ export function benWhisper(input: {
 
 /**
  * What the assignee hears on an inbound call before he accepts it: the business and where the job
- * is. A job with no area is named by its title. No phone number is spoken.
+ * is. A job with no area is named by its title, an enquiry's as it reads in a sentence. No phone
+ * number is spoken.
  */
 export function bridgeScreen(input: {
   businessName: string;
   area: string | null;
   jobTitle: string | null;
 }): string {
-  const about = input.area?.trim().slice(0, 60) || input.jobTitle?.trim().slice(0, 60) || 'a job';
+  const title = input.jobTitle?.trim().slice(0, 60);
+  const about =
+    input.area?.trim().slice(0, 60) ||
+    (title && /^new enquiry$/i.test(title) ? 'a new enquiry' : title) ||
+    'a job';
   return `${input.businessName} call about ${about}, press 1 to accept.`;
 }
+
+/**
+ * What Ben hears when a customer rings in, before he accepts it (PRD requirement 6): the business,
+ * who is calling, the job and its area when there is one. His phone shows the business number, so
+ * this is how he knows who it is. A withheld caller is said so. No phone number is spoken.
+ */
+export function benInboundWhisper(input: {
+  businessName: string;
+  customerName: string | null;
+  withheld: boolean;
+  jobTitle: string | null;
+  area: string | null;
+}): string {
+  const title = input.jobTitle?.trim().slice(0, 60);
+  const job = title ? (/^new enquiry$/i.test(title) ? 'a new enquiry' : title) : null;
+  const area = input.area?.trim().slice(0, 60);
+  const named = spokenName(input.customerName);
+  const who = input.withheld ? 'a withheld number' : named === 'A customer' ? 'a customer' : named;
+  return `${input.businessName} call from ${who}${job ? `, about ${job}` : ''}${area ? `, in ${area}` : ''}.`;
+}
+
+/**
+ * What a caller hears outside call hours, before the voicemail tone: when they will be rung back,
+ * the day named truly when it is not the next morning (the captain, 26 Oct 2026: "We're closed now,
+ * we'll ring you back from 8am").
+ */
+export function closedLine(opening: { hour: number; weekday: number | null }): string {
+  const hour = opening.hour % 12 || 12;
+  const clock = `${hour}${opening.hour < 12 ? 'am' : 'pm'}`;
+  const day = opening.weekday === null ? '' : ` on ${WEEKDAYS[opening.weekday]}`;
+  return `We're closed now, we'll ring you back${day} from ${clock}.`;
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /**
  * A display name that is safe to speak. A blank, "Unknown", a number, or a name too long to be one
