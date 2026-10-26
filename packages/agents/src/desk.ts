@@ -1359,9 +1359,22 @@ export class Desk implements DeskLike {
       // Until Ben closes the case's escalation, a later message joins his card and gets the
       // acknowledgement again: silence there left a customer writing "Hello?" into nothing (the
       // sweep's s035, 26 Oct 2026). Nothing beyond it is said before Ben has it (PRD requirement 2).
+      // Once Ben has written to them himself the conversation is his, and the desk's line would only
+      // talk over him (golden conversation 151: "Thursday morning's fine" after Ben's own reply).
+      const lastOut = file.turns.findLast((t) => t.direction === 'outbound');
+      const benWriting = !!lastOut?.approver?.startsWith('party:');
       this.holdFor(file, 'router_escalation', `router_escalation: ${why}`, { turn, onTop: true });
       // A safety emergency gets its fixed safety line in place of the acknowledgement (ruling 256).
       const emergency = safetyEmergencyIn(turn.body);
+      if (benWriting && !emergency && !ctx.escalation.includes('complaint'))
+        return this.nothing(
+          file,
+          party.personId,
+          runId,
+          calls,
+          `to Ben first: ${why}; Ben is writing to them himself`,
+          'hold',
+        );
       return this.offerLineAlone(
         file,
         party,
