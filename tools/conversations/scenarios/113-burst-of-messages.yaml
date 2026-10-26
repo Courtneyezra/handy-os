@@ -2,6 +2,7 @@
 id: 113-burst-of-messages
 title: Several messages in a burst
 rulings: [2, 91, 187, 140, 167, PRD-R9, 268, 269, 270]
+depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['v1:scoping-follow-ups-get-replies']
 setup:
   clock: '2026-10-23T10:15:00+01:00'

@@ -14,12 +14,13 @@ rulings: [2, 3, 19, 89, 92, captain-23oct] # docs/rulings.md numbers, and other 
 sources: ['data:golden-conversations/01-two-jobs-has-parts.md'] # optional: journeys and documents
 open_questions: [Q5, Q12] # optional: the open questions the scenario depends on
 pending_captain: 'Q8: ...' # optional: the captain's open question its expected words wait on
+depends_on_settings: [calls.offer_policy] # optional: the house rules its expected words depend on
 setup:
   clock: '2026-10-23T10:15:00+01:00' # local time; matters for out-of-hours and emergency paths
   customer: { name: 'Test Customer', phone: '+447700900123' } # Ofcom drama range only
   open_cases: [] # or prior cases/quotes this customer already has
   handyman_claimed: false
-  # optional, where a scenario needs them: channel (sms, webform), form, consent, diary, knowledge_base
+  # optional, where a scenario needs them: channel (sms, webform), form, consent, diary, knowledge_base, settings
 turns:
   - customer: ['Hi'] # one or more messages sent as a burst
     media: [] # e.g. [{kind: photo, describe: "plasterboard wall, TV-height"}]
@@ -72,6 +73,14 @@ branches: # optional alternative paths from a named turn
   a question, quote checks (`quote_promised`, `quote_drafted`, `quote_lines`, `rate_card_priced`)
   are deferred and `max_questions:1` applies. A following customer turn with `if_asked: true`
   runs only in that case; put the deferred quote checks on that turn.
+
+### Depending on the house rules
+
+`depends_on_settings` names the house rules a scenario's expected words depend on. `pnpm conversations
+--settings <key>=<value>,...` replays only the scenarios that name one of those keys, with the given
+values laid over each scenario's own `setup.settings`: the replay of a founder's change before it is
+relied on (the captain's answer D1). A value reads as JSON where it is JSON (`50000`, `true`), otherwise
+as the word it is (`none`); a key that is not a house rule, or a value outside its shape, is refused.
 
 ### Waiting on the captain
 
@@ -132,6 +141,11 @@ nothing open).
     `service_area: [districts]` sets the service area (`area.districts`) the area entry's
     `{area_summary}` is filled from, and `cancellation: {free_hours, after, kept_pence}` the
     cancellation terms (`policy.cancellation`) `{cancellation_terms}` is filled from.
+  - `settings: {<key>: <value>}`: house rules (`HOUSE_RULE_SETTINGS` in `packages/contracts`) set for
+    the business before the first turn, each held to its own shape: `voice.emoji` (`friendly` or
+    `none`), `calls.offer_policy` (`selective`, `every_new_job` or `on_request`),
+    `calls.offer_threshold_pence` (£100 to £2,000 in £50 steps) and `calls.quote_call_line`
+    (`true` or `false`).
   - `form` with `channel: webform`: what the `web form submitted` event posts. Later messages arrive
     on WhatsApp unless a turn says otherwise.
   - Postcodes are placed by district: Nottingham's NG1 to NG16 and Derbyshire's DE7 and DE72, as a

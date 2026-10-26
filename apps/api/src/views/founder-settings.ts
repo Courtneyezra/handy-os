@@ -1,10 +1,12 @@
 /**
- * The founder's settings, read only: the eighteen taste and policy settings of the settings design
+ * The founder’s settings, read only: the eighteen taste and policy settings of the settings design
  * (`FOUNDER_SETTINGS` in @handy-os/contracts), each as the system runs on it today, in plain words,
  * with its last change. A setting the business has not set shows its default; one still fixed in code
  * says so, and shows the value the code holds. Nothing here writes.
  */
 import {
+  callRuleWords,
+  emojiRuleWords,
   FOUNDER_SETTING_GROUPS,
   FOUNDER_SETTINGS,
   isFounderSettingEditId,
@@ -20,6 +22,7 @@ import {
   knowledgeTokenValues,
   listPendingProposals,
   readCancellationPolicy,
+  readHouseRules,
   readRefundLimit,
   readServiceArea,
   type CosignSigner,
@@ -90,12 +93,11 @@ async function statements(
   const area = await readServiceArea(scope);
   const cancelling = await readCancellationPolicy(scope);
   const offered = Object.values(options).filter((option) => option.enabled);
+  const rules = await readHouseRules(scope);
 
   return {
-    voice: { summary: 'As the desk’s instructions set it: Ben’s own first person' },
-    emoji: {
-      summary: 'A wave, a smile or a laugh where it fits, at most one a reply, none in a serious message',
-    },
+    voice: { summary: 'As the desk’s instructions set it: “we”, for the business (ruling 269)' },
+    emoji: { summary: emojiRuleWords(rules.emoji) },
     signer: {
       summary: `Ben, ${business?.tradingName ?? 'the business'}, Nottingham`,
       facts: [
@@ -119,11 +121,25 @@ async function statements(
       ],
     },
     call_offer: {
-      summary: callFirst
-        ? 'Offered to a new job enquiry once every job is described'
-        : 'Switched off: a call only when the customer asks',
+      summary: callFirst ? callRuleWords(rules) : 'Switched off: a call only when the customer asks',
+      facts: [
+        {
+          label: 'When',
+          value:
+            rules.callOffer === 'selective'
+              ? 'Only where it helps'
+              : rules.callOffer === 'every_new_job'
+                ? 'Every new job'
+                : 'Only when asked',
+        },
+        { label: 'Big job from', value: pounds(rules.callThresholdPence) },
+      ],
     },
-    quote_call: { summary: 'Not offered yet' },
+    quote_call: {
+      summary: rules.quoteCallLine
+        ? `Quotes of ${pounds(rules.callThresholdPence)} or more offer a call with whoever is doing the job`
+        : 'Quotes offer no call',
+    },
     hours: {
       summary: `Calls ${clockLabel(OFFICE_HOURS)}; messages ${clockLabel(CONTACT_HOURS)}`,
       facts: [

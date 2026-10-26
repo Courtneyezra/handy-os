@@ -2,6 +2,7 @@
 id: 103-single-job-postcode-early
 title: One job, postcode in the first message
 rulings: [3, 92, 167, 175, 187, 202, 90, 261, 268, 269, 270, captain-23oct, PRD-R10]
+depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['journey:quote-to-booking', 'v1:scoping-one-useful-question']
 setup:
   clock: '2026-10-23T10:15:00+01:00'

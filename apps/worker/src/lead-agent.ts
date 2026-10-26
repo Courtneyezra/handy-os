@@ -21,12 +21,21 @@ import {
   type ProductLinkReader,
   type QuoteSummary,
 } from '@handy-os/agents';
-import { GATE_TAXONOMY, KNOWLEDGE_BASE_SEED, systemActor, type LeadState } from '@handy-os/contracts';
+import {
+  GATE_TAXONOMY,
+  KNOWLEDGE_BASE_SEED,
+  outOfAreaWords,
+  systemActor,
+  type LeadState,
+} from '@handy-os/contracts';
 import { attributeTurnToJob, liveAssigneeOf, readHandymanThread } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   approvedKnowledge,
+  districtOf,
   isInServiceArea,
+  readHouseRules,
+  readServiceArea,
   autonomyLevel,
   loadKnowledgeBaseSeed,
   isAgentTurn,
@@ -270,7 +279,12 @@ export function leadAgentFor(
               gte(schema.turns.occurredAt, new Date(now().getTime() - 86_400_000)),
             ),
           );
-        leadCase = { ...leadCase, repliesToday: replies?.total ?? 0 };
+        // The house rules are read every turn, so a founder's change holds from the next turn.
+        leadCase = {
+          ...leadCase,
+          repliesToday: replies?.total ?? 0,
+          houseRules: await readHouseRules(scope),
+        };
         if (!leadCase.jobId || leadCase.state === 'not_serviceable') return leadCase;
         const jobId = leadCase.jobId;
         const [job] = await scope.tx
@@ -307,6 +321,12 @@ export function leadAgentFor(
     ports(file, c): LeadPorts {
       return {
         serviceArea: (postcode) => withBusiness(db, context, (scope) => isInServiceArea(scope, postcode)),
+        outOfAreaLine: (postcode) =>
+          withBusiness(db, context, async (scope) => {
+            const districts = await readServiceArea(scope);
+            if (districts === null || (await isInServiceArea(scope, postcode))) return null;
+            return outOfAreaWords(districtOf(postcode), districts);
+          }),
         transitionStage: async (to) => {
           if (!c.jobId) throw new Error('the case has no job to transition');
           await withBusiness(db, context, async (scope) => {

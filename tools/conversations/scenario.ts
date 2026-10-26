@@ -7,6 +7,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { HOUSE_RULE_SETTINGS, type HouseRuleKey } from '@handy-os/contracts';
 import { z } from 'zod';
 
 export const SCENARIOS_DIR = new URL('./scenarios/', import.meta.url).pathname;
@@ -246,6 +247,64 @@ const turn = z
       : { ...read, event: t.event!, note, expect: t.expect };
   });
 
+const houseRuleKey = z.enum(Object.keys(HOUSE_RULE_SETTINGS) as [HouseRuleKey, ...HouseRuleKey[]]);
+
+/** House rule values by key, each checked against its setting's own shape. */
+export const houseRuleValues = z.partialRecord(houseRuleKey, z.unknown()).superRefine((values, ctx) => {
+  for (const [key, value] of Object.entries(values)) {
+    const parsed = HOUSE_RULE_SETTINGS[key as HouseRuleKey].safeParse(value);
+    if (!parsed.success)
+      ctx.addIssue({
+        code: 'custom',
+        path: [key],
+        message: parsed.error.issues.map((i) => i.message).join('; '),
+      });
+  }
+});
+
+/**
+ * `--settings key=value,key=value`: house rule values to replay under. A value reads as JSON where it
+ * is JSON (`30000`, `true`), otherwise as the word it is (`none`).
+ */
+export function parseSettingsFlag(text: string): Partial<Record<HouseRuleKey, unknown>> {
+  const values: Record<string, unknown> = {};
+  for (const pair of text
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)) {
+    const at = pair.indexOf('=');
+    if (at < 1) throw new Error(`--settings takes key=value pairs; "${pair}" is not one`);
+    const raw = pair.slice(at + 1).trim();
+    let value: unknown = raw;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      // A bare word stays a string.
+    }
+    values[pair.slice(0, at).trim()] = value;
+  }
+  const parsed = houseRuleValues.safeParse(values);
+  if (!parsed.success)
+    throw new Error(
+      `--settings: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'key'}: ${i.message}`).join('; ')}`,
+    );
+  return parsed.data;
+}
+
+/**
+ * The scenarios a settings change replays: those depending on one of the changed keys, each with the
+ * new values laid over its own setup.
+ */
+export function underSettings<S extends Pick<Scenario, 'depends_on_settings' | 'setup'>>(
+  scenarios: S[],
+  values: Partial<Record<HouseRuleKey, unknown>>,
+): S[] {
+  const changed = Object.keys(values);
+  return scenarios
+    .filter((s) => s.depends_on_settings.some((key) => changed.includes(key)))
+    .map((s) => ({ ...s, setup: { ...s.setup, settings: { ...s.setup.settings, ...values } } }));
+}
+
 export const ScenarioFile = z
   .strictObject({
     id: z.string().regex(/^\d{2,}-[a-z0-9-]+$/),
@@ -255,6 +314,11 @@ export const ScenarioFile = z
     open_questions: z.array(z.string()).default([]),
     /** The captain's open question its expected words wait on: reported, not played, and outside the gate. */
     pending_captain: z.string().min(1).optional(),
+    /**
+     * The house rules this scenario's expected words depend on (`HOUSE_RULE_SETTINGS`): a change to one
+     * of them replays it (`--settings`) before the change is relied on.
+     */
+    depends_on_settings: z.array(houseRuleKey).default([]),
     setup: z.strictObject({
       clock: z.string().refine((s) => /[+-]\d{2}:\d{2}$|Z$/.test(s) && Number.isFinite(Date.parse(s)), {
         message: 'clock is an ISO time with its UTC offset',
@@ -278,6 +342,8 @@ export const ScenarioFile = z
           z.string().regex(/^[\w-]+\.html$/, 'a page is an .html file in fixtures/pages'),
         )
         .optional(),
+      /** House rules set for the business before the scenario starts, by setting key, each held to its shape. */
+      settings: houseRuleValues.optional(),
       /** Seeded knowledge-base drafts Ben has checked and approved before the scenario starts, by key. */
       knowledge_base: z
         .strictObject({

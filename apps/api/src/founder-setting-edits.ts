@@ -15,7 +15,10 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   areaWords,
+  callRuleWords,
   cancellationWords,
+  emojiRuleWords,
+  QUOTE_CALL_LINE,
   FOUNDER_SETTING_EDITS,
   FOUNDER_SETTINGS,
   refundAssignee,
@@ -30,10 +33,12 @@ import {
   lockProposal,
   proposeSettingChange,
   readCancellationPolicy,
+  readHouseRules,
   readRefundLimit,
   readServiceArea,
   refundedOnJob,
   setCancellationPolicy,
+  setHouseRule,
   setRefundLimit,
   setServiceArea,
   type CosignSigner,
@@ -87,6 +92,7 @@ type Quote = FounderSettingPreview['quotes'][number];
 
 interface Editable<K extends FounderSettingEditId> {
   current(scope: BusinessScope): Promise<FounderSettingEdit<K>>;
+  dependencies?(scope: BusinessScope): Promise<unknown>;
   /** Guardrails beyond the shape: what the value cannot be, given what it is now. */
   check(edit: FounderSettingEdit<K>, current: FounderSettingEdit<K>): string[];
   changes(before: FounderSettingEdit<K>, after: FounderSettingEdit<K>): Change[];
@@ -629,6 +635,98 @@ const cancellation: Editable<'cancellation'> = {
   },
 };
 
+/**
+ * The house rules change how the desk's agent behaves rather than a price, so their preview is the
+ * rule in the words the agent is given, before and after; the golden conversations that depend on the
+ * setting replay against it before a release (`pnpm conversations --settings`).
+ */
+const AGENT_RULE_NOTE =
+  'The desk follows this from its next reply. Conversations already under way keep what was said in them.';
+
+const emoji: Editable<'emoji'> = {
+  async current(scope) {
+    return { style: (await readHouseRules(scope)).emoji };
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed('The desk is told', emojiRuleWords(before.style), emojiRuleWords(after.style)),
+  async effects() {
+    return { quotes: [], notes: [AGENT_RULE_NOTE] };
+  },
+  async apply(scope, edit, by, reason) {
+    await setHouseRule(scope, 'voice.emoji', edit.style, { by, reason });
+  },
+};
+
+const callOffer: Editable<'call_offer'> = {
+  async current(scope) {
+    const rules = await readHouseRules(scope);
+    return { policy: rules.callOffer, thresholdPence: rules.callThresholdPence };
+  },
+  async dependencies(scope) {
+    return (await readHouseRules(scope)).quoteCallLine;
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed(
+      'The desk is told',
+      callRuleWords({ callOffer: before.policy, callThresholdPence: before.thresholdPence }),
+      callRuleWords({ callOffer: after.policy, callThresholdPence: after.thresholdPence }),
+    ),
+  async effects(scope, edit) {
+    const rules = await readHouseRules(scope);
+    return {
+      quotes: [],
+      notes: [
+        AGENT_RULE_NOTE,
+        'A customer who asks for a call is always rung, and an emergency is handled as before, whatever this says.',
+        ...(rules.quoteCallLine && edit.thresholdPence !== rules.callThresholdPence
+          ? [
+              `Quotes of ${pounds(edit.thresholdPence)} or more will offer a call with whoever is doing the job.`,
+            ]
+          : []),
+      ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setHouseRule(scope, 'calls.offer_policy', edit.policy, { by, reason });
+    await setHouseRule(scope, 'calls.offer_threshold_pence', edit.thresholdPence, { by, reason });
+  },
+};
+
+const quoteCall: Editable<'quote_call'> = {
+  async current(scope) {
+    return { enabled: (await readHouseRules(scope)).quoteCallLine };
+  },
+  async dependencies(scope) {
+    return (await readHouseRules(scope)).callThresholdPence;
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed(
+      'Call on big quotes',
+      before.enabled ? 'Offered' : 'Not offered',
+      after.enabled ? 'Offered' : 'Not offered',
+    ),
+  async effects(scope, edit) {
+    const threshold = (await readHouseRules(scope)).callThresholdPence;
+    return {
+      quotes: [],
+      notes: edit.enabled
+        ? [
+            `A quote of ${pounds(threshold)} or more goes out with: “${QUOTE_CALL_LINE}”`,
+            'When the customer asks for the call, it goes to whoever is doing the job, through the business number. Outside the 24-hour window only the approved quote template is sent.',
+          ]
+        : [
+            'Quotes go out with “Any questions, happy to answer.” A customer who asks for a call is still rung.',
+          ],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setHouseRule(scope, 'calls.quote_call_line', edit.enabled, { by, reason });
+  },
+};
+
 const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   price_card: priceCard,
   date_options: dateOptions,
@@ -639,6 +737,9 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   pay_share: payShare,
   service_area: serviceArea,
   cancellation,
+  emoji,
+  call_offer: callOffer,
+  quote_call: quoteCall,
 };
 
 /** Who co-signs a change to the setting, or null when the founder decides alone. */
@@ -660,8 +761,8 @@ function parsed<K extends FounderSettingEditId>(id: K, raw: unknown): FounderSet
   return result.data as FounderSettingEdit<K>;
 }
 
-const keyOf = (id: string, edit: unknown, current: unknown) =>
-  createHash('sha256').update(JSON.stringify({ id, edit, current })).digest('hex');
+const keyOf = (id: string, edit: unknown, current: unknown, dependencies: unknown) =>
+  createHash('sha256').update(JSON.stringify({ id, edit, current, dependencies })).digest('hex');
 
 /** What changing the setting to this would do, with nothing written. */
 export async function previewSettingEdit<K extends FounderSettingEditId>(
@@ -675,7 +776,11 @@ export async function previewSettingEdit<K extends FounderSettingEditId>(
   const refused = editable.check(edit, current);
   if (refused.length) throw new SettingEditRefused(refused);
   const effects = editable.effects ? await editable.effects(scope, edit) : { quotes: [], notes: [] };
-  return { previewKey: keyOf(id, edit, current), changes: editable.changes(current, edit), ...effects };
+  return {
+    previewKey: keyOf(id, edit, current, await editable.dependencies?.(scope)),
+    changes: editable.changes(current, edit),
+    ...effects,
+  };
 }
 
 const lockSetting = (scope: BusinessScope, id: string) =>
@@ -698,7 +803,8 @@ export async function saveSettingEdit<K extends FounderSettingEditId>(
   const current = await editable.current(scope);
   const refused = editable.check(edit, current);
   if (refused.length) throw new SettingEditRefused(refused);
-  if (input.previewKey !== keyOf(id, edit, current)) throw new StalePreviewError();
+  if (input.previewKey !== keyOf(id, edit, current, await editable.dependencies?.(scope)))
+    throw new StalePreviewError();
   const reason = input.reason?.trim() || null;
   const signer = cosignerOf(id);
   if (!signer) {

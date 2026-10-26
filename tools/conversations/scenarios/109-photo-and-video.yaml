@@ -2,6 +2,7 @@
 id: 109-photo-and-video
 title: Photo first, then a video and a second job
 rulings: [92, 3, 187, 167, 195, PRD-R10, 268, 269, 270]
+depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['journey:quote-to-booking', 'v1:customer-photo-video-readable', 'README:notification-and-message-tone']
 setup:
   clock: '2026-10-23T10:15:00+01:00'

@@ -14,12 +14,14 @@ import { invalidatedJobFields, jobFieldKey, listedJobs } from '@handy-os/domain'
 import {
   APPROVED_TEMPLATES,
   CustomerTimeframe,
+  DEFAULT_HOUSE_RULES,
   GATE_TAXONOMY,
   ESCALATION_TARGETS,
   LEAD_STATES,
   LEAD_TRANSITION_AUTONOMY,
   launchAutonomy,
   type AutonomyLevel,
+  type HouseRules,
   type LadderAction,
   type LeadTool,
 } from '@handy-os/contracts';
@@ -257,11 +259,57 @@ export function severalJobs(c: Pick<LeadCase, 'brief'>): boolean {
   return listedJobs(GATE_TAXONOMY, c.brief.category, c.brief.fields.job_type?.value).length > 1;
 }
 
+/** The business's house rules for this case: its settings, or the defaults where none reached the case. */
+export const rulesOf = (c: Pick<LeadCase, 'houseRules'>): HouseRules => c.houseRules ?? DEFAULT_HOUSE_RULES;
+
+/**
+ * Whether the house rules want the call before photos on this case: several jobs under the selective
+ * rule (ruling 270), any described job when every new job is offered one, never when it is offered
+ * only on request.
+ */
+export function callWantedFirst(c: Pick<LeadCase, 'brief' | 'houseRules'>): boolean {
+  const policy = rulesOf(c).callOffer;
+  return policy === 'every_new_job' ? !!c.brief.fields.job_type : policy === 'selective' && severalJobs(c);
+}
+
 async function callStillToCome(ctx: LeadToolContext): Promise<boolean> {
   const c = ctx.leadCase;
-  if (!c.callFirst || c.state !== 'chat_scoping' || !severalJobs(c)) return false;
+  if (!c.callFirst || c.state !== 'chat_scoping' || !callWantedFirst(c)) return false;
   if (c.callOffered || c.prefersText || c.spokeToPerson) return false;
   return (await ladderLevel(ctx, 'offer_call')) !== 'never';
+}
+
+/** What a tool tells the agent when the address is outside the service area (Q6a). */
+const outOfAreaNote = (line: string | undefined) =>
+  line
+    ? `This address is outside the area we cover. Reply with this line as written: "${line}" No call offer, no promise to check or come back, no quote, no question about the job; Ben approves the close.`
+    : 'This address is outside our service area. Tell the customer honestly that we cannot take the job; no quote will be issued, and Ben approves the close.';
+
+function isOutOfAreaReply(text: string, line: string): boolean {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (normalized === line) return true;
+  if (!normalized.endsWith(` ${line}`)) return false;
+  const prefix = normalized.slice(0, -line.length).trim();
+  return /^(?:Thanks|Thank you)(?: for (?:the details|the information|letting us know))?[.!]$/i.test(prefix);
+}
+
+export function reconcileOutOfAreaReply(ctx: LeadToolContext) {
+  for (let i = ctx.effects.length - 1; i >= 0; i--)
+    if (ctx.effects[i]!.kind === 'offer_call') ctx.effects.splice(i, 1);
+  const reply = ctx.state.reply;
+  if (!reply) return;
+  const line = ctx.state.outOfAreaLine;
+  const invitesCall = sentencesOf(reply.text).some((sentence) => isCallInvitation(sentence));
+  if (!ctx.leadCase.window.open) {
+    if (reply.template !== null) return;
+    ctx.state.reply = null;
+  } else if (line && !isOutOfAreaReply(reply.text, line)) ctx.state.reply = { text: line, template: null };
+  else if (invitesCall) ctx.state.reply = null;
+  for (let i = ctx.effects.length - 1; i >= 0; i--) {
+    if (ctx.effects[i]!.kind !== 'reply') continue;
+    if (ctx.state.reply) ctx.effects[i] = { kind: 'reply', ...ctx.state.reply };
+    else ctx.effects.splice(i, 1);
+  }
 }
 
 /** The emojis a reply may carry (ruling 264): a wave, a smile or a laugh, one at most. */
@@ -280,9 +328,14 @@ export function hasWords(bubble: string): boolean {
 const RE_EMOJI = /\p{Extended_Pictographic}(?:\uFE0F)?/gu;
 
 /** What is wrong with a reply's emojis, or null. */
-export function emojiProblem(text: string, serious: boolean): string | null {
+export function emojiProblem(
+  text: string,
+  serious: boolean,
+  style: HouseRules['emoji'] = 'friendly',
+): string | null {
   const found = text.match(RE_EMOJI) ?? [];
   if (!found.length) return null;
+  if (style === 'none') return 'no emoji: the business has set its house rules to use none';
   if (serious) return 'no emoji in a serious message (a complaint, an emergency, a stop, a hand-over to Ben)';
   const other = found.find(
     (emoji) => !(ALLOWED_EMOJIS as readonly string[]).includes(emoji.replace('\uFE0F', '')),
@@ -825,14 +878,13 @@ const updateBrief: LeadToolDef<{
     const postcode = fields.postcode?.value;
     const outsideArea =
       typeof postcode === 'string' && ctx.ports.serviceArea && !(await ctx.ports.serviceArea(postcode));
-    if (outsideArea) ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+    if (outsideArea) {
+      ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+      ctx.state.outOfAreaLine = (await ctx.ports.outOfAreaLine?.(postcode)) ?? undefined;
+      reconcileOutOfAreaReply(ctx);
+    }
     return ok({
-      ...(outsideArea
-        ? {
-            proposed: 'not_serviceable',
-            note: 'This address is outside our service area. Tell the customer honestly that we cannot take the job; no quote will be issued, and Ben approves the close.',
-          }
-        : {}),
+      ...(outsideArea ? { proposed: 'not_serviceable', note: outOfAreaNote(ctx.state.outOfAreaLine) } : {}),
       dropped,
       dropped_count: dropped.length,
       recorded: Object.keys(fields),
@@ -865,12 +917,16 @@ const analyseMedia: LeadToolDef<{ media: string }> = {
 const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
   name: 'offer_call',
   description:
-    'Offer the customer a call (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; once they have described every job they want done and are not still listing more, never on your first reply; and whenever they ask for one. Now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
+    'Offer the customer a call where the house rules in your instructions say a call helps, once they have described every job they want done and are not still listing more, never on your first reply; and whenever they ask for one. Now inside working hours, the next working morning outside them. Say the offer in your reply. Never to a customer who asked for text only or who has already spoken to you, and once per conversation unless they ask again.',
   input: z.strictObject({ when: z.enum(['now', 'next_working_morning']) }),
   async run(args, ctx) {
     const c = ctx.leadCase;
     if (c.prefersText) return refuse('the customer asked for text only: no call is offered');
+    if (ctx.state.outOfAreaLine)
+      return refuse('the address is outside the area we cover: no call is offered; say the out-of-area line');
     const asked = customerAskedForCall(c);
+    if (!asked && rulesOf(c).callOffer === 'on_request')
+      return refuse('the business offers a call only when the customer asks for one (its house rules)');
     // Call first (rulings 250, 258, 266): once the job is described, never on the first reply.
     if (!asked && !c.thread.some((m) => m.from !== 'customer'))
       return refuse('not on your first reply: offer the call once they have described the job');
@@ -1055,11 +1111,20 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       text,
       safety ||
         ctx.effects.some((e) => e.kind === 'escalate' || (e.kind === 'flag_human' && e.reason !== 'new_job')),
+      rulesOf(c).emoji,
     );
     if (emoji) return refuse(emoji);
+    const outOfArea = ctx.state.outOfAreaLine;
+    if (outOfArea && !isOutOfAreaReply(text, outOfArea))
+      return refuse(
+        `the address is outside the area we cover: say "${outOfArea}" as written, optionally preceded by a short thanks, and nothing else`,
+      );
     const cited = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])];
-    const approvedWords = cited
-      .map((key) => known.find((entry) => entry.key === key)!.words)
+    // The out-of-area line is the business's own words from its settings, like an approved entry.
+    const approvedWords = [
+      ...cited.map((key) => known.find((entry) => entry.key === key)!.words),
+      ...(outOfArea ? [outOfArea] : []),
+    ]
       .filter(Boolean)
       .sort((a, b) => b.length - a.length);
     const unapproved = approvedWords.reduce(
@@ -1263,10 +1328,9 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       const postcode = c.brief.fields.postcode?.value ?? c.brief.fields.location?.value ?? c.location;
       if (typeof postcode === 'string' && ctx.ports.serviceArea && !(await ctx.ports.serviceArea(postcode))) {
         ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
-        return ok({
-          proposed: 'not_serviceable',
-          note: 'This address is outside our service area. Tell the customer honestly that we cannot take the job; no quote will be issued, and Ben approves the close.',
-        });
+        ctx.state.outOfAreaLine = (await ctx.ports.outOfAreaLine?.(postcode)) ?? undefined;
+        reconcileOutOfAreaReply(ctx);
+        return ok({ proposed: 'not_serviceable', note: outOfAreaNote(ctx.state.outOfAreaLine) });
       }
       const offer = ctx.effects.find((e) => e.kind === 'offer_call');
       if (

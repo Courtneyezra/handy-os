@@ -985,7 +985,7 @@ including its variables, retain their punctuation.
   photos, or a call offer. Quote intake starts when the customer describes work or asks for a
   quote; a general question stays conversational.
 - At most three bubbles in a turn, about 160 characters each, one or two sentences, one question (rulings 82 and 93).
-  A call offer is a bubble of its own. At most one emoji, only a wave, a smile or a laugh where it is
+  A call offer is a bubble of its own. By default, at most one emoji, only a wave, a smile or a laugh where it is
   natural, and none in a serious message (ruling 264).
 - Each lead-agent reply bubble needs at least two letters or digits, except for an allowed emoji
   on its own. Short greetings such as "Hi" pass; a lone "x", punctuation or a wordless second
@@ -1004,7 +1004,10 @@ including its variables, retain their punctuation.
   from the diary and is offered without promising a booking; the customer books on the quote page.
 - No parking, keys, access or who will be in before the job is booked (V1 step 7). Volunteered details are kept.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
-- The quote link message ends "Any questions, happy to answer." (ruling 264).
+- The quote link message ends "Any questions, happy to answer." unless the house rules enable a
+  call offer at its total. The [house-rule contract](packages/contracts/src/settings.ts) owns the
+  shared enquiry/quote threshold and call line. Outside the messaging window, the approved quote
+  template retains its approved copy.
 - A holding line while the quote is prepared, then silence until the link. The desk does not promise to come back (rulings 155 and 247).
 - A stop gets one line, "No problem, you won't hear from us again.", once, and then silence (journey
   `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026). Only whole-message STOP and UNSUBSCRIBE bypass
@@ -1034,9 +1037,9 @@ including its variables, retain their punctuation.
   attachments and contact details, and a Call action. The [scheduling guide](packages/scheduling/README.md)
   owns working-hour deadlines and replay behavior; the [comms guide](packages/comms/README.md)
   owns the operative-first bridge and missed-call policy.
-- A call only where it helps (ruling 270, superseding 266's offer on every enquiry): the lead agent
+- By default, a call only where it helps (ruling 270, superseding 266's offer on every enquiry): the lead agent
   offers a call for several jobs, a job hard to judge from a description and photos, work likely
-  over about £300, or a customer struggling to explain; a small, clear single job gets no offer and
+  over the configured threshold, or a customer struggling to explain; a small, clear single job gets no offer and
   goes straight to the photo ask. Several jobs on the brief make the offer due; for one job it is
   the agent's judgement. When offered, it comes once the customer has described every job they want
   done and is not still listing more, never on the first reply to an enquiry (rulings 250, 258). A

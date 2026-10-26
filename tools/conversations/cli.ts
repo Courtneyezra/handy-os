@@ -23,7 +23,15 @@ import { unbuildable } from './history';
 import type { Play } from './harness';
 import { markdown, summaryTable, type RunReport } from './report';
 import { outsideGate, runScenario, pathsOf } from './run';
-import { loadScenarios, notRunnable, SCENARIOS_DIR, type Scenario, type Turn } from './scenario';
+import {
+  loadScenarios,
+  notRunnable,
+  parseSettingsFlag,
+  SCENARIOS_DIR,
+  underSettings,
+  type Scenario,
+  type Turn,
+} from './scenario';
 import {
   CONVERSATIONS_KIND,
   guardedClient,
@@ -58,7 +66,7 @@ export interface ConversationsRuntime {
   log?: (line: string) => void;
 }
 
-export const USAGE = `pnpm conversations [--only 01,02] [--dir <scenarios>] [--fake] [--max-run-gbp 1.5] [--max-day-gbp <n>] [--credentials <0600 env file>]`;
+export const USAGE = `pnpm conversations [--only 01,02] [--dir <scenarios>] [--fake] [--max-run-gbp 1.5] [--max-day-gbp <n>] [--credentials <0600 env file>] [--settings key=value,...]`;
 
 export async function conversationsMain(
   args = process.argv.slice(2),
@@ -70,6 +78,7 @@ export async function conversationsMain(
   let dir = SCENARIOS_DIR;
   let fake = false;
   let credentials: string | null = null;
+  let settings: ReturnType<typeof parseSettingsFlag> | null = null;
   for (let i = 0; i < args.length; i++) {
     const k = args[i]!;
     const value = () => {
@@ -86,12 +95,25 @@ export async function conversationsMain(
     else if (k === '--dir') dir = resolve(value());
     else if (k === '--fake') fake = true;
     else if (k === '--credentials') credentials = value();
+    else if (k === '--settings') settings = parseSettingsFlag(value());
     else throw new Error(`Unknown argument ${k}. ${USAGE}`);
   }
-  const loaded = loadScenarios(dir, only);
+  // A settings change replays the scenarios that depend on what changed, under the new values.
+  const read = loadScenarios(dir, only);
+  const loaded = settings
+    ? [
+        ...read.filter((s) => 'invalid' in s),
+        ...underSettings(
+          read.filter((s): s is Scenario => !('invalid' in s)),
+          settings,
+        ),
+      ]
+    : read;
   const scenarios = loaded.filter((s): s is Scenario => !('invalid' in s));
   if (!loaded.length) {
-    log(`No scenario in ${dir}${only.length ? ` matches --only ${only.join(',')}` : ''}.`);
+    log(
+      `No scenario in ${dir}${only.length ? ` matches --only ${only.join(',')}` : ''}${settings ? ' depends on those settings' : ''}.`,
+    );
     return 1;
   }
   const capPence = Math.round(flags.maxRunGbp! * 100);

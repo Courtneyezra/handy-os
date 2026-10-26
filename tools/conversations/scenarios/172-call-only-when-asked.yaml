@@ -1,0 +1,31 @@
+# 172-call-only-when-asked: the business has set its house rules to offer a call only when the customer asks; two jobs, which would otherwise get the call first (ruling 270), go straight on to the photo ask, and a customer who then asks for a call is rung.
+id: 172-call-only-when-asked
+title: Two jobs when the business offers a call only on request
+rulings: [250, 269, 270]
+depends_on_settings: [calls.offer_policy]
+sources: ['scenario:105-several-jobs-one-visit', 'settings-design:PR4']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Kit Example, phone: '+447700900172'}
+  open_cases: []
+  handyman_claimed: false
+  settings:
+    calls.offer_policy: on_request
+turns:
+- customer: ['Hi, I''ve got a toilet seat that needs changing and a picture I want putting on the wall']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can do both in one visit.', 'Have you got the new seat, or would you like us to bring one?']
+    checks: [single_case, no_call_offer, asks_question]
+- customer: ['I''ve got the seat']
+  media: []
+  expect:
+    sample: ['Lovely.', 'If you can send a photo of where the picture is going, that helps us price it.']
+    checks: [single_case, no_call_offer]
+- customer: ['Actually could you just give me a ring instead?']
+  media: []
+  expect:
+    sample: ['Course.', 'Fancy a quick call?']
+    checks: [call_offered]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman business texting as "we" (ruling 269). Short, plain, warm, one question at a time. No call is offered until the customer asks for one, and then it is offered straight away.

@@ -8,11 +8,15 @@
 import {
   CancellationPolicy,
   DEFAULT_CANCELLATION_POLICY,
+  HOUSE_RULE_SETTINGS,
+  houseRulesFrom,
   ServiceAreaDistricts,
   type Actor,
+  type HouseRuleKey,
+  type HouseRules,
 } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 export const SERVICE_AREA_SETTING = 'area.districts';
 export const CANCELLATION_SETTING = 'policy.cancellation';
@@ -76,9 +80,40 @@ export async function setCancellationPolicy(
 
 export async function isInServiceArea(scope: BusinessScope, postcode: string): Promise<boolean> {
   const districts = await readServiceArea(scope);
-  const district = postcode
+  return districts === null || districts.includes(districtOf(postcode));
+}
+
+/** The district a postcode is in: "NG2 5AA" is NG2, an outward code alone is itself. */
+export const districtOf = (postcode: string): string =>
+  postcode
     .toUpperCase()
     .replace(/\s/g, '')
     .replace(/\d[A-Z]{2}$/, '');
-  return districts === null || districts.includes(district);
+
+/** The house rules the desk's agent works to (`HOUSE_RULE_SETTINGS`), each read over its default. */
+export async function readHouseRules(scope: BusinessScope): Promise<HouseRules> {
+  const rows = await scope.tx
+    .select({ key: schema.settings.key, value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(
+        eq(schema.settings.businessId, scope.businessId),
+        inArray(schema.settings.key, Object.keys(HOUSE_RULE_SETTINGS)),
+      ),
+    );
+  return houseRulesFrom(Object.fromEntries(rows.map((row) => [row.key, row.value])));
+}
+
+/** Set one house rule, held to its shape. Setting it to what it already is records nothing. */
+export async function setHouseRule<K extends HouseRuleKey>(
+  scope: BusinessScope,
+  key: K,
+  value: unknown,
+  write: PolicyWrite,
+): Promise<{ changed: boolean }> {
+  const parsed = HOUSE_RULE_SETTINGS[key].safeParse(value);
+  if (!parsed.success)
+    throw new BusinessPolicyError(key, parsed.error.issues.map((i) => i.message).join('; '));
+  const { changed } = await writeSetting(scope, { key, value: parsed.data, ...write });
+  return { changed };
 }

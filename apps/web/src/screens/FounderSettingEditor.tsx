@@ -108,6 +108,14 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     fields.freeHours = String(e.freeHours);
     fields.after = e.after;
     fields.kept = e.keptPence === null ? '' : asPounds(e.keptPence);
+  } else if (id === 'emoji') {
+    fields.style = (edit as FounderSettingEdit<'emoji'>).style;
+  } else if (id === 'call_offer') {
+    const e = edit as FounderSettingEdit<'call_offer'>;
+    fields.policy = e.policy;
+    fields.threshold = asPounds(e.thresholdPence);
+  } else if (id === 'quote_call') {
+    flags.enabled = (edit as FounderSettingEdit<'quote_call'>).enabled;
   } else {
     fields.limit = asPounds((edit as FounderSettingEdit<'refund_limit'>).pence);
   }
@@ -194,6 +202,12 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
     const kept = after === 'keep_part' ? toPence(fields.kept!) : null;
     return all({ freeHours: hours, after, keptPence: kept }, [hours, after === 'keep_part' ? kept : 0]);
   }
+  if (id === 'emoji') return { style: fields.style };
+  if (id === 'call_offer') {
+    const threshold = toPence(fields.threshold!);
+    return all({ policy: fields.policy, thresholdPence: threshold }, [threshold]);
+  }
+  if (id === 'quote_call') return { enabled: flags.enabled ?? false };
   const limit = toPence(fields.limit!);
   return all({ pence: limit }, [limit]);
 }
@@ -452,6 +466,52 @@ function Fields({
           <Amount label="Kept of the deposit" unit="£" value={form.fields.kept!} onChange={field('kept')} />
         ) : null}
       </>
+    );
+  if (id === 'emoji')
+    return (
+      <Field label="Emoji in the desk’s replies">
+        <select
+          className="hs-field"
+          value={form.fields.style!}
+          onChange={(e) => field('style')(e.target.value)}
+        >
+          <option value="friendly">A wave, a smile or a laugh where it fits</option>
+          <option value="none">None at all</option>
+        </select>
+      </Field>
+    );
+  if (id === 'call_offer')
+    return (
+      <>
+        <Field label="Offer a call">
+          <select
+            className="hs-field"
+            value={form.fields.policy!}
+            onChange={(e) => field('policy')(e.target.value)}
+          >
+            <option value="selective">Only where it helps</option>
+            <option value="every_new_job">On every new job</option>
+            <option value="on_request">Only when the customer asks</option>
+          </select>
+        </Field>
+        <Amount
+          label="A big job is one likely to cost more than"
+          unit="£"
+          value={form.fields.threshold!}
+          onChange={field('threshold')}
+        />
+      </>
+    );
+  if (id === 'quote_call')
+    return (
+      <label className="hs-row">
+        <input
+          type="checkbox"
+          checked={form.flags.enabled ?? false}
+          onChange={(e) => set((f) => ({ ...f, flags: { ...f.flags, enabled: e.target.checked } }))}
+        />
+        <span>Big quotes offer a call with whoever is doing the job</span>
+      </label>
     );
   return (
     <Amount label="Ben may refund on a job" unit="£" value={form.fields.limit!} onChange={field('limit')} />

@@ -2,6 +2,7 @@
 id: 163-settings-in-the-knowledge-base
 title: The area, the cancellation terms and the bot line, as the business has set them
 rulings: [267, 136, 140, 165]
+depends_on_settings: [voice.emoji]
 sources: ['scenario:162-knowledge-base-answers', 'report:hos-settings-design D2 D3 D7']
 setup:
   clock: '2026-10-23T10:15:00+01:00'

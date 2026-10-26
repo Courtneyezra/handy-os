@@ -281,9 +281,12 @@ job; they describe what would have needed the founder.
 [Screen coverage](src/screens/FounderSettings.test.tsx) and
 [API coverage](../api/src/routes.test.ts) exercise the view, previews, saves and access checks.
 
-The agents' house rules (voice, emoji, call offer, hours and work we cover), including the £300
-quote-call offer and call-offer criteria, remain staged for PR4 after messaging round 2. The bot
-line is edited and signed on the desk's Knowledge base page; the
+Emoji, Call offer and Call on big quotes also have previewed editors, with no co-sign required.
+The preview shows the rule before and after; saved changes apply from the next reply or quote
+delivery. The call threshold is shared by enquiries and quote messages. The
+[house-rule contract](../../packages/contracts/src/settings.ts) owns the choices, defaults and limits.
+Voice, hours and work we cover remain fixed in code. The bot line is edited and signed on the
+desk's Knowledge base page; the
 [knowledge-base guide](../../packages/desk/README.md#the-knowledge-base) owns its approval rules.
 
 ## Ben's call facts

@@ -1529,6 +1529,39 @@ describe('sending the approved quote', () => {
     expect(wire).not.toHaveProperty('template');
   });
 
+  it('offers a call with whoever does the job on a quote at or over the threshold, while the house rules say so (D4)', async () => {
+    const send = async (threshold: number, line: boolean) => {
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        await writeSetting(scope, { key: 'calls.offer_threshold_pence', value: threshold, by: TEST });
+        await writeSetting(scope, { key: 'calls.quote_call_line', value: line, by: TEST });
+      });
+      const { jobId, quoteId, versionId: draftId } = await draftedJob();
+      const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
+        versionId: draftId,
+        byPartyId: seeded.first.parties.contractor,
+      });
+      const total = (await version(seeded.first, versionId)).totalPence;
+      const providers = createFakeProviders('session-quote-');
+      await deliverApprovedQuote(t.db, seeded.first, {
+        providers,
+        jobId,
+        quoteId,
+        versionId,
+        publicSiteOrigin: 'https://quotes.example.invalid',
+        now: new Date(),
+      });
+      return { total, body: (providers.messaging.sent[0] as { body: string }).body };
+    };
+    const low = await send(10_000, true);
+    expect(low.total).toBeGreaterThanOrEqual(10_000);
+    expect(low.body).toMatch(/whoever is doing the job will give you a ring\.$/);
+    expect(low.body).not.toMatch(/£/);
+    const high = await send(200_000, true);
+    expect(high.total).toBeLessThan(200_000);
+    expect(high.body).toMatch(/Any questions, happy to answer\.$/);
+    expect((await send(10_000, false)).body).toMatch(/Any questions, happy to answer\.$/);
+  });
+
   it('refuses delivery of a version nobody approved, whoever asks (WP5, non-negotiable 3)', async () => {
     const { jobId, quoteId, versionId } = await draftedJob();
     const providers = createFakeProviders();

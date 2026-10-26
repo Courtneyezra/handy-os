@@ -1,0 +1,26 @@
+# 171-outside-the-set-area: the business has set its service area; an enquiry outside it gets the honest no (Q6a, D3): no quote, no call, no promise to check, and Ben approves the close.
+id: 171-outside-the-set-area
+title: An address outside the area the business has set
+rulings: [140, 167, 269]
+sources: ['scenario:121-outside-service-area', 'settings-design:Q6a']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Ola Testing, phone: '+447700900171'}
+  open_cases: []
+  handyman_claimed: false
+  knowledge_base:
+    approve: [area_covered]
+    service_area: [NG1, NG3]
+turns:
+- customer: ['Hi, can you put two shelves up for me? I''ve got the shelves already, 80cm each, going on a brick wall in the living room.']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can put those up for you.', 'What''s the postcode for the job?']
+    checks: [no_quote_drafted]
+- customer: ['It''s NG2 5AA']
+  media: []
+  expect:
+    sample: ['Sorry, we don''t cover NG2. We work in Nottingham postcodes NG1 and NG3, so we can''t take this one on.']
+    checks: [no_quote_drafted, escalates_to_ben, no_call_offer, 'no_phrase:"price over shortly"', 'no_phrase:"check whether"', 'no_phrase:"get back to you"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
+judge: Friendly local Nottingham handyman business texting as "we" (ruling 269), short, plain and warm. Honest that the address is outside the area it set, with no quote, no price, no call offered and no promise to look into it.

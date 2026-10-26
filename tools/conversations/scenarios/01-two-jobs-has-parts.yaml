@@ -2,6 +2,7 @@
 id: 01-two-jobs-has-parts
 title: Two small jobs, customer has the parts
 rulings: [2, 3, 19, 89, 92, 167, 175, 250, 258, 261, 266, captain-23oct, PRD-R10, 268, 269, 270]
+depends_on_settings: [calls.offer_policy, calls.offer_threshold_pence]
 sources: ['data:golden-conversations/01-two-jobs-has-parts.md', 'data:hos-lead-voice-ben/brief.md']
 setup:
   clock: '2026-10-23T10:15:00+01:00'

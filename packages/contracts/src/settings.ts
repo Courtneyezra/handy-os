@@ -93,6 +93,10 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'call.callback_target_minutes': value('comms'),
   'call.keyterms': value('comms'),
   'call.first_enabled': flag('comms'),
+  'calls.offer_policy': value('desk'),
+  'calls.offer_threshold_pence': value('desk'),
+  'calls.quote_call_line': flag('desk'),
+  'voice.emoji': value('desk'),
   'call.speed_to_lead_minutes': value('api'),
   'comms.approved_templates': value('comms'),
   'router.known_suppliers': value('comms'),
@@ -166,11 +170,23 @@ export interface FounderSettingEntry {
 
 export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
   { id: 'voice', group: 'voice', label: 'Voice', keys: [], signer: 'founder' },
-  { id: 'emoji', group: 'voice', label: 'Emoji', keys: [], signer: 'founder' },
+  { id: 'emoji', group: 'voice', label: 'Emoji', keys: ['voice.emoji'], signer: 'founder' },
   { id: 'signer', group: 'voice', label: 'Signs as', keys: [], signer: 'founder' },
   { id: 'signed_lines', group: 'voice', label: 'Lines you sign', keys: [], signer: 'founder' },
-  { id: 'call_offer', group: 'calls', label: 'Call offer', keys: ['call.first_enabled'], signer: 'founder' },
-  { id: 'quote_call', group: 'calls', label: 'Call on big quotes', keys: [], signer: 'founder' },
+  {
+    id: 'call_offer',
+    group: 'calls',
+    label: 'Call offer',
+    keys: ['call.first_enabled', 'calls.offer_policy', 'calls.offer_threshold_pence'],
+    signer: 'founder',
+  },
+  {
+    id: 'quote_call',
+    group: 'calls',
+    label: 'Call on big quotes',
+    keys: ['calls.quote_call_line'],
+    signer: 'founder',
+  },
   { id: 'hours', group: 'calls', label: 'Hours', keys: [], signer: 'ben' },
   {
     id: 'price_card',
@@ -358,4 +374,105 @@ export function areaWords(districts: readonly string[]): string {
       return `${AREA_NAMES[prefix] ?? prefix} postcodes ${listWords(named)}`;
     });
   return parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')}, and ${parts.at(-1)}`;
+}
+
+/**
+ * The house rules: the business's taste and policy the desk's agent works to, each one setting read
+ * over its default and rendered into the agent's instructions (the settings design's PR4; the
+ * captain's answers D1 and D4, rulings 264 and 270).
+ *
+ *   emoji        `friendly`: a wave, a smile or a laugh where it fits, at most one a reply and none in
+ *                a serious message (ruling 264); `none`: no emoji at all.
+ *   callOffer    when the desk offers a call unprompted: `selective`, only where it helps (several jobs,
+ *                a job hard to judge, work likely over the threshold, a customer struggling to explain;
+ *                ruling 270); `every_new_job`, once every new job is described (ruling 266); or
+ *                `on_request`, only when the customer asks. A customer who asks is always rung, and the
+ *                emergency call is untouched, whatever the choice.
+ *   callThresholdPence  "work likely over about £300" in the call rule, and the quote total from which
+ *                the quote message offers a call (D4): one number, one meaning.
+ *   quoteCallLine  whether a quote at or over the threshold offers a call with the person doing the job.
+ */
+export const CALL_OFFER_POLICIES = ['selective', 'every_new_job', 'on_request'] as const;
+export type CallOfferPolicy = (typeof CALL_OFFER_POLICIES)[number];
+export const EMOJI_STYLES = ['friendly', 'none'] as const;
+export type EmojiStyle = (typeof EMOJI_STYLES)[number];
+
+export const HOUSE_RULE_SETTINGS = {
+  'voice.emoji': z.enum(EMOJI_STYLES),
+  'calls.offer_policy': z.enum(CALL_OFFER_POLICIES),
+  'calls.offer_threshold_pence': z.number().int().min(10_000).max(200_000).multipleOf(5_000),
+  'calls.quote_call_line': z.boolean(),
+} as const;
+export type HouseRuleKey = keyof typeof HOUSE_RULE_SETTINGS;
+
+export interface HouseRules {
+  emoji: EmojiStyle;
+  callOffer: CallOfferPolicy;
+  callThresholdPence: number;
+  quoteCallLine: boolean;
+}
+
+export const DEFAULT_HOUSE_RULES: HouseRules = {
+  emoji: 'friendly',
+  callOffer: 'selective',
+  callThresholdPence: 30_000,
+  quoteCallLine: true,
+};
+
+/** The house rules from stored values by key, each read over its default; a value that is not valid is ignored. */
+export function houseRulesFrom(stored: Readonly<Record<string, unknown>>): HouseRules {
+  const read = <K extends HouseRuleKey>(key: K): z.infer<(typeof HOUSE_RULE_SETTINGS)[K]> | undefined => {
+    const parsed = HOUSE_RULE_SETTINGS[key].safeParse(stored[key]);
+    return parsed.success ? (parsed.data as z.infer<(typeof HOUSE_RULE_SETTINGS)[K]>) : undefined;
+  };
+  return {
+    emoji: read('voice.emoji') ?? DEFAULT_HOUSE_RULES.emoji,
+    callOffer: read('calls.offer_policy') ?? DEFAULT_HOUSE_RULES.callOffer,
+    callThresholdPence: read('calls.offer_threshold_pence') ?? DEFAULT_HOUSE_RULES.callThresholdPence,
+    quoteCallLine: read('calls.quote_call_line') ?? DEFAULT_HOUSE_RULES.quoteCallLine,
+  };
+}
+
+const poundsOf = (pence: number) => `£${(pence / 100).toLocaleString('en-GB')}`;
+
+/** The call rule in the words of the agent's instructions, for the house rules block and the preview. */
+export function callRuleWords(rules: Pick<HouseRules, 'callOffer' | 'callThresholdPence'>): string {
+  if (rules.callOffer === 'on_request')
+    return 'Offer a call only when the customer asks for one; never offer it unprompted.';
+  if (rules.callOffer === 'every_new_job')
+    return 'Offer a call on every new job enquiry, once the customer has described every job they want done.';
+  return `Offer a call only where it helps: several jobs, a job hard to judge from a description and photos, work likely to come to more than about ${poundsOf(rules.callThresholdPence)}, or a customer struggling to explain. A small, clear single job gets no offer.`;
+}
+
+/** The emoji rule in the words of the agent's instructions. */
+export const emojiRuleWords = (emoji: EmojiStyle): string =>
+  emoji === 'none'
+    ? 'Use no emoji at all.'
+    : 'Emojis: only a wave, a smile or a laugh where it fits, at most one a reply, none in a serious message.';
+
+/**
+ * The line a quote message carries at or over the threshold (D4): the customer may reply for a call
+ * with the person doing the job, bridged through the business number.
+ */
+export const QUOTE_CALL_LINE =
+  'If it helps to talk it through, just reply here and whoever is doing the job will give you a ring.';
+
+/**
+ * The honest no for an address outside the service area (Q6a): said as written, with no quote, no
+ * call offered and no promise to look into it; Ben approves the close.
+ */
+export const outOfAreaWords = (district: string, districts: readonly string[]): string =>
+  `Sorry, we don't cover ${district}. We work in ${areaWords(districts)}, so we can't take this one on.`;
+
+/** The house rules in the words of the agent's instructions: rendered, cached, the same every turn until a rule changes. */
+export function houseRulesWords(rules: HouseRules): string {
+  return [
+    'House rules: the business has set these, and they settle anything above that they touch.',
+    `- ${callRuleWords(rules)} A customer who asks for a call is always rung, and an emergency call is offered as before.`,
+    `- ${emojiRuleWords(rules.emoji)}`,
+    rules.quoteCallLine
+      ? `- A quote of ${poundsOf(rules.callThresholdPence)} or more goes out offering a call with whoever is doing the job. When that customer asks for the call, escalate to the handyman with reason quote_clarification, saying they want a call about the quote, and tell them whoever is doing the job will give them a ring.`
+      : '- A quote message offers no call; a customer who asks for one is rung as usual.',
+    '- An address outside the area we cover gets the honest line the tools give, as written: no call, no promise to check, no quote.',
+  ].join('\n');
 }

@@ -50,6 +50,7 @@ export function scriptedClient(): {
 } {
   let sample: string[] = [];
   let escalateToBen = false;
+  let postcode: string | null = null;
   const fake = new FakeModelClient({
     router: (call) =>
       call.system === CASE_ROUTER_SYSTEM
@@ -59,6 +60,19 @@ export function scriptedClient(): {
           : routerReading(),
     // A figure is sent only once the case's own quote has been read on the turn (the lead's guard).
     lead: leadScript((_opening, system) => [
+      // A sample that turns the address away records the customer's postcode first, as the live lead
+      // does, so the tools hand it the out-of-area line it then says (Q6a).
+      ...(postcode && sample.some((b) => /\bwe don't cover\b/i.test(b))
+        ? [
+            {
+              name: 'update_brief',
+              input: {
+                category: null,
+                fields: [{ key: 'postcode', value: postcode, confidence: 0.95, evidence_message: 1 }],
+              },
+            },
+          ]
+        : []),
       ...(escalateToBen
         ? [
             {
@@ -74,7 +88,11 @@ export function scriptedClient(): {
         : sample.some((b) => /^Shall (?:I|we) give you a ring .*morning\?$/.test(b.trim()))
           ? [{ name: 'offer_call', input: { when: 'next_working_morning' } }]
           : []),
-      leadSend(cited(sample.join('\n\n') || 'Thanks, noted.', system)),
+      leadSend(
+        postcode && sample.some((b) => /\bwe don't cover\b/i.test(b))
+          ? sample.join('\n\n')
+          : cited(sample.join('\n\n') || 'Thanks, noted.', system),
+      ),
     ]),
     // The lead agent's brief: no job category is read, so nothing is drafted.
     specialist: () => ({ category: null }),
@@ -85,6 +103,10 @@ export function scriptedClient(): {
     fake,
     beforeTurn: (turn) => {
       sample = turn.expect.sample;
+      postcode =
+        /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.exec(
+          'customer' in turn ? turn.customer.join(' ') : '',
+        )?.[0] ?? null;
       escalateToBen = turn.expect.checks.some((check) => check.kind === 'escalates_to_ben');
     },
   };

@@ -55,6 +55,7 @@
  */
 import {
   AUTONOMY_LEVELS,
+  houseRulesWords,
   LEAD_AUTONOMY_AT_LAUNCH,
   type AutonomyLevel,
   type LeadTool,
@@ -78,6 +79,8 @@ import {
   knowledgeFor,
   leadToolDefinitions,
   replyAction,
+  reconcileOutOfAreaReply,
+  rulesOf,
   runLeadTool,
   type LeadToolCall,
 } from '../tools/lead';
@@ -495,7 +498,9 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     }
   };
 
-  const system = `${LEAD_SYSTEM}\n\n${knowledge}\n\n${stateBlock(config)}`;
+  // The house rules sit beside the stable prompt: the business's own settings, the same every turn
+  // until one of them changes, so they stay under the cache breakpoint.
+  const system = `${LEAD_SYSTEM}\n\n${houseRulesWords(rulesOf(leadCase))}\n\n${knowledge}\n\n${stateBlock(config)}`;
   const messages: AgentMessage[] = [
     { role: 'user', text: renderCase(leadCase, input.trigger, config, products) },
   ];
@@ -557,6 +562,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       }
       const exit = toolCalls.length >= config.toolBudget ? 'budget' : 'answered';
       await recordBrief();
+      if (ctx.state.outOfAreaLine) reconcileOutOfAreaReply(ctx);
       return finish(
         exit,
         res.output.outcome,
@@ -606,5 +612,6 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     messages.push({ role: 'tool_results', results });
   }
   await recordBrief();
+  if (ctx.state.outOfAreaLine) reconcileOutOfAreaReply(ctx);
   return finish('budget', 'silent', `the tool-call budget of ${config.toolBudget} was spent`);
 }
