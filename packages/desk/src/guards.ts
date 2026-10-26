@@ -151,7 +151,7 @@ export interface GuardInput {
    * desk speaking twice off one message. The words are still composed, so the other seven run
    * over them unchanged.
    */
-  prompted?: 'customer_turn' | 'human_action' | 'call_offer_nudge';
+  prompted?: 'customer_turn' | 'human_action' | 'call_offer_nudge' | 'emergency_callback';
   /**
    * The quotes a figure may be read from right now (quoting/quoting-tools.ts liveFigureQuotes).
    * A cited quote line whose quote is not in here is refused: facts are append-only, so a revoked,
@@ -818,6 +818,11 @@ function sentenceAround(text: string, from: number, to: number): string {
 }
 
 export function checkOneReply(input: GuardInput): GuardVerdict {
+  if (input.prompted === 'emergency_callback')
+    return {
+      result: 'pass',
+      note: 'the requested emergency callback has its own fixed confirmation after the safety reply',
+    };
   if (input.prompted === 'human_action')
     return {
       result: 'pass',

@@ -48,8 +48,10 @@ import {
   DEFAULT_FIXED_LINES,
   SAFETY_LINES,
   ringUsLineText,
+  bookedLineText,
 } from '@handy-os/desk';
 import { handleInboundTurn, type RouterReplyKind } from './desk-intake';
+import { bookCallback } from '@handy-os/scheduling';
 import { workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 
 let t: TestDatabase;
@@ -397,6 +399,88 @@ describe('routing a message to a case', () => {
     await writesIn(phone, 'Also can you fix a cupboard hinge?', 'sms');
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone).at(-1)!.body).toBe(inboundHoldingBody(business.businessPhone));
+  });
+
+  it.each([false, true])(
+    'sends a form gas emergency by SMS after earlier WhatsApp, with a shut window=%s',
+    async (shut) => {
+      const phone = mobile();
+      await writesIn(phone, 'Please fix my tap');
+      await workDeskQueue(t.db, business, worker(models()));
+      if (shut) clock += 2 * 24 * 60 * 60_000;
+      const count = sentTo(phone).length;
+      const arrived = await receiveForm(
+        t.db,
+        business,
+        { submissionId: randomUUID(), name: 'Test Lead', phone, message: 'I can smell gas in the kitchen' },
+        { now },
+      );
+      expect(arrived.outcome).toBe('recorded');
+      await workDeskQueue(t.db, business, worker(models()));
+      const replies = sentTo(phone).slice(count);
+      expect(replies.length).toBeGreaterThan(0);
+      expect(replies.every((message) => message.channel === 'sms')).toBe(true);
+      expect(words(replies)).toBe(`${SAFETY_LINES.gas} ${ringUsLineText(business.businessPhone)}`);
+    },
+  );
+
+  it('delivers form emergency advice and its booked callback confirmation as separate SMS messages', async () => {
+    const previousClock = clock;
+    clock = Date.parse('2028-10-03T11:00:00Z');
+    const phone = mobile();
+    const count = sentTo(phone).length;
+    const arrived = await receiveForm(
+      t.db,
+      business,
+      {
+        submissionId: randomUUID(),
+        name: 'Test Lead',
+        phone,
+        message: 'Water is pouring through the ceiling. Can you ring me tomorrow afternoon?',
+      },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(arrived.outcome);
+    const slot = {
+      startsAt: new Date(now().getTime() + 24 * 60 * 60_000).toISOString(),
+      endsAt: new Date(now().getTime() + 24 * 60 * 60_000 + 30 * 60_000).toISOString(),
+      label: 'Wednesday 4 October, 12:00pm',
+    };
+    await workDeskQueue(t.db, business, {
+      ...worker(models()),
+      desk: {
+        client: models(),
+        callOffer: {
+          enabled: async () => null,
+          times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots: [slot] }) },
+          acts: {
+            ringNow: async () => {
+              throw new Error('must book');
+            },
+            bookSlot: async (_file, selected, sourceTurnId) =>
+              withBusiness(t.db, business, (scope) =>
+                bookCallback(scope, arrived.conversationId, selected, now(), null, sourceTurnId),
+              ),
+          },
+        },
+      },
+    });
+    const replies = sentTo(phone).slice(count);
+    expect(replies.map((message) => message.channel)).toEqual(['sms', 'sms']);
+    expect(words([replies[0]!])).toBe(`${SAFETY_LINES.water} ${ringUsLineText(business.businessPhone)}`);
+    const booked = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).find(
+      (card) => card.conversationId === arrived.conversationId && card.reason === 'callback_booked',
+    );
+    expect(booked).toBeDefined();
+    const callback = (booked!.context as { callback: { startsAt: string; endsAt: string } }).callback;
+    expect(replies[1]!.body).toBe(
+      bookedLineText({
+        ...callback,
+        label: slot.label,
+      }),
+    );
+    expect(replies[1]!.body).not.toContain('stopcock');
+    clock = previousClock;
   });
 
   it('an emergency on the web form gets the safety line and the push to ring us by SMS, with Ben’s card (ruling 273)', async () => {

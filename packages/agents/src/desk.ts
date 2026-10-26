@@ -4448,7 +4448,13 @@ export class Desk implements DeskLike {
     | { ok: true; turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[] }
     | { ok: false; reason: string }
   > {
-    const choice = chooseChannel(party, turn, this.now());
+    const formEmergency = turn.channel === 'form' && !!emergencyIn(turn.body);
+    const sms = party.channels.find((channel) => channel.kind === 'sms');
+    const choice = formEmergency
+      ? sms
+        ? { ok: true as const, channel: 'sms' as const, address: sms.address }
+        : { ok: false as const, reason: 'no SMS address for the form emergency' }
+      : chooseChannel(party, turn, this.now());
     if (!choice.ok) return { ok: false, reason: choice.reason };
     const window = windowOf(party, choice.channel, this.now());
     if (window.state === 'shut') return { ok: false, reason: 'window shut' };
@@ -4537,17 +4543,19 @@ export class Desk implements DeskLike {
     if (!accepted && !fresh) return null;
     const offerDeps = (await this.callOfferSwitch()).deps;
     const at = this.now();
-    const bridgeEmergency = async (advice?: FixedLine): Promise<DeskResult | null> => {
+    const bridgeEmergency = async (): Promise<DeskResult | null> => {
       if (!offerDeps) return null;
+      const callbackContext = fresh ? { ...ctx, runId: `${ctx.runId}:emergency_callback` } : ctx;
       const finish = (line: FixedLine, result: DeskResult) =>
         this.offerLineAlone(
           file,
           party,
           turn,
-          ctx,
-          advice ? { ...advice, text: `${advice.text}\n\n${line.text}` } : line,
+          callbackContext,
+          line,
           result,
-          [...(advice ? [line] : []), ...(fresh?.safety ? [safetyLine(fresh.safety)] : [])],
+          [],
+          fresh ? 'emergency_callback' : undefined,
         );
       const candidates = await offerDeps.times.nextSlots(at, true);
       const requested = readOfferAnswer(
@@ -4628,11 +4636,6 @@ export class Desk implements DeskLike {
       : offered
         ? 'a call with Ben offered now'
         : 'the safety advice sent';
-    if (asksForCall(turn.body)) {
-      const called = await bridgeEmergency(line);
-      if (called) return called;
-      this.holdFor(file, 'callback', 'emergency: the customer asked Ben to ring', { turn });
-    }
     const result = await this.offerLineAlone(
       file,
       party,
@@ -4661,6 +4664,11 @@ export class Desk implements DeskLike {
       offer.emergency = true;
       if (number) offer.ringUs = true;
       else delete offer.ringUs;
+    }
+    if (asksForCall(turn.body)) {
+      const called = await bridgeEmergency();
+      if (called) return called;
+      this.holdFor(file, 'callback', 'emergency: the customer asked Ben to ring', { turn });
     }
     return result;
   }
@@ -4703,8 +4711,10 @@ export class Desk implements DeskLike {
     line: FixedLine,
     held: DeskResult,
     beside: FixedLine[] = [],
+    prompted?: 'emergency_callback',
   ): Promise<DeskResult> {
     const guards = runGuards({
+      prompted,
       file,
       party,
       turn,

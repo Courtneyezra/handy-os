@@ -6,7 +6,14 @@ import {
   inboundHoldingBody,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { EMERGENCY_ADVICE, ringUsLineText, SAFETY_LINES } from '@handy-os/desk';
+import {
+  EMERGENCY_ADVICE,
+  ringUsLineText,
+  SAFETY_LINES,
+  bookedLineText,
+  CALL_NOW_LINE,
+  EMERGENCY_UNBRIDGED_LINE,
+} from '@handy-os/desk';
 import { and, desc, eq } from 'drizzle-orm';
 import { DEFAULT_CUSTOMER_MISSED_TEXT, DEFAULT_MISSED_CALL_TEXT } from './call-settings';
 import type { SenderKey } from './sender-registry';
@@ -144,11 +151,68 @@ export async function emergencySms(scope: BusinessScope, body: string, sender?: 
   );
 }
 
+export async function emergencyCallbackSms(
+  scope: BusinessScope,
+  body: string,
+  sender?: SenderKey,
+  conversationId?: string,
+): Promise<boolean> {
+  if (sender !== 'agent.desk') return false;
+  const cards = await scope.tx
+    .select({
+      reason: schema.exceptions.reason,
+      context: schema.exceptions.context,
+      conversationId: schema.exceptions.conversationId,
+    })
+    .from(schema.exceptions)
+    .where(
+      and(
+        eq(schema.exceptions.businessId, scope.businessId),
+        ...(conversationId ? [eq(schema.exceptions.conversationId, conversationId)] : []),
+      ),
+    );
+  const normalize = (text: string) =>
+    text
+      .replace(/\n\s*---\s*\n/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const said = normalize(body);
+  const emergencies = cards.filter((card) => card.reason === 'urgent' || card.reason === 'safety');
+  if (!emergencies.length) return false;
+  if ([CALL_NOW_LINE, EMERGENCY_UNBRIDGED_LINE].some((line) => normalize(line) === said)) return true;
+  return cards.some((card) => {
+    if (
+      card.reason !== 'callback_booked' ||
+      !emergencies.some((emergency) => emergency.conversationId === card.conversationId)
+    )
+      return false;
+    const callback = (card.context as { callback: { startsAt: string; endsAt: string } }).callback;
+    const start = new Date(callback.startsAt);
+    const day = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/London',
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+    }).format(start);
+    const time = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/London',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+      .format(start)
+      .replace(/\s/g, '')
+      .toLowerCase();
+    return normalize(bookedLineText({ ...callback, label: `${day}, ${time}` })) === said;
+  });
+}
+
 export async function approvedSms(scope: BusinessScope, body: string, sender?: SenderKey): Promise<boolean> {
   const own = await senderIdentityFor(scope, 'whatsapp');
   return (
     (!!own && APPROVED_SMS_TEMPLATES.inbound_holding.matches(body, own.address)) ||
     (await emergencySms(scope, body, sender)) ||
+    (await emergencyCallbackSms(scope, body, sender)) ||
     Object.values(APPROVED_SMS_TEMPLATES).some(
       (template) =>
         template.sender !== 'system.inbound_holding' && template.sender === sender && template.matches(body),
