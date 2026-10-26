@@ -303,6 +303,27 @@ export interface HarnessRuntime {
   log?: (line: string) => void;
 }
 
+export function goldenSetRun(
+  value: Awaited<ReturnType<typeof playGolden>>,
+  selected: readonly { id: string }[],
+  durationMs: number,
+): SetRun<ScenarioResult> {
+  const ids = new Set(value.results.map((r) => r.id));
+  const missing = value.results.length !== selected.length || selected.some((s) => !ids.has(s.id));
+  return {
+    results: value.results,
+    status:
+      value.report.error !== null || missing
+        ? 'error'
+        : value.report.status === 'spend_stopped'
+          ? 'spend_stopped'
+          : undefined,
+    note: value.report.error ?? (missing ? 'selected scenarios did not all produce results' : null),
+    spentPence: value.results.reduce((sum, r) => sum + r.spentPence, 0),
+    durationMs,
+  };
+}
+
 export function harnessModelClient() {
   return modelLayer({}, { ...process.env, ANTHROPIC_API_KEY: undefined });
 }
@@ -486,13 +507,7 @@ export async function harnessMain(
           log,
         }),
       );
-      return {
-        results: value.results,
-        status: value.report.status === 'spend_stopped' ? 'spend_stopped' : undefined,
-        note: value.report.error,
-        spentPence: value.results.reduce((s, r) => s + r.spentPence, 0),
-        durationMs,
-      };
+      return goldenSetRun(value, scenarios, durationMs);
     } catch (error) {
       return { results: [], status: 'error', note: errored(error), spentPence: 0, durationMs: 0 };
     }

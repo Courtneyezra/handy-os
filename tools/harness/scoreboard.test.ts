@@ -7,6 +7,7 @@ import type { CheckResult } from '../conversations/checks';
 import type { PathResult, ScenarioResult, TurnResult } from '../conversations/run';
 import type { PersonaResult, SweepTurn } from '../conversations/sweep/play';
 import {
+  goldenSetRun,
   harnessMain,
   harnessModelClient,
   mergeRuns,
@@ -528,3 +529,31 @@ it('reports gateway failures without an inherited direct standby on every text r
     vi.unstubAllEnvs();
   }
 });
+
+it.each(['runner error', 'empty runner error', 'missing result'] as const)(
+  'fails the golden set for %s',
+  (failure) => {
+    const results = [scenario('one', [])];
+    const golden = goldenSetRun(
+      {
+        results,
+        report: {
+          runId: 'test',
+          mode: 'fake',
+          startedAt: '2026-10-26T00:00:00Z',
+          endedAt: null,
+          status: failure === 'runner error' ? 'failed' : 'passed',
+          error: failure === 'runner error' ? 'cleanup failed' : failure === 'empty runner error' ? '' : null,
+          capPence: 100,
+          spentPence: 0,
+          scenarios: results,
+        },
+      },
+      failure === 'missing result' ? [{ id: 'one' }, { id: 'two' }] : [{ id: 'one' }],
+      1,
+    );
+    const board = buildScoreboard(input({ golden }));
+    expect(golden.status).toBe('error');
+    expect(board.pass).toBe(false);
+  },
+);

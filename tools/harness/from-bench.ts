@@ -36,21 +36,17 @@ export interface RewriteState {
   /** `${kind}:${normalised original}` to its invented value. Held in memory only. */
   map: Map<string, string>;
   count: Record<Kind, number>;
-  /** Invented postcodes already given out, so two originals do not share one where the list allows. */
-  postcodesUsed: Set<string>;
 }
 
 export const newRewriteState = (): RewriteState => ({
   map: new Map(),
   count: { phone: 0, email: 0, postcode: 0, street: 0, name: 0, ref: 0, link: 0 },
-  postcodesUsed: new Set(),
 });
 
 /** The invented postcodes, by area. An original keeps its district where the list has it. */
-export const INVENTED_POSTCODES: Record<'NG' | 'DE' | 'LE', string[]> = {
+export const INVENTED_POSTCODES: Record<'NG' | 'DE', string[]> = {
   NG: Array.from({ length: 16 }, (_, i) => `NG${i + 1} 1AA`),
-  DE: ['DE7 1AA', 'DE72 1AA', 'DE1 1AA', 'DE21 1AA', 'DE22 1AA', 'DE75 1AA'],
-  LE: ['LE1 1AA', 'LE2 1AA', 'LE3 1AA', 'LE4 1AA', 'LE5 1AA', 'LE11 1AA'],
+  DE: ['DE7 1AA', 'DE72 1AA'],
 };
 /** The scenario's customer when the conversation names no postcode. */
 export const FALLBACK_POSTCODE = 'NG1 1AA';
@@ -177,16 +173,11 @@ const dramaNumber = (i: number) =>
 const normalPostcode = (area: string, district: string, inward: string) =>
   `${area}${district} ${inward}`.toUpperCase();
 
-function inventPostcode(state: RewriteState, area: string, district: string): string {
+function inventPostcode(area: string, district: string): string {
   const list = INVENTED_POSTCODES[area.toUpperCase() as keyof typeof INVENTED_POSTCODES];
-  if (!list) return OUT_OF_AREA_POSTCODE;
-  const sameDistrict = list.find(
-    (p) => p.startsWith(`${area.toUpperCase()}${district.toUpperCase()} `) && !state.postcodesUsed.has(p),
+  return (
+    list?.find((p) => p.startsWith(`${area.toUpperCase()}${district.toUpperCase()} `)) ?? OUT_OF_AREA_POSTCODE
   );
-  const chosen =
-    sameDistrict ?? list.find((p) => !state.postcodesUsed.has(p)) ?? pick(list, state.count.postcode);
-  state.postcodesUsed.add(chosen);
-  return chosen;
 }
 
 /** Street suffixes that are not everyday words, matched in any case after a house number. */
@@ -381,7 +372,7 @@ export function rewriteDetails(text: string, state: RewriteState): string {
   });
   out = out.replace(RE_POSTCODE, (m, area: string, district: string, inward: string) => {
     const invented = remember(state, 'postcode', normalPostcode(area, district, inward), () =>
-      inventPostcode(state, area, district),
+      inventPostcode(area, district),
     );
     const spaced = /\s/.test(m) ? invented : invented.replace(' ', '');
     return m === m.toLowerCase() ? spaced.toLowerCase() : spaced;
