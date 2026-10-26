@@ -178,6 +178,27 @@ export function figuresIn(text: string): number[] {
   });
 }
 
+const RE_MAGNITUDE = /^\s*(?:million|billion|thousand|bn|m|k)(?![a-z])/i;
+
+/** Every figure of money in a text as written, with its magnitude ("£2 million"), normalised. */
+function figureExpressionsIn(text: string): string[] {
+  return Array.from(text.matchAll(new RegExp(RE_FIGURE.source, 'gi'))).map((m) =>
+    `${m[0]}${RE_MAGNITUDE.exec(text.slice(m.index + m[0].length))?.[0] ?? ''}`
+      .toLowerCase()
+      .replace(/\s+/g, ' '),
+  );
+}
+
+/** A normalised figure expression as a pattern for it alone: "£2" never matches inside "£2 million". */
+function figurePattern(figure: string): RegExp {
+  return new RegExp(
+    figure.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+') +
+      `(?![a-z0-9]|[.,]\\d)(?!${RE_MAGNITUDE.source.slice(1)})`,
+    'i',
+  );
+}
+
+/** The questions a reply asks, one per sentence that asks. */
 export function questionsIn(text: string): string[] {
   return sentencesOf(text).filter(isQuestion).flatMap(askParts);
 }
@@ -1225,10 +1246,16 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `"${mechanics}" tells the customer the desk's own mechanics: never say a job or case was opened or split, that something was flagged or passed on, or that someone will check whether we do ordinary work; say what happens next for them`,
       );
+    // A side question put on Ben's list ("I'll check and come back to you") is no hand-over: the
+    // ordinary reply around it keeps its tone (the sweep's s024 lost its reply here).
     const emoji = emojiProblem(
       text,
       safety ||
-        ctx.effects.some((e) => e.kind === 'escalate' || (e.kind === 'flag_human' && e.reason !== 'new_job')),
+        ctx.effects.some(
+          (e) =>
+            e.kind === 'escalate' ||
+            (e.kind === 'flag_human' && (e.reason === 'customer_request' || e.reason === 'other')),
+        ),
       rulesOf(c).emoji,
     );
     if (emoji) return refuse(emoji);
@@ -1260,10 +1287,16 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       text.replace(/\s+/g, ' '),
     );
     const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
-    // A figure an approved entry states ("£2 million public liability") is the business's own, cited
-    // or not: only a price the quote did not give is refused (the sweep's s024).
-    const approvedPence = new Set(known.flatMap((entry) => figuresIn(entry.words)));
-    const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p) && !approvedPence.has(p));
+    // A figure an approved entry states, exactly as it states it ("£2 million"), is the business's
+    // own, cited or not: only a price the quote did not give is refused (the sweep's s024). "£2" or
+    // "£2M" for an approved "£2 million" is still a figure of the model's own.
+    const approvedFigures = new Set(known.flatMap((entry) => figureExpressionsIn(entry.words)));
+    const figures = figuresIn(
+      figureExpressionsIn(checked).reduce(
+        (rest, figure) => (approvedFigures.has(figure) ? rest.replace(figurePattern(figure), ' ') : rest),
+        checked,
+      ),
+    ).filter((p) => !ctx.state.quotePence.includes(p));
     if (figures.length)
       return refuse(
         'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',

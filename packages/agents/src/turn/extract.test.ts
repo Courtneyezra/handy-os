@@ -135,7 +135,7 @@ describe('the extraction schema', () => {
     const user = renderExtraction(c, 'tap_replacement', new Map());
     expect(user).toMatch(/under_sink_access: Clear access under the sink; true or false/);
     expect(user).toMatch(
-      /tap_type: Mixer, pillar or monobloc; one of the listed values \(mixer, pillar, monobloc\)/,
+      /tap_type: Mixer, pillar, monobloc or bib \(outside\) tap; one of the listed values \(mixer, pillar, monobloc, bib, other, not_known\)/,
     );
     expect(user).toMatch(/- urgent \(flag\)/);
     // job_type follows the system prompt's rule, not the tap category's "Which tap" label.
