@@ -589,6 +589,7 @@ async function preparePlay(
         where e.business_id=$1 and e.resolved_at is null and e.kind='held' and (
           e.conversation_id in (select id from conversations where business_id=$1 and party_id=$2)
           or e.job_id in (select id from jobs where business_id=$1 and customer_party_id=$2))
+        and e.context->'recovery'->>'itemId' is not null
         order by e.raised_at limit 1`,
       [business.businessId, partyId],
     );
@@ -597,7 +598,7 @@ async function preparePlay(
       'resolveException',
       'operator',
       { exceptionId: card.public_key },
-      { resolution: 'approved', note },
+      { resolution: 'cleared', note },
     );
   }
 

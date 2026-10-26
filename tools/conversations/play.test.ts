@@ -486,3 +486,16 @@ it('plays the out-of-hours callback and claimed-job adversarial scenarios', asyn
   expect(json.scenarios.map((scenario) => scenario.status)).toEqual(['passed', 'passed']);
   expect(exit).toBe(0);
 }, 180_000);
+
+it('releases the held question rather than its older call task', async () => {
+  const root = place('held-question');
+  const exit = await conversationsMain(['--fake', '--only', '155'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  expect(json.scenarios).toHaveLength(1);
+  expect(json.scenarios[0]!.status).toBe('passed');
+  expect(exit).toBe(0);
+}, 180_000);
