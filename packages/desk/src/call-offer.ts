@@ -647,6 +647,14 @@ export function pickedSlot(
   now: Date = new Date(),
 ): CallSlot | null {
   if (!allSlots.length) return null;
+  if (
+    /\b(?:before|after|until|by|not|next|week|january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(
+      text,
+    ) ||
+    /\d[/-]\d|\b\d{1,2}(?:st|nd|rd|th)\b/i.test(text) ||
+    /\d/.test(callTimeWords(text).replace(RE_TIME, ''))
+  )
+    return null;
   const slots = slotsOnNamedDay(text, allSlots, now);
   const times = timesIn(text);
   if (!times.length && /\b(?:morning|afternoon|evening)\b/i.test(text) && RE_DAY.test(text)) {

@@ -28,8 +28,6 @@ describe('the call reply', () => {
     await readCallReply(client, { text, thread: thread(text), offered: 'now' });
     const [call] = client.calls;
     expect(call?.system).toBe(CALL_REPLY_SYSTEM);
-    expect(CALL_REPLY_SYSTEM).toContain('A customer who asks us to ring them is always now');
-    expect(CALL_REPLY_SYSTEM).toContain('Job information alone is never a call request');
     expect(JSON.parse(call!.user)).toEqual({
       offer: 'now: we offered to ring them now',
       thread: thread(text),
@@ -82,7 +80,8 @@ describe('the call reply', () => {
 
   it.each([
     ['Yes ring me after I finish dinner', 'later'],
-    ['Give me a buzz. Found the stopcock', 'later'],
+    ['Give me a buzz. Found the stopcock', 'now'],
+    ['Can you ring me tomorrow afternoon?', 'later'],
     ["Yes please, it's not a good time", null],
     ['The leak is around the base', null],
   ] as const)('never rings on a guess when the model cannot read %j', async (text, kind) => {

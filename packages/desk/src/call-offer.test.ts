@@ -640,6 +640,21 @@ describe('what a reply does to the offer', () => {
     expect(pickedSlot('the second one', offer.slots)).toBeNull();
   });
 
+  it.each([
+    'before 3pm',
+    'before 11am',
+    'after 11am',
+    'until 11am',
+    'by 11am',
+    'not 11am',
+    'Tuesday next week',
+    'Tuesday 6 October at 11am',
+    'Tuesday 6th at 11am',
+  ])('hands unsupported time qualifiers to a person: %s', (time) => {
+    expect(pickedSlot(time, offer.slots, TUESDAY)).toBeNull();
+    expect(offerAnswerOf(read('at_time', time), time, offer, TUESDAY)).toEqual({ kind: 'another_time' });
+  });
+
   it('picks a slot only on the day the customer names', () => {
     const at = (time: string) => offerAnswerOf(read('at_time', time), time, offer, TUESDAY);
     for (const said of ['Wednesday at 11am', 'tomorrow at 11am', 'Thursday at 1pm', '4pm'])

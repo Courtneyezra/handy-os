@@ -407,6 +407,25 @@ describe('production call-first', () => {
     expect(client.calls.filter((call) => call.role !== 'router')).toEqual([]);
   });
 
+  it('asks when suits and holds a callback when an emergency call defers and the model fails', async () => {
+    const phone = `+447700900${n++}`;
+    const arrived = await write(phone, 'Emergency: water is pouring out and I cannot stop it.');
+    await work(new FakeModelClient({ router: () => routerReading() }));
+    const before = voice.placed.length;
+    await write(phone, 'Can you ring me tomorrow afternoon?');
+    await work(
+      new FakeModelClient({
+        router: (call) => (callReplySource(call) !== null ? { error: 'provider down' } : routerReading()),
+      }),
+    );
+    expect(voice.placed.slice(before)).toEqual([]);
+    expect(providers.messaging.sent.filter((message) => message.to === phone).at(-1)?.body).toContain(
+      'When would suit you for a quick call?',
+    );
+    const stored = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId));
+    expect(stored?.file.held.some((item) => item.exception === 'callback')).toBe(true);
+  });
+
   it('pushes an emergency outside normal hours to ring us, and rings Ben only when they ask us to ring (rulings 256, 279)', async () => {
     const previous = at;
     at = new Date('2026-10-06T21:00:00Z');
@@ -424,8 +443,12 @@ describe('production call-first', () => {
         (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))?.file
           .callOffer,
       ).toMatchObject({ state: 'offered', emergency: true });
-      await write(phone, 'Yes please ring me');
-      await work(client);
+      await write(phone, 'Give me a buzz. Found the stopcock');
+      await work(
+        new FakeModelClient({
+          router: (call) => (callReplySource(call) !== null ? { error: 'provider down' } : routerReading()),
+        }),
+      );
       expect(voice.placed.slice(before)).toMatchObject([{ to: '+441632960811', from: '+447700900996' }]);
       expect(
         (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, arrived.partyId)))?.file

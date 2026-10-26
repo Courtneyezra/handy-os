@@ -652,10 +652,13 @@ export class Desk implements DeskLike {
     }
     let a = opts.answer;
     if (offer?.state === 'offered' && a && a.kind !== 'declined') {
-      const humanCallback = async (why: string) => {
+      const holdCallback = (why: string) => {
         const open = file.held.find((item) => item.exception === 'callback');
         if (open) noteOnItem(file, open.id, { note: `call requested: ${turn.body}` });
         else this.holdFor(file, 'callback', `callback: ${why}`, { turn, asked: turn.body });
+      };
+      const humanCallback = async (why: string) => {
+        holdCallback(why);
         recordDeclined(offer, at, 'callback handed to a person', turn.id);
         return { line: await this.line('callback_to_ben'), pending: null, note: why };
       };
@@ -721,8 +724,10 @@ export class Desk implements DeskLike {
         }
         return timesAgain(`a call now could not ring (${rung.detail})`);
       }
-      if (a.kind === 'later')
+      if (a.kind === 'later') {
+        holdCallback('the customer requested a call time to arrange');
         return timesAgain(`the customer requested a call time to arrange: ${turn.body.trim()}`);
+      }
       return timesAgain(
         !canRing
           ? 'a yes to the call when no call can ring now'
@@ -4699,9 +4704,8 @@ export class Desk implements DeskLike {
         ctx,
         standing ? callOfferedAs(standing) : 'none',
       );
-      // In an emergency a "ring me" the model could not read rings now rather than waiting on a time.
       const requested = offerAnswerOf(
-        read.by === 'fallback' && asksForCall(turn.body) ? { kind: 'now', time: '' } : read.reply,
+        read.reply,
         turn.body,
         { slots: candidates.ok ? candidates.slots : [], nowOffered: true, slotMenuShown: true },
         at,

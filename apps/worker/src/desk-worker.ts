@@ -54,6 +54,7 @@ import {
   emergencyDelivery,
   bookedLineText,
   type EnquiryLocation,
+  pickLineText,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
 import { systemActor } from '@handy-os/contracts';
@@ -420,15 +421,13 @@ export async function workDeskQueue(
     if (!asksForCall(source.body)) return;
     const at = deps.now?.() ?? new Date();
     const slots = await withBusiness(db, context, (scope) => nextCallbackSlots(scope, at, 80));
-    // The model reads when they asked to be rung (`readCallReply`); in an emergency a "ring me" it
-    // could not read rings now rather than waiting on a time.
     const read = await readCallReply(client, {
       text: source.body,
       thread: `>> customer: ${source.body}`,
       offered: 'none',
     });
     const answer = offerAnswerOf(
-      read.by === 'fallback' ? { kind: 'now', time: '' } : read.reply,
+      read.reply,
       source.body,
       { slots, nowOffered: true, slotMenuShown: true },
       at,
@@ -503,6 +502,40 @@ export async function workDeskQueue(
           at: deps.now?.() ?? new Date(),
         });
       });
+    if (answer?.kind === 'later') {
+      const [conversation] = await withBusiness(db, context, (scope) =>
+        scope.tx
+          .select({ partyId: schema.conversations.partyId })
+          .from(schema.conversations)
+          .where(
+            and(
+              eq(schema.conversations.businessId, scope.businessId),
+              eq(schema.conversations.id, source.conversationId),
+            ),
+          ),
+      );
+      if (!conversation?.partyId) throw new Error('the callback conversation has no customer');
+      await sendMessage(
+        db,
+        context,
+        {
+          sender: 'system.case_router',
+          approver: systemActor('case_router'),
+          toPartyId: conversation.partyId,
+          preparedThrough: await withBusiness(db, context, (scope) =>
+            customerInputSequence(scope, conversation.partyId!),
+          ),
+          channel: emergencyDelivery({ channel: source.channel, advice: '' }).channel,
+          body: pickLineText([], false),
+          idempotencyKey: `emergency_callback:${turnId}:pick`,
+        },
+        {
+          providers: deps.providers,
+          now: deps.now,
+          ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+        },
+      );
+    }
   };
   const queueDeps: QueueDeps = {
     classifyCommunication: (turnId, claim) =>

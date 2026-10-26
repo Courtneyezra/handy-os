@@ -45,6 +45,9 @@ const OFFER_WORDS: Record<CallOfferedAs, string> = {
 /** Words without which a turn cannot ask us to ring: with no offer standing, a turn without them is no answer and the model is not asked. */
 const RE_CALL_WORD = /\b(?:call\w*|ring\w*|rung|phon\w*|bell|buzz|talk\w*|speak\w*|chat)\b/i;
 
+const RE_DEFERRED_CALL =
+  /\b(?:tomorrow|later|after|tonight|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b\d{1,2}(?:[:.]\d{2}|\s*(?:am|pm)\b)|\b(?:at|around|about)\s+\d{1,2}\b/i;
+
 const squashed = (text: string) => text.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
 
 export interface CallReplyRead {
@@ -58,7 +61,7 @@ export interface CallReplyRead {
  * The reply read once. A plain yes or no is read in code; with no offer standing a turn without a
  * word about a call is no answer; anything else goes to the model. The time it gives must be the
  * customer's own words, or it is dropped. When the model cannot read it, an explicit "ring me" is
- * never lost and never rung on a guess: it asks when suits. A customer who asks us to ring them is
+ * never lost: time or deferral words ask when suits, otherwise it rings now. A customer who asks us to ring them is
  * rung even where the model read no answer (ruling 270).
  */
 export async function readCallReply(
@@ -104,5 +107,9 @@ export async function readCallReply(
   } catch (error) {
     rethrowObsoleteWork(error);
   }
-  return { reply: asked ? { kind: 'later', time: '' } : null, by: 'fallback', call };
+  return {
+    reply: asked ? { kind: RE_DEFERRED_CALL.test(input.text) ? 'later' : 'now', time: '' } : null,
+    by: 'fallback',
+    call,
+  };
 }
