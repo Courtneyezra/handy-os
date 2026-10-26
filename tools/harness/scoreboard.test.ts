@@ -35,6 +35,7 @@ const turn = (
   action: null,
   replies,
   router: [],
+  desk: [],
   judge: null,
   checks,
   error: null,
@@ -501,6 +502,7 @@ it('reports gateway failures without an inherited direct standby on every text r
     const schema = z.object({ answer: z.string() });
     const structured = await client.structured({
       role: 'router',
+      effort: 'low',
       model: 'claude-haiku-4-5',
       system: 's',
       user: 'u',
