@@ -643,8 +643,10 @@ export async function leadDeskTurn(
     RE_QUOTE_PROMISE.test(result.reply.text);
   const text = undrafted || unbacked ? withoutQuotePromise(result.reply.text) : result.reply.text;
   if (!template && !text) {
-    hooks.log('lead agent: the reply only said the quote would follow, and the draft waits for Ben');
-    return { result, sent: null, held, note: 'lead agent: the draft waits for Ben; nothing else to say' };
+    const why =
+      'the quote promise was removed: the case moved back to scoping or the draft could not proceed, and nothing else was said';
+    hooks.hold('lead_turn_failed', why, true);
+    return { result, sent: null, held: true, note: `lead agent: ${why}` };
   }
   const words = template ? filled(template.id, template.variables) : text;
   const rendered = template ? null : render(channel, words, { name: party.name });

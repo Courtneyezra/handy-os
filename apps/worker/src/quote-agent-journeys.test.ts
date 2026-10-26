@@ -7,6 +7,8 @@
  * business switched to the quote agent, the queue's offer chain and redraft, the price writer, the
  * offer answer and the quote link through the outbound gate.
  */
+import { recordFact } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -447,6 +449,75 @@ describe('the WP5 journeys on the quote agent door', () => {
       ),
     ).toEqual([{ type: 'offer.start' }]);
   });
+
+  it.each(['not_known', 'other'])(
+    'offers a draft with an open wall type (%s) as an assumption',
+    async (value) => {
+      const jobId = await addTestJob(t.db, business, {
+        customerPartyId: business.parties.customer,
+        postcode: 'NG9 1AA',
+        skills: ['mixed-repair'],
+        location: milesNorth(2),
+        priced: false,
+      });
+      const { file, turn } = openConversation({
+        text: 'Please put up shelves, I cannot tell the wall type',
+        at: NOW.toISOString(),
+      });
+      for (const [key, factValue] of [
+        ['category', 'shelving'],
+        ['wall_type', value],
+      ])
+        expect(
+          recordFact(file, {
+            key: key!,
+            value: factValue!,
+            source: { kind: 'thread', turnId: turn.id },
+            by: 'agent:lead',
+            confidence: 0.95,
+          }).ok,
+        ).toBe(true);
+      await withBusiness(t.db, business, (scope) =>
+        setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', systemActor('test')),
+      );
+      const drafted = await draftScopedQuote(
+        t.db,
+        business,
+        {
+          jobId,
+          caseFile: file,
+          lines: [{ lineId: 'shelves', title: 'Put up shelves', category: 'shelving' }],
+          gate: { redraftOf: null, answers: [] },
+        },
+        {
+          llm: createFakeModel(),
+          runner: createFakeRunner(async () => {}),
+          quoteAgent: {
+            client: new FakeModelClient({
+              specialist: () => ({
+                ...FIRST,
+                open_questions: [{ question: 'What is the wall type?', impact: 'high', field: 'wall_type' }],
+              }),
+            }),
+            now: () => NOW,
+          },
+        },
+      );
+      expect(drafted.awaitingAnswers).toBe(false);
+      const versionId = drafted.versionId;
+      const stored = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, versionId));
+      expect(stored!.openQuestions[0]!.impact).toBe('medium');
+      expect(stored!.lines[0]!.assumptions).toContain(
+        'Still to confirm: What is the wall type? The handyman checks this on arrival.',
+      );
+      expect(
+        await t.admin<{ type: string }>(
+          "select type from queue.jobs where business_id = $1 and type = 'offer.start' and payload->>'versionId' = $2",
+          [business.businessId, versionId],
+        ),
+      ).toEqual([{ type: 'offer.start' }]);
+    },
+  );
 
   it('keeps stored gate questions when a failed replay falls back to the engine', async () => {
     const jobId = await addTestJob(t.db, business, {
