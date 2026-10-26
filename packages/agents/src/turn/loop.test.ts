@@ -482,12 +482,12 @@ describe('the lead turn loop', () => {
     const spent = renderCase(fence(false), 'inbound', configFor('chat_scoping'));
     expect(spent).toMatch(/Scoping still needs: nothing the gate asks for\..*ask for the postcode/);
     expect(spent).toMatch(
-      /No photo came after the one ask, so we quote these from what they told us.*post_condition \(Whether the posts are sound\)\. Do not wait for the photo.*remind them once, lightly, in the reply that asks for the postcode/,
+      /We asked and no photo came, so we quote these from what they told us.*post_condition \(Whether the posts are sound\)\. Do not wait for a photo.*remind them once, lightly, in the reply that asks for the postcode/,
     );
     // A photo did come: the agent looks at it, and the field is still asked for.
     const sent = renderCase(fence(true), 'inbound', configFor('chat_scoping'));
     expect(sent).toMatch(/Scoping still needs, before the postcode .*post_condition/);
-    expect(sent).not.toMatch(/No photo came after the one ask/);
+    expect(sent).not.toMatch(/We asked and no photo came/);
   });
 
   // Golden conversation 01 (23 Oct 2026): the jobs described and one reply sent, the agent put a

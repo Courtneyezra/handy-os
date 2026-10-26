@@ -272,6 +272,20 @@ export function photoAskSpent(thread: readonly Pick<LeadMessage, 'from' | 'text'
 }
 
 /**
+ * Whether what we asked about the job has run its course, so a field the taxonomy settles by a
+ * photo is taken from the description (`photoAskSpent` in @handy-os/domain's gate): the one photo
+ * or video ask is spent, or, with the postcode in, a question we reminded them of went unanswered
+ * (the first live run of golden conversation 166, 26 Oct 2026: the posts were asked about in words,
+ * reminded, then left, and a first photo ask after the postcode held up the quote).
+ */
+export function evidenceAskSpent(leadCase: Pick<LeadCase, 'thread' | 'brief'>): boolean {
+  if (photoAskSpent(leadCase.thread)) return true;
+  if (!leadCase.brief.fields.postcode) return false;
+  // Settled or not: a question they were reminded of and wrote past stays asked.
+  return letGoQuestionsOf({ ...leadCase, settledQuestions: [] }, (q) => isCallInvitation(q)).length > 0;
+}
+
+/**
  * Whether the call is still to be offered on this case (rulings 250, 266): call-first is on, the case
  * is being scoped, and nothing bars the offer. A photo or video ask waits until the offer is turned
  * down or left unanswered, so evidence intake never goes ahead of the call.
@@ -483,7 +497,7 @@ function scopingVerdict(
     category: brief.category,
     fields,
     questionsAsked: 0,
-    photoAskSpent: thread ? photoAskSpent(thread) : false,
+    photoAskSpent: thread ? evidenceAskSpent({ brief, thread }) : false,
   });
 }
 
@@ -1167,11 +1181,15 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         'several jobs get the call first (ruling 270): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
       );
     const mediaAsks = mediaAsksIn(c.thread);
+    if (media && !mediaAsks && evidenceAskSpent(c))
+      return refuse(
+        'a first photo ask now would hold up the quote: the postcode is in and what they did not answer is quoted from their description; carry on to the quote',
+      );
     if (media && mediaAsks >= 2)
       return refuse(
         'the photo was asked for and reminded once: never ask for it again; carry on from what they told you',
       );
-    if (media && mediaAsks === 1 && (!photoAskSpent(c.thread) || scopingStillNeeded(c).length))
+    if (media && mediaAsks === 1 && (!evidenceAskSpent(c) || scopingStillNeeded(c).length))
       return refuse(
         'remind them about the photo at most once, in the reply that asks for the postcode once scoping needs nothing else and no photo came',
       );

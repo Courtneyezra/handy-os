@@ -87,16 +87,18 @@ function listedJobsBlock(c: LeadCase): string[] {
     ...(c.state === 'chat_scoping' && c.brief.category && !c.brief.reopened?.fields.length
       ? [
           needed.length
-            ? `Scoping still needs, before the postcode (ask the most useful one at a time; a photo or the thread may already settle some): ${needed.map((f) => `${f.key} (${f.label})`).join('; ')}`
+            ? `Scoping still needs, before the postcode (ask the most useful one at a time; a photo or the thread may already settle some): ${needed.map((f) => `${f.key} (${f.label}${f.evidence === 'photo' ? '; settled by a photo: make it the one photo or video ask, not a question in words' : ''})`).join('; ')}`
             : `Scoping still needs: nothing the gate asks for. ${HIDDEN_DETAIL} Then ask for the postcode if it is not in the conversation; otherwise move the case to ready.`,
         ]
       : []),
     ...(described.length
       ? [
-          `No photo came after the one ask, so we quote these from what they told us, and the quote says so: ${described.map((f) => `${f.key} (${f.label})`).join('; ')}. Do not wait for the photo; carry on with what scoping still needs. ${
-            mediaAsksIn(c.thread) > 1
-              ? 'You have reminded them once already: never mention the photo again.'
-              : 'Unless they hesitated or said no, you may remind them once, lightly, in the reply that asks for the postcode.'
+          `We asked and no photo came, so we quote these from what they told us, and the quote says so: ${described.map((f) => `${f.key} (${f.label})`).join('; ')}. Do not wait for a photo; carry on with what scoping still needs. ${
+            mediaAsksIn(c.thread) === 0
+              ? 'Do not start a photo ask now.'
+              : mediaAsksIn(c.thread) > 1
+                ? 'You have reminded them once already: never mention the photo again.'
+                : 'Unless they hesitated or said no, you may remind them once, lightly, in the reply that asks for the postcode.'
           }`,
         ]
       : []),

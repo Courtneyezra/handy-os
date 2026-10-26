@@ -104,8 +104,10 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   without one, and is not promising one, which is waited for as answer 19 has it), the gate takes
   each field it settles by a photo from the description (`fromDescription` in @handy-os/domain), and
   every line of the draft says so as an assumption the handyman checks on arrival
-  (`fromDescriptionAssumptions`). `send_message` allows one light reminder, only in the reply that
-  asks for the postcode once scoping needs nothing else, and never a second. Proved by
+  (`fromDescriptionAssumptions`). The same holds once the postcode is in and a question we reminded
+  them of went unanswered (`evidenceAskSpent`), and a first photo ask is then refused, as it would
+  hold up the quote. `send_message` allows one light reminder, only in the reply that asks for the
+  postcode once scoping needs nothing else, and never a second. Proved by
   `src/tools/lead/tools.test.ts`, `src/turn/desk-case.test.ts` and golden conversation 166.
 
 The live quote suite (`pnpm evals:gate --suite quote --mode live`) runs it under the spend guard.

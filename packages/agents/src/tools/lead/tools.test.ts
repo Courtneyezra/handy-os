@@ -22,6 +22,7 @@ import {
   caseQuestionBudget,
   figuresIn,
   knowledgeFor,
+  evidenceAskSpent,
   morningCallInvitation,
   photoAskSpent,
   questionsIn,
@@ -2280,6 +2281,43 @@ describe('the one photo ask', () => {
         ),
       ),
     ).toBe(true);
+  });
+
+  // Golden conversation 166's first live run (26 Oct 2026): the posts were asked about in words,
+  // reminded, never answered; then, with the postcode in, a first photo ask held up the quote.
+  it('treats a reminded question left unanswered as spent once the postcode is in, and refuses a late first photo ask', async () => {
+    const posts = 'Are the posts either side of the gap still solid, or are any loose or rotten?';
+    const words = thread(
+      ['customer', 'One 5ft fence panel blew down, I have a new one'],
+      ['agent', `No worries. ${posts}`],
+      ['customer', 'its just a standard install, there is a side gate'],
+      ['agent', `Just checking, ${posts.charAt(0).toLowerCase()}${posts.slice(1)}`],
+      ['customer', 'NG5 1AB'],
+    );
+    const fields = {
+      job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 },
+      panel_count: { value: 1, confidence: 0.95, evidence: 1 },
+      panel_height_ft: { value: 5, confidence: 0.95, evidence: 1 },
+      side_access: { value: true, confidence: 0.95, evidence: 3 },
+      customer_supplies_panels: { value: true, confidence: 0.95, evidence: 1 },
+    };
+    const brief = (withPostcode: boolean): LeadCase['brief'] => ({
+      category: 'fence_repair',
+      fields: withPostcode
+        ? { ...fields, postcode: { value: 'NG5 1AB', confidence: 0.95, evidence: 5 } }
+        : fields,
+      questions: [],
+    });
+    expect(evidenceAskSpent({ thread: words, brief: brief(true) })).toBe(true);
+    // Without the postcode, scoping carries on as it was.
+    expect(evidenceAskSpent({ thread: words, brief: brief(false) })).toBe(false);
+    expect(scopingStillNeeded(leadCase({ thread: words, brief: brief(true) }))).toEqual([]);
+    const ctx = toolContext(leadCase({ callOffered: true, thread: words, brief: brief(true) }));
+    const late =
+      'Thanks. If you can send a quick photo of the gap showing the posts, that will help me price it.';
+    expect((await runLeadTool('send_message', { text: late, template: null }, ALL, ctx)).refused).toMatch(
+      /would hold up the quote/,
+    );
   });
 
   it('allows one reminder, only in the reply that asks for the postcode once scoping is done', async () => {

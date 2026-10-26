@@ -25,7 +25,7 @@ import {
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import { invalidatedJobFields, listedJobs, type GateBriefInput } from '@handy-os/domain';
 import {
-  photoAskSpent,
+  evidenceAskSpent,
   questionAfterPostcode,
   scopedFromDescription,
   scopingQuestionsIn,
@@ -201,7 +201,7 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
     questionsAsked: leadCase.questionsAsked,
     benMarkedScoped: leadCase.benMarkedScoped ?? false,
     reopened: leadCase.brief.reopened ?? null,
-    photoAskSpent: photoAskSpent(leadCase.thread),
+    photoAskSpent: evidenceAskSpent(leadCase),
   };
 }
 
