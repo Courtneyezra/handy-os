@@ -32,6 +32,7 @@ import {
   RE_DATE_TIME_DURATION,
   RE_FIGURE,
   asksForCall,
+  contentWords,
   internalMechanicsMatch,
   isQuestion,
   isSafetyLine,
@@ -47,6 +48,7 @@ import {
   requiredFields,
   transition as jobTransition,
   type GateMissingField,
+  type GateResult,
 } from '@handy-os/domain';
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
@@ -73,6 +75,7 @@ import type {
   EscalationReason,
   FlagReason,
   LeadCase,
+  LeadMessage,
   LeadToolContext,
   LeadToolDef,
   ToolRun,
@@ -245,6 +248,56 @@ export function customerAskedForCall(leadCase: Pick<LeadCase, 'requests' | 'thre
 /** A sentence asking the customer for a photo or a video. */
 export const RE_MEDIA_ASK =
   /\b(?:send|share|snap|take|grab|pop|attach|upload)\b[^.?!\n]*\b(?:photos?|pictures?|pics?|images?|videos?)\b|\b(?:photos?|pictures?|pics?|videos?)\b[^.?!\n]*\b(?:would help|will help|that'?d help)\b/i;
+
+/** Words a field's label uses to frame the question, not to name what it is about. */
+const FRAMING_WORDS: ReadonlySet<string> = new Set(['whether', 'which', 'what']);
+
+/** A customer saying photos or a video are on their way ("I'll send one tonight", "will do later"). */
+const RE_MEDIA_PROMISE =
+  /\b(?:i['’]?ll|i will|gonna|going to)\s+(?:send|share|attach|upload|get|grab|take|snap)\s+(?:(?:you|a|an|the|some|quick)\s+)*(?:photos?|pictures?|pics?|images?|videos?|snaps?)\b/i;
+const RE_MEDIA_ACCEPTANCE =
+  /^(?:will do|(?:i['’]?ll|i will) send (?:one|it|them))(?:\s+(?:later|tonight|tomorrow|in a bit))?[.!]*$/i;
+
+const RE_MEDIA_NEGATION = /\b(?:not|no|never|cannot|unable)\b|n['’]t\b/i;
+
+const isMediaAsk = (m: Pick<LeadMessage, 'from' | 'text'>) => m.from === 'agent' && RE_MEDIA_ASK.test(m.text);
+
+/** How many of our messages asked for a photo or a video: the ask, then at most one reminder. */
+export function mediaAsksIn(thread: readonly Pick<LeadMessage, 'from' | 'text'>[]): number {
+  return thread.filter(isMediaAsk).length;
+}
+
+/**
+ * Whether the one photo or video ask is spent: we asked for one, the customer has written since,
+ * and nothing they sent after the ask carries a photo or video. A promise that one is coming is
+ * waited for (answer 19) until they write again without it. The gate then takes a photo field
+ * from their description (`photoAskSpent` in @handy-os/domain's gate).
+ */
+export function photoAskSpent(thread: readonly Pick<LeadMessage, 'from' | 'text' | 'media'>[]): boolean {
+  const ask = thread.findIndex(isMediaAsk);
+  if (ask < 0) return false;
+  const replies = thread.slice(ask + 1).filter((m) => m.from === 'customer');
+  if (!replies.length || replies.some((m) => m.media.length > 0)) return false;
+  const reply = replies[replies.length - 1]!.text;
+  // Negation anywhere deliberately spends the ask; phrase-scoped checks risk blocking a quote on a refusal.
+  return (
+    RE_MEDIA_NEGATION.test(reply) || !(RE_MEDIA_PROMISE.test(reply) || RE_MEDIA_ACCEPTANCE.test(reply.trim()))
+  );
+}
+
+/**
+ * Whether what we asked about the job has run its course, so a field the taxonomy settles by a
+ * photo is taken from the description (`photoAskSpent` in @handy-os/domain's gate): the one photo
+ * or video ask is spent, or, with the postcode in, a question we reminded them of went unanswered
+ * (the first live run of golden conversation 166, 26 Oct 2026: the posts were asked about in words,
+ * reminded, then left, and a first photo ask after the postcode held up the quote).
+ */
+export function evidenceAskSpent(leadCase: Pick<LeadCase, 'thread' | 'brief'>): boolean {
+  if (photoAskSpent(leadCase.thread)) return true;
+  if (!leadCase.brief.fields.postcode) return false;
+  // Settled or not: a question they were reminded of and wrote past stays asked.
+  return letGoQuestionsOf({ ...leadCase, settledQuestions: [] }, (q) => isCallInvitation(q)).length > 0;
+}
 
 /**
  * Whether the call is still to be offered on this case (rulings 250, 266): call-first is on, the case
@@ -480,16 +533,37 @@ export function wordsOnlyOf(
 export function scopingStillNeeded(
   leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> & Partial<Pick<LeadCase, 'thread'>>,
 ): GateMissingField[] {
-  const { brief } = leadCase;
-  if (!brief.category || brief.reopened?.fields.length || leadCase.benMarkedScoped) return [];
+  const verdict = scopingVerdict(leadCase);
+  return verdict?.reason === 'fields_missing' ? verdict.missing : [];
+}
+
+/**
+ * The photo fields the gate takes from the customer's description, because no photo came after
+ * the one ask: the quote states each as an assumption. Empty while scoping has no category.
+ */
+export function scopedFromDescription(
+  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> & Partial<Pick<LeadCase, 'thread'>>,
+): GateMissingField[] {
+  return scopingVerdict(leadCase)?.fromDescription ?? [];
+}
+
+function scopingVerdict(
+  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> & Partial<Pick<LeadCase, 'thread'>>,
+): GateResult | null {
+  const { brief, thread } = leadCase;
+  if (!brief.category || brief.reopened?.fields.length || leadCase.benMarkedScoped) return null;
   const fields = Object.fromEntries(
     Object.entries(brief.fields).map(([key, f]) => {
-      const wordsOnly = leadCase.thread ? wordsOnlyOf(leadCase.thread, f.evidence) : undefined;
+      const wordsOnly = thread ? wordsOnlyOf(thread, f.evidence) : undefined;
       return [key, wordsOnly === undefined ? f : { ...f, wordsOnly }];
     }),
   );
-  const verdict = gate(GATE_TAXONOMY, { category: brief.category, fields, questionsAsked: 0 });
-  return verdict.reason === 'fields_missing' ? verdict.missing : [];
+  return gate(GATE_TAXONOMY, {
+    category: brief.category,
+    fields,
+    questionsAsked: 0,
+    photoAskSpent: thread ? evidenceAskSpent({ brief, thread }) : false,
+  });
 }
 
 const RE_POSTCODE_ASK = /\bpost\s?code\b/i;
@@ -1182,6 +1256,30 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (media && (await callStillToCome(ctx)))
       return refuse(
         'several jobs get the call first (ruling 270): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
+      );
+    const mediaAsks = mediaAsksIn(c.thread);
+    if (media && !mediaAsks && evidenceAskSpent(c))
+      return refuse(
+        'a first photo ask now would hold up the quote: the postcode is in and what they did not answer is quoted from their description; carry on to the quote',
+      );
+    // Golden conversation 166's third live run (26 Oct 2026): after the postcode, the posts were
+    // asked about in words although the quote already took them from the description.
+    const reasked = scopedFromDescription(c).find((f) => {
+      // A label's "whether" or "which" frames the field; it is not what a question asks about.
+      const about = new Set([...contentWords(f.label)].filter((w) => !FRAMING_WORDS.has(w)));
+      return about.size > 0 && questions.some((q) => [...about].every((w) => contentWords(q).has(w)));
+    });
+    if (reasked)
+      return refuse(
+        `${reasked.key} (${reasked.label}) is quoted from their description and the quote says so: never ask about it again, in words or for a photo`,
+      );
+    if (media && mediaAsks >= 2)
+      return refuse(
+        'the photo was asked for and reminded once: never ask for it again; carry on from what they told you',
+      );
+    if (media && mediaAsks === 1 && (!evidenceAskSpent(c) || scopingStillNeeded(c).length))
+      return refuse(
+        'remind them about the photo at most once, in the reply that asks for the postcode once scoping needs nothing else and no photo came',
       );
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),

@@ -305,9 +305,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   The [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns the one-reminder rule,
   question settlement and the guards on finishing scoping or promising a quote.
   The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
-  owns the configuration contract. Photos or a short video are invited once the job is described,
-  once, with a reason, and remain optional: a short narrated video where one suits the job (a leak, a
-  room to paint, several jobs in one room), a photo where a still is enough (answer 265).
+  owns the configuration contract. Photos and videos remain optional; the
+  [lead-agent media policy](packages/agents/README.md#the-quote-agent-wp5) owns requests, reminders
+  and quoting from the description when no media arrives.
   A clear photo enquiry can proceed without questions. A light timeframe question is asked once
   where useful and never blocks a draft. The [autonomy ladder guide](packages/agents/README.md#the-lead-agent-wp3)
   describes which agent actions require Ben's approval; held replies appear on his exceptions queue
@@ -325,7 +325,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
 - **Error.** Send failures follow the [delivery recovery rules](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation).
   Unanswered open cases have a [customer waiting safety net](docs/comms-recovery.md#customer-waiting-safety-net)
-  on Ben’s desk. She is not shown an error code. A photo that did not arrive is asked for once, in plain words.
+  on Ben’s desk. She is not shown an error code. Missing photos follow the
+  [lead-agent media policy](packages/agents/README.md#the-quote-agent-wp5).
 - **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
   The mini preview may have to be the template's image, so the preview still shows on that send.
 - **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes
@@ -990,11 +991,8 @@ including its variables, retain their punctuation.
 - Each lead-agent reply bubble needs at least two letters or digits, except for an allowed emoji
   on its own. Short greetings such as "Hi" pass; a lone "x", punctuation or a wordless second
   bubble causes the whole reply to be refused before staging.
-- Once the job and roughly where it is are known, the lead agent asks once for a photo or a short
-  video of the spot to help price it, and never insists when the customer hesitates (ruling 3).
-  Where a call is offered (ruling 270), it comes first: on several jobs no photo or video is asked
-  for while the call is still to be offered, and the ask never rides on the offer itself; it comes
-  once the offer is turned down or left unanswered, or when no call is offered (rulings 250, 266, 270).
+- Photo and video requests, their ordering after a call offer, and quoting without media follow the
+  [lead-agent media policy](packages/agents/README.md#the-quote-agent-wp5).
 - One light detail from a photo, then move on (ruling 92). If an image or video turn is still
   waiting for a reply after five seconds, the desk can send one receipt acknowledgement before
   the answer. The receipt does not count as the answer; a prompt answer skips the separate receipt.

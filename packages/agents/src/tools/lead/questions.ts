@@ -49,7 +49,8 @@ export function askWords(text: string): Set<string> {
 
 const subjectWords = (text: string, job: string) => {
   const jobWords = askWords(job);
-  const words = askWords(text);
+  // "Just checking, ..." says it is a reminder; it is not what the question is about.
+  const words = askWords(text.replace(new RegExp(RE_REMINDER.source, 'gi'), ' '));
   return {
     property: new Set([...words].filter((word) => !jobWords.has(word))),
     item: new Set([...words].filter((word) => jobWords.has(word))),

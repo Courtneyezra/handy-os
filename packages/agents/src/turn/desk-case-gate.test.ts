@@ -28,9 +28,14 @@ const brief = (doorType: { confidence: number; evidence: number }): LeadBrief =>
   questions: [],
 });
 
+// The same thread before the customer answered the photo ask: it is not spent yet.
+const asking = door.slice(0, 4);
+
 describe('the gate over how a field was evidenced', () => {
   it('reads a photo field inferred from words as missing, and the same reading from a photo as met', () => {
-    const inferred = gateBriefOf(leadCase({ thread: door, brief: brief({ confidence: 0.75, evidence: 5 }) }));
+    const inferred = gateBriefOf(
+      leadCase({ thread: asking, brief: brief({ confidence: 0.75, evidence: 3 }) }),
+    );
     expect(inferred.fields.door_type).toMatchObject({ wordsOnly: true });
     expect(gate(GATE_TAXONOMY, inferred)).toMatchObject({
       verdict: 'fail',
@@ -39,12 +44,14 @@ describe('the gate over how a field was evidenced', () => {
 
     // The lead agent's own readout of what scoping still needs reads it the same way.
     expect(
-      scopingStillNeeded(leadCase({ thread: door, brief: brief({ confidence: 0.75, evidence: 5 }) })).map(
+      scopingStillNeeded(leadCase({ thread: asking, brief: brief({ confidence: 0.75, evidence: 3 }) })).map(
         (f) => f.key,
       ),
     ).toEqual(['door_type']);
 
-    const answered = gateBriefOf(leadCase({ thread: door, brief: brief({ confidence: 0.95, evidence: 5 }) }));
+    const answered = gateBriefOf(
+      leadCase({ thread: asking, brief: brief({ confidence: 0.95, evidence: 3 }) }),
+    );
     expect(gate(GATE_TAXONOMY, answered).verdict).toBe('pass');
 
     const photo = [
@@ -60,5 +67,18 @@ describe('the gate over how a field was evidenced', () => {
     const shown = gateBriefOf(leadCase({ thread: photo, brief: brief({ confidence: 0.75, evidence: 6 }) }));
     expect(shown.fields.door_type).toMatchObject({ wordsOnly: false });
     expect(gate(GATE_TAXONOMY, shown).verdict).toBe('pass');
+  });
+
+  // The local messaging bench (25 Oct 2026): once the one photo ask is answered without a photo,
+  // the description stands and the quote states it as an assumption, so scoping moves on.
+  it('takes the photo field from the description once the photo ask is answered without one', () => {
+    const c = leadCase({ thread: door, brief: brief({ confidence: 0.75, evidence: 5 }) });
+    const result = gate(GATE_TAXONOMY, gateBriefOf(c));
+    expect(result).toMatchObject({
+      verdict: 'pass',
+      missing: [],
+      fromDescription: [expect.objectContaining({ key: 'door_type', evidence: 'photo', confidence: 0.75 })],
+    });
+    expect(scopingStillNeeded(c)).toEqual([]);
   });
 });

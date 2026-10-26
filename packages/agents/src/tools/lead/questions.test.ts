@@ -253,6 +253,28 @@ describe('the questions still open', () => {
     ]);
   });
 
+  // Golden conversation 166's first live run (26 Oct 2026): the reminder of a question that names
+  // nothing of the job was read as a new question, so it was never let go.
+  it('reads "Just checking, ..." as a reminder when the question names nothing of the job', () => {
+    const posts = 'Are the posts either side of the gap still solid, or are any loose or rotten?';
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'One of my fence panels blew down'],
+        ['agent', posts],
+        ['customer', 'its just a standard install'],
+        ['agent', `Just checking, ${posts.charAt(0).toLowerCase()}${posts.slice(1)}`],
+        ['customer', 'NG5 1AB'],
+      ),
+      brief: {
+        category: 'fence_repair',
+        fields: { job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 } },
+        questions: [],
+      },
+    });
+    expect(unansweredQuestions(c)).toEqual([]);
+    expect(letGoQuestions(c)).toEqual([{ id: 'q2.1', message: 2, text: posts, asked: 2, lastAsked: 4 }]);
+  });
+
   it('requires the asked property in both matching and settlement', async () => {
     const c = leadCase({
       thread: thread(['customer', 'Fit shelves'], ['agent', 'How many shelves?']),

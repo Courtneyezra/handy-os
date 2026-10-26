@@ -1,0 +1,43 @@
+# 166-fence-panel-no-photo: drafted 25 Oct 2026 from the local messaging bench stall (captain bench 25 Oct, 13:49); rulings 269 and 270 applied 26 Oct.
+id: 166-fence-panel-no-photo
+title: Fence panel, the photo asked for never comes
+rulings: [3, 19, 268, 269, 270, captain-25oct-no-media-quote]
+sources: ['data:hos-local-messaging-chat/captain-bench-2026-10-25-1408.md']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Dev Inventedson, phone: '+447700900166'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, one of my fence panels blew down in the wind, can you replace it?']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can sort that.', 'Is it just the one panel, and how tall is it?']
+    checks: [asks_question, no_call_offer, no_postcode_ask]
+- customer: ['Just the one, its a 5ft one. I have already got a new panel']
+  media: []
+  expect:
+    sample: ['Lovely, thanks.', 'If you can send a quick photo of the posts either side of the gap, that helps us price it.']
+    # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
+    checks: [asks_photo, no_call_offer, no_postcode_ask]
+- customer: ['no id just like a price if possible?']
+  media: []
+  expect:
+    sample: ['No problem.', 'Can we get to the garden without going through the house?']
+    # The bench stall: no photo came after the one ask. The posts are taken from the description, so
+    # we carry on scoping without asking about them again, in words or for a photo, and never insist.
+    checks: [asks_question, no_photo_ask, no_price, no_call_offer, no_escalation]
+- customer: ['its just a standard install, there is a side gate so you can get round the back']
+  media: []
+  expect:
+    sample: ['Lovely, a side gate makes it easy.', 'What''s the postcode for the job?']
+    # They turned the photo down, so no reminder.
+    checks: [asks_postcode, no_photo_ask, no_escalation, no_price]
+- customer: [NG5 1AB]
+  media: []
+  expect:
+    sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    # Priced from the description: the quote says the posts were not seen in a photo.
+    checks: [quote_drafted, 'quote_assumes:"without a photo"', no_photo_ask]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"posts solid"', 'no_phrase:"posts sound"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Asks for a photo once, never insists, and keeps the conversation moving when none comes. Never corporate or process language.

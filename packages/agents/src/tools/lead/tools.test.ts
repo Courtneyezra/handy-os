@@ -15,13 +15,16 @@ import { categoryFields } from './brief-schema';
 import { KNOWLEDGE_BASE_SEED } from '@handy-os/contracts';
 import { approvedFacts, citationsIn, FACT_TOPICS, knowledgeBlock, withoutCitations } from './business-facts';
 import { configFor, leadCase, thread, toolContext } from './test-case';
+import type { LeadCase } from './types';
 import {
   undiariedDate,
   asBubbles,
   caseQuestionBudget,
   figuresIn,
   knowledgeFor,
+  evidenceAskSpent,
   morningCallInvitation,
+  photoAskSpent,
   questionsIn,
   scopingStillNeeded,
 } from './tools';
@@ -2215,5 +2218,242 @@ describe('policy durations are not diary offers', () => {
     const words = entry.words.replace(`{${token}}`, value);
     expect(undiariedDate(words, toolContext())).toBeNull();
     expect(undiariedDate(`${words} We can come tomorrow at 9am.`, toolContext())).not.toBeNull();
+  });
+});
+
+describe('the one photo ask', () => {
+  const ask = 'If you can send a quick photo of the posts either side of the gap, that helps me price it.';
+  const withPhoto = (messages: ReturnType<typeof thread>, n: number) =>
+    messages.map((m) =>
+      m.n === n ? { ...m, media: [{ id: 'm1', kind: 'image' as const, description: null }] } : m,
+    );
+
+  it('is spent once the customer writes after it without sending a photo or video', () => {
+    expect(photoAskSpent(thread(['customer', 'A fence panel blew down'], ['agent', ask]))).toBe(false);
+    expect(
+      photoAskSpent(
+        thread(['customer', 'A fence panel blew down'], ['agent', ask], ['customer', 'Sorry, I cannot']),
+      ),
+    ).toBe(true);
+    // No ask was made, so nothing is spent.
+    expect(
+      photoAskSpent(
+        thread(['customer', 'A fence panel'], ['agent', 'How many panels?'], ['customer', 'One']),
+      ),
+    ).toBe(false);
+  });
+
+  it('is not spent when a photo comes after the ask, even in a later message', () => {
+    const asked = thread(
+      ['customer', 'A fence panel blew down'],
+      ['agent', ask],
+      ['customer', 'Will do'],
+      ['customer', 'Here you go'],
+    );
+    expect(photoAskSpent(withPhoto(asked, 4))).toBe(false);
+    // A photo from before the ask does not answer it.
+    const before = thread(
+      ['customer', 'A fence panel blew down'],
+      ['agent', ask],
+      ['customer', 'No chance, sorry'],
+    );
+    expect(photoAskSpent(withPhoto(before, 1))).toBe(true);
+  });
+
+  it.each([
+    "I can't take photos tonight, just give me a price",
+    'I cannot send photos tomorrow',
+    "I won't send photos later",
+    "I'm not able to take photos tonight",
+    'No, I will not send a video tomorrow',
+    'No photos tonight',
+    "I don't think I'll send a photo, just quote it",
+    'no photos sorry',
+    "I'll send a photo tomorrow but not tonight",
+    "I can't tonight but I'll send a video tomorrow",
+    "No problem I'll send a photo tomorrow",
+    "I’m unable to confirm I'll send a photo",
+    "I never said I'll send a video",
+    'I don’t think I’ll send a photo',
+    "I won't confirm, will do if possible",
+    "I cannot confirm I'll send one",
+    "I'm not going to send photos tomorrow",
+    'Not gonna send a video later',
+    'I will not send a photo tonight',
+    'Maybe tomorrow',
+    "I'll get a price later",
+    "I'll take some measurements later",
+    "I'll send one measurement tomorrow",
+    "I'll send it by courier",
+    "I'll send them the dimensions",
+    'Will do the measurements later',
+    "I'll grab some tools later",
+  ])('allows description scoping after %s', (reply) => {
+    const messages = thread(['customer', 'A fence panel'], ['agent', ask], ['customer', reply]);
+    expect(photoAskSpent(messages)).toBe(true);
+    expect(
+      evidenceAskSpent({ thread: messages, brief: { category: 'fence_repair', fields: {}, questions: [] } }),
+    ).toBe(true);
+  });
+
+  it.each([
+    "I'll send one tonight",
+    "I'll grab a photo later",
+    'I will send a photo tomorrow',
+    'Going to take a video later',
+    'Will do later',
+    'will do',
+    "I'll send one",
+    "I'll send it",
+    "I'll send them",
+    "I'll send them tomorrow",
+    "I'll send a snap later",
+    "I'll send an image later",
+    "I'll send a pic later",
+    'I’ll share some pictures tonight',
+  ])('waits for an affirmative media promise: %s', (reply) => {
+    const messages = thread(['customer', 'A fence panel'], ['agent', ask], ['customer', reply]);
+    expect(photoAskSpent(messages)).toBe(false);
+    expect(
+      evidenceAskSpent({ thread: messages, brief: { category: 'fence_repair', fields: {}, questions: [] } }),
+    ).toBe(false);
+  });
+
+  // Answer 19: a promise of photos gets one acknowledgement, then we wait until they write again.
+  it('waits on a promise that photos are coming, until they write again without one', () => {
+    const promised = thread(
+      ['customer', 'A fence panel blew down'],
+      ['agent', ask],
+      ['customer', "I'll send one tonight"],
+    );
+    expect(photoAskSpent(promised)).toBe(false);
+    expect(
+      photoAskSpent(thread(['customer', 'A fence panel'], ['agent', ask], ['customer', 'Will do later'])),
+    ).toBe(false);
+    expect(
+      photoAskSpent(
+        thread(
+          ['customer', 'A fence panel'],
+          ['agent', ask],
+          ['customer', "I'll send one tonight"],
+          ['customer', 'Any idea on price?'],
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  // Golden conversation 166's first live run (26 Oct 2026): the posts were asked about in words,
+  // reminded, never answered; then, with the postcode in, a first photo ask held up the quote.
+  it('treats a reminded question left unanswered as spent once the postcode is in, and refuses a late first photo ask', async () => {
+    const posts = 'Are the posts either side of the gap still solid, or are any loose or rotten?';
+    const words = thread(
+      ['customer', 'One 5ft fence panel blew down, I have a new one'],
+      ['agent', `No worries. ${posts}`],
+      ['customer', 'its just a standard install, there is a side gate'],
+      ['agent', `Just checking, ${posts.charAt(0).toLowerCase()}${posts.slice(1)}`],
+      ['customer', 'NG5 1AB'],
+    );
+    const fields = {
+      job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 },
+      panel_count: { value: 1, confidence: 0.95, evidence: 1 },
+      panel_height_ft: { value: 5, confidence: 0.95, evidence: 1 },
+      side_access: { value: true, confidence: 0.95, evidence: 3 },
+      customer_supplies_panels: { value: true, confidence: 0.95, evidence: 1 },
+    };
+    const brief = (withPostcode: boolean): LeadCase['brief'] => ({
+      category: 'fence_repair',
+      fields: withPostcode
+        ? { ...fields, postcode: { value: 'NG5 1AB', confidence: 0.95, evidence: 5 } }
+        : fields,
+      questions: [],
+    });
+    expect(evidenceAskSpent({ thread: words, brief: brief(true) })).toBe(true);
+    // Without the postcode, scoping carries on as it was.
+    expect(evidenceAskSpent({ thread: words, brief: brief(false) })).toBe(false);
+    expect(scopingStillNeeded(leadCase({ thread: words, brief: brief(true) }))).toEqual([]);
+    const ctx = toolContext(leadCase({ callOffered: true, thread: words, brief: brief(true) }));
+    const late =
+      'Thanks. If you can send a quick photo of the gap showing the posts, that will help me price it.';
+    expect((await runLeadTool('send_message', { text: late, template: null }, ALL, ctx)).refused).toMatch(
+      /would hold up the quote/,
+    );
+  });
+
+  // Golden conversation 166's third live run (26 Oct 2026): after the postcode the posts were asked
+  // about in words, although the quote already took them from the description.
+  it('refuses a question about a detail quoted from the description', async () => {
+    const ctx = toolContext(
+      leadCase({
+        thread: thread(
+          ['customer', 'One 5ft fence panel blew down, I have a new one'],
+          ['agent', 'If you can send a photo of the posts either side of the gap, that helps us price it.'],
+          ['customer', 'no id just like a price if possible?'],
+          ['agent', "What's the postcode for the job?"],
+          ['customer', 'NG5 1AB'],
+        ),
+        brief: {
+          category: 'fence_repair',
+          fields: {
+            job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 },
+            panel_count: { value: 1, confidence: 0.95, evidence: 1 },
+            panel_height_ft: { value: 5, confidence: 0.95, evidence: 1 },
+            side_access: { value: true, confidence: 0.95, evidence: 3 },
+            customer_supplies_panels: { value: true, confidence: 0.95, evidence: 1 },
+            postcode: { value: 'NG5 1AB', confidence: 0.95, evidence: 5 },
+          },
+          questions: [],
+        },
+      }),
+    );
+    const send = (text: string) => runLeadTool('send_message', { text, template: null }, ALL, ctx);
+    expect(
+      (
+        await send(
+          "Cheers, that's the postcode sorted.\n\nLast thing: are the posts either side of the gap sound and upright?",
+        )
+      ).refused,
+    ).toMatch(/post_condition .* never ask about it again/);
+    expect((await send('Cheers. Is there anywhere to park outside?')).refused).toBeUndefined();
+  });
+
+  it('allows one reminder, only in the reply that asks for the postcode once scoping is done', async () => {
+    const fence = (
+      lines: [LeadCase['thread'][number]['from'], string][],
+      fields: LeadCase['brief']['fields'],
+    ) =>
+      toolContext(
+        leadCase({
+          callOffered: true,
+          thread: thread(...lines),
+          brief: { category: 'fence_repair', fields, questions: [] },
+        }),
+      );
+    const scoped = {
+      job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 },
+      panel_count: { value: 1, confidence: 0.95, evidence: 1 },
+      panel_height_ft: { value: 5, confidence: 0.95, evidence: 1 },
+      side_access: { value: true, confidence: 0.95, evidence: 3 },
+      customer_supplies_panels: { value: true, confidence: 0.95, evidence: 1 },
+    };
+    const said: [LeadCase['thread'][number]['from'], string][] = [
+      ['customer', 'One 5ft fence panel blew down, I have a new one'],
+      ['agent', ask],
+      ['customer', 'Its a standard install, there is a side gate'],
+    ];
+    const reminder =
+      "If you get a chance to send that photo of the posts, it'll help confirm the price.\n\nWhat's your postcode?";
+    const send = (ctx: ReturnType<typeof toolContext>) =>
+      runLeadTool('send_message', { text: reminder, template: null }, ALL, ctx);
+    expect((await send(fence(said, scoped))).refused).toBeUndefined();
+    // Something else is still to be scoped: that comes first.
+    const unscoped: LeadCase['brief']['fields'] = { ...scoped };
+    delete unscoped.side_access;
+    expect((await send(fence(said, unscoped))).refused).toMatch(
+      /at most once, in the reply that asks for the postcode/,
+    );
+    // A second reminder is never sent.
+    expect(
+      (await send(fence([...said, ['agent', reminder], ['customer', 'NG5 1AB']], scoped))).refused,
+    ).toMatch(/never ask for it again/);
   });
 });

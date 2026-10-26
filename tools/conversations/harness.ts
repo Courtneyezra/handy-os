@@ -745,9 +745,10 @@ async function preparePlay(
           category: string;
           price_basis: string;
           not_included: unknown;
+          assumptions: unknown;
           amount: number;
         }>(
-          `select quote_version_id, description, category, price_basis, not_included,
+          `select quote_version_id, description, category, price_basis, not_included, assumptions,
                   (labour_pence + materials_pence + adjustment_pence)::int as amount
              from quote_lines where business_id=$1 and quote_version_id = any($2::uuid[]) order by position`,
           [b, versions.map((v) => v.id)],
@@ -817,6 +818,7 @@ async function preparePlay(
               category: l.category,
               priceBasis: l.price_basis,
               notIncluded: Array.isArray(l.not_included) ? l.not_included.map(String) : [],
+              assumptions: Array.isArray(l.assumptions) ? l.assumptions.map(String) : [],
             })),
           }
         : null,

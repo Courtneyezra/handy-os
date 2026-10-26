@@ -20,6 +20,7 @@ import { rethrowObsoleteWork } from '../currentness';
  */
 import { z } from 'zod';
 import { jobListState } from './job-list';
+import { fromDescriptionAssumptions } from '../turn/desk-case';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
@@ -557,12 +558,30 @@ async function quoteThrough(
     if (candidates.length !== 1 || candidates[0]!.length !== 1)
       return failed(`Scoping assumptions cannot be associated unambiguously: ${supported.task}`);
   }
+  const described = deps.gatePassed ? fromDescriptionAssumptions(file) : [];
+  const describedLines = described.map((supported) => {
+    const taskWords = jobWords(supported.task ?? '');
+    const candidates = intakeLines.flatMap((line, index) => {
+      const words = jobWords(line.title);
+      return supported.task &&
+        ((intakeLines.length === 1 && line.category === supported.category) ||
+          (words.size > 0 &&
+            words.size === taskWords.size &&
+            [...words].every((word) => taskWords.has(word))))
+        ? [index]
+        : [];
+    });
+    return { ...supported, line: candidates.length === 1 ? candidates[0] : null };
+  });
   const lines = intakeLines.map((line, index) => ({
     ...line,
     assumptions: [
       ...new Set([
         ...(line.assumptions ?? []),
         ...matches[index]!.flatMap((supported) => supported.assumptions),
+        ...describedLines
+          .filter((item) => item.line === null || item.line === index)
+          .map((item) => item.assumption),
       ]),
     ],
   }));

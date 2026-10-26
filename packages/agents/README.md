@@ -99,6 +99,27 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   after the postcode is the customer's whole allowance (ruling 268): the reopen asks the quoter's
   first question only, and none at all once the lead asked its one question after the postcode
   (`questionAfterPostcode`); the draft's questions are then its assumptions.
+- **A photo never holds up the quote.** The lead agent asks once for a photo or a video, with a
+  reason suited to the job: a short narrated video for a leak, a sticking door, a room to paint
+  or several jobs in one room; a photo where a still is enough. Where a call is offered, it comes
+  first: the media ask follows a declined or unanswered offer, never accompanies it (rulings 250,
+  266, 270). Never insist when the customer hesitates or refuses (ruling 3).
+  The ask is spent (`photoAskSpent`) when the customer has written since without media and is
+  not promising any. A promise requires an affirmative commitment naming photo or video media, or
+  a bare acceptance such as "will do" or "I'll send one", with no negation anywhere in the message;
+  "I'll take some measurements later" and even "I'll send a photo tomorrow but not tonight" spend
+  the ask. A promise is waited for until the customer's next message without media.
+  The [gate contract](../domain/README.md#the-scoping-gate-srcgatets)
+  owns the description fallback and its reopen exception. Each resulting assumption is attached to
+  the matching job's quote line for the handyman to check on arrival
+  (`fromDescriptionAssumptions`). If it cannot be matched to exactly one line, it goes on every
+  line rather than being lost; for a single-job case, every line gets it. The fallback also applies
+  once the postcode is in and a question we reminded them of went unanswered (`evidenceAskSpent`);
+  a first photo ask is then refused, as it would hold up the quote. `send_message` allows one light
+  reminder, only in the reply that asks for the postcode once scoping needs nothing else, and never
+  a second; it also refuses a question about a
+  detail the quote took from the description. Proved by
+  `src/tools/lead/tools.test.ts`, `src/turn/desk-case.test.ts` and golden conversation 166.
 
 The live quote suite (`pnpm evals:gate --suite quote --mode live`) runs it under the spend guard.
 
@@ -367,8 +388,8 @@ below names the test or journey that proves it.
   console's approval in [`apps/api/src/send-approval.test.ts`](../../apps/api/src/send-approval.test.ts).
 - **Readiness.** Production, the eval binding and the quote adapter use the taxonomy gate in
   `@handy-os/domain`; [the desk's gate guide](../desk/README.md) owns Ben's alternative scoped pass
-  and quoter reopen behavior. Without that mark, every required field must meet its confidence
-  threshold. The transition tool also requires
+  and quoter reopen behavior. The [domain gate contract](../domain/README.md#the-scoping-gate-srcgatets)
+  owns field thresholds and the description fallback. The transition tool also requires
   the conversation’s job type and location; a refused conversation move is held for a person. A ready case
   whose quote is deferred or unavailable lands on Ben's list. If drafting or reopening fails after
   a reply was staged, the turn holds the draft for Ben and removes sentences mentioning quotes,

@@ -3,10 +3,10 @@ import { briefArgs, extractionSchema, type BriefExtraction } from './extract';
 import { gate, jobFieldKey } from '@handy-os/domain';
 import { expect, it } from 'vitest';
 import { appendTurn, customerVisibleFacts, recordFact, reopenAnswers, reopenCaseGate } from '@handy-os/desk';
-import { openConversation } from '@handy-os/desk/testing';
+import { customerSays, openConversation } from '@handy-os/desk/testing';
 import { questionAfterPostcode, runLeadTool } from '../tools/lead';
 import { leadCase, toolContext } from '../tools/lead/test-case';
-import { leadBriefOf, leadThreadOf, recordLeadBrief } from './desk-case';
+import { fromDescriptionAssumptions, leadBriefOf, leadThreadOf, recordLeadBrief } from './desk-case';
 
 it('persists field and note values, confidence and source through the case record', () => {
   const { file, turn } = openConversation({ text: 'Two shelves in the study, NG9 2AB' });
@@ -386,4 +386,43 @@ it('persists the first complete brief boundary through corrected evidence and pr
     message: 2,
     answered: true,
   });
+});
+
+// The local messaging bench (25 Oct 2026): a fence panel case asked once for a photo of the posts
+// and none came. The quote is drafted from the description, and its lines say what that assumes.
+it('states each photo field taken from the description as an assumption once the photo ask is spent', () => {
+  const { file, turn } = openConversation({ text: 'One of my 5ft fence panels blew down, I have a new one' });
+  const fact = (key: string, value: string, turnId: string) =>
+    expect(
+      recordFact(file, { key, value, source: { kind: 'thread', turnId }, by: 'agent:lead', confidence: 0.95 })
+        .ok,
+    ).toBe(true);
+  fact('category', 'fence_repair', turn.id);
+  fact('job_type', 'replace fence panel', turn.id);
+  fact('panel_count', '1', turn.id);
+  fact('panel_height_ft', '5', turn.id);
+  fact('customer_supplies_panels', 'true', turn.id);
+  const ask = appendTurn(file, {
+    at: new Date(Date.parse(turn.at) + 60_000).toISOString(),
+    channel: 'whatsapp',
+    direction: 'outbound',
+    partyId: turn.partyId,
+    kind: 'text',
+    body: 'If you can send a quick photo of the posts either side of the gap, that helps me price it.',
+    media: [],
+    runId: 'run_1',
+    approver: 'agent:lead',
+  });
+  expect(ask.ok).toBe(true);
+  expect(fromDescriptionAssumptions(file)).toEqual([]);
+  const reply = customerSays(file, 'Its just a standard install, there is a side gate');
+  fact('side_access', 'true', reply.id);
+  expect(fromDescriptionAssumptions(file)).toEqual([
+    {
+      task: null,
+      category: null,
+      assumption:
+        'Quoted from your description, without a photo: whether the posts are sound. The handyman checks this on arrival.',
+    },
+  ]);
 });

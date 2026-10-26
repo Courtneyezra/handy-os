@@ -15,7 +15,8 @@ them. 01 to 03 came from the captain's reviewed example and the bench; 102 to 15
 set the captain reviewed on 23 Oct 2026, numbered 100 on from their drafts (draft 22 is 122). Those
 whose expected words wait on an open captain question carry `pending_captain` and are reported but
 not played. 159 and 160 are a customer sending a product link, served from an invented page in
-`fixtures/pages/` (`setup.pages`); 161 names a product with no link. `--only` takes ids or their number prefixes, comma separated.
+`fixtures/pages/` (`setup.pages`); 161 names a product with no link. 166 is the bench's fence panel
+whose one photo ask went unanswered: the posts are taken from the description and the quote says so. `--only` takes ids or their number prefixes, comma separated.
 
 ## What is real and what is fake
 

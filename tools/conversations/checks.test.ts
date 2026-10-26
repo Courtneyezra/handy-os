@@ -244,12 +244,14 @@ describe('the check vocabulary', () => {
           category: 'tv_mounting',
           priceBasis: 'rate_card',
           notIncluded: [],
+          assumptions: [],
         },
         {
           description: 'Fit a Ring doorbell',
           category: 'general_fixing',
           priceBasis: 'model',
           notIncluded: [],
+          assumptions: [],
         },
       ],
     };
@@ -286,8 +288,19 @@ describe('the check vocabulary', () => {
       category: 'shelving',
       priceBasis: 'rate_card',
       notIncluded: ['Any gas work'],
+      assumptions: ['Quoted from your description, without a photo: whether the wall is solid.'],
     };
     expect(passes('excluded_line:gas', seen([], { currentQuote: { lines: [gas] } }))).toBe(true);
+    expect(passes('quote_assumes:"without a photo"', seen([], { currentQuote: { lines: [gas] } }))).toBe(
+      true,
+    );
+    expect(
+      passes(
+        'quote_assumes:"without a photo"',
+        seen([], { currentQuote: { lines: [{ ...gas, assumptions: [] }] } }),
+      ),
+    ).toBe(false);
+    expect(passes('quote_assumes:"without a photo"', seen([]))).toBe(false);
     expect(passes('excluded_line:gas', seen([], { notServiceable: true }))).toBe(true);
     expect(passes('excluded_line:gas', seen([]))).toBe(false);
     const quoted = { ...gas, description: 'Move the gas meter' };

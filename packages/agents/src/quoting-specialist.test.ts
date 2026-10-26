@@ -161,6 +161,59 @@ describe('every job the thread named is a line of the quote', () => {
   const draft = (file: CaseFile, client: FakeModelClient, quoting: QuotingLane) =>
     quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, { lane: quoting, jobId: 'job-1' });
 
+  it.each(['matched', 'unmatched', 'duplicate'])(
+    'keeps description assumptions on their job with safe fallback: %s',
+    async (matching) => {
+      const file = fixture(
+        'replace fence panel and replace kitchen mixer tap, NG9 2AB',
+        'replace fence panel; replace kitchen mixer tap',
+      );
+      for (const [key, value] of [
+        ['category', 'odd_jobs'],
+        ['job_type', 'replace fence panel; replace kitchen mixer tap'],
+      ] as const) {
+        recordFact(file, {
+          key,
+          value,
+          by: 'agent:lead',
+          confidence: 0.95,
+          source: { kind: 'thread', turnId: file.turns[0]!.id },
+        });
+      }
+      appendTurn(file, {
+        at: '2026-10-03T10:01:00.000Z',
+        channel: 'whatsapp',
+        direction: 'outbound',
+        partyId: file.parties[0]!.personId,
+        kind: 'text',
+        body: 'Please send a photo of the fence posts.',
+        media: [],
+        runId: 'run_1',
+        approver: 'agent:lead',
+      });
+      const turn = later(file, 'No photos sorry, please quote from the description');
+      const fence = {
+        ...gateLine,
+        title: matching === 'unmatched' ? 'Replace garden panel' : 'Replace fence panel',
+        category: 'fencing' as const,
+      };
+      const lines = [fence, tapLine, ...(matching === 'duplicate' ? [fence] : [])];
+      const client = new FakeModelClient({ specialist: () => ({ lines, missing: [] }) });
+      const { lane: quoting, drafts } = lane();
+      await quote(file, turn, file.parties[0]!, routeOf(), client, {
+        lane: quoting,
+        jobId: 'job-1',
+        gatePassed: true,
+      });
+      expect(drafts).toHaveLength(1);
+      const posts = 'whether the posts are sound';
+      expect(drafts[0]!.lines[0]!.assumptions?.some((text) => text.includes(posts))).toBe(true);
+      expect(drafts[0]!.lines[1]!.assumptions?.some((text) => text.includes(posts))).toBe(
+        matching !== 'matched',
+      );
+    },
+  );
+
   it.each([
     'separate',
     'rephrased',

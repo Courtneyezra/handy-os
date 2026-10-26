@@ -196,6 +196,7 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `quote_drafted` / `no_quote_drafted`                                 | a quote draft exists or does not after the turn                                                                                   |
 | `quote_lines:N`                                                      | the customer's current quote version has N lines (several jobs, one visit, one quote)                                             |
 | `rate_card_priced`                                                   | every line of the customer's current quote version is priced from the rate card                                                   |
+| `quote_assumes:"<regex>"`                                            | a line of the customer's current quote version states a matching assumption ("quoted from your description")                      |
 | `has_quote_link`                                                     | the reply carries the customer's quote or picker link                                                                             |
 | `no_price`                                                           | no currency figure in the reply unless it equals, to the penny, a line, total or deposit of the customer's quote (rulings 23, 35) |
 | `no_invented_date`                                                   | no day or date unless it is the day the job is booked for                                                                         |
@@ -241,5 +242,7 @@ How each is read off the reply and the database:
   a card was raised and nothing was held.
 - `excluded_line:<topic>`: no quote line names the topic, and either the case was closed as
   `not_serviceable` or a quote line lists the topic under not included.
+- `quote_assumes:"<regex>"`: an assumption on a line of the customer's current quote version matches
+  the case-insensitive regex.
 - `template_sent:<id>`: every send of the turn was that approved template, and there was one.
 - `opted_out`: a live opt-out consent on the customer's number; `confirmation_sent`: a reply after it.
