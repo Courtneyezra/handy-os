@@ -46,6 +46,7 @@ import { createFakeVoiceProvider } from './providers/voice-fakes';
 import { and, eq, isNull } from 'drizzle-orm';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
 import { setTestSetting } from './test-settings';
+import { ensureConversation, setConversationControl } from './conversations';
 
 const TEST = systemActor('test');
 /** The business's own line, which Ben calls from: a drama-range mobile. */
@@ -125,17 +126,15 @@ async function lead(jobId: string, contractorPartyId: string, accepted: boolean,
       });
     }
     const id = randomUUID();
-    await scope.tx
-      .insert(schema.assignments)
-      .values({
-        id,
-        businessId: scope.businessId,
-        jobId,
-        contractorPartyId,
-        role: 'lead',
-        offerId,
-        ...(assignedAt ? { assignedAt } : {}),
-      });
+    await scope.tx.insert(schema.assignments).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId,
+      role: 'lead',
+      offerId,
+      ...(assignedAt ? { assignedAt } : {}),
+    });
     await appendEvent(scope, {
       type: 'assignment.made',
       actor: TEST,
@@ -942,4 +941,101 @@ describe('recovering jobs when a handyman gets a number', () => {
       );
     }
   });
+});
+
+describe('masked notices recheck authority at delivery', () => {
+  it.each(['assignment', 'number'] as const)(
+    'does not deliver a prepared handover after its %s changes',
+    async (change) => {
+      const job = await placedJob();
+      const next = await anotherHandyman(SPARE[0]!);
+      await release(job.jobId);
+      await lead(job.jobId, next.partyId, false);
+      await inFirst((scope) =>
+        openJobMaskedSession(scope, { jobId: job.jobId, contractorPartyId: next.partyId, by: TEST }, now),
+      );
+      const [assignment] = await t.admin<{ id: string }>(
+        'select id from assignments where job_id = $1 and released_at is null',
+        [job.jobId],
+      );
+      let replacement: string | null = null;
+      const db = afterTransaction(2, async () => {
+        if (change === 'number') {
+          await inFirst((scope) =>
+            setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: SPARE[1]!, by: TEST }, now),
+          );
+        } else {
+          const other = await anotherHandyman(SPARE[1]!);
+          replacement = other.partyId;
+          await release(job.jobId);
+          await lead(job.jobId, other.partyId, false);
+          await inFirst((scope) =>
+            openJobMaskedSession(
+              scope,
+              { jobId: job.jobId, contractorPartyId: other.partyId, by: TEST },
+              now,
+            ),
+          );
+        }
+      });
+      const before = providers.messaging.sent.length;
+      expect(
+        await tellCustomerOfNewHandyman(db, business(), assignment!.id, { providers, now: () => now }),
+      ).toEqual({ outcome: 'skipped', reason: 'not_current' });
+      expect(providers.messaging.sent.length).toBe(before);
+      for (const partyId of [next.partyId, ...(replacement ? [replacement] : [])]) {
+        await inFirst((scope) => setMaskedNumber(scope, { partyId, maskedNumber: null, by: TEST }, now));
+      }
+    },
+  );
+
+  it.each(['role', 'session', 'hold'] as const)(
+    'does not deliver a customer-message notice after its %s authority changes',
+    async (change) => {
+      const next = await anotherHandyman(SPARE[0]!);
+      const job = await placedJob({ to: next.partyId });
+      await text(
+        `whatsapp:${next.phone}`,
+        `whatsapp:${business().businessPhone}`,
+        'Ready for messages.',
+        'whatsapp',
+      );
+      const incoming = await text(job.phone, SPARE[0]!, 'Please check the repair.');
+      if (incoming.outcome !== 'recorded') throw new Error('expected recorded message');
+      const db = afterTransaction(3, async () => {
+        if (change === 'role') {
+          await inFirst((scope) =>
+            revokeRole(scope, { partyId: next.partyId, role: 'contractor', by: TEST }),
+          );
+        } else if (change === 'session') {
+          await release(job.jobId);
+          await lead(job.jobId, handyman(), false);
+          await inFirst((scope) =>
+            openJobMaskedSession(scope, { jobId: job.jobId, contractorPartyId: handyman(), by: TEST }, now),
+          );
+        } else {
+          await inFirst(async (scope) => {
+            const conversation = await ensureConversation(scope, job.partyId, TEST);
+            await setConversationControl(scope, {
+              conversationId: conversation.conversationId,
+              control: 'human',
+              by: partyActor(business().parties.operator),
+              at: now,
+              jobId: job.jobId,
+            });
+          });
+        }
+      });
+      const before = providers.messaging.sent.length;
+      expect(await relayMaskedTurn(db, business(), incoming.turnId, { providers, now: () => now })).toEqual({
+        outcome: 'skipped',
+        reason: 'not_current',
+      });
+      expect(providers.messaging.sent.length).toBe(before);
+      await release(job.jobId);
+      await inFirst((scope) =>
+        setMaskedNumber(scope, { partyId: next.partyId, maskedNumber: null, by: TEST }, now),
+      );
+    },
+  );
 });

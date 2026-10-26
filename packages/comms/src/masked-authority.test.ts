@@ -38,6 +38,9 @@ beforeAll(async () => {
   await withBusiness(t.db, business, (scope) =>
     setMaskedNumber(scope, { partyId: business.parties.contractor, maskedNumber: POOL[0]!, by: BY }, NOW),
   );
+  await withBusiness(t.db, business, (scope) =>
+    closeMaskedSession(scope, { jobId: business.jobId, reason: 'released', by: BY }, NOW),
+  );
 });
 afterAll(() => t.close());
 

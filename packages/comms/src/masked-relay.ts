@@ -35,7 +35,7 @@ import { parsePhone } from '@handy-os/identity';
 import { raiseException } from '@handy-os/desk';
 import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import { loadCallSettings } from './call-settings';
-import { customerContactHeld } from './contact-lock';
+import { customerContactHeld, lockContact } from './contact-lock';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 import { appLink, notifyHandyman, type NoticeResult } from './handyman-notice';
 import { customerInputSequence } from './inbound-currentness';
@@ -52,6 +52,12 @@ import {
 const { assignments, jobs, maskedSessions, objectives, parties, partyIdentifiers, turns } = schema;
 
 const RELAY: Actor = systemActor('masked_relay');
+
+const notCurrent = () =>
+  Object.assign(new Error('the masked notice is no longer current'), {
+    name: 'MaskedNoticeNotCurrentError',
+    code: 'stale_desk_input',
+  });
 
 /** The one line a handyman gets back when he texts his own masked number from his phone. */
 export const USE_THE_APP_LINE =
@@ -220,7 +226,7 @@ export type RelayOutcome =
   /** His own text: he was told, once, that texts reach customers only from the app. */
   | { outcome: 'redirected'; send: SendResult }
   /** Not a text to a handyman's number from one side of a live job, or Ben holds the customer. */
-  | { outcome: 'skipped'; reason: 'not_a_masked_turn' | 'session_over' | 'contact_held' };
+  | { outcome: 'skipped'; reason: 'not_a_masked_turn' | 'session_over' | 'contact_held' | 'not_current' };
 
 /**
  * Follow a recorded text to a handyman's masked number. Hers is already on the job: he is told it is
@@ -268,21 +274,61 @@ export async function relayMaskedTurn(
     return { kind: 'notify' as const, session };
   });
   if (found.kind === 'skip') return { outcome: 'skipped', reason: found.reason };
-  if (found.kind === 'notify')
-    return {
-      outcome: 'notified',
-      send: await notifyHandyman(
-        db,
-        context,
-        {
-          jobId: found.session.jobId,
-          contractorPartyId: found.session.contractorPartyId,
-          kind: 'customer_message',
-          idempotencyKey: `masked.relay:${turnId}`,
-        },
-        deps,
-      ),
-    };
+  if (found.kind === 'notify') {
+    try {
+      return {
+        outcome: 'notified',
+        send: await notifyHandyman(
+          db,
+          context,
+          {
+            jobId: found.session.jobId,
+            contractorPartyId: found.session.contractorPartyId,
+            kind: 'customer_message',
+            idempotencyKey: `masked.relay:${turnId}`,
+          },
+          {
+            ...deps,
+            assertCurrent: async (scope) => {
+              await deps.assertCurrent?.(scope);
+              const held = await customerContactHeld(scope, found.session.jobId);
+              const session = await maskedSessionForJob(
+                scope,
+                found.session.jobId,
+                (deps.now ?? (() => new Date()))(),
+              );
+              const [lead] = await scope.tx
+                .select({ id: assignments.id })
+                .from(assignments)
+                .where(
+                  and(
+                    eq(assignments.businessId, scope.businessId),
+                    eq(assignments.jobId, found.session.jobId),
+                    eq(assignments.contractorPartyId, found.session.contractorPartyId),
+                    eq(assignments.role, 'lead'),
+                    isNull(assignments.releasedAt),
+                  ),
+                );
+              if (
+                held ||
+                !lead ||
+                !session ||
+                session.contractorPartyId !== found.session.contractorPartyId ||
+                session.customerPartyId !== found.session.customerPartyId ||
+                session.poolNumber !== found.session.poolNumber ||
+                (await handymanOnLine(scope, found.session.poolNumber)) !== found.session.contractorPartyId
+              )
+                throw notCurrent();
+            },
+          },
+        ),
+      };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'MaskedNoticeNotCurrentError')
+        return { outcome: 'skipped', reason: 'not_current' };
+      throw error;
+    }
+  }
   if (!deps.providers) throw new Error('masked.relay has no channel providers');
   const send = await sendMessage(
     db,
@@ -349,21 +395,59 @@ export async function tellCustomerOfNewHandyman(
     };
   });
   if (!found) return { outcome: 'skipped', reason: 'not_current' };
-  return sendMessage(
-    db,
-    context,
-    {
-      sender: 'system.masked_handover',
-      preparedThrough: found.preparedThrough,
-      approver: systemActor('masked_handover'),
-      toPartyId: found.session.customerPartyId,
-      channel: 'sms',
-      body: found.body,
-      jobId: found.session.jobId,
-      idempotencyKey: `masked.reassigned:${assignmentId}`,
-    },
-    deps,
-  );
+  try {
+    return await sendMessage(
+      db,
+      context,
+      {
+        sender: 'system.masked_handover',
+        preparedThrough: found.preparedThrough,
+        approver: systemActor('masked_handover'),
+        toPartyId: found.session.customerPartyId,
+        channel: 'sms',
+        body: found.body,
+        jobId: found.session.jobId,
+        idempotencyKey: `masked.reassigned:${assignmentId}`,
+      },
+      {
+        ...deps,
+        assertCurrent: async (scope) => {
+          await lockContact(scope, found.session.customerPartyId, found.session.jobId);
+          await deps.assertCurrent?.(scope);
+          const [lead] = await scope.tx
+            .select({ id: assignments.id })
+            .from(assignments)
+            .where(
+              and(
+                eq(assignments.businessId, scope.businessId),
+                eq(assignments.id, assignmentId),
+                eq(assignments.jobId, found.session.jobId),
+                eq(assignments.contractorPartyId, found.session.contractorPartyId),
+                eq(assignments.role, 'lead'),
+                isNull(assignments.releasedAt),
+              ),
+            );
+          const session = await maskedSessionForJob(
+            scope,
+            found.session.jobId,
+            (deps.now ?? (() => new Date()))(),
+          );
+          if (
+            !lead ||
+            !session ||
+            session.contractorPartyId !== found.session.contractorPartyId ||
+            session.customerPartyId !== found.session.customerPartyId ||
+            session.poolNumber !== found.session.poolNumber
+          )
+            throw notCurrent();
+        },
+      },
+    );
+  } catch (error) {
+    if (error instanceof Error && error.name === 'MaskedNoticeNotCurrentError')
+      return { outcome: 'skipped', reason: 'not_current' };
+    throw error;
+  }
 }
 
 /** "Your job (Fix the tap) is now with Sam, who will be in touch. This is his number for it." */
