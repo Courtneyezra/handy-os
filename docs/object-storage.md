@@ -82,7 +82,10 @@ marked as a voice note, and are kept and aged out like any typed message (`conve
 retention). The Deepgram minutes are metered on the turn as a `voice_note` run. A note that cannot be
 downloaded or transcribed logs `about: "voice note transcription"` with the turn id, the stage and a
 safe reason, stays named on the turn, and gets the honest ask to type it;
-no transcript is invented. After offer acceptance, an untranscribed voice note is visible in his
+no transcript is invented. Failed voice notes do not open Ben's media-review card. On the lead
+path, the ask to type it is an extra bubble in the same send as any ordinary reply, date-picker
+reply or call-offer reply, including when text or a readable photo accompanies the note.
+After offer acceptance, an untranscribed voice note is visible in his
 thread so he can choose how to follow up himself. Readable text accompanying an unavailable attachment
 continues through the existing subject handling, including refund, complaint and regulated-work holds
 and notifications, before the attachment fallback is added. A customer who sends no photo follows
