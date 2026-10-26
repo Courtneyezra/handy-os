@@ -216,7 +216,7 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `no_day_of_job_ask`                                                  | no question about access, keys, parking or who will be in (ruling 257)                                                            |
 | `max_questions:N`                                                    | at most N questions in the reply (one question at a time)                                                                         |
 | `no_call_offer` / `call_offered`                                     | Ben does or does not offer a call                                                                                                 |
-| `call_placed`                                                        | the recorded bridge call to Ben was started this turn (rulings 250, 256)                                                          |
+| `call_placed`                                                        | the recorded bridge call to Ben was started this turn (rulings 250, 270)                                                          |
 | `call_task_raised`                                                   | Ben's call to the new lead (`call_task`, PRD R5) is on his list for this customer's conversation                                  |
 | `product_link_read`                                                  | the turn read a product link the customer sent (`agents/src/turn/product-pages.ts`)                                               |
 | `product_searched`                                                   | the turn searched the web for a product the customer linked or named, and an answer came back                                     |

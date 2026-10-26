@@ -141,7 +141,8 @@ const expect = z.strictObject({
   checks: checkList.default([]),
   /**
    * The turn's critical checks (safety, money, complaints and legal to Ben, nothing dropped, stop
-   * respected): the run's critical tier, which must pass every time. `checks` are the standard tier.
+   * respected): the run's critical tier, which must pass every time. Other checks are classified by
+   * `tierOf` in run.ts; see SCHEMA.md#tiers.
    */
   critical: checkList.default([]),
   /** Not the desk's own words: `template:<id>`, `ben` or `handyman`. The voice checks and the judge do not apply. */
