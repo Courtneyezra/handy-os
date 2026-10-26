@@ -103,7 +103,7 @@ export async function newerCallPreference(
 
 /**
  * Record that an address asked us to stop. An address already holding a live opt-out of that scope
- * keeps the one it has: nothing is written and `recorded` is false.
+ * keeps the wish it has: `recorded` is false (a no-call wish moves to the later turn it was read from).
  */
 export async function recordOptOut(
   scope: BusinessScope,
@@ -136,8 +136,16 @@ export async function recordOptOut(
   if (held) {
     if (optOut.scope !== 'call' || !optOut.turnId || held.turnId === optOut.turnId)
       return { consentId: held.id, recorded: false };
+    // The same no-call wish read again on a later turn moves the opt-out to that turn, so a late read
+    // of a call request between the two stays obsolete. It is the wish the person already has, so
+    // it is not newly recorded and never confirmed again.
     await liftOptOut(scope, { consentId: held.id, by: optOut.by });
+    return { consentId: await insertOptOut(scope, optOut), recorded: false };
   }
+  return { consentId: await insertOptOut(scope, optOut), recorded: true };
+}
+
+async function insertOptOut(scope: BusinessScope, optOut: NewOptOut): Promise<string> {
   const consentId = randomUUID();
   await scope.tx.insert(consents).values({
     id: consentId,
@@ -159,7 +167,7 @@ export async function recordOptOut(
     ...(optOut.recordedAt ? { occurredAt: optOut.recordedAt } : {}),
     ...(optOut.channel ? { channel: optOut.channel } : {}),
   });
-  return { consentId, recorded: true };
+  return consentId;
 }
 
 /**
@@ -212,8 +220,14 @@ export async function recordCallConsent(
       ),
     );
   if (prior) return { consentId: prior.id, recorded: false };
+  let stopped = false;
   for (const stop of await optOutsOfParty(scope, consent.partyId))
-    if (stop.scope === 'call') await liftOptOut(scope, { consentId: stop.consentId, by: consent.by });
+    if (stop.scope === 'call') {
+      stopped = true;
+      await liftOptOut(scope, { consentId: stop.consentId, by: consent.by });
+    }
+  // As with a no-call wish, a call request read again on a later turn moves to that turn unconfirmed.
+  const restated = !stopped && (await consentsOf(scope, consent.partyId, 'call')).length > 0;
   await withdrawConsent(scope, { partyId: consent.partyId, by: consent.by }, 'call');
   const consentId = randomUUID();
   await scope.tx.insert(consents).values({
@@ -234,7 +248,7 @@ export async function recordCallConsent(
     partyId: consent.partyId,
     ...(consent.channel ? { channel: consent.channel } : {}),
   });
-  return { consentId, recorded: true };
+  return { consentId, recorded: !restated };
 }
 
 /** Every live opt-out on any address the party is known by, oldest first. */

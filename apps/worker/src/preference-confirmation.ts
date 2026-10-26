@@ -1,5 +1,4 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { compose, modelLayer, type ModelClient } from '@handy-os/agents';
 import {
   conversationControl,
   conversationOf,
@@ -12,6 +11,7 @@ import { withBusiness, schema, type BusinessScope, type Database } from '@handy-
 import {
   canonical,
   open,
+  openCaseFilesOf,
   render,
   runGuards,
   recordAgentDecision,
@@ -31,7 +31,7 @@ export async function confirmPreference(
   db: Database,
   work: QueueWork<'communication.confirm_preference'>,
   now: Date,
-  deps: { client?: ModelClient; gate: GateDeps },
+  deps: { gate: GateDeps },
 ) {
   if (!work.claim) throw new LostQueueClaimError();
   const claim = work.claim;
@@ -75,14 +75,28 @@ export async function confirmPreference(
       )
       .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
     if (!source) throw new Error('preference confirmation source is missing');
+    // A channel preference given in answer to the call offer was already answered by the lead's own
+    // reply ("No worries, text is fine"); a second, fixed line after a polite no reads oddly.
+    const answeredOffer =
+      source.consentScope === 'call' &&
+      (await openCaseFilesOf(scope, source.partyId, true)).some(
+        ({ file, conversationId }) =>
+          file.callOffer &&
+          conversationId === source.turn.conversationId &&
+          Date.parse(file.callOffer.offeredAt) < source.turn.occurredAt.getTime(),
+      );
     return {
       ...source,
+      answeredOffer,
       jobId: source.turn.jobId ?? jobId ?? (await conversationOf(scope, source.partyId))?.jobId ?? null,
       prior: await sendResultOf(scope, key),
       contact: await conversationControl(scope, source.turn.conversationId),
     };
   });
   if (!input) return;
+  // A stop's one line (Q15) goes though the stop itself handed the conversation to a person and
+  // moved its contact revision; a channel preference waits on both, as before.
+  const stop = input.consentScope === 'all' && input.consentKind === 'opt_out';
   const finish = async (outcome: string, reason: string, receiptId?: string) =>
     withBusiness(db, context, async (scope) => {
       await claim.assertCurrent(scope);
@@ -103,14 +117,16 @@ export async function confirmPreference(
         idempotencyKey: key,
         at: now,
       });
-      if (outcome !== 'sent')
+      // A channel preference's line that could not go is a decision, not a card: nothing failed that
+      // the customer can see. A stop's line, and a delivery that may have half gone, still reach Ben.
+      const delivery = outcome === 'unknown' || outcome === 'pending' || outcome === 'failed';
+      if (outcome !== 'sent' && outcome !== 'skipped' && (stop || delivery))
         await raiseCommunicationRecovery(scope, {
           conversationId: input.turn.conversationId,
           jobId: input.jobId,
           sourceId: key,
           turnId,
-          failureKind:
-            outcome === 'unknown' || outcome === 'pending' ? 'delivery_unknown' : 'unresolved_hold',
+          failureKind: outcome === 'failed' ? 'unresolved_hold' : delivery ? 'delivery_unknown' : 'unresolved_hold',
           failureCode: reason,
           by: systemActor('desk-communication'),
           at: now,
@@ -123,10 +139,8 @@ export async function confirmPreference(
       'turnId' in result ? result.turnId : undefined,
     );
   if (input.prior) return receipt(input.prior);
+  if (input.answeredOffer) return finish('skipped', 'call_offer_answered');
   const currentJobId = input.jobId;
-  // A stop's one line (Q15) goes though the stop itself handed the conversation to a person and
-  // moved its contact revision; a channel preference waits on both, as before.
-  const stop = input.consentScope === 'all' && input.consentKind === 'opt_out';
   const guard = stop
     ? (scope: BusinessScope) => claim.assertCurrent(scope)
     : contactInputGuard(
@@ -198,24 +212,8 @@ export async function confirmPreference(
           : PREFERENCE_CONFIRMATIONS.calls_allowed,
       kbId: null,
     };
-    // A stop's line goes as written with no model asked: a stop never waits on a model (only the
-    // keyword and the classifier read it). A channel preference's line goes through the composer.
-    if (!stop) {
-      const composed = await compose(
-        {
-          file,
-          party,
-          turn,
-          route: { turnKind: 'other', subjects: [], exceptions: [] },
-          specialists: [],
-          fixedLines: [line],
-          channel,
-          now,
-        },
-        deps.client ?? modelLayer(),
-      );
-      if (composed.output?.reply !== line.text) return finish('blocked', 'composer_confirmation_failed');
-    }
+    // The line goes as written with no model asked, a stop's and a channel preference's alike: a
+    // composer that had to return the fixed words exactly only ever added a way to fail.
     const guards = runGuards({
       file,
       party,

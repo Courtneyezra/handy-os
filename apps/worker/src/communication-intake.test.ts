@@ -35,7 +35,7 @@ import {
   openCaseFileOf,
   openEnquiryJob,
   createCaseFile,
-  readCommunicationRecovery,
+  recordOffer,
   takeThread,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
@@ -471,7 +471,7 @@ it('classifies an attachment before media review can divert it', async () => {
     { now },
   );
   if (source.outcome !== 'recorded') throw new Error(source.outcome);
-  const client = clientFor('call_only', 0.4);
+  const client = clientFor('calls_allowed', 0.4);
   await run(client, { holdingReply: true, caseRouter: true });
   expect(client.calls[0]?.role).toBe('router');
   expect(await consents(source.partyId)).toEqual([]);
@@ -532,7 +532,7 @@ it('does not turn lost queue custody into an opt-out review', async () => {
   ).toEqual([]);
 });
 
-it('preference confirmation uses composer and actual gate transport once', async () => {
+it('preference confirmation sends the fixed line as written, through the gate, once', async () => {
   const source = await inbound('whatsapp', 'Please text instead of calling.');
   const text = "No problem, we won't call. We'll text instead. Reply STOP any time to stop all messages.";
   const client = new FakeModelClient({
@@ -543,11 +543,9 @@ it('preference confirmation uses composer and actual gate transport once', async
   const before = providers.messaging.sent.length;
   await run(client);
   expect(providers.messaging.sent.slice(before).filter((send) => send.body === text)).toHaveLength(0);
-  const delivery = new FakeModelClient({ composer: () => composerWrites(text) });
-  await flushConfirmation(source.turnId, delivery);
+  await flushConfirmation(source.turnId);
   const sent = providers.messaging.sent.slice(before).filter((send) => send.body === text);
   expect(sent).toHaveLength(1);
-  expect(delivery.calls.some((call) => call.role === 'composer')).toBe(true);
   const rows = await db.admin(
     "select id,status,body from turns where conversation_id=$1 and direction='outbound' and body=$2",
     [source.conversationId, text],
@@ -564,7 +562,7 @@ it('confirms a STOP with the one line, once, and sends nothing after it', async 
   const before = providers.messaging.sent.length;
   await run(clientFor('none'), { holdingReply: true, caseRouter: true });
   expect(await consents(source.partyId)).toEqual([expect.objectContaining({ scope: 'all' })]);
-  await flushConfirmation(source.turnId, new FakeModelClient({ composer: () => composerWrites(text) }));
+  await flushConfirmation(source.turnId);
   expect(providers.messaging.sent.slice(before).map((send) => send.body)).toEqual([text]);
   // A later message gets nothing, and no second confirmation is queued.
   await inbound('whatsapp', 'What was the price for the gutters again?', source.phone);
@@ -602,10 +600,7 @@ it('keeps an explicit human thread hold on the STOP acknowledgement', async () =
   expect(providers.messaging.sent.length).toBe(before);
 });
 
-async function flushConfirmation(
-  turnId: string,
-  client = new FakeModelClient({ composer: () => composerWrites(PREFERENCE_CONFIRMATION) }),
-) {
+async function flushConfirmation(turnId: string) {
   const jobs = await db.admin<{ id: string; status: string }>(
     "select id,status from queue.jobs where business_id=$1 and type='communication.confirm_preference' and payload->>'turnId'=$2",
     [business.businessId, turnId],
@@ -620,7 +615,6 @@ async function flushConfirmation(
       comms: { providers, now },
       payments: createFakePaymentProvider(),
       notifier: createHandymanNotifier(db.db, providers),
-      communicationClient: client,
     }),
   });
   await worker.runDue();
@@ -696,7 +690,7 @@ it('confirmation obligation rolls back with CALL recording', async () => {
 });
 
 it.each(['input', 'owner'] as const)(
-  'confirmation obligation rejects late %s during composition',
+  'confirmation obligation rejects late %s before sending, with no card for Ben',
   async (change) => {
     const source = await inbound('whatsapp', 'Text only please.');
     await withBusiness(db.db, business, (scope) =>
@@ -708,27 +702,26 @@ it.each(['input', 'owner'] as const)(
       }),
     );
     const before = providers.messaging.sent.length;
-    const client = new FakeModelClient({
-      composer: async () => {
-        if (change === 'input') await inbound('whatsapp', 'Actually stop all contact.', source.phone);
-        else
-          await withBusiness(db.db, business, (scope) =>
-            setConversationControl(scope, {
-              conversationId: source.conversationId,
-              control: 'human',
-              by: actor,
-              at: now(),
-            }),
-          );
-        return composerWrites(PREFERENCE_CONFIRMATION);
-      },
+    if (change === 'input') await inbound('whatsapp', 'Actually stop all contact.', source.phone);
+    else
+      await withBusiness(db.db, business, (scope) =>
+        setConversationControl(scope, {
+          conversationId: source.conversationId,
+          control: 'human',
+          by: actor,
+          at: now(),
+        }),
+      );
+    expect(await flushConfirmation(source.turnId)).toMatchObject({
+      outcome: 'blocked',
+      reason: 'stale_desk_input',
     });
-    expect(await flushConfirmation(source.turnId, client)).toMatchObject(
-      change === 'input'
-        ? { outcome: 'refused', reason: 'superseded' }
-        : { outcome: 'blocked', reason: 'stale_desk_input' },
-    );
     expect(providers.messaging.sent.length).toBe(before);
+    expect(
+      (await withBusiness(db.db, business, listOpenExceptions)).filter(
+        (card) => card.conversationId === source.conversationId,
+      ),
+    ).toEqual([]);
   },
 );
 
@@ -846,14 +839,26 @@ it('confirmation obligation retains a failed gate receipt on redelivery', async 
   ]);
 });
 
-it('surfaces the fixed preference confirmation during human takeover without sending', async () => {
-  const source = await inbound('whatsapp', 'Please text instead of calling.');
+it('sends no second confirmation when text is preferred in answer to the call offer', async () => {
+  const source = await inbound('whatsapp', 'No thanks, text is easier.');
   await withBusiness(db.db, business, async (scope) => {
-    await setConversationControl(scope, {
+    const { jobId } = await openEnquiryJob(scope, { customerPartyId: source.partyId, by: actor });
+    const { file } = openConversation(
+      { personId: source.partyId, address: source.phone, text: 'dripping tap', at: now().toISOString() },
+      { now, newId: () => randomUUID() },
+    );
+    recordOffer(file, {
+      at: new Date(now().getTime() - 60_000),
+      turnId: null,
+      nowOffered: true,
+      slots: [],
+    });
+    await createCaseFile(scope, {
+      file,
       conversationId: source.conversationId,
-      control: 'human',
+      partyId: source.partyId,
+      jobId,
       by: actor,
-      at: now(),
     });
     await recordClassifiedOptOut(scope, {
       partyId: source.partyId,
@@ -864,19 +869,34 @@ it('surfaces the fixed preference confirmation during human takeover without sen
   });
   const before = providers.messaging.sent.length;
   expect(await flushConfirmation(source.turnId)).toMatchObject({
-    outcome: 'blocked',
-    reason: 'human_control',
+    outcome: 'skipped',
+    reason: 'call_offer_answered',
   });
   expect(providers.messaging.sent.length).toBe(before);
-  await withBusiness(db.db, business, async (scope) => {
-    const card = (await listOpenExceptions(scope)).find(
-      (row) => row.kind === 'held' && row.conversationId === source.conversationId,
+  expect(
+    (await withBusiness(db.db, business, listOpenExceptions)).filter(
+      (card) => card.conversationId === source.conversationId,
+    ),
+  ).toEqual([]);
+});
+
+it('records a no-call wish read again on a later turn without confirming it twice', async () => {
+  const first = await inbound('whatsapp', 'Text only please.');
+  const later = await inbound('whatsapp', 'Text is easier, as I said. Is Tuesday ok?', first.phone);
+  for (const source of [first, later])
+    await withBusiness(db.db, business, (scope) =>
+      recordClassifiedOptOut(scope, {
+        partyId: source.partyId,
+        turnIds: [source.turnId],
+        kind: 'call_only',
+        at: now(),
+      }),
     );
-    if (!card || card.kind !== 'held') throw Error('missing confirmation');
-    expect(await readCommunicationRecovery(scope, card)).toMatchObject({
-      outgoingMessage: PREFERENCE_CONFIRMATION,
-    });
-  });
+  const queued = await db.admin<{ turn: string }>(
+    "select payload->>'turnId' turn from queue.jobs where type='communication.confirm_preference' and payload->>'turnId' = any($1)",
+    [[first.turnId, later.turnId]],
+  );
+  expect(queued).toEqual([{ turn: first.turnId }]);
 });
 
 it.each([0.99, 0.5])(
@@ -895,12 +915,7 @@ it.each([0.99, 0.5])(
     );
     expect(rows.find((row) => row.kind === 'opt_out')?.lifted_at !== null).toBe(confidence > 0.9);
     if (confidence > 0.9) {
-      expect(
-        await flushConfirmation(
-          request.turnId,
-          new FakeModelClient({ composer: () => composerWrites(PREFERENCE_CONFIRMATIONS.calls_allowed) }),
-        ),
-      ).toMatchObject({ outcome: 'sent' });
+      expect(await flushConfirmation(request.turnId)).toMatchObject({ outcome: 'sent' });
     }
     if (confidence < 0.9) {
       const card = (await withBusiness(db.db, business, listOpenExceptions)).find(

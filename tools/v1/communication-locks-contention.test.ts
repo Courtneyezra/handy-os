@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
-import { FakeModelClient, routerReading, composerWrites } from '@handy-os/agents/testing';
+import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { seedFixtureHandyman, seedQuoteFixture } from '@handy-os/api/testing';
 import {
   receiveMessage,
@@ -385,9 +385,6 @@ it('unattributed preference confirmation locks the conversation job before its c
     comms: { providers, now: () => NOW },
     payments: createFakePaymentProvider(),
     notifier: createHandymanNotifier(t.db, providers),
-    communicationClient: new FakeModelClient({
-      composer: () => composerWrites(PREFERENCE_CONFIRMATIONS.call_only),
-    }),
   })['communication.confirm_preference'];
   const held = latch(),
     resume = latch();

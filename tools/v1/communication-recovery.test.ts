@@ -1169,7 +1169,6 @@ it.each(['call_only', 'calls_allowed'] as const)(
         comms: { providers },
         payments: createFakePaymentProvider(),
         notifier: createHandymanNotifier(t.db, providers),
-        communicationClient: client,
       }),
     });
     const before = providers.messaging.sent.length;

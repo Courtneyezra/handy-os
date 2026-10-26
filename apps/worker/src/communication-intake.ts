@@ -186,7 +186,10 @@ async function classifySingleCommunication(
     : await classifyCommunication(
         deps.client,
         turnWords(input.row),
-        input.turns.map((t) => `${t.id === turnId ? '>> ' : ''}${turnWords(t)}`).join('\n'),
+        input.turns
+          .slice(0, Math.max(0, input.turns.findIndex((t) => t.id === turnId)))
+          .map((t) => turnWords(t))
+          .join('\n'),
       );
   const confident = read.verdict && read.verdict.confidence >= deps.threshold;
   // A failed reading or a sure stop holds the conversation; an unsure withdrawal or preference only
