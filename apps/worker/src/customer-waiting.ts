@@ -244,11 +244,10 @@ async function latestStalled(
       .flatMap((file) => file.file.turns)
       .find((saved) => saved.id === turn.id)?.handledBy;
     const savedHandoff = handledBy?.startsWith('routed:');
-    const reason =
-      settled === 'already_handled'
-        ? savedHandoff
-          ? 'routed'
-          : (handledBy && settlementsByRun.get(handledBy)) || settled
+    const reason = savedHandoff
+      ? 'routed'
+      : settled === 'already_handled'
+        ? (handledBy && settlementsByRun.get(handledBy)) || settled
         : settled;
     if (handledBy && !savedHandoff && settled && settled !== 'already_handled')
       settlementsByRun.set(handledBy, settled);

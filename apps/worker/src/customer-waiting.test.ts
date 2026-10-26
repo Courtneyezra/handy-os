@@ -358,44 +358,49 @@ describe('the stall watch', () => {
     expect(await stallCards(customer.conversationId)).toHaveLength(1);
   });
 
-  it('preserves the handyman allowance after an acknowledgement and an interrupted handoff', async () => {
-    nextDay();
-    clock = new Date('2026-11-18T19:50:00Z').getTime();
-    const customer = await openCase();
-    const thanks = await writesIn(customer.phone, 'Thanks');
-    await skippedIntake(thanks.turnId, 'acknowledgement');
-    const [jobId] = await liveJobs(customer.partyId, 1);
-    await withBusiness(t.db, business, async (scope) => {
-      const stored = (await openCaseFileOf(scope, customer.partyId))!;
-      await scope.tx
-        .update(schema.caseFiles)
-        .set({ jobId })
-        .where(eq(schema.caseFiles.id, stored.file.id));
-      await saveCaseFile(scope, stored, { by: systemActor('test'), now: now() });
-    });
-    const question = await writesIn(customer.phone, 'What time will you arrive?');
-    expect(
-      await handleInboundTurn(t.db, business, question.turnId, { desk: noDesk, now, quietMs: 0 }),
-    ).toMatchObject({ outcome: 'routed' });
-    expect(await settlementOf(question.turnId)).toEqual([]);
+  it.each([false, true])(
+    'preserves the interrupted handoff allowance with queue retried: %s',
+    async (retried) => {
+      nextDay();
+      clock = new Date('2026-11-18T19:50:00Z').getTime();
+      const customer = await openCase();
+      const thanks = await writesIn(customer.phone, 'Thanks');
+      await skippedIntake(thanks.turnId, 'acknowledgement');
+      const [jobId] = await liveJobs(customer.partyId, 1);
+      await withBusiness(t.db, business, async (scope) => {
+        const stored = (await openCaseFileOf(scope, customer.partyId))!;
+        await scope.tx
+          .update(schema.caseFiles)
+          .set({ jobId })
+          .where(eq(schema.caseFiles.id, stored.file.id));
+        await saveCaseFile(scope, stored, { by: systemActor('test'), now: now() });
+      });
+      const question = await writesIn(customer.phone, 'What time will you arrive?');
+      expect(
+        await handleInboundTurn(t.db, business, question.turnId, { desk: noDesk, now, quietMs: 0 }),
+      ).toMatchObject({ outcome: 'routed' });
+      expect(await settlementOf(question.turnId)).toEqual([]);
 
-    const retry = await runDeskQueue(t.db, business, { desk: noDesk, now, quietMs: 0 });
-    expect(retry.turns).toContainEqual({
-      turnId: question.turnId,
-      outcome: { outcome: 'skipped', reason: 'already_handled' },
-    });
-    expect((await watch(PAST_BOUND)).raised).toEqual([]);
-    expect((await watch(HANDYMAN_WAITING_MS - 1_000)).raised).toEqual([]);
-    expect((await watch(12 * 60 * 60_000)).raised).toEqual([]);
-    expect((await watch(12 * 60 * 60_000 + 29 * 60_000)).raised).toEqual([]);
-    expect((await watch(12 * 60 * 60_000 + 30 * 60_000)).raised).toEqual([question.turnId]);
-    expect((await stallCards(customer.conversationId))[0]?.context.recovery).toMatchObject({
-      turnId: question.turnId,
-      failureCode: 'with_the_handyman',
-    });
-    expect((await watch(12 * 60 * 60_000 + 31 * 60_000)).raised).toEqual([]);
-    expect(await stallCards(customer.conversationId)).toHaveLength(1);
-  });
+      if (retried) {
+        const retry = await runDeskQueue(t.db, business, { desk: noDesk, now, quietMs: 0 });
+        expect(retry.turns).toContainEqual({
+          turnId: question.turnId,
+          outcome: { outcome: 'skipped', reason: 'already_handled' },
+        });
+      }
+      expect((await watch(PAST_BOUND)).raised).toEqual([]);
+      expect((await watch(HANDYMAN_WAITING_MS - 1_000)).raised).toEqual([]);
+      expect((await watch(12 * 60 * 60_000)).raised).toEqual([]);
+      expect((await watch(12 * 60 * 60_000 + 29 * 60_000)).raised).toEqual([]);
+      expect((await watch(12 * 60 * 60_000 + 30 * 60_000)).raised).toEqual([question.turnId]);
+      expect((await stallCards(customer.conversationId))[0]?.context.recovery).toMatchObject({
+        turnId: question.turnId,
+        failureCode: 'with_the_handyman',
+      });
+      expect((await watch(12 * 60 * 60_000 + 31 * 60_000)).raised).toEqual([]);
+      expect(await stallCards(customer.conversationId)).toHaveLength(1);
+    },
+  );
 
   it('leaves a turn that was answered alone', async () => {
     nextDay();
