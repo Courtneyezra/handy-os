@@ -1744,6 +1744,17 @@ describe('a business claim in a reply', () => {
     expect(c.state.reply).toBeNull();
   });
 
+  // The sweep's s024: the approved cover, said in the entry's own figure but not cited, lost the reply.
+  it("lets an approved entry's figure through as the entry states it, cited or not", async () => {
+    const c = toolContext(leadCase(), {
+      ports: { knowledge: () => [{ ...INSURANCE, words: 'We have £2 million public liability cover.' }] },
+    });
+    const send = async (text: string) =>
+      (await runLeadTool('send_message', { text, template: null }, ALL, c)).refused;
+    expect(await send("Yes, there's £2 million public liability cover.")).toBeUndefined();
+    expect(await send('And it covers up to £2M.')).toMatch(/no price/);
+  });
+
   it.each([
     ['£2 million', '£250', /no price/],
     ['£15', '£150', /no price/],
