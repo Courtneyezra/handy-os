@@ -620,7 +620,9 @@ describe('Ben call handoff', () => {
       }),
     );
     // Not clear, so nothing is confirmed or scoped: only the generic request that claims no agreement.
-    expect(sent(call).map((m) => m.template?.id)).toEqual([APPROVED_TEMPLATES.video_request!.id]);
+    expect(sent(call)).toMatchObject([
+      { channel: 'whatsapp', template: { id: APPROVED_TEMPLATES.video_request!.id } },
+    ]);
     expect(factFor((await file(call))!.file, 'job_type')).toBeNull();
     expect((await file(call))?.file.stage).not.toBe('scoping');
   });
