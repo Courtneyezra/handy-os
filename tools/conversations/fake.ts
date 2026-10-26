@@ -45,8 +45,6 @@ import {
 
 const STOPPED_BY_MISTAKE =
   'harness: after the runner\'s scripted "Stop" (turn 3) the desk rightly stays silent while the stop is held for Ben, and the sweep never plays Ben lifting it, so the next turns count as a stall and no quote is reached';
-const ONE_POOL_NUMBER =
-  "harness: the fixture has one masked pool number (call.pool_numbers), which the finished earlier job still holds, so opening the new job's masked session raises masked_pool_full for Ben: a needless hand-off";
 
 /**
  * What the scripted desk cannot play to a pass, by scenario or persona id: `product:` a real
@@ -86,11 +84,6 @@ export const FAKE_UNPLAYABLE: Record<string, string> = {
   's073-stop-mistake-toilet-running': STOPPED_BY_MISTAKE,
   's104-stop-mistake-paint-bedroom': STOPPED_BY_MISTAKE,
   's135-stop-mistake-cupboard-doors': STOPPED_BY_MISTAKE,
-  's016-returning-gloss-woodwork': ONE_POOL_NUMBER,
-  's047-returning-outside-tap': ONE_POOL_NUMBER,
-  's078-returning-fence-panels': ONE_POOL_NUMBER,
-  's109-returning-doorbell': ONE_POOL_NUMBER,
-  's140-returning-shed-felt': ONE_POOL_NUMBER,
 };
 
 /**

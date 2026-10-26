@@ -18,7 +18,7 @@ import {
   type ModelClient,
 } from '@handy-os/agents';
 import { createApp } from '@handy-os/api';
-import { createTwilioCustomerMediaProvider, sendMessage } from '@handy-os/comms';
+import { createTwilioCustomerMediaProvider, sendMessage, setMaskedNumber } from '@handy-os/comms';
 import {
   createFakeProviders,
   createFakeTranscriber,
@@ -257,6 +257,17 @@ async function preparePlay(
   await setTestSetting(database.db, business, 'call.pool_numbers', ['+447700900996'], now());
   // The site's origin, as production configures it, so the lead reads the quote link it can send back.
   await setTestSetting(database.db, business, 'app.public_origin', ORIGIN, now());
+  await withBusiness(database.db, context, (scope) =>
+    setMaskedNumber(
+      scope,
+      {
+        partyId: business.parties.contractor,
+        maskedNumber: '+447700900996',
+        by: systemActor('conversation-harness'),
+      },
+      now(),
+    ),
+  );
 
   // ---- the API: the customer's webhook, the quote page, and the handyman's and Ben's routes --------
   const farOff = new Date(now().getTime() + 3 * 365 * 86_400_000);

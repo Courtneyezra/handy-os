@@ -111,6 +111,7 @@ it.each([false, true])('attributes only golden calls, including cleanup rejectio
     await hooks.client.structured({
       role: 'router',
       model: 'claude-haiku-5-5',
+      effort: 'low',
       system: 's',
       user: 'u',
       schema: z.object({ answer: z.string() }),

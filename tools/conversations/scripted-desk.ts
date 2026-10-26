@@ -65,6 +65,10 @@ const JOB_RULES: JobRule[] = [
       'replace kitchen tap',
     ),
   },
+  {
+    re: /\b(?:sink|basin)\b[^.?!]{0,60}\b(?:drain\w*|(?:un)?block\w*)|\b(?:(?:un)?block\w*|slow\w* drain\w*)[^.?!]{0,60}\b(?:sink|basin)\b/i,
+    phrase: () => 'unblock sink',
+  },
   { re: /\bmirror\b/i, phrase: () => 'hang mirror' },
   { re: /\bpictures?\b/i, phrase: () => 'hang picture' },
   { re: /\btiles?\b/i, phrase: () => 'replace cracked tile' },
@@ -385,7 +389,9 @@ export interface CaseView {
 /** Read the case's opening message and the state block, as the lead agent is handed them. */
 export function readCase(opening: string, system: string): CaseView {
   const thread: ThreadMessage[] = [];
-  for (const m of opening.matchAll(/^(\d+)\. ([a-z_]+): ("(?:[^"\\]|\\.)*")(.*)$/gm)) {
+  for (const m of opening.matchAll(
+    /^(\d+)\. ([a-z_]+)(?: \(voice note, transcribed\))?: ("(?:[^"\\]|\\.)*")(.*)$/gm,
+  )) {
     let text: string;
     try {
       text = JSON.parse(m[3]!) as string;
