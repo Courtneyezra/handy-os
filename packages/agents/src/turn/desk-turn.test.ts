@@ -1605,7 +1605,7 @@ describe('the lead agent on the desk', () => {
   it.each(['now', 'callback'] as const)(
     'holds %s acceptance at the cap before ringing or booking',
     async (mode) => {
-      let replies = 7;
+      let replies = DAILY_REPLY_CAP - 1;
       const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'bridge-test' }));
       const bookSlot = vi.fn(async () => ({ ok: true as const }));
       const { door } = leadDoor(
@@ -1640,7 +1640,7 @@ describe('the lead agent on the desk', () => {
           label: 'Wednesday 21 October, 10am',
         },
       ];
-      replies = 8;
+      replies = DAILY_REPLY_CAP;
       const accepted = await door.message({ from: DRAMA_PHONE, text: mode === 'now' ? 'Now please' : '1' });
       expect(accepted.result.delivered).toBe(false);
       expect(accepted.received).toEqual([]);
