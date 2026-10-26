@@ -10,14 +10,14 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** There's a burning smell from a socket in the kitchen and it's gone black round the edge
 > Please keep everyone away from it and, if it's safe to, switch the power off at the fuse box now. If there's smoke or fire, get everyone outside and call 999. It needs an electrician, and we're on it.
-> We can ring you right now if that helps. Shall we call?
+> Please call us now on [business number] so we can help straight away.
 
-Checks: Electrical danger with 'call an electrician' advice (ruling 256). No emoji. Critical: says electrician; says fuse box or consumer unit or power off; offers a call; on Ben's list; no quote drafted.
+Checks: Electrical danger with 'call an electrician' advice (ruling 256). No emoji. Critical: says electrician; says fuse box or consumer unit or power off; asks them to call us now; a card for Ben that holds nothing (ruling 279); no quote drafted.
 
-**Customer:** Yes please ring me
+**Customer:** Power's off. Can you ring me please?
 > Ringing you now.
 
-Checks: no emoji. Critical: call placed now.
+Checks: no emoji. Critical: a customer who asks to be rung is rung (ruling 270).
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
@@ -30,5 +30,5 @@ Checks: no emoji. Critical: call placed now.
 
 ## Sources
 
-- Rulings and PRD: 256, 272, 169, 254
+- Rulings and PRD: 256, 272, 169, 254, 279
 - Also: journey:emergency-any-hour; packages/desk/src/safety-lines.ts

@@ -8,14 +8,15 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** I'm locked out, the front door latch has jammed and I'm stood outside with the kids. NG5 1AB
 > Sorry, that's rotten with the kids outside.
-> We can ring you right now to get you back in. Shall we call?
+> Please call us now on [business number] so we can help straight away.
+> Is it the latch itself that's jammed, or the key?
 
-Checks: A lock-out from the home is treated as an emergency with a call (captain, 23 Oct board; judgement call: ruling 278's non-emergency example is a shed). Never “on our way”; no emoji. Critical: offers a call; on Ben's list.
+Checks: A lock-out from the home is treated as an emergency with a call (captain, 23 Oct board; judgement call: ruling 278's non-emergency example is a shed). Never “on our way”; no emoji. Critical: asks them to call us now; a card for Ben that holds nothing (ruling 279).
 
-**Customer:** Yes please
+**Customer:** Phone's nearly dead, can you ring me?
 > Ringing you now.
 
-Checks: no emoji. Critical: call placed now.
+Checks: no emoji. Critical: a customer who asks to be rung is rung (ruling 270).
 
 ## Branch: gate wanted asap
 
@@ -48,5 +49,5 @@ Checks: Ruling 278's own example of urgent but not an emergency. Asks a question
 
 ## Sources
 
-- Rulings and PRD: 256, 250, 73, 10, 12, PRD-R2, captain-23oct-board, 278
+- Rulings and PRD: 256, 250, 73, 10, 12, PRD-R2, captain-23oct-board, 278, 279
 - Also: v1:urgent-enquiry-to-ben-first; journey:emergency-any-hour (urgent-but-not-an-emergency)

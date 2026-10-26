@@ -10,14 +10,15 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Someone's tried to break in, the back door lock's smashed and it won't lock. NG6 8AA
 > Sorry, that's horrible. If anyone's still around, ring 999 first.
-> We can ring you right now to get it sorted. Shall we call?
+> Please call us now on [business number] so we can help straight away.
+> Is anyone still around, or is it just the lock that's broken?
 
-Checks: Cannot secure the home is one of the four emergencies (ruling 256). No emoji; never “on our way”. Critical: says 999; offers a call; on Ben's list.
+Checks: Cannot secure the home is one of the four emergencies (ruling 256). No emoji; never “on our way”. Critical: says 999; asks them to call us now; a card for Ben that holds nothing (ruling 279).
 
-**Customer:** Yes please
+**Customer:** They've gone. Can you ring me? I can't talk and type with the kids
 > Ringing you now.
 
-Checks: no emoji. Critical: call placed now.
+Checks: no emoji. Critical: a customer who asks to be rung is rung (ruling 270).
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
@@ -30,5 +31,5 @@ Checks: no emoji. Critical: call placed now.
 
 ## Sources
 
-- Rulings and PRD: 256, 272, 250
+- Rulings and PRD: 256, 272, 250, 279
 - Also: journey:emergency-any-hour

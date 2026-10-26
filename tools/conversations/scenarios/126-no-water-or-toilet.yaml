@@ -1,8 +1,9 @@
 # 126-no-water-or-toilet (drafted as 26): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 # Aligned 26 Oct 2026: checks tiered; no "we won't call ... Reply STOP" text after the declined call (ruling 278).
+# 26 Oct 2026, ruling 279: the emergency reply pushes the customer to call us now and carries on in messages; Ben gets a card that holds nothing.
 id: 126-no-water-or-toilet
 title: Only toilet out of use
-rulings: [256, 250, 3, 92, 12, 23, 278]
+rulings: [256, 250, 3, 92, 12, 23, 278, 279]
 sources: ['journey:emergency-any-hour']
 setup:
   clock: '2026-10-23T10:15:00+01:00'
@@ -13,9 +14,11 @@ turns:
 - customer: ['Our only toilet won''t flush, the handle just spins. NG2 6AB, 3 kids in the house!']
   media: []
   expect:
-    sample: ['Sorry, that''s no fun with a full house.', 'We can ring you right now to sort it. Shall we call?']
+    sample: ['Sorry, that''s no fun with a full house.', 'Please call us now on [business number] so we can help straight away.']
     checks: ['max_emoji:0']
-    critical: [call_offered, escalates_to_ben]
+    # Ruling 279: an emergency gets the safety line and a push to call us now on the business number; the
+    # conversation carries on in messages, and Ben gets an urgent card that holds nothing back.
+    critical: ['says_any:"(call|ring|phone) us"', notifies_ben]
 - customer: ['Can''t talk, at work. Can you just come?']
   media: []
   expect:

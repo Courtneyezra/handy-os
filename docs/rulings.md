@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 26 Oct 2026, this record holds 278 answers, the highest being 278. A copy that does not
+AS AT 26 Oct 2026, this record holds 279 answers, the highest being 279. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -1160,7 +1160,7 @@ after 5 minutes, then the customer is told and given safety advice - chosen over
 EMERGENCIES are all four offered: water leak or flooding; cannot secure the home (broken front door, lock or window); electrical
 danger (sparking, burning smell, exposed wires, with "call an electrician" advice); no water or the only toilet out of use.
 Settles the Lettie comparison's emergency call (hsa-lettie-emergency-alert); an exception to answer 65's no per-message
-alerts, by his choice.
+alerts, by his choice. The offered call is SUPERSEDED by answer 279: the customer is asked to call us now, and the conversation carries on.
 
 **257. No day-of-job questions while scoping.** His words, 3 Oct 2026, after a live customer was asked whether
 someone would be in on the day: "this isnt the type of question needed to be asked during the scoping stage as its as
@@ -1313,3 +1313,11 @@ message that is not an emergency gets the AI's reply, and Ben gets a card that d
 safety and how-to answers without a knowledge-base entry, with timing and availability only from the knowledge base or
 settings; (3) the daily cap on replies to one customer is 30; and no separate "we won't call ... Reply STOP" confirmation
 is sent after a customer declines the call offer, since the reply already acknowledges it.
+
+**279. An emergency: the safety line, a push to call us now, and the conversation carries on.** Captain, 26 Oct 2026: "If
+something is detected as an emergency then push user to call us just incase (if incoming from webfrom/sms/whatsapp) but
+still rpoceed with messaging?" An enquiry that reads as an emergency, by WhatsApp, SMS or the web form, gets the safety line
+for it (answer 272; for gas, the gas emergency line comes first) and a line asking the customer to call us now on the
+business number, the one phone number other than the official emergency numbers a reply may carry. The desk then carries
+on with the conversation in messages rather than waiting on the call, and Ben gets an urgent card that holds nothing back.
+A customer who asks to be rung is still rung (answer 270).

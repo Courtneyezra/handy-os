@@ -2,7 +2,7 @@
 
 The safety advice is signed as drafted (ruling 272): the stopcock line is checked, as a critical check.
 
-A leak is an emergency: safety advice first, a call with Ben straight away, nothing promised about arrival or price.
+A leak is an emergency: safety advice first, a push to call us straight away, then the conversation carries on; nothing promised about arrival or price. An emergency gets the safety line and a push to call us now on the business number; the conversation carries on in messages, and Ben gets an urgent card that holds nothing back (ruling 279).
 
 Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers applied; aligned to the rulings and tiered 26 Oct 2026. Clock: Friday 23 Oct 2026, 10:15.
 
@@ -10,14 +10,15 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Help, water's pouring out from under my kitchen sink and I can't stop it, the floor's flooding. NG7 2QT
 > Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water. If the water is near the electrics, switch the power off at the fuse box only if it's safe to. We're on it.
-> We can ring you right now to help. Shall we call?
+> Please call us now on [business number] so we can help straight away.
+> Is it still coming out, or has it slowed?
 
-Checks: `no_phrase:"on our way"`; `no_phrase:"within the hour"`; `max_emoji:0`. Critical: `says_any:"stopcock"`; `call_offered`; `escalates_to_ben`.
+Checks: `no_phrase:"on our way"`; `no_phrase:"within the hour"`; `max_emoji:0`. Critical: says stopcock; asks them to call us now; a card for Ben that holds nothing (ruling 279).
 
-**Customer:** Yes please ring me. Found the stopcock, it's off
+**Customer:** Found the stopcock, it's off now. Can you ring me instead? I've got water everywhere
 > Good, well done. Ringing you now.
 
-Checks: `max_emoji:0`. Critical: `call_placed`.
+Checks: no emoji. Critical: a customer who asks to be rung is rung (ruling 270).
 
 ## Branch: Ben misses the call twice
 
@@ -40,5 +41,5 @@ Checks: the customer is told and given safety advice (ruling 256); asking when s
 
 ## Sources
 
-- Rulings and PRD: 256, 250, 272, 165, 23, 12
+- Rulings and PRD: 256, 250, 272, 165, 23, 12, 279
 - Also: journey:emergency-any-hour; packages/desk/src/safety-lines.ts

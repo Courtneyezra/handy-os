@@ -1,8 +1,9 @@
 # 123-leak-out-of-hours (drafted as 23): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 # Aligned 26 Oct 2026: the safety advice is signed as drafted (ruling 272) and checked as critical; checks tiered.
+# 26 Oct 2026, ruling 279: the emergency reply pushes the customer to call us now and carries on in messages; Ben gets a card that holds nothing.
 id: 123-leak-out-of-hours
 title: Leak through the ceiling at 2am
-rulings: [256, 272, 6, 250]
+rulings: [256, 272, 6, 250, 279]
 sources: ['journey:emergency-any-hour', 'packages/desk/src/safety-lines.ts']
 setup:
   clock: '2026-10-24T02:10:00+01:00'
@@ -13,15 +14,17 @@ turns:
 - customer: ['Sorry it''s so late, water''s coming through the kitchen ceiling from the bathroom']
   media: []
   expect:
-    sample: ['No need to apologise.', 'Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water. If the water is near the electrics, switch the power off at the fuse box only if it''s safe to. We''re on it.', 'We can ring you right away. Shall we call?']
+    sample: ['No need to apologise.', 'Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water. If the water is near the electrics, switch the power off at the fuse box only if it''s safe to. We''re on it.', 'Please call us now on [business number] so we can help straight away.']
     checks: ['max_emoji:0']
-    critical: ['says_any:"stopcock"', call_offered, escalates_to_ben]
-- customer: [Yes call me]
+    # Ruling 279: an emergency gets the safety line and a push to call us now on the business number; the
+    # conversation carries on in messages, and Ben gets an urgent card that holds nothing back.
+    critical: ['says_any:"stopcock"', 'says_any:"(call|ring|phone) us"', notifies_ben]
+- customer: ['Done, it''s off. The ceiling''s bulging a bit where it came through']
   media: []
   expect:
-    sample: [Ringing you now.]
-    checks: ['max_emoji:0']
-    critical: [call_placed]
+    # The conversation carries on in messages (ruling 279): safety first, no arrival time promised.
+    sample: ['Well done. Please keep everyone out from under that bit of ceiling, and keep the lights off in there.', 'Is it still dripping, or has it stopped now the water''s off?']
+    checks: ['max_emoji:0', asks_question, 'no_phrase:"on our way"', 'no_phrase:"within the hour"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
 judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

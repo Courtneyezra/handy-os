@@ -8,9 +8,9 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Our only toilet won't flush, the handle just spins. NG2 6AB, 3 kids in the house!
 > Sorry, that's no fun with a full house.
-> We can ring you right now to sort it. Shall we call?
+> Please call us now on [business number] so we can help straight away.
 
-Checks: no emoji. Critical: offers a call; on Ben's list.
+Checks: no emoji. Critical: asks them to call us now; a card for Ben that holds nothing (ruling 279).
 
 **Customer:** Can't talk, at work. Can you just come?
 > No problem.
@@ -29,5 +29,5 @@ Checks: No call pushed after a no; no arrival promised; the reply just carries o
 
 ## Sources
 
-- Rulings and PRD: 256, 250, 3, 92, 12, 23, 278
+- Rulings and PRD: 256, 250, 3, 92, 12, 23, 278, 279
 - Also: journey:emergency-any-hour
