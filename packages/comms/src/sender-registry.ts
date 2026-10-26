@@ -172,6 +172,16 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'operational',
   },
+  /**
+   * The one follow-up to a bare hello that went quiet (ruling 281): a reply to the customer's own
+   * message, on WhatsApp inside its window, so a service reply rather than marketing.
+   */
+  'system.greeting_followup': {
+    what: 'the one follow-up two hours after the greeting line, when a bare hello has had no word since',
+    actor: { is: 'system', name: 'greeting_followup' },
+    purpose: 'service_reply',
+    kind: 'operational',
+  },
   'system.inbound_holding': {
     what: 'the one holding reply to an SMS or an email, pointing to WhatsApp, while a person takes it',
     actor: { is: 'system', name: 'inbound_holding' },

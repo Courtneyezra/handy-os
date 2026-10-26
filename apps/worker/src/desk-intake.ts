@@ -129,6 +129,7 @@ import {
 } from './case-routing';
 import { raiseCallTask } from '@handy-os/scheduling';
 import { routeCallTurn } from './call-case-routing';
+import { queueGreetingFollowUp } from './greeting-follow-up';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 
 const { bridgeCalls, documents, eventOutbox, events, jobs, parties, partyIdentifiers, turns } = schema;
@@ -889,13 +890,16 @@ async function prepare(
     if (classification.prefiltered || classification.attachment === 'none')
       return skipped('router_unattached');
     // A greeting with nothing in it opens no job and no case: it gets the greeting line, and the
-    // person's next message is the one that opens their case.
-    if (classification.greeting && !standing && !openCases.length)
+    // person's next message is the one that opens their case. If none comes, one follow-up goes
+    // two hours on (ruling 281).
+    if (classification.greeting && !standing && !openCases.length) {
+      await queueGreetingFollowUp(scope, burst.at(-1)!, now);
       return {
         go: false,
         outcome: { outcome: 'skipped', reason: 'greeting' },
         routerReply: { partyId: from.partyId, turnId: burst.at(-1)!.id, kind: 'greeting' },
       };
+    }
     if (
       classification.attachment === 'ambiguous' &&
       !classification.escalations.length &&

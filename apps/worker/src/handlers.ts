@@ -43,6 +43,7 @@ import {
 } from '@handy-os/quoting';
 import { confirmPreference } from './preference-confirmation';
 import { askStopResume } from './stop-resume-check';
+import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
 import { benMissed, ringCallback } from './call-first';
@@ -118,6 +119,10 @@ export function queueHandlers({
     'communication.stop_resume_check': (work, now) => {
       if (!comms && !providers) throw new Error("the stop's question transport is not configured");
       return askStopResume(db, work, now, { gate: comms ?? { providers: providers! } });
+    },
+    'greeting.follow_up': (work, now) => {
+      if (!comms && !providers) throw new Error("the greeting's follow-up transport is not configured");
+      return sendGreetingFollowUp(db, work, now, { gate: comms ?? { providers: providers! } });
     },
     'case.released': async (work) => {
       const run = scopedCase?.();
