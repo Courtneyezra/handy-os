@@ -40,6 +40,18 @@ npx tsx tools/conversations/sweep/cli.ts --out eval-results/sweep-main --summari
 the OpenRouter gateway by default. `HANDY_MODELS_DIRECT=1` is an explicit opt-out, requiring direct
 provider credentials instead.
 
+`--fake` plays every persona against scripted models playing an ideal desk, deterministic and free
+([`scripted-turns.ts`](scripted-turns.ts), the golden conversations' [`../scripted-desk.ts`](../scripted-desk.ts)).
+The customer says the job, each fact, then the postcode, with the twist a good desk hands to Ben (a
+discount, a legal question) beside it; a complaint, an emergency or an SMS is the job itself. Each
+desk turn is an expectation and a sample read off the persona the same way for all of them, never by
+id: a hand-over where Ben is owed one, the call offered once the job is described (not to a
+text-only customer), the postcode asked last, and on the postcode a brief the gate passes, the move
+to ready and the quote drafted where one is expected, through the real router plumbing, guards,
+gate, quote agent and the handyman's approval. No judge runs. The evaluation harness holds a fake
+sweep to the finish line below; `FAKE_UNPLAYABLE` in `../fake.ts` names the personas it cannot play
+to a pass, each with why.
+
 Each batch is its own `beginGuard` run (kind `messaging-sweep`), under its `--max-run-gbp` cap, the
 remaining messaging budget as its daily allowance and the machine's run lock. A batch is refused before anything is driven when its cap would
 pass the captain's messaging budget ([`MESSAGING_BUDGET`](../spend.ts)) or the sweeps' own cumulative cap

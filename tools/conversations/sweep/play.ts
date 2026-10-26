@@ -10,6 +10,7 @@ import { evaluate, type TurnObservation } from '../checks';
 import { openPlay, type Play, type TranscriptLine } from '../harness';
 import { parseCheck, ScenarioFile, type Turn } from '../scenario';
 import { fakeCustomerTurn, nextCustomerTurn } from './customer';
+import { fakeExpect } from './scripted-turns';
 import { judgeConversation, type Fault, type FaultType } from './judge';
 import type { Persona } from './personas';
 
@@ -341,7 +342,8 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         ifAsked: false,
         channel: p.channel === 'sms' ? 'sms' : null,
         note: null,
-        expect: noExpect(hooks.fake ? ['Thanks, what is your postcode?'] : []),
+        // Under --fake the scripted desk plays what an ideal desk does on this turn.
+        expect: hooks.fake ? fakeExpect(p, n) : noExpect(),
       };
       const { obs, first } = await playTurn(turn, n);
       const handed = handedIn(result.turns.at(-1)!);

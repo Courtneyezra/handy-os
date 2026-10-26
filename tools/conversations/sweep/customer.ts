@@ -6,6 +6,7 @@ import { ROUTER_MODEL, type ModelClient } from '@handy-os/agents';
 import { z } from 'zod';
 import type { TranscriptLine } from '../harness';
 import type { Persona } from './personas';
+import { fakeLines } from './scripted-turns';
 
 export const CUSTOMER_SYSTEM = [
   'You play a customer texting a small Nottingham handyman business ("Handy") on WhatsApp, to test its messaging. You are given who you are, what you want, the facts you know, a twist in how you behave, and the conversation so far. Write your next turn.',
@@ -74,9 +75,11 @@ export async function nextCustomerTurn(
   return result.output;
 }
 
-/** The scripted customer for `--fake`: the job, then each fact in turn, then the postcode, then done. */
+/**
+ * The scripted customer for `--fake`: the job, then each fact in turn, then the postcode (with the
+ * twist a good desk hands to Ben beside it), then done (`./scripted-turns.ts`).
+ */
 export function fakeCustomerTurn(persona: Persona, turnNo: number): CustomerTurn {
-  const lines = [`Hi, I need to ${persona.goal}`, ...persona.facts, persona.postcode];
-  const text = lines[turnNo - 1];
+  const text = fakeLines(persona)[turnNo - 1];
   return text ? { messages: [text], photos: [], done: false } : { messages: [], photos: [], done: true };
 }

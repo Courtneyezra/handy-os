@@ -96,14 +96,26 @@ the scenarios whose `depends_on_settings` names a changed key are played, each u
 ([the format](SCHEMA.md#depending-on-the-house-rules)). For example, `--settings
 calls.offer_threshold_pence=50000` replays the call-offer scenarios with a £500 threshold.
 
-`--fake` runs the same path with scripted models: the case router carries a message on the open case
-it is shown, the lead agent answers each turn with the turn's own sample reply (recording the customer's postcode
-first where the sample turns the address away), and the judge gives
-4/5. It books nothing on the machine's ledger and takes no lock. It tests the runner, not the desk:
-CI runs it (`play.test.ts`).
+`--fake` runs the same path with scripted models playing an ideal desk ([`fake.ts`](fake.ts),
+[`scripted-desk.ts`](scripted-desk.ts)), deterministic and free. The lead agent does what each
+turn's expectations (`checks` and `sample`) call for, through the real tools and their guards: it
+reads the jobs the customer named from their words (and the photos' descriptions), records a brief
+the gate passes for them under their category, with every field the taxonomy needs, settles the
+questions they answered, moves the case to ready on the turn that expects a quote, offers the call
+when the sample makes the approved invitation, hands over to Ben when the turn expects it, reads the
+quote when the reply names a figure or the link, stays silent on a `silent` turn, and sends the
+sample. A reply a guard refuses is said again without what it named. The extraction pass finds
+nothing more; the job list and the quote agent answer one line per job, so the draft has a line for
+each and the handyman's approval sends its link. The case router reads a complaint, a new job from
+a known customer and the open case it continues; the opt-out classifier reads a stop, an unsure
+stop and a text-only preference off the words; the judge gives 4/5. Nothing is keyed on a
+scenario's id. It books nothing on the machine's ledger and takes no lock.
 
-The scripted models do not draft quotes. Scenario 01 therefore ends with an `error` under `--fake`
-when the handyman approval step finds no draft; a fake run is not evidence of messaging quality.
+The evaluation harness holds a fake run to a pass: every scenario not waiting on the captain passes,
+except those `FAKE_UNPLAYABLE` in `fake.ts` names, each with why (`product:` a product behaviour
+blocks the ideal reply, `harness:` the runner cannot play the turn, `fake:` the scripted desk cannot
+express it). A fake run proves the path and the guards let an ideal desk through; it says nothing of
+a live model's words. CI runs it (`play.test.ts`).
 
 ## Output
 
