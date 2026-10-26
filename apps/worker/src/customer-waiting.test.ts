@@ -369,10 +369,7 @@ describe('the stall watch', () => {
       const [jobId] = await liveJobs(customer.partyId, 1);
       await withBusiness(t.db, business, async (scope) => {
         const stored = (await openCaseFileOf(scope, customer.partyId))!;
-        await scope.tx
-          .update(schema.caseFiles)
-          .set({ jobId })
-          .where(eq(schema.caseFiles.id, stored.file.id));
+        await scope.tx.update(schema.caseFiles).set({ jobId }).where(eq(schema.caseFiles.id, stored.file.id));
         await saveCaseFile(scope, stored, { by: systemActor('test'), now: now() });
       });
       const question = await writesIn(customer.phone, 'What time will you arrive?');
