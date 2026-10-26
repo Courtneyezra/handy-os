@@ -313,29 +313,23 @@ export async function handleInboundTurn(
 
 /** A customer's turn and the unread turns of its burst; empty for a handyman's or anyone else who is not a customer. */
 async function customerBurstOf(db: Database, context: BusinessContext, turnId: string): Promise<string[]> {
-  return withBusiness(db, context, async (scope) => {
-    const [row] = await scope.tx
-      .select()
-      .from(turns)
-      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
-    if (!row || row.direction !== 'inbound' || !row.partyIdentifierId) return [];
-    const [from] = await scope.tx
-      .select({ partyId: partyIdentifiers.partyId })
-      .from(partyIdentifiers)
-      .where(
-        and(
-          eq(partyIdentifiers.businessId, scope.businessId),
-          eq(partyIdentifiers.id, row.partyIdentifierId),
-        ),
-      );
-    if (!from || NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, from.partyId))) return [];
-    return [
-      ...new Set([
-        turnId,
-        ...(await unreadOn(scope, row.conversationId, row.channel)).map((turn) => turn.id),
-      ]),
-    ];
-  });
+  return withBusiness(db, context, (scope) => customerBurstIn(scope, turnId));
+}
+
+async function customerBurstIn(scope: BusinessScope, turnId: string): Promise<string[]> {
+  const [row] = await scope.tx
+    .select()
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+  if (!row || row.direction !== 'inbound' || !row.partyIdentifierId) return [];
+  const [from] = await scope.tx
+    .select({ partyId: partyIdentifiers.partyId })
+    .from(partyIdentifiers)
+    .where(
+      and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, row.partyIdentifierId)),
+    );
+  if (!from || NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, from.partyId))) return [];
+  return [...new Set([turnId, ...(await unreadOn(scope, row.conversationId)).map((turn) => turn.id)])];
 }
 
 async function readInboundTurn(
@@ -346,14 +340,27 @@ async function readInboundTurn(
 ): Promise<IntakeOutcome> {
   const now = deps.now ?? (() => new Date());
   const quietMs = deps.quietMs ?? CUSTOMER_TURN_QUIET_MS;
-  // A voice note's words are its turn's before anything reads the burst: the opt-out classifier, the
-  // router and the desk all read them like typed ones, so a stop said aloud is still a stop.
-  if (deps.voiceNotes)
-    for (const id of await customerBurstOf(db, context, turnId))
-      await transcribeCustomerVoiceNotes(db, context, id, deps.voiceNotes);
+  const ready = new Set<string>();
+  for (;;) {
+    const pending = (await customerBurstOf(db, context, turnId)).filter((id) => !ready.has(id));
+    if (!pending.length) break;
+    for (const id of pending) {
+      if (deps.voiceNotes) await transcribeCustomerVoiceNotes(db, context, id, deps.voiceNotes);
+      if (deps.media) await storeCustomerTurnMedia(db, context, id, deps.media);
+      ready.add(id);
+    }
+  }
+  const burstReady = async (scope: BusinessScope) =>
+    (await customerBurstIn(scope, turnId)).every((id) => ready.has(id));
   if (deps.classifyCommunication && deps.claim) {
     try {
-      const communication = await deps.classifyCommunication(turnId, deps.claim);
+      const communication = await deps.classifyCommunication(turnId, {
+        assertCurrent: async (scope) => {
+          await deps.claim!.assertCurrent(scope);
+          if (!(await burstReady(scope)))
+            throw Object.assign(new Error('the inbound burst changed'), { code: 'stale_desk_input' });
+        },
+      });
       if (communication) return { outcome: 'skipped', reason: 'communication_held' };
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'stale_desk_input')
@@ -393,11 +400,6 @@ async function readInboundTurn(
   }
   const call = await deps.callTurn?.(turnId, deps.claim);
   if (call) return call;
-  if (deps.media) {
-    // Copy the whole pending burst before preparing it; a text turn may claim a later photo too.
-    for (const id of await customerBurstOf(db, context, turnId))
-      await storeCustomerTurnMedia(db, context, id, deps.media);
-  }
   if (deps.holdingReply) {
     // SMS and email are not conversational (PRD.md requirement 4): Ben's card first, then the one holding reply.
     const holding = await withBusiness(db, context, async (scope) => {
@@ -412,12 +414,15 @@ async function readInboundTurn(
   if (!deps.caseRouter) {
     const routed = await withBusiness(db, context, async (scope) => {
       await deps.claim?.assertCurrent(scope);
+      if (!(await burstReady(scope))) return { outcome: 'waiting' as const, until: now() };
       return routeOrHold(scope, turnId, now(), quietMs, deps.leadAgent);
     });
     if (routed) return routed;
   }
-  const prepared = await withBusiness(db, context, async (scope) => {
+  const prepared = await withBusiness(db, context, async (scope): Promise<Prepared> => {
     await deps.claim?.assertCurrent(scope);
+    if (!(await burstReady(scope)))
+      return { go: false as const, outcome: { outcome: 'waiting' as const, until: now() } };
     return prepare(scope, turnId, now(), quietMs, deps.media, deps.caseRouter, deps.leadAgent);
   });
   if (!prepared.go) {
@@ -1352,7 +1357,7 @@ const maskedRelayTurn = (scope: BusinessScope) =>
   )!;
 
 /** The inbound turns on a channel of a conversation that the desk has not been through yet: the ones still on its queue. */
-async function unreadOn(scope: BusinessScope, conversationId: string, channel: Channel): Promise<TurnRow[]> {
+async function unreadOn(scope: BusinessScope, conversationId: string, channel?: Channel): Promise<TurnRow[]> {
   const rows = await scope.tx
     .select({ turn: turns })
     .from(eventOutbox)
@@ -1365,7 +1370,7 @@ async function unreadOn(scope: BusinessScope, conversationId: string, channel: C
         eq(eventOutbox.status, 'pending'),
         eq(events.type, 'turn.recorded'),
         eq(turns.conversationId, conversationId),
-        eq(turns.channel, channel),
+        channel ? eq(turns.channel, channel) : undefined,
         eq(turns.direction, 'inbound'),
         not(maskedRelayTurn(scope)),
       ),

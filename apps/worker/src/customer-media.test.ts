@@ -660,3 +660,59 @@ it('asks for a voice note typed when it cannot be transcribed, and keeps it unop
   expect(turn.voiceNotes).toBeUndefined();
   expect(kept!.file.runs?.some((run) => run.kind === 'voice_note')).toBe(false);
 });
+
+it.each(['transcription', 'media'])(
+  'transcribes notes joining during %s before consuming the burst',
+  async (stage) => {
+    const first = await arrive([{ contentType: 'audio/ogg', ref: 'first-note' }]);
+    let joined: Awaited<ReturnType<typeof arrive>> | undefined;
+    let joinPending = true;
+    let mediaArrival: Promise<void> | undefined;
+    const join = async () => {
+      if (!joinPending) return;
+      joinPending = false;
+      joined = await arrive([{ contentType: 'audio/ogg', ref: 'joined-note' }], '', first.phone);
+    };
+    const fake = createFakeVoiceNoteTranscriber(() => 'My kitchen tap is dripping.', 9);
+    const client = models();
+    const deps = {
+      providers: createFakeProviders(randomUUID()),
+      now: () => NOW,
+      quietMs: 0,
+      voiceNotes: {
+        provider: { read: async () => voiceNote },
+        transcribe: async (input: Parameters<typeof fake.transcribe>[0]) => {
+          if (stage === 'transcription') await join();
+          return fake.transcribe(input);
+        },
+      },
+      ...(stage === 'media'
+        ? {
+            media: {
+              store: memoryObjectStore({ durability: 'stored' }),
+              provider: {
+                read: async () => {
+                  mediaArrival ??= join();
+                  return image;
+                },
+              },
+            },
+          }
+        : {}),
+      desk: { client },
+    };
+    if (stage === 'media') await arrive([{ contentType: 'image/jpeg', ref: 'photo' }], '', first.phone);
+    await workDeskQueue(t.db, seeded.first, deps);
+    await workDeskQueue(t.db, seeded.first, deps);
+    await mediaArrival;
+    expect(joined).toBeDefined();
+    expect(fake.heard).toHaveLength(2);
+    const kept = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, first.partyId));
+    expect(kept!.file.turns.find((turn) => turn.id === joined!.turnId)).toMatchObject({
+      body: 'My kitchen tap is dripping.',
+      voiceNotes: 1,
+    });
+    const readings = client.calls.filter((call) => call.role === 'router');
+    expect(readings.some((call) => call.user.includes('sent as a voice note'))).toBe(true);
+  },
+);

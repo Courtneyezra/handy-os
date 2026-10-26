@@ -875,3 +875,48 @@ it.each([
     expect(gate.sent).toHaveLength(1);
   },
 );
+
+it.each([false, true])('asks for failed audio typed beside readable content (photo %s)', async (photo) => {
+  const file = openedOn('My kitchen tap drips; details in the voice note.', at.toISOString());
+  const source = file.turns[0]!;
+  source.unopened = ['voice note'];
+  if (photo)
+    source.media = [
+      {
+        id: 'tap-photo',
+        kind: 'image',
+        mime: 'image/jpeg',
+        path: 'tap.jpg',
+        url: null,
+        description: {
+          kind: 'image',
+          description: 'A dripping kitchen tap.',
+          confidence: 'high',
+          model: 'fake',
+          at: at.toISOString(),
+        },
+      },
+    ];
+  let leadCalls = 0;
+  const result = await new Desk({
+    client: new FakeModelClient({ router: () => routerReading() }),
+    gate: new RecordingGate(),
+    now: () => at,
+    reviewCustomerMedia: true,
+    lead: {
+      config: () => {
+        leadCalls++;
+        return null;
+      },
+      ports: () => ({ knowledge: () => [] }),
+      recordDecisions: async () => {},
+    },
+  }).handleTurn(file, source);
+  expect(leadCalls).toBe(1);
+  expect(result.delivered).toBe(true);
+  expect(result.bubbles.map((bubble) => bubble.text).join(' ')).toContain(
+    "I can't listen to voice notes here. Can you type it out for me?",
+  );
+  expect(file.held.some((item) => item.reason.startsWith('customer_media_review:'))).toBe(false);
+  expect(source.body).toBe('My kitchen tap drips; details in the voice note.');
+});

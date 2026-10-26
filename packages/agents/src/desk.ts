@@ -1425,6 +1425,10 @@ export class Desk implements DeskLike {
 
     // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
     if (this.deps.lead && !gasSafety) {
+      const withVoiceFallback = async (result: DeskResult): Promise<DeskResult> =>
+        turn.unopened?.includes('voice note')
+          ? this.offerLineAlone(file, party, turn, ctx, await this.line('voice_note_unavailable'), result)
+          : result;
       if (dateChangeMatch(turn.body)) {
         await this.recordLeadDecisions(
           ctx,
@@ -1449,9 +1453,11 @@ export class Desk implements DeskLike {
           calls,
           file.requests?.filter((request) => request.turnId === turn.id) ?? [],
         );
-        if (picked) return picked;
+        if (picked) return withVoiceFallback(picked);
         if (ctx.pickerOnly)
-          return this.nothing(file, party.personId, runId, calls, 'no date picker is available');
+          return withVoiceFallback(
+            this.nothing(file, party.personId, runId, calls, 'no date picker is available'),
+          );
       }
       const offerDeps = (await this.callOfferSwitch()).deps;
       const offer = file.callOffer;
@@ -1491,13 +1497,15 @@ export class Desk implements DeskLike {
             busy: false,
           });
           if (taken.line)
-            return this.offerLineAlone(
-              file,
-              party,
-              turn,
-              ctx,
-              taken.line,
-              this.nothing(file, party.personId, runId, calls, taken.note ?? 'call offer answered'),
+            return withVoiceFallback(
+              await this.offerLineAlone(
+                file,
+                party,
+                turn,
+                ctx,
+                taken.line,
+                this.nothing(file, party.personId, runId, calls, taken.note ?? 'call offer answered'),
+              ),
             );
         }
       }
@@ -1539,7 +1547,7 @@ export class Desk implements DeskLike {
         calls.push(
           ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
         );
-      return this.leadTurn(file, turn, party, client, ctx, calls);
+      return withVoiceFallback(await this.leadTurn(file, turn, party, client, ctx, calls));
     }
 
     // A greeting carries no job intent, even if a model would infer an enquiry from it.
