@@ -78,7 +78,6 @@ import {
   approverFor,
   holdItem,
   loadCaseFile,
-  raiseException,
   restrictedScopeReview,
   supersedePricedScopeRequests,
   canonical,
