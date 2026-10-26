@@ -351,7 +351,7 @@ describe('the lead agent in the worker', () => {
       proposed: 'not_serviceable',
       note: expect.stringMatching(/no quote.*Ben approves/),
     });
-    expect(c.brief.fields.postcode?.value).toBe('NG2 1AA');
+    expect(c.brief.fields.postcode).toMatchObject({ value: 'NG2 1AA' });
     expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
     ctx.effects.length = 0;
     await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx);

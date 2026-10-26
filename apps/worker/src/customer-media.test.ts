@@ -184,7 +184,7 @@ it('clears a previous media hold and its exception when the provider recovers, t
     media: { store, provider: { read: async () => image } },
     desk: {
       client,
-      scoping: { describe, serviceArea: () => true },
+      scoping: { describe, serviceArea: async () => true },
       callOffer: {
         enabled: async () => 'off',
         times: {
