@@ -88,8 +88,13 @@ safe reason. Its media entry is marked failed with a `turn.voice_note_failed` ev
 transaction; later intake passes and queue retries do not attempt it again. It stays named as
 unopened on the turn and gets the honest ask to type it;
 no transcript is invented. Failed voice notes do not open Ben's media-review card. On the lead
-path, the ask to type it is an extra bubble in the same send as any ordinary reply, date-picker
-reply or call-offer reply, including when text or a readable photo accompanies the note.
+path, the ask to type it is an extra bubble in the same send as an ordinary reply, date-picker
+reply, call-offer reply, complaint acknowledgement or escalation acknowledgement, including when
+text or a readable photo accompanies the note. Existing opt-out and thread-muting controls still
+apply. Safety lines and the emergency bridge carry no extra voice-note bubble; Ben handles the
+emergency in person. The intake and saved-turn regressions are in
+`apps/worker/src/customer-media.test.ts`; single-send and complaint fallback regressions are in
+`packages/agents/src/currentness.test.ts`.
 After offer acceptance, an untranscribed voice note is visible in his
 thread so he can choose how to follow up himself. Readable text accompanying an unavailable attachment
 continues through the existing subject handling, including refund, complaint and regulated-work holds
