@@ -68,14 +68,18 @@ There is no age cutoff: after an outage, still-unanswered turns remain eligible.
 one **Customer waiting: no reply sent** recovery card for the latest stalled turn per conversation,
 using `raiseCustomerWaiting` and failure kind `customer_waiting`. No second stall card is raised
 while that conversation's first is open; recovery identity also prevents duplicating a card for
-the same turn. `turn.intake_settled` supplies the intake's last reason, or the watch reports the
-queue state when there is no settlement. The card uses the general recovery disposition above.
+the same turn. A saved case-file handoff (`handledBy: routed:<contractor>`) takes precedence over
+any intake settlement, including when a crash leaves no settlement yet: the turn retains the
+handyman allowance and `with_the_handyman` reason. Otherwise, `turn.intake_settled` supplies the
+intake's last reason; an `already_handled` turn inherits a prior settlement only from the same
+saved burst. Without a settlement the watch reports the queue state. The card uses the general
+recovery disposition above.
 A later sent reply, or another open card taking over the same turn, automatically clears it on
 the next watch pass. Raising a card does not itself send a reply or notify Ben externally.
 
 Synthetic coverage in `apps/worker/src/customer-waiting.test.ts` includes pending sends,
-handyman offer-hours allowance, intentional silence, held messages, queue failures and a
-25-hour outage; `apps/web/src/screens/DeskExceptions.test.tsx` covers the card label.
+handyman offer-hours allowance before and after crash recovery, intentional silence, held messages,
+queue failures and a 25-hour outage; `apps/web/src/screens/DeskExceptions.test.tsx` covers the card label.
 
 ## Verification
 
