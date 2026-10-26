@@ -285,6 +285,14 @@ const outOfAreaNote = (line: string | undefined) =>
     ? `This address is outside the area we cover. Reply with this line as written: "${line}" No call offer, no promise to check or come back, no quote, no question about the job; Ben approves the close.`
     : 'This address is outside our service area. Tell the customer honestly that we cannot take the job; no quote will be issued, and Ben approves the close.';
 
+function isOutOfAreaReply(text: string, line: string): boolean {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (normalized === line) return true;
+  if (!normalized.endsWith(` ${line}`)) return false;
+  const prefix = normalized.slice(0, -line.length).trim();
+  return /^(?:Thanks|Thank you)(?: for (?:the details|the information|letting us know))?[.!]$/i.test(prefix);
+}
+
 export function reconcileOutOfAreaReply(ctx: LeadToolContext) {
   for (let i = ctx.effects.length - 1; i >= 0; i--)
     if (ctx.effects[i]!.kind === 'offer_call') ctx.effects.splice(i, 1);
@@ -292,8 +300,7 @@ export function reconcileOutOfAreaReply(ctx: LeadToolContext) {
   if (!reply) return;
   const line = ctx.state.outOfAreaLine;
   const invitesCall = sentencesOf(reply.text).some((sentence) => isCallInvitation(sentence));
-  if (line && (!reply.text.replace(/\s+/g, ' ').includes(line) || invitesCall))
-    ctx.state.reply = { text: line, template: null };
+  if (line && !isOutOfAreaReply(reply.text, line)) ctx.state.reply = { text: line, template: null };
   else if (invitesCall) ctx.state.reply = null;
   for (let i = ctx.effects.length - 1; i >= 0; i--) {
     if (ctx.effects[i]!.kind !== 'reply') continue;
@@ -1015,6 +1022,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       }
       if (ctx.effects.some((e) => e.kind === 'offer_call'))
         return refuse('a call offer needs its authorized invitation in the reply');
+      if (ctx.state.outOfAreaLine && !isOutOfAreaReply(template.body, ctx.state.outOfAreaLine))
+        return refuse('the address is outside the area we cover: only the out-of-area line may be sent');
       ctx.state.reply = { text: template.body, template: args.template };
       ctx.effects.push({ kind: 'reply', text: template.body, template: args.template });
       return ok({ staged: 'template', template: args.template });
@@ -1105,13 +1114,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     );
     if (emoji) return refuse(emoji);
     const outOfArea = ctx.state.outOfAreaLine;
-    if (
-      outOfArea &&
-      (!text.replace(/\s+/g, ' ').includes(outOfArea) ||
-        sentencesOf(text).some((sentence) => isCallInvitation(sentence)))
-    )
+    if (outOfArea && !isOutOfAreaReply(text, outOfArea))
       return refuse(
-        `the address is outside the area we cover: say "${outOfArea}" as written, with no call offer, no promise to check or come back and no quote`,
+        `the address is outside the area we cover: say "${outOfArea}" as written, optionally preceded by a short thanks, and nothing else`,
       );
     const cited = [...new Set([...(staged ? (ctx.state.cited ?? []) : []), ...cites])];
     // The out-of-area line is the business's own words from its settings, like an approved entry.

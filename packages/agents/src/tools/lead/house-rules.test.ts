@@ -167,6 +167,20 @@ describe('an address outside the service area (Q6a)', () => {
     },
   );
 
+  it.each([
+    `${LINE}\n\nCan you send a photo of the tap?`,
+    `Is it a mixer tap? ${LINE}`,
+    `${LINE} Can you send a video?`,
+    `${LINE} Thanks for the details.`,
+  ])('refuses extra content beside the out-of-area line: %s', async (text) => {
+    const ctx = outside();
+    await recordPostcode(ctx);
+    const result = await runLeadTool('send_message', { text, template: null }, ALL, ctx);
+    expect(result.refused).toMatch(/outside the area we cover/);
+    expect(ctx.state.reply).toBeNull();
+    expect(ctx.effects.some((effect) => effect.kind === 'reply')).toBe(false);
+  });
+
   it('refuses a reply without the line, a promise to check, and a call offer', async () => {
     const ctx = outside();
     await recordPostcode(ctx);
