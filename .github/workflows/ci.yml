@@ -76,6 +76,42 @@ jobs:
           path: eval-results/gate/
           retention-days: 14
 
+  harness-gate:
+    # The evaluation harness's gate (tools/harness/README.md): every golden conversation, every sweep
+    # customer and every scoping fixture through the production desk path against the scripted
+    # models, held to one scoreboard against the finish line. Deterministic and free: no model key is
+    # read and nothing is spent. A push to main also sends its scoreboard to Langfuse when the
+    # LANGFUSE_* secrets are set, so the founder's scoreboard page shows the latest gate run.
+    name: evaluation harness gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm evals --tier gate --concurrency 6 --out eval-results/harness/gate
+        env:
+          LANGFUSE_PUBLIC_KEY: ${{ github.event_name == 'push' && secrets.LANGFUSE_PUBLIC_KEY || '' }}
+          LANGFUSE_SECRET_KEY: ${{ github.event_name == 'push' && secrets.LANGFUSE_SECRET_KEY || '' }}
+          LANGFUSE_BASE_URL: ${{ vars.LANGFUSE_BASE_URL }}
+      - if: always()
+        run: cat eval-results/harness/gate/scoreboard.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-gate-scoreboard
+          path: |
+            eval-results/harness/gate/scoreboard.*
+            eval-results/harness/gate/failures.json
+            eval-results/harness/gate/golden/report.md
+            eval-results/harness/gate/sweep/summary.md
+            eval-results/harness/gate/scoping/
+          retention-days: 14
+
   iphone:
     name: iPhone Safari browser journeys
     runs-on: ubuntu-latest
