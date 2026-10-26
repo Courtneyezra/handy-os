@@ -324,6 +324,7 @@ describe('the lead agent in the worker', () => {
       repliesToday: 0,
       humanHoldsThread: false,
     };
+    c.thread = [{ n: 1, from: 'customer', text: 'NG2 1AA', at: null, media: [] }];
     c.jobStage = 'chat_scoping';
     c.location = 'NG2 1AA';
     c.brief.fields.postcode = { value: 'NG2 1AA', confidence: 1, evidence: 1 };
@@ -336,6 +337,23 @@ describe('the lead agent in the worker', () => {
       now: now(),
       dailyReplyCap: 8,
     };
+    delete c.brief.fields.postcode;
+    const recorded = await runLeadTool(
+      'update_brief',
+      {
+        category: null,
+        fields: [{ key: 'postcode', value: 'NG2 1AA', confidence: 1, evidence_message: 1 }],
+      },
+      ctx.config.tools,
+      ctx,
+    );
+    expect(recorded.result).toMatchObject({
+      proposed: 'not_serviceable',
+      note: expect.stringMatching(/no quote.*Ben approves/),
+    });
+    expect(c.brief.fields.postcode?.value).toBe('NG2 1AA');
+    expect(ctx.effects).toContainEqual({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
+    ctx.effects.length = 0;
     await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx);
     expect(ctx.effects).toEqual([{ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' }]);
     expect(await ctx.ports.serviceArea!('NG1 1AA')).toBe(true);
