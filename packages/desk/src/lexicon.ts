@@ -83,9 +83,14 @@ const NOT_TO_THIRD = String.raw`(?!\s+(?:to|with|against|from)\s+(?:the\s+|my\s+
  * Work we did, named as ours, then something failed within a few words: "the shelf you put up has
  * fallen down". It reads past a full stop, so "you replaced my kitchen tap a while back. Now a
  * bathroom tile has cracked" matches too, though the tile is new work (golden conversation 140):
- * alone, it is the model's to read (`RE_COMPLAINT_STATED`, the case router's `ourWorkFailed`).
+ * across a sentence, it is the model's to read (`RE_COMPLAINT_STATED`, the case router's
+ * `complaintStated`). Within one sentence ("you replaced my kitchen tap a while back and it has
+ * cracked") it is a complaint in so many words.
  */
-const OUR_WORK_FAILED = String.raw`(?<=\b(?:you|ben)\s+(?:put up|fitted|fixed|installed|did|repaired|painted|replaced)\b[\s\S]{0,80}?)(?:${NOT_BEFORE}\b(?:fallen (?:off|down|apart)|broken|snapped|leaking|leaks|stopped working|came away|come away|come loose|cracked|peeling|not working)|\b(?:not happy|unhappy))\b`;
+const ourWorkFailed = (gap: string) =>
+  String.raw`(?<=\b(?:you|ben)\s+(?:put up|fitted|fixed|installed|did|repaired|painted|replaced)\b${gap}{0,80}?)(?:${NOT_BEFORE}\b(?:fallen (?:off|down|apart)|broken|snapped|leaking|leaks|stopped working|came away|come away|come loose|cracked|peeling|not working)|\b(?:not happy|unhappy))\b`;
+const OUR_WORK_FAILED = ourWorkFailed(String.raw`[\s\S]`);
+const OUR_WORK_FAILED_IN_ONE_SENTENCE = ourWorkFailed(String.raw`[^.?!\n]`);
 
 const COMPLAINT_PATTERNS = [
   // The customer's own complaint: "I want to complain", "we are making a complaint", but not "no complaints", "can't complain" or a neighbour's.
@@ -112,9 +117,15 @@ const COMPLAINT_PATTERNS = [
 
 export const RE_COMPLAINT = new RegExp(COMPLAINT_PATTERNS.join('|'), 'im');
 
-/** A complaint in so many words: every complaint pattern but work of ours that has since failed. */
+/**
+ * A complaint in so many words: every complaint pattern, with work of ours that failed only when the
+ * failure is in the same sentence as the work.
+ */
 export const RE_COMPLAINT_STATED = new RegExp(
-  COMPLAINT_PATTERNS.filter((pattern) => pattern !== OUR_WORK_FAILED).join('|'),
+  [
+    ...COMPLAINT_PATTERNS.filter((pattern) => pattern !== OUR_WORK_FAILED),
+    OUR_WORK_FAILED_IN_ONE_SENTENCE,
+  ].join('|'),
   'im',
 );
 
