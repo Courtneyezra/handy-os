@@ -1029,8 +1029,8 @@ it.each([
   ['You fitted my kitchen tap last week, now the bathroom tap needs redoing', false],
   ['You fitted my kitchen tap last week, now the bathroom tap is damaged', false],
   ['You fitted my kitchen tap last week, now the bathroom tap has left me unhappy with it', false],
-  ['Hi, you replaced my kitchen tap a while back and it has cracked.', false],
-  ['Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.', false],
+  ['Hi, you replaced my kitchen tap a while back and it has cracked.', true],
+  ['Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.', true],
   ['You fitted my kitchen tap last week but the kitchen tap is leaking again', true],
   ['You fitted my kitchen tap last week, the tap upstairs is leaking', false],
   ["You fitted my tap last week, I'm not happy with it", true],
@@ -1072,15 +1072,15 @@ it.each([
   'The shelf you put up has fallen down, I want it redone',
   'Hi, you replaced my kitchen tap a while back and it has cracked.',
   'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',
-])('preserves model complaint readings when ownership is beyond the belt: %s', async (text) => {
-  const client = new FakeModelClient({ router: () => reading({ intent: 'complaint' }) });
+])('overrides a missed complaint about our work: %s', async (text) => {
+  const client = new FakeModelClient({ router: () => reading({ intent: 'new_enquiry' }) });
   const route = await routeCase(
     input(text, {
       openCases: [open('case:completed', 'replace kitchen tap', 'done', 1)],
     }),
     client,
   );
-  expect(route.belts.complaint).toBeNull();
+  expect(route.belts.complaint).not.toBeNull();
   expect(route.intent).toBe('complaint');
   expect(route.escalations).toEqual(['complaint']);
 });

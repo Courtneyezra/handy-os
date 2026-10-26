@@ -270,6 +270,7 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'I would like to make a formal complaint about the job',
       'This is a complaint about the fitter you sent',
       'Complaint: the tiles are cracked already',
+      'The shelf you put up has fallen down, I want it redone',
       'The fitter was useless',
       'you fixed the tap and the tap needs redoing',
       'You fitted our fence, now the fence needs redoing',
@@ -585,8 +586,8 @@ it.each([
   'The shelf you put up has fallen down, I want it redone',
   'Hi, you replaced my kitchen tap a while back and it has cracked.',
   'Hi, you replaced my kitchen tap a while back. The tap you replaced has cracked.',
-])('leaves longer ownership readings to the model: %s', (text) => {
-  expect(complaintMatch(text)).toBeNull();
+])('recognizes faults in our work within longer messages: %s', (text) => {
+  expect(complaintMatch(text)).not.toBeNull();
 });
 
 it.each([
