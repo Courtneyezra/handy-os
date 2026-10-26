@@ -39,6 +39,7 @@ import {
   listOpenExceptions,
   openCaseFileOf,
   resolveException,
+  raiseEscalation,
   openCaseFilesOf,
   readDecisionLog,
   recordAgentDecision,
@@ -1171,6 +1172,8 @@ it.each([
   ["The front door won't lock", true],
   ['I locked myself out of the house', false],
   ['I locked myself out of the house', true],
+  ['Water is leaking in the hallway', false],
+  ['Water is leaking in the hallway', true],
 ] as const)('answers an ambiguous emergency %s with an existing escalation=%s', async (text, prior) => {
   const phone = mobile();
   await writesIn(phone, 'Please fix my tap');
@@ -1186,6 +1189,18 @@ it.each([
   }
   const count = sentTo(phone).length;
   const incoming = await writesIn(phone, text);
+  if (text.includes('hallway') && prior)
+    await withBusiness(t.db, business, (scope) =>
+      raiseEscalation(scope, {
+        subjectId: incoming.turnId,
+        turnId: incoming.turnId,
+        conversationId: incoming.conversationId,
+        jobId: null,
+        escalations: ['low_confidence'],
+        by: systemActor('case_router'),
+        at: now(),
+      }),
+    );
   const pass = await workDeskQueue(t.db, business, unsure);
   expect(pass.turns.at(-1)?.outcome).toMatchObject({ outcome: 'held_for_job' });
   const replies = sentTo(phone)
@@ -1195,6 +1210,22 @@ it.each([
   expect(replies[0]).toContain(ringUsLineText(business.businessPhone));
   if (text.includes('front door')) expect(replies[0]).toContain(emergencyIn(text)!.advice);
   expect(replies[0]).toContain('Which job is this about');
+  const cards = () =>
+    withBusiness(t.db, business, async (scope) =>
+      (await listOpenExceptions(scope)).filter(
+        (card) => card.kind === 'escalation' && card.key === `escalation:${incoming.turnId}`,
+      ),
+    );
+  const initialCards = await cards();
+  expect(initialCards).toHaveLength(1);
+  expect(initialCards[0]).toMatchObject({
+    reason: 'urgent',
+    context: { escalations: expect.arrayContaining(['urgent']) },
+  });
+  if (text.includes('hallway'))
+    expect(initialCards[0]!.context).toMatchObject({
+      escalations: expect.arrayContaining(['low_confidence']),
+    });
   const replayed: unknown[] = [];
   await handleInboundTurn(t.db, business, incoming.turnId, {
     now,
@@ -1213,6 +1244,7 @@ it.each([
     },
   });
   expect(replayed).toEqual([emergencyIn(text)]);
+  expect(await cards()).toEqual(initialCards);
 });
 
 it('an escalated burst that names no one case gets the safety line when it is a safety emergency', async () => {

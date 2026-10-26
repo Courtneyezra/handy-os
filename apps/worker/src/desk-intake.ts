@@ -118,6 +118,7 @@ import type { RouterEscalation } from '@handy-os/contracts';
 import {
   caseRouterInput,
   classifyBurst,
+  raiseEmergencyCard,
   recordedRouting,
   type RoutedBurst,
   holdNotConversational,
@@ -720,6 +721,14 @@ async function prepare(
         .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, pending.turnIds)))
         .orderBy(asc(turns.occurredAt), asc(turns.id));
       const emergency = emergencyIn(held.map(turnWords).join('\n')) ?? undefined;
+      if (emergency)
+        await raiseEmergencyCard(scope, {
+          turnId: pending.turnId,
+          emergency,
+          escalations: classification.escalations,
+          by: DESK_INTAKE,
+          at: now,
+        });
       return {
         go: false,
         outcome: { outcome: 'held_for_job', turnIds: pending.turnIds, jobIds: pending.jobIds },
@@ -923,7 +932,15 @@ async function prepare(
         }
       }
       await holdForWhichJob(scope, { turnIds, jobIds, by: DESK_INTAKE });
-      if (classification.escalations.length)
+      if (emergency)
+        await raiseEmergencyCard(scope, {
+          turnId: burst[0]!.id,
+          emergency,
+          escalations: classification.escalations,
+          by: DESK_INTAKE,
+          at: now,
+        });
+      else if (classification.escalations.length)
         await raiseEscalation(scope, {
           subjectId: row.id,
           escalations: classification.escalations,

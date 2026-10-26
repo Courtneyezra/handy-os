@@ -28,6 +28,7 @@ import {
   systemActor,
   type Actor,
   type PrefilterReason,
+  type RouterEscalation,
 } from '@handy-os/contracts';
 import {
   CALL_ONLY_ADVICE,
@@ -45,6 +46,7 @@ import {
   NOT_A_CUSTOMER_ROLES,
   openCaseFileOf,
   raiseEscalation,
+  joinEscalation,
   raiseException,
   recordAgentDecision,
   type CaseFile,
@@ -114,19 +116,37 @@ export async function prefilterTurn(scope: BusinessScope, turnId: string): Promi
  */
 export async function raiseEmergencyCard(
   scope: BusinessScope,
-  input: { turnId: string; emergency: Pick<Emergency, 'safety'>; by: Actor; at: Date },
+  input: {
+    turnId: string;
+    emergency: Pick<Emergency, 'safety'>;
+    escalations?: readonly RouterEscalation[];
+    by: Actor;
+    at: Date;
+  },
 ): Promise<void> {
   const [turn] = await scope.tx
     .select({ conversationId: turns.conversationId, jobId: turns.jobId })
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, input.turnId)));
   if (!turn) throw new Error(`the emergency's turn ${input.turnId} is not on record`);
-  await raiseEscalation(scope, {
+  const escalations: RouterEscalation[] = [
+    ...(input.escalations ?? []),
+    ...(input.emergency.safety ? ['safety' as const] : []),
+    'urgent',
+  ];
+  const card = await raiseEscalation(scope, {
     subjectId: input.turnId,
-    escalations: input.emergency.safety ? ['safety', 'urgent'] : ['urgent'],
+    escalations,
     turnId: input.turnId,
     conversationId: turn.conversationId,
     jobId: turn.jobId,
+    by: input.by,
+    at: input.at,
+  });
+  await joinEscalation(scope, {
+    key: card.key,
+    escalations,
+    turnId: input.turnId,
     by: input.by,
     at: input.at,
   });
