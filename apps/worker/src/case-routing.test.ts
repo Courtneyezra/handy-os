@@ -208,6 +208,18 @@ describe('SMS and email are not conversational', () => {
     ).toHaveLength(1);
   });
 
+  // The sweep, 26 Oct 2026 (s026, s057): two messages at once, and the second superseded the pointer.
+  it('an SMS sent as two messages at once still gets the one holding reply', async () => {
+    const phone = mobile();
+    const client = models();
+    await writesIn(phone, "Hello, is this the right place for hanging things on walls?", 'sms');
+    await writesIn(phone, "I've a large mirror and some pictures I'd like put up.", 'sms');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).toEqual([
+      `Hi, it's Ben from Handy. I'm on WhatsApp at ${business.businessPhone}, message me there and I'll get you sorted.`,
+    ]);
+  });
+
   it('an email gets the holding reply on its thread and lands on Ben’s queue', async () => {
     const address = `lead-${randomUUID().slice(0, 8)}@example.invalid`;
     const emailId = `em_${randomUUID()}`;

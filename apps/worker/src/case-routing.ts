@@ -46,6 +46,7 @@ import {
   type StoredCaseFile,
 } from '@handy-os/desk';
 import { and, eq, inArray } from 'drizzle-orm';
+import { communicationOf } from './communication-intake';
 
 const { partyIdentifiers, settings, turns } = schema;
 
@@ -140,12 +141,28 @@ export async function holdNotConversational(
     by: CASE_ROUTER,
     at: now,
   });
+  // Prepared through every message already read for a withdrawal and found none: a second message
+  // of the same burst does not supersede the one pointer, while one not yet read, or read as a
+  // stop, still does (the sweep's s026 and s057 got no reply at all).
+  const read: string[] = [];
+  for (const other of await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.conversationId, row.conversationId),
+        eq(turns.direction, 'inbound'),
+        eq(turns.channel, row.channel),
+      ),
+    ))
+    if (other.id !== turnId && (await communicationOf(scope, other.id))?.blocked === false) read.push(other.id);
   return {
     partyId: row.partyId,
     conversationId: row.conversationId,
     channel: row.channel,
     jobId: row.jobId,
-    preparedThrough: turnId,
+    preparedThrough: read.length ? [turnId, ...read] : turnId,
   };
 }
 
