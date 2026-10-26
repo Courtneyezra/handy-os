@@ -398,8 +398,10 @@ cannot play as written:
   enquiry's job, and the assigned handyman approves it per the PRD and the gate delivers it.
 - `emergency-any-hour` `emergency-call-offered-now`, and the whole `says-yes-to-the-call` stage with `yes-to-call-actioned` and `yes-to-call-no-timing-promise`: the
   lead agent's emergency reply is the fixed water safety line, which offers no call. The immediate
-  bridged call with Ben that ruling 256 asks for is not offered on this path, so these checkpoints
-  are not played until it is. The safety advice, no arrival promise, Ben's list, and the `asap`
+  bridged call with Ben in these signed checkpoints is not offered on this path, so these checkpoints
+  are not played. The current emergency requirement is [ruling 279](../../docs/rulings.md), which
+  supersedes ruling 256's call offer; these signed checkpoints await alignment with it.
+  The safety advice, no arrival promise, Ben's list, and the `asap`
   gate being an ordinary enquiry are played, in the same thread.
 - `goes-quiet-then-returns` `quote-with-ben-on-return`: no notice of kind `ready_to_price` exists, so
   `benNotified: ready_to_price` cannot be observed. One acknowledgement, no chase at three and ten

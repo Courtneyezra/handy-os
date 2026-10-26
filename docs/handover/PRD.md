@@ -94,7 +94,7 @@ The headline metric runs from step 1 to the end of step 7 (quote sent).
 ### Channels and routing
 
 1. Every inbound WhatsApp message, call event and webform submission is verified, attached to a contact by phone number, and routed to an open case or a new one within seconds; the router's decision is recorded with its confidence.
-2. Low-confidence routing, complaints, safety or legal content and urgent jobs (leak, no heating, lock-out) go to Ben's queue before any automated reply beyond an acknowledgement. For an emergency, the safety advice and the immediate call offer are part of the acknowledgement.
+2. Low-confidence routing, complaints, safety or legal content and urgent jobs (leak, no heating, lock-out) go to Ben's queue before any automated reply beyond an acknowledgement, subject to the later exceptions in [rulings 277–279](../rulings.md).
 3. Spam, system messages and known handyman numbers never reach the lead agent.
 4. Outbound messages leave only through the gate, which knows the 24-hour window and the approved templates; outside the window only a template is sent. SMS is an allowed outbound fallback for templates when the contact's number is not on WhatsApp (line type checked first); SMS and email inbound receive one holding message pointing to WhatsApp and go to Ben's queue.
 

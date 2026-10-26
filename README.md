@@ -1071,7 +1071,10 @@ including its variables, retain their punctuation.
   or matching before the desk reports progress. If it cannot draft, the customer gets a plain
   explanation that Ben needs to check it, with a visible exception.
   No acknowledgement promises an unqueued price.
-- An emergency in eligible new-enquiry intake gets safety advice and the offer of a call with Ben
+- The emergency implementation described here still follows the superseded call-offer flow;
+  [ruling 279](docs/rulings.md) owns the current requirement, exercised by the
+  [golden conversations](tools/conversations/README.md).
+  In eligible new-enquiry intake it sends safety advice and the offer of a call with Ben
   now, at any hour, even with an existing call offer; their yes rings the recorded Ben bridge at
   any hour (the captain, 23 Oct 2026: "(a) Offer then ring"). Water leaks or flooding, electrical
   danger, inability to secure the home (a break-in, an outside door that will not lock), a lock-out
