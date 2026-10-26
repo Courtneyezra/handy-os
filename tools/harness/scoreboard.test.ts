@@ -6,7 +6,7 @@ import type { CheckResult } from '../conversations/checks';
 import type { PathResult, ScenarioResult, TurnResult } from '../conversations/run';
 import type { PersonaResult, SweepTurn } from '../conversations/sweep/play';
 import { mergeRuns, parseHarnessFlags, shardOf, type RunResults } from './cli';
-import { exportHarnessToLangfuse, harnessLangfuseEvents } from './langfuse';
+import { exportHarnessToLangfuse, harnessOtlp, harnessScoreEvents, harnessTraceId } from './langfuse';
 import { buildScoreboard, finishLine, goldenConversation, scoreRun, type BoardInput } from './scoreboard';
 
 const check = (name: string, pass = true): CheckResult => ({
@@ -271,47 +271,75 @@ describe('the run in Langfuse', () => {
     scoping: [fixture('scoping-a', true)],
   };
 
-  it('is one trace the scoreboard page reads back, with a score per measure, and no words', () => {
-    const events = harnessLangfuseEvents(board, items);
-    const runTrace = events.find((e) => (e.body as { id: string }).id === board.runId)!;
-    expect(runTrace.body).toMatchObject({
-      name: EVAL_HARNESS_TRACE,
-      tags: [EVAL_HARNESS_TRACE, 'gate', 'synthetic'],
-      timestamp: board.endedAt,
-    });
-    expect(EvalScoreboard.parse((runTrace.body as { output: unknown }).output)).toEqual(board);
-    const runScores = events
-      .filter((e) => e.type === 'score-create' && (e.body as { traceId: string }).traceId === board.runId)
-      .map((e) => (e.body as { name: string }).name);
-    expect(runScores).toEqual(
+  type Span = {
+    traceId: string;
+    spanId: string;
+    parentSpanId?: string;
+    name: string;
+    attributes: {
+      key: string;
+      value: { stringValue?: string; arrayValue?: { values: { stringValue: string }[] } };
+    }[];
+  };
+  const spansOf = (otlp: Record<string, unknown>) =>
+    (otlp.resourceSpans as { scopeSpans: { spans: Span[] }[] }[])[0]!.scopeSpans[0]!.spans;
+  const attr = (span: Span, key: string) => {
+    const value = span.attributes.find((a) => a.key === key)?.value;
+    return value?.arrayValue ? value.arrayValue.values.map((v) => v.stringValue) : value?.stringValue;
+  };
+
+  it('is one trace the scoreboard page reads back, its root the scoreboard, a span per item, and no words', () => {
+    const spans = spansOf(harnessOtlp(board, items));
+    const traceId = harnessTraceId(board.runId);
+    expect(traceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(spans.every((s) => s.traceId === traceId)).toBe(true);
+    const root = spans.find((s) => !s.parentSpanId)!;
+    expect(root.name).toBe(EVAL_HARNESS_TRACE);
+    expect(attr(root, 'langfuse.trace.tags')).toEqual([EVAL_HARNESS_TRACE, 'gate', 'synthetic']);
+    expect(EvalScoreboard.parse(JSON.parse(attr(root, 'langfuse.observation.output') as string))).toEqual(
+      board,
+    );
+    const children = spans.filter((s) => s.parentSpanId === root.spanId).map((s) => s.name);
+    expect(children.sort()).toEqual(
+      ['golden/01-ok', 'scoping/scoping-a', 'sweep/s001'].map((k) => `${EVAL_HARNESS_TRACE}/${k}`),
+    );
+    const customer = spans.find((s) => s.name === `${EVAL_HARNESS_TRACE}/sweep/s001`)!;
+    expect(JSON.parse(attr(customer, 'langfuse.observation.output') as string)).toEqual({ misses: [] });
+
+    const events = harnessScoreEvents(board, items);
+    const bodies = events.map((e) => e.body as { traceId: string; observationId?: string; name: string });
+    expect(events.every((e) => e.type === 'score-create')).toBe(true);
+    expect(bodies.every((b) => b.traceId === traceId)).toBe(true);
+    expect(bodies.filter((b) => !b.observationId).map((b) => b.name)).toEqual(
       expect.arrayContaining(['pass', 'finish_line', 'quotes_reached', 'golden_pass_rate']),
     );
-    const customer = events.find((e) => (e.body as { id: string }).id === `${board.runId}-sweep-s001`)!;
-    expect(customer.body).toMatchObject({ name: `${EVAL_HARNESS_TRACE}/sweep/s001`, output: { misses: [] } });
-    const customerScores = events
-      .filter(
-        (e) =>
-          e.type === 'score-create' &&
-          (e.body as { traceId: string }).traceId === `${board.runId}-sweep-s001`,
-      )
-      .map((e) => (e.body as { name: string }).name);
-    expect(customerScores).toEqual(expect.arrayContaining(['pass', 'quote_reached', 'severe_faults']));
-    const text = JSON.stringify(events);
+    expect(bodies.filter((b) => b.observationId === customer.spanId).map((b) => b.name)).toEqual(
+      expect.arrayContaining(['pass', 'quote_reached', 'severe_faults']),
+    );
+    const text = JSON.stringify([spans, events]);
     expect(text).not.toContain('Ben here');
     expect(text).not.toContain('customer: Hi');
   });
 
-  it('sends in batches, counts what Langfuse refused, and keeps no key in what it says', async () => {
+  it('sends the trace, then the scores, counts what Langfuse refused, and keeps no key in what it says', async () => {
     const sent: string[] = [];
     const env = { LANGFUSE_PUBLIC_KEY: 'pk-lf-test', LANGFUSE_SECRET_KEY: 'sk-lf-test' };
-    const said = await exportHarnessToLangfuse(board, items, env, async (_url, init) => {
-      sent.push(init.body ?? '');
-      return { ok: true, status: 207, text: async () => JSON.stringify({ successes: [], errors: [{}] }) };
+    const said = await exportHarnessToLangfuse(board, items, env, async (url) => {
+      sent.push(new URL(url).pathname);
+      return url.endsWith('/ingestion')
+        ? { ok: true, status: 207, text: async () => JSON.stringify({ successes: [], errors: [{}] }) }
+        : { ok: true, status: 200, text: async () => '{}' };
     });
-    expect(sent).toHaveLength(1);
-    expect(said).toMatch(/^Langfuse: 1 of \d+ events refused/);
+    expect(sent).toEqual(['/api/public/otel/v1/traces', '/api/public/ingestion']);
+    expect(said).toMatch(/^Langfuse: 4 spans; 1 of \d+ scores refused/);
     expect(said).not.toContain('sk-lf-test');
     expect(await exportHarnessToLangfuse(board, items, {})).toMatch(/not sent/);
+    const refused = await exportHarnessToLangfuse(board, items, env, async () => ({
+      ok: false,
+      status: 401,
+      text: async () => 'sk-lf-test is wrong',
+    }));
+    expect(refused).toBe('Langfuse: the trace was answered 401; the body is not kept');
   });
 });
 
@@ -393,5 +421,6 @@ describe('a gate split across jobs', () => {
     expect(() => mergeRuns([part(1, 3), part(3, 3)], 'm', null)).toThrow(/each of the 3 parts once/);
     expect(() => mergeRuns([part(1, 2), part(1, 2)], 'm', null)).toThrow(/each of the 2 parts once/);
     expect(() => mergeRuns([], 'm', null)).toThrow(/nothing to merge/);
+    expect(mergeRuns([part(1, 1, { shard: null })], 'm', null).runId).toBe('m');
   });
 });

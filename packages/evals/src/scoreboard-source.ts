@@ -3,8 +3,10 @@
  * tier, read back from wherever the harness kept it. The source is a seam, `ScoreboardSource`, so the
  * API names no vendor:
  *
- *   langfuseScoreboards   the traces the harness published, one per run: named `EVAL_HARNESS_TRACE`,
- *                         tagged with the tier, its output the scoreboard. Configured by `LANGFUSE_*`
+ *   langfuseScoreboards   the runs the harness published, one trace each: its root span named
+ *                         `EVAL_HARNESS_TRACE`, tagged with the tier, its output the scoreboard, read
+ *                         through Langfuse's v2 observations API (its v3 traces API is retired).
+ *                         Configured by `LANGFUSE_*`
  *   directoryScoreboards  the `scoreboard.json` the harness writes beside each run, under a results
  *                         directory (`<dir>/<runId>/scoreboard.json`). Configured by
  *                         `HANDY_EVAL_RESULTS_DIR`
@@ -34,8 +36,12 @@ export interface ScoreboardSource {
 /** The environment variable that names a results directory. */
 export const EVAL_RESULTS_DIR_ENV = 'HANDY_EVAL_RESULTS_DIR';
 
-/** How many of a tier's newest traces are read: the latest that parses is among them. */
-export const SCOREBOARD_TRACES = 5;
+/** How far back a tier's latest run is looked for. */
+export const SCOREBOARD_WINDOW_DAYS = 14;
+
+/** The runs read a page at a time, and at most this many pages: a fortnight of runs fits in one. */
+export const SCOREBOARD_PAGE = 100;
+const SCOREBOARD_PAGES = 5;
 
 /** How long one request to Langfuse may take before the page says it could not be read. */
 export const SCOREBOARD_TIMEOUT_MS = 5_000;
@@ -97,61 +103,75 @@ export type ScoreboardFetch = (
   init: Parameters<Fetch>[1] & { signal?: AbortSignal },
 ) => ReturnType<Fetch>;
 
-interface TracesPage {
-  data?: Array<{ id?: unknown; output?: unknown }>;
+interface ObservationsPage {
+  data?: Array<{ output?: unknown }>;
+  meta?: { cursor?: string | null };
 }
 
-/** The runs the harness published to Langfuse, read through its public traces API. GET only. */
+/**
+ * The runs the harness published to Langfuse, read through its v2 observations API: the runs' root
+ * spans of the tier from the last fortnight, the latest by when it ended. GET only.
+ */
 export function langfuseScoreboards(
   config: LangfuseConfig,
   fetchImpl: ScoreboardFetch = fetch as unknown as ScoreboardFetch,
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; now?: () => number } = {},
 ): ScoreboardSource {
   const auth = `Basic ${Buffer.from(`${config.publicKey}:${config.secretKey}`).toString('base64')}`;
   const timeoutMs = options.timeoutMs ?? SCOREBOARD_TIMEOUT_MS;
+  const now = options.now ?? Date.now;
   return {
     kind: 'langfuse',
     latest: async (tier) => {
-      const query = new URLSearchParams({
-        name: EVAL_HARNESS_TRACE,
-        tags: tier,
-        orderBy: 'timestamp.desc',
-        limit: String(SCOREBOARD_TRACES),
-      });
-      let res: Awaited<ReturnType<Fetch>>;
-      try {
-        res = await fetchImpl(`${config.baseUrl}/api/public/traces?${query}`, {
-          method: 'GET',
-          headers: { Authorization: auth },
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-      } catch (error) {
-        const timedOut = error instanceof Error && error.name === 'TimeoutError';
-        // The cause is the transport's own error: it carries the URL, never the Authorization header.
-        throw new Error(timedOut ? 'Langfuse did not answer in time.' : 'Langfuse could not be reached.', {
-          cause: error,
-        });
-      }
-      if (!res.ok) throw new Error(`Langfuse traces answered ${res.status}; the body is not kept.`);
-      let body: TracesPage;
-      try {
-        body = JSON.parse(await res.text()) as TracesPage;
-      } catch {
-        throw new Error('Langfuse traces answered with something that is not JSON.');
-      }
-      for (const trace of body.data ?? []) {
-        let output = trace.output;
-        if (typeof output === 'string') {
-          try {
-            output = JSON.parse(output) as unknown;
-          } catch {
-            continue;
-          }
+      const since = new Date(now() - SCOREBOARD_WINDOW_DAYS * 86_400_000).toISOString();
+      const filter = JSON.stringify([
+        { type: 'string', column: 'name', operator: '=', value: EVAL_HARNESS_TRACE },
+        { type: 'arrayOptions', column: 'tags', operator: 'any of', value: [tier] },
+        { type: 'datetime', column: 'startTime', operator: '>=', value: since },
+      ]);
+      let best: EvalScoreboard | null = null;
+      let cursor: string | null = null;
+      for (let page = 0; page < SCOREBOARD_PAGES; page++) {
+        const query = new URLSearchParams({ fields: 'core,io', limit: String(SCOREBOARD_PAGE), filter });
+        if (cursor) query.set('cursor', cursor);
+        let res: Awaited<ReturnType<Fetch>>;
+        try {
+          res = await fetchImpl(`${config.baseUrl}/api/public/v2/observations?${query}`, {
+            method: 'GET',
+            headers: { Authorization: auth },
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+        } catch (error) {
+          const timedOut = error instanceof Error && error.name === 'TimeoutError';
+          // The cause is the transport's own error: it carries the URL, never the Authorization header.
+          throw new Error(timedOut ? 'Langfuse did not answer in time.' : 'Langfuse could not be reached.', {
+            cause: error,
+          });
         }
-        const board = scoreboardOf(output, tier);
-        if (board) return board;
+        if (!res.ok) throw new Error(`Langfuse observations answered ${res.status}; the body is not kept.`);
+        let body: ObservationsPage;
+        try {
+          body = JSON.parse(await res.text()) as ObservationsPage;
+        } catch {
+          throw new Error('Langfuse observations answered with something that is not JSON.');
+        }
+        for (const observation of body.data ?? []) {
+          // The v2 API returns an output as the raw string it was sent as.
+          let output = observation.output;
+          if (typeof output === 'string') {
+            try {
+              output = JSON.parse(output) as unknown;
+            } catch {
+              continue;
+            }
+          }
+          const board = scoreboardOf(output, tier);
+          if (board) best = best ? later(best, board) : board;
+        }
+        cursor = body.meta?.cursor ?? null;
+        if (!cursor) break;
       }
-      return null;
+      return best;
     },
   };
 }

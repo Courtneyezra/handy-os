@@ -255,7 +255,8 @@ export function mergeRuns(runs: RunResults[], runId: string, commit: string | nu
   const tier = runs[0]!.tier;
   if (runs.some((r) => r.tier !== tier)) throw new Error('the runs to merge are not all one tier');
   const n = runs[0]!.shard?.n ?? 1;
-  const parts = runs.map((r) => (r.shard && r.shard.n === n ? r.shard.k : 0)).sort((a, b) => a - b);
+  // A run that was not split is the one part of one.
+  const parts = runs.map((r) => (r.shard ? (r.shard.n === n ? r.shard.k : 0) : 1)).sort((a, b) => a - b);
   if (parts.join() !== Array.from({ length: n }, (_, i) => i + 1).join())
     throw new Error(`the merge needs each of the ${n} parts once; it has ${parts.join(', ') || 'none'}`);
   return {

@@ -1,7 +1,7 @@
 /**
  * The founder's scoreboard page: the harness's latest run per tier, from a results directory or from
  * Langfuse. The directory is a temporary one holding invented runs; Langfuse is played by a fake
- * fetch answering invented trace pages. No network and no keys.
+ * fetch answering invented pages of its v2 observations API. No network and no keys.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -141,9 +141,9 @@ describe('the scoreboard from a results directory', () => {
   });
 });
 
-/** Langfuse, as the recording answers it: a tier's newest traces, by the request's tags. */
+/** Langfuse's v2 observations, as the recording answers them: the tier the filter names, a page each. */
 function recordedFetch(
-  pages: Record<string, unknown[]>,
+  pages: Record<string, unknown[][]>,
   calls: Array<{ url: string; method: string; auth: string | undefined; signal: boolean }>,
 ): ScoreboardFetch {
   return async (url, init) => {
@@ -153,45 +153,44 @@ function recordedFetch(
       auth: init.headers.Authorization,
       signal: init.signal instanceof AbortSignal,
     });
-    const data = pages[new URL(url).searchParams.get('tags') ?? ''] ?? [];
-    return { ok: true, status: 200, text: async () => JSON.stringify({ data, meta: { page: 1 } }) };
+    const params = new URL(url).searchParams;
+    const filter = JSON.parse(params.get('filter') ?? '[]') as Array<{ column: string; value: unknown }>;
+    const tier = (filter.find((f) => f.column === 'tags')?.value as string[] | undefined)?.[0] ?? '';
+    const at = Number(params.get('cursor') ?? 0);
+    const tierPages = pages[tier] ?? [];
+    const cursor = at + 1 < tierPages.length ? String(at + 1) : null;
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ data: tierPages[at] ?? [], meta: { cursor } }),
+    };
   };
 }
 
+/** A root span as the v2 API answers it: its output the raw string it was sent as. */
+const span = (board: unknown) => ({ id: 'span', traceId: 'trace', output: JSON.stringify(board) });
+
 describe('the scoreboard from Langfuse', () => {
-  it('reads the newest trace of each tier whose output is a scoreboard, GET only and timed', async () => {
+  it('reads the latest root span of each tier whose output is a scoreboard, every page, GET only and timed', async () => {
     const calls: Array<{ url: string; method: string; auth: string | undefined; signal: boolean }> = [];
     const pages = {
       gate: [
-        // Newest first: a trace whose output is not a scoreboard is passed over.
-        { id: 'gate-broken', timestamp: '2026-10-26T09:00:00.000Z', output: { pass: true } },
-        // A scoreboard of the other tier is not this tier's.
-        {
-          id: 'live-9',
-          timestamp: '2026-10-26T08:00:00.000Z',
-          output: run('live-9', 'live', '2026-10-26T08:00:00.000Z'),
-        },
-        {
-          id: 'gate-7',
-          timestamp: '2026-10-25T09:00:00.000Z',
-          output: run('gate-7', 'gate', '2026-10-25T09:00:00.000Z'),
-        },
-        {
-          id: 'gate-6',
-          timestamp: '2026-10-24T09:00:00.000Z',
-          output: run('gate-6', 'gate', '2026-10-24T09:00:00.000Z'),
-        },
+        [
+          // An output that is not a scoreboard, or not JSON, is passed over.
+          { id: 'broken', output: JSON.stringify({ pass: true }) },
+          { id: 'not-json', output: '{ "runId": ' },
+          // A scoreboard of the other tier is not this tier's.
+          span(run('live-9', 'live', '2026-10-26T08:00:00.000Z')),
+          span(run('gate-6', 'gate', '2026-10-24T09:00:00.000Z')),
+        ],
+        // In no order the API promises: the latest is found on any page.
+        [span(run('gate-7', 'gate', '2026-10-25T09:00:00.000Z'))],
       ],
-      // An output kept as a JSON string is read too.
-      live: [
-        {
-          id: 'live-3',
-          timestamp: '2026-10-25T21:00:00.000Z',
-          output: JSON.stringify(run('live-3', 'live', '2026-10-25T21:00:00.000Z')),
-        },
-      ],
+      live: [[span(run('live-3', 'live', '2026-10-25T21:00:00.000Z'))]],
     };
-    const source = langfuseScoreboards(config, recordedFetch(pages, calls));
+    const source = langfuseScoreboards(config, recordedFetch(pages, calls), {
+      now: () => Date.parse('2026-10-26T12:00:00.000Z'),
+    });
     const view = EvalScoreboardView.parse(await scoreboardView(source));
 
     expect(view.source).toBe('langfuse');
@@ -200,11 +199,17 @@ describe('the scoreboard from Langfuse', () => {
       ['gate', 'gate-7'],
       ['live', 'live-3'],
     ]);
-    expect(calls.map((c) => c.method)).toEqual(['GET', 'GET']);
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'GET', 'GET']);
     expect(calls.every((c) => c.signal)).toBe(true);
-    expect(calls[0]!.url).toBe(
-      'https://langfuse.example.invalid/api/public/traces?name=eval-harness&tags=gate&orderBy=timestamp.desc&limit=5',
-    );
+    const first = new URL(calls[0]!.url);
+    expect(first.origin + first.pathname).toBe('https://langfuse.example.invalid/api/public/v2/observations');
+    expect(first.searchParams.get('fields')).toBe('core,io');
+    expect(JSON.parse(first.searchParams.get('filter')!)).toEqual([
+      { type: 'string', column: 'name', operator: '=', value: 'eval-harness' },
+      { type: 'arrayOptions', column: 'tags', operator: 'any of', value: ['gate'] },
+      { type: 'datetime', column: 'startTime', operator: '>=', value: '2026-10-12T12:00:00.000Z' },
+    ]);
+    expect(calls.filter((c) => new URL(c.url).searchParams.get('cursor') === '1')).toHaveLength(1);
     expect(calls[0]!.auth).toBe(`Basic ${Buffer.from('test-public-key:test-secret-key').toString('base64')}`);
   });
 
@@ -225,7 +230,7 @@ describe('the scoreboard from Langfuse', () => {
     });
     const view = await scoreboardView(langfuseScoreboards(config, refusing));
     expect(view).toMatchObject({ source: 'langfuse', tiers: [{ latest: null }, { latest: null }] });
-    expect(view.unavailable).toBe('Langfuse traces answered 401; the body is not kept.');
+    expect(view.unavailable).toBe('Langfuse observations answered 401; the body is not kept.');
     expect(JSON.stringify(view)).not.toMatch(/test-public-key|test-secret-key/);
   });
 
