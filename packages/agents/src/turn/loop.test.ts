@@ -482,7 +482,7 @@ describe('the lead turn loop', () => {
     const spent = renderCase(fence(false), 'inbound', configFor('chat_scoping'));
     expect(spent).toMatch(/Scoping still needs: nothing the gate asks for\..*ask for the postcode/);
     expect(spent).toMatch(
-      /We asked and no photo came, so we quote these from what they told us.*post_condition \(Whether the posts are sound\)\. Do not wait for a photo.*remind them once, lightly, in the reply that asks for the postcode/,
+      /We asked and no photo came, so we quote these from what they told us.*post_condition \(Whether the posts are sound\)\. Never ask about these again, in words or for a photo.*remind them once, lightly, in the reply that asks for the postcode/,
     );
     // A photo did come: the agent looks at it, and the field is still asked for.
     const sent = renderCase(fence(true), 'inbound', configFor('chat_scoping'));

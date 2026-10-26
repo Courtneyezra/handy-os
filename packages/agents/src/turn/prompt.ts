@@ -93,7 +93,7 @@ function listedJobsBlock(c: LeadCase): string[] {
       : []),
     ...(described.length
       ? [
-          `We asked and no photo came, so we quote these from what they told us, and the quote says so: ${described.map((f) => `${f.key} (${f.label})`).join('; ')}. Do not wait for a photo; carry on with what scoping still needs. ${
+          `We asked and no photo came, so we quote these from what they told us, and the quote says so: ${described.map((f) => `${f.key} (${f.label})`).join('; ')}. Never ask about these again, in words or for a photo, and do not wait for one; carry on with what scoping still needs. ${
             mediaAsksIn(c.thread) === 0
               ? 'Do not start a photo ask now.'
               : mediaAsksIn(c.thread) > 1
