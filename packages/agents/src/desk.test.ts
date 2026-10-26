@@ -862,6 +862,52 @@ describe('canonical request dispositions', () => {
   });
 });
 
+describe('a discount ask (ruling 271)', () => {
+  it.each(['Can you do it for £350?', 'Any discount on that?', "That's a bit steep, can you do it cheaper?"])(
+    'answers %s itself: the price holds, the cheaper dates are named, nothing is held for Ben',
+    async (words) => {
+      const door = tapDoor(['Thanks for asking.'], {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'paying',
+              exception: 'money',
+              turnKind: 'question',
+              asks: [{ intent: 'paying', words }],
+            }),
+        },
+      });
+      const first = await door.message({ from: DRAMA_PHONE, text: words });
+      expect(first.file.held.filter((item) => item.exception === 'money')).toEqual([]);
+      expect(first.file.requests?.map((request) => request.outcome)).toEqual(['action']);
+      // The composer is handed the line to say verbatim; the guards hold it to those words.
+      expect(door.gate.sent.flatMap((message) => message.lines ?? [])).toContainEqual(
+        expect.objectContaining({ kind: 'discount', text: expect.stringContaining('Flex and Relax') }),
+      );
+    },
+  );
+
+  it('keeps terms of payment with Ben', async () => {
+    const words = 'Can I pay in instalments?';
+    const door = tapDoor([''], {
+      models: {
+        router: () =>
+          routerReading({
+            intent: 'paying',
+            exception: 'money',
+            turnKind: 'question',
+            asks: [{ intent: 'paying', words }],
+          }),
+      },
+    });
+    const first = await door.message({ from: DRAMA_PHONE, text: words });
+    expect(first.file.held.filter((item) => item.exception === 'money')).toHaveLength(1);
+    expect(door.gate.sent.flatMap((message) => message.lines ?? [])).not.toContainEqual(
+      expect.objectContaining({ kind: 'discount' }),
+    );
+  });
+});
+
 describe('the call offer (rulings 250, 258, 259)', () => {
   const NOW = new Date('2026-10-06T14:00:00Z');
   const tick = (() => {

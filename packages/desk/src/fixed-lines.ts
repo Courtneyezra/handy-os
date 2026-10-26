@@ -69,6 +69,7 @@ export type FixedLineKind =
   | 'bridge_customer_missed'
   | 'escalation_ack'
   | 'which_job'
+  | 'discount'
   | 'greeting';
 
 export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
@@ -108,6 +109,11 @@ export const DEFAULT_FIXED_LINES: Record<FixedLineKind, string> = {
   // The one question the case router asks when a message could belong to more than one open case
   // and the words do not say which (WP1's still-ambiguous rule). A fixed line, so no model writes it.
   which_job: 'Which job is this about?',
+  // A discount ask (answer 271, the captain: discount haggling "doesnt need to go to ben"): the
+  // price holds, no figure and no discount is ever offered, and the cheaper dates on the quote are
+  // named. A fixed line, so no model can soften it into a deal.
+  discount:
+    "We can't change the price, sorry. If you're flexible on the day, the Flex and Relax dates on your quote come in cheaper.",
   // The answer to a greeting and nothing else (the composer's own rule, `composer.ts`). The case
   // router sends it as the whole reply to a first contact that says only hello, so no model
   // writes it and no case is opened for a turn with nothing in it.
