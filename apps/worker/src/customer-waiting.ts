@@ -226,8 +226,8 @@ async function latestStalled(
 ): Promise<(Waiting & { lastReason: string }) | null> {
   const partyId = pending[0]!.partyId;
   if (NOT_A_CUSTOMER_ROLES.has(await roleOf(scope, partyId))) return null;
-  const caseOpen =
-    (await openCaseFilesOf(scope, partyId, true)).length > 0 || (await liveJobsOf(scope, partyId)).length > 0;
+  const files = await openCaseFilesOf(scope, partyId, true);
+  const caseOpen = files.length > 0 || (await liveJobsOf(scope, partyId)).length > 0;
   if (!caseOpen) return null;
   if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope === 'all')) return null;
   const [conversation] = await scope.tx
@@ -241,7 +241,11 @@ async function latestStalled(
   let latest: (Waiting & { lastReason: string }) | null = null;
   for (const turn of pending) {
     const settled = await lastSettlement(scope, turn.id);
-    const reason = settled === 'already_handled' ? (carried ?? settled) : settled;
+    const savedHandoff = files.some((file) =>
+      file.file.turns.some((saved) => saved.id === turn.id && saved.handledBy?.startsWith('routed:')),
+    );
+    const reason =
+      settled === 'already_handled' ? (carried ?? (savedHandoff ? 'routed' : settled)) : settled;
     if (settled && settled !== 'already_handled') carried = settled;
     if (reason && NO_REPLY_ALLOWED.has(reason)) continue;
     if (await carded(scope, turn, visible)) continue;
