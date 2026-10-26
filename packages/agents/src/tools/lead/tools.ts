@@ -788,7 +788,7 @@ function diaryWordIn(text: string, ctx: LeadToolContext): string | null {
     RE_DATE_TIME_DURATION.exec(remaining)?.[0] ??
     // "Now" is a time only for something done at once ("we could come round now", "leave the house
     // now"), never in "I've got everything I need now".
-    /(?<=\b(?:come|coming|be (?:there|with you|round)|pop (?:round|over|by)|visit|start|arrive|leave|get out|evacuate|turn|switch|shut|open|call|ring|phone)\b[^.?!]{0,20})\bnow\b|\b(?:today|tomorrow|yesterday|tonight|mornings?|afternoons?|evenings?|noon|midnight|midday|lunchtime|fortnight|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|\d{4}-\d{2}-\d{2}|(?:0?[1-9]|[12]\d|3[01])[/.](?:0?[1-9]|1[0-2])(?![\d/.])|\d{1,2}:\d{2}|\d{1,2}(?:st|nd|rd|th))\b|\bo'?clock\b|\bhalf an hour\b/i.exec(
+    /(?<=\b(?:can|could|will|available|free|able|do (?:it|that|the job)|come|coming|be (?:there|with you|round)|pop (?:round|over|by)|visit|start|arrive|leave|get out|evacuate|turn|switch|shut|open|call|ring|phone)\b[^.?!]{0,20})\bnow\b|\b(?:today|tomorrow|yesterday|tonight|mornings?|afternoons?|evenings?|noon|midnight|midday|lunchtime|weekends?|fortnight|january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tues?|wed|thu(?:rs)?|fri|sat|sun|\d{4}-\d{2}-\d{2}|(?:0?[1-9]|[12]\d|3[01])[/.](?:0?[1-9]|1[0-2])(?![\d/.])|\d{1,2}:\d{2}|\d{1,2}(?:st|nd|rd|th))\b|\bo'?clock\b|\bhalf an hour\b/i.exec(
       remaining,
     )?.[0] ??
     null

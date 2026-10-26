@@ -162,6 +162,19 @@ describe('reading a linked product', () => {
     expect(searched).toHaveLength(2);
   });
 
+  it.each([
+    '12-oak-lane-house-sign',
+    'NG9-2AB-house-sign',
+    'person%40example.invalid-wardrobe',
+    '07700900123-wardrobe',
+    'john-smith-house-sign',
+    'john-smith-wardrobe',
+  ])('does not search personal data from a product slug: %s', async (slug) => {
+    const searched: string[] = [];
+    await readLinkedProducts(withLink(`https://shop.example.invalid/${slug}`), ports(null, searched));
+    expect(searched).toEqual([]);
+  });
+
   it('searches for the product the link names when the page cannot be read', async () => {
     const searched: string[] = [];
     const [product] = await readLinkedProducts(withLink(), ports(null, searched));

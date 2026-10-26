@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { exportSweepToLangfuse, sweepLangfuseEvents } from './langfuse';
 import { PERSONAS } from './personas';
 import { handedIn, type PersonaResult, type SweepTurn } from './play';
 import { finishLineMisses, scoreboard, summarise } from './summary';
@@ -83,10 +82,6 @@ it.each([
   expect(summary.json.scoreboard.pass).toBe(false);
   expect(summary.json.personas[0]!.misses).toContain('incomplete_evaluation');
   expect(summary.markdown).toContain('## Finish line: not yet');
-  const scores = sweepLangfuseEvents('run', [r], 'now')
-    .filter((e) => e.type === 'score-create')
-    .map((e) => e.body as { name: string; value: number });
-  expect(scores.filter((s) => s.name === 'finish_line').map((s) => s.value)).toEqual([0, 0]);
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { tmpdir } = await import('node:os');
@@ -99,36 +94,6 @@ it.each([
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-describe('the Langfuse export', () => {
-  it('sends nothing without its keys', async () => {
-    let calls = 0;
-    const said = await exportSweepToLangfuse('run', [result()], {}, async () => {
-      calls++;
-      return { ok: true, status: 200, text: async () => '' };
-    });
-    expect(said).toMatch(/no Langfuse export/);
-    expect(calls).toBe(0);
-  });
-
-  it('sends ids, outcomes and scores, never the words of a conversation', async () => {
-    const bodies: string[] = [];
-    const said = await exportSweepToLangfuse(
-      'run',
-      [result()],
-      { LANGFUSE_PUBLIC_KEY: 'pk-lf-test', LANGFUSE_SECRET_KEY: 'sk-lf-test' },
-      async (_url, init) => {
-        bodies.push(init.body ?? '');
-        return { ok: true, status: 200, text: async () => '' };
-      },
-    );
-    expect(said).toMatch(/events for 1 customers/);
-    const sent = bodies.join('\n');
-    expect(sent).not.toContain('tap drips');
-    expect(sent).not.toContain('sk-lf-test');
-    expect(sweepLangfuseEvents('run', [result()], 'now').map((e) => e.type)).toContain('score-create');
-  });
 });
 
 describe('the house checks over approved words', () => {

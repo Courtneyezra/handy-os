@@ -489,7 +489,7 @@ customer's messages since anyone else last wrote.
   is one call in the model layer (`search`, [`layer.ts`](src/models/layer.ts)) on the router's Haiku:
   direct, Anthropic's `web_search_20250305` tool; through the gateway, the web plugin on its native
   engine, which is Anthropic's search for a Claude model, under `SEARCH_DATA_POLICY`: do-not-train
-  without zero retention, since its words are the product's alone and no endpoint that runs the web
+  without zero retention only for queries accepted by the product-vocabulary check; other queries retain the full data policy. No endpoint that runs the web
   plugin retains nothing (26 Oct 2026; every other call keeps `DATA_POLICY`); the standby takes it
   when the gateway cannot be reached. The direct route caps each call at one search; the gateway
   requests three results via its native plugin, without a provider search-use cap. Search tokens and the

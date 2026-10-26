@@ -76,6 +76,17 @@ describe("the search's own data policy", () => {
     expect(JSON.stringify(body)).not.toMatch(/case-1|turn-1|run-1/);
   });
 
+  it.each([
+    '12 Oak Lane house sign',
+    'NG9 2AB wardrobe assembly',
+    'person@example.invalid wardrobe assembly',
+    '+447700900123 wardrobe assembly',
+    'John Smith house sign',
+    'John Smith wardrobe assembly',
+  ])('keeps zero retention for an unclean search: %s', (query) => {
+    expect(searchBody({ ...call, query }, 'anthropic/claude-haiku-5.5').provider).toEqual(DATA_POLICY);
+  });
+
   it('leaves zero retention on every call that can carry a customer’s words', () => {
     const structured = structuredBody(
       {

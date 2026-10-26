@@ -2503,6 +2503,16 @@ describe('words that are not a date the diary must give', () => {
     expect(undiariedDate(reply, toolContext())).toBeNull();
   });
 
+  it.each([
+    'I can come at weekends',
+    'we can come at weekends',
+    'I can do it now',
+    'we can come after 6',
+    'I can come after 6',
+  ])('refuses undiaried attendance: %s', (reply) => {
+    expect(undiariedDate(reply, said("I'm free after 6 and at weekends, even now"))).not.toBeNull();
+  });
+
   it('lets a time the customer said first be said back, never a day', () => {
     const ctx = said("I'm free after 6 most days, weekends too, and it's a 35/45 lock");
     expect(undiariedDate('Noted, after 6 suits you best.', ctx)).toBeNull();

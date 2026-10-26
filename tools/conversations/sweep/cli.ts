@@ -12,8 +12,6 @@
  *                          the batch holds one run lock and one spend guard
  *   --only-failed <summary.json>  only the customers that run missed the finish line on
  *   --fault t1,t2          with --only-failed, only those whose faults include one of these types
- *   --langfuse-credentials <file>  a 0600 env file with the LANGFUSE_* keys: the run's scores go
- *                          to Langfuse (ids and numbers only); no file, nothing is sent
  *   --summarise            only rebuild summary.md from the personas already in --out
  */
 import { randomUUID } from 'node:crypto';
@@ -47,7 +45,6 @@ import type { Play } from '../harness';
 import { guardedClient, MESSAGING_BUDGET, messagingSpendFlags, type CallRecord } from '../spend';
 import { PERSONAS } from './personas';
 import { judgeInto, playPersona, type PersonaResult } from './play';
-import { exportSweepToLangfuse } from './langfuse';
 import { finishLineMisses, summarise } from './summary';
 
 export const SWEEP_KIND = 'messaging-sweep';
@@ -120,7 +117,6 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
   let concurrency = 1;
   let onlyFailed: string | null = null;
   let faults: string[] = [];
-  let langfuseCredentials: string | null = null;
   for (let i = 0; i < args.length; i++) {
     const k = args[i]!;
     const value = () => {
@@ -149,7 +145,6 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-    else if (k === '--langfuse-credentials') langfuseCredentials = value();
     else throw new Error(`Unknown argument ${k}`);
   }
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16)
@@ -175,23 +170,9 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
     writeFileSync(join(out!, 'summary.json'), JSON.stringify(json, null, 2) + '\n');
     return results;
   };
-  const toLangfuse = async (results: PersonaResult[]) => {
-    if (!langfuseCredentials) return;
-    try {
-      const env = loadCredentials(langfuseCredentials, [
-        'LANGFUSE_PUBLIC_KEY',
-        'LANGFUSE_SECRET_KEY',
-        'LANGFUSE_BASE_URL',
-      ]);
-      log(await exportSweepToLangfuse(runId, results, env));
-    } catch (error) {
-      log(`Langfuse: not sent (${error instanceof Error ? error.message : String(error)})`);
-    }
-  };
   if (summariseOnly) {
     const results = rebuild();
     log(`summarised ${results.length} personas: ${join(out, 'summary.md')}`);
-    await toLangfuse(results);
     return 0;
   }
 
@@ -342,7 +323,6 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
   const results = rebuild();
   log(`played ${played} this batch for ${gbp(guard.spentPence)}; ${results.length} personas in ${out}`);
   log(`Summary: ${join(out, 'summary.md')}`);
-  await toLangfuse(results);
   return stopped() ? EXIT_SPEND : 0;
 }
 

@@ -66,6 +66,3 @@ every safety, complaint and legal conversation reaching Ben. A hand-off is read 
 Each customer is a private PostgreSQL and a share of the runner: about 140 MB, measured with eight
 at once on the fake models (26 Oct 2026). Eight at once is safe beside the other lanes on a 15 GB
 machine.
-
-`--langfuse-credentials <0600 env file>` sends the run's scores to Langfuse (`langfuse.ts`: the
-`LANGFUSE_*` names; ids, outcomes and numbers, never a transcript). Without it nothing is sent.
