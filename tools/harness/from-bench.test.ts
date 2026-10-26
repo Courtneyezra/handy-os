@@ -254,9 +254,10 @@ describe('as a scenario', () => {
     expect(first!.expect.checks.map((c) => c.text)).toEqual([
       'one_reply',
       'max_bubbles:3',
-      'first_person_ben',
+      'we_voice',
       'max_questions:1',
     ]);
+    expect(scenario.global_checks.map((c) => c.text)).toContain('we_voice');
     expect(link && 'action' in link && link.action).toBe('handyman_approves_quote');
     expect(link!.expect.sample[0]).toBe("Here's your quote: [link]");
 
