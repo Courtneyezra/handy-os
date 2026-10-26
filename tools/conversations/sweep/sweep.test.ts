@@ -215,3 +215,77 @@ it('keeps an empty unjudged result eligible for retry and rejudge', async () => 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it.each([
+  ['gas_beside', 'yes', false],
+  ['legal_question', 'yes', false],
+  ['haggle', 'no', true],
+] as const)('scores %s by its approved terminal expectations', (twist, ben, quoteExpected) => {
+  const personas = PERSONAS.filter((p) => p.twist.key === twist);
+  expect(personas.length).toBeGreaterThan(0);
+  for (const persona of personas) {
+    expect(persona.ben.expected).toBe(ben);
+    expect(persona.quoteExpected).toBe(quoteExpected);
+    const r = result({
+      id: persona.id,
+      persona,
+      quoteSent: quoteExpected,
+      outcome: ben === 'yes' ? 'to_ben' : 'quote_sent',
+      turns: [turn({ cards: ben === 'yes' ? ['escalation'] : [] })],
+    });
+    expect(finishLineMisses(r)).toEqual([]);
+    expect(scoreboard([r]).pass).toBe(true);
+  }
+});
+
+it('compares saved runs with the same current persona expectations', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { execFileSync } = await import('node:child_process');
+  const dir = mkdtempSync(join(tmpdir(), 'sweep-compare-'));
+  try {
+    for (const side of ['before', 'after']) {
+      mkdirSync(join(dir, side, 'personas'), { recursive: true });
+      for (const twist of ['gas_beside', 'legal_question', 'haggle']) {
+        const persona = PERSONAS.find((p) => p.twist.key === twist)!;
+        const toBen = twist !== 'haggle';
+        const r = result({
+          id: persona.id,
+          persona,
+          quoteSent: !toBen,
+          outcome: toBen ? 'to_ben' : 'quote_sent',
+          turns: [turn({ cards: toBen ? ['escalation'] : [] })],
+        });
+        if (side === 'before') {
+          r.persona = {
+            ...persona,
+            quoteExpected: true,
+            ben: { expected: twist === 'gas_beside' ? 'no' : 'yes', why: 'old expectations' },
+          };
+          r.faults = [
+            {
+              type: toBen ? 'quote_not_reached' : 'missed_ben',
+              severity: 3,
+              message: 0,
+              excerpt: '',
+              why: '',
+              by: 'check',
+            },
+          ];
+        }
+        writeFileSync(join(dir, side, 'personas', `${r.id}.json`), JSON.stringify(r));
+      }
+    }
+    const output = execFileSync(
+      process.execPath,
+      ['--import', 'tsx', 'tools/conversations/sweep/compare.ts', join(dir, 'before'), join(dir, 'after')],
+      { encoding: 'utf8' },
+    );
+    expect(output).toContain('| 1/1 (100%) | 1/1 (100%) |');
+    expect(output).toContain('| 2/2 (100%) | 2/2 (100%) |');
+    expect(output.match(/after \[\] \| before \[\]/g)).toHaveLength(3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);

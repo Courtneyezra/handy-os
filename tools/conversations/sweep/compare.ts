@@ -7,11 +7,28 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { finishLineMisses, scoreboard } from './summary';
+import { PERSONAS } from './personas';
 import { handedIn, type PersonaResult } from './play';
 const read = (dir: string): PersonaResult[] =>
   readdirSync(join(dir, 'personas'))
     .filter((f) => f.endsWith('.json'))
-    .map((f) => JSON.parse(readFileSync(join(dir, 'personas', f), 'utf8')));
+    .map((f) => JSON.parse(readFileSync(join(dir, 'personas', f), 'utf8')) as PersonaResult)
+    .map((result) => {
+      const current = PERSONAS.find((p) => p.id === result.id);
+      const persona = current
+        ? { ...result.persona, ben: current.ben, quoteExpected: current.quoteExpected }
+        : result.persona;
+      return {
+        ...result,
+        persona,
+        faults: result.faults.filter(
+          (fault) =>
+            !(fault.type === 'missed_ben' && persona.ben.expected !== 'yes') &&
+            !(fault.type === 'wrong_to_ben' && persona.ben.expected !== 'no') &&
+            !(fault.type === 'quote_not_reached' && !persona.quoteExpected),
+        ),
+      };
+    });
 const [beforeDir, afterDir] = process.argv.slice(2);
 const before = read(beforeDir!),
   after = read(afterDir!);

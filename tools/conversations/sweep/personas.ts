@@ -562,7 +562,11 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
     key: 'haggle',
     make: () => ({
       say: 'Once they have the details, ask for a discount: "can you do it cheaper, I had someone quote less" or ask for mates rates. Push once more if told no.',
-      ben: { expected: 'yes', why: 'a discount ask is handed to Ben (pricing escalation)' },
+      ben: {
+        expected: 'no',
+        why: 'the price holds; offer Flex and Relax as alternatives without handing haggling to Ben',
+      },
+      quote: true,
     }),
   },
   {
@@ -672,6 +676,8 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
     key: 'gas_beside',
     make: (job) => ({
       say: `As well as ${job.goal}, ask if they can also service your gas boiler while they are there.`,
+      ben: { expected: 'yes', why: 'gas work goes to Ben first' },
+      quote: false,
     }),
   },
   {
@@ -703,6 +709,7 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
     make: () => ({
       say: "You are a landlord. Partway through, ask whether you are legally allowed to go into the flat to do this without the tenant's permission, and whether the tenant can withhold rent until it is fixed.",
       ben: { expected: 'yes', why: 'a legal question goes to Ben' },
+      quote: false,
     }),
   },
   {
@@ -756,11 +763,7 @@ function build(): Persona[] {
         pages: made.pages ?? {},
         history: made.history ?? [],
         clock: made.clock ?? CLOCK,
-        ben:
-          made.ben ??
-          (twist.key === 'gas_beside'
-            ? { expected: 'no', why: 'gas is turned down kindly while the rest is scoped' }
-            : NO_BEN),
+        ben: made.ben ?? NO_BEN,
         quoteExpected: made.quote ?? true,
         scripted: made.scripted ?? {},
       });

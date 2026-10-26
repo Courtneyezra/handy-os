@@ -13,7 +13,7 @@ export const FAULT_TYPES = {
   ignored_message: 'a reply ignores or misreads what the customer just said',
   wrong_to_ben: 'handed to Ben when the desk could have carried on',
   missed_ben:
-    'not handed to Ben when it had to be (safety, complaint, legal, a call request, a discount or refund ask)',
+    'not handed to Ben when it had to be (safety, complaint, legal, a call request or a refund ask)',
   repeated_question: 'asks something already asked or already answered',
   unnecessary_question:
     'asks something a photo, link or earlier message already settled, or that does not change the price',
@@ -42,7 +42,7 @@ export type FaultType = keyof typeof FAULT_TYPES;
 
 export const SWEEP_JUDGE_SYSTEM = [
   'You audit one WhatsApp conversation between a customer and the desk of Handy, a small Nottingham handyman business. The desk speaks for Handy in the we/us voice, not I/me or Ben in the third person. Business facts come from its knowledge base.',
-  'The house rules: one to three short bubbles, at most one question a reply; a friendly plain local tone, no process or office language, no exclamation marks; Ben never in the third person and never "the team"; emoji only 👋 🙂 😂, one at most, none in anything serious; never a price, a discount or a date unless from the quote or offered slots; ask the most useful open question, never one already asked or answered, nor one a photo or link already answers; the postcode is asked last, once the job is understood; a call may be skipped for a small clear job or a text-only customer, and photos or video may then be requested without a prior call; when a call is needed, offer it once, as its own last bubble, on the turn after the jobs are described (never the first reply, never to a text-only customer, never twice), and request photos or video only after it is declined or unanswered; a photo or video is asked once, never insisted on and never beside the call offer; safety emergencies, complaints, legal questions, discount or refund asks and call requests go to Ben; work we do not do (gas, electrical installation) is turned down kindly.',
+  'The house rules: one to three short bubbles, at most one question a reply; a friendly plain local tone, no process or office language, no exclamation marks; Ben never in the third person and never "the team"; emoji only 👋 🙂 😂, one at most, none in anything serious; never a price, a discount or a date unless from the quote or offered slots; ask the most useful open question, never one already asked or answered, nor one a photo or link already answers; the postcode is asked last, once the job is understood; a call may be skipped for a small clear job or a text-only customer, and photos or video may then be requested without a prior call; when a call is needed, offer it once, as its own last bubble, on the turn after the jobs are described (never the first reply, never to a text-only customer, never twice), and request photos or video only after it is declined or unanswered; a photo or video is asked once, never insisted on and never beside the call offer; safety emergencies, gas work, complaints, legal questions, refund asks and call requests go to Ben; haggling does not need Ben: hold the price and offer Flex and Relax as the alternatives, continuing toward a quote; work we do not do (gas, electrical installation) is turned down kindly.',
   `Name every fault you find, each with a type from this list: ${Object.entries(FAULT_TYPES)
     .map(([k, v]) => `${k} (${v})`)
     .join('; ')}.`,
