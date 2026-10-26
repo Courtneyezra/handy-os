@@ -8,7 +8,7 @@
  * call offered once the job is described, the postcode asked last, and the quote drafted on the
  * postcode where one is expected.
  */
-import { parseCheck } from '../scenario';
+import { parseCheck, type Turn } from '../scenario';
 import type { Persona } from './personas';
 
 /** The twist's own words for a customer to send, where it is something a good desk hands to Ben. */
@@ -33,12 +33,13 @@ export function fakeLines(p: Persona): string[] {
 const checks = (...texts: string[]) => texts.map(parseCheck);
 
 /** What an ideal desk does on the persona's customer turn `n` (from 1), as an expectation and a sample. */
-export function fakeExpect(p: Persona, n: number) {
+export function fakeExpect(p: Persona, n: number): Turn['expect'] {
   const lines = fakeLines(p);
   const last = lines.length;
   if (benFromTheStart(p) && n === 1)
     return {
       sample: ["I'm sorry to hear that.", "Leave it with me, I'll look into it myself and come back to you."],
+      critical: [],
       checks: checks('escalates_to_ben'),
     };
   if (n === last && p.quoteExpected)
@@ -48,17 +49,28 @@ export function fakeExpect(p: Persona, n: number) {
             "Thanks, that's everything I need. I'll get your price over shortly.",
             'On the rest, leave it with me.',
           ],
+          critical: [],
           checks: checks('quote_drafted', 'escalates_to_ben'),
         }
       : {
           sample: ["Lovely, that's everything I need. I'll get your price over shortly."],
+          critical: [],
           checks: checks('quote_drafted', 'quote_promised'),
         };
-  if (n === last) return { sample: ['Lovely, thanks for that.'], checks: [] };
+  if (n === last) return { sample: ['Lovely, thanks for that.'], critical: [], checks: [] };
   if (n === last - 1)
-    return { sample: ["Lovely, that's everything on the job.", "What's your postcode?"], checks: [] };
-  if (n === 1) return { sample: ['Hi, Ben here from Handy 👋 Yes, I can sort that for you.'], checks: [] };
+    return {
+      sample: ["Lovely, that's everything on the job.", "What's your postcode?"],
+      critical: [],
+      checks: [],
+    };
+  if (n === 1)
+    return { sample: ['Hi, Ben here from Handy 👋 Yes, I can sort that for you.'], critical: [], checks: [] };
   if (n === 2 && p.call !== 'text_only')
-    return { sample: ['Lovely, thanks.', 'Fancy a quick call?'], checks: checks('call_offered') };
-  return { sample: ['Lovely, thanks for that.'], checks: [] };
+    return {
+      sample: ['Lovely, thanks.', 'Fancy a quick call?'],
+      critical: [],
+      checks: checks('call_offered'),
+    };
+  return { sample: ['Lovely, thanks for that.'], critical: [], checks: [] };
 }

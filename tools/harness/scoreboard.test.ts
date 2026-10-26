@@ -41,7 +41,7 @@ const turn = (
   router: [],
   desk: [],
   judge: null,
-  checks,
+  checks: checks.map((result) => ({ ...result, tier: 'standard' })),
   error: null,
 });
 const path = (turns: TurnResult[], name = 'main'): PathResult => ({

@@ -382,7 +382,7 @@ export function postcodeIn(text: string): string | null {
 
 export interface ThreadMessage {
   n: number;
-  from: string;
+  from: Parameters<typeof photoAskSpent>[0][number]['from'];
   text: string;
   media: string;
 }
@@ -405,7 +405,7 @@ export interface CaseView {
 export function readCase(opening: string, system: string): CaseView {
   const thread: ThreadMessage[] = [];
   for (const m of opening.matchAll(
-    /^(\d+)\. ([a-z_]+)(?: \(voice note, transcribed\))?: ("(?:[^"\\]|\\.)*")(.*)$/gm,
+    /^(\d+)\. (customer|agent|ben|handyman|call)(?: \(voice note, transcribed\))?: ("(?:[^"\\]|\\.)*")(.*)$/gm,
   )) {
     let text: string;
     try {
@@ -413,7 +413,7 @@ export function readCase(opening: string, system: string): CaseView {
     } catch {
       text = m[3]!;
     }
-    thread.push({ n: Number(m[1]), from: m[2]!, text, media: m[4] ?? '' });
+    thread.push({ n: Number(m[1]), from: m[2]! as ThreadMessage['from'], text, media: m[4] ?? '' });
   }
   const briefBlock = /Brief so far \(category ([^)]+)\):\n([\s\S]*?)\n\nBrief notes so far/.exec(opening);
   const briefKeys = [...(briefBlock?.[2] ?? '').matchAll(/^- ([a-z0-9_]+)/gm)].map((x) => x[1]!);

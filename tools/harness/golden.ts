@@ -11,7 +11,7 @@ import type { SpendGuard } from '@handy-os/evals';
 import { scriptedClient } from '../conversations/fake';
 import type { Play } from '../conversations/harness';
 import { markdown, type RunReport } from '../conversations/report';
-import { outsideGate, runScenario, type ScenarioResult } from '../conversations/run';
+import { outsideGate, runScenario, tally, type ScenarioResult } from '../conversations/run';
 import { loadScenarios, SCENARIOS_DIR, type Scenario } from '../conversations/scenario';
 import { guardedClient, type CallRecord } from '../conversations/spend';
 
@@ -69,6 +69,7 @@ export async function playGolden(
         paths: [],
         checks: { passed: 0, total: 0 },
         judge: { mean: null, min: null },
+        tiers: tally([]),
         spentPence: 0,
       });
   const queue = loaded.filter((s): s is Scenario => !('invalid' in s));

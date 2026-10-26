@@ -539,7 +539,10 @@ it('imports the converter afresh and appends drafts while the sweep refuses them
       readFileSync: (
         path: Parameters<typeof original.readFileSync>[0],
         opts?: Parameters<typeof original.readFileSync>[1],
-      ) => original.readFileSync(path === BENCH_PERSONAS_FILE ? personas : path, opts),
+      ) => {
+        const target = path === BENCH_PERSONAS_FILE ? personas : path;
+        return opts === undefined ? original.readFileSync(target) : original.readFileSync(target, opts);
+      },
     };
   });
   const args = [
