@@ -305,9 +305,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   The [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3) owns the one-reminder rule,
   question settlement and the guards on finishing scoping or promising a quote.
   The [state config guide](packages/desk/README.md#the-lead-agents-state-config-wp3)
-  owns the configuration contract. Photos or a short video are invited once the job is described,
-  once, with a reason, and remain optional: a short narrated video where one suits the job (a leak, a
-  room to paint, several jobs in one room), a photo where a still is enough (answer 265).
+  owns the configuration contract. Photos and videos remain optional; the
+  [lead-agent media policy](packages/agents/README.md#the-quote-agent-wp5) owns requests, reminders
+  and quoting from the description when no media arrives.
   A clear photo enquiry can proceed without questions. A light timeframe question is asked once
   where useful and never blocks a draft. The [autonomy ladder guide](packages/agents/README.md#the-lead-agent-wp3)
   describes which agent actions require Ben's approval; held replies appear on his exceptions queue
@@ -325,7 +325,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Loading.** The gap before the first reply. It is inside a minute and a half (`quote-to-booking`).
 - **Error.** Send failures follow the [delivery recovery rules](docs/comms-recovery.md#delivery-uncertainty-and-reconciliation).
   Unanswered open cases have a [customer waiting safety net](docs/comms-recovery.md#customer-waiting-safety-net)
-  on Ben’s desk. She is not shown an error code. A photo that did not arrive is asked for once, in plain words.
+  on Ben’s desk. She is not shown an error code. Missing photos follow the
+  [lead-agent media policy](packages/agents/README.md#the-quote-agent-wp5).
 - **Expired.** Outside the WhatsApp session window the quote goes as an approved template (ruling 34).
   The mini preview may have to be the template's image, so the preview still shows on that send.
 - **Waiting.** The holding line, while a handyman accepts and approves. No second chase. If she goes

@@ -14,8 +14,8 @@
  *
  * A photo is asked for once (the lead agent's prompt). Once that ask is spent, because the customer
  * has written since without sending one (`photoAskSpent`), a field the taxonomy settles by a photo
- * no longer holds the gate: it is taken from their description (`fromDescription`), and the quote
- * states it as an assumption the handyman checks on arrival (the local messaging bench, 25 Oct
+ * no longer holds the initial gate pass (never a reopen): it is taken from their description
+ * (`fromDescription`), and the quote states it as an assumption the handyman checks on arrival (the local messaging bench, 25 Oct
  * 2026: a fence panel case asked once for a photo of the posts, none came, and the case sat
  * unquoted with post_condition the only field missing).
  *

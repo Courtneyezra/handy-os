@@ -29,6 +29,12 @@ job text and its occurrence, so identical jobs cannot share evidence. Removing a
 facts whose ownership is uncertain; moving from one job to a list drops unscoped category facts.
 Single-job behavior outside `odd_jobs` is unchanged. These rules are exercised in `src/gate.test.ts`.
 
+When the caller sets `photoAskSpent`, unmet photo fields on the initial gate pass are returned in
+`fromDescription` instead of blocking the quote. This is an exception to the confidence rules
+above, not a new supported fact on the brief. A reopen still requires fresh evidence and does not
+use this fallback. Proved by `src/gate.test.ts`; the [lead-agent media policy](../agents/README.md#the-quote-agent-wp5)
+owns when the ask is spent and how the quote carries the assumptions.
+
 The journey that proves the reopen end to end, `packages/evals/v1/gate-reopens-on-quoter-questions.json`,
 is played in `apps/worker/src/v1-journeys.test.ts`: the lead agent's turn reopens the gate on the
 quote agent's draft and asks the customer only the reopened field.
