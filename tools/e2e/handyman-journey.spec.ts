@@ -1,0 +1,156 @@
+import { devices, test, expect, type Page, type TestInfo } from '@playwright/test';
+
+interface Journey {
+  token: string | null;
+  linkSent: boolean;
+  queued: Array<{ type: string; payload: { kind?: string } }>;
+}
+
+async function shot(page: Page, info: TestInfo, step: string) {
+  await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
+}
+async function person(page: Page, name: string) {
+  await page.goto('/');
+  await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
+}
+
+// Generated single-pixel PNG: no customer photograph or external image host.
+const photo = {
+  name: 'synthetic.png',
+  mimeType: 'image/png',
+  buffer: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+    'base64',
+  ),
+};
+
+// One job, one handyman, from the offer the matcher made him to the balance paid: nothing seeded past the
+// offer. He moves through his app by its tabs and links; the customer is on her own phone.
+test('handyman sets his days, accepts an offer, the customer books Flex, and he finishes the job', async ({
+  page,
+  request,
+  browser,
+  baseURL,
+}, info) => {
+  const journeyState = async () => (await (await request.get('/__e2e/journey')).json()) as Journey;
+  // The descriptor's browser type is a launch choice, not a context option.
+  const phone = { ...devices['iPhone 15'], defaultBrowserType: undefined };
+  const her = await (await browser.newContext({ ...phone, baseURL })).newPage();
+  const tab = (name: string) =>
+    // A tab's name ends with its label; a count of what needs him comes first.
+    page.getByRole('navigation').getByRole('link', { name: new RegExp(`(^|\\s)${name}$`) });
+  await person(page, 'journey');
+
+  // His own working days, from the account sheet: an 08:00 to 17:00 day sells afternoons too.
+  await page.goto('/work');
+  await page.getByRole('button', { name: /Your account/ }).tap();
+  await page.getByRole('link', { name: 'My working days' }).tap();
+  await expect(page.getByRole('heading', { name: 'My working days' })).toBeVisible();
+  await expect(page.getByText('Offered to customers', { exact: true })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Next two weeks' })).toContainText('afternoon 4h free');
+  await shot(page, info, 'journey-01-my-working-days');
+  const week = page.getByRole('form', { name: 'My working week' });
+  await week.getByLabel('Friday ends').fill('16:00');
+  await week.getByRole('button', { name: 'Confirm working week' }).tap();
+  await expect(week.getByRole('status')).toContainText('Working week confirmed in your name');
+  await shot(page, info, 'journey-02-week-confirmed');
+
+  // The offer, as the matcher made it, with the days that suit his route.
+  await tab('Work').tap();
+  await page
+    .getByRole('region', { name: 'New offers' })
+    .getByRole('link', { name: /Test job/ })
+    .tap();
+  await expect(page.getByRole('region', { name: 'New job offer' })).toBeVisible();
+  await expect(
+    page.getByRole('list', { name: 'Suggested days' }).getByRole('listitem').first(),
+  ).toBeVisible();
+  await shot(page, info, 'journey-03-offer');
+  await page.getByRole('button', { name: 'Accept job' }).tap();
+  await expect(page.getByRole('status')).toContainText("It's yours");
+  await shot(page, info, 'journey-04-accepted');
+
+  // His check of the quote, inside the steps: it goes straight to the customer.
+  for (const line of ['Rehang the sticking back door', 'Fit a new latch'])
+    await page.getByRole('button', { name: `Looks right: ${line}` }).tap();
+  const confirm = page.getByRole('region', { name: 'Assumptions to confirm' });
+  for (const box of await confirm.getByRole('checkbox').all()) await box.check();
+  await page.getByRole('button', { name: 'Send quote', exact: true }).tap();
+  await expect(page.getByText('Approved. The customer has the link.')).toBeVisible();
+  await expect(page).toHaveURL('/work');
+  await shot(page, info, 'journey-05-quote-sent');
+
+  // She was sent the link. Her first open asks for fresh route days, and the worker suggests them.
+  const sent = await journeyState();
+  expect(sent.token).toBeTruthy();
+  expect(sent.linkSent).toBe(true);
+  await her.goto(`/quote/${sent.token}`);
+  await expect(her.getByRole('radio', { name: /Flex/ })).toBeVisible();
+  const refresh = await (await request.post('/__e2e/journey/refresh-flex')).json();
+  expect(refresh, JSON.stringify({ refresh, queued: (await journeyState()).queued })).toMatchObject({
+    refreshed: 1,
+  });
+
+  // The open page reads the fresh days as soon as they are there. She offers one on Flex and pays the
+  // deposit, which holds the route's pick.
+  await expect(her.getByRole('radio', { name: /Flex/ })).toHaveAttribute('aria-checked', 'true');
+  const flexDays = her.getByRole('list', { name: 'Dates that suit you' }).getByRole('button');
+  await expect(flexDays.first()).toBeVisible();
+  await flexDays.first().tap();
+  await shot(her, info, 'journey-06-customer-flex');
+  await her.getByRole('button', { name: /Hold my dates · pay £\d+ deposit/ }).tap();
+  await her.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  await expect(her.getByRole('region', { name: 'Your booking' })).toBeVisible();
+  await shot(her, info, 'journey-07-customer-booked');
+
+  // He is told, and the job is in his diary and on his day.
+  const booked = await journeyState();
+  expect(booked.queued.some((row) => row.type === 'handyman.notify' && row.payload.kind === 'booked')).toBe(
+    true,
+  );
+  await tab('Today').tap();
+  await expect(page.getByText('Test job').first()).toBeVisible();
+  await shot(page, info, 'journey-08-day');
+  await tab('Work').tap();
+  const bookedJob = page.getByRole('region', { name: /Booked/ }).getByRole('link', { name: /Test job/ });
+  await expect(bookedJob).toBeVisible();
+  await shot(page, info, 'journey-09-work-booked');
+
+  // The day: on his way, arrived, before and after photos, signed off.
+  await bookedJob.tap();
+  await page.getByRole('button', { name: "I'm on my way" }).tap();
+  await page.getByRole('button', { name: "I'm here" }).tap();
+  await shot(page, info, 'journey-10-arrived');
+  const before = page.getByLabel(/^Before photo for/);
+  for (let index = 0; index < (await before.count()); index++) await before.nth(index).setInputFiles(photo);
+  const after = page.getByLabel(/^After photo for/);
+  for (let index = 0; index < (await after.count()); index++) await after.nth(index).setInputFiles(photo);
+  const done = page.getByLabel('I confirm the work is complete');
+  await done.locator('..').tap();
+  await expect(done).toBeChecked();
+  await page.getByRole('button', { name: 'Finish job' }).tap();
+  await expect(
+    page.getByText('You have signed off. Waiting for the customer to confirm the work.'),
+  ).toBeVisible();
+  await shot(page, info, 'journey-11-finished');
+
+  // She confirms; the real API presents the balance, and she pays it.
+  await her.goto(`/quote/${sent.token}`);
+  await her.getByRole('button', { name: 'I confirm the work is complete' }).tap();
+  await her.getByRole('link', { name: /Pay.*balance/ }).tap();
+  await her.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  // The balance is asked for without a way back to her quote, so she opens her link again.
+  await her.goto(`/quote/${sent.token}`);
+  await expect(her.getByText('Nothing left to pay.')).toBeVisible();
+  await shot(her, info, 'journey-12-balance-paid');
+
+  // His record of it: the job is done and his pay for it is on its way.
+  await tab('Work').tap();
+  await expect(
+    page
+      .getByRole('region', { name: /Done · being paid|Finished work/ })
+      .getByRole('link', { name: /Test job/ }),
+  ).toBeVisible();
+  await shot(page, info, 'journey-13-work-done');
+  await her.context().close();
+});

@@ -3,7 +3,11 @@
  * One handyman's working days, as Ben keeps them: he confirms the working week (in his name), types a
  * day off or a one-off working day, takes a typed day back, and sees the fortnight customers are offered.
  */
-import type { AvailabilityChangeView, HandymanAvailabilityView } from '@handy-os/contracts';
+import {
+  ROLE_CAPABILITIES,
+  type AvailabilityChangeView,
+  type HandymanAvailabilityView,
+} from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -212,5 +216,54 @@ describe('a handyman’s working days', () => {
     await userEvent.click(await screen.findByRole('link', { name: 'Working days and days off' }));
     expect(path()).toBe(AT);
     expect(await screen.findByRole('heading', { name: 'Test Handyman: working days' })).toBeInTheDocument();
+  });
+});
+
+describe('his own working days', () => {
+  const ME = '00000000-0000-4000-8000-000000000900';
+  const OWN = `/v1/handymen/${ME}/availability`;
+  const own = (view: HandymanAvailabilityView) => ({ ...view, partyId: ME, name: 'Test Person' });
+  const mine = () => ({
+    ...answer('me', meAs('contractor')),
+    ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
+    ...answer('handymanAvailability', own(imported), { partyId: ME }),
+    ...answer(
+      'setHandymanAvailability',
+      { saved: true, clashes: [], diary: own(confirmed) },
+      { partyId: ME },
+    ),
+  });
+
+  it('is reached from his account sheet, and confirms his week in his own name', async () => {
+    // The diary read after the save is the stored week, so the form is drawn afresh from it.
+    const answers = mine();
+    let saved = false;
+    const stored = answers[OWN];
+    Object.defineProperty(answers, OWN, { get: () => (saved ? own(confirmed) : stored) });
+    const reply = answers[`POST ${OWN}`];
+    Object.defineProperty(answers, `POST ${OWN}`, {
+      get: () => {
+        saved = true;
+        return reply;
+      },
+    });
+    const { calls, path } = renderApp({ answers, at: '/work' });
+    await userEvent.click(await screen.findByRole('button', { name: /Your account/ }));
+    await userEvent.click(screen.getByRole('link', { name: 'My working days' }));
+    expect(path()).toBe('/days');
+    expect(await screen.findByRole('heading', { name: 'My working days' })).toBeInTheDocument();
+    // His screen, not Ben's: no desk tabs and no way back to the handymen list.
+    expect(screen.queryByRole('link', { name: '← Handymen' })).not.toBeInTheDocument();
+    const form = screen.getByRole('form', { name: 'My working week' });
+    expect(form).toHaveTextContent('Tick the days you work and give your hours.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Confirm working week' }));
+    // What was said outlives the form being drawn again from what was stored.
+    expect(await screen.findAllByText(/Confirmed by Test Person/)).toHaveLength(5);
+    expect(screen.getByText(/Working week confirmed in your name/)).toBeInTheDocument();
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([OWN]);
+  });
+
+  it('is not on Ben’s account: he keeps diaries from the desk', () => {
+    expect(ROLE_CAPABILITIES.operator).not.toContain('diary.manage_own');
   });
 });

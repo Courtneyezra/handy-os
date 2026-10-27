@@ -224,6 +224,29 @@ describe('the hours he works', () => {
     expect(plan.omitted).toEqual(['b']);
   });
 
+  it('starts a booking when his own half starts, as the customer was told, not at the standard hour', () => {
+    // 08:00 to 17:00: his morning is 08:00 to 13:00 and his afternoon 13:00 to 17:00.
+    const eightToFive = {
+      am: { start: 8 * 60, end: 13 * 60 },
+      pm: { start: 13 * 60, end: 17 * 60 },
+      free: { am: true, pm: true },
+    };
+    const plan = planDay(
+      [
+        stop('a', { half: 'am', kept: true, durationMinutes: 90 }),
+        stop('b', { half: 'pm', kept: true, durationMinutes: 240 }),
+      ],
+      near,
+      settings,
+      eightToFive,
+    );
+    expect(plan.withinDriveLimit).toBe(true);
+    expect(spans(plan)).toEqual([
+      { id: 'a', startMinute: 8 * 60, endMinute: 9 * 60 + 30 },
+      { id: 'b', startMinute: 13 * 60, endMinute: 17 * 60 },
+    ]);
+  });
+
   it('keeps a booking in the whole slot it was booked in, after the window narrows', () => {
     const plan = planDay([stop('a', { half: 'am', kept: true, durationMinutes: 240 })], near, settings, {
       am: { start: 10 * 60, end: 13 * 60 },

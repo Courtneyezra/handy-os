@@ -93,7 +93,7 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '03-customer-deposit-booked');
   await person(page, 'visit');
   await page.goto('/day');
-  await expect(page.getByRole('heading', { name: /today/i }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^(Today|Your next day)$/ }).first()).toBeVisible();
   await shot(page, info, '04-handyman-day');
   await page.goto(`/jobs/${fixture.quote.jobId}`);
   const message = page.getByRole('link', { name: 'Message', exact: true });

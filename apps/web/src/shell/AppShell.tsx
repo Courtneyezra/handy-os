@@ -147,6 +147,11 @@ export function AppShell({
             <Link href="/work" className="hs-btn hs-btn-ghost" onClick={() => setAccount(false)}>
               My work
             </Link>
+            {me.capabilities.includes('diary.manage_own') && (
+              <Link href="/days" className="hs-btn hs-btn-ghost" onClick={() => setAccount(false)}>
+                My working days
+              </Link>
+            )}
             <Button variant="amber" onClick={onSignOut}>
               Sign out
             </Button>

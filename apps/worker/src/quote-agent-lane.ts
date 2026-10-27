@@ -28,7 +28,7 @@ import {
   type QuoteAgentInput,
   type QuoteAgentTools,
 } from '@handy-os/agents';
-import { isOpenGateField } from '@handy-os/domain';
+import { isOpenGateField, type FlexTierRule } from '@handy-os/domain';
 import { isJobCategory, isUuid, type JobCategory } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { approvedKnowledge, loadCaseFile, type CaseFile } from '@handy-os/desk';
@@ -52,10 +52,12 @@ import {
   loadQuoteVersion,
   materialsCatalogue,
   priorAttempt,
+  priorityReachEnds,
   similarPastQuotes,
   type DraftedQuote,
   type FlexDays,
 } from '@handy-os/quoting';
+import { addDays, capacityOverDays, ukDay } from '@handy-os/scheduling';
 import { and, eq, isNull } from 'drizzle-orm';
 
 export interface QuoteAgentLaneDeps {
@@ -301,15 +303,18 @@ export function quoteAgentTools(
     suggest_slots: (handyman, _address, tier, minutes) =>
       scoped(async (scope) => {
         if (!handyman) return { tier, days: [] };
-        const rule = (await loadFlexConfig(scope)).tiers.find((r) => r.tier === tier);
+        const rules = (await loadFlexConfig(scope)).tiers;
+        const rule = rules.find((r) => r.tier === tier);
         if (!rule) return { tier, days: [] };
+        const reach = await suggestionReach(scope, rules, rule, handyman, deps.now);
+        if (!reach) return { tier, days: [] };
         const slots = await suggestSlots(
           scope,
           {
             handymanPartyId: handyman,
             place: { postcode: job.postcode, latitude: job.latitude, longitude: job.longitude },
             tier,
-            windowDays: rule.horizonDays,
+            ...reach,
             jobMinutes: minutes,
             excludeJobId: job.jobId,
             limit: deps.slotLimit,
@@ -328,6 +333,40 @@ export function quoteAgentTools(
         };
       }),
   };
+}
+
+/** How far ahead the quote page reads his diary for its dates (`QUOTE_DATES_AHEAD`, apps/api/src/quote-page.ts). */
+const QUOTE_DATES_AHEAD = 28;
+
+/**
+ * Where a tier's suggested days may fall: its reach from tomorrow, less the days the quote page keeps
+ * for Priority (`priorityReachEnds`, the page's own rule), so every day stored is one the page shows.
+ * Priority and Relax (`business_picks`) keep their whole reach. Null when nothing of the tier's reach
+ * is left.
+ */
+export async function suggestionReach(
+  scope: BusinessScope,
+  rules: readonly FlexTierRule[],
+  rule: FlexTierRule,
+  handymanPartyId: string,
+  now: Date,
+): Promise<{ startOffsetDays: number; windowDays: number } | null> {
+  const whole = { startOffsetDays: 1, windowDays: rule.horizonDays };
+  if (rule.premium || rule.chooser === 'business_picks') return whole;
+  const firstDay = addDays(ukDay(now), 1);
+  const diary = await capacityOverDays(
+    scope,
+    { contractorPartyId: handymanPartyId, from: firstDay, days: QUOTE_DATES_AHEAD },
+    now,
+  );
+  // A day with working hours, booked up or not, as the page reads it.
+  const nextWorkingDay = diary.find((day) => day.window !== undefined)?.day ?? null;
+  const reachEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
+  if (reachEnds === null) return whole;
+  let startOffsetDays = 1;
+  while (addDays(firstDay, startOffsetDays - 1) <= reachEnds) startOffsetDays++;
+  const windowDays = rule.horizonDays - (startOffsetDays - 1);
+  return windowDays > 0 ? { startOffsetDays, windowDays } : null;
 }
 
 /** The price writer's attempt key for a job's first draft, or for the redraft from a version. */

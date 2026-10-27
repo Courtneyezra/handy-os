@@ -265,6 +265,7 @@ export {
   type FlexOption,
   type FlexOptions,
 } from './flex-options';
+export { priorityReachEnds } from './date-tiers';
 export {
   DEFAULT_FLEX_CONFIG,
   DEFAULT_PRICE_CARD,

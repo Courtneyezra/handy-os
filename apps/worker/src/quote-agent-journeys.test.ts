@@ -921,8 +921,9 @@ describe('the WP5 journeys on the quote agent door', () => {
   });
 
   it('keeps the planner-verified half when an inherited morning becomes occupied', async () => {
-    const inherited = [{ date: '2026-11-05', slot: 'am', routeReason: 'Keep the inherited reason' }];
-    const fixture = await refreshFixture([4, 5], inherited);
+    // Monday 9th: Thursday 5th and Friday 6th are Priority's, so the page shows no Flex day in them.
+    const inherited = [{ date: '2026-11-09', slot: 'am', routeReason: 'Keep the inherited reason' }];
+    const fixture = await refreshFixture([1, 2, 3, 4, 5], inherited);
     const bookedJob = await addTestJob(t.db, business, {
       customerPartyId: business.parties.customer,
       skills: ['retain-flex'],
@@ -952,7 +953,7 @@ describe('the WP5 journeys on the quote agent door', () => {
         {
           jobId: bookedJob,
           contractorPartyId: fixture.handyman,
-          day: '2026-11-05',
+          day: '2026-11-09',
           slot: 'am',
           minutes: 60,
           by: systemActor('test'),
@@ -965,9 +966,10 @@ describe('the WP5 journeys on the quote agent door', () => {
   });
 
   const checkPackedRefresh = async (minutes: number) => {
+    // Monday to Wednesday: Monday 9th is his next working day, so Priority's; Flex starts on Tuesday.
     const handyman = await addTestHandyman(t.db, business, {
       skills: ['packed-flex'],
-      days: [4, 5],
+      days: [1, 2, 3],
       now: NOW,
     });
     const addLead = async (minutes: number, booked = false) => {
@@ -1001,7 +1003,7 @@ describe('the WP5 journeys on the quote agent door', () => {
             {
               jobId,
               contractorPartyId: handyman,
-              day: '2026-11-05',
+              day: '2026-11-10',
               slot: 'am',
               minutes,
               by: systemActor('test'),
@@ -1017,8 +1019,8 @@ describe('the WP5 journeys on the quote agent door', () => {
     await addLead(180);
     const jobId = await addLead(60);
     const ranked = [
-      { date: '2026-11-06', slot: 'am', routeReason: 'Keep this route reason' },
-      { date: '2026-11-05', slot: 'pm', routeReason: 'Only sixty minutes remain' },
+      { date: '2026-11-11', slot: 'am', routeReason: 'Keep this route reason' },
+      { date: '2026-11-10', slot: 'pm', routeReason: 'Only sixty minutes remain' },
     ];
     const tools = quoteAgentTools(
       t.db,
@@ -1031,7 +1033,7 @@ describe('the WP5 journeys on the quote agent door', () => {
       { now: NOW },
     );
     expect((await tools.suggest_slots(handyman, 'NG9 1AA', 'flex', 60)).days).toContainEqual(
-      expect.objectContaining({ date: '2026-11-05', slot: 'pm' }),
+      expect.objectContaining({ date: '2026-11-10', slot: 'pm' }),
     );
     const draft = await draftAgentQuote(
       t.db,
@@ -1260,7 +1262,8 @@ describe('the WP5 journeys on the quote agent door', () => {
     ))!;
     expect(version.pricedFor).toBe(partyActor(assigned));
     const days = (version.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!.days;
-    expect(days.map((d) => d.date)).toEqual(['2026-11-09', '2026-11-11']);
+    // Monday 9th is his next working day, which the page keeps for Priority.
+    expect(days.map((d) => d.date)).toEqual(['2026-11-11']);
     expect(
       days.every(
         (d) =>

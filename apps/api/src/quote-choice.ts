@@ -43,6 +43,7 @@ import {
   addServiceOptionLines,
   isServiceOptionLine,
   priceServiceOptions,
+  priorityReachEnds,
   QuoteLinesFixedError,
   serviceOptionOfLine,
   serviceOptionQuotedLines,
@@ -259,23 +260,6 @@ export async function totalsOf(scope: BusinessScope, lines: ChargedChoice['lines
     vatPence: lineTotals(lines, await loadVatAccounting(scope)).vatPence,
     deposit: { duePence: plan.dueOnAcceptancePence, balancePence: plan.balancePence },
   };
-}
-
-/**
- * The last day of Priority's reach where the quote offers Priority, else null: its horizon from the
- * first bookable day (within 48 hours), or the handyman's next working day where that is later (a
- * Friday's Priority is Monday). A day in it is Priority's: Pick a Day and Flex offer the customer
- * none of it, so the premium is never the dearer way to the same day.
- */
-export function priorityReachEnds(
-  rules: readonly DateTierRule[],
-  firstDay: string,
-  nextWorkingDay: string | null = null,
-): string | null {
-  const priority = rules.find((rule) => rule.premium);
-  if (!priority) return null;
-  const horizon = addDays(firstDay, priority.horizonDays - 1);
-  return nextWorkingDay && nextWorkingDay > horizon ? nextWorkingDay : horizon;
 }
 
 /**

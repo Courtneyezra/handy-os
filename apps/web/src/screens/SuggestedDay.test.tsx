@@ -123,9 +123,19 @@ describe('the suggested day', () => {
     expect(screen.queryByText('Accepted')).not.toBeInTheDocument();
   });
 
+  it('calls the route today only when it is today', async () => {
+    renderApp({
+      answers: { ...ME, ...answer('handymanDay', { ...populated, day: '2026-10-06' }) },
+      at: '/day',
+    });
+    expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
+  });
+
   it('shows the day, his pay against the aim, and the drive between jobs', async () => {
     renderApp({ answers: { ...ME, ...answer('handymanDay', populated) }, at: '/day' });
-    expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
+    // The route's day is Monday 12 October; the clock says Tuesday 6th, so it is not called today.
+    expect(await screen.findByRole('heading', { name: 'Your next day' })).toBeInTheDocument();
+    expect(screen.getByText(/Monday 12 October/)).toBeInTheDocument();
     expect(screen.getByText(/£125.00 towards £200.00/)).toBeInTheDocument();
     expect(screen.getByText('Hang three internal doors')).toBeInTheDocument();
     expect(screen.getByText('4h · Nottingham NG2')).toBeInTheDocument();
@@ -187,7 +197,7 @@ describe('the suggested day', () => {
     );
   });
 
-  it('says the day is clear, and the way back to his work', async () => {
+  it('says the day is clear, and the way back to his work and his working days', async () => {
     renderApp({
       answers: {
         ...ME,
@@ -207,6 +217,7 @@ describe('the suggested day', () => {
     expect(await screen.findByText('No suggested jobs')).toBeInTheDocument();
     const clear = screen.getByText(/The day is clear/);
     expect(within(clear).getByRole('link', { name: 'My work' })).toHaveAttribute('href', '/work');
+    expect(within(clear).getByRole('link', { name: 'My working days' })).toHaveAttribute('href', '/days');
   });
 
   it('says it could not load, and loads when asked again', async () => {
