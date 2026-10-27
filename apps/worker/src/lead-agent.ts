@@ -57,7 +57,13 @@ import {
   transitionJobStage,
 } from '@handy-os/desk';
 import { matchJob } from '@handy-os/orchestration';
-import { loadQuoteForJob, loadQuoteVersion, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
+import {
+  loadPriceLock,
+  loadQuoteForJob,
+  loadQuoteVersion,
+  quoteLinkWasSent,
+  quoteLink,
+} from '@handy-os/quoting';
 import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
 import { and, eq, gt, gte, isNull, isNotNull, inArray, count, desc, or, sql } from 'drizzle-orm';
 import {
@@ -118,6 +124,7 @@ async function readQuote(
   db: Database,
   context: BusinessContext,
   quoteId: string,
+  now: Date,
 ): Promise<QuoteSummary | null> {
   return withBusiness(db, context, async (scope) => {
     const [quote] = await scope.tx
@@ -128,6 +135,21 @@ async function readQuote(
     const job = await loadQuoteForJob(scope, quote.jobId);
     const version = job ? await lastSentQuote(scope, job.quoteId) : null;
     if (!version) return null;
+    // A lapsed price lock is the quote page's "This quote has expired": its refresh button gives a fresh
+    // quote once (ruling 274), and after that the business reissues it.
+    const lock = await loadPriceLock(scope, version.id, now);
+    const [reissued] =
+      lock.state === 'lapsed'
+        ? await scope.tx
+            .select({ kind: schema.quoteVersions.reissueKind })
+            .from(schema.quoteVersions)
+            .where(
+              and(
+                eq(schema.quoteVersions.businessId, scope.businessId),
+                eq(schema.quoteVersions.id, version.id),
+              ),
+            )
+        : [];
     const [link] = await scope.tx
       .select({ token: schema.quoteLinks.token })
       .from(schema.quoteLinks)
@@ -150,6 +172,7 @@ async function readQuote(
       totalPence: version.totalPence,
       depositPence: version.depositPence,
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
+      ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
     };
   });
 }
@@ -387,7 +410,7 @@ export function leadAgentFor(
             recordKnowledgeGap(scope, { question }, systemActor('lead'), now()).then(() => undefined),
           ),
         readProductLink: readLink,
-        readQuote: (ref) => readQuote(db, context, ref),
+        readQuote: (ref) => readQuote(db, context, ref, now()),
         readCaseNotes: async (caseId) => {
           if (caseId !== file.id) return [];
           return withBusiness(db, context, async (scope) => {

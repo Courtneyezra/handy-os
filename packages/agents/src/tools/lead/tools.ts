@@ -637,7 +637,9 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     .filter((sentence) => !(offer?.kind === 'offer_call' && isCallInvitation(sentence, offer.when)))
     .join(' ')
     // Policy notice periods are durations, not offered diary dates or visit lengths.
-    .replace(/\b(?:\d+\s+hours?\s+before|inside\s+\d+\s+hours?)\b/g, '');
+    .replace(/\b(?:\d+\s+hours?\s+before|inside\s+\d+\s+hours?)\b/g, '')
+    // A percentage is no time: the signed price-rise entry's "reissued at 5% above" (golden 145).
+    .replace(/\b\d+(?:\.\d+)?\s*(?:%|per\s*cent\b|percent\b)/g, '');
   const numeric =
     /(?<![a-z0-9])\d+|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|noon|midnight|half|quarter|o['’]?clock|am|pm)\b/i;
   const repeated =
@@ -1605,6 +1607,14 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
       ...(summary.depositPence !== null ? [summary.depositPence] : []),
     );
     ctx.state.quoteLink = summary.link;
+    // An expired quote the customer can refresh on its own link needs nobody (golden 145, ruling 274).
+    if (summary.expired)
+      return ok({
+        ...summary,
+        note: summary.expired.canRefresh
+          ? 'the quote has expired: the link shows a button that gives them a fresh quote, which they can then book; tell them to tap it and send the link; this needs nothing from Ben'
+          : 'the quote has expired and has already been refreshed once: say we will sort a fresh one and flag it for Ben to reissue',
+      });
     // A sent quote's day is picked on its link (ruling 12). When the diary has no day in the next two
     // weeks the picker shows none, and the agent says so rather than a time frame (golden 143's "within
     // a few days"); the desk puts it to Ben beside the reply.

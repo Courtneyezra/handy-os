@@ -1020,7 +1020,8 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
     expect(draft?.current?.totalPence).not.toBe(sent!.totalPence);
     const read = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
     expect(read.refused).toBeUndefined();
-    expect(read.result).toEqual(sent);
+    // The figures are the sent version's; a lapsed price lock adds only its note.
+    expect(read.result).toMatchObject(sent!);
     const text = `The total is £${(sent!.totalPence / 100).toFixed(2)}, with a £${(sent!.depositPence! / 100).toFixed(2)} deposit.`;
     expect(
       (await runLeadTool('send_message', { text, template: null }, ctx.config.tools, ctx)).refused,

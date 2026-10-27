@@ -214,6 +214,35 @@ describe('the guards', () => {
     },
   );
 
+  it.each([
+    [true, /tap it and send the link; this needs nothing from Ben/],
+    [false, /flag it for Ben to reissue/],
+  ])(
+    'says an expired quote refreshes on its own link, or is Ben’s once refreshed (golden 145): %s',
+    async (canRefresh, note) => {
+      const quoted = leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } });
+      const ctx = toolContext(quoted, {
+        ports: {
+          knowledge: () => [],
+          readQuote: async () => ({
+            ref: 'q1',
+            status: 'sent',
+            lines: [{ id: 'l1', label: 'Clear gutters', pence: 12000, status: null }],
+            totalPence: 12000,
+            depositPence: 3000,
+            link: 'https://quotes.invalid/q1',
+            expired: { canRefresh },
+          }),
+          proposeSlots: async () => [],
+        },
+      });
+      const read = await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
+      const result = read.result as { note?: string; link: string };
+      expect(result.link).toBe('https://quotes.invalid/q1');
+      expect(result.note).toMatch(note);
+    },
+  );
+
   it('lets a figure through only when read_quote read it on the turn, and never names a day on a sent quote', async () => {
     const quoted = leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } });
     const ctx = toolContext(quoted, {
@@ -2342,6 +2371,16 @@ describe('policy durations are not diary offers', () => {
     expect(undiariedDate(words, toolContext())).toBeNull();
     expect(undiariedDate(`${words} We can come tomorrow at 9am.`, toolContext())).not.toBeNull();
   });
+
+  it.each(['at 5% above the first price', 'at five percent above the first price', 'at 5 per cent above'])(
+    'reads a percentage as no time: "reissued %s" (golden 145)',
+    (words) => {
+      expect(
+        undiariedDate(`If a quote you've opened runs out, it's reissued ${words}.`, toolContext()),
+      ).toBeNull();
+      expect(undiariedDate(`It's reissued ${words}, and we can come at 5.`, toolContext())).not.toBeNull();
+    },
+  );
 });
 
 describe('the one photo ask', () => {
