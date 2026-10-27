@@ -43,10 +43,10 @@ approval invalidating a saved review and rendered media-control hit targets at 3
 
 ## Backend and commercial gaps retained explicitly
 
-The user approved deferring alternative-fix redrafting and missing-information requests for this visual-parity pass. Both workflows remain incomplete; full scenario parity is not achieved. The picker and checking sheet only record local concerns, never requests or redrafts.
+The user approved deferring alternative-fix redrafting and missing-information requests for this visual-parity pass. Alternative fixes now go back to the quote agent for a redraft from the handyman's note (see `apps/web/README.md`); missing-information requests to the customer remain incomplete.
 
 - The estimator does not provide ranked alternative fixes with their own estimates/materials. The picker
-  cannot safely price a different fix, and Other fix does not pretend that a redraft or desk request happened.
+  cannot safely price a different fix; Other fix sends the draft back with his note and the quote agent redrafts it.
 - There is no server-side per-line verdict, waiting-for-photo state, assumption-to-photo association or
   quote-line-to-task-photo association. Photos are labelled **Job photos**. Checks persist on this device; the
   interface does not claim a photo verifies an assumption or that a customer request has been sent.

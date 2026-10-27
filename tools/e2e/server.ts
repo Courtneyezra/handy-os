@@ -83,7 +83,7 @@ const welcome = await seedQuoteFixture(database.db, business, {
 const draft = await seedQuoteFixture(database.db, business, {
   handyman: business.parties.contractor,
   approve: false,
-  assumptions: ['The isolation valve works.'],
+  assumptions: ['The isolation valve works.', 'The tap takes a standard ceramic cartridge.'],
   notIncluded: ['Making good the tiles.'],
 });
 // PRD 11 and 12: enquiries held at the scoping gate, for Ben to take over and to mark scoped.

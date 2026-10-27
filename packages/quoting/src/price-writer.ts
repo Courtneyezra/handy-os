@@ -40,6 +40,7 @@ import {
   type JobCategory,
   type JobStage,
   type QuoteReissueKind,
+  type QuoteSendBackReason,
   type QuoteVersionStatus,
   type ServiceOption,
 } from '@handy-os/contracts';
@@ -1574,6 +1575,53 @@ export async function recordQuoteClarification(
       dedupeKey: `quote.redraft:${version.id}`,
     });
     return { quoteId: version.quoteId, jobId: version.jobId, versionId: version.id };
+  });
+}
+
+/** How his reason reads at the head of the note the quote agent redrafts from. */
+const SEND_BACK_WORDS: Record<QuoteSendBackReason, string> = {
+  wrong_fix: 'The fix is wrong',
+  missing_work: 'Work is missing',
+  wrong_assumption: 'An assumption is wrong',
+  other: 'Something needs changing',
+};
+
+export interface SendBackInput {
+  versionId: string;
+  byPartyId: string;
+  reason: QuoteSendBackReason;
+  /** The line it is about. Absent when it is about the whole quote. */
+  lineKey?: string;
+  note: string;
+}
+
+/**
+ * The handyman sends the draft on his screen back to be redrafted: what is wrong, on which line, in
+ * his words. The note is kept as the draft's clarification (`recordQuoteClarification`), which the
+ * quote agent reads as the prior attempt; its redraft comes back to him as the next draft.
+ */
+export async function sendQuoteBack(
+  db: Database,
+  context: BusinessContext,
+  input: SendBackInput,
+): Promise<{ quoteId: string; jobId: string; versionId: string }> {
+  const note = input.note.trim();
+  if (!note) throw new QuoteEditRejectedError(['Say what is wrong, so the redraft can put it right.']);
+  const line =
+    input.lineKey === undefined
+      ? null
+      : await withBusiness(db, context, async (scope) => {
+          const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+          if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+          const found = version.lines.find((item) => item.lineKey === input.lineKey);
+          if (!found) throw new QuoteEditRejectedError([`Line ${input.lineKey} is not on this quote.`]);
+          return found.description;
+        });
+  const about = line === null ? 'The whole quote' : `Line "${line}"`;
+  return recordQuoteClarification(db, context, {
+    versionId: input.versionId,
+    byPartyId: input.byPartyId,
+    text: `${SEND_BACK_WORDS[input.reason]}. ${about}: ${note}`,
   });
 }
 

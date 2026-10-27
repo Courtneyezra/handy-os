@@ -31,6 +31,7 @@ import {
   setQuoteFlexDays,
   QuoteEditRejectedError,
   recordQuoteClarification,
+  sendQuoteBack,
   StaleQuoteVersionError,
   type AgentDraftInput,
 } from './price-writer';
@@ -242,6 +243,46 @@ describe('the quote agent’s draft', () => {
     expect(version.pricedFor).toBeNull();
     // Half an hour of plumbing is raised to plumbing's £60 minimum by the category floor first.
     expect(version.lines[0]!).toMatchObject({ labourPence: 6000, adjustmentPence: 0 });
+  });
+
+  it('sends a draft back in his words: what is wrong, on which line or the whole quote', async () => {
+    const lineJob = await newJob(seeded.first);
+    const onLine = await draftAgentQuote(t.db, seeded.first, draftInput(lineJob));
+    const line = (await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, onLine.versionId),
+    ))!.lines[0]!;
+    await expect(
+      sendQuoteBack(t.db, seeded.first, {
+        versionId: onLine.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        reason: 'missing_work',
+        lineKey: 'not_a_line',
+        note: 'The waste too.',
+      }),
+    ).rejects.toThrow(QuoteEditRejectedError);
+    await sendQuoteBack(t.db, seeded.first, {
+      versionId: onLine.versionId,
+      byPartyId: seeded.first.parties.contractor,
+      reason: 'missing_work',
+      lineKey: line.lineKey,
+      note: ' The waste needs resealing too. ',
+    });
+    const wholeJob = await newJob(seeded.first);
+    const whole = await draftAgentQuote(t.db, seeded.first, draftInput(wholeJob));
+    await sendQuoteBack(t.db, seeded.first, {
+      versionId: whole.versionId,
+      byPartyId: seeded.first.parties.contractor,
+      reason: 'wrong_assumption',
+      note: 'The wall is plasterboard.',
+    });
+    const notes = await t.admin<{ id: string; clarification: string }>(
+      'select id, clarification from quote_versions where business_id = $1 and id = any($2)',
+      [seeded.first.businessId, [onLine.versionId, whole.versionId]],
+    );
+    expect(Object.fromEntries(notes.map((row) => [row.id, row.clarification]))).toEqual({
+      [onLine.versionId]: `Work is missing. Line "${line.description}": The waste needs resealing too.`,
+      [whole.versionId]: 'An assumption is wrong. The whole quote: The wall is plasterboard.',
+    });
   });
 
   it('redrafts after his clarification as a new version carrying a diff against the first', async () => {
