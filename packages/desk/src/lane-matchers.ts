@@ -33,17 +33,29 @@ export function dateChangeMatch(text: string): string | null {
 export const RE_CANCELLATION =
   /^\s*(?:sorry[, ]+)?(?:please\s+)?(?:please cancel\b|(?:(?:can|could|would) (?:you|we|i) (?:please )?)?cancel (?:the|my|this|our) (?:[a-z]+ )?(?:job|booking|visit|appointment)\b|(?:(?:i|we) )?(?:need|want|have|would like) to cancel\b|(?:(?:we|i)(?:'ll| will) have to )?call (?:it|the (?:job|booking|visit)) off\b|(?:(?:we|i) )?(?:no longer|don'?t|do not) need (?:it|the (?:job|work|visit)|you)(?: (?:doing|done|to come|coming))?(?: any ?more)?(?=[\s.,!?]|$))/i;
 
-export function cancellationMatch(text: string): string | null {
+function bookingRequest(text: string): { match: string; change: boolean } | null {
   const request = text.replace(/\u2019/g, "'");
+  const change =
+    /\b(?:if|unless|as long as|provided|re-?book|move|another day|instead)\b/i.test(request) ||
+    !!dateChangeMatch(request);
   for (const clause of request.split(/[.!?,;\n]+|\band\b/i)) {
-    if (dateChangeMatch(clause)) continue;
     const verb = /\b(?:cancel|call)\b/i.exec(clause);
     if (verb && /\b(?:don'?t|do not|not|never|no need to)\b/i.test(clause.slice(0, verb.index))) continue;
-    if (/\b(?:if|whether|policy|terms|fees?|charges?|costs?)\b/i.test(clause)) continue;
+    if (!change && /\b(?:whether|policy|terms|fees?|charges?|costs?)\b/i.test(clause)) continue;
     const m = RE_CANCELLATION.exec(clause);
-    if (m) return m[0];
+    if (m) return { match: m[0], change };
   }
   return null;
+}
+
+export function cancellationMatch(text: string): string | null {
+  const request = bookingRequest(text);
+  return request && !request.change ? request.match : null;
+}
+
+export function bookingChangeMatch(text: string): string | null {
+  const request = bookingRequest(text);
+  return request?.change ? request.match : null;
 }
 
 /** A question about dates or timing, so the scheduling specialist runs even when the router missed the subject. */

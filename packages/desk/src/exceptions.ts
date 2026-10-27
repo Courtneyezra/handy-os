@@ -981,6 +981,21 @@ export const raiseBookingCancelled = (
     at: input.at,
   });
 
+export const raiseBookingChange = (
+  scope: BusinessScope,
+  input: { conversationId: string; jobId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    conversationId: input.conversationId,
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'booking_change',
+    context: {},
+    key: exceptionKey.bookingChange(input.jobId),
+    by: input.by,
+    at: input.at,
+  });
+
 /**
  * A receipt is checked once. One Ben has already resolved is not raised again by a later version.
  * Sent again with new figures while it is open, the open one takes them.

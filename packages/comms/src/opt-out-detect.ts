@@ -67,10 +67,9 @@ const CONSENT_WORDS = new Set(
 export function isClearYes(text: string | null | undefined): boolean {
   const words = wordsOf(text);
   if ((text ?? '').includes('?') || !words.every((word) => CONSENT_WORDS.has(word))) return false;
-  const opening = words.findIndex((word) => !BESIDE_YES.has(word));
   return (
     words.join(' ') === 'please do' ||
-    (opening !== -1 && YES.has(words[opening]!)) ||
+    words.some((word) => YES.has(word) || word === 'ok' || word === 'okay') ||
     CARRY_ON.test(words.join(' '))
   );
 }

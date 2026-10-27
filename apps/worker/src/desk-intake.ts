@@ -88,6 +88,7 @@ import {
   coveredByReply,
   createCaseFile,
   cancellationMatch,
+  bookingChangeMatch,
   customerTurnOf,
   dateChangeMatch,
   hasQuotedOrInvoicedJob,
@@ -95,6 +96,7 @@ import {
   joinEscalation,
   asksForCall,
   raiseBookingCancelled,
+  raiseBookingChange,
   raiseEscalation,
   open,
   openConversationEscalation,
@@ -522,7 +524,7 @@ async function readInboundTurn(
         for (const id of turnIds) {
           const turn = file.turns.find((turn) => turn.id === id);
           if (turn) turn.handledBy = `routed:${contractorPartyId}`;
-          if (held.jobId) await noteCancellation(scope, id, held.jobId, now());
+          if (held.jobId) await noteBookingRequest(scope, id, held.jobId, now());
         }
         file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
         await saveCaseFile(scope, held, { by: DESK_INTAKE, ...(runId ? { runId } : {}), now: now() });
@@ -1243,7 +1245,7 @@ async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> 
  * card that holds nothing, since a cancellation with a deposit paid is a refund and his (ruling 139;
  * golden conversation 148).
  */
-async function noteCancellation(
+async function noteBookingRequest(
   scope: BusinessScope,
   turnId: string,
   jobId: string,
@@ -1253,8 +1255,14 @@ async function noteCancellation(
     .select({ body: turns.body, conversationId: turns.conversationId })
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
-  if (row && cancellationMatch(row.body))
-    await raiseBookingCancelled(scope, {
+  if (!row) return;
+  const raise = bookingChangeMatch(row.body)
+    ? raiseBookingChange
+    : cancellationMatch(row.body)
+      ? raiseBookingCancelled
+      : null;
+  if (raise)
+    await raise(scope, {
       conversationId: row.conversationId,
       jobId,
       by: DESK_INTAKE,
@@ -1345,7 +1353,7 @@ async function routeOrHold(
     const named = live.find((job) => job.jobId === row.jobId);
     if (!named) return null;
     if (live.length === 1 && standing?.jobId === named.jobId) return null;
-    await noteCancellation(scope, row.id, named.jobId, now);
+    await noteBookingRequest(scope, row.id, named.jobId, now);
     await settleHandoff(scope, row, named.jobId, `routed:${named.contractorPartyId}`, now);
     return {
       outcome: 'routed',
@@ -1377,7 +1385,7 @@ async function routeOrHold(
   // different job stays open and does not take the message.
   if (standing?.jobId === only.jobId) return null;
   await attributeTurnToJob(scope, { turnId: row.id, jobId: only.jobId, by: DESK_INTAKE });
-  await noteCancellation(scope, row.id, only.jobId, now);
+  await noteBookingRequest(scope, row.id, only.jobId, now);
   await settleHandoff(scope, row, only.jobId, `routed:${only.contractorPartyId}`, now);
   return {
     outcome: 'routed',

@@ -15,12 +15,33 @@ import {
   asksToChangeDetails,
   bookingHelpMatch,
   cancellationMatch,
+  bookingChangeMatch,
   dateChangeMatch,
   dateQuestionMatch,
   invoiceMoneyQuestion,
 } from './lane-matchers';
 
 describe('the belts', () => {
+  it.each([
+    'Please cancel the booking, if there is no cancellation fee',
+    'Please cancel the booking unless there is a fee',
+    'Please cancel the booking as long as there is no fee',
+    'Please cancel the booking provided there is no fee',
+    'Cancel the booking and rebook for Thursday',
+    'Cancel the booking and move it to Thursday',
+    'Cancel the booking and choose another day',
+    'Cancel the booking and do Thursday instead',
+  ])('treats qualified cancellations as booking changes: %s', (text) => {
+    expect(cancellationMatch(text)).toBeNull();
+    expect(bookingChangeMatch(text)).toBeTruthy();
+  });
+
+  it('keeps a plain cancellation distinct from a booking change', () => {
+    expect(cancellationMatch('Cancel the booking')).toBeTruthy();
+    expect(bookingChangeMatch('Cancel the booking')).toBeNull();
+    expect(bookingChangeMatch("I don't want to cancel the booking, unless necessary")).toBeNull();
+  });
+
   it.each([
     'Please cancel',
     'Cancel this job',

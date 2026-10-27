@@ -1048,6 +1048,30 @@ describe('a date change on a booked job a handyman holds', () => {
     expect(thread?.messages.map((m) => m.id)).toContain(move.turnId);
   });
 
+  it.each([
+    'Please cancel the booking, if there is no cancellation fee',
+    'Please cancel the booking unless there is a fee',
+    'Please cancel the booking as long as there is no fee',
+    'Please cancel the booking provided there is no fee',
+    'Cancel the booking and rebook for Thursday',
+    'Cancel the booking and move it to Thursday',
+    'Cancel the booking and choose another day',
+    'Cancel the booking and do Thursday instead',
+  ])('routes a qualified cancellation with a booking-change card: %s', async (body) => {
+    const { phone, jobId } = await booked();
+    const { desk, asked } = pickerDesk();
+    const message = await writesIn(phone, body);
+    const outcome = await handleInboundTurn(t.db, business, message.turnId, {
+      desk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(asked).toEqual([]);
+    expect(outcome).toMatchObject({ outcome: 'routed', contractorPartyId: business.parties.contractor });
+    const cards = (await withBusiness(t.db, business, listOpenExceptions)).filter((e) => e.jobId === jobId);
+    expect(cards.map((e) => [e.reason, e.key])).toEqual([['booking_change', `booking_change:${jobId}`]]);
+  });
+
   it('puts a cancellation on Ben’s desk on a card that holds nothing, and still routes it (ruling 139)', async () => {
     const { phone, jobId } = await booked();
     const { desk, asked } = pickerDesk();
