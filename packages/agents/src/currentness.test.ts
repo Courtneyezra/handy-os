@@ -1,7 +1,8 @@
-import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
+import { UNSURE_STOP_QUESTION, type LeadState } from '@handy-os/contracts';
 import { expect, it } from 'vitest';
 import {
   SAFETY_LINES,
+  isUnsureStopReply,
   appendTurn,
   customerTurnOf,
   recordFact,
@@ -1064,3 +1065,63 @@ it.each([false, true])(
     expect(file.held.some((h) => h.reason.startsWith('scope_changed:'))).toBe(false);
   },
 );
+
+it.each([
+  ['lead', 'voice note', "We can't listen to voice notes here."],
+  ['legacy', 'voice note', "We can't listen to voice notes here."],
+  ['lead', 'photo', "We couldn't open that."],
+  ['legacy', 'photo', "We couldn't open that."],
+  ['silent lead', 'voice note', "We can't listen to voice notes here."],
+])('preserves the stop confirmation beside unavailable media: %s, %s', async (lane, media, notice) => {
+  const file = openedOn(
+    'Stop messages for now. My kitchen tap drips; details in the attachment.',
+    at.toISOString(),
+  );
+  const source = file.turns[0]!;
+  source.unopened = [media!];
+  const gate = new RecordingGate();
+  const configs = stateConfigMap();
+  const desk = new Desk({
+    client: new FakeModelClient({
+      router: () => routerReading({ communication: { kind: 'all_contact', confidence: 0.6 } }),
+      specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
+      composer: () => composerWrites('Thanks for explaining. Is it a mixer tap?'),
+      lead: ({ messages }) =>
+        lane === 'silent lead' || messages?.at(-1)?.role === 'tool_results'
+          ? {
+              final: {
+                rationale: 'Answered.',
+                outcome: lane === 'silent lead' ? 'silent' : 'replied',
+                declined: false,
+              },
+            }
+          : {
+              tools: [
+                {
+                  name: 'send_message',
+                  input: { text: 'Thanks for explaining. Is it a mixer tap?', template: null },
+                },
+              ],
+            },
+    }),
+    gate,
+    now: () => at,
+    ...(lane !== 'legacy'
+      ? {
+          lead: {
+            config: (state: LeadState) => configs.get(state) ?? null,
+            ports: () => ({ knowledge: () => [] }),
+            recordDecisions: async () => {},
+          },
+        }
+      : {}),
+  });
+  const result = await desk.handleTurn(file, source);
+  expect(result.delivered).toBe(true);
+  expect(gate.sent).toHaveLength(1);
+  expect(gate.sent[0]!.body).toContain(notice);
+  expect(gate.sent[0]!.body.split(UNSURE_STOP_QUESTION)).toHaveLength(2);
+  expect(isUnsureStopReply(gate.sent[0]!.body)).toBe(true);
+  expect(gate.sent[0]!.body).not.toContain('Is it a mixer tap');
+  expect(file.held.some((item) => item.optOutReview)).toBe(false);
+});

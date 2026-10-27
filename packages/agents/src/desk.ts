@@ -1259,9 +1259,7 @@ export class Desk implements DeskLike {
       return this.offerLineAlone(file, party, turn, ctx, ctx.priceStatus, r);
     // The one question about an unsure stop goes alone where no reply carried it: never a silent turn.
     const stopCheck = ctx.stopCheckLine;
-    ctx.stopCheckLine = undefined;
-    if (stopCheck && !r.delivered && !r.joined?.length)
-      return this.offerLineAlone(file, party, turn, ctx, stopCheck, r);
+    if (stopCheck && !r.joined?.length) return this.offerLineAlone(file, party, turn, ctx, stopCheck, r);
     return r;
   }
 
@@ -1676,8 +1674,10 @@ export class Desk implements DeskLike {
     if (gasBeside) ctx.gasLine = await this.line('gas');
     // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
     if (this.deps.lead && (!gasSafety || gasBeside)) {
-      if (turn.unopened?.includes('voice note'))
-        ctx.voiceNoteLine = await this.line('voice_note_unavailable');
+      if (turn.unopened?.length || ((turn.mediaFailed ?? 0) > 0 && !turn.media.some((media) => media.path)))
+        ctx.voiceNoteLine = await this.line(
+          turn.unopened?.includes('voice note') ? 'voice_note_unavailable' : 'customer_media_unavailable',
+        );
       const withVoiceFallback = async (result: DeskResult): Promise<DeskResult> =>
         ctx.voiceNoteLine && !result.delivered
           ? this.offerLineAlone(file, party, turn, ctx, ctx.voiceNoteLine, result)
@@ -3526,20 +3526,25 @@ export class Desk implements DeskLike {
         composerCalls,
         summary,
       };
-    const sent = await this.send(file, party, {
-      channel: choice.channel,
-      window,
-      bubbles: rendered.bubbles,
-      runId,
-      key: `${ctx.turnId}:reply`,
-      lines: sentLines(composed).map((l) =>
-        l.kind === 'call_offer' && pendingOffer ? { ...l, offer: pendingOffer } : l,
-      ),
-      factIds,
-      kbIds: Array.from(new Set(kbIds)),
-      calls,
-      answers: messagesOf(turn),
-    });
+    const sent = await this.send(
+      file,
+      party,
+      {
+        channel: choice.channel,
+        window,
+        bubbles: rendered.bubbles,
+        runId,
+        key: `${ctx.turnId}:reply`,
+        lines: sentLines(composed).map((l) =>
+          l.kind === 'call_offer' && pendingOffer ? { ...l, offer: pendingOffer } : l,
+        ),
+        factIds,
+        kbIds: Array.from(new Set(kbIds)),
+        calls,
+        answers: messagesOf(turn),
+      },
+      ctx,
+    );
     if (!sent.ok)
       return this.heldSilently(
         file,
@@ -3796,20 +3801,25 @@ export class Desk implements DeskLike {
       const rendered = render(choice.channel, text, { name: party.name });
       if (!rendered.ok)
         return this.nothing(file, party.personId, runId, calls, 'date picker could not be rendered', 'hold');
-      const sent = await this.send(file, party, {
-        channel: choice.channel,
-        window,
-        bubbles: rendered.bubbles,
-        runId,
-        key: `${ctx.turnId}:date-change`,
-        attachmentLine: ctx.voiceNoteLine,
-        datePicker: true,
-        lines: [],
-        factIds,
-        kbIds: [],
-        calls,
-        answers: messagesOf(turn),
-      });
+      const sent = await this.send(
+        file,
+        party,
+        {
+          channel: choice.channel,
+          window,
+          bubbles: rendered.bubbles,
+          runId,
+          key: `${ctx.turnId}:date-change`,
+          attachmentLine: ctx.voiceNoteLine,
+          datePicker: true,
+          lines: [],
+          factIds,
+          kbIds: [],
+          calls,
+          answers: messagesOf(turn),
+        },
+        ctx,
+      );
       if (sent.ok) {
         for (const request of requests.filter(
           (request) => request.intent === 'changing_booked_date' || request.intent === 'booking',
@@ -4003,21 +4013,28 @@ export class Desk implements DeskLike {
         send: (input) =>
           nudge?.workingHoursOnly && !isWithinClock(this.now(), OFFICE_HOURS)
             ? Promise.resolve({ ok: false as const, reason: 'outside working hours' })
-            : this.send(file, party, {
-                ...input,
-                runId: ctx.runId,
-                attachmentLine: ctx.voiceNoteLine ?? ctx.stopCheckLine ?? ctx.gasLine,
-                lines: [],
-                factIds: [],
-                kbIds: [],
-                calls,
-                answers: messagesOf(turn),
-              }).then((sent) => {
+            : this.send(
+                file,
+                party,
+                {
+                  ...input,
+                  runId: ctx.runId,
+                  attachmentLine: ctx.voiceNoteLine ?? ctx.stopCheckLine ?? ctx.gasLine,
+                  lines: [],
+                  factIds: [],
+                  kbIds: [],
+                  calls,
+                  answers: messagesOf(turn),
+                },
+                ctx,
+              ).then((sent) => {
                 // Ben's gas line goes once, after the first reply that went; the stop's question before it.
-                if (sent.ok && !ctx.voiceNoteLine) {
-                  if (ctx.stopCheckLine) ctx.stopCheckLine = undefined;
-                  else ctx.gasLine = undefined;
-                }
+                if (
+                  sent.ok &&
+                  !ctx.voiceNoteLine &&
+                  sent.lines.some((line) => line.kind === ctx.gasLine?.kind)
+                )
+                  ctx.gasLine = undefined;
                 return sent;
               }),
         hold: (kind, why, onTop, proposal) => {
@@ -4138,6 +4155,7 @@ export class Desk implements DeskLike {
       /** An approved template in place of free words, when the window is shut (the lead agent's). */
       template?: { id: string; variables: Record<string, string> } | null;
     },
+    ctx?: RunContext,
   ): Promise<
     | {
         ok: true;
@@ -4150,16 +4168,13 @@ export class Desk implements DeskLike {
       }
     | { ok: false; reason: string }
   > {
-    const attachment = input.attachmentLine;
-    // A reply that already says the line as signed carries it: it is not said twice.
-    if (attachment && !input.lines.some((line) => line.kind === attachment.kind))
-      input = {
-        ...input,
-        bubbles: input.bubbles.some((bubble) => bubble.text.includes(attachment.text))
-          ? input.bubbles
-          : [...input.bubbles, { text: attachment.text, gapMs: 0 }],
-        lines: [...input.lines, attachment],
-      };
+    for (const attachment of [input.attachmentLine, ctx?.stopCheckLine]) {
+      if (!attachment) continue;
+      if (!input.bubbles.some((bubble) => bubble.text.includes(attachment.text)))
+        input = { ...input, bubbles: [...input.bubbles, { text: attachment.text, gapMs: 0 }] };
+      if (!input.lines.some((line) => line.kind === attachment.kind && line.text === attachment.text))
+        input = { ...input, lines: [...input.lines, attachment] };
+    }
     if (input.bubbles.some((bubble) => bubble.text.includes(UNSURE_STOP_QUESTION)))
       input = {
         ...input,
@@ -4183,6 +4198,10 @@ export class Desk implements DeskLike {
       'gate',
       async (s) => {
         const out = await this.sendOnce(file, party, input);
+        if (out.ok && ctx?.stopCheckLine) {
+          const question = ctx.stopCheckLine.text;
+          if (out.bubbles.some((bubble) => bubble.text.includes(question))) ctx.stopCheckLine = undefined;
+        }
         s.set({
           output: out.ok ? { delivered: true, turnId: out.turnId } : { delivered: false },
           error: out.ok ? null : `send refused: ${out.reason}`,
@@ -4731,19 +4750,24 @@ export class Desk implements DeskLike {
     });
     if (!rendered.ok) return { ok: false, reason: `no render for ${choice.channel}` };
     if (!guards.ok) return { ok: false, reason: guards.failures.join('; ') };
-    const sent = await this.send(file, party, {
-      channel: choice.channel,
-      window,
-      bubbles: rendered.bubbles,
-      runId: ctx.runId,
-      key: `${ctx.turnId}:${line.kind}`,
-      attachmentLine: ctx.voiceNoteLine,
-      lines: [line],
-      factIds: [],
-      kbIds,
-      calls,
-      answers: messagesOf(turn),
-    });
+    const sent = await this.send(
+      file,
+      party,
+      {
+        channel: choice.channel,
+        window,
+        bubbles: rendered.bubbles,
+        runId: ctx.runId,
+        key: `${ctx.turnId}:${line.kind}`,
+        attachmentLine: ctx.voiceNoteLine,
+        lines: [line],
+        factIds: [],
+        kbIds,
+        calls,
+        answers: messagesOf(turn),
+      },
+      ctx,
+    );
     if (!sent.ok) return { ok: false, reason: `refused: ${sent.reason}` };
     return { ok: true, turnId: sent.turnId, channel: sent.channel, bubbles: sent.bubbles };
   }
