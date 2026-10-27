@@ -61,6 +61,8 @@ The command refuses production configuration before connecting. It creates four 
 
 On the staging API service, append `&& node dist/staging-seed.js` inside the pre-deploy shell command after bootstrap so each deployment fills any missing demo setup. Keep that override on staging: the seed refuses production. Jobs that already exhausted their offer chain still need Ben's existing reassign flow; the seed enables fresh enquiries and does not replay old offers.
 
+Ben can also add a handyman on the desk (Handymen, then "Add a handyman"). On staging the API refuses any mobile or email that is not in `STAGING_ALLOWED_PHONES` or `STAGING_ALLOWED_EMAILS` before anything is stored, so only a consenting tester's number can be given, and his invitation text goes only to it.
+
 For customer media import, review behavior and failure diagnostics, see [object-storage.md](object-storage.md). Do not export staging records or media to diagnose a failure.
 
 Configure development webhooks on the public web origin using the paths in [deploy.md](deploy.md#accounts-and-variables), substituting the staging business id. Clerk webhook claims still require an invited or linked identity. Do not expose unsigned bypass endpoints or stub authentication.

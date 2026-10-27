@@ -1,0 +1,355 @@
+// @vitest-environment jsdom
+/**
+ * Ben adds a handyman, sends him his sign-in invitation, changes his details, and stops or restarts
+ * his work. Everyone here is invented.
+ */
+import type { DeskHandyman } from '@handy-os/contracts';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { deskHandyman, meAs } from '../test/fixtures';
+import { answer, refusal, renderApp, type Answers, type Call } from '../test/harness';
+
+const CASEY = '00000000-0000-4000-8000-000000000951';
+const STOPPED = '00000000-0000-4000-8000-000000000952';
+
+const casey = deskHandyman({
+  partyId: CASEY,
+  name: 'Casey Example',
+  mobile: '+447700900951',
+  email: null,
+  skills: ['plumbing', 'tv_mounting'],
+  basePostcode: 'NG5 1AA',
+  radiusMiles: 12,
+  login: { state: 'invited', expiresAt: '2026-10-13T10:00:00.000Z' },
+});
+const stopped = deskHandyman({
+  partyId: STOPPED,
+  name: 'Robin Example',
+  active: false,
+  login: { state: 'none', expiresAt: null },
+});
+const listOf = (people: DeskHandyman[], spare: string[] = ['+447700900802']): Answers =>
+  answer('deskHandymen', { people, spareMaskedNumbers: spare });
+const base = (people: DeskHandyman[] = [stopped, casey]) => ({
+  ...answer('me', meAs('operator')),
+  ...listOf(people),
+});
+const posts = (calls: Call[]) => calls.filter((call) => call.method === 'POST');
+
+describe('the handymen list', () => {
+  it('offers to add one, lists the stopped after the working, and says where each stands', async () => {
+    renderApp({ answers: base(), at: '/desk/handymen' });
+    const rows = within(await screen.findByRole('list', { name: 'Handymen' })).getAllByRole('listitem');
+    expect(rows.map((row) => row.querySelector('b')?.textContent)).toEqual([
+      'Casey Example',
+      'Robin Example',
+    ]);
+    expect(rows[0]).toHaveTextContent('Sign-in: Invited, until Tuesday 13 October');
+    expect(rows[0]).toHaveTextContent('Trades: Plumbing, TV mounting');
+    expect(rows[0]).toHaveTextContent('Base NG5 1AA, works up to 12 miles from it');
+    expect(rows[1]).toHaveTextContent('Stopped');
+    expect(rows[1]).toHaveTextContent('Sign-in: Not invited');
+    expect(within(rows[0]!).getByRole('link', { name: 'His details, sign-in and work' })).toHaveAttribute(
+      'href',
+      `/desk/handymen/${CASEY}`,
+    );
+    expect(screen.getByRole('link', { name: 'Add a handyman' })).toHaveAttribute(
+      'href',
+      '/desk/handymen/new',
+    );
+  });
+});
+
+describe('adding a handyman', () => {
+  const added = answer('deskAddHandyman', {
+    partyId: CASEY,
+    invitation: {
+      partyId: CASEY,
+      channel: 'sms',
+      expiresAt: '2026-10-13T10:00:00.000Z',
+      sent: true,
+      reason: null,
+    },
+  });
+
+  const fill = async (form: HTMLElement) => {
+    await userEvent.type(within(form).getByLabelText('Name'), 'Casey Example');
+    await userEvent.type(within(form).getByLabelText('Mobile'), '07700 900951');
+    await userEvent.click(within(form).getByLabelText('Plumbing'));
+    await userEvent.click(within(form).getByLabelText('TV mounting'));
+    await userEvent.type(within(form).getByLabelText('Base postcode'), 'ng5 1aa');
+  };
+
+  it('checks the details, adds him with his invitation, and opens his page saying it went', async () => {
+    const { calls, path } = renderApp({
+      at: '/desk/handymen/new',
+      answers: { ...base([casey]), ...added },
+    });
+    const form = await screen.findByRole('form', { name: 'Add a handyman' });
+    await userEvent.click(within(form).getByRole('button', { name: 'Add him' }));
+    expect(within(form).getByRole('status')).toHaveTextContent('Give his name.');
+    await userEvent.type(within(form).getByLabelText('Name'), 'Casey Example');
+    await userEvent.type(within(form).getByLabelText('Mobile'), '07700 900951');
+    await userEvent.click(within(form).getByRole('button', { name: 'Add him' }));
+    expect(within(form).getByRole('status')).toHaveTextContent('Tick at least one trade.');
+    expect(posts(calls)).toEqual([]);
+
+    await userEvent.click(within(form).getByLabelText('Plumbing'));
+    await userEvent.click(within(form).getByLabelText('TV mounting'));
+    await userEvent.type(within(form).getByLabelText('Base postcode'), 'ng5 1aa');
+    await userEvent.click(within(form).getByLabelText('His own rates'));
+    await userEvent.type(within(form).getByLabelText('Hourly rate (£)'), '40');
+    await userEvent.type(within(form).getByLabelText('Minimum charge (£)'), '55.50');
+    await userEvent.type(within(form).getByLabelText('Materials markup (%)'), '15');
+    await userEvent.click(within(form).getByRole('button', { name: 'Add him' }));
+
+    expect(await screen.findByRole('heading', { name: 'Casey Example' })).toBeInTheDocument();
+    expect(path()).toBe(`/desk/handymen/${CASEY}`);
+    expect(screen.getByText(/is added/)).toHaveTextContent(
+      'Casey Example is added. Invitation sent by text message. He can accept it until Tuesday 13 October.',
+    );
+    expect(posts(calls)).toEqual([
+      expect.objectContaining({
+        path: '/v1/desk/handymen',
+        body: {
+          name: 'Casey Example',
+          mobile: '07700 900951',
+          email: null,
+          skills: ['tv_mounting', 'plumbing'],
+          basePostcode: 'NG5 1AA',
+          radiusMiles: 15,
+          rates: { hourlyPence: 4000, minimumChargePence: 5550, materialsMarkupBps: 1500 },
+          invite: 'sms',
+        },
+      }),
+    ]);
+  });
+
+  it('can add him without an invitation yet', async () => {
+    const { calls } = renderApp({
+      at: '/desk/handymen/new',
+      answers: { ...base([casey]), ...answer('deskAddHandyman', { partyId: CASEY, invitation: null }) },
+    });
+    const form = await screen.findByRole('form', { name: 'Add a handyman' });
+    await fill(form);
+    await userEvent.click(within(form).getByLabelText('Not yet'));
+    await userEvent.click(within(form).getByRole('button', { name: 'Add him' }));
+    expect(await screen.findByText(/is added/)).toHaveTextContent('No invitation has gone yet');
+    expect(posts(calls)[0]!.body).toEqual(expect.objectContaining({ invite: null, rates: null }));
+  });
+
+  it.each([
+    ['mobile_taken', "That number is already someone's in Handy."],
+    ['email_invalid', "That isn't an email address."],
+    ['not_allowed_in_staging', 'only the allowlisted test numbers and addresses can be added'],
+  ])('says why when the API refuses him: %s', async (code, words) => {
+    renderApp({
+      at: '/desk/handymen/new',
+      answers: { ...base(), 'POST /v1/desk/handymen': refusal(422, code) },
+    });
+    const form = await screen.findByRole('form', { name: 'Add a handyman' });
+    await fill(form);
+    await userEvent.click(within(form).getByRole('button', { name: 'Add him' }));
+    expect(await within(form).findByRole('status')).toHaveTextContent(words);
+  });
+
+  it('asks for a map point when Handy cannot place his postcode’s district, and sends it', async () => {
+    const answers: Answers = { ...base([casey]), 'POST /v1/desk/handymen': refusal(422, 'base_unplaced') };
+    const { calls } = renderApp({ at: '/desk/handymen/new', answers });
+    const form = await screen.findByRole('form', { name: 'Add a handyman' });
+    await fill(form);
+    await userEvent.click(within(form).getByRole('button', { name: 'Add him' }));
+    expect(await within(form).findByRole('status')).toHaveTextContent("can't place that postcode's district");
+    Object.assign(answers, added);
+    await userEvent.click(within(form).getByRole('button', { name: 'Add him' }));
+    expect(within(form).getByRole('status')).toHaveTextContent('Give his base as a latitude and a longitude');
+    await userEvent.type(within(form).getByLabelText('Base latitude'), '52.95');
+    await userEvent.type(within(form).getByLabelText('Base longitude'), '-1.15');
+    await userEvent.click(within(form).getByRole('button', { name: 'Add him' }));
+    await screen.findByRole('heading', { name: 'Casey Example' });
+    expect(posts(calls).at(-1)!.body).toEqual(
+      expect.objectContaining({ basePoint: { latitude: 52.95, longitude: -1.15 } }),
+    );
+  });
+});
+
+describe('his page', () => {
+  it('changes his details, keeping what is held', async () => {
+    const withRates = {
+      ...casey,
+      email: 'casey@example.invalid',
+      rates: { hourlyPence: 4000, minimumChargePence: 6000, materialsMarkupBps: 1500 },
+    };
+    const { calls } = renderApp({
+      at: `/desk/handymen/${CASEY}`,
+      answers: {
+        ...base([withRates]),
+        ...answer('deskEditHandyman', { partyId: CASEY, invitation: null }, { partyId: CASEY }),
+      },
+    });
+    const form = await screen.findByRole('form', { name: 'Details for Casey Example' });
+    expect(within(form).getByLabelText('Name')).toHaveValue('Casey Example');
+    expect(within(form).getByLabelText('Plumbing')).toBeChecked();
+    expect(within(form).getByLabelText('Hourly rate (£)')).toHaveValue('40');
+    expect(form).toHaveTextContent('An email can be changed, not removed.');
+    expect(form).toHaveTextContent('can be changed, not removed');
+    expect(within(form).queryByLabelText('His own rates')).not.toBeInTheDocument();
+    const radius = within(form).getByLabelText('Travel radius (miles)');
+    await userEvent.clear(radius);
+    await userEvent.type(radius, '20');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save his details' }));
+    expect(await within(form).findByRole('status')).toHaveTextContent('His details are saved.');
+    expect(posts(calls)).toEqual([
+      expect.objectContaining({
+        path: `/v1/desk/handymen/${CASEY}`,
+        body: {
+          name: 'Casey Example',
+          mobile: '+447700900951',
+          email: 'casey@example.invalid',
+          skills: ['tv_mounting', 'plumbing'],
+          basePostcode: 'NG5 1AA',
+          radiusMiles: 20,
+          rates: { hourlyPence: 4000, minimumChargePence: 6000, materialsMarkupBps: 1500 },
+        },
+      }),
+    ]);
+  });
+
+  it.each([false, true])(
+    'prefills his map point and discards it for a changed postcode: %s',
+    async (changePostcode) => {
+      const basePoint = { latitude: 52.9, longitude: -1.2 };
+      const { calls } = renderApp({
+        at: `/desk/handymen/${CASEY}`,
+        answers: {
+          ...base([{ ...casey, basePoint }]),
+          ...answer('deskEditHandyman', { partyId: CASEY, invitation: null }, { partyId: CASEY }),
+        },
+      });
+      const form = await screen.findByRole('form', { name: 'Details for Casey Example' });
+      expect(within(form).getByLabelText('Base latitude')).toHaveValue('52.9');
+      expect(within(form).getByLabelText('Base longitude')).toHaveValue('-1.2');
+      if (changePostcode) {
+        const postcode = within(form).getByLabelText('Base postcode');
+        await userEvent.clear(postcode);
+        await userEvent.type(postcode, 'NG7');
+      }
+      await userEvent.click(within(form).getByRole('button', { name: 'Save his details' }));
+      expect(await within(form).findByRole('status')).toHaveTextContent('His details are saved.');
+      const body = posts(calls).at(-1)!.body;
+      if (changePostcode) expect(body).not.toHaveProperty('basePoint');
+      else expect(body).toMatchObject({ basePoint });
+    },
+  );
+
+  it('sends a new invitation, and says when WhatsApp would not carry it', async () => {
+    const { calls } = renderApp({
+      at: `/desk/handymen/${CASEY}`,
+      answers: {
+        ...base([casey]),
+        ...answer(
+          'deskInviteHandyman',
+          {
+            partyId: CASEY,
+            channel: 'whatsapp',
+            expiresAt: '2026-10-13T10:00:00.000Z',
+            sent: false,
+            reason: 'window_shut',
+          },
+          { partyId: CASEY },
+        ),
+      },
+    });
+    const form = await screen.findByRole('form', { name: 'Sign-in invitation for Casey Example' });
+    await userEvent.selectOptions(within(form).getByLabelText('Send by'), 'whatsapp');
+    await userEvent.click(within(form).getByRole('button', { name: 'Send a new invitation' }));
+    expect(await within(form).findByRole('status')).toHaveTextContent(
+      'The invitation was not sent: WhatsApp only carries an approved message',
+    );
+    expect(within(form).getByRole('status')).toHaveTextContent('Send it by text instead');
+    expect(posts(calls)).toEqual([
+      expect.objectContaining({
+        path: `/v1/desk/handymen/${CASEY}/invitation`,
+        body: { channel: 'whatsapp' },
+      }),
+    ]);
+  });
+
+  it('says a masked number is needed, and gives him a spare one', async () => {
+    const { calls } = renderApp({
+      at: `/desk/handymen/${CASEY}`,
+      answers: {
+        ...base([casey]),
+        ...answer(
+          'deskHandymanMaskedNumber',
+          { partyId: CASEY, maskedNumber: '+447700900802' },
+          { partyId: CASEY },
+        ),
+      },
+    });
+    expect(await screen.findByText('He needs a masked number')).toBeInTheDocument();
+    const form = screen.getByRole('form', { name: 'Masked number for Casey Example' });
+    await userEvent.click(within(form).getByRole('button', { name: 'Give him this number' }));
+    expect(await within(form).findByRole('status')).toHaveTextContent('07700 900802');
+    expect(posts(calls)[0]).toEqual(expect.objectContaining({ body: { maskedNumber: '+447700900802' } }));
+  });
+
+  it('says when the business has no spare number for him', async () => {
+    renderApp({
+      at: `/desk/handymen/${CASEY}`,
+      answers: { ...answer('me', meAs('operator')), ...listOf([casey], []) },
+    });
+    expect(await screen.findByText(/No spare numbers/)).toHaveTextContent(
+      'No spare numbers. The business needs another number before he can have one.',
+    );
+  });
+
+  it('stops his work only once Ben confirms, and says which jobs still need a handyman', async () => {
+    const { calls } = renderApp({
+      at: `/desk/handymen/${CASEY}`,
+      answers: {
+        ...base([casey]),
+        ...answer('deskHandymanActive', { partyId: CASEY, active: false, liveJobs: 2 }, { partyId: CASEY }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop his work' }));
+    const confirm = screen.getByRole('group', { name: 'Stop his work' });
+    expect(confirm).toHaveTextContent("he can't be offered jobs or sign in");
+    expect(confirm).toHaveTextContent('calls and texts to his number reach the desk');
+    expect(posts(calls)).toEqual([]);
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Yes, stop his work' }));
+    expect(await screen.findByText(/He still has 2 live jobs/)).toHaveTextContent(
+      'Give each to another handyman from the jobs queue.',
+    );
+    expect(posts(calls)).toEqual([
+      expect.objectContaining({ path: `/v1/desk/handymen/${CASEY}/active`, body: { active: false } }),
+    ]);
+  });
+
+  it('restarts a stopped handyman’s work and asks for a new invitation', async () => {
+    renderApp({
+      at: `/desk/handymen/${STOPPED}`,
+      answers: {
+        ...base(),
+        ...answer(
+          'deskHandymanActive',
+          { partyId: STOPPED, active: true, liveJobs: 0 },
+          { partyId: STOPPED },
+        ),
+      },
+    });
+    expect(await screen.findByText('Restart his work before you invite him.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Restart his work' }));
+    await waitFor(() =>
+      expect(screen.getByText(/His work is restarted/)).toHaveTextContent(
+        'Send him a new invitation so he can sign in.',
+      ),
+    );
+  });
+
+  it('says when there is no such handyman', async () => {
+    renderApp({ at: '/desk/handymen/00000000-0000-4000-8000-000000000999', answers: base() });
+    expect(await screen.findByText('There is no such handyman')).toBeInTheDocument();
+  });
+});

@@ -15,12 +15,16 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  businessOfInvitationToken,
+  claimInvitation,
   claimLogin,
   INVITE_LIFETIME_DAYS,
   inviteLogin,
   linkLogin,
+  loginStates,
   resolveLogin,
   revokeLogin,
+  revokeLoginsOf,
 } from './logins';
 import { loadPrincipal } from './roles';
 
@@ -70,6 +74,25 @@ describe('inviting a person to sign in', () => {
     ]);
     // The provider's id for the person stays in the row; the event record cannot be erased.
     expect(JSON.stringify(recorded)).not.toContain(login);
+  });
+
+  it('closes a fresh invitation for the same linked party without accepting invalid invitations', async () => {
+    const partyId = seeded.first.parties.contractor;
+    const login = subject();
+    const first = await invite(partyId);
+    expect(await claim(first.loginId, login)).toBe('linked');
+    const fresh = await invite(partyId);
+    expect(await claim(fresh.loginId, login)).toBe('already_linked');
+    expect(await whoIs(login)).toBe(partyId);
+    expect(await claim(fresh.loginId, subject())).toBe('refused');
+    expect(await claim(fresh.loginId, login)).toBe('refused');
+    const other = await invite(seeded.first.parties.customer);
+    expect(await claim(other.loginId, login)).toBe('refused');
+    const expired = await invite(partyId, new Date(NOW.getTime() + 1000));
+    expect(await claim(expired.loginId, login, new Date(NOW.getTime() + 1000))).toBe('refused');
+    const revoked = await invite(partyId);
+    await inFirst((scope) => revokeLogin(scope, { loginId: revoked.loginId, by }, NOW));
+    expect(await claim(revoked.loginId, login)).toBe('refused');
   });
 
   it('gives no role: the invited person holds exactly what they were assigned, and nothing by signing in', async () => {
@@ -191,5 +214,76 @@ describe('linking and revoking a login', () => {
       await withBusiness(t.db, seeded.second, (scope) => revokeLogin(scope, { loginId: again.loginId, by })),
     ).toEqual({ revoked: false });
     expect(await whoIs(login)).toBe(partyId);
+  });
+});
+
+describe('an invitation sent as a link to his phone', () => {
+  const byLink = (token: string, login: string, at: Date = NOW, business: SeededBusiness = seeded.first) =>
+    withBusiness(t.db, business, (scope) =>
+      claimInvitation(scope, { token, provider: 'clerk', subject: login, by: WEBHOOK }, at),
+    );
+
+  it('carries its business and a secret part, and only the secret’s hash is kept', async () => {
+    const partyId = seeded.first.parties.contractor;
+    const { loginId, token } = await invite(partyId);
+    expect(token).toMatch(/^[A-Za-z0-9_-]{44}$/);
+    expect(businessOfInvitationToken(token)).toBe(seeded.first.businessId);
+    expect(businessOfInvitationToken('not a token')).toBeNull();
+    const [row] = await t.admin(`select invite_token_hash from login_identities where id = $1`, [loginId]);
+    expect(row!.invite_token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(
+      JSON.stringify(await t.admin(`select * from login_identities where id = $1`, [loginId])),
+    ).not.toContain(token);
+  });
+
+  it('claims its invitation once, for the login that signed in with it, and nowhere else', async () => {
+    const partyId = seeded.first.parties.contractor;
+    const { token } = await invite(partyId);
+    const login = subject();
+    // Another business does not hold it, whatever it is asked.
+    expect(await byLink(token, login, NOW, seeded.second)).toBe('refused');
+    expect(await byLink(token, login)).toBe('linked');
+    expect(await byLink(token, login)).toBe('already_linked');
+    expect(await byLink(token, subject())).toBe('refused');
+    expect(await whoIs(login)).toBe(partyId);
+  });
+
+  it('is refused once it has run out, or once a newer invitation has withdrawn it', async () => {
+    const partyId = seeded.first.parties.contractor;
+    const { token: old } = await invite(partyId);
+    const late = new Date(NOW.getTime() + (INVITE_LIFETIME_DAYS + 1) * 86_400_000);
+    expect(await byLink(old, subject(), late)).toBe('refused');
+    expect(
+      await inFirst((scope) => revokeLoginsOf(scope, { partyId, by, linked: false }, NOW)),
+    ).toBeGreaterThan(0);
+    expect(await byLink(old, subject())).toBe('refused');
+  });
+});
+
+describe('where a person’s sign-in stands', () => {
+  it('reads none, invited, expired and signed in, newest invitation first', async () => {
+    const partyId = await inFirst(async (scope) => {
+      const { createParty } = await import('./parties');
+      return createParty(scope, { displayName: 'Casey Example', createdFrom: 'staff', by });
+    });
+    const states = (at: Date = NOW) => inFirst((scope) => loginStates(scope, [partyId], at));
+    expect((await states()).get(partyId)).toEqual({ state: 'none', expiresAt: null });
+    const { token, expiresAt } = await invite(partyId);
+    expect((await states()).get(partyId)).toEqual({ state: 'invited', expiresAt });
+    expect((await states(new Date(expiresAt.getTime() + 1))).get(partyId)).toEqual({
+      state: 'expired',
+      expiresAt: null,
+    });
+    const login = subject();
+    expect(
+      await inFirst((scope) =>
+        claimInvitation(scope, { token, provider: 'clerk', subject: login, by: WEBHOOK }, NOW),
+      ),
+    ).toBe('linked');
+    expect((await states()).get(partyId)).toEqual({ state: 'signed_in', expiresAt: null });
+    // Withdrawing everything, his login too, leaves nothing.
+    expect(await inFirst((scope) => revokeLoginsOf(scope, { partyId, by, linked: true }, NOW))).toBe(1);
+    expect((await states()).get(partyId)).toEqual({ state: 'none', expiresAt: null });
+    expect(await whoIs(login)).toBeNull();
   });
 });

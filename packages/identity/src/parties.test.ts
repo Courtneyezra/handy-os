@@ -20,6 +20,7 @@ import {
   createParty,
   findPartyByAddress,
   partyArrivedFrom,
+  replaceIdentifier,
 } from './parties';
 
 const TEST = systemActor('test');
@@ -126,6 +127,47 @@ describe('who holds an address', () => {
       });
     });
     expect(await failure(taken)).toMatch(/party_identifiers_value_key/);
+  });
+
+  it('a corrected number replaces the one held, unproven, as one event; the same number again changes nothing', async () => {
+    const partyId = await first((scope) =>
+      createParty(scope, { displayName: 'Casey Example', createdFrom: 'staff', by: TEST }),
+    );
+    expect(
+      await first((scope) =>
+        replaceIdentifier(scope, { partyId, address: phone('+447700900861'), source: 'staff', by: TEST }),
+      ),
+    ).toEqual({ changed: true });
+    expect(
+      await first((scope) =>
+        replaceIdentifier(scope, { partyId, address: phone('+447700900862'), source: 'staff', by: TEST }),
+      ),
+    ).toEqual({ changed: true });
+    expect(
+      await first((scope) =>
+        replaceIdentifier(scope, { partyId, address: phone('+447700900862'), source: 'staff', by: TEST }),
+      ),
+    ).toEqual({ changed: false });
+    const held = await first((scope) => addressesOfParty(scope, partyId));
+    expect(held.map((a) => [a.value, a.provenOn])).toEqual([['+447700900862', null]]);
+    expect(await first((scope) => findPartyByAddress(scope, phone('+447700900861')))).toBeNull();
+    const types = await t.admin(`select type from events where subject_id = $1 order by seq`, [
+      held[0]!.identifierId,
+    ]);
+    expect(types.map((r) => r.type)).toEqual(['party.identifier_added', 'party.identifier_changed']);
+    // Another party's number is still refused by the database.
+    expect(
+      await failure(
+        first((scope) =>
+          replaceIdentifier(scope, {
+            partyId,
+            address: phone(seeded.first.customerPhone),
+            source: 'staff',
+            by: TEST,
+          }),
+        ),
+      ),
+    ).toMatch(/party_identifiers_value_key/);
   });
 });
 

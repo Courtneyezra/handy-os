@@ -1,6 +1,7 @@
 import { unresolvedJobHolds } from './live-jobs';
 import {
   APPROVED_TEMPLATES,
+  HANDYMAN_INVITATION_TEMPLATE,
   PROPOSED_TEMPLATES,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
@@ -90,6 +91,10 @@ export const APPROVED_SMS_TEMPLATES = {
   missed_call_utility: {
     sender: 'system.call_bridge',
     matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES.missed_call_utility_v2!.body, body),
+  },
+  handyman_invitation: {
+    sender: 'system.handyman_invitation',
+    matches: (body: string) => renderedFrom(PROPOSED_TEMPLATES[HANDYMAN_INVITATION_TEMPLATE]!.body, body),
   },
   ben_missed_you: {
     sender: 'system.call_bridge',

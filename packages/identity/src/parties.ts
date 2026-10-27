@@ -155,6 +155,47 @@ export async function addIdentifier(scope: BusinessScope, identifier: NewIdentif
 }
 
 /**
+ * Make a party's address of a kind this one: their primary address of that kind is changed to it,
+ * and is no longer proven, or it is added when they have none. The same address again changes
+ * nothing. The database refuses one another party of the business already holds.
+ */
+export async function replaceIdentifier(
+  scope: BusinessScope,
+  identifier: { partyId: string; address: Address; source: string; by: Actor },
+): Promise<{ changed: boolean }> {
+  const [held] = await scope.tx
+    .select({ id: partyIdentifiers.id, value: partyIdentifiers.value })
+    .from(partyIdentifiers)
+    .where(
+      and(
+        eq(partyIdentifiers.businessId, scope.businessId),
+        eq(partyIdentifiers.partyId, identifier.partyId),
+        eq(partyIdentifiers.kind, identifier.address.kind),
+      ),
+    )
+    .orderBy(desc(partyIdentifiers.isPrimary), asc(partyIdentifiers.createdAt), asc(partyIdentifiers.id))
+    .limit(1);
+  if (!held) {
+    await addIdentifier(scope, { ...identifier });
+    return { changed: true };
+  }
+  if (held.value === identifier.address.value) return { changed: false };
+  await scope.tx
+    .update(partyIdentifiers)
+    .set({ value: identifier.address.value, source: identifier.source, provenOn: null, provenAt: null })
+    .where(and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, held.id)));
+  await appendEvent(scope, {
+    type: 'party.identifier_changed',
+    actor: identifier.by,
+    subjectId: held.id,
+    payload: { partyId: identifier.partyId, kind: identifier.address.kind },
+    idempotencyKey: `party.identifier_changed:${held.id}:${randomUUID()}`,
+    partyId: identifier.partyId,
+  });
+  return { changed: true };
+}
+
+/**
  * Mark an address proven: a turn arrived from it on a channel, so the party really holds it. The
  * first proof stands; proving a proven address changes nothing and records nothing.
  */

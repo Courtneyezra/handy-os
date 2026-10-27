@@ -51,6 +51,11 @@ export const CAPABILITIES = [
   'diaries.manage',
   /** Keep one's own standing week and days off, vouching for them. */
   'diary.manage_own',
+  /**
+   * Add a handyman, change his details, send his sign-in invitation, and stop or restart his work.
+   * It gives and takes the handyman's role only, never any other.
+   */
+  'handymen.manage',
   /** Accept or decline an offer of a job. */
   'offers.respond',
   /** See the jobs one is assigned to, with their thread and call log. */
@@ -84,6 +89,7 @@ const STAFF: readonly Capability[] = [
   'knowledge.edit',
   'knowledge.approve',
   'diaries.manage',
+  'handymen.manage',
 ];
 
 export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = {
@@ -100,6 +106,7 @@ export const ROLE_CAPABILITIES: Readonly<Record<Role, readonly Capability[]>> = 
     'knowledge.approve',
     'knowledge.approve_reserved',
     'diaries.manage',
+    'handymen.manage',
   ],
   contractor: [
     'diary.manage_own',

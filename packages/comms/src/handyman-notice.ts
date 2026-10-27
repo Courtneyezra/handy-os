@@ -116,7 +116,8 @@ async function factsOf(scope: BusinessScope, jobId: string) {
   return { title: text(row.title) ?? '', area };
 }
 
-async function originOf(scope: BusinessScope): Promise<string | null> {
+/** The app's public origin (`app.public_origin`), or null when it is not set to an https origin. */
+export async function originOf(scope: BusinessScope): Promise<string | null> {
   const [row] = await scope.tx
     .select({ value: settings.value })
     .from(settings)

@@ -262,6 +262,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ partyId: id, kind: z.enum(IDENTIFIER_KINDS) }),
   },
+  /** A typed address replaced by another of its kind: Ben correcting a handyman's mobile or email. */
+  'party.identifier_changed': {
+    subject: 'party_identifiers',
+    version: 1,
+    payload: z.strictObject({ partyId: id, kind: z.enum(IDENTIFIER_KINDS) }),
+  },
   'party.identifier_proven': {
     subject: 'party_identifiers',
     version: 1,

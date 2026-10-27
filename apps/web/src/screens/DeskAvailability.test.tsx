@@ -11,7 +11,7 @@ import {
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { meAs } from '../test/fixtures';
+import { deskHandyman, meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
 
 const CRAIG = '00000000-0000-4000-8000-000000000911';
@@ -194,20 +194,7 @@ describe('a handyman’s working days', () => {
       answers: {
         ...answers(),
         ...answer('deskHandymen', {
-          people: [
-            {
-              partyId: CRAIG,
-              name: 'Test Handyman',
-              stage: 'onboarded',
-              identityOnFile: false,
-              insuranceOnFile: false,
-              insuranceExpiresOn: null,
-              taxProfileOnFile: false,
-              cis: null,
-              payoutRecipients: [],
-              maskedNumber: null,
-            },
-          ],
+          people: [deskHandyman({ partyId: CRAIG })],
           spareMaskedNumbers: [],
         }),
       },

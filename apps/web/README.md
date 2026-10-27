@@ -145,6 +145,17 @@ tracker and the web form:
   (`/desk/handymen`) lists who can be offered work, their latest HMRC verification and recorded bank
   payees. It also lets Ben give, change or take back a masked number from the spare-number list;
   number lifecycle rules belong to the [comms guide](../../packages/comms/README.md#masked-numbers-wp6).
+  **Add a handyman** (`/desk/handymen/new`) takes his name, mobile, optional email, trades (each
+  job category the matcher reads), base postcode, travel radius and, optionally, his own rates, and
+  sends his sign-in invitation now by text or WhatsApp, or not yet. Each handyman's page
+  (`/desk/handymen/:partyId`) changes those details (an email or own rates once held can be changed,
+  not removed), sends a new invitation in place of any he has not used, gives him a masked number
+  or says he needs one, and stops or restarts his work. Stopping asks Ben to confirm: he can no
+  longer be offered jobs or sign in, his number reaches the desk, and any live jobs still with him
+  are counted for Ben to give to someone else. A restarted handyman needs a new invitation.
+  Changing his mobile or email withdraws unused invitations; Ben must send a fresh one to the
+  corrected number. Existing linked logins stay. His saved base map point is shown in the editor
+  and kept when the postcode is unchanged and no replacement point is supplied.
   <a id="working-days-panel"></a>
   **Working days and days off** opens `/desk/handymen/:partyId/availability`:
   Ben ticks working weekdays, enters hours and chooses **Confirm working week** to vouch for them
@@ -389,9 +400,16 @@ A build with no Clerk key lets nobody sign in; it never falls back to a default 
 | `VITE_CLERK_PUBLISHABLE_KEY` | Clerk's publishable key. Set, the app signs in with Clerk |
 | `VITE_API_BASE_URL`          | The API's origin, when it is not the web app's own        |
 
-With Clerk, the app's origin must be one of the API's `CLERK_AUTHORIZED_PARTIES`, and an invitation's
-link should land on the app: someone arriving with an invitation's ticket is shown the sign-up, and
-everyone else the sign-in, which offers no way to sign up.
+With Clerk, the app's origin must be one of the API's `CLERK_AUTHORIZED_PARTIES`. Someone arriving
+with a Clerk invitation's ticket, or with Handy's own invitation link (`/join/<token>`, the link Ben
+sends a handyman), is shown the sign-up; everyone else the sign-in, which offers no way to sign up.
+The join link's token is kept on the device (`src/join/invitation.ts`) while he signs up or signs in;
+once he is signed in the app claims it with his session (`POST /v1/invitations/claim`, no business
+named), keeps the business it names on his Clerk user, and opens his app. A fresh invitation also
+works with an account already linked to that same handyman; it closes the invitation and keeps
+the existing login. An account linked to someone else cannot claim it. Expired or withdrawn
+invitations, and invitations claimed by a different account, are refused; he is told to ask Ben
+for a new one.
 
 ## Tests
 

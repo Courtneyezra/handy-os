@@ -40,6 +40,7 @@ import { randomUUID } from 'node:crypto';
 import {
   Actor,
   EXCEPTION_REASON,
+  HANDYMAN_INVITATION_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
   isUuid,
@@ -182,12 +183,21 @@ export type OutboundMessage = MessageContent &
     | {
         sender: Exclude<
           SenderKey,
-          'desk.human_reply' | 'contractor.message' | 'system.handyman_notice' | 'system.masked_relay'
+          | 'desk.human_reply'
+          | 'contractor.message'
+          | 'system.handyman_notice'
+          | 'system.handyman_invitation'
+          | 'system.masked_relay'
         >;
         preparedThrough: PreparedThrough;
       }
     | {
-        sender: 'desk.human_reply' | 'contractor.message' | 'system.handyman_notice' | 'system.masked_relay';
+        sender:
+          | 'desk.human_reply'
+          | 'contractor.message'
+          | 'system.handyman_notice'
+          | 'system.handyman_invitation'
+          | 'system.masked_relay';
         preparedThrough?: PreparedThrough;
       }
   );
@@ -317,6 +327,15 @@ interface Delivery {
 }
 
 type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
+
+/**
+ * The approved copy a sender may fall back to when the WhatsApp session is shut: a notice to a
+ * handyman and his sign-in invitation. Any other sender's free text is refused once it has shut.
+ */
+const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, string>> = {
+  'system.handyman_notice': 'handy_handyman_notice',
+  'system.handyman_invitation': HANDYMAN_INVITATION_TEMPLATE,
+};
 
 const recordedKey = (key: string) => `turn.recorded:send:${key}`;
 const refusedKey = (key: string) => `send.refused:${key}`;
@@ -472,6 +491,7 @@ async function decide(
   const customerAutomated =
     entry.kind !== 'person' &&
     message.sender !== 'system.handyman_notice' &&
+    message.sender !== 'system.handyman_invitation' &&
     message.sender !== 'system.masked_relay';
   if (customerAutomated && message.preparedThrough === undefined)
     return refuse('superseded', 'the preparation boundary is missing');
@@ -710,8 +730,8 @@ async function decide(
       from.whatsapp = own.address;
       if (!template && !(await whatsappWindowOpen(scope, target, now))) {
         const fallback =
-          message.sender === 'system.handyman_notice' &&
-          message.closedWindowTemplate?.id === 'handy_handyman_notice'
+          message.closedWindowTemplate &&
+          CLOSED_WINDOW_TEMPLATES[message.sender] === message.closedWindowTemplate.id
             ? await resolveApprovedTemplate(scope, message.closedWindowTemplate)
             : null;
         if (fallback) {

@@ -316,6 +316,12 @@ export const loginIdentities = pgTable(
     invitedAt: at('invited_at').notNull().defaultNow(),
     /** When an unclaimed invitation stops being claimable. Null for a login linked directly. */
     inviteExpiresAt: at('invite_expires_at'),
+    /**
+     * The sha256 of the invitation link's token, hex: the link sent to the person's phone, which
+     * claims the invitation when they sign in with it. Never the token itself. Null for a login
+     * linked directly, and for an invitation claimed only through the provider's own invitation.
+     */
+    inviteTokenHash: text('invite_token_hash'),
     linkedAt: at('linked_at'),
     revokedBy: text('revoked_by'),
     revokedAt: at('revoked_at'),
@@ -327,6 +333,7 @@ export const loginIdentities = pgTable(
     uniqueIndex('login_identities_live_subject_key')
       .on(t.businessId, t.provider, t.subject)
       .where(sql`${t.revokedAt} is null`),
+    uniqueIndex('login_identities_invite_token_key').on(t.businessId, t.inviteTokenHash),
     oneOf('login_identities_provider_check', t.provider, LOGIN_PROVIDERS),
     isActor('login_identities_invited_by_check', t.invitedBy),
     isActor('login_identities_revoked_by_check', t.revokedBy),
@@ -634,6 +641,8 @@ export const contractorProfiles = pgTable(
     /** Where he sets out from. Null while nobody has said: he is then matched on skills alone. */
     baseLatitude: doublePrecision('base_latitude'),
     baseLongitude: doublePrecision('base_longitude'),
+    /** His base's postcode as Ben gave it; the point above is what the matcher reads. */
+    basePostcode: text('base_postcode'),
     /** How far from his base he takes work. */
     radiusMiles: doublePrecision('radius_miles').notNull(),
     /** The business's rating of his work, 1 to 5. Null until somebody rates him: the matcher reads the middle. */

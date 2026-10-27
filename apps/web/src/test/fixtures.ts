@@ -2,6 +2,7 @@
 import {
   ROLE_CAPABILITIES,
   type AssignedJobCard,
+  type DeskHandyman,
   type ExceptionItem,
   type HandymanQuoteView,
   type FounderMonth,
@@ -23,6 +24,29 @@ export const BUSINESS_ID = '11111111-1111-4111-8111-111111111111';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+
+/** A handyman as Ben's list holds him: active, signed in, a Nottingham base, nothing on file. */
+export const deskHandyman = (over: Partial<DeskHandyman> & Pick<DeskHandyman, 'partyId'>): DeskHandyman => ({
+  name: 'Test Handyman',
+  stage: 'onboarded',
+  active: true,
+  mobile: '+447700900111',
+  email: null,
+  skills: ['general_fixing', 'plumbing'],
+  basePostcode: 'NG5 1AA',
+  basePoint: null,
+  radiusMiles: 15,
+  rates: null,
+  login: { state: 'signed_in', expiresAt: null },
+  identityOnFile: false,
+  insuranceOnFile: false,
+  insuranceExpiresOn: null,
+  taxProfileOnFile: false,
+  cis: null,
+  payoutRecipients: [],
+  maskedNumber: null,
+  ...over,
+});
 
 export const meAs = (role: Role, displayName = 'Test Person'): MeView => ({
   businessId: BUSINESS_ID,

@@ -3,13 +3,15 @@
  *
  * Clerk shows the sign-in and proves who signed in; it is asked nothing else. Logins are by
  * invitation: the sign-in offers no way to sign up, and the sign-up is shown only to someone
- * arriving with an invitation's ticket. Either way a Clerk user the business did not invite is
- * nobody to the API, which is what holds the rule; this only keeps the door from looking open.
+ * arriving with an invitation, a Clerk ticket or Handy's own link (`/join/<token>`, held on the
+ * device by `../join/invitation`). Either way a Clerk user the business did not invite is nobody to
+ * the API, which is what holds the rule; this only keeps the door from looking open.
  */
 import { ClerkProvider, SignIn, SignUp, useAuth, useUser } from '@clerk/react';
 import { CLERK_METADATA_KEY, isUuid } from '@handy-os/contracts';
 import { Screen, Wordmark } from '@handy-os/ui';
 import { useMemo, type ReactNode } from 'react';
+import { pendingInvitation } from '../join/invitation';
 import { SessionProvider, type Session } from './session';
 
 /** The parameter Clerk puts on the link in an invitation. */
@@ -17,7 +19,8 @@ const TICKET = '__clerk_ticket';
 
 /**
  * The business an invited login belongs to: the pointer its invitation carried, which Clerk copied
- * onto the user (`clerkInvitationMetadata` in @handy-os/identity). A claim, checked by the API.
+ * onto the user (`clerkInvitationMetadata` in @handy-os/identity), or the one the app kept after
+ * claiming Handy's own invitation link. A claim, checked by the API.
  */
 export function businessOf(publicMetadata: unknown): string | null {
   const pointer =
@@ -30,12 +33,14 @@ export function businessOf(publicMetadata: unknown): string | null {
 }
 
 function ClerkSignIn() {
-  const invited = new URLSearchParams(window.location.search).has(TICKET);
+  const ticket = new URLSearchParams(window.location.search).has(TICKET);
+  const invited = pendingInvitation() !== null;
   return (
     <Screen surface="internal" style={{ minHeight: '100dvh' }}>
       <div className="hs-body hs-stack">
         <Wordmark />
-        {invited ? <SignUp routing="hash" /> : <SignIn routing="hash" withSignUp={false} />}
+        {invited && <p>Sign in with your mobile to accept your invitation to Handy.</p>}
+        {ticket || invited ? <SignUp routing="hash" /> : <SignIn routing="hash" withSignUp={false} />}
       </div>
     </Screen>
   );
@@ -44,12 +49,25 @@ function ClerkSignIn() {
 function Bridge({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn, getToken, signOut } = useAuth();
   const { user } = useUser();
-  const businessId = businessOf(user?.publicMetadata);
+  const businessId = businessOf(user?.publicMetadata) ?? businessOf(user?.unsafeMetadata);
   const session = useMemo<Session>(() => {
     if (!isLoaded) return { status: 'loading' };
     if (!isSignedIn) return { status: 'signed_out' };
-    return { status: 'signed_in', businessId, getToken: () => getToken(), signOut: () => signOut() };
-  }, [isLoaded, isSignedIn, businessId, getToken, signOut]);
+    return {
+      status: 'signed_in',
+      businessId,
+      getToken: () => getToken(),
+      signOut: () => signOut(),
+      // Clerk's public metadata is written only by its backend; the business a claimed link named
+      // is kept where the signed-in user may write it. It is a claim either way.
+      rememberBusiness: async (claimed) => {
+        if (!user) return;
+        await user.update({
+          unsafeMetadata: { ...user.unsafeMetadata, [CLERK_METADATA_KEY]: { businessId: claimed } },
+        });
+      },
+    };
+  }, [isLoaded, isSignedIn, businessId, getToken, signOut, user]);
   return <SessionProvider value={{ session, SignIn: ClerkSignIn }}>{children}</SessionProvider>;
 }
 

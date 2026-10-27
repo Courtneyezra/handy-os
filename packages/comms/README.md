@@ -210,12 +210,24 @@ preference confirmation retains its `receiptTurnId`. A rejection before any tran
 attempts. The [operational currentness tests](src/operational-currentness.test.ts) cover first-send
 and retry receipts for WhatsApp rejection 63024 followed by newer input during SMS lookup.
 
-Human replies, contractor messages and `system.handyman_notice` are exempt from this customer-input
-sequence policy. Fixed gas and asbestos safety lines bypass the newer-input comparison but still
+Human replies, contractor messages, `system.handyman_notice` and `system.handyman_invitation` are
+exempt from this customer-input sequence policy. Fixed gas and asbestos safety lines bypass the newer-input comparison but still
 require a preparation field. Ownership, consent and channel rules continue to apply.
 The [operational currentness tests](src/operational-currentness.test.ts),
 [gate tests](src/gate.test.ts), [call tests](src/call-currentness.test.ts) and
 [balance fallback tests](../money/src/balance-currentness.test.ts) cover these boundaries.
+
+## A handyman's sign-in invitation
+
+When Ben adds a handyman, or sends him a new invitation, the link that signs him in to the app goes
+to his mobile through the gate as `system.handyman_invitation`: his first name and the link, in the
+fixed copy of `handyman_invitation_v1` (`src/handyman-invitation.ts`). By text it is that registered
+sender's approved SMS copy. On WhatsApp it is free text while his session is open and the approved
+template once it has shut, so until Meta approves the template and `comms.approved_templates` names
+it, a WhatsApp invitation to someone who has never written is refused (`window_shut`) and Ben sends
+it by text. The link is `app.public_origin` (else the host's web origin) and `/join/<token>`; with
+neither nothing is sent. A refused or failed send leaves the invitation standing for Ben to send
+again. Proved by `apps/api/src/handymen.test.ts`.
 
 ## The call-first flow (WP2)
 

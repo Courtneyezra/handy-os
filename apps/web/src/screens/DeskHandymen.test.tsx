@@ -8,7 +8,7 @@ import type { DeskHandyman } from '@handy-os/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { meAs } from '../test/fixtures';
+import { deskHandyman, meAs } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 
 const VERIFIED = '00000000-0000-4000-8000-000000000901';
@@ -16,42 +16,29 @@ const UNVERIFIED = '00000000-0000-4000-8000-000000000902';
 const NO_PAPERWORK = '00000000-0000-4000-8000-000000000903';
 
 const people: DeskHandyman[] = [
-  {
+  deskHandyman({
     partyId: VERIFIED,
     name: 'Test Handyman',
-    stage: 'onboarded',
-    identityOnFile: false,
-    insuranceOnFile: false,
-    insuranceExpiresOn: null,
     taxProfileOnFile: true,
     cis: { cisStatus: 'registered_net', rateBps: 2000, verifiedOn: '2026-10-01', source: 'hmrc_online' },
     payoutRecipients: [{ provider: 'revolut', since: '2026-10-02T09:00:00.000Z' }],
     maskedNumber: '+447700900801',
-  },
-  {
+  }),
+  deskHandyman({
     partyId: UNVERIFIED,
     name: 'Test Handyman Two',
-    stage: 'onboarded',
-    identityOnFile: false,
-    insuranceOnFile: false,
-    insuranceExpiresOn: null,
     taxProfileOnFile: true,
-    cis: null,
-    payoutRecipients: [],
-    maskedNumber: null,
-  },
-  {
+    login: { state: 'invited', expiresAt: '2026-10-13T10:00:00.000Z' },
+  }),
+  deskHandyman({
     partyId: NO_PAPERWORK,
     name: 'Test Handyman Three',
     stage: 'applied',
-    identityOnFile: false,
-    insuranceOnFile: false,
-    insuranceExpiresOn: null,
-    taxProfileOnFile: false,
-    cis: null,
-    payoutRecipients: [],
-    maskedNumber: null,
-  },
+    skills: [],
+    basePostcode: null,
+    radiusMiles: null,
+    login: { state: 'none', expiresAt: null },
+  }),
 ];
 
 /** Drama-range numbers the business holds that no handyman has yet. */

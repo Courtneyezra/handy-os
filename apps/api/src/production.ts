@@ -102,6 +102,7 @@ export function createProductionApp(
   return createApp({
     auth,
     photos,
+    ...(allow ? { stagingAllowlist: allow } : {}),
     ...(payments ? { payments } : {}),
     providers,
     notices: { providers },

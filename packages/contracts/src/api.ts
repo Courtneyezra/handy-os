@@ -26,6 +26,17 @@ import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
 import {
+  AddHandymanRequest,
+  HANDYMAN_LOGIN_STATES,
+  HandymanActiveRequest,
+  HandymanActiveView,
+  HandymanDetails,
+  HandymanInvitationView,
+  HandymanInviteRequest,
+  HandymanRates,
+  HandymanSavedView,
+} from './api-handymen';
+import {
   BANK_PAYOUT_PROVIDERS,
   CIS_STATUSES,
   CIS_VERIFICATION_SOURCES,
@@ -877,13 +888,30 @@ export const DeskBriefView = z.object({
 export type DeskBriefView = z.infer<typeof DeskBriefView>;
 
 /**
- * The handymen the desk can offer work to. `applied` has the role and no profile yet; `onboarded`
- * has a profile. Identity and insurance are false when this record does not hold the document.
+ * The handymen the desk can offer work to, and the ones whose work Ben has stopped (`active` false).
+ * `applied` has the role and no profile yet; `onboarded` has a profile. Identity and insurance are
+ * false when this record does not hold the document.
  */
 export const DeskHandyman = z.object({
   partyId: id,
   name: z.string(),
   stage: z.enum(['applied', 'onboarded']),
+  /** He holds the handyman's role: he can be offered work, sign in, and his number reaches him. */
+  active: z.boolean(),
+  /** His own mobile and email as the business holds them; null when it holds none. */
+  mobile: z.string().nullable(),
+  email: z.string().nullable(),
+  /** What the matcher reads: his trades, his base's postcode as Ben gave it, how far he travels. */
+  skills: z.array(z.string()),
+  basePostcode: z.string().nullable(),
+  basePoint: z
+    .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) })
+    .nullable(),
+  radiusMiles: z.number().nullable(),
+  /** His own rates; null when his quotes are priced at the business's. */
+  rates: HandymanRates.nullable(),
+  /** His sign-in: where his invitation stands, and when the live one runs out. */
+  login: z.object({ state: z.enum(HANDYMAN_LOGIN_STATES), expiresAt: at.nullable() }),
   identityOnFile: z.boolean(),
   insuranceOnFile: z.boolean(),
   insuranceExpiresOn: z.iso.date().nullable(),
@@ -2917,6 +2945,41 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: PayoutRecipientRequest,
     response: PayoutRecipientView,
+  },
+  /** Ben adds a handyman: his party, the handyman's role, his profile, and his invitation if asked. */
+  deskAddHandyman: {
+    path: '/v1/desk/handymen',
+    method: 'POST',
+    anyOf: ['handymen.manage'],
+    body: AddHandymanRequest,
+    response: HandymanSavedView,
+  },
+  /** Ben changes a handyman's details: name, mobile, email, trades, base, radius and rates. */
+  deskEditHandyman: {
+    path: '/v1/desk/handymen/:partyId',
+    method: 'POST',
+    anyOf: ['handymen.manage'],
+    body: HandymanDetails,
+    response: HandymanSavedView,
+  },
+  /** Ben sends a handyman a new sign-in invitation, withdrawing any he has not accepted. */
+  deskInviteHandyman: {
+    path: '/v1/desk/handymen/:partyId/invitation',
+    method: 'POST',
+    anyOf: ['handymen.manage'],
+    body: HandymanInviteRequest,
+    response: HandymanInvitationView,
+  },
+  /**
+   * Ben stops a handyman's work (his role and his logins go, and his number reaches the desk), or
+   * restarts it (his role comes back; he needs a new invitation to sign in).
+   */
+  deskHandymanActive: {
+    path: '/v1/desk/handymen/:partyId/active',
+    method: 'POST',
+    anyOf: ['handymen.manage'],
+    body: HandymanActiveRequest,
+    response: HandymanActiveView,
   },
   /** Ben gives a handyman his masked number, or takes it back. */
   deskHandymanMaskedNumber: {
