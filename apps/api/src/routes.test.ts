@@ -1947,7 +1947,7 @@ async function putObject(
 /** The phone's upload on the shared durable store: ask for a URL, PUT the bytes, then confirm. */
 async function storeJobFile(
   jobId: string,
-  kind: 'before' | 'after' | 'receipt' | 'signature',
+  kind: 'before' | 'after' | 'receipt' | 'signature' | 'price_photo',
   bytes: Uint8Array,
   options: { contentType?: string; taskId?: string; as?: Person } = {},
 ) {
@@ -2517,6 +2517,62 @@ describe('the handyman’s quote', () => {
       body: { versionId: seeded.first.quoteVersionId },
     });
     expect(anotherJobs.status).toBe(404);
+  });
+
+  it('prices a material not yet bought from a shelf price photo, and tells Ben the receipt is owed', async () => {
+    const { jobId, versionId } = await freshDraft();
+    const bytes = Uint8Array.from([5, 6, 7, 8]);
+    // Before the job is booked: a quote's price photo comes before anything is bought.
+    const stored = await storeJobFile(jobId, 'price_photo', bytes);
+    const decided = await command(
+      'handymanQuoteDecision',
+      {
+        versionId,
+        lines: [
+          {
+            lineKey: 'line_1',
+            materials: [
+              { skuCode: 'MAT-TAP-CART-35', quantity: 1 },
+              {
+                name: 'Flexi hose',
+                quantity: 2,
+                receiptUnitPence: 699,
+                receiptDocumentId: stored.documentId,
+              },
+            ],
+          },
+        ],
+      },
+      { as: 'handyman', jobId },
+    );
+    expect(decided.status).toBe('approved');
+    const [photo] = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ kind: schema.documents.kind })
+        .from(schema.documents)
+        .where(eq(schema.documents.id, stored.documentId)),
+    );
+    expect(photo).toEqual({ kind: 'price_photo' });
+    const quote = await read('handymanQuote', { as: 'handyman', jobId });
+    expect(quote.lines.find((line) => line.lineKey === 'line_1')?.materials).toContainEqual({
+      skuCode: null,
+      name: 'Flexi hose',
+      quantity: 2,
+      receipt: true,
+      receiptDocumentId: stored.documentId,
+      receiptUnitPence: 699,
+      pricePhoto: true,
+    });
+    const { items } = await read('deskExceptions', { as: 'operator' });
+    const card = items.find((item) => item.id === `receipt_to_check:${stored.documentId}`);
+    expect(card).toMatchObject({ kind: 'receipt_to_check', pricePhoto: true });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      resolveException(scope, {
+        key: `receipt_to_check:${stored.documentId}`,
+        resolution: 'checked',
+        by: systemActor('test'),
+      }),
+    );
   });
 
   it('files a receipt photo once, holds a time past the steps, and sends the link and flags the receipt once Ben approves', async () => {

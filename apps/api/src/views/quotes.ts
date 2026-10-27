@@ -29,7 +29,7 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { DraftQuoteSource } from './handyman';
 import { mediaAtQuote } from './media';
 
-const { assignments, quotes, quoteVersions, skus } = schema;
+const { assignments, documents, quotes, quoteVersions, skus } = schema;
 
 /** Jobs whose standing quote is still a draft, among the jobs asked about. */
 export const jobsWithDraftQuotes: DraftQuoteSource = async (scope, _partyId, jobIds) => {
@@ -114,6 +114,25 @@ export async function quoteForHandyman(
     .where(and(eq(skus.businessId, scope.businessId), eq(skus.kind, 'material'), eq(skus.isActive, true)))
     .orderBy(asc(skus.name));
   const rates = await readRates(scope, current);
+  const proofIds = current.lines.flatMap((line) =>
+    line.materials.flatMap((material) => (material.receiptDocumentId ? [material.receiptDocumentId] : [])),
+  );
+  const pricePhotos = new Set(
+    proofIds.length
+      ? (
+          await scope.tx
+            .select({ id: documents.id })
+            .from(documents)
+            .where(
+              and(
+                eq(documents.businessId, scope.businessId),
+                inArray(documents.id, proofIds),
+                eq(documents.kind, 'price_photo'),
+              ),
+            )
+        ).map((row) => row.id)
+      : [],
+  );
   const draft = current.status === 'draft';
   const redraft = draft ? redraftOf(current.diff) : null;
   if (redraft && current.supersedesVersionId) {
@@ -172,6 +191,9 @@ export async function quoteForHandyman(
           receipt: material.receiptDocumentId != null,
           ...(material.receiptDocumentId && material.unitCostPence > 0
             ? { receiptDocumentId: material.receiptDocumentId, receiptUnitPence: material.unitCostPence }
+            : {}),
+          ...(material.receiptDocumentId && pricePhotos.has(material.receiptDocumentId)
+            ? { pricePhoto: true as const }
             : {}),
         })),
         confidence: line.confidence ?? null,

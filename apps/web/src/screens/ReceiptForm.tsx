@@ -2,6 +2,10 @@
  * A material that is not on the price list: what it is, how many, what he paid, and a photo of the
  * receipt. The photo is uploaded by the screen that adds it. What he paid is paid back once Ben
  * checks the receipt; it is never shown back as a price.
+ *
+ * At quote time he has usually not bought it yet (`proof="price_photo"`): the photo is of the shelf
+ * price or the web page, the price he keys is the one it shows, Ben checks the photo, and the receipt
+ * is owed once he buys it.
  */
 import { Button } from '@handy-os/ui';
 import { useState } from 'react';
@@ -15,6 +19,35 @@ export interface NewReceipt {
   receiptUnitPence: number;
   file: File;
 }
+
+/** What the photo is of: a receipt for what he bought, or the shelf or web price of what he will buy. */
+export type MaterialProof = 'receipt' | 'price_photo';
+
+const PROOF_WORDS: Record<
+  MaterialProof,
+  { intro: string; short: string; price: string; photo: string; missing: string; add: string; failed: string }
+> = {
+  receipt: {
+    intro: 'Add what you bought with a photo of the receipt. It is paid back once Ben checks the receipt.',
+    short: 'Add what you bought with a photo of the receipt. It is paid back once Ben checks it.',
+    price: 'What you paid for each, in pounds',
+    photo: 'Receipt photo',
+    missing: 'Add a photo of the receipt.',
+    add: 'Add the receipt',
+    failed: 'That receipt was not added. Try again.',
+  },
+  price_photo: {
+    intro:
+      'Add it with a photo of the shelf price or the web page, and the price it shows. Ben checks the photo; keep the receipt when you buy it.',
+    short:
+      'Add it with a photo of the shelf price or the web page, and the price it shows. Ben checks the photo; the receipt is owed once you buy it.',
+    price: 'Price each, as the photo shows, in pounds',
+    photo: 'Shelf price or web page photo',
+    missing: 'Add a photo of the shelf price or the web page.',
+    add: 'Add it',
+    failed: 'That was not added. Try again.',
+  },
+};
 
 /** One material as the quote edit takes it: a price-list code, or a receipt already stored on the job. */
 export function materialRequest(material: {
@@ -46,11 +79,15 @@ function poundsToPence(text: string): number | null {
 export function ReceiptForm({
   onAdd,
   intro = true,
+  proof = 'receipt',
 }: {
   onAdd: (receipt: NewReceipt) => Promise<void> | void;
   /** Say what this is for. A screen that already says it, in a heading above, turns this off. */
   intro?: boolean;
+  /** What the photo is of. A quote takes a shelf or web price photo, before anything is bought. */
+  proof?: MaterialProof;
 }) {
+  const words = PROOF_WORDS[proof];
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [paid, setPaid] = useState('');
@@ -63,11 +100,15 @@ export function ReceiptForm({
     const qty = Number(quantity);
     const receiptUnitPence = poundsToPence(paid);
     if (!name.trim() || !Number.isInteger(qty) || qty < 1 || receiptUnitPence == null) {
-      setError('Give the material, how many, and what you paid.');
+      setError(
+        proof === 'receipt'
+          ? 'Give the material, how many, and what you paid.'
+          : 'Give the material, how many, and the price the photo shows.',
+      );
       return;
     }
     if (!file || !file.type.startsWith('image/')) {
-      setError('Add a photo of the receipt.');
+      setError(words.missing);
       return;
     }
     setError(null);
@@ -81,9 +122,7 @@ export function ReceiptForm({
           file,
         });
       } catch (reason) {
-        setError(
-          reason instanceof ReceiptRefusal ? reason.message : 'That receipt was not added. Try again.',
-        );
+        setError(reason instanceof ReceiptRefusal ? reason.message : words.failed);
         return;
       }
       setName('');
@@ -106,13 +145,10 @@ export function ReceiptForm({
     >
       {intro ? (
         <p>
-          <b>Not on the list?</b> Add what you bought with a photo of the receipt. It is paid back once Ben
-          checks the receipt.
+          <b>Not on the list?</b> {words.intro}
         </p>
       ) : (
-        <p className="hs-tiny hs-mut">
-          Add what you bought with a photo of the receipt. It is paid back once Ben checks it.
-        </p>
+        <p className="hs-tiny hs-mut">{words.short}</p>
       )}
       <label className="hs-stack">
         Material name
@@ -128,7 +164,7 @@ export function ReceiptForm({
         />
       </label>
       <label className="hs-stack">
-        What you paid for each, in pounds
+        {words.price}
         <input
           value={paid}
           onChange={(event) => setPaid(event.target.value)}
@@ -137,7 +173,7 @@ export function ReceiptForm({
         />
       </label>
       <label className="hs-stack">
-        Receipt photo
+        {words.photo}
         <input
           key={fileKey}
           type="file"
@@ -148,7 +184,7 @@ export function ReceiptForm({
       </label>
       {error && <p role="alert">{error}</p>}
       <Button type="submit" variant="ghost" busy={busy}>
-        Add the receipt
+        {words.add}
       </Button>
     </form>
   );

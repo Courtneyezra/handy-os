@@ -6,7 +6,7 @@
 import type { ApiClient } from '../api/client';
 import { sha256Hex } from './photo';
 
-export type UploadKind = 'before' | 'after' | 'receipt' | 'signature';
+export type UploadKind = 'before' | 'after' | 'receipt' | 'signature' | 'price_photo';
 
 export async function uploadJobFile(
   client: ApiClient,

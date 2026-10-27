@@ -2089,7 +2089,7 @@ async function recordAdjustments(
   }
 }
 
-/** Receipt photos already on this job. Loaded once, before any version is written. */
+/** Receipt and price photos already on this job. Loaded once, before any version is written. */
 async function receiptIds(scope: BusinessScope, jobId: string): Promise<Set<string>> {
   const rows = await scope.tx
     .select({ id: documents.id })
@@ -2098,7 +2098,7 @@ async function receiptIds(scope: BusinessScope, jobId: string): Promise<Set<stri
       and(
         eq(documents.businessId, scope.businessId),
         eq(documents.jobId, jobId),
-        eq(documents.kind, 'receipt'),
+        inArray(documents.kind, ['receipt', 'price_photo']),
       ),
     );
   return new Set(rows.map((row) => row.id));

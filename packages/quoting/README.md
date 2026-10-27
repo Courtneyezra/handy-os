@@ -159,7 +159,10 @@ is approved wherever it sits.
 
 He may also add or remove price-list materials, and add a material that is not on the list from a
 receipt photo. The receipt is priced from the receipt, flagged for the operator to check afterwards,
-and does not hold the quote.
+and does not hold the quote. On the quote check he has usually not bought it yet, so the photo is a
+`price_photo` document (the shelf price or the web page) and he keys the price it shows; it is
+flagged the same way, Ben's card says it was priced from a price photo, and the receipt is owed once
+he buys it.
 
 Otherwise it is **outside**: stored as a `held` version that nothing sends, with the reasons on it,
 while the version that stood goes on standing. `listHeldQuoteVersions` is the operator's list. The

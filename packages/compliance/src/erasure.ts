@@ -73,8 +73,17 @@ export interface FileEraser {
   delete(storageKey: string): Promise<void>;
 }
 
-/** Documents kept for a legal obligation: the financial and job record. */
-export const KEPT_DOCUMENT_KINDS = ['invoice_pdf', 'quote_pdf', 'certificate', 'receipt'] as const;
+/**
+ * Documents kept for a legal obligation: the financial and job record. A price photo backs money paid
+ * back to the handyman, as a receipt does.
+ */
+export const KEPT_DOCUMENT_KINDS = [
+  'invoice_pdf',
+  'quote_pdf',
+  'certificate',
+  'receipt',
+  'price_photo',
+] as const;
 
 /** Job stages at which work is in hand: an erasure waits until it is done. */
 const WORK_IN_HAND = ['accepted', 'scheduled', 'in_progress', 'verifying'] as const;

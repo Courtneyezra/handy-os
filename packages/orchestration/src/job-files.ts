@@ -34,7 +34,7 @@ const SHA256 = /^[a-f0-9]{64}$/;
 const PHOTO_MAX = 8 * 1024 * 1024;
 const RECEIPT_MAX = 15_000_000;
 
-export type JobFileKind = 'before' | 'after' | 'receipt' | 'signature';
+export type JobFileKind = 'before' | 'after' | 'receipt' | 'signature' | 'price_photo';
 
 export interface PreparedJobFile extends SignedUpload {
   documentId: string;
@@ -88,7 +88,8 @@ export async function prepareJobFile(
   });
   return withBusiness(db, context, async (scope) => {
     await assertLead(scope, input.byPartyId, input.jobId);
-    if (input.kind !== 'receipt') await assertBooked(scope, input.jobId);
+    // A receipt or a price photo backs a quote's material, so it may come before the job is booked.
+    if (input.kind !== 'receipt' && input.kind !== 'price_photo') await assertBooked(scope, input.jobId);
     if (input.taskId) await assertTask(scope, input.jobId, input.taskId);
     const [existing] = await scope.tx
       .select({
@@ -205,7 +206,13 @@ export async function confirmJobFile(
 }
 
 function isJobFileKind(kind: string): kind is JobFileKind {
-  return kind === 'before' || kind === 'after' || kind === 'receipt' || kind === 'signature';
+  return (
+    kind === 'before' ||
+    kind === 'after' ||
+    kind === 'receipt' ||
+    kind === 'signature' ||
+    kind === 'price_photo'
+  );
 }
 
 function checkFile(
@@ -217,7 +224,7 @@ function checkFile(
 ): void {
   if (!Number.isInteger(byteLength) || byteLength <= 0) throw new JobCommandError('invalid');
   if (!SHA256.test(sha256)) throw new JobCommandError('invalid');
-  const receipt = kind === 'receipt';
+  const receipt = kind === 'receipt' || kind === 'price_photo';
   if (receipt ? !RECEIPT_TYPE.test(contentType) : !PHOTO_TYPE.test(contentType))
     throw new JobCommandError('invalid');
   const max = receipt ? RECEIPT_MAX : PHOTO_MAX;

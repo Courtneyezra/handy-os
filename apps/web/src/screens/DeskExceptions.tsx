@@ -185,8 +185,15 @@ function contextOf(item: ExceptionItem, now: Date): Context {
       return {
         happened: (
           <>
-            {item.photoUrl ? <img src={item.photoUrl} alt="Receipt photo" /> : null}
-            {item.material ? (
+            {item.photoUrl ? (
+              <img src={item.photoUrl} alt={item.pricePhoto ? 'Price photo' : 'Receipt photo'} />
+            ) : null}
+            {item.pricePhoto ? (
+              <p>
+                A material on the quote was priced from a photo of the shelf price or the web page. Check the
+                price against the photo. The receipt is owed once he buys it.
+              </p>
+            ) : item.material ? (
               <p>
                 A receipt for {item.material.name} × {item.material.quantity} is waiting to be looked at. The
                 handyman says he paid {poundsLabel(item.material.receiptUnitPence)} each,{' '}

@@ -603,6 +603,13 @@
       "when": 1793069353235,
       "tag": "0085_handyman_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1793105878683,
+      "tag": "0086_price_photo_documents",
+      "breakpoints": true
     }
   ]
 }
