@@ -5,7 +5,9 @@
  * Lifted from handyservices-app `server/comms-v2/desk/lexicon.test.ts`, whole.
  */
 import { describe, expect, it } from 'vitest';
+import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import {
+  isUnsureStopReply,
   angerMatch,
   bannedWordMatch,
   bareQuoteRequest,
@@ -568,5 +570,18 @@ describe('money beside a question about how to pay (`moneyBesidePaying`)', () =>
       "How do I pay the balance after you've finished the work?",
     ])
       expect(moneyBesidePaying(said), said).toBeNull();
+  });
+});
+
+describe('the unsure-stop reply', () => {
+  it.each([
+    [UNSURE_STOP_QUESTION, true],
+    ['Thanks for explaining. ' + UNSURE_STOP_QUESTION, true],
+    ['Is it a mixer tap. ' + UNSURE_STOP_QUESTION, false],
+    [UNSURE_STOP_QUESTION + ' Is it a mixer tap.', false],
+    ['Is it a mixer tap? ' + UNSURE_STOP_QUESTION, false],
+    ['Is it a mixer tap.', false],
+  ])('accepts only the confirmation question: %s', (reply, expected) => {
+    expect(isUnsureStopReply(reply)).toBe(expected);
   });
 });

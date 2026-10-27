@@ -77,6 +77,7 @@ describe('an unsure stop on the lead lane (ruling 277)', () => {
 
   it.each([
     'Is it a mixer tap?',
+    'Is it a mixer tap.',
     'Could you send a video of the tap?',
     'Thanks for explaining.\n\nCould you send a photo of the tap?',
   ])('defers other questions when the final reply needs the stop question: %s', async (media) => {
@@ -93,18 +94,21 @@ describe('an unsure stop on the lead lane (ruling 277)', () => {
     expect(told.file.held).toEqual([]);
   });
 
-  it('does not interpret a yes to a tap question as a stop, even beside an old confirmation', async () => {
-    const { door } = leadDoor([send('Is it a mixer tap?'), final(), send('Thanks.'), final()], () => ({
-      kind: 'none',
-      confidence: 1,
-    }));
-    const asked = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips.' });
-    const previous = asked.file.turns.findLast((turn) => turn.direction === 'outbound')!;
-    previous.body += '\n' + UNSURE_STOP_QUESTION;
-    door.store.put(asked.file);
-    const yes = await door.message({ from: DRAMA_PHONE, text: 'Yes' });
-    expect(yes.file.held.some((item) => item.reason.includes('the customer asked us to stop'))).toBe(false);
-  });
+  it.each(['Is it a mixer tap?', 'Is it a mixer tap.'])(
+    'does not interpret a yes to a tap question as a stop beside an old confirmation: %s',
+    async (question) => {
+      const { door } = leadDoor([send(question), final(), send('Thanks.'), final()], () => ({
+        kind: 'none',
+        confidence: 1,
+      }));
+      const asked = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips.' });
+      const previous = asked.file.turns.findLast((turn) => turn.direction === 'outbound')!;
+      previous.body += '\n' + UNSURE_STOP_QUESTION;
+      door.store.put(asked.file);
+      const yes = await door.message({ from: DRAMA_PHONE, text: 'Yes' });
+      expect(yes.file.held.some((item) => item.reason.includes('the customer asked us to stop'))).toBe(false);
+    },
+  );
 
   it('asks alone when the lead says nothing, so the turn is never silent', async () => {
     const { door } = leadDoor([final('silent')], (user) =>

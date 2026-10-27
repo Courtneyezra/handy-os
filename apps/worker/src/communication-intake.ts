@@ -15,13 +15,9 @@ import {
   setConversationControl,
 } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import { CommunicationRecovery, DESK_INBOUND_TOPIC, systemActor } from '@handy-os/contracts';
 import {
-  CommunicationRecovery,
-  DESK_INBOUND_TOPIC,
   isUnsureStopReply,
-  systemActor,
-} from '@handy-os/contracts';
-import {
   applyCommunicationPreference,
   openCaseFilesOf,
   recordAgentDecision,

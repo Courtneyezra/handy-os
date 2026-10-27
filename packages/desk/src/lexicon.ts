@@ -4,6 +4,8 @@
  * the old desk is being replaced and these must outlive it.
  */
 
+import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
+
 /**
  * Only gas and asbestos are out of scope (answer 169, "Remove artex; only gas and asbestos"; the page's
  * `§mcp` Scoping "Regulated check" row). Plumbing, roofing, structural, electrical and artex are ours.
@@ -569,6 +571,13 @@ const RE_QUESTION_START = new RegExp(`^${QUESTION_START}`, 'i');
 export function isQuestion(clause: string): boolean {
   return clause.includes('?') || RE_QUESTION_START.test(clause.trim());
 }
+export function isUnsureStopReply(text: string): boolean {
+  return (
+    text.includes(UNSURE_STOP_QUESTION) &&
+    !sentencesOf(text.replace(UNSURE_STOP_QUESTION, '')).some(isQuestion)
+  );
+}
+
 /**
  * A second question joined on by a dash, or by a comma, "and" or "but" where a question starts:
  * "can you fix my tap and do you work weekends?". "When you get a chance, could you..." stays one ask.

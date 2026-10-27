@@ -183,7 +183,7 @@ it('answers the tap question and asks once about the uncertain opt-out, with not
         : routerReading({ communication: { kind: 'all_contact', confidence: 0.5 } }),
     specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
     composer: () =>
-      composerWrites('I can help with the leaking tap. Is it dripping from the spout or the base?'),
+      composerWrites('I can help with the leaking tap. Is it dripping from the spout or the base.'),
   });
   const before = providers.messaging.sent.length;
   await run(client, { caseRouter: true });
@@ -560,34 +560,36 @@ it('reads a bare yes to the unsure-stop question as the stop (ruling 277)', asyn
   ]);
 });
 
-it.each(['Is it a mixer tap?', 'Is it a mixer tap? ' + UNSURE_STOP_QUESTION])(
-  'never treats a yes to an ambiguous or tap question as a stop: %s',
-  async (body) => {
-    const source = await inbound('whatsapp', 'My kitchen tap drips.');
-    await run(clientFor('none'), { caseRouter: true });
-    const sent = await sendMessage(
-      db.db,
-      business,
-      {
-        preparedThrough: await withBusiness(db.db, business, (scope) =>
-          customerInputSequence(scope, source.partyId),
-        ),
-        sender: 'agent.desk',
-        approver: 'agent:desk',
-        toPartyId: source.partyId,
-        channel: 'whatsapp',
-        body,
-        idempotencyKey: 'test:ambiguous-stop:' + source.turnId,
-        runId: 'test:ambiguous-stop:' + source.turnId,
-      },
-      { providers, now },
-    );
-    expect(sent.outcome).toBe('sent');
-    const yes = await inbound('whatsapp', 'Yes', source.phone);
-    await run(clientFor('none'), { caseRouter: true });
-    expect(await consents(yes.partyId)).toEqual([]);
-  },
-);
+it.each([
+  'Is it a mixer tap?',
+  'Is it a mixer tap.',
+  'Is it a mixer tap? ' + UNSURE_STOP_QUESTION,
+  'Is it a mixer tap. ' + UNSURE_STOP_QUESTION,
+])('never treats a yes to an ambiguous or tap question as a stop: %s', async (body) => {
+  const source = await inbound('whatsapp', 'My kitchen tap drips.');
+  await run(clientFor('none'), { caseRouter: true });
+  const sent = await sendMessage(
+    db.db,
+    business,
+    {
+      preparedThrough: await withBusiness(db.db, business, (scope) =>
+        customerInputSequence(scope, source.partyId),
+      ),
+      sender: 'agent.desk',
+      approver: 'agent:desk',
+      toPartyId: source.partyId,
+      channel: 'whatsapp',
+      body,
+      idempotencyKey: 'test:ambiguous-stop:' + source.turnId,
+      runId: 'test:ambiguous-stop:' + source.turnId,
+    },
+    { providers, now },
+  );
+  expect(sent.outcome).toBe('sent');
+  const yes = await inbound('whatsapp', 'Yes', source.phone);
+  await run(clientFor('none'), { caseRouter: true });
+  expect(await consents(yes.partyId)).toEqual([]);
+});
 
 it('does not turn lost queue custody into an opt-out review', async () => {
   const source = await inbound('whatsapp', 'Please check this.');

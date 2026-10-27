@@ -2,7 +2,7 @@ import { questionAfterPostcode, scopingQuestionsIn, RE_MEDIA_ASK } from './tools
 import { runawayIn } from './turn/runaway';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
-import { GATE_TAXONOMY, UNSURE_STOP_QUESTION, isUnsureStopReply } from '@handy-os/contracts';
+import { GATE_TAXONOMY, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import { communicationBlocks, communicationThreshold } from './router/communication';
 import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
 /**
@@ -81,6 +81,8 @@ import {
   askedPart,
   asksForCall,
   sentencesOf,
+  isQuestion,
+  isUnsureStopReply,
   asksProposed,
   bookedLineText,
   callOfferLine,
@@ -444,7 +446,7 @@ function reserveStopQuestion(text: string): string {
         .filter(
           (sentence) =>
             sentence.trim() === UNSURE_STOP_QUESTION ||
-            (!sentence.includes('?') && !RE_MEDIA_ASK.test(sentence)),
+            (!isQuestion(sentence) && !RE_MEDIA_ASK.test(sentence)),
         )
         .join(' '),
     )
@@ -4166,7 +4168,8 @@ export class Desk implements DeskLike {
           .filter((bubble) => bubble.text.trim()),
         lines: input.lines.filter(
           (line) =>
-            line.text === UNSURE_STOP_QUESTION || (!line.text.includes('?') && !RE_MEDIA_ASK.test(line.text)),
+            line.text === UNSURE_STOP_QUESTION ||
+            (!sentencesOf(line.text).some(isQuestion) && !RE_MEDIA_ASK.test(line.text)),
         ),
       };
     const receipt = this.receipts.get(input.runId);
