@@ -57,14 +57,7 @@ import {
   transitionJobStage,
 } from '@handy-os/desk';
 import { matchJob } from '@handy-os/orchestration';
-import {
-  onSiteMinutes,
-  loadPriceLock,
-  loadQuoteForJob,
-  loadQuoteVersion,
-  lastSentQuote,
-  quoteLink,
-} from '@handy-os/quoting';
+import { onSiteMinutes, loadPriceLock, loadQuoteForJob, lastSentQuote, quoteLink } from '@handy-os/quoting';
 import {
   quoteDiary,
   loadJobBooking,
