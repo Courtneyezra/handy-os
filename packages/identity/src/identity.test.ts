@@ -57,7 +57,7 @@ describe('roles and permissions as data', () => {
     expect(ROLES.filter((role) => can(principal(role), 'business.manage'))).toEqual(['owner']);
   });
 
-  it('the operator sees and decides, takes threads and keeps the diaries, but does not hand out roles or change settings', () => {
+  it('the operator sees and decides, takes threads, keeps the diaries and the handymen, but does not hand out other roles or change settings', () => {
     expect(granted('operator').sort()).toEqual([
       'approvals.decide',
       'contacts.lift_stop',
@@ -65,6 +65,7 @@ describe('roles and permissions as data', () => {
       'desk.reply',
       'desk.view_all',
       'diaries.manage',
+      'handymen.manage',
       'knowledge.approve',
       'knowledge.approve_reserved',
       'knowledge.edit',
@@ -92,6 +93,7 @@ describe('roles and permissions as data', () => {
       'desk.reply',
       'approvals.decide',
       'diaries.manage',
+      'handymen.manage',
     ];
     for (const capability of office) expect(can(principal('contractor'), capability), capability).toBe(false);
     expect(granted('contractor')).toEqual(

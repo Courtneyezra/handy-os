@@ -180,6 +180,9 @@ export const HANDYMAN_NOTICE_COPY = {
   variables: { '1': 'job', '2': 'job', '3': 'job', '4': 'link' },
 } as const;
 
+/** The proposed utility copy of a handyman's sign-in invitation (`PROPOSED_TEMPLATES`). */
+export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
+
 /**
  * Utility copy proposed for approval: what the call-first flow needs (WORK-PACKAGES.md WP2), and the
  * handyman's ask for photos. Like the handyman notice, each sends only once the business configures
@@ -191,6 +194,8 @@ export const HANDYMAN_NOTICE_COPY = {
  *   ben_missed_you_v2        Ben rang a lead and they did not answer, in his first person (ruling 89)
  *   quote_photos_request_v1  the handyman asks for photos or a video of a job he is quoting without them
  *   handyman_assigned_v1     the customer is told the first name of the handyman taking their job (ruling 276)
+ *   handyman_invitation_v1   a new handyman's link to sign in to the app, sent when Ben adds him; also
+ *                            the fixed copy the same invitation goes as by text
  *
  * Each is sent only while the customer's WhatsApp window is shut: inside it, the same meaning goes
  * as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's quick reply).
@@ -230,6 +235,15 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: "Good news, {{1}}'s taking your job and will be in touch shortly.",
     category: 'utility',
     variables: { '1': 'handyman' },
+  },
+  /**
+   * Ben has added a handyman: his first name and the link that signs him in to the app. The link
+   * runs out after seven days (`INVITE_LIFETIME_DAYS`); Ben sends a new one after that.
+   */
+  [HANDYMAN_INVITATION_TEMPLATE]: {
+    body: 'Hi {{1}}, Handy Services has invited you to take jobs as one of our handymen. Sign in on your phone with this link: {{2}}\nThe link works for 7 days.',
+    category: 'utility',
+    variables: { '1': 'name', '2': 'link' },
   },
   ben_missed_you_v2: {
     body: "Hi {{1}}, it's Ben from Handy Services. I tried to give you a ring just now about {{2}}. Reply here with a time that suits for a call, or send me a few photos or a quick video of the job and I'll get it priced up.",

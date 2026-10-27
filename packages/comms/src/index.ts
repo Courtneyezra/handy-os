@@ -145,6 +145,12 @@ export {
   type HandymanAssignedResult,
 } from './handyman-assigned-notice';
 export {
+  handymanInvitationWords,
+  sendHandymanInvitation,
+  type HandymanInvitation,
+  type InvitationSendResult,
+} from './handyman-invitation';
+export {
   HANDYMAN_NOTICE_TEMPLATE,
   isSafeHandymanNotice,
   notifyHandyman,

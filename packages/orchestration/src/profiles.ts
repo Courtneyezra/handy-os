@@ -22,6 +22,8 @@ export interface ContractorProfile {
   accreditations?: readonly string[];
   /** Where he sets out from. Without it he is matched on skills alone, whatever the distance. */
   base?: LatLng | null;
+  /** The postcode Ben gave for his base, kept for Ben to read. Null clears it; absent keeps what is held. */
+  basePostcode?: string | null;
   /** How far from his base he takes work, in miles. */
   radiusMiles: number;
   /** The business's rating of his work, 1 to 5; null or absent while nobody has rated him. */
@@ -67,6 +69,7 @@ export async function setContractorProfile(
     baseLongitude: base?.longitude ?? null,
     radiusMiles: input.radiusMiles,
     rating,
+    ...(input.basePostcode !== undefined ? { basePostcode: input.basePostcode?.trim() || null } : {}),
     ...(input.photoUrl !== undefined ? { photoUrl: input.photoUrl } : {}),
     ...(intro !== undefined ? { intro } : {}),
     updatedBy: input.by,

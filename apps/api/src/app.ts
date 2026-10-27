@@ -44,16 +44,27 @@ import {
   CloseHeldTurnRequest,
   isFounderSettingEditId,
   isUuid,
+  INVITATION_CLAIM_PATH,
+  InvitationClaimRequest,
+  InvitationClaimView,
   quoteLinkPath,
+  systemActor,
   type ApiResponse,
   type ApiRoute,
   type ApiRouteKey,
   type RefundReason,
+  type StagingAllowlist,
   reportFailure,
 } from '@handy-os/contracts';
 import { eraseParty } from '@handy-os/compliance';
 import { databaseReady, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
-import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
+import {
+  businessOfInvitationToken,
+  can,
+  claimInvitation,
+  PermissionDeniedError,
+  type Principal,
+} from '@handy-os/identity';
 import {
   requestOpeningBalances,
   sendBalanceNotices,
@@ -107,7 +118,16 @@ import {
   recordDayReceipt,
   requireReceiptObjects,
 } from './receipts';
-import { authenticateRequest, unauthenticated, type Auth } from './auth';
+import { authenticateRequest, credentialOf, unauthenticated, type Auth } from './auth';
+import {
+  addHandyman,
+  editHandyman,
+  HandymanNotFoundError,
+  HandymanRefusedError,
+  HandymanStoppedError,
+  inviteHandyman,
+  setHandymanActive,
+} from './handymen';
 import {
   commandFailure,
   postComplete,
@@ -239,6 +259,11 @@ export interface AppOptions {
    * environment chooses: Langfuse when `LANGFUSE_*` is set, else `HANDY_EVAL_RESULTS_DIR`, or none.
    */
   evalScoreboards?: ScoreboardSource | null;
+  /**
+   * Staging's allowlist: a handyman Ben adds may be given only these test addresses. Absent (outside
+   * staging), any.
+   */
+  stagingAllowlist?: StagingAllowlist;
 }
 
 /** What a route's read is handed: who is asking, their business's transaction, the path's parameters, the time. */
@@ -340,6 +365,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     payments,
     channels,
     evalScoreboards = scoreboardSourceFrom(process.env),
+    stagingAllowlist,
   } = options;
   assertRoutingConfigured();
   const app = new Hono<Env>();
@@ -374,6 +400,34 @@ export function createApp(options: AppOptions): Hono<Env> {
   }
 
   if (isMemoryObjectStore(photos)) mountObjectRoutes(app, photos);
+
+  // Apart from the routes too: the login claiming an invitation is nobody here until it has. The
+  // provider's session says which login; the invitation link's token says which business and which
+  // invitation, and is the whole of the claim's authority.
+  app.post(INVITATION_CLAIM_PATH, async (c) => {
+    const credential = credentialOf(c.req.raw);
+    const now = auth.now?.() ?? new Date();
+    const identity = credential && auth.provider ? await auth.provider.authenticate(credential) : null;
+    if (!identity || !(identity.expiresAt.getTime() > now.getTime())) return unauthenticated();
+    const body = InvitationClaimRequest.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'invalid');
+    const businessId = businessOfInvitationToken(body.data.token);
+    if (!businessId) return refuse(409, 'invitation_refused');
+    const outcome = await withBusiness(auth.db, { businessId }, (scope) =>
+      claimInvitation(
+        scope,
+        {
+          token: body.data.token,
+          provider: identity.provider,
+          subject: identity.subject,
+          by: systemActor('invitation-link'),
+        },
+        now,
+      ),
+    );
+    if (outcome === 'refused') return refuse(409, 'invitation_refused');
+    return c.json(InvitationClaimView.parse({ businessId }));
+  });
 
   app.use('/v1/*', async (c, next): Promise<Response | void> => {
     const principal = await authenticateRequest(auth, c.req.raw);
@@ -471,6 +525,67 @@ export function createApp(options: AppOptions): Hono<Env> {
         throw error;
       }
     });
+  }
+  {
+    // Ben's handymen: add one, change his details, invite him, stop or restart his work.
+    const handymenDeps = {
+      ...((delivery?.providers ?? providers) ? { providers: delivery?.providers ?? providers } : {}),
+      ...(delivery?.publicSiteOrigin ? { publicSiteOrigin: delivery.publicSiteOrigin } : {}),
+      ...(stagingAllowlist ? { stagingAllowlist } : {}),
+      ...(auth.now ? { now: auth.now } : {}),
+    };
+    const handymanRefusal = (error: unknown): Response | null => {
+      if (error instanceof HandymanRefusedError) return refuse(422, error.refusal);
+      if (error instanceof HandymanNotFoundError) return refuse(404, 'not_found');
+      if (error instanceof HandymanStoppedError) return refuse(409, 'handyman_stopped');
+      return null;
+    };
+    const commands = {
+      deskAddHandyman: (principal: Principal, _partyId: string | null, body: unknown) =>
+        addHandyman(auth.db, principal, API_ROUTES.deskAddHandyman.body.parse(body), handymenDeps),
+      deskEditHandyman: (principal: Principal, partyId: string | null, body: unknown) =>
+        editHandyman(
+          auth.db,
+          principal,
+          partyId!,
+          API_ROUTES.deskEditHandyman.body.parse(body),
+          handymenDeps,
+        ),
+      deskInviteHandyman: (principal: Principal, partyId: string | null, body: unknown) =>
+        inviteHandyman(
+          auth.db,
+          principal,
+          partyId!,
+          API_ROUTES.deskInviteHandyman.body.parse(body).channel,
+          handymenDeps,
+        ),
+      deskHandymanActive: (principal: Principal, partyId: string | null, body: unknown) =>
+        setHandymanActive(
+          auth.db,
+          principal,
+          partyId!,
+          API_ROUTES.deskHandymanActive.body.parse(body).active,
+          handymenDeps,
+        ),
+    } as const;
+    for (const key of Object.keys(commands) as (keyof typeof commands)[]) {
+      const route: ApiRoute = API_ROUTES[key];
+      app.post(route.path, async (c) => {
+        const principal = c.get('principal');
+        if (!route.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+        const partyId = key === 'deskAddHandyman' ? null : (c.req.param('partyId') ?? '');
+        if (partyId !== null && !isUuid(partyId)) return refuse(404, 'not_found');
+        const parsed = route.body!.safeParse(await c.req.json().catch(() => null));
+        if (!parsed.success) return refuse(400, 'invalid');
+        try {
+          return c.json(route.response.parse(await commands[key](principal, partyId, parsed.data)));
+        } catch (error) {
+          const refused = handymanRefusal(error);
+          if (refused) return refused;
+          throw error;
+        }
+      });
+    }
   }
   serve('deskDeadLetters', ({ scope }) => deadLetters(scope));
   serve('deskJobMoney', async ({ scope, params, now }) => {
@@ -685,7 +800,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
   );
-  serve('deskHandymen', ({ scope }) => deskHandymen(scope));
+  serve('deskHandymen', ({ scope, now }) => deskHandymen(scope, now));
   serve('handymanAvailability', ({ scope, principal, params, now }) =>
     handymanAvailability(scope, principal, params.partyId ?? '', now),
   );

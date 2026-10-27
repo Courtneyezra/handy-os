@@ -1,12 +1,46 @@
-import { randomUUID } from 'node:crypto';
-import { isUuid, LOGIN_PROVIDERS, type Actor, type LoginProvider } from '@handy-os/contracts';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  INVITATION_TOKEN_PATTERN,
+  isUuid,
+  LOGIN_PROVIDERS,
+  type Actor,
+  type HandymanLoginState,
+  type LoginProvider,
+} from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, gt, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 
 const { loginIdentities, parties } = schema;
 
 /** How long an invitation can be claimed for, unless the inviter says otherwise. */
 export const INVITE_LIFETIME_DAYS = 7;
+
+/** The characters of a token that name its business: a uuid's sixteen bytes, base64url. */
+const BUSINESS_CHARS = 22;
+/** The bytes of a token's random part: 128 bits. */
+const SECRET_BYTES = 16;
+
+/**
+ * A new invitation link's token: the business it belongs to, so a claim can be put in that
+ * business's scope before anything is read, and a random part that cannot be guessed. Only its
+ * hash is kept (`invite_token_hash`).
+ */
+export function newInvitationToken(businessId: string): string {
+  if (!isUuid(businessId))
+    throw new TypeError('an invitation belongs to a business: businessId must be a uuid');
+  const business = Buffer.from(businessId.replaceAll('-', ''), 'hex').toString('base64url');
+  return business + randomBytes(SECRET_BYTES).toString('base64url');
+}
+
+/** The business a token says it belongs to, or null when it is not a token at all. Proves nothing by itself. */
+export function businessOfInvitationToken(token: unknown): string | null {
+  if (typeof token !== 'string' || !INVITATION_TOKEN_PATTERN.test(token)) return null;
+  const hex = Buffer.from(token.slice(0, BUSINESS_CHARS), 'base64url').toString('hex');
+  const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return isUuid(id) ? id : null;
+}
+
+const tokenHash = (token: string): string => createHash('sha256').update(token).digest('hex');
 
 const isProvider = (value: unknown): value is LoginProvider =>
   (LOGIN_PROVIDERS as readonly unknown[]).includes(value);
@@ -51,8 +85,10 @@ export interface LoginInvitation {
 
 /**
  * Invite a person to sign in: the only way a new login comes to mean anyone here. It records an
- * unclaimed login identity for the party; the id it returns goes out with the provider's invitation
- * (`clerkInvitationMetadata`) and comes back when the invited person signs up (`claimLogin`).
+ * unclaimed login identity for the party. It is claimed one of two ways, once: the id it returns
+ * goes out with the provider's own invitation (`clerkInvitationMetadata`) and comes back when the
+ * invited person signs up (`claimLogin`), or the token it returns goes out as a link to their phone
+ * and is presented when they sign in with it (`claimInvitation`).
  *
  * It grants nothing by itself: what the person may do once signed in is their role assignments.
  */
@@ -60,13 +96,14 @@ export async function inviteLogin(
   scope: BusinessScope,
   invitation: LoginInvitation,
   now: Date = new Date(),
-): Promise<{ loginId: string; expiresAt: Date }> {
+): Promise<{ loginId: string; expiresAt: Date; token: string }> {
   checkProvider(invitation.provider);
   await requirePerson(scope, invitation.partyId);
   const expiresAt = invitation.expiresAt ?? new Date(now.getTime() + INVITE_LIFETIME_DAYS * 86_400_000);
   if (!(expiresAt.getTime() > now.getTime())) throw new TypeError('an invitation must expire in the future');
 
   const loginId = randomUUID();
+  const token = newInvitationToken(scope.businessId);
   await scope.tx.insert(loginIdentities).values({
     id: loginId,
     businessId: scope.businessId,
@@ -75,6 +112,7 @@ export async function inviteLogin(
     invitedBy: invitation.by,
     invitedAt: now,
     inviteExpiresAt: expiresAt,
+    inviteTokenHash: tokenHash(token),
   });
   await appendEvent(scope, {
     type: 'login.invited',
@@ -84,7 +122,7 @@ export async function inviteLogin(
     idempotencyKey: `login.invited:${loginId}`,
     partyId: invitation.partyId,
   });
-  return { loginId, expiresAt };
+  return { loginId, expiresAt, token };
 }
 
 export interface LoginClaim {
@@ -146,6 +184,45 @@ export async function claimLogin(
     partyId: row.partyId,
   });
   return 'linked';
+}
+
+export interface InvitationClaim {
+  /** The token from the invitation's link. */
+  token: string;
+  provider: LoginProvider;
+  /** The provider's id for the login that signed in with the link. */
+  subject: string;
+  by: Actor;
+}
+
+/**
+ * Bind the invitation a link was sent with to the login that signed in with it: the same claim as
+ * `claimLogin`, found by the link's token instead of the provider's pointer. A token that is not
+ * this business's, or names no invitation here, is refused like any other bad claim.
+ */
+export async function claimInvitation(
+  scope: BusinessScope,
+  claim: InvitationClaim,
+  now: Date = new Date(),
+): Promise<ClaimOutcome> {
+  checkProvider(claim.provider);
+  checkSubject(claim.subject);
+  if (businessOfInvitationToken(claim.token) !== scope.businessId) return 'refused';
+  const [row] = await scope.tx
+    .select({ id: loginIdentities.id })
+    .from(loginIdentities)
+    .where(
+      and(
+        eq(loginIdentities.businessId, scope.businessId),
+        eq(loginIdentities.inviteTokenHash, tokenHash(claim.token)),
+      ),
+    );
+  if (!row) return 'refused';
+  return claimLogin(
+    scope,
+    { loginId: row.id, provider: claim.provider, subject: claim.subject, by: claim.by },
+    now,
+  );
 }
 
 export interface LoginLink {
@@ -233,6 +310,80 @@ export async function revokeLogin(
     partyId: row.partyId,
   });
   return { revoked: true };
+}
+
+/**
+ * Withdraw a person's logins: every invitation not yet accepted, and with `linked` every login they
+ * sign in with too. Each is `revokeLogin`, so each is its own event. Answers how many went.
+ */
+export async function revokeLoginsOf(
+  scope: BusinessScope,
+  change: { partyId: string; by: Actor; linked: boolean },
+  now: Date = new Date(),
+): Promise<number> {
+  if (!isUuid(change.partyId)) return 0;
+  const live = await scope.tx
+    .select({ id: loginIdentities.id })
+    .from(loginIdentities)
+    .where(
+      and(
+        eq(loginIdentities.businessId, scope.businessId),
+        eq(loginIdentities.partyId, change.partyId),
+        isNull(loginIdentities.revokedAt),
+        ...(change.linked ? [] : [isNull(loginIdentities.subject)]),
+      ),
+    )
+    .orderBy(loginIdentities.id);
+  let revoked = 0;
+  for (const { id } of live)
+    if ((await revokeLogin(scope, { loginId: id, by: change.by }, now)).revoked) revoked += 1;
+  return revoked;
+}
+
+/**
+ * Where each person's sign-in stands (`HANDYMAN_LOGIN_STATES`): a live linked login is `signed_in`;
+ * else their newest unwithdrawn invitation is `invited` until it runs out, then `expired`; else `none`.
+ * `expiresAt` is the live invitation's end, null otherwise.
+ */
+export async function loginStates(
+  scope: BusinessScope,
+  partyIds: readonly string[],
+  now: Date = new Date(),
+): Promise<Map<string, { state: HandymanLoginState; expiresAt: Date | null }>> {
+  const states = new Map<string, { state: HandymanLoginState; expiresAt: Date | null }>();
+  for (const partyId of partyIds) states.set(partyId, { state: 'none', expiresAt: null });
+  if (!partyIds.length) return states;
+  const rows = await scope.tx
+    .select({
+      partyId: loginIdentities.partyId,
+      linkedAt: loginIdentities.linkedAt,
+      inviteExpiresAt: loginIdentities.inviteExpiresAt,
+    })
+    .from(loginIdentities)
+    .where(
+      and(
+        eq(loginIdentities.businessId, scope.businessId),
+        inArray(loginIdentities.partyId, [...partyIds]),
+        isNull(loginIdentities.revokedAt),
+      ),
+    )
+    .orderBy(desc(loginIdentities.invitedAt), desc(loginIdentities.id));
+  for (const row of rows) {
+    const held = states.get(row.partyId)!;
+    if (held.state === 'signed_in') continue;
+    if (row.linkedAt) {
+      states.set(row.partyId, { state: 'signed_in', expiresAt: null });
+      continue;
+    }
+    if (held.state !== 'none' || !row.inviteExpiresAt) continue;
+    states.set(
+      row.partyId,
+      row.inviteExpiresAt.getTime() > now.getTime()
+        ? { state: 'invited', expiresAt: row.inviteExpiresAt }
+        : { state: 'expired', expiresAt: null },
+    );
+  }
+  return states;
 }
 
 /**

@@ -6,10 +6,11 @@
  * everyone else the navigation and the routes are the ones their capabilities open: a screen a
  * person may not ask for is not there for them, as a link or as an address.
  */
-import { routeOpenTo, type ApiRouteKey, type MeView } from '@handy-os/contracts';
+import { joinTokenOf, routeOpenTo, type ApiRouteKey, type MeView } from '@handy-os/contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
-import { Redirect, Route, Switch } from 'wouter';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Redirect, Route, Switch, useLocation } from 'wouter';
+import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { createApiClient } from './api/client';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
 import { DeskErasure } from './screens/DeskErasure';
@@ -19,6 +20,7 @@ import { DeskException } from './screens/DeskException';
 import { DeskExceptions } from './screens/DeskExceptions';
 import { DeskAvailability, HandymanDays } from './screens/DeskAvailability';
 import { DeskHandymen } from './screens/DeskHandymen';
+import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
 import { FounderScoreboard } from './screens/FounderScoreboard';
@@ -54,9 +56,98 @@ export interface AppProps {
 
 export function App({ api }: AppProps) {
   const { session, SignIn } = useSessionSeam();
-  if (session.status === 'loading') return <Loading />;
-  if (session.status === 'signed_out') return <SignIn />;
-  return <SignedInApp session={session} api={api} />;
+  const [location, navigate] = useLocation();
+  // An invitation link is held on the device first, so it outlasts the provider's sign-up.
+  const [pending, setPending] = useState(() => {
+    const linked = joinTokenOf(location);
+    if (linked) rememberInvitation(linked);
+    return linked ?? pendingInvitation();
+  });
+  const [claimed, setClaimed] = useState<string | null>(null);
+  const signedIn = useMemo(
+    () =>
+      session.status === 'signed_in' && claimed && claimed !== session.businessId
+        ? { ...session, businessId: claimed }
+        : session,
+    [session, claimed],
+  );
+  if (signedIn.status === 'loading') return <Loading />;
+  if (signedIn.status === 'signed_out') return <SignIn />;
+  if (pending)
+    return (
+      <ClaimInvitation
+        token={pending}
+        session={signedIn}
+        api={api}
+        onClaimed={(businessId) => {
+          forgetInvitation();
+          void signedIn.rememberBusiness?.(businessId).catch(() => {});
+          setClaimed(businessId);
+          setPending(null);
+          navigate('/', { replace: true });
+        }}
+      />
+    );
+  return <SignedInApp session={signedIn} api={api} />;
+}
+
+/** Claim the invitation this device holds for the login now signed in, once. */
+function ClaimInvitation({
+  token,
+  session,
+  api,
+  onClaimed,
+}: {
+  token: string;
+  session: SignedIn;
+  api: AppProps['api'];
+  onClaimed: (businessId: string) => void;
+}) {
+  const [state, setState] = useState<'claiming' | 'refused' | 'failed'>('claiming');
+  const [attempt, setAttempt] = useState(0);
+  const asked = useRef(-1);
+  useEffect(() => {
+    if (asked.current === attempt) return;
+    asked.current = attempt;
+    void claimInvitation({ token, getToken: () => session.getToken(), ...api }).then((result) => {
+      if (result.outcome === 'claimed') return onClaimed(result.businessId);
+      if (result.outcome === 'refused') forgetInvitation();
+      setState(result.outcome);
+    });
+  }, [attempt, token, session, api, onClaimed]);
+
+  const signOut = (
+    <Button variant="ghost" onClick={() => void session.signOut()}>
+      Sign out
+    </Button>
+  );
+  if (state === 'claiming') return <Loading label="Accepting your invitation" />;
+  if (state === 'refused')
+    return (
+      <Notice title="This invitation can't be used" action={signOut}>
+        It may have run out or been used already. Ask Ben to send you a new one.
+      </Notice>
+    );
+  return (
+    <Notice
+      title="Your invitation could not be accepted just now"
+      action={
+        <div className="hs-row">
+          <Button
+            onClick={() => {
+              setState('claiming');
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </Button>
+          {signOut}
+        </div>
+      }
+    >
+      Check your connection and try again.
+    </Notice>
+  );
 }
 
 function SignedInApp({ session, api }: { session: SignedIn; api: AppProps['api'] }) {
@@ -210,6 +301,18 @@ function Screens({ me }: { me: MeView }) {
         {({ partyId }) => (
           <Gate me={me} route="deskHandymen">
             <DeskAvailability partyId={partyId} />
+          </Gate>
+        )}
+      </Route>
+      <Route path="/desk/handymen/new">
+        <Gate me={me} route="deskAddHandyman">
+          <DeskHandymanNew />
+        </Gate>
+      </Route>
+      <Route path="/desk/handymen/:partyId">
+        {({ partyId }) => (
+          <Gate me={me} route="deskHandymen">
+            <DeskHandymanPage partyId={partyId} />
           </Gate>
         )}
       </Route>

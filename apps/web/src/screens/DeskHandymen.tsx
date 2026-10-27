@@ -23,6 +23,7 @@ import { useNow } from '../lib/clock';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { DeskTabs } from './DeskTabs';
+import { baseWords, loginWords, tradesWords } from './handymanWords';
 
 export const CIS_STATUS_WORDS: Record<CisStatus, string> = {
   registered_net: 'Registered: 20% withheld from labour',
@@ -240,7 +241,7 @@ function PayoutRecipientForm({ person }: { person: DeskHandyman }) {
   );
 }
 
-function MaskedNumberForm({ person, spare }: { person: DeskHandyman; spare: readonly string[] }) {
+export function MaskedNumberForm({ person, spare }: { person: DeskHandyman; spare: readonly string[] }) {
   const record = usePost('deskHandymanMaskedNumber', { partyId: person.partyId }, ['deskHandymen']);
   const [heldNumber, setNumber] = useState(spare[0] ?? '');
   const number = spare.includes(heldNumber) ? heldNumber : (spare[0] ?? '');
@@ -317,7 +318,12 @@ function Handyman({ person, spare }: { person: DeskHandyman; spare: readonly str
         <Chip tone={person.stage === 'onboarded' ? 'g' : 's'}>
           {person.stage === 'onboarded' ? 'Onboarded' : 'Applied'}
         </Chip>
+        {!person.active && <Chip tone="a">Stopped</Chip>}
       </div>
+      <p className="hs-tiny">Sign-in: {loginWords(person.login)}</p>
+      {person.skills.length ? <p className="hs-tiny">Trades: {tradesWords(person.skills)}</p> : null}
+      {person.basePostcode ? <p className="hs-tiny">{baseWords(person)}</p> : null}
+      <Link href={`/desk/handymen/${person.partyId}`}>His details, sign-in and work</Link>
       <p className="hs-tiny hs-mut">Identity: {person.identityOnFile ? 'On file' : 'Not on file'}</p>
       <p className="hs-tiny hs-mut">
         Insurance: {person.insuranceOnFile ? 'On file' : 'Not on file'}
@@ -348,13 +354,13 @@ function Handyman({ person, spare }: { person: DeskHandyman; spare: readonly str
       )}
       {person.maskedNumber ? (
         <p className="hs-tiny">His number for customers: {phoneWords(person.maskedNumber)}</p>
-      ) : person.stage === 'onboarded' ? (
+      ) : person.stage === 'onboarded' && person.active ? (
         <p className="hs-tiny">
           <Chip tone="a">No masked number</Chip> His jobs are not masked until he has one.
         </p>
       ) : null}
       <Link href={`/desk/handymen/${person.partyId}/availability`}>Working days and days off</Link>
-      {person.stage === 'onboarded' && (
+      {person.stage === 'onboarded' && (person.active || person.maskedNumber) && (
         <details>
           <summary>
             {person.maskedNumber ? 'Change or take back his number' : 'Give him a masked number'}
@@ -383,7 +389,9 @@ export function DeskHandymen() {
 
   if (list.isPending) return <Loading label="Loading the handymen" />;
   if (list.isError) return <Failed what="the handymen" onRetry={() => void list.refetch()} />;
-  const { people, spareMaskedNumbers } = list.data;
+  const { spareMaskedNumbers } = list.data;
+  // Stopped handymen after the ones who can be offered work; otherwise as the API ordered them.
+  const people = [...list.data.people].sort((a, b) => Number(b.active) - Number(a.active));
 
   return (
     <div className="hs-stack hs-span">
@@ -392,6 +400,7 @@ export function DeskHandymen() {
         title="Handymen"
         about="Who can be offered work, the days each works, the number customers reach each on, and what the weekly run needs to pay each of them."
       />
+      <Link href="/desk/handymen/new">Add a handyman</Link>
       {people.length ? (
         <ul aria-label="Handymen" className="hs-stack">
           {people.map((person) => (

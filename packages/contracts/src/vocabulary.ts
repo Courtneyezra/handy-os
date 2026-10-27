@@ -367,6 +367,14 @@ export type JobCategory = (typeof JOB_CATEGORIES)[number];
 export const isJobCategory = (value: unknown): value is JobCategory =>
   (JOB_CATEGORIES as readonly unknown[]).includes(value);
 
+/**
+ * The trades a handyman is matched on: each job category as the matcher reads it, with `_minor`
+ * dropped (`jobNeeds` in @handy-os/orchestration). What Ben ticks when he adds a handyman.
+ */
+export const HANDYMAN_SKILLS: readonly string[] = [
+  ...new Set(JOB_CATEGORIES.map((category) => category.replace(/_minor$/, ''))),
+];
+
 /** What a SKU is: a piece of work with a list price, or a material on the price list at its cost. */
 export const SKU_KINDS = ['service', 'material'] as const;
 export type SkuKind = (typeof SKU_KINDS)[number];

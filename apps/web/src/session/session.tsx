@@ -15,6 +15,11 @@ export interface SignedIn {
   /** The credential for the next request, fresh each time: a session token lives for a minute. */
   getToken(): Promise<string | null>;
   signOut(): Promise<void>;
+  /**
+   * Keep the business an invitation just made this login part of, so the next sign-in names it. A
+   * claim like `businessId`; absent where the provider keeps nothing.
+   */
+  rememberBusiness?(businessId: string): Promise<void>;
 }
 
 export type Session = { status: 'loading' } | { status: 'signed_out' } | SignedIn;

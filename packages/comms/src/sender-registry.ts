@@ -124,6 +124,16 @@ export const SENDER_REGISTRY = {
     kind: 'transactional',
   },
   /**
+   * A new handyman's sign-in invitation, sent when Ben adds him or sends it again: a fixed line and
+   * the link (`HANDYMAN_INVITATION_TEMPLATE`).
+   */
+  'system.handyman_invitation': {
+    what: "a handyman's link to sign in to the app, sent when Ben invites him",
+    actor: { is: 'system', name: 'handyman_invitation' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
+  /**
    * The balance invoice. A do-not-contact does not bar it (ruling 214(b)): the bill for work done
    * still goes. The delivery plan, not this flag, keeps it to one channel after a stop (ruling 227).
    */
