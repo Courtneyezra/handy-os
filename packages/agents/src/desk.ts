@@ -3074,7 +3074,7 @@ export class Desk implements DeskLike {
 
     const summary = summarise(route, specialists);
     // 5. Guards, the repeat check and the length, with one retry to the composer.
-    const proposal = attachmentLine?.text === UNSURE_STOP_QUESTION ? undefined : scopingProposal(specialists);
+    const proposal = attachmentLine?.text === UNSURE_STOP_QUESTION ? null : scopingProposal(specialists);
     const proposedSubject = proposal?.nextQuestion?.subject ?? null;
     const proposedUnknowns = proposal?.nextQuestion?.subject === 'job' ? proposal.nextQuestion.unknowns : [];
     const lookedUp = specialists.flatMap((s) => s.factIds);
