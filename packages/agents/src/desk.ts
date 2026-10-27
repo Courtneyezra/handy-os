@@ -58,6 +58,7 @@ import {
   CALL_OFFER_NUDGE_LINE,
   FIXED_LINE_FOR,
   FIXED_LINE_ONLY,
+  NOT_CONVERGING_CARD,
   NOT_A_CUSTOMER_CARD,
   OPT_OUT_HOLD,
   RAISED_AGAIN,
@@ -137,6 +138,7 @@ import {
   photosWaitForOffer,
   pickLineText,
   offerAnswerOf,
+  pickedSlot,
   callOfferedAs,
   recordAskedAfterDecline,
   recordDeclined,
@@ -273,6 +275,8 @@ export interface DeskPage {
 export interface DeskNotice {
   kind: 'regulated_work';
   caseId: string;
+  /** The customer's turn that asked, which places the notice on its conversation and job. */
+  turnId: string;
   /** The regulated words that matched, which is what a person needs to decide whether to refer someone. */
   match: string;
   /** Whether the business's own line on it went to the customer on this turn. */
@@ -439,6 +443,8 @@ interface RunContext {
   offerAnswerLine: FixedLine | null;
   priceStatus?: FixedLine | null;
   voiceNoteLine?: FixedLine;
+  /** Ben's gas line, to go once after the lead's reply to the work asked for beside gas (ruling 254). */
+  gasLine?: FixedLine;
   /** The job the intake already opened for this conversation. Null, and the quoting lane looks it up. */
   jobId: string | null;
   /** The turn is the assigned handyman's unless the date picker answers it: no other lane runs. */
@@ -662,6 +668,19 @@ export class Desk implements DeskLike {
         recordDeclined(offer, at, 'callback handed to a person', turn.id);
         return { line: await this.line('callback_to_ben'), pending: null, note: why };
       };
+      // A time named in answer to the out-of-hours offer ("About 9?") is read against the morning
+      // it named: no slots were shown, so the offer holds none (golden conversation 130, ruling 252).
+      if (
+        (a.kind === 'another_time' || a.kind === 'later') &&
+        !offer.nowOffered &&
+        offer.morningOf &&
+        deps.acts
+      ) {
+        const t = await offerTimes(at, deps);
+        const morning = t.slots.filter((s) => morningSlot([s], offer.morningOf!));
+        const slot = pickedSlot(turn.body, morning, at);
+        if (slot) a = { kind: 'slot', slot };
+      }
       if (a.kind === 'another_time') return humanCallback('the requested call time needs a person');
       const timesAgain = async (why: string) => {
         const t = await offerTimes(at, deps);
@@ -1594,8 +1613,12 @@ export class Desk implements DeskLike {
       );
     }
 
+    // Gas beside work we do: the lead scopes the work, Ben's gas line goes once after its reply and
+    // he is told, nothing held (rulings 240, 254). Gas alone keeps the gas line below.
+    const gasBeside = gasSafety && !!this.deps.lead && !ctx.pickerOnly && asksBesideGas(classifiedRoute);
+    if (gasBeside) ctx.gasLine = await this.line('gas');
     // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
-    if (this.deps.lead && !gasSafety) {
+    if (this.deps.lead && (!gasSafety || gasBeside)) {
       if (turn.unopened?.includes('voice note'))
         ctx.voiceNoteLine = await this.line('voice_note_unavailable');
       const withVoiceFallback = async (result: DeskResult): Promise<DeskResult> =>
@@ -1749,7 +1772,31 @@ export class Desk implements DeskLike {
         calls.push(
           ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
         );
-      return withVoiceFallback(await this.leadTurn(file, turn, party, client, ctx, calls));
+      const led = await this.leadTurn(file, turn, party, client, ctx, calls);
+      // A price pressed for while the job still has no category after we have asked about it:
+      // scoping is not converging (PRD R12), so Ben has it whatever the lead made of the turn, and
+      // the lead's reply stands (golden conversation 111; ruling 273).
+      if (
+        led.decision !== 'hold' &&
+        !file.held.some((item) => item.reason.startsWith(NOT_CONVERGING_CARD)) &&
+        pricePressedOnUnknownJob(file, turn, classifiedRoute)
+      )
+        this.holdFor(
+          file,
+          'not_converging',
+          `${NOT_CONVERGING_CARD} a price asked for while the job is still not known`,
+          { turn, onTop: true },
+        );
+      if (gasBeside) {
+        const match = regulatedMatch(turn.body) ?? 'gas';
+        // The lead's reply did not carry it: the gas line goes alone, so the customer still hears it.
+        const answered = ctx.gasLine
+          ? await this.offerLineAlone(file, party, turn, ctx, ctx.gasLine, led)
+          : led;
+        await this.tellOfRegulatedWork(file, turn, match, !ctx.gasLine || answered.delivered);
+        return withVoiceFallback(answered);
+      }
+      return withVoiceFallback(led);
     }
 
     // A greeting carries no job intent, even if a model would infer an enquiry from it.
@@ -3898,12 +3945,16 @@ export class Desk implements DeskLike {
             : this.send(file, party, {
                 ...input,
                 runId: ctx.runId,
-                attachmentLine: ctx.voiceNoteLine,
+                attachmentLine: ctx.voiceNoteLine ?? ctx.gasLine,
                 lines: [],
                 factIds: [],
                 kbIds: [],
                 calls,
                 answers: messagesOf(turn),
+              }).then((sent) => {
+                // Ben's gas line goes once, after the first reply that went.
+                if (sent.ok && !ctx.voiceNoteLine) ctx.gasLine = undefined;
+                return sent;
               }),
         hold: (kind, why, onTop, proposal) => {
           const item = this.holdFor(file, kind, why, {
@@ -4036,10 +4087,13 @@ export class Desk implements DeskLike {
     | { ok: false; reason: string }
   > {
     const attachment = input.attachmentLine;
+    // A reply that already says the line as signed carries it: it is not said twice.
     if (attachment && !input.lines.some((line) => line.kind === attachment.kind))
       input = {
         ...input,
-        bubbles: [...input.bubbles, { text: attachment.text, gapMs: 0 }],
+        bubbles: input.bubbles.some((bubble) => bubble.text.includes(attachment.text))
+          ? input.bubbles
+          : [...input.bubbles, { text: attachment.text, gapMs: 0 }],
         lines: [...input.lines, attachment],
       };
     const receipt = this.receipts.get(input.runId);
@@ -4428,6 +4482,7 @@ export class Desk implements DeskLike {
         await this.deps.notify({
           kind: 'regulated_work',
           caseId: file.id,
+          turnId: turn.id,
           match,
           lineSent,
           at: this.now().toISOString(),
@@ -5084,6 +5139,33 @@ function gravestFixedLine<T extends HoldException>(raised: readonly T[]): T | nu
     raised.find((e) => FIXED_LINE_ONLY.has(e) && e !== 'regulated') ??
     raised.find((e) => e === 'regulated') ??
     null
+  );
+}
+
+/** A price or a cost asked for in the customer's own words. */
+const RE_PRICE_ASKED = /\b(?:how much|price|cost|ballpark|rough (?:idea|figure))\b/i;
+
+/**
+ * A price asked for on a case with no quote whose job still has no category, after we have already
+ * asked about it at least twice: what the job is has not been settled, and the customer is pressing.
+ */
+function pricePressedOnUnknownJob(file: CaseFile, turn: Turn, route: Route | null): boolean {
+  if (file.job.quoteRef || file.facts.some((f) => f.key === 'category' && f.value.trim())) return false;
+  if (!route?.exceptions.includes('money') && !RE_PRICE_ASKED.test(turn.body)) return false;
+  const asked = file.turns.filter(
+    (t) => t.direction === 'outbound' && t.id !== turn.id && /\?/.test(t.body),
+  ).length;
+  return asked >= 2;
+}
+
+/**
+ * Whether a gas turn also asks for work we do, as the router read its asks: an ask that is not the
+ * regulated work and names none ("the kitchen worktop replacing" beside "my gas hob disconnecting").
+ * That work is the lead's to scope, with Ben's gas line after its reply (ruling 254).
+ */
+function asksBesideGas(route: Route | null): boolean {
+  return !!route?.asks.some(
+    (ask) => ask.intent !== 'regulated_work' && !!ask.asked.trim() && !regulatedMatch(ask.asked),
   );
 }
 

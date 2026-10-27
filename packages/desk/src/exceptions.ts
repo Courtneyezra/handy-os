@@ -941,6 +941,47 @@ export const raiseNoBookableDates = (
   });
 
 /**
+ * The customer asked about gas or other regulated work: the business's line went (or no true line
+ * could), the conversation carries on, and Ben is told in case he wants to refer someone or there is
+ * other work worth having (rulings 240, 254). A notice that holds nothing (`held`, reason
+ * `regulated_work`), one per conversation.
+ */
+export const raiseRegulatedWork = (
+  scope: BusinessScope,
+  input: { conversationId: string; jobId: string | null; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    conversationId: input.conversationId,
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'regulated_work',
+    context: {},
+    key: exceptionKey.regulatedWork(input.conversationId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
+ * A booked customer called the job off: the message is the handyman's, as every message on a booked
+ * job is (rulings 274, 275), and Ben is told on a card that holds nothing, since a cancellation with a
+ * deposit paid is a refund and his (ruling 139). One per job.
+ */
+export const raiseBookingCancelled = (
+  scope: BusinessScope,
+  input: { conversationId: string; jobId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    conversationId: input.conversationId,
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'booking_cancelled',
+    context: {},
+    key: exceptionKey.bookingCancelled(input.jobId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
  * A receipt is checked once. One Ben has already resolved is not raised again by a later version.
  * Sent again with new figures while it is open, the open one takes them.
  */

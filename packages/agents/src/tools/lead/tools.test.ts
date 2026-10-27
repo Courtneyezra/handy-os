@@ -168,7 +168,7 @@ describe('the guards', () => {
     }
   });
 
-  it('lets a figure through only when read_quote read it on the turn, and a day only from the diary', async () => {
+  it('lets a figure through only when read_quote read it on the turn, and never names a day on a sent quote', async () => {
     const quoted = leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } });
     const ctx = toolContext(quoted, {
       ports: {
@@ -186,14 +186,37 @@ describe('the guards', () => {
     });
     const tools = configFor('quoted').tools;
     expect((await runLeadTool('read_quote', { quote_ref: null }, tools, ctx)).refused).toBeUndefined();
-    expect((await runLeadTool('propose_slots', { within: 'this_week' }, tools, ctx)).refused).toBeUndefined();
-    const reply = await runLeadTool(
+    const read = await runLeadTool('propose_slots', { within: 'this_week' }, tools, ctx);
+    expect(read.refused).toBeUndefined();
+    // A day is said as people say it, never as the diary's ISO date.
+    expect(JSON.stringify(read.result)).toContain('"say_as":"Thursday 22 October"');
+    // The day on a sent quote is picked on its link (ruling 12; golden conversation 143), even one the diary has.
+    const named = await runLeadTool(
       'send_message',
       { text: 'The tap line is £95 with a £25 deposit, and Thursday is free.', template: null },
       tools,
       ctx,
     );
+    expect(named.refused).toMatch(/picks their day on the quote link/);
+    const reply = await runLeadTool(
+      'send_message',
+      {
+        text: 'The tap line is £95 with a £25 deposit, and you can pick your day on the link.',
+        template: null,
+      },
+      tools,
+      ctx,
+    );
     expect(reply.refused).toBeUndefined();
+  });
+
+  it('names a day from the diary in a case still being scoped', async () => {
+    const ctx = toolContext(leadCase(), {
+      ports: { knowledge: () => [], proposeSlots: async () => [{ date: '2026-10-22', reason: null }] },
+    });
+    await runLeadTool('propose_slots', { within: 'this_week' }, ALL, ctx);
+    const sent = await runLeadTool('send_message', { text: 'Thursday is free.', template: null }, ALL, ctx);
+    expect(sent.refused).toBeUndefined();
   });
 
   it.each([
@@ -482,6 +505,35 @@ describe('the guards', () => {
       (await runLeadTool('send_message', { text: 'One? Two? Three?', template: null }, ALL, toolContext()))
         .refused,
     ).toMatch(/at most 2 questions/);
+  });
+
+  // The live sweep, 26 Oct 2026: two questions in one reply, a photo ask beside two more, and the
+  // postcode asked beside a first photo ask.
+  it('asks one question a reply, a photo ask beside one at most, and the postcode on its own', async () => {
+    const ask = async (text: string, c: LeadCase = leadCase()) =>
+      (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c))).refused;
+    expect(
+      await ask('Which edges need doing, just along the wall tiles?\n\nRoughly how long a run is it?'),
+    ).toMatch(/"Roughly how long a run is it\?" is a second question: one question a reply/);
+    expect(await ask('No problem. Is it just the one door, and is it an internal door?')).toBeUndefined();
+    expect(
+      await ask(
+        'If you can send a photo of the tap, that helps us price it.\n\nIs it a mixer, and is it leaking at the base?',
+      ),
+    ).toMatch(/a photo or video ask goes beside one short question at most/);
+    expect(
+      await ask('If you can send a photo of the tap, that helps us price it.\n\nIs it a mixer tap?'),
+    ).toBeUndefined();
+    const scoped = leadCase({
+      thread: thread(['customer', 'The kitchen tap drips, it is a mixer and I have the new one']),
+    });
+    expect(
+      await ask(
+        "Lovely. If you can send a photo of the tap, that helps us price it.\n\nWhat's the postcode for the job?",
+        scoped,
+      ),
+    ).toMatch(/ask for the postcode plainly and on its own/);
+    expect(await ask("Lovely, thanks.\n\nWhat's the postcode for the job?", scoped)).toBeUndefined();
   });
 
   it('records only fields the thread said, never a price, never from the agent’s own words', async () => {
@@ -852,6 +904,25 @@ describe('the guards', () => {
     const escalated = toolContext();
     escalated.effects.push({ kind: 'escalate', target: 'ben', reason: 'complaint', note: 'unhappy' });
     expect(await send("Sorry to hear that, I'll look into it 🙂", escalated)).toMatch(/serious message/);
+  });
+
+  // Ruling 271 (golden conversation 118): the honest no is said once Ben has the case to close.
+  it('says the honest no to work we do not take on only once Ben has the case', async () => {
+    const no = "A full re-roof isn't something we take on, sorry.";
+    const send = async (text: string, ctx = toolContext()) =>
+      (await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused;
+    expect(await send(no)).toMatch(/is a claim about the business/);
+    const withBen = () => {
+      const ctx = toolContext();
+      ctx.effects.push({ kind: 'escalate', target: 'ben', reason: 'other', note: 'a full re-roof' });
+      return ctx;
+    };
+    expect(await send(no, withBen())).toBeUndefined();
+    expect(await send("We don't do roofs, but the tap we can sort.", withBen())).toBeUndefined();
+    // The no carries nothing else about the business with it.
+    expect(await send(`${no} We're fully insured for smaller jobs.`, withBen())).toMatch(
+      /is a claim about the business/,
+    );
   });
 
   it('refuses an empty, one-character or wordless reply or bubble, and stages nothing', async () => {

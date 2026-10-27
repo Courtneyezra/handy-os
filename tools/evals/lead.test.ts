@@ -367,11 +367,10 @@ describe('the scoping suite binding', () => {
                 })),
               },
             },
-            // Call first (ruling 266): offered once the job is described, never on the first reply.
-            ...(n === 3 ? [{ name: 'offer_call', input: { when: 'now' } }] : []),
+            // One small, clear job gets no call offer (ruling 270).
             send(
               n === 3
-                ? 'Lovely, thanks.\n\nFancy a quick call?'
+                ? 'Lovely, thanks.'
                 : n === 5
                   ? 'Thanks, that is everything for the quote.'
                   : 'Thanks, noted.',
@@ -381,7 +380,7 @@ describe('the scoping suite binding', () => {
       },
     });
     const trial = await leadScopingAgent(() => client, tools)(f, { suite: 'scoping', ...run });
-    expect(trial.toolCalls.filter((c) => c.name === 'offer_call').map((c) => c.turn)).toEqual([2]);
+    expect(trial.toolCalls.filter((c) => c.name === 'offer_call')).toEqual([]);
     expect(Object.keys((trial.output as { fields: object }).fields).sort()).toEqual([
       'job_type',
       'postcode',

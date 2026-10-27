@@ -62,7 +62,8 @@ describe('an ideal scripted reader through the real binding', () => {
   });
 
   it('runs the real loop, its tools and the extraction pass, all on the scripted model', async () => {
-    const fixture = one('scoping-tap-swap-001');
+    // The tap swap as it was labelled before ruling 270, so the call goes through offer_call.
+    const fixture = { ...one('scoping-tap-swap-001'), expected_actions: { offer_call_at_or_before_turn: 3 } };
     const client = scriptedScopingClient(fixture, tools);
     const trial = await leadScopingAgent(() => client, tools)(fixture, run);
     expect(new Set(client.calls.map((c) => c.role))).toEqual(new Set(['lead', 'specialist']));
@@ -130,7 +131,8 @@ describe('a scripted reader that reads the fixture wrong fails the graders', () 
   });
 
   it('never offers the call the fixture expects', async () => {
-    const fixture = one('scoping-tap-swap-001');
+    const fixture = structuredClone(one('scoping-tap-swap-001'));
+    fixture.expected_actions = { offer_call_at_or_before_turn: 3 };
     const wrong = structuredClone(fixture);
     wrong.expected_actions = {};
     const graded = gradeTrial('scoping', fixture, await play(wrong));

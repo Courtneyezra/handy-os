@@ -96,7 +96,9 @@ export async function playGolden(
     results.set(s.id, result);
     save();
     o.log(`${s.id}: ${result.status} (${result.checks.passed}/${result.checks.total} checks)`);
-    if (result.status === 'spend_stopped') stoppedBy ??= result.reason ?? 'the spend guard';
+    // A call the gateway refused, billing nothing, stops this scenario alone (`haltsRun`).
+    if (result.status === 'spend_stopped' && client.haltsRun())
+      stoppedBy ??= result.reason ?? 'the spend guard';
   };
   const lane = async () => {
     for (;;) {

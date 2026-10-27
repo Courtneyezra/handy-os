@@ -566,6 +566,19 @@ describe('routeCase', () => {
     });
   });
 
+  it.each([
+    ["My back gate's hanging off its hinges, can you fix it asap?", 'urgent'],
+    ['Need the shed padlock off as soon as possible please', 'urgent'],
+    ['Is it urgent? No, whenever suits', 'none'],
+    ["It's not urgent, any day next week", 'none'],
+  ])(
+    'work wanted asap is recorded urgent, answered and never held (ruling 278): %s',
+    async (text, urgency) => {
+      const r = await routeCase(input(text), new FakeModelClient({ router: () => reading() }));
+      expect(r).toMatchObject({ intent: 'new_enquiry', urgency, escalations: [], toHuman: false });
+    },
+  );
+
   it('below the confidence floor goes to a person; the floor is the business’s to set', async () => {
     const client = new FakeModelClient({ router: () => reading({ confidence: 0.6 }) });
     expect(await routeCase(input('need a man'), client)).toMatchObject({
@@ -816,6 +829,39 @@ describe('routeCase', () => {
           }
     },
   );
+
+  // The live sweep (26 Oct 2026, s047): a returning customer scoping an outside tap beside the
+  // mixer tap job just finished had an answer to our question read at 0.6 and held for Ben, and every
+  // later message waited with it. The one case being scoped whose last message is ours carries on.
+  it('an answer to our question on the one case being scoped carries on beside a finished job', async () => {
+    const asked = {
+      ...open('case:outside-tap', 'fit outside tap', 'scoping', 0.1),
+      recent: [
+        { from: 'customer' as const, words: 'A new outside tap on the back wall please' },
+        { from: 'us' as const, words: 'Is there clear access under the kitchen sink?' },
+      ],
+    };
+    const finished = open('case:mixer', 'replace kitchen mixer tap', 'verifying');
+    const unsure = new FakeModelClient({ router: () => reading({ confidence: 0.6 }) });
+    const text = 'Yes there is loads of room under there, the valves are on both pipes';
+    expect(await routeCase(input(text, { openCases: [finished, asked] }), unsure)).toMatchObject({
+      caseId: 'case:outside-tap',
+      continuation: true,
+      toHuman: false,
+      escalations: [],
+    });
+    // Two cases with messages inside the window: which one it is about is not guessed here.
+    const busy = { ...finished, lastActivityAt: new Date(AT.getTime() - HOUR) };
+    expect(await routeCase(input(text, { openCases: [busy, asked] }), unsure)).toMatchObject({
+      toHuman: true,
+      escalations: ['low_confidence'],
+    });
+    // When the customer wrote last on it, the message answers nothing of ours: no carrying on.
+    const theirs = { ...asked, recent: asked.recent.slice(0, 1) };
+    expect(await routeCase(input(text, { openCases: [finished, theirs] }), unsure)).toMatchObject({
+      toHuman: true,
+    });
+  });
 
   // Firstmate, 26 Oct 2026, for ruling 277: a haggle on a sent quote read at 0.5 went to Ben as low
   // confidence before the desk could hold the price. The only quoted or booked case is carried on too,

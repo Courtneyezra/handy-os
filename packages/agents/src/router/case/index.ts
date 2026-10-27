@@ -44,6 +44,7 @@ import {
   ownCaseContinuation,
   isolatedElectricalFollowup,
   scopingContinuation,
+  wantedSoon,
   type CaseBelts,
 } from './belts';
 import { escalationsOf } from './escalate';
@@ -325,11 +326,14 @@ async function readRoute(
     toHuman,
     belts: customer ? belts : NO_BELTS,
   });
+  // Work wanted asap is urgent on the record, so Ben gets the card that holds nothing (ruling 278),
+  // and only there: it is attached, escalated and answered as the words would be without it.
+  const recorded = customer && urgency === 'none' && wantedSoon(input.text) ? 'urgent' : urgency;
   return {
     intent: routed,
     caseId: attached.caseId,
     attachment: attached.attachment,
-    urgency,
+    urgency: recorded,
     confidence,
     entities,
     toHuman,

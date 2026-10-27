@@ -85,9 +85,34 @@ export async function confirmPreference(
           conversationId === source.turn.conversationId &&
           Date.parse(file.callOffer.offeredAt) < source.turn.occurredAt.getTime(),
       );
+    // "Calls are allowed again" is true only of calls that were stopped: a first call request
+    // ("Could someone ring me?") had nothing to lift (the live sweep, 26 Oct 2026: s020, s051).
+    const [stopped] =
+      source.consentKind === 'consent' && source.consentScope === 'call'
+        ? await scope.tx
+            .select({ id: schema.consents.id })
+            .from(schema.consents)
+            .innerJoin(
+              schema.partyIdentifiers,
+              and(
+                eq(schema.partyIdentifiers.businessId, schema.consents.businessId),
+                eq(schema.partyIdentifiers.id, schema.consents.partyIdentifierId),
+              ),
+            )
+            .where(
+              and(
+                eq(schema.consents.businessId, scope.businessId),
+                eq(schema.partyIdentifiers.partyId, source.partyId),
+                eq(schema.consents.kind, 'opt_out'),
+                eq(schema.consents.scope, 'call'),
+              ),
+            )
+            .limit(1)
+        : [{ id: consentId }];
     return {
       ...source,
       answeredOffer,
+      neverStopped: !stopped,
       jobId: source.turn.jobId ?? jobId ?? (await conversationOf(scope, source.partyId))?.jobId ?? null,
       prior: await sendResultOf(scope, key),
       contact: await conversationControl(scope, source.turn.conversationId),
@@ -141,6 +166,7 @@ export async function confirmPreference(
     );
   if (input.prior) return receipt(input.prior);
   if (input.answeredOffer) return finish('skipped', 'call_offer_answered');
+  if (input.neverStopped) return finish('skipped', 'calls_never_stopped');
   const currentJobId = input.jobId;
   const guard = stop
     ? (scope: BusinessScope) => claim.assertCurrent(scope)

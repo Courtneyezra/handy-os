@@ -37,14 +37,37 @@ const BESIDE_YES = new Set([
 ]);
 
 /**
- * Whether a message is a clear yes to a stop's one question (ruling 277): a yes word with nothing
- * beside it but "please", "ok" or thanks ("Yes", "Yes please", "Ok yes", "Yeah thanks 👍"), or just
- * "please do". Read in code, never by a model; anything else, "no" and "not" among it, is not a yes.
+ * A yes word with nothing beside it but "please", "ok" or thanks ("Yes", "Yes please", "Ok yes",
+ * "Yeah thanks 👍"), or just "please do": a message that says nothing else, so no reading of how the
+ * customer wants to be contacted is needed.
  */
-export function isClearYes(text: string | null | undefined): boolean {
+export function isBareYes(text: string | null | undefined): boolean {
   const words = wordsOf(text);
   if (words.join(' ') === 'please do') return true;
   return words.some((word) => YES.has(word)) && words.every((word) => YES.has(word) || BESIDE_YES.has(word));
+}
+
+/** Words that take back or qualify a yes: a message with one of them is never a clear yes. */
+const NOT_YES =
+  /\b(?:no|nope|nah|not|never|stop|stopped|unsubscribe|but|although|though|later|leave|alone|cancel|maybe)\b|n't\b|\bdont\b/;
+
+/**
+ * Whether a message is a clear yes to a stop's one question (ruling 277): a bare yes (`isBareYes`),
+ * or one that opens with that yes and goes on only to say so in more words ("Yes please, I would
+ * very much like to continue. Apologies again for the confusion.", the sweep's live run, 26 Oct
+ * 2026, which went unanswered as no yes). Read in code, never by a model; a question, or "no",
+ * "not", "but" or "stop" anywhere in it, is not a yes.
+ */
+export function isClearYes(text: string | null | undefined): boolean {
+  if (isBareYes(text)) return true;
+  const words = wordsOf(text);
+  const opening = words.findIndex((word) => !BESIDE_YES.has(word));
+  return (
+    opening !== -1 &&
+    YES.has(words[opening]!) &&
+    !(text ?? '').includes('?') &&
+    !NOT_YES.test(words.join(' '))
+  );
 }
 
 const THANKS = new Set([

@@ -28,12 +28,18 @@ import {
 } from '@handy-os/contracts';
 import { gate, reopenGate, type GateFieldRule, type GateResult as GateVerdict } from '@handy-os/domain';
 import {
+  RE_AFFIRMS,
+  angerMatch,
   closeCaseGateReopen,
   closeFile,
+  carriedLocation,
+  fullPostcodeIn,
+  startFromPerson,
   quoterReopensSpent,
   reopenCaseGate,
   render,
   sentencesOf,
+  stressMatch,
   nextCallMorning,
   recordOffer,
   setStage,
@@ -55,6 +61,7 @@ import type { ModelClient } from '../models/shape';
 import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
 import { gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
 import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
+import { confirmSameAddress } from '../scoping-tools';
 
 /** What the desk is handed to run the lead agent. Absent, the desk runs its own pipeline. */
 export interface LeadDeskDeps {
@@ -66,6 +73,11 @@ export interface LeadDeskDeps {
    * Absent, the conversation's own reading stands.
    */
   enrich?(file: CaseFile, leadCase: LeadCase): Promise<LeadCase> | LeadCase;
+  /**
+   * The newest full postcode of this customer's earlier jobs, with the case it was on, or null: what a
+   * yes to "same address as last time?" copies in (answer 224). Never shown to a model (answer 220).
+   */
+  earlierLocation?(file: CaseFile): Promise<{ postcode: string; caseId: string } | null>;
   /**
    * The case passed the gate (WP4) and is ready to quote: the quote agent's to draft (WP5). Absent,
    * Ben is asked to draft it, so a ready case never waits on nobody. The draft it made, when it made
@@ -318,6 +330,45 @@ async function closeNotServiceable(
 }
 
 /** Run the lead agent on one turn of the conversation. Never throws for the model: a failed turn is held. */
+/**
+ * A returning customer's yes to the lead's own "same address as last time?" (answers 220 and 224,
+ * golden conversation 140): their earlier job's postcode is carried onto this case as the Person
+ * context's location, never shown to a model or spoken back, and the yes copies it into the job as
+ * the Scoping lane's `confirmSameAddress` does. Only a turn whose own words affirm, answering the
+ * last thing we sent, on a case with no postcode of its own.
+ */
+async function confirmedSameAddress(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  lead: LeadDeskDeps,
+  hooks: DeskHooks,
+): Promise<void> {
+  if (!lead.earlierLocation || fullPostcodeIn(file.job.location)) return;
+  if (!RE_AFFIRMS.test(turn.body) || /\b(?:no|not|different|new address|moved)\b/i.test(turn.body)) return;
+  const at = file.turns.findIndex((t) => t.id === turn.id);
+  const asked = file.turns
+    .slice(0, at < 0 ? file.turns.length : at)
+    .findLast((t) => t.direction === 'outbound');
+  if (!asked || !/\bsame address\b[^?\n]*\?/i.test(asked.body)) return;
+  if (!carriedLocation(file)) {
+    const earlier = await lead.earlierLocation(file);
+    if (!earlier) return;
+    startFromPerson(
+      file,
+      {
+        personId: party.personId,
+        viaKey: party.canonical,
+        viaChannel: turn.channel,
+        items: [{ kind: 'location', ref: earlier.caseId, label: earlier.postcode, status: null, at: null }],
+      },
+      hooks.fileDeps,
+    );
+  }
+  const rec = confirmSameAddress(file, turn, 'agent:lead', hooks.fileDeps);
+  if (!rec.ok) hooks.log(`lead agent: the same-address confirmation was not written (${rec.reason})`);
+}
+
 export async function leadDeskTurn(
   file: CaseFile,
   turn: Turn,
@@ -328,6 +379,7 @@ export async function leadDeskTurn(
 ): Promise<LeadDeskOutcome> {
   const scopedAt = file.benMarkedScoped?.at;
   const factsSince = file.facts.length;
+  if (trigger === 'inbound') await confirmedSameAddress(file, turn, party, lead, hooks);
   const read = leadCaseOf(file, turn, party, {
     now: hooks.now,
     jobId: hooks.jobId,
@@ -589,6 +641,42 @@ export async function leadDeskTurn(
   const first = await apply(result, leadCase);
   let held = first.held;
   let undrafted = first.undrafted;
+  // A sent quote whose diary has no day to give is Ben's to fill (golden conversation 143), whether or
+  // not the agent escalated it: an item beside the reply, once a conversation. Before the quote the
+  // day is chosen when it is accepted, so nothing is his.
+  const noDays =
+    leadCase.state === 'quoted' &&
+    result.toolCalls.some((call) => {
+      const slots = (call.result as { slots?: unknown } | null)?.slots;
+      return call.name === 'propose_slots' && !call.refused && Array.isArray(slots) && !slots.length;
+    });
+  if (
+    noDays &&
+    !result.effects.some((e) => e.kind === 'escalate' && e.target === 'ben') &&
+    !file.held.some((item) => item.reason.includes('to ben, no_dates:'))
+  ) {
+    hooks.hold('lead_escalation', 'to ben, no_dates: the diary has no day to offer this job');
+    held = true;
+  }
+  // Stress or anger in the customer's own words is Ben's to see (ruling 238), on an item beside the
+  // reply, whether or not the agent escalated it (the live golden 153: "I'm panicking" was scoped
+  // and never reached him). Once a conversation: an item already open for it stands.
+  const feeling =
+    trigger === 'inbound'
+      ? stressMatch(turn.body)
+        ? 'stress'
+        : angerMatch(turn.body)
+          ? 'anger'
+          : null
+      : null;
+  if (
+    feeling &&
+    !result.effects.some((e) => e.kind === 'escalate' && e.target === 'ben') &&
+    !file.held.some((item) => item.reason.includes(`to ben, ${feeling}:`))
+  ) {
+    hooks.hold('lead_escalation', `to ben, ${feeling}: the customer's words carry ${feeling} (ruling 238)`);
+    held = true;
+  }
   if (first.reopened) {
     // The reply that pass staged said the quote would follow; the case is scoping again, so the
     // agent runs once more on it and asks the quoter's questions instead. Nothing has been sent.
@@ -664,9 +752,10 @@ export async function leadDeskTurn(
     !result.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
     RE_QUOTE_PROMISE.test(result.reply.text);
   const corrected = undrafted || unbacked ? withoutQuotePromise(result.reply.text) : result.reply.text;
+  // A promise nobody can be offered to keep is put off in the business's voice (ruling 269).
   const text =
     uncovered && RE_QUOTE_PROMISE.test(result.reply.text)
-      ? [corrected, "I'll come back to you."].filter(Boolean).join('\n\n')
+      ? [corrected, "We'll come back to you."].filter(Boolean).join('\n\n')
       : corrected;
   if (!template && !text) {
     const why =

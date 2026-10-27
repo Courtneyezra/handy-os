@@ -26,6 +26,19 @@ export function dateChangeMatch(text: string): string | null {
   return m ? m[0] : null;
 }
 
+/**
+ * A customer calling a booked job off: "I need to cancel", "call it off", "we no longer need it doing".
+ * Not a date change ("cancel Tuesday and do Thursday" is one, read by `dateChangeMatch` first).
+ */
+export const RE_CANCELLATION =
+  /\b(?:cancel(?:l?ing|l?ed|lation|s)?|call (?:it|the (?:job|booking|visit)) off|(?:no longer|don'?t|do not) need (?:it|the (?:job|work|visit)|you)(?: (?:doing|done|to come|coming))?(?: any ?more)?(?=[\s.,!?]|$))/i;
+
+export function cancellationMatch(text: string): string | null {
+  if (dateChangeMatch(text)) return null;
+  const m = RE_CANCELLATION.exec(text);
+  return m ? m[0] : null;
+}
+
 /** A question about dates or timing, so the scheduling specialist runs even when the router missed the subject. */
 export const RE_DATE_QUESTION =
   /\b(?:when (?:can|could|will|would|are|do|is|were) (?:you|ben|someone|we|it|the)|how (?:soon|quickly)|how long (?:until|before)|what (?:dates?|days?)|which (?:dates?|days?)|any (?:dates?|days?|availability|slots?)|lead[- ]?time|what (?:day|date) (?:is|are|was|were)|what time (?:are|will|is|would|do) (?:you|ben|someone|they|he|the) (?:arriv\w*|coming|get(?:ting)? here|be here|turn(?:ing)? up))\b/i;

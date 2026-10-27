@@ -841,6 +841,34 @@ it.each(['sms', 'email'] as const)(
   },
 );
 
+// The live sweep, 26 Oct 2026 (s020, s051): "Could someone ring me?" got "calls are allowed again".
+it('confirms a call request only when calls were stopped before', async () => {
+  const first = await inbound('whatsapp', 'Please call me now.');
+  await withBusiness(db.db, business, (scope) =>
+    recordClassifiedOptOut(scope, {
+      partyId: first.partyId,
+      turnIds: [first.turnId],
+      kind: 'calls_allowed',
+      at: now(),
+    }),
+  );
+  expect(await flushConfirmation(first.turnId)).toMatchObject({
+    outcome: 'skipped',
+    reason: 'calls_never_stopped',
+  });
+  const textOnly = await inbound('whatsapp', 'Text only please.');
+  const later = await inbound('whatsapp', 'Actually, please call me now.', textOnly.phone);
+  for (const [source, kind] of [
+    [textOnly, 'call_only'],
+    [later, 'calls_allowed'],
+  ] as const)
+    await withBusiness(db.db, business, (scope) =>
+      recordClassifiedOptOut(scope, { partyId: source.partyId, turnIds: [source.turnId], kind, at: now() }),
+    );
+  expect(await flushConfirmation(later.turnId)).toMatchObject({ outcome: 'sent' });
+  expect(sentTo(textOnly.phone).at(-1)).toBe(PREFERENCE_CONFIRMATIONS.calls_allowed);
+});
+
 it('confirmation obligation rolls back with CALL recording', async () => {
   const source = await inbound('whatsapp', 'Please use text.');
   await expect(

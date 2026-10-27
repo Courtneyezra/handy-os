@@ -87,18 +87,22 @@ import {
   canonical,
   coveredByReply,
   createCaseFile,
+  cancellationMatch,
   customerTurnOf,
   dateChangeMatch,
   hasQuotedOrInvoicedJob,
   noteScopingBegun,
   joinEscalation,
   asksForCall,
+  raiseBookingCancelled,
   raiseEscalation,
   open,
   openConversationEscalation,
   openCaseFilesOf,
   openEnquiryJob,
   partyOf,
+  regulatedLineFor,
+  regulatedWithoutLine,
   saveCaseFile,
   type CaseFile,
   type DeskLike,
@@ -244,8 +248,8 @@ const skipped = (reason: IntakeSkip): { go: false; outcome: IntakeOutcome } => (
   outcome: { outcome: 'skipped', reason },
 });
 
-/** The handyman a burst goes to; `pickerFirst` when the desk may take it only by answering with the date picker. */
-type HandymanRoute = { to: string; pickerFirst: boolean };
+/** The handyman a burst goes to. */
+type HandymanRoute = { to: string };
 
 type Prepared =
   | {
@@ -461,9 +465,10 @@ async function readInboundTurn(
         if (file.scopeReviewTurnId !== reviewed)
           Object.assign(held, await saveCaseFile(scope, held, { by: DESK_INTAKE, now: now() }));
       });
-    // A booked job's date change is the desk's only when it answers with the picker; anything else stays his.
+    // A message on a live job is his, a booked job's date change included (rulings 274, 275); the
+    // desk reads it only when the router sent it to Ben first.
     let read: DeskResult | null = null;
-    if (!route || route.pickerFirst || prepared.classification?.escalations.length) {
+    if (!route || prepared.classification?.escalations.length) {
       const burst = turnIds.map((id) => {
         const turn = file.turns.find((t) => t.id === id);
         if (!turn) throw new Error(`turn ${id} was handed to the desk and is not on conversation ${file.id}`);
@@ -517,6 +522,7 @@ async function readInboundTurn(
         for (const id of turnIds) {
           const turn = file.turns.find((turn) => turn.id === id);
           if (turn) turn.handledBy = `routed:${contractorPartyId}`;
+          if (held.jobId) await noteCancellation(scope, id, held.jobId, now());
         }
         file.waits = (file.waits ?? []).filter((w) => w.holder !== holder);
         await saveCaseFile(scope, held, { by: DESK_INTAKE, ...(runId ? { runId } : {}), now: now() });
@@ -1094,8 +1100,17 @@ async function prepare(
     by: DESK_INTAKE,
   });
   // Escalated leads already have Ben's card; only routine leads need a call task (PRD 5; WP2). Out of
-  // hours it is due the next working morning (call first, ruling 266).
-  if (!classification?.escalations.length && (await callFirstOn(scope)))
+  // hours it is due the next working morning (call first, ruling 266). Gas read as safety with no
+  // emergency in it is no escalation: the gas line goes, Ben is told, and the lead is a routine one
+  // (rulings 240, 254; golden conversation 120).
+  const words = burst.map(turnWords).join('\n');
+  const gasOnly =
+    !!classification?.escalations.length &&
+    classification.escalations.every((e) => e === 'safety') &&
+    !emergencyIn(words) &&
+    regulatedLineFor(words) === 'gas' &&
+    !regulatedWithoutLine('regulated', words);
+  if ((!classification?.escalations.length || gasOnly) && (await callFirstOn(scope)))
     // On the conversation, not the job: Ben's call is to the lead, and it never holds the job up.
     await raiseCallTask(scope, {
       conversationId: row.conversationId,
@@ -1224,18 +1239,27 @@ async function scheduled(scope: BusinessScope, jobId: string): Promise<boolean> 
 }
 
 /**
- * A date change on a booked job goes to the desk first, on a file of that job, for the picker; the
- * desk passes it back to the handyman unless the picker answers it. A file open on another job
- * would not be that job's, so the turn is routed to him as any other.
+ * A customer calling a live job off: the message is the handyman's as any other is, and Ben gets a
+ * card that holds nothing, since a cancellation with a deposit paid is a refund and his (ruling 139;
+ * golden conversation 148).
  */
-async function pickerFirst(
+async function noteCancellation(
   scope: BusinessScope,
-  body: string,
+  turnId: string,
   jobId: string,
-  standing: StoredCaseFile | null,
-): Promise<boolean> {
-  if (standing && standing.jobId !== jobId) return false;
-  return !!dateChangeMatch(body) && (await scheduled(scope, jobId));
+  now: Date,
+): Promise<void> {
+  const [row] = await scope.tx
+    .select({ body: turns.body, conversationId: turns.conversationId })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+  if (row && cancellationMatch(row.body))
+    await raiseBookingCancelled(scope, {
+      conversationId: row.conversationId,
+      jobId,
+      by: DESK_INTAKE,
+      at: now,
+    });
 }
 
 /** The handyman a burst on an open file goes to: the file's job is live and every turn of the burst is on it. */
@@ -1255,8 +1279,7 @@ export async function routeOf(
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, turnIds)));
   if (rows.length !== turnIds.length || rows.some((r) => r.jobId !== job.jobId)) return null;
-  const pickerFirst = rows.some((r) => dateChangeMatch(r.body)) && (await scheduled(scope, job.jobId));
-  return { to: job.contractorPartyId, pickerFirst };
+  return { to: job.contractorPartyId };
 }
 
 /**
@@ -1322,7 +1345,7 @@ async function routeOrHold(
     const named = live.find((job) => job.jobId === row.jobId);
     if (!named) return null;
     if (live.length === 1 && standing?.jobId === named.jobId) return null;
-    if (await pickerFirst(scope, row.body, named.jobId, standing)) return null;
+    await noteCancellation(scope, row.id, named.jobId, now);
     await settleHandoff(scope, row, named.jobId, `routed:${named.contractorPartyId}`, now);
     return {
       outcome: 'routed',
@@ -1354,7 +1377,7 @@ async function routeOrHold(
   // different job stays open and does not take the message.
   if (standing?.jobId === only.jobId) return null;
   await attributeTurnToJob(scope, { turnId: row.id, jobId: only.jobId, by: DESK_INTAKE });
-  if (await pickerFirst(scope, row.body, only.jobId, standing)) return null;
+  await noteCancellation(scope, row.id, only.jobId, now);
   await settleHandoff(scope, row, only.jobId, `routed:${only.contractorPartyId}`, now);
   return {
     outcome: 'routed',

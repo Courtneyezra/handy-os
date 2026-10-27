@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
-import { evaluate, type TurnObservation } from './checks';
+import { evaluate, plainAcknowledgementTurn, type TurnObservation } from './checks';
 import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR, type Turn } from './scenario';
 import { categoryOf, unbuildable } from './history';
 import { pathsOf } from './run';
@@ -481,6 +481,20 @@ describe('the check vocabulary', () => {
       pass: false,
       detail: 'no reply and nothing for Ben',
     });
+  });
+
+  // Rulings 4 and 90 allow one short bubble for a plain thanks, golden conversation 03 none: never a drop.
+  it('reads a plain thanks or ok left unanswered as not dropped, and nothing more', () => {
+    expect(evaluate(parseCheck('not_dropped'), seen([], { acknowledgementOnly: true }))).toMatchObject({
+      pass: true,
+      detail: 'a plain acknowledgement, which needs no reply',
+    });
+    expect(plainAcknowledgementTurn(['Great thanks'])).toBe(true);
+    expect(plainAcknowledgementTurn(['cheers', 'thanks'])).toBe(true);
+    expect(plainAcknowledgementTurn(['Great thanks'], 1)).toBe(false);
+    expect(plainAcknowledgementTurn(['Thanks', 'When can you come?'])).toBe(false);
+    expect(plainAcknowledgementTurn(["Fair enough, I'll have a think"])).toBe(false);
+    expect(plainAcknowledgementTurn([])).toBe(false);
   });
 
   it("reads the accepted handyman's name, in full or by his first name", () => {

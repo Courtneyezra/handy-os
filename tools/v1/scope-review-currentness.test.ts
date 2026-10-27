@@ -750,222 +750,182 @@ it.each(explainedCases)('restricted processed scope review: $mode $words $varian
   ).toHaveLength(mode === 'blocked' ? 1 : 0);
 });
 
+// A booked job's desk file no longer opens a fresh one for a date change: the change goes to the
+// handyman like anything else on the booked job (rulings 274, 275), so every message here lands on it.
 it.each([
-  { words: 'Thanks', fresh: false },
-  { words: 'The wall is tiled, not plaster', fresh: false },
-  { words: 'Thanks', fresh: true },
-  { words: 'The wall is tiled, not plaster', fresh: true },
-  { words: 'Please change the date of my visit. The wall is tiled, not plaster', fresh: true, hint: null },
-  {
-    words: 'Please change the date of my visit. The wall is tiled, not plaster',
-    fresh: true,
-    hint: undefined,
-  },
-])(
-  'booked direct handoff records coverage and preserves material fences: $words fresh=$fresh',
-  async (entry) => {
-    await reset();
-    const { words, fresh } = entry;
-    const combined = words.startsWith('Please change');
-    const business = seeded.first;
-    const now = () => NOW;
-    const providers = createFakeProviders();
-    const payments = createFakePaymentProvider({ now });
-    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
-    const quoted = await seedQuoteFixture(t.db, business, { handyman });
-    const routes = createQuotePageRoutes({
-      db: t.db,
-      payments,
-      documents: createFakeDocumentStore(),
-      paymentWebhookSecretFor: () => 'synthetic-secret',
-      publicBaseUrl: 'https://api.example.invalid',
-      webBaseUrl: 'https://web.example.invalid',
-      now,
+  { words: 'Thanks' },
+  { words: 'The wall is tiled, not plaster' },
+  { words: 'Please change the date of my visit. The wall is tiled, not plaster', hint: null },
+  { words: 'Please change the date of my visit. The wall is tiled, not plaster', hint: undefined },
+])('booked direct handoff records coverage and preserves material fences: $words', async (entry) => {
+  await reset();
+  const { words } = entry;
+  const combined = words.startsWith('Please change');
+  const business = seeded.first;
+  const now = () => NOW;
+  const providers = createFakeProviders();
+  const payments = createFakePaymentProvider({ now });
+  const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+  const quoted = await seedQuoteFixture(t.db, business, { handyman });
+  const routes = createQuotePageRoutes({
+    db: t.db,
+    payments,
+    documents: createFakeDocumentStore(),
+    paymentWebhookSecretFor: () => 'synthetic-secret',
+    publicBaseUrl: 'https://api.example.invalid',
+    webBaseUrl: 'https://web.example.invalid',
+    now,
+  });
+  const checkout = await routes(
+    new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.checkout.replace(':token', quoted.token)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' }),
+    }),
+  );
+  expect(checkout.status).toBe(200);
+  const reference = ((await checkout.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
+  payments.settlePayment(reference, NOW);
+  const signed = payments.webhookFor(reference, 'synthetic-secret', NOW);
+  const paid = await routes(
+    new Request(`https://api.example.invalid/webhooks/payments/${business.businessId}`, {
+      method: 'POST',
+      body: signed.rawBody,
+      headers: { [PAYMENT_SIGNATURE_HEADER]: signed.signature },
+    }),
+  );
+  expect(await paid.json()).toEqual({ ok: true, outcome: 'booked' });
+  const stored = await withBusiness(t.db, business, async (scope) => {
+    const base = (await loadCaseFile(scope, business.caseFileId))!;
+    const file = structuredClone(base.file);
+    file.id = randomUUID();
+    file.stage = 'booked';
+    file.job.quoteRef = quoted.quoteId;
+    for (const turn of file.turns) turn.handledBy = 'synthetic-history';
+    await linkConversationJob(scope, {
+      conversationId: business.conversationId,
+      jobId: quoted.jobId,
+      by: partyActor(business.parties.operator),
     });
-    const checkout = await routes(
-      new Request(
-        `https://api.example.invalid${QUOTE_PAGE_ROUTES.checkout.replace(':token', quoted.token)}`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' }),
-        },
-      ),
-    );
-    expect(checkout.status).toBe(200);
-    const reference = ((await checkout.json()) as { payUrl: string }).payUrl.split('/').at(-1)!;
-    payments.settlePayment(reference, NOW);
-    const signed = payments.webhookFor(reference, 'synthetic-secret', NOW);
-    const paid = await routes(
-      new Request(`https://api.example.invalid/webhooks/payments/${business.businessId}`, {
-        method: 'POST',
-        body: signed.rawBody,
-        headers: { [PAYMENT_SIGNATURE_HEADER]: signed.signature },
-      }),
-    );
-    expect(await paid.json()).toEqual({ ok: true, outcome: 'booked' });
-    const stored = await withBusiness(t.db, business, async (scope) => {
-      const base = (await loadCaseFile(scope, business.caseFileId))!;
-      const file = structuredClone(base.file);
-      file.id = randomUUID();
-      // Booked cases remain routable; a completed desk file exercises fresh-case intake.
-      file.stage = fresh ? 'done' : 'booked';
-      file.job.quoteRef = quoted.quoteId;
-      for (const turn of file.turns) turn.handledBy = 'synthetic-history';
-      await linkConversationJob(scope, {
-        conversationId: business.conversationId,
-        jobId: quoted.jobId,
-        by: partyActor(business.parties.operator),
-      });
-      return createCaseFile(scope, {
-        file,
-        conversationId: business.conversationId,
-        jobId: quoted.jobId,
-        partyId: business.parties.customer,
-        by: partyActor(business.parties.operator),
-      });
+    return createCaseFile(scope, {
+      file,
+      conversationId: business.conversationId,
+      jobId: quoted.jobId,
+      partyId: business.parties.customer,
+      by: partyActor(business.parties.operator),
     });
-    let target = stored;
-    if (fresh) {
-      const dateRequest = await receiveMessage(
+  });
+  const target = stored;
+  const history = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId));
+  const arrive = async () => {
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(
         t.db,
         business,
-        {
-          channel: 'whatsapp',
-          from: business.customerPhone,
-          to: business.businessPhone,
-          body: 'Please change the date of my visit.',
-          providerMessageId: randomUUID(),
-        },
-        { now },
+        { jobId: quoted.jobId, byPartyId: handyman, step },
+        { providers, now },
       );
-      if (dateRequest.outcome !== 'recorded') throw new Error(dateRequest.outcome);
-      await workDeskQueue(t.db, business, {
-        providers,
-        now,
-        quietMs: 0,
-        desk: { client: new FakeModelClient({ router: () => routerReading() }) },
-      });
-      target = (await withBusiness(t.db, business, (scope) =>
-        openCaseFileOf(scope, business.parties.customer),
-      ))!;
-      expect(target.file.id).not.toBe(stored.file.id);
-      expect(target.jobId).toBe(quoted.jobId);
-      expect(target.file.job.quoteRef).toBeNull();
-      expect(target.file.turns.find((turn) => turn.id === dateRequest.turnId)?.handledBy).toBeTruthy();
-    }
-    const history = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId));
-    const arrive = async () => {
-      for (const step of ['on_my_way', 'arrived'] as const)
-        await reportProgress(
-          t.db,
-          business,
-          { jobId: quoted.jobId, byPartyId: handyman, step },
-          { providers, now },
-        );
-    };
-    if (!combined) await arrive();
-    const inbound = await receiveMessage(
+  };
+  if (!combined) await arrive();
+  const inbound = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: business.customerPhone,
+      to: business.businessPhone,
+      body: words,
+      providerMessageId: randomUUID(),
+    },
+    { now },
+  );
+  if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+  const models = vi.fn(() => {
+    if (!combined) throw new Error('handoff must not call a model');
+    return routerReading({
+      intent: 'changing_booked_date',
+      exception: 'date_change',
+      asks: [{ intent: 'changing_booked_date', words: 'Please change the date of my visit.' }],
+      ...('hint' in entry && entry.hint === null ? { scopeAmendment: null } : {}),
+    });
+  });
+  const result = await workDeskQueue(t.db, business, {
+    providers,
+    now,
+    quietMs: 0,
+    publicBaseUrl: 'https://web.example.invalid',
+    desk: {
+      client: new FakeModelClient({
+        router: ({ system }) =>
+          system === COMMUNICATION_SYSTEM
+            ? routerReading({ communication: { kind: 'none', confidence: 1 } })
+            : models(),
+      }),
+    },
+  });
+  // Scope review stops the picker; the booked job still belongs to its handyman.
+  expect(
+    result.turns.find((entry) => 'turnIds' in entry.outcome && entry.outcome.turnIds.includes(inbound.turnId))
+      ?.outcome,
+  ).toMatchObject({
+    outcome: 'routed',
+    caseFileId: target.file.id,
+    contractorPartyId: handyman,
+  });
+  const after = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, target.file.id)))!;
+  expect(after.jobId).toBe(quoted.jobId);
+  expect(after.file.turns.find((turn) => turn.id === inbound.turnId)).toMatchObject({
+    body: words,
+    handledBy: `routed:${handyman}`,
+  });
+  if (combined) {
+    expect(after.file.scopeReviewTurnId).toBe(inbound.turnId);
+    const review = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).find(
+      (row) =>
+        row.kind === 'held' &&
+        row.context.recovery?.itemId ===
+          after.file.held.find((item) => item.scopeReview?.sourceTurnId === inbound.turnId)?.id,
+    );
+    expect(review).toMatchObject({ jobId: quoted.jobId });
+    expect(
+      after.file.held.find((item) => item.scopeReview?.sourceTurnId === inbound.turnId)?.approver,
+    ).toEqual({ kind: 'human', id: 'ben' });
+    await arrive();
+  }
+  const view = await routes(
+    new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.view.replace(':token', quoted.token)}`),
+  );
+  expect(view.status).toBe(200);
+  const page = (await view.json()) as { quote: unknown };
+  const current = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, quoted.jobId));
+  const extra = () =>
+    proposeExtraWork(
       t.db,
       business,
       {
-        channel: 'whatsapp',
-        from: business.customerPhone,
-        to: business.businessPhone,
-        body: words,
-        providerMessageId: randomUUID(),
+        jobId: quoted.jobId,
+        byPartyId: handyman,
+        line: { title: 'Fit another shelf', category: 'general_fixing', minutes: 20 },
       },
-      { now },
+      { providers, now, quoteLinkUrl: (token) => `https://web.example.invalid/quote/${token}` },
     );
-    if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
-    const models = vi.fn(() => {
-      if (!combined) throw new Error('handoff must not call a model');
-      return routerReading({
-        intent: 'changing_booked_date',
-        exception: 'date_change',
-        asks: [{ intent: 'changing_booked_date', words: 'Please change the date of my visit.' }],
-        ...('hint' in entry && entry.hint === null ? { scopeAmendment: null } : {}),
-      });
+  if (words === 'Thanks') {
+    expect(page.quote).not.toBeNull();
+    expect(current?.current).toEqual(history);
+    expect(after.file.held.filter((item) => item.reason.startsWith('scope_changed:'))).toEqual([]);
+    expect((await extra()).status).toBe('proposed');
+  } else {
+    expect(page.quote).not.toBeNull();
+    expect(current?.current).toBeNull();
+    expect(after.file.held.find((item) => item.scopeReview?.sourceTurnId === inbound.turnId)).toMatchObject({
+      asked: words,
+      scopeReview: { jobId: quoted.jobId, versionIds: [quoted.versionId] },
     });
-    const result = await workDeskQueue(t.db, business, {
-      providers,
-      now,
-      quietMs: 0,
-      publicBaseUrl: 'https://web.example.invalid',
-      desk: {
-        client: new FakeModelClient({
-          router: ({ system }) =>
-            system === COMMUNICATION_SYSTEM
-              ? routerReading({ communication: { kind: 'none', confidence: 1 } })
-              : models(),
-        }),
-      },
-    });
-    // Scope review stops the picker; the booked job still belongs to its handyman.
-    expect(
-      result.turns.find(
-        (entry) => 'turnIds' in entry.outcome && entry.outcome.turnIds.includes(inbound.turnId),
-      )?.outcome,
-    ).toMatchObject({
-      outcome: 'routed',
-      caseFileId: target.file.id,
-      contractorPartyId: handyman,
-    });
-    const after = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, target.file.id)))!;
-    expect(after.jobId).toBe(quoted.jobId);
-    expect(after.file.turns.find((turn) => turn.id === inbound.turnId)).toMatchObject({
-      body: words,
-      handledBy: `routed:${handyman}`,
-    });
-    if (combined) {
-      expect(after.file.job.quoteRef).toBeNull();
-      expect(after.file.scopeReviewTurnId).toBe(inbound.turnId);
-      const review = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).find(
-        (row) =>
-          row.kind === 'held' &&
-          row.context.recovery?.itemId ===
-            after.file.held.find((item) => item.scopeReview?.sourceTurnId === inbound.turnId)?.id,
-      );
-      expect(review).toMatchObject({ jobId: quoted.jobId });
-      expect(
-        after.file.held.find((item) => item.scopeReview?.sourceTurnId === inbound.turnId)?.approver,
-      ).toEqual({ kind: 'human', id: 'ben' });
-      await arrive();
-    }
-    const view = await routes(
-      new Request(`https://api.example.invalid${QUOTE_PAGE_ROUTES.view.replace(':token', quoted.token)}`),
-    );
-    expect(view.status).toBe(200);
-    const page = (await view.json()) as { quote: unknown };
-    const current = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, quoted.jobId));
-    const extra = () =>
-      proposeExtraWork(
-        t.db,
-        business,
-        {
-          jobId: quoted.jobId,
-          byPartyId: handyman,
-          line: { title: 'Fit another shelf', category: 'general_fixing', minutes: 20 },
-        },
-        { providers, now, quoteLinkUrl: (token) => `https://web.example.invalid/quote/${token}` },
-      );
-    if (words === 'Thanks') {
-      expect(page.quote).not.toBeNull();
-      expect(current?.current).toEqual(history);
-      expect(after.file.held.filter((item) => item.reason.startsWith('scope_changed:'))).toEqual([]);
-      expect((await extra()).status).toBe('proposed');
-    } else {
-      expect(page.quote).not.toBeNull();
-      expect(current?.current).toBeNull();
-      expect(after.file.held.find((item) => item.scopeReview?.sourceTurnId === inbound.turnId)).toMatchObject(
-        { asked: words, scopeReview: { jobId: quoted.jobId, versionIds: [quoted.versionId] } },
-      );
-      await expect(extra()).rejects.toThrow('quote_not_approved');
-    }
-    expect(await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId))).toEqual(
-      history,
-    );
-    if (combined) expect(models).toHaveBeenCalledTimes(1);
-    else expect(models).not.toHaveBeenCalled();
-  },
-);
+    await expect(extra()).rejects.toThrow('quote_not_approved');
+  }
+  expect(await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, quoted.versionId))).toEqual(
+    history,
+  );
+  // A handoff on the booked job reads nothing with a model, a date change included.
+  expect(models).not.toHaveBeenCalled();
+});

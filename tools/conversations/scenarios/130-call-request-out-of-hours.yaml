@@ -23,9 +23,10 @@ turns:
   media: []
   expect:
     # Q11 a (as drafted): the call is for the next working morning, acknowledged in the drafted words; ruling 252
-    # makes the callback the AI's, not a to-do held for Ben.
+    # makes the callback the AI's, not a to-do held for Ben. A time named for the morning offered books
+    # that morning's slot at that time, confirmed in the booked line ("OK, we'll ring you on ... about 9am").
     sample: ['No problem, we''ll give you a call back.']
-    checks: ['max_bubbles:1', 'says_any:"call back"', no_escalation]
+    checks: ['max_bubbles:1', 'says_any:"call back|ring you"', no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

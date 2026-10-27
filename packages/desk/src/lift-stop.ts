@@ -21,6 +21,7 @@ import {
 } from '@handy-os/identity';
 import { conversationControl, setConversationControl } from '@handy-os/comms';
 import { and, eq, inArray } from 'drizzle-orm';
+import { recordDeclined } from './call-offer';
 import { OPT_OUT_HOLD, releaseItem } from './case-file';
 import { openCaseFilesOf, saveCaseFile } from './database-store';
 import { listOpenExceptions, resolveException } from './exceptions';
@@ -68,7 +69,9 @@ export async function liftStop(
 /**
  * The lift itself, with no permission asked: `liftStop` asks it for a person, and the stop's own
  * question asks it when the customer answers it with a clear yes (ruling 277), `by` the customer.
- * `identifierIds` omitted names every address a stop is on.
+ * `identifierIds` omitted names every address a stop is on. `answeredBy`, the customer's turn that
+ * said yes to the stop's question: that yes takes no call offer still standing from before the stop
+ * (the sweep's s011 rang Ben on it), so the offer is left as declined.
  */
 export async function liftAllContactStops(
   scope: BusinessScope,
@@ -78,6 +81,7 @@ export async function liftAllContactStops(
     reason: StopLiftReason;
     by: Actor;
     at: Date;
+    answeredBy?: string;
   },
 ): Promise<StopLiftOutcome> {
   const by = input.by;
@@ -116,7 +120,14 @@ export async function liftAllContactStops(
     const holds = stored.file.held.filter(
       (item) => item.reason.includes(OPT_OUT_HOLD) && !item.reason.startsWith('confirm_opt_out:'),
     );
-    if (!holds.length) continue;
+    const offer =
+      input.answeredBy && stored.file.callOffer?.state === 'offered' ? stored.file.callOffer : null;
+    if (offer)
+      recordDeclined(offer, input.at, "the customer's yes answered the stop's question", input.answeredBy!);
+    if (!holds.length) {
+      if (offer) await saveCaseFile(scope, stored, { by, now: input.at });
+      continue;
+    }
     for (const item of holds) {
       // The capability check above authorizes the person; the item keeps its approver slot.
       const released = releaseItem(stored.file, item.id, item.approver, words, { now: () => input.at });

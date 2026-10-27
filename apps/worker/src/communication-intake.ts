@@ -1,4 +1,4 @@
-import { isClearYes } from '@handy-os/comms';
+import { isBareYes } from '@handy-os/comms';
 import { newerCallPreference } from '@handy-os/identity';
 import { and, asc, eq, isNull, or } from 'drizzle-orm';
 import {
@@ -188,7 +188,7 @@ async function classifySingleCommunication(
         scopeAmendment: false,
         call: null,
       }
-    : isClearYes(turnWords(input.row))
+    : isBareYes(turnWords(input.row))
       ? {
           verdict: { kind: 'none', confidence: 1 } as CommunicationVerdict,
           scopeAmendment: false,

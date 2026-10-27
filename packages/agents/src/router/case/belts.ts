@@ -196,6 +196,19 @@ export function contentFreeGreeting(text: string, mediaCount: number): string | 
   return lines.length && lines.every((line) => GREETING.test(line)) ? text.trim() : null;
 }
 
+/** Work asked for as soon as it can be done, never denied ("not urgent", "is it urgent? no"). */
+const WANTED_SOON =
+  /\b(?:asap|a\.s\.a\.p|as soon as (?:possible|poss|you can|you could)|(?<!(?:not|isn'?t|nothing|no|is it) )urgent(?:ly)?(?! ?\?))\b/i;
+
+/**
+ * Words asking for a job as soon as it can be done (golden conversation 128: "can you fix it asap?").
+ * An urgent job that is no emergency gets the reply any job gets, and Ben a card that holds nothing
+ * (ruling 278); the model reads "asap" as no urgency, so the words are read here.
+ */
+export function wantedSoon(text: string): string | null {
+  return WANTED_SOON.exec(text)?.[0] ?? null;
+}
+
 /** The higher of two urgencies. */
 export function higherUrgency(a: UrgencyLevel, b: UrgencyLevel): UrgencyLevel {
   return URGENCY_RANK[a] >= URGENCY_RANK[b] ? a : b;
@@ -238,8 +251,24 @@ const OWN_CASE_STAGES: ReadonlySet<string> = new Set(['ready', 'quoted', 'accept
  * could hold the price). Null with more than one open case, or a case that is done.
  */
 export function ownCaseContinuation(openCases: readonly OpenCase[], at: Date): OpenCase | null {
-  if (openCases.length !== 1) return null;
+  if (openCases.length !== 1) return answerContinuation(openCases, at);
   return OWN_CASE_STAGES.has(openCases[0]!.stage) ? openCases[0]! : scopingContinuation(openCases, at);
+}
+
+/**
+ * Among several open cases, the one still being scoped whose last message is ours, inside the
+ * recency window, when no other case has a message inside it: the customer is answering the question
+ * we just asked. A returning customer scoping a new job beside a finished one had an answer read
+ * unsure and held for Ben, and every later message waited with it (the live sweep, 26 Oct 2026,
+ * s047; ruling 277: which job a message is about is the desk's to settle). Null otherwise.
+ */
+export function answerContinuation(openCases: readonly OpenCase[], at: Date): OpenCase | null {
+  const recent = (c: OpenCase) =>
+    !!c.lastActivityAt && at.getTime() - c.lastActivityAt.getTime() <= RECENCY_WINDOW_MS;
+  const active = openCases.filter(recent);
+  if (active.length !== 1) return null;
+  const only = active[0]!;
+  return SCOPING_STAGES.has(only.stage) && only.recent?.at(-1)?.from === 'us' ? only : null;
 }
 
 /** The words of a thanks, an ok, a cheers or a great: social or closing, asking nothing. */

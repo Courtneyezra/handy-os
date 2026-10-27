@@ -6,7 +6,8 @@
  * silent twice running (a stall), or the turn bound is reached. Then the judge reads it.
  */
 import type { ModelClient } from '@handy-os/agents';
-import { evaluate, type TurnObservation } from '../checks';
+import { POSTCODE_DISTRICT_POINTS } from '@handy-os/contracts';
+import { evaluate, plainAcknowledgementTurn, type TurnObservation } from '../checks';
 import { openPlay, type Play, type TranscriptLine } from '../harness';
 import { parseCheck, ScenarioFile, type Turn } from '../scenario';
 import { fakeCustomerTurn, nextCustomerTurn } from './customer';
@@ -123,6 +124,8 @@ export function scenarioOf(p: Persona) {
       ...(Object.keys(p.pages).length ? { pages: p.pages } : {}),
       knowledge_base: {
         approve: ['insurance', 'free_quote', 'area_covered'],
+        // The districts the founder's map offers: an out-of-area customer (Leicester) is outside them.
+        service_area: Object.keys(POSTCODE_DISTRICT_POINTS),
         insurance_policy: {
           insurer: 'AXA',
           valid_from: '2026-01-01',
@@ -389,6 +392,10 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         end('not_serviceable');
         break;
       }
+      // A plain thanks or ok needs no reply (rulings 4 and 90; golden conversation 03): left
+      // unanswered, it is no stall.
+      if (!obs.replies.length && !handed.length && plainAcknowledgementTurn(say.messages, say.photos.length))
+        continue;
       if (!obs.replies.length && !handed.length) {
         silent += 1;
         fault(

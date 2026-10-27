@@ -368,4 +368,8 @@ export const exceptionKey = {
   dateClash: (bookingId: string) => `date_clash:${bookingId}`,
   /** A sent quote whose handyman's diary has no day to offer: one card per quote version. */
   noBookableDates: (versionId: string) => `no_bookable_dates:${versionId}`,
+  /** Gas or other regulated work asked about on a conversation: Ben is told once per conversation. */
+  regulatedWork: (conversationId: string) => `regulated_work:${conversationId}`,
+  /** A booked customer calling the job off: one card per job, his to settle the deposit (ruling 139). */
+  bookingCancelled: (jobId: string) => `booking_cancelled:${jobId}`,
 } as const;

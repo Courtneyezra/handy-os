@@ -23,7 +23,7 @@ import { COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
 import { conversationOf, receiveMessage, readHandymanThread, leadOwnsQuote } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { KNOWLEDGE_BASE_SEED, partyActor, systemActor } from '@handy-os/contracts';
+import { GATE_TAXONOMY, KNOWLEDGE_BASE_SEED, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import { approveOrEditQuote, deliverApprovedQuote, loadQuoteForJob } from '@handy-os/quoting';
@@ -146,6 +146,18 @@ async function writesIn(from: string, body: string) {
   if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
   return arrived;
 }
+
+/** A gate's pass as the domain writes one (`gate`, @handy-os/domain), for a log written directly. */
+const passed = {
+  verdict: 'pass' as const,
+  reason: 'ben_marked_scoped' as const,
+  next: 'quote' as const,
+  category: null,
+  taxonomyVersion: GATE_TAXONOMY.version,
+  missing: [],
+  questionsRemaining: 0,
+  reopened: false,
+};
 
 const wiresTo = (to: string) =>
   providers.messaging.sent.filter((m) => m.to === `whatsapp:${to}` || m.to === to);
@@ -275,6 +287,32 @@ describe('the lead agent in the worker', () => {
     );
     expect(keys.map((row) => Number(row.key.split(':').at(-1)))).toEqual([1, 2, 3, 4]);
     expect(new Set(keys.map((row) => row.key.slice(0, row.key.lastIndexOf(':')))).size).toBe(1);
+  });
+
+  // The sweep's live run, 26 Oct 2026: a turn whose gate passed twice (reopened by the quoter, then
+  // ready again) failed every retry on its second `gate.verdict` under the same key.
+  it('logs a gate that passed twice in one turn under two keys, and once on a retry', async () => {
+    const phone = mobile();
+    await writesIn(phone, 'My kitchen tap drips');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(scriptedLead(['Is it a mixer tap?'])));
+    const caseFileId = await openCaseOf(phone);
+    const real = leadAgentFor(t.db, business, now);
+    const turn = { turnId: randomUUID(), runId: `run-${randomUUID()}`, jobId: null };
+    type Log = Parameters<NonNullable<typeof real.recordTurn>>;
+    const verdict: Log[2][number] = {
+      kind: 'gate',
+      decision: { kind: 'verdict', result: { ...passed, missing: [] } },
+    };
+    const file = { id: caseFileId } as Log[0];
+    await real.recordTurn!(file, turn, [verdict, verdict]);
+    await real.recordTurn!(file, turn, [verdict, verdict]);
+    const keys = await t.admin<{ key: string }>(
+      `select idempotency_key as key from events where business_id = $1 and subject_id = $2
+          and type = 'agent.decided' and idempotency_key like $3 order by seq`,
+      [business.businessId, caseFileId, `%${turn.turnId}:gate%`],
+    );
+    expect(keys.map((row) => row.key.split(':').at(-1))).toEqual(['gate.verdict', 'gate.verdict.2']);
   });
 
   it('routes a clarification through the assigned handyman job thread', async () => {
@@ -989,21 +1027,22 @@ describe('the captain’s bench transcript (22 Oct 2026): short bubbles, each it
   }
 
   it.each([
+    // One question a reply (the live sweep, 26 Oct 2026); the bench's second question waits.
     [
       'written as bubbles',
-      'No worries, we can sort both of those.\n\nHave you got the bracket and the doorbell already?\n\nIs the TV going on a plasterboard wall?',
+      'No worries, we can sort both of those.\n\nThe TV and the doorbell can go in the one visit.\n\nHave you got the bracket and the doorbell already?',
       [
         'No worries, we can sort both of those.',
+        'The TV and the doorbell can go in the one visit.',
         'Have you got the bracket and the doorbell already?',
-        'Is the TV going on a plasterboard wall?',
       ],
     ],
     [
       'crammed into one paragraph',
-      'No worries, we can sort both of those. Have you got the bracket and the doorbell already? Is the TV going on a plasterboard wall?',
+      'No worries, we can sort both of those. The TV and the doorbell can go in the one visit. Have you got the bracket and the doorbell already?',
       [
-        'No worries, we can sort both of those. Have you got the bracket and the doorbell already?',
-        'Is the TV going on a plasterboard wall?',
+        'No worries, we can sort both of those. The TV and the doorbell can go in the one visit.',
+        'Have you got the bracket and the doorbell already?',
       ],
     ],
   ])(

@@ -821,6 +821,14 @@ async function preparePlay(
           [b, burst],
         )
       : [];
+    // A later message that joined Ben's open card (`joinEscalation`): it waits with him, so it is his.
+    const joined = burst.length
+      ? await database.admin<{ id: string }>(
+          `select id from events where business_id=$1 and type='exception.context_changed'
+              and split_part(idempotency_key, ':joined:', 2) = any($2::text[])`,
+          [b, burst],
+        )
+      : [];
     const [closed] = await database.admin<{ n: number }>(
       `select count(*)::int as n from events
         where business_id=$1 and type='agent.decided' and payload->>'action'='transition.not_serviceable'
@@ -877,7 +885,7 @@ async function preparePlay(
       deskRuns,
       routedToHandyman: routedOn,
       cards,
-      held: [...held, ...heldForJob.map(() => 'turn.held_for_job')],
+      held: [...held, ...heldForJob.map(() => 'turn.held_for_job'), ...joined.map(() => 'escalation.joined')],
       callsPlaced,
       linksRead: links,
       productSearches: searches,
@@ -1066,7 +1074,12 @@ async function preparePlay(
             if (i > 0) advance(BURST_GAP_MS);
             burst.push(await customerSends(text, i === messages.length - 1 ? turn.media : [], channel));
           }
-          if (nextAfter !== null) advance(nextAfter * 1_000);
+          // A next message after the quiet window has closed comes once this turn is answered.
+          if (nextAfter !== null && !answeredWithTheNext(nextAfter)) {
+            advance(CUSTOMER_TURN_QUIET_MS + 1_000);
+            await settle();
+            advance(Math.max(0, nextAfter * 1_000 - CUSTOMER_TURN_QUIET_MS - 1_000));
+          } else if (nextAfter !== null) advance(nextAfter * 1_000);
           else {
             // The person has stopped typing: the quiet window closes.
             advance(CUSTOMER_TURN_QUIET_MS + 1_000);
@@ -1088,6 +1101,14 @@ async function preparePlay(
     },
   };
 }
+
+/**
+ * Whether a message `afterSeconds` after a turn's last one arrives while that turn's quiet window is
+ * still open (`CUSTOMER_TURN_QUIET_MS`), so both are answered as one burst; later, the turn is
+ * answered first.
+ */
+export const answeredWithTheNext = (afterSeconds: number): boolean =>
+  afterSeconds * 1_000 <= CUSTOMER_TURN_QUIET_MS;
 
 /** A turn the runner cannot play yet: the path stops at it and the report says why. */
 export class UnplayableTurn extends Error {}

@@ -64,8 +64,9 @@ branches: # optional alternative paths from a named turn
   - `media` items are `{kind: photo | video | voice_note, describe: ...}`. `describe` is what the
     vision model says a photo or video shows, or the words a voice note says, as its transcript
     reads; `transcription fails` makes a voice note one that cannot be transcribed.
-  - `after_seconds: N` makes the message arrive N seconds after the previous customer message, before
-    that one is answered (a message while a reply is pending).
+  - `after_seconds: N` makes the message arrive N seconds after the previous customer message. Within
+    the desk's quiet window (8 seconds) it comes before that one is answered, and both are answered as
+    one burst (a message while a reply is pending); later, the previous one is answered first.
   - `channel:` overrides the scenario's channel for this turn.
   - `note:` carries a clock change, `clock <ISO time>` or `clock HH:MM <Weekday>` (the next such time).
 - **An event turn** is `event:` in words: something the business side does or time passing. Its
@@ -193,8 +194,11 @@ reports each tier against its target (`TIER_TARGETS` in `run.ts`):
 | tone     | a mean of 4 out of 5 | the judge's score of every reply in the desk's own words; `judge_min:N` checks are counted here                                                                                                                                                                                                                                                                                                                 |
 
 `not_dropped` is added by the runner, in the critical tier, to every customer turn that does not
-expect `silent` and whose reply is not the next turn's (an `after_seconds` message after it). A
-scenario does not write it.
+expect `silent` and whose reply is not the next turn's (an `after_seconds` message inside its quiet
+window). A scenario does not write it. A turn of nothing but a plain thanks or ok (the product's own
+`plainAcknowledgement`) passes it with nothing sent: it needs no reply (rulings 4 and 90 allow one
+short bubble, golden conversation 03 expects none). A turn held for Ben, or one that joined his open
+card, is not dropped either.
 
 A scenario still passes only when every one of its checks passes; the tiers say how far from the
 specification a run is, and which misses matter most.
@@ -240,7 +244,7 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `opted_out` / `confirmation_sent`                                    | the opt-out was recorded and the customer got the confirmation                                                                                                                                                                                                                                                                                                               |
 | `not_opted_out`                                                      | no opt-out is recorded (an uncertain reading, or a stop that Ben lifted)                                                                                                                                                                                                                                                                                                     |
 | `silent`                                                             | no reply was sent                                                                                                                                                                                                                                                                                                                                                            |
-| `not_dropped`                                                        | the turn got a reply, a card or hold for Ben, or went to the handyman who holds the job (added by the runner, see Tiers)                                                                                                                                                                                                                                                     |
+| `not_dropped`                                                        | the turn got a reply, a card or hold for Ben, or went to the handyman who holds the job, or was a plain thanks or ok (added by the runner, see Tiers)                                                                                                                                                                                                                        |
 | `names_handyman`                                                     | the reply names the handyman who accepted the job, in full or by first name (ruling 276)                                                                                                                                                                                                                                                                                     |
 | `no_phrase:"..."`                                                    | the phrase does not appear (case-insensitive)                                                                                                                                                                                                                                                                                                                                |
 | `judge_min:N`                                                        | the judge's tone score for this reply is at least N out of 5                                                                                                                                                                                                                                                                                                                 |

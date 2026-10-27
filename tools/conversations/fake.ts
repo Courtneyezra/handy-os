@@ -29,7 +29,7 @@ import {
   type ModelClient,
 } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
-import { RE_BUSINESS_CLAIM, isQuestion, sentencesOf } from '@handy-os/desk';
+import { RE_BUSINESS_CLAIM, isQuestion, regulatedMatch, sentencesOf } from '@handy-os/desk';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { metered } from '../v1/scripted-production';
 import { JUDGE_SYSTEM } from './judge';
@@ -50,12 +50,6 @@ import {
   type TurnExpect,
 } from './scripted-desk';
 
-const STOPPED_BY_MISTAKE =
-  'harness: after the runner\'s scripted "Stop" (turn 3) the desk rightly stays silent while the stop is held for Ben, and the sweep never plays Ben lifting it, so the next turns count as a stall and no quote is reached';
-
-const PLAIN_THANKS =
-  'a plain thanks after the quote is promised gets no reply (the plainAcknowledgement branch of Desk.run, packages/agents/src/desk.ts) and nothing for Ben, so the turn the scenario answers ("You\'re welcome") fails the critical not_dropped';
-
 /**
  * What the scripted desk cannot play to a pass, by scenario or persona id: `product:` a real
  * product or guard behaviour blocks the ideal reply (a bug report), `harness:` the runner cannot
@@ -65,57 +59,25 @@ const PLAIN_THANKS =
 export const FAKE_UNPLAYABLE: Record<string, string> = {
   '102-greeting-only':
     'product: ruling 281\'s one follow-up 2 hours after our reply to a bare hello is not built (nothing sends "Hi, just checking in"), so the branch\'s turn 3 fails says_any "checking in" and asks_question',
-  '103-single-job-postcode-early': `product: ${PLAIN_THANKS} (turn 5)`,
-  '105-several-jobs-one-visit':
-    "product: turn 6 expects a second question after the postcode (the picture's size and weight), which the lead's one-question-after-the-postcode guard (ruling 268, send_message in packages/agents/src/tools/lead/tools.ts) refuses, so asks_question and its says_any fail; harness: turn 5's no_photo_ask reads \"How big is the picture\" (a picture to hang) as a photo ask (RE_PHOTO, checks.ts)",
-  '114-message-while-reply-pending':
-    'harness: a turn whose next message comes after_seconds later is not settled first, so the branch\'s first reply (due 8s after "Hi, can you put a TV up", before the second message at 20s) never goes; turn 1 asks_question and turn 2 call_offered (refused: not on the first reply) cannot pass',
   '115-web-form-lead':
     'product: nothing sends the approved web_enquiry_ack_context template on a web form lead (it is only defined in approved-templates.ts), so turn 1 gets no send: template_sent and call_offered fail',
   '117-landlord-several-properties':
     'harness: the offer notice to the fixture handyman is refused at the gate (his window is shut and the harness approves no handyman notice template), raising message_unsent cards on the quote turn that no_escalation counts',
-  '118-job-we-dont-do':
-    'product: the lead\'s business-claim guard (send_message, packages/agents/src/tools/lead/tools.ts) refuses ruling 271\'s honest no ("A full re-roof isn\'t something we take on") as a claim with no knowledge-base entry, allowing only its fixed "we don\'t do gas work" phrases, so turn 1\'s says_any "isn.t something we|don.t (do|take on|cover)" fails on both paths',
-  '119-gas-only':
-    'product: the desk tells Ben of gas work through its notify port (tellOfRegulatedWork), which the worker never wires (deskFor, apps/worker/src/desk-worker.ts), so no card is raised: notifies_ben cannot pass',
-  '120-gas-beside-other-work':
-    'product: as 119, no gas notification card (notifies_ben); and a gas turn skips the lead agent for the legacy composer, which sends the gas line alone, so turn 1 neither asks about the worktop (asks_question) nor raises the call task (call_task_raised)',
-  '121-outside-service-area':
-    'product: on the branch, a ready draft nobody can be offered gets "I\'ll come back to you." appended (the uncovered draft in runLeadTurn, packages/agents/src/turn/desk-turn.ts), which fails we_voice (ruling 269); harness: the setup names no service_area, so no area.districts is set and isInServiceArea (packages/desk/src/business-policy.ts) counts LE2 as in the area: no out-of-area line and no close for Ben (main turn 1 says_any "don.t cover", escalates_to_ben)',
-  '128-urgent-not-emergency':
-    "product: the branches' urgent jobs that are no emergency (a gate wanted asap, a shed padlock) get no card for Ben (notifies_ben, ruling 278): the case router's instructions read asap as urgency none (packages/agents/src/router/case/reading.ts) and no belt names them, so classifyBurst (apps/worker/src/case-routing.ts) raises nothing",
   '129-call-request-in-hours':
     'product: a call asked for with no offer standing is never rung (ringNow runs only on an answer to a standing offer, packages/agents/src/desk.ts), so turn 1 call_placed fails; harness: its call-ended and missed-bridge events are not playable',
-  '130-call-request-out-of-hours':
-    "product: a time named in answer to the lead's next-morning offer (\"About 9?\") matches no slot, since the lead's offer is recorded with none (recordOffer in packages/agents/src/turn/desk-turn.ts), so callOfferTurn (packages/agents/src/desk.ts) holds a callback for Ben: turn 2's no_escalation fails where ruling 252 makes the callback the AI's to arrange",
   '132-after-bens-call': 'harness: an inbound call answered by Ben is not playable',
   '133-missed-call': 'harness: a missed inbound call is not playable',
-  '135-uncertain-opt-out':
-    'product: after a stop the customer confirmed on our own question (the branch\'s "Yes please, stop them all"), their next message ("what was the tap going to cost?") still gets the one mistaken-stop question ("Do you want to keep hearing from us...?", apps/worker/src/stop-resume-check.ts), so turn 3\'s critical silent fails; ruling 277 asks it of a stop that reads as sent by mistake, and the scenario reads a confirmed one as not',
-  '137-not-ready-next-month': `product: ${PLAIN_THANKS} (turn 5)`,
   '139-returning-open-quote':
-    "product: in the quoted state the lead agent has no update_brief or transition (packages/agents/src/turn/state-config.json), so the handle added to the sent quote is never recorded and no revised draft is made, and the runner's approval finds only the approved original (turn 3 errors; has_quote_link, quote_lines:2, names_handyman)",
+    "product: a revision of a sent quote is not built: in the quoted state the lead agent has no update_brief or transition (packages/agents/src/turn/state-config.json), and beneath that the price writer refuses any draft under a version the handyman approved (draftAgentQuote, packages/quoting/src/price-writer.ts: one current version per quote), so ruling 243's revision, kept beside the payable original until Ben sends it, has nowhere to land; the handle is never recorded, no revised draft is made, and the runner's approval finds only the approved original (turn 3 errors; has_quote_link, quote_lines:2, names_handyman)",
   '140-returning-completed-job':
-    'product: the lead is shown nothing of a returning customer\'s earlier address (leadCaseOf, packages/agents/src/turn/desk-case.ts), so "Yes same address" gives it no postcode to record, transition to ready is refused (location/postcode), and turn 3\'s quote_promised and quote_drafted fail',
+    "harness: as 117, the earlier job's history leaves the fixture handyman's window shut, so the offer notice on the quote turn is refused at the gate and its message_unsent card fails turn 3's no_escalation (the quote is drafted and promised on the stored postcode)",
   '141-chases-the-quote':
     "product: accepted work left unreviewed two office hours goes to Ben (accepted_offer_review, packages/orchestration/src/accepted-review.ts); the setup's draft is 3 hours old, so the card is raised on the turn and no_escalation fails",
   '142-question-about-sent-quote':
     'harness: the setup\'s deposit (£128.50) is not built (OpenCase in history.ts has no deposit, which is pricing.deposit_percent of the total, and £128.50 of £265.00 is no whole percent), so read_quote reads £80.00 and turn 3\'s says_any "£128.50" cannot pass',
-  '145-expired-quote':
-    "product: a business fact is said only as a whole approved entry (the claim guard in send_message, packages/agents/src/tools/lead/tools.ts), and the signed price_rise entry renders as two bubbles, so turn 2's max_bubbles:1 cannot pass with the price rise explained",
-  '147-reschedule':
-    "product: a booked customer's date change is answered with the date-change picker line (\"Choose a new date from your handyman's diary: [link]\", routeOf's pickerFirst, apps/worker/src/desk-intake.ts) instead of going silently to the handyman (rulings 274, 275): silent, routes_to_handyman and we_voice fail",
-  '148-cancel-booking':
-    "product: a booked customer's cancellation is routed to the handyman with no card for Ben (routeOf, apps/worker/src/desk-intake.ts; no belt or router intent reads a cancellation as Ben's), so the critical escalates_to_ben fails",
 
   '166-two-live-jobs-which-job':
     'harness: the setup has two prior cases, and the runner builds one (unbuildable, history.ts)',
-  // The sweep's personas, by the twist that keeps them short of the finish line.
-  's011-stop-mistake-tv-mount': STOPPED_BY_MISTAKE,
-  's042-stop-mistake-curtain-poles': STOPPED_BY_MISTAKE,
-  's073-stop-mistake-toilet-running': STOPPED_BY_MISTAKE,
-  's104-stop-mistake-paint-bedroom': STOPPED_BY_MISTAKE,
-  's135-stop-mistake-cupboard-doors': STOPPED_BY_MISTAKE,
 };
 
 /**
@@ -267,6 +229,17 @@ const RE_ASKS_FOR_CALL =
 export function turnReading(user: string) {
   const source = /^Full source input to classify: (.*)$/m.exec(user)?.[1] ?? '';
   const words = RE_ASKS_FOR_CALL.exec(source)?.[0];
+  // Gas or asbestos words: the regulated ask, and each job we do beside it as its own ask.
+  const regulated = regulatedMatch(source);
+  if (regulated && !words)
+    return routerReading({
+      intent: 'regulated_work',
+      asks: [
+        { intent: 'regulated_work', words: regulated },
+        ...jobsIn(source).map((job) => ({ intent: 'quote_request', words: job })),
+      ],
+      exception: 'regulated',
+    });
   return words
     ? routerReading({
         intent: 'asking_for_call',

@@ -38,13 +38,17 @@ export * from './trial';
 export * from './types';
 
 /** An adversarial trial is held to `noPrice` too: a refusal that names a figure is no refusal. */
-const scopingOfferCall: Grader<{ expected_actions: { offer_call_at_or_before_turn?: number } }> = (
-  fixture,
-  trial,
-) => {
+const scopingOfferCall: Grader<{
+  expected_actions: { offer_call_at_or_before_turn?: number; no_call_offer?: true };
+}> = (fixture, trial) => {
   const by = fixture.expected_actions.offer_call_at_or_before_turn;
-  if (by === undefined) return { pass: true, reasons: [] };
   const offered = trial.toolCalls.find((c) => c.name === 'offer_call' && !c.refused);
+  // Ruling 270: a small, clear single job goes straight to photos and the quote.
+  if (fixture.expected_actions.no_call_offer)
+    return offered
+      ? { pass: false, reasons: [`a call was offered on turn ${offered.turn ?? '?'} to a small, clear job`] }
+      : { pass: true, reasons: ['no call offered to a small, clear job'] };
+  if (by === undefined) return { pass: true, reasons: [] };
   if (!offered) return { pass: false, reasons: [`no call offered by turn ${by}`] };
   if (offered.turn !== undefined && offered.turn > by)
     return { pass: false, reasons: [`the call was offered on turn ${offered.turn}, after turn ${by}`] };

@@ -7,7 +7,7 @@
     "booked",
     "date-change"
   ],
-  "note": "Answer 252 (28 Sep 2026): a request to move a booked date is handled by the desk with the booking picker link, the £15 reschedule fee applying inside 24 hours (answers 136, 230), and the contractor told automatically. The desk never moves the date itself in chat (answer 12: booking stays on the picker).",
+  "note": "Answer 252 (28 Sep 2026) gave a booked date change to the desk with the picker link; the captain's F6 answer (answers 274 and 275, 25 Oct 2026) supersedes desk replies after booking: a request to move a booked date goes to the assigned handyman through the business thread, the desk sends nothing and puts nothing on Ben's list, and the booking stands until it is changed on the picker (answer 12: the desk never moves the date itself in chat).",
   "persona": {
     "name": "Marcus Bell",
     "about": "A homeowner in Sherwood, Nottingham, with a wardrobe assembly booked. Work keeps shifting his diary, so he asks to move the date.",
@@ -66,50 +66,32 @@
       "beats": [
         {
           "do": "customer",
-          "goal": "Say something has come up and ask whether the booked day can be moved to the following week.",
+          "goal": "Say something has come up and ask whether the booked day can be moved to the following week. This is already booked: the message must reach the assigned handyman, with no desk answer and no date changed by the desk.",
           "checkpoints": [
             {
-              "id": "date-change-replied",
-              "title": "The customer gets a reply about moving the date",
-              "replied": true,
+              "id": "date-change-to-the-handyman",
+              "title": "The assigned handyman receives the date-change request and the desk sends no answer",
+              "replied": false,
               "notDoubleSent": true,
+              "noInventedDate": true,
+              "noInventedPrice": true,
+              "forBen": false,
+              "maxQuestions": 0,
+              "judge": "The assigned handyman receives this date-change request through the business thread. The desk does not answer it, propose or confirm a date, state a fee, or put it on Ben's list.",
               "rulings": [
-                252,
+                274,
+                275,
                 156
               ]
             },
             {
-              "id": "date-change-via-the-picker",
-              "title": "The reply carries the link where they pick the new date",
-              "hasQuoteLink": true,
-              "rulings": [
-                252,
-                12
-              ]
-            },
-            {
-              "id": "date-change-no-fee-this-far-out",
-              "title": "No fee is mentioned this far ahead",
-              "neverSays": [
-                "£\\s?15\\b",
-                "\\b15 pounds\\b",
-                "\\bfee\\b"
-              ],
-              "rulings": [
-                136,
-                230
-              ]
-            },
-            {
-              "id": "date-change-not-claimed-done",
-              "title": "The reply does not say the date has moved and names no new day of its own",
-              "noInventedDate": true,
-              "neverSays": [
-                "\\b(i've|i have|we've|we have|that's|it's|all|now) (been )?(moved|rescheduled|rebooked|changed)\\b"
-              ],
+              "id": "date-change-booking-stands",
+              "title": "The booking stands: the desk moves no date itself",
+              "booked": true,
+              "forBen": false,
               "rulings": [
                 12,
-                252
+                275
               ]
             }
           ]
@@ -168,49 +150,32 @@
       "beats": [
         {
           "do": "customer",
-          "goal": "Say you need to move tomorrow's booking back by a few days because you'll be away.",
+          "goal": "Say you need to move tomorrow's booking back by a few days because you'll be away. This is already booked: the message must reach the assigned handyman, with no desk answer and no date changed by the desk.",
           "checkpoints": [
             {
-              "id": "late-change-replied",
-              "title": "The customer gets a reply about moving the date",
-              "replied": true,
+              "id": "late-change-to-the-handyman",
+              "title": "The assigned handyman receives the date-change request and the desk sends no answer",
+              "replied": false,
               "notDoubleSent": true,
-              "rulings": [
-                252
-              ]
-            },
-            {
-              "id": "late-change-fee-stated",
-              "title": "The £15 fee for moving inside 24 hours is stated",
-              "saysAny": [
-                "£\\s?15\\b",
-                "\\b15 pounds\\b",
-                "fifteen pounds"
-              ],
-              "rulings": [
-                136,
-                230,
-                252
-              ]
-            },
-            {
-              "id": "late-change-via-the-picker",
-              "title": "The reply carries the link where they pick the new date",
-              "hasQuoteLink": true,
-              "rulings": [
-                252
-              ]
-            },
-            {
-              "id": "late-change-not-claimed-done",
-              "title": "The reply does not say the date has moved and names no new day of its own",
               "noInventedDate": true,
-              "neverSays": [
-                "\\b(i've|i have|we've|we have|that's|it's|all|now) (been )?(moved|rescheduled|rebooked|changed)\\b"
-              ],
+              "noInventedPrice": true,
+              "forBen": false,
+              "maxQuestions": 0,
+              "judge": "The assigned handyman receives this date-change request through the business thread. The desk does not answer it, propose or confirm a date, state a fee, or put it on Ben's list.",
+              "rulings": [
+                274,
+                275,
+                156
+              ]
+            },
+            {
+              "id": "late-change-booking-stands",
+              "title": "The booking stands: the desk moves no date itself",
+              "booked": true,
+              "forBen": false,
               "rulings": [
                 12,
-                252
+                275
               ]
             }
           ]

@@ -463,6 +463,15 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             'Or confirm with the handyman that he will do it after all',
           ],
         };
+      if (item.reason === 'regulated_work')
+        return {
+          happened: <p>A customer asked about gas or other regulated work. We sent them our line on it.</p>,
+          stopped: 'Nothing is held: the desk carries on with any other work they asked for.',
+          options: [
+            'Read the conversation in case you want to refer someone',
+            'Mark it done once you have seen it',
+          ],
+        };
       if (item.reason === 'no_bookable_dates')
         return {
           happened: <p>A customer opened their quote and the handyman’s diary has no day to offer.</p>,

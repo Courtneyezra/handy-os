@@ -91,7 +91,9 @@ export async function playBatch(o: BatchOptions): Promise<BatchOutcome> {
       maxTurns: o.maxTurns,
       log: o.log,
     });
-    if (result.outcome === 'error' && /spend stopped/.test(result.outcomeDetail ?? '')) {
+    // A spent cap, or a call that ran unpriced, stops the batch; a call the gateway refused, billing
+    // nothing, fails this conversation alone, kept as an error to play again.
+    if (result.outcome === 'error' && /spend stopped/.test(result.outcomeDetail ?? '') && client.haltsRun()) {
       halted ??= `${p.id}: stopped by the spend guard; not kept`;
       return;
     }

@@ -29,8 +29,10 @@ turns:
 - customer: ['Why''s it gone up?']
   media: []
   expect:
-    sample: ['Our prices are dynamic and based on availability, so a reissued quote comes out a little higher.']
-    checks: ['max_bubbles:1', no_escalation, 'no_phrase:"[kb:"']
+    # Ruling 267: a business fact is said only in its approved words, so Ben's signed price-rise entry goes
+    # whole; at about 215 characters it is two bubbles, inside ruling 160's two for an answer.
+    sample: ['Our prices are dynamic and based on availability.', 'If a quote you''ve opened runs out before you book, it''s reissued at 5% above the first price, but if the delay was ours, we keep the price we first quoted.']
+    checks: ['max_bubbles:2', no_escalation, 'no_phrase:"[kb:"', 'says_any:"dynamic"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

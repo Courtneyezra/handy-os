@@ -88,13 +88,27 @@ function traceOf(
   };
 }
 
+/**
+ * The gateway answered a request with an HTTP error of its own (`gatewayPost`, its "the gateway
+ * answered 402: ..."): it generated nothing, so nothing was billed, though nothing was metered either.
+ */
+const REFUSED_BY_GATEWAY = /\bthe gateway answered [45]\d\d\b/;
+
+/**
+ * A client for one conversation, booked on the run's guard. `stopped`: why its calls are refused, its
+ * own or the guard's. `haltsRun`: whether that stops the whole run, as a spent cap or an unpriced call
+ * that did run does; a call the gateway refused, billing nothing (the live scoreboard's 402s when the
+ * account ran out of credit, 26 Oct 2026), stops this conversation alone.
+ */
 export function guardedClient(
   inner: ModelClient,
   guard: SpendGuard,
   keep: (record: CallRecord) => void,
-): ModelClient & { stopped: () => string | null } {
+): ModelClient & { stopped: () => string | null; haltsRun: () => boolean } {
   let failed: string | null = null;
+  let ownOnly = false;
   const stopped = () => failed ?? guard.add(0).stop;
+  const haltsRun = () => !!guard.add(0).stop || (!!failed && !ownOnly);
   const guarded = async <R extends { error: string | null }>(
     call: { role: string; model: string },
     run: () => Promise<R>,
@@ -103,11 +117,14 @@ export function guardedClient(
     if (refuse) throw new Error(`conversation spend stopped: ${refuse}`);
     const cursor = spendSince()?.cursor ?? 0;
     let pending = false;
+    // A provider request that ended with no meter reading, before another began or the call ended.
+    let unaccounted = false;
+    let callError: string | null = null;
     try {
       const result = await withProviderSpendGuard(
         {
           before: () => {
-            if (pending) failed ??= 'an unaccounted provider request';
+            if (pending) unaccounted = true;
             const stop = stopped();
             if (stop) throw new Error(`conversation spend stopped: ${stop}`);
             pending = true;
@@ -126,20 +143,30 @@ export function guardedClient(
         },
         run,
       );
-      if (result.error)
+      if (result.error) {
+        callError = result.error;
         keep({ at: new Date().toISOString(), role: call.role, model: call.model, error: result.error });
+      }
       return result;
     } catch (error) {
+      callError = String(error);
       keep({ at: new Date().toISOString(), role: call.role, model: call.model, error: String(error) });
       throw error;
     } finally {
       const measured = spendSince(cursor);
       if (!measured) failed ??= 'no spend meter';
-      else if (pending || measured.total.unpricedCalls) failed ??= 'an unpriced model call';
+      else if (measured.total.unpricedCalls) failed ??= 'an unpriced model call';
+      else if (pending || unaccounted) {
+        // Every request unmetered was one the gateway refused: this conversation stops, the run goes on.
+        const refused = !!callError && REFUSED_BY_GATEWAY.test(callError);
+        if (!failed && refused) ownOnly = true;
+        failed ??= refused ? 'a model call the gateway refused' : 'an unpriced model call';
+      }
     }
   };
   return {
     stopped,
+    haltsRun,
     structured: <T>(call: StructuredCall<T>): Promise<StructuredResult<T>> =>
       guarded(call, () => inner.structured(call)),
     ...(inner.step

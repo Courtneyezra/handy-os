@@ -14,12 +14,24 @@ import {
   asksAboutOurArea,
   asksToChangeDetails,
   bookingHelpMatch,
+  cancellationMatch,
   dateChangeMatch,
   dateQuestionMatch,
   invoiceMoneyQuestion,
 } from './lane-matchers';
 
 describe('the belts', () => {
+  it('a cancellation matches a booked job called off, never a date change', () => {
+    expect(
+      cancellationMatch("Sorry, I need to cancel the wardrobe job altogether, I've sold the flat"),
+    ).toBeTruthy();
+    expect(cancellationMatch("We'll have to call it off, sorry")).toBeTruthy();
+    expect(cancellationMatch("We don't need it doing any more")).toBeTruthy();
+    expect(cancellationMatch('Can we cancel Tuesday and move it to another day?')).toBeNull();
+    expect(cancellationMatch("Don't need the ladder, we've got one")).toBeNull();
+    expect(cancellationMatch('What time is he coming?')).toBeNull();
+  });
+
   it('date_change matches a request to move a booking, and only that', () => {
     expect(dateChangeMatch('Can we move it to the week after?')).toBeTruthy();
     expect(dateChangeMatch('Could we push it back a week')).toBeTruthy();

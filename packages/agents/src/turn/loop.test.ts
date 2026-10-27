@@ -170,9 +170,7 @@ describe('the lead turn loop', () => {
         ],
       },
       {
-        tools: [
-          { name: 'send_message', input: { text: 'Can you get under the sink easily?', template: null } },
-        ],
+        tools: [{ name: 'send_message', input: { text: 'Then we know what to bring.', template: null } }],
       },
       {
         final: { rationale: 'Asked the tap type, the one open field.', outcome: 'replied', declined: false },
@@ -182,7 +180,7 @@ describe('the lead turn loop', () => {
     expect(result.exit).toBe('answered');
     // A second send_message is the reply's next bubble: one reply, sent as two bubbles in order.
     expect(result.reply).toEqual({
-      text: 'Thanks. Is it a mixer tap with one lever?\n\nCan you get under the sink easily?',
+      text: 'Thanks. Is it a mixer tap with one lever?\n\nThen we know what to bring.',
       template: null,
     });
     expect(result.toolCalls.map((c) => [c.name, c.refused ?? 'ran'])).toEqual([
@@ -328,6 +326,44 @@ describe('the lead turn loop', () => {
     const silent = await turn(stubborn);
     expect(silent.reply).toBeNull();
     expect(stubborn.calls.filter((c) => c.role === 'lead')).toHaveLength(2);
+  });
+
+  // Golden conversation 144 (26 Oct 2026): "Fair enough, I'll have a think" closed silent with no tool.
+  it('tells a silent closing answer once that a message saying more than thanks gets a reply', async () => {
+    const silent = { final: { rationale: 'nothing to say', outcome: 'silent', declined: false } };
+    const thinking = leadCase({
+      thread: thread(
+        ['agent', 'Your quote is ready: [link]'],
+        ['customer', "Fair enough, I'll have a think"],
+      ),
+    });
+    const client = scripted([
+      silent,
+      {
+        tools: [
+          {
+            name: 'send_message',
+            input: { text: 'No problem, it’s there whenever you’re ready.', template: null },
+          },
+        ],
+      },
+      { final: { rationale: 'acknowledged', outcome: 'replied', declined: false } },
+    ]);
+    const result = await turn(client, { leadCase: thinking });
+    expect(result.reply?.text).toBe('No problem, it’s there whenever you’re ready.');
+    // Told once: a second silent close ends the turn silent.
+    const stubborn = scripted([silent, silent]);
+    expect((await turn(stubborn, { leadCase: thinking })).reply).toBeNull();
+    expect(stubborn.calls.filter((c) => c.role === 'lead')).toHaveLength(2);
+    // A plain thanks may go unanswered: nothing is said to the model.
+    const thanks = scripted([silent]);
+    const quiet = await turn(thanks, {
+      leadCase: leadCase({
+        thread: thread(['agent', 'Your quote is ready: [link]'], ['customer', 'Thanks']),
+      }),
+    });
+    expect(quiet.reply).toBeNull();
+    expect(thanks.calls.filter((c) => c.role === 'lead')).toHaveLength(1);
   });
 
   it('calls no model while a person holds the thread', async () => {
@@ -721,8 +757,11 @@ describe('a safety emergency', () => {
     const first = await turn(scripted([]), { leadCase: leadCase({ thread: burst }), ports: ports([]) });
     expect(first.reply?.text).toBe(SAFETY_LINES.gas);
     const client = scripted([]);
-    await turn(client, { leadCase: leadCase({ thread: answered }), ports: ports([]) });
-    expect(client.calls.map((call) => call.role)).toEqual(['lead', 'specialist']);
+    const after = await turn(client, { leadCase: leadCase({ thread: answered }), ports: ports([]) });
+    // The model is asked, not the safety line sent again; its silent close is told once that the
+    // message is owed a reply.
+    expect(after.reply).toBeNull();
+    expect(client.calls.map((call) => call.role)).toEqual(['lead', 'specialist', 'lead']);
   });
 
   it('is not read on a nudge, which answers no new message', async () => {

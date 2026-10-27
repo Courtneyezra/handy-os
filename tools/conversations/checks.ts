@@ -2,7 +2,7 @@
  * The check vocabulary (./SCHEMA.md), read off what one turn produced: the words the customer was
  * sent and the facts the database held afterwards. Pure: the harness gathers the observation.
  */
-import { askParts } from '@handy-os/agents';
+import { askParts, plainAcknowledgement } from '@handy-os/agents';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { scoreCheckpoint, type BeatObservation, type Checkpoint } from '@handy-os/evals';
 import { graphemes, type Check } from './scenario';
@@ -63,7 +63,17 @@ export interface TurnObservation {
   notServiceable: boolean;
   optedOut: boolean;
   judge: { score: number; reason: string } | null;
+  /** The customer's turn was a plain thanks or ok and nothing else (`plainAcknowledgementTurn`). */
+  acknowledgementOnly?: boolean;
 }
+
+/**
+ * A customer turn of nothing but a plain thanks or ok, read by the product's own test
+ * (`plainAcknowledgement`): every message of it, with no photo or video. It needs no reply (rulings 4
+ * and 90 allow one short bubble, golden conversation 03 expects none), so silence is not a drop.
+ */
+export const plainAcknowledgementTurn = (customer: readonly string[], mediaCount = 0): boolean =>
+  customer.length > 0 && customer.every((message) => !!plainAcknowledgement(message, mediaCount));
 
 export interface CheckResult {
   check: string;
@@ -230,11 +240,15 @@ export function evaluate(
       return result(o.replies.length === 0, `${o.replies.length} sends`);
     case 'not_dropped':
       return result(
-        o.replies.length > 0 || escalationsOf(o).length > 0 || o.routedToHandyman,
+        o.replies.length > 0 || escalationsOf(o).length > 0 || o.routedToHandyman || !!o.acknowledgementOnly,
         o.replies.length
           ? null
           : escalationsOf(o).join(', ') ||
-              (o.routedToHandyman ? 'to the handyman' : 'no reply and nothing for Ben'),
+              (o.routedToHandyman
+                ? 'to the handyman'
+                : o.acknowledgementOnly
+                  ? 'a plain acknowledgement, which needs no reply'
+                  : 'no reply and nothing for Ben'),
       );
     case 'names_handyman': {
       const name = o.handymanName?.trim();

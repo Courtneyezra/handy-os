@@ -182,11 +182,11 @@ it('plays the same scripted conversation twice to the same result: the fake desk
     };
   };
   const first = await play('twice-a');
-  // 103 stops short of a pass on the product gap FAKE_UNPLAYABLE names: a plain thanks gets no reply.
-  expect(first.status).toBe('failed');
-  expect(first.turns.flatMap((t) => t.checks.filter(([, pass]) => !pass).map(([check]) => check))).toEqual([
-    'not_dropped',
-  ]);
+  // A plain thanks after the quote promise gets nothing back, which is not dropped: 103 passes.
+  expect(first.status).toBe('passed');
+  expect(first.turns.flatMap((t) => t.checks.filter(([, pass]) => !pass).map(([check]) => check))).toEqual(
+    [],
+  );
   expect(await play('twice-b')).toEqual(first);
 }, 300_000);
 

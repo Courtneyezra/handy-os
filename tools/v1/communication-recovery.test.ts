@@ -31,7 +31,7 @@ import {
   saveCaseFile,
 } from '@handy-os/desk';
 import { createFakePaymentProvider } from '@handy-os/money';
-import { createStubAuthProvider } from '@handy-os/identity';
+import { createStubAuthProvider, recordOptOut } from '@handy-os/identity';
 import {
   DESK_PASS_LEASE_MS,
   MAX_ATTEMPTS,
@@ -1129,6 +1129,22 @@ it.each(['call_only', 'calls_allowed'] as const)(
     const source = await inbound(
       kind === 'call_only' ? 'Would text be better than calls?' : 'Could you call me now?',
     );
+    // "Calls are allowed again" is said only to someone whose calls were stopped before.
+    if (kind === 'calls_allowed') {
+      const [identifier] = await t.admin<{ id: string }>(
+        'select id from party_identifiers where business_id=$1 and party_id=$2',
+        [business.businessId, source.partyId],
+      );
+      await withBusiness(t.db, business, (scope) =>
+        recordOptOut(scope, {
+          identifierId: identifier!.id,
+          partyId: source.partyId,
+          scope: 'call',
+          by: partyActor(source.partyId),
+          recordedAt: T0,
+        }),
+      );
+    }
     const client = new FakeModelClient({
       router: () => routerReading({ communication: { kind, confidence: 0.5 } }),
       composer: () =>
