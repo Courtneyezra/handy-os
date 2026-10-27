@@ -19,9 +19,9 @@ writer.
   refuses a quote row written without its event.
 - **One SKU table, one vocabulary.** `skus` holds services (a list price) and materials (a list
   cost). Every line, SKU and reference rate is in one of the 24 `JOB_CATEGORIES`.
-- **Materials come from the price list, or from a receipt.** A price-list material is a row of
-  `skus`. A receipt is the photo and the cost on it, flagged for a check afterwards, and is not a
-  SKU. The engine adds the margin on a price-list row; a receipt is what he paid.
+- **Materials come from the price list, or from photo-backed costs.** A price-list material is a row
+  of `skus`; the engine adds its margin. Off-list materials follow
+  [the proof rules below](#the-handymans-envelope).
 - **The estimator never prices.** Its output has no price field and its belt refuses a submission
   that carries one, in a field or in words.
 - **Scope and price changes create a version.** A change of time, materials or lines is a new
@@ -97,7 +97,7 @@ start a blank quote in V1.
 
 `previewManualQuote` validates added lines through the existing edit planner and
 prices catalogue services or custom descriptions and entered minutes through `reprice`. Materials
-come from the price list or receipt documents already stored on that job. No estimator or model is
+come from the price list or receipt/price-photo documents already stored on that job. No estimator or model is
 called and the preview writes no rows or events.
 
 `startManualQuote` requires operator authority and the reviewed preview key. It recalculates under
@@ -108,7 +108,7 @@ again. The operator's entered minutes form the reviewed baseline for the existin
 `timeSource: operator` preserving their provenance. The handyman reviews first; their approved quote
 is delivered through the outbound gate to
 the existing customer quote page, diary and deposit flow. This path creates no customer or enquiry.
-Receipt costs still require an existing uploaded receipt and are flagged for Ben when approved.
+Photo-backed costs still require an existing uploaded receipt or price photo and are flagged for Ben when approved.
 
 Emergency communication follows the [product policy](../../README.md#notification-and-message-tone). When Ben prices one, **Price as an
 emergency** prices every line's labour at the business's published emergency attendance rate
@@ -130,7 +130,7 @@ in `apps/api/src/manual-quote.test.ts`.
 The assigned handyman may change, on his own job's quote, two things only (PRD requirement 17):
 
 - a line's **time**
-- a line's **materials**, as items of the price list and quantities, or a receipt
+- a line's **materials**, as items of the price list and quantities, or photo-backed costs
 
 The lines themselves and their wording are the quote's. Adding or taking off a line, or rewording
 what it assumes or leaves out, is refused with the reason (`handymanEditLimits`): that is Ben's edit
@@ -157,9 +157,9 @@ The operator's edit (`approveOrEditQuote` by Ben) may also add a piece of work o
 catalogue, remove a line, and reword assumptions and what is not included; what the operator approves
 is approved wherever it sits.
 
-He may also add or remove price-list materials, and add a material that is not on the list from a
-receipt photo. The receipt is priced from the receipt, flagged for the operator to check afterwards,
-and does not hold the quote. On the quote check he has usually not bought it yet, so the photo is a
+He may also add or remove price-list materials, and add an off-list material with a receipt or price
+photo already stored on the job and its entered unit cost. It is flagged for the operator to check
+afterwards and does not hold the quote. On the quote check he has usually not bought it yet, so the photo is a
 `price_photo` document (the shelf price or the web page) and he keys the price it shows; it is
 flagged the same way, Ben's card says it was priced from a price photo, and the receipt is owed once
 he buys it.

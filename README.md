@@ -58,8 +58,8 @@ Also in V1, from the same definition and the 6 October additions:
   own number is never shown. Everything is recorded on the job; messages get the desk's safety checks.
 - The customer sees the handyman's name on the quote. The handyman sees the area on an offer and the
   full address only once the job is booked. He sees his own pay. The customer's price stays off his screens.
-- He buys materials and is paid them back with the job. Anything not on the price list is added with a
-  receipt photo. Ben checks the receipt afterwards. See [the money guide](packages/money/README.md#the-balance-invoice)
+- He buys materials and is paid them back with the job. For off-list materials, see
+  [the quoting rules](packages/quoting/README.md#the-handymans-envelope). See [the money guide](packages/money/README.md#the-balance-invoice)
   for receipt checks and payment.
 - A blocked message is stopped, the reason is explained, and he fixes it himself.
 - Each quote link carries a mini preview image of that quote.
@@ -86,7 +86,7 @@ These are the choices from the prototype review. The variants that were not chos
 | Name on the quote               | The customer sees the handyman's name, with his checks and his rating.                                                                                      |
 | Address                         | Area on the offer. Full address once the job is booked.                                                                                                     |
 | A blocked message               | Stop it, explain it, and he fixes it himself.                                                                                                               |
-| Materials off the list          | He adds the item with a receipt photo. The price is read from the photo. Ben checks it afterwards.                                                          |
+| Materials off the list          | See [the quoting rules](packages/quoting/README.md#the-handymans-envelope).                                                          |
 | Who buys materials              | He pays and is repaid with the job.                                                                                                                         |
 | Payout wording                  | See [the money guide](packages/money/README.md#the-balance-invoice) for payout approval and manual payment wording.                                         |
 | Quote link                      | A mini preview image on each link: the price, the jobs, the handyman.                                                                                       |
@@ -180,8 +180,8 @@ the job's details or to report extra work.
 2. **M2 Accepts or declines** ([S4](docs/design/v1-screens.html#S4A)). Two buttons. Declining costs him
    nothing. Silence until the [offer clock expires](packages/orchestration/README.md) passes the job on.
 3. **M3 Checks the draft** ([S5](docs/design/v1-screens.html#S5B), [S5-C](docs/design/v1-screens.html#S5C)).
-   Plus and minus move each task's time in fixed steps. Materials come from the price list, or from a
-   receipt photo if the item is missing. The engine sets the price. He sees his pay.
+   Plus and minus move each task's time in fixed steps. Materials follow
+   [the quoting rules](packages/quoting/README.md#the-handymans-envelope). The engine sets the price. He sees his pay.
 4. **M4 Talks to the customer if he needs to** ([S9](docs/design/v1-screens.html#S9)). A thread and a call
    button. See the [contact paths](packages/comms/README.md). Messages are checked before they send. A blocked message is
    explained and he fixes it.
@@ -539,21 +539,20 @@ and is counted ("1 of 2"). It does not appear beside the first.
 
 [Prototype](docs/design/v1-screens.html#S5C).
 
-- **Purpose.** Let him add, remove and swap materials without typing a price.
+- **Purpose.** Let him add, remove and swap materials with photo-backed costs for off-list items.
 - **Who.** The handyman, from a task on S5 or from extra work on S13-A.
 - **Shown.** Search, and category chips. Each row is an item, the list price and the quantity, with
   plus and minus or Add or Swap. A total for the task's materials. A way to add something that is not
   on the list, with a photo.
-- **Actions.** Search. Filter. Change a quantity. Add. Swap. Photograph a receipt for an item that is
+- **Actions.** Search. Filter. Change a quantity. Add. Swap. Use [the quote-check photo flow](apps/web/README.md) for an item that is
   not listed. Done, back to the task.
 - **Empty.** The search found nothing. The empty result offers the photo path, so a missing item is not a dead end.
-- **Loading.** The list is opening, or a photo is being read for a price.
-- **Error.** The photo could not be read. He can take another. He is not given a price field to fill in.
+- **Loading.** The list is opening, or a photo is uploading.
+- **Error.** The photo could not be uploaded. He can try again.
 - **Expired.** No expiry of its own. If the quote is no longer his, Done returns him to the explanation on S5.
 - **Waiting.** Ben has not checked a receipt yet. The line can still be used. The check does not hold the quote or the job.
-- **Rules.** Prices come from the price list or are read from the photo. He does not type a price. The
-  captain's decision is a receipt photo. The prototype also allows a photo of the shelf price at quote
-  time, because there is often no receipt yet. That shelf-price photo is not confirmed.
+- **Rules.** See [the quoting rules](packages/quoting/README.md#the-handymans-envelope) for off-list
+  material proof and price entry.
 - **Chosen variant.** Price list, plus a photo for anything missing. Ben checks the photo afterwards.
 
 #### S6 — Job sheet

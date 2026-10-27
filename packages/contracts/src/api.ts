@@ -2218,11 +2218,11 @@ export const HandymanMaterial = z.object({
   skuCode: z.string().nullable(),
   name: z.string(),
   quantity: z.number().int().positive(),
-  /** True when he added it from a receipt. The price list has no such row. */
+  /** True when he added it from a receipt or price photo. The price list has no such row. */
   receipt: z.boolean(),
-  /** Set for a receipt already filed. He does not type it again. */
+  /** Set for a receipt or price photo already filed. He does not type it again. */
   receiptDocumentId: id.optional(),
-  /** What the receipt cost him. Not shown as a field he can edit, and not the customer's price. */
+  /** Unit cost backed by the receipt or price photo. Returned read-only, never the customer's price. */
   receiptUnitPence: z.number().int().positive().optional(),
   /** Priced from a shelf or web price photo at quote time: the receipt is owed after purchase. */
   pricePhoto: z.literal(true).optional(),
