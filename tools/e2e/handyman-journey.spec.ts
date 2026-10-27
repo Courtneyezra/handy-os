@@ -124,8 +124,10 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await page.getByRole('button', { name: "I'm here" }).tap();
   await shot(page, info, 'journey-10-arrived');
   const before = page.getByLabel(/^Before photo for/);
+  await expect(before.first()).toBeVisible();
   for (let index = 0; index < (await before.count()); index++) await before.nth(index).setInputFiles(photo);
   const after = page.getByLabel(/^After photo for/);
+  await expect(after.first()).toBeVisible();
   for (let index = 0; index < (await after.count()); index++) await after.nth(index).setInputFiles(photo);
   const done = page.getByLabel('I confirm the work is complete');
   await done.locator('..').tap();
