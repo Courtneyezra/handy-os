@@ -19,6 +19,7 @@ import {
   postcodeDistrict,
   rankByAim,
   rankForOffer,
+  rankingWeights,
   routeFit,
   type DayPlan,
   type DayShape,
@@ -39,12 +40,13 @@ import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import {
   MATCH_HORIZON_DAYS,
   compareTimeframeDays,
+  insideRadiusFirst,
   jobNeeds,
   matchJob,
   type MatchCandidate,
   type MatchQuery,
 } from './matcher';
-import { readDayPlanSettings, type RoutingSettings } from './settings';
+import { readDayPlanSettings, readMatchingSettings, type RoutingSettings } from './settings';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 
 const { assignments, bookings, jobs, objectives, offers, payouts, properties } = schema;
@@ -446,6 +448,35 @@ async function diaryOf(scope: BusinessScope, partyId: string, now: Date): Promis
   );
 }
 
+/** How far ahead "how full is his diary" looks when choosing fill-first or shared weights. */
+export const FORWARD_UTILISATION_DAYS = 14;
+
+/**
+ * How full his next fortnight is, 0 to 1: the minutes booked or held on his open days, with his
+ * accepted work that is not booked yet, over the minutes those days open. Null when no day in the
+ * fortnight opens at all. Offers he has not answered are not work.
+ */
+function forwardUtilisation(diary: readonly DayCapacity[], others: readonly OpenJob[]): number | null {
+  let open = 0;
+  let taken = 0;
+  for (const day of diary.slice(0, FORWARD_UTILISATION_DAYS)) {
+    if (!day.offered) continue;
+    const halves = dayHalves(day.window);
+    for (const half of ['am', 'pm'] as const) {
+      const period = halves[half];
+      if (!period) continue;
+      const length = period.end - period.start;
+      open += length;
+      taken += Math.max(0, length - Math.min(length, day.freeMinutes[half]));
+    }
+  }
+  if (open <= 0) return null;
+  const unbooked = others
+    .filter((job) => job.state === 'accepted' && !job.bookedDays.length)
+    .reduce((sum, job) => sum + job.durationMinutes, 0);
+  return Math.min(1, (taken + unbooked) / open);
+}
+
 /** His best day for this job: the smallest gap to the aim, then the smaller added drive. */
 async function bestFit(
   scope: BusinessScope,
@@ -454,10 +485,11 @@ async function bestFit(
   now: Date,
   settings: RoutingSettings,
   options: DayOptions,
-): Promise<{ aimGapPence: number; addedDriveMinutes: number }> {
-  const none = { aimGapPence: Number.MAX_SAFE_INTEGER, addedDriveMinutes: 0 };
+): Promise<{ aimGapPence: number; addedDriveMinutes: number; utilisation: number | null }> {
   const others = await loadOpenWork(scope, partyId, now, settings.dayAimPence, candidate.jobId);
   const diary = await diaryOf(scope, partyId, now);
+  const utilisation = forwardUtilisation(diary, others);
+  const none = { aimGapPence: Number.MAX_SAFE_INTEGER, addedDriveMinutes: 0, utilisation };
   if (!diary.some((day) => canTake(day, candidate.durationMinutes, 0))) return none;
   const drive = await driveMinutes(scope, placesOf([...others, candidate]), {
     provider: options.provider,
@@ -466,7 +498,7 @@ async function bestFit(
   });
   const packed = pack(others, diary, drive, settings, now);
   const used = new Map(packed.map((day) => [day.day, day.used]));
-  let best: { aimGapPence: number; addedDriveMinutes: number } | null = null;
+  let best: { aimGapPence: number; addedDriveMinutes: number; utilisation: number | null } | null = null;
   for (const day of diary) {
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
     const existing = packed.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
@@ -477,15 +509,45 @@ async function bestFit(
       score.aimGapPence < best.aimGapPence ||
       (score.aimGapPence === best.aimGapPence && score.addedDriveMinutes < best.addedDriveMinutes)
     ) {
-      best = { aimGapPence: score.aimGapPence, addedDriveMinutes: score.addedDriveMinutes };
+      best = { aimGapPence: score.aimGapPence, addedDriveMinutes: score.addedDriveMinutes, utilisation };
     }
   }
   return best ?? none;
 }
 
+/** The handymen among `partyIds` offered no job at all since `since`: the floor puts them first. */
+async function unofferedSince(
+  scope: BusinessScope,
+  partyIds: readonly string[],
+  since: Date,
+): Promise<Set<string>> {
+  if (!partyIds.length) return new Set();
+  const rows = await scope.tx
+    .selectDistinct({ partyId: offers.contractorPartyId })
+    .from(offers)
+    .where(
+      and(
+        eq(offers.businessId, scope.businessId),
+        inArray(offers.contractorPartyId, [...partyIds]),
+        gt(offers.offeredAt, since),
+      ),
+    );
+  const offered = new Set(rows.map((row) => row.partyId));
+  return new Set(partyIds.filter((partyId) => !offered.has(partyId)));
+}
+
 /**
  * Who the job is offered to. Nearest-first when the day does not separate them, including when
  * nobody's day can take it. The grouped-day rule is for the customer's dates, not for this order.
+ *
+ * While the forward diaries of the handymen who could take it are under the business's fill-first
+ * threshold (60%), fairness weighs nothing: the job goes to the one whose open day it fills. Two
+ * things come before that score:
+ *   the floor     an active handyman offered no job in `matching.offer_floor_days` (7) is asked
+ *                 first, so filling one man's days never leaves another with nothing; it reads
+ *                 offers made to him, never how he answered them;
+ *   the radius    everyone inside his own radius is asked before anyone a little past it.
+ * The customer's timeframe has the last word, as before.
  */
 export async function routedDayMatch(
   scope: BusinessScope,
@@ -496,6 +558,7 @@ export async function routedDayMatch(
   const ranked = await matchJob(scope, query, now);
   if (ranked.length <= 1) return ranked;
   const settings = await readDayPlanSettings(scope);
+  const matching = await readMatchingSettings(scope);
   const facts = await loadJobFacts(scope, query.jobId);
   if (!facts) return ranked;
   const pays = await paysFor(
@@ -521,12 +584,32 @@ export async function routedDayMatch(
     const fit = await bestFit(scope, candidate.contractorPartyId, work, now, settings, shared);
     fits.push({ ...fit, matcherRank: index, candidate });
   }
-  // The routed-day order, then rating and fairness weighed against route fit (PRD requirement 15).
-  const result = rankForOffer(rankByAim(fits), (fit) => ({
-    routeFit: routeFit({ ...fit, fits: fit.aimGapPence !== Number.MAX_SAFE_INTEGER }, settings),
-    rating: fit.candidate.rating ?? null,
-    daysSinceLastJob: fit.candidate.daysSinceLastJob ?? null,
-  })).map(({ item }) => item.candidate);
+  // Fill first while their diaries are thin, shared once they are fuller (PRD requirement 15).
+  const known = fits.flatMap((fit) => (fit.utilisation === null ? [] : [fit.utilisation]));
+  const utilisation = known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : 0;
+  const weights = rankingWeights(utilisation, matching.fillFirstBelowPercent);
+  // The routed-day order, then rating and fairness weighed against route fit.
+  const scored = rankForOffer(
+    rankByAim(fits),
+    (fit) => ({
+      routeFit: routeFit({ ...fit, fits: fit.aimGapPence !== Number.MAX_SAFE_INTEGER }, settings),
+      rating: fit.candidate.rating ?? null,
+      daysSinceLastJob: fit.candidate.daysSinceLastJob ?? null,
+    }),
+    weights,
+  ).map(({ item }) => item.candidate);
+  const floored =
+    matching.offerFloorDays > 0
+      ? await unofferedSince(
+          scope,
+          scored.map((candidate) => candidate.contractorPartyId),
+          new Date(now.getTime() - matching.offerFloorDays * 86_400_000),
+        )
+      : new Set<string>();
+  const result = insideRadiusFirst([
+    ...scored.filter((candidate) => floored.has(candidate.contractorPartyId)),
+    ...scored.filter((candidate) => !floored.has(candidate.contractorPartyId)),
+  ]);
   return result.sort((a, b) => compareTimeframeDays(facts.customerTimeframe, a.firstFreeDay, b.firstFreeDay));
 }
 

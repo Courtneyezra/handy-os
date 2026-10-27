@@ -632,13 +632,19 @@ export function createApp(options: AppOptions): Hono<Env> {
     const { offerId } = c.req.param();
     if (!isUuid(offerId)) return refuse(404, 'not_found');
     const body = OfferRespondRequest.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return refuse(400, 'rejected');
+    if (!body.success || (body.data.declineReason && body.data.response !== 'declined'))
+      return refuse(400, 'rejected');
     const now = auth.now?.() ?? new Date();
     try {
       const answer = await withBusiness(auth.db, principal, async (scope) => {
         const result = await respondToOffer(
           scope,
-          { offerId, response: body.data.response, by: principal },
+          {
+            offerId,
+            response: body.data.response,
+            by: principal,
+            ...(body.data.declineReason ? { declineReason: body.data.declineReason } : {}),
+          },
           now,
         );
         const [row] = await scope.tx

@@ -7,16 +7,44 @@
  *   rating      the business's rating of his work, 1 to 5; unrated reads as the middle
  *   fairness    how long since he was last given a job; never given one reads as the longest
  *
- * Each is scored from 0 to 1 and weighed. With the default weights route fit leads: rating and
+ * Each is scored from 0 to 1 and weighed. With the shared weights route fit leads: rating and
  * fairness separate handymen whose days take the job about as well, and never overturn a day the job
  * clearly fits better. A tie keeps the routed-day order.
  * Fairness reads jobs he was given, never offers he answered: declining, or letting an offer lapse,
  * costs nothing.
  *
+ * FILL FIRST. While work is thin (the forward diaries of the handymen who could take the job are
+ * under the business's threshold, 60% by default), fairness weighs nothing: the job goes to the
+ * handyman whose open day it fills, which is what makes his day pay (hos-day-packer-strategy, step 1).
+ * `rankingWeights` chooses between the two.
+ *
  * Proved by packages/domain/src/offer-rank.test.ts and orchestration's matcher and day tests.
  */
 
-const OFFER_RANK_WEIGHTS = { route: 0.6, rating: 0.25, fairness: 0.15 } as const;
+export interface OfferRankWeights {
+  route: number;
+  rating: number;
+  fairness: number;
+}
+
+/** Work is shared: fairness separates handymen whose days take the job about as well. */
+export const SHARED_RANK_WEIGHTS: OfferRankWeights = { route: 0.6, rating: 0.25, fairness: 0.15 };
+/** Work is thin: fill the day the job fits best; fairness weighs nothing. */
+export const FILL_FIRST_RANK_WEIGHTS: OfferRankWeights = { route: 0.75, rating: 0.25, fairness: 0 };
+
+/** Below this share of their forward diaries full, the handymen are ranked fill-first. */
+export const DEFAULT_FILL_FIRST_BELOW_PERCENT = 60;
+
+/**
+ * The weights for one ranking: fill-first while the forward diaries of the handymen being ranked are,
+ * on average, less full than `belowPercent`; shared once they are as full or fuller.
+ */
+export function rankingWeights(
+  forwardUtilisation: number,
+  belowPercent: number = DEFAULT_FILL_FIRST_BELOW_PERCENT,
+): OfferRankWeights {
+  return forwardUtilisation * 100 < belowPercent ? FILL_FIRST_RANK_WEIGHTS : SHARED_RANK_WEIGHTS;
+}
 
 /** Past this many days since his last job, fairness is full. */
 export const FAIRNESS_HORIZON_DAYS = 14;
@@ -61,16 +89,16 @@ export function routeFit(
 }
 
 /** The three scores and their weighed total, for one handyman. */
-export function offerRankScore(input: OfferRankInput): OfferRankScore {
+export function offerRankScore(
+  input: OfferRankInput,
+  weights: OfferRankWeights = SHARED_RANK_WEIGHTS,
+): OfferRankScore {
   const route = clamp01(input.routeFit);
   const rating =
     input.rating === null ? 0.5 : clamp01((input.rating - MIN_RATING) / (MAX_RATING - MIN_RATING));
   const fairness =
     input.daysSinceLastJob === null ? 1 : clamp01(input.daysSinceLastJob / FAIRNESS_HORIZON_DAYS);
-  const total =
-    OFFER_RANK_WEIGHTS.route * route +
-    OFFER_RANK_WEIGHTS.rating * rating +
-    OFFER_RANK_WEIGHTS.fairness * fairness;
+  const total = weights.route * route + weights.rating * rating + weights.fairness * fairness;
   return { route, rating, fairness, total: Math.round(total * 1e6) / 1e6 };
 }
 
@@ -81,9 +109,10 @@ export function offerRankScore(input: OfferRankInput): OfferRankScore {
 export function rankForOffer<T>(
   items: readonly T[],
   read: (item: T) => OfferRankInput,
+  weights: OfferRankWeights = SHARED_RANK_WEIGHTS,
 ): Array<{ item: T; score: OfferRankScore }> {
   return items
-    .map((item, place) => ({ item, place, score: offerRankScore(read(item)) }))
+    .map((item, place) => ({ item, place, score: offerRankScore(read(item), weights) }))
     .sort((a, b) => b.score.total - a.score.total || a.place - b.place)
     .map(({ item, score }) => ({ item, score }));
 }

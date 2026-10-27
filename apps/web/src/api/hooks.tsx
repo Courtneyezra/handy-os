@@ -2,6 +2,7 @@ import {
   OFFER_REFUSALS,
   type ApiResponse,
   type ApiRouteKey,
+  type OfferDeclineReason,
   type OfferRefusalReason,
 } from '@handy-os/contracts';
 import {
@@ -121,8 +122,21 @@ export function useOfferAnswer(
       ),
     );
   return useMutation({
-    mutationFn: (input: { offerId: string; response: 'accepted' | 'declined' }) =>
-      client.post('offerRespond', { offerId: input.offerId }, { response: input.response }),
+    mutationFn: (input: {
+      offerId: string;
+      response: 'accepted' | 'declined';
+      declineReason?: OfferDeclineReason;
+    }) =>
+      client.post(
+        'offerRespond',
+        { offerId: input.offerId },
+        {
+          response: input.response,
+          ...(input.response === 'declined' && input.declineReason
+            ? { declineReason: input.declineReason }
+            : {}),
+        },
+      ),
     onSuccess: (result) => {
       onAnswered?.(result);
       return reread();

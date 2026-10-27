@@ -136,7 +136,20 @@ describe('nobody answers', () => {
       'exception.raised offers_ran_out',
     ]);
     expect(dead).toEqual([]);
-    expect(await pending()).toBe(0);
+    // Nobody declined, so the chain asks again once, at the next morning's opening (08:00 BST).
+    const morning = new Date('2026-10-07T07:00:00Z');
+    expect(
+      await t.admin(`select type, run_at from queue.jobs where status = 'pending' and dedupe_key like $1`, [
+        `%${jobId}%`,
+      ]),
+    ).toEqual([{ type: 'offer.retry', run_at: morning }]);
+    expect(await pending()).toBe(1);
+    at.now = morning;
+    await worker.runDue();
+    expect(notifier.notices.slice(3)).toMatchObject([
+      { kind: 'offer_made', contractorPartyId: near, jobId, answerWithinMinutes: 30 },
+    ]);
+    expect(dead).toEqual([]);
   });
 
   it('the clock keeps running across a restart of the worker', async () => {
@@ -367,6 +380,7 @@ describe('when telling people fails', () => {
       jobId,
       contractorPartyId: 'whoever',
       expiresAt: after(30),
+      answerWithinMinutes: 30,
       idempotencyKey: `offer.notify:${first}`,
     });
     await process(notifier, { now: after(6) }).worker.runDue();

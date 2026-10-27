@@ -63,11 +63,24 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
     .getByRole('region', { name: 'New offers' })
     .getByRole('link', { name: /Rehang the back door/ })
     .tap();
-  await expect(page.getByRole('region', { name: 'New job offer' })).toBeVisible();
+  const offer = page.getByRole('region', { name: 'New job offer' });
+  await expect(offer).toBeVisible();
   await expect(
     page.getByRole('list', { name: 'Suggested days' }).getByRole('listitem').first(),
   ).toBeVisible();
+  // The glance card: one time figure and his pay an hour, the best day as a chip, and Accept docked,
+  // all on the first screen.
+  await expect(offer.getByText(/on site · £\d+\/hr/)).toBeInViewport();
+  await expect(offer.getByRole('list', { name: 'When and where' }).getByText(/^Best day: /)).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Accept job' })).toBeInViewport();
   await shot(page, info, 'journey-03-offer');
+  // Decline asks why, optionally; he changes his mind and keeps the offer.
+  await page.getByRole('button', { name: 'Decline', exact: true }).tap();
+  const why = page.getByRole('group', { name: 'Why not?' });
+  await expect(why).toContainText('It never counts against you.');
+  await expect(why.getByRole('button', { name: 'Too far' })).toBeVisible();
+  await shot(page, info, 'journey-03b-decline-reasons');
+  await why.getByRole('button', { name: 'Keep the offer' }).tap();
   await page.getByRole('button', { name: 'Accept job' }).tap();
   await expect(page.getByRole('status')).toContainText("It's yours");
   await shot(page, info, 'journey-04-accepted');

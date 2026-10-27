@@ -200,6 +200,7 @@ describe('V1: cold-window notices are delivered or visibly held for Ben', () => 
         businessId: business.businessId,
         offerId: f.step.offerId,
         expiresAt: f.step.expiresAt,
+        answerWithinMinutes: 30,
         ...f.notice,
       };
       expect(await notifier.offerMade(notice)).toBe('held');

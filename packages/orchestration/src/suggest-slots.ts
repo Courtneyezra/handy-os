@@ -13,6 +13,9 @@
  *
  * Pick a Day lists the days in date order, for the customer to choose; Flex and Relax put the days
  * that add least drive first, then the day with most of his work already on it, then the sooner.
+ * Opening a day he has no work on counts as `routing.new_day_cost_minutes` (40) more driving, so a
+ * day he already works comes first: fill first (hos-day-packer-strategy, step 1). The cost orders
+ * the days only; each day still reports the drive the job really adds.
  * The tiers' windows are config (`packages/quoting`); the caller passes the window.
  *
  * A job longer than one working day is not suggested a day here: booking across days comes later.
@@ -347,12 +350,14 @@ export async function suggestSlots(
       fromBase === null ? null : Math.round(fromBase),
     ),
   }));
+  const cost = (day: SuggestedSlot) =>
+    day.addedDriveMinutes + (day.jobsThatDay === 0 ? settings.newDayCostMinutes : 0);
   const ordered =
     input.tier === 'pick_a_day'
       ? days.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
       : days.sort(
           (a, b) =>
-            a.addedDriveMinutes - b.addedDriveMinutes ||
+            cost(a) - cost(b) ||
             b.jobsThatDay - a.jobsThatDay ||
             (a.date < b.date ? -1 : a.date > b.date ? 1 : 0),
         );

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { offerRankScore, rankForOffer, routeFit, type OfferRankInput } from './offer-rank';
+import {
+  FILL_FIRST_RANK_WEIGHTS,
+  offerRankScore,
+  rankForOffer,
+  rankingWeights,
+  routeFit,
+  SHARED_RANK_WEIGHTS,
+  type OfferRankInput,
+} from './offer-rank';
 
 interface Handyman extends OfferRankInput {
   name: string;
@@ -59,5 +67,32 @@ describe('who is asked first (PRD requirement 15)', () => {
     expect(offerRankScore(handymen[0]!)).toMatchObject({ total: 0.85 });
     expect(offerRankScore(handymen[1]!)).toMatchObject({ total: 0.332143 });
     expect(offerRankScore(handymen[2]!)).toMatchObject({ total: 0.232143 });
+  });
+});
+
+describe('fill first while work is thin (hos-day-packer-strategy, step 1)', () => {
+  it('weighs fairness at nothing below the threshold, and as shared at or above it', () => {
+    expect(rankingWeights(0)).toEqual(FILL_FIRST_RANK_WEIGHTS);
+    expect(rankingWeights(0.59)).toEqual(FILL_FIRST_RANK_WEIGHTS);
+    expect(rankingWeights(0.6)).toEqual(SHARED_RANK_WEIGHTS);
+    expect(rankingWeights(0.9, 95)).toEqual(FILL_FIRST_RANK_WEIGHTS);
+    expect(FILL_FIRST_RANK_WEIGHTS).toEqual({ route: 0.75, rating: 0.25, fairness: 0 });
+  });
+
+  it('gives the job to the handyman whose day it fills, however long the other has waited', () => {
+    const fills = h('fills', 0.58, 4, 0);
+    const waited = h('waited', 0.35, 4, null);
+    expect(
+      rankForOffer([waited, fills], (x) => x, FILL_FIRST_RANK_WEIGHTS).map(({ item }) => item.name),
+    ).toEqual(['fills', 'waited']);
+    // Shared, the same fairness gap overturns a modest difference in fit.
+    expect(order([h('fills', 0.4, 4, 0), h('waited', 0.35, 4, null)])).toEqual(['waited', 'fills']);
+    expect(
+      rankForOffer(
+        [h('fills', 0.4, 4, 0), h('waited', 0.35, 4, null)],
+        (x) => x,
+        FILL_FIRST_RANK_WEIGHTS,
+      ).map(({ item }) => item.name),
+    ).toEqual(['fills', 'waited']);
   });
 });

@@ -138,10 +138,12 @@ describe('suggested days for a tier', () => {
     expect(JSON.stringify(asked[0])).not.toMatch(/NG7|NG9|latitude|longitude/);
 
     expect(flex.source).toBe('vroom');
+    // Fill first: Thursday adds the least drive, but it is a day he has no work on, which counts as
+    // forty minutes more; Tuesday, where he already works, comes before it.
     expect(flex.days.map((day) => [day.date, day.addedDriveMinutes])).toEqual([
       ['2026-11-13', 0],
-      ['2026-11-12', 2],
       ['2026-11-10', 3],
+      ['2026-11-12', 2],
     ]);
     // Wednesday is booked solid and Saturday is not a working day.
     expect(flex.days.map((day) => day.date)).not.toContain('2026-11-11');
@@ -151,7 +153,8 @@ describe('suggested days for a tier', () => {
       jobsThatDay: 1,
       routeReason: "Fri 13 Nov: 1 job already nearby in NG9, adds about 0 minutes' drive",
     });
-    expect(flex.days[1]!.routeReason).toMatch(/^Thu 12 Nov: a free day, about \d+ minutes? from his base$/);
+    expect(flex.days[1]).toMatchObject({ jobsThatDay: 1 });
+    expect(flex.days[2]!.routeReason).toMatch(/^Thu 12 Nov: a free day, about \d+ minutes? from his base$/);
     expect(flex.days.every((day) => !/£|\d+p\b/.test(day.routeReason))).toBe(true);
   });
 

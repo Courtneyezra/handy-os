@@ -12,6 +12,7 @@ import {
   listHeldQuoteVersions,
   quoteLinkWasSent,
   loadPricingSettings,
+  onSiteMinutes,
 } from '@handy-os/quoting';
 import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
@@ -50,15 +51,19 @@ const LIST_OF: Partial<Record<JobStage, 'toApprove' | 'quoted' | 'booked' | 'com
   closed: 'completed',
 };
 
-const reasons = (raw: unknown): Pick<OfferCard, 'skills' | 'distanceMiles'> => {
+const milesOf = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+
+const reasons = (raw: unknown): Pick<OfferCard, 'skills' | 'distanceMiles' | 'outsideRadiusMiles'> => {
   const bag = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const skills = Array.isArray(bag.skills)
     ? bag.skills.filter((s): s is string => typeof s === 'string')
     : [];
-  const miles = bag.distanceMiles;
+  const outside = milesOf(bag.outsideRadiusMiles);
   return {
     skills,
-    distanceMiles: typeof miles === 'number' && Number.isFinite(miles) && miles >= 0 ? miles : null,
+    distanceMiles: milesOf(bag.distanceMiles),
+    outsideRadiusMiles: outside && outside > 0 ? outside : null,
   };
 };
 
@@ -186,6 +191,9 @@ export async function handymanWork(
       clockAt: now.toISOString(),
       ...reasons(offer.reasons),
       payPence,
+      payMinutes: version
+        ? onSiteMinutes(version.lines.filter((line) => line.status !== 'declined')) || null
+        : null,
       materialsBackPence: null,
     });
   }

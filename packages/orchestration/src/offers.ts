@@ -8,6 +8,7 @@
  *   respondToOffer    the handyman's own answer: accepting makes him the job's lead
  *   expireOffer       the clock ran out (the queue calls this when the offer's time comes)
  *   assignByOperator  the operator places a job by hand once the chain has stopped
+ *   retryOfferChain   the morning after it went to the operator, ask again who did not answer
  *
  * Every step is a row change and its event in one `withBusiness` transaction, with the queue work
  * that follows it (the notice to send, the clock to run) queued in that same transaction. Each step
@@ -20,7 +21,14 @@
  * still goes to the next handyman.
  *
  * DECLINING COSTS NOTHING. A decline is recorded on that offer and read by nothing but this job's
- * own chain, which does not put the same job to him twice. The matcher never sees it.
+ * own chain, which does not put the same job to him twice. The matcher never sees it, nor the reason
+ * he may give for it.
+ *
+ * NOT ANSWERING IS NOT DECLINING. Within one round (since the job was last with the operator) nobody
+ * is asked twice. Once it has gone to the operator, a handyman whose offer ran out unanswered may be
+ * asked again: when Ben offers it round again, and once by itself at the next morning's opening
+ * (`offer.retry`). With two or three handymen, the man who was up a ladder is otherwise never asked
+ * again. A handyman who declined is not asked again for that job.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -33,6 +41,7 @@ import {
   type JobStage,
   type UnassignedReason,
 } from '@handy-os/contracts';
+import type { OfferDeclineReason } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { hasPendingQuoteInput, raiseUnassigned, resolveException } from '@handy-os/desk';
 import {
@@ -49,10 +58,17 @@ import {
   requireCapability,
   type Principal,
 } from '@handy-os/identity';
-import { addWorkingMinutes, isWithinClock, workingMillisBetween, OFFICE_HOURS } from '@handy-os/scheduling';
+import {
+  addWorkingMinutes,
+  isWithinClock,
+  ukDay,
+  ukParts,
+  workingMillisBetween,
+  OFFICE_HOURS,
+} from '@handy-os/scheduling';
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
-import { routedDayMatch } from './day';
+import { routedDayMatch, ukWallToUtc } from './day';
 import { compareTimeframeDays, JobNotFoundError, type JobMatcher, type MatchCandidate } from './matcher';
 import { DEFAULT_OFFER_CLOCK, readOfferTimeoutMinutes } from './settings';
 
@@ -79,6 +95,8 @@ export function offerClockAt(offer: { offeredAt: Date; expiresAt: Date }, now: D
 const OFFER_CHAIN = systemActor('offer-chain');
 /** The clock running out on an offer. */
 const OFFER_CLOCK = systemActor('offer-clock');
+/** Who asks again, the morning after a job went to the operator with offers that ran out unanswered. */
+const OFFER_RETRY = systemActor('offer-retry');
 
 export interface OfferChainOptions {
   /** How the next handyman is chosen. The suggested day, unless a caller wraps it. */
@@ -224,7 +242,31 @@ const reasonsFor = (candidate: MatchCandidate) => ({
     candidate.daysSinceLastJob === undefined || candidate.daysSinceLastJob === null
       ? null
       : oneDecimal(candidate.daysSinceLastJob),
+  outsideRadiusMiles: candidate.outsideRadiusMiles ? oneDecimal(candidate.outsideRadiusMiles) : null,
 });
+
+/** The next opening of the offer clock after today's: tomorrow's 08:00, or today's when it is not yet 08:00. */
+export function nextMorning(now: Date): Date {
+  const today = ukDay(now);
+  const opening = DEFAULT_OFFER_CLOCK.startHour * 60;
+  const clock = ukParts(now);
+  if (clock.hour * 60 + clock.minute < opening) return ukWallToUtc(today, opening);
+  const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  return ukWallToUtc(tomorrow, opening);
+}
+
+/**
+ * Who this job is not put to now: everyone who declined it, and everyone asked in this round (since
+ * it was last with the operator). A handyman whose offer ran out unanswered before that may be asked
+ * again.
+ */
+function notAskedAgain(made: readonly Offer[], since: Date | null): string[] {
+  return made
+    .filter(
+      (offer) => offer.response !== 'timed_out' || !since || offer.offeredAt.getTime() > since.getTime(),
+    )
+    .map((offer) => offer.contractorPartyId);
+}
 
 interface Advance {
   now: Date;
@@ -276,6 +318,17 @@ async function escalate(
     now,
   );
   await raiseUnassigned(scope, { jobId: job.id, reason: UNASSIGNED_BY_REASON[reason], by: step.by, at: now });
+  // Somebody in this round did not answer: ask them again at the next morning's opening, once a job.
+  const unanswered = made.some(
+    (o) => o.response === 'timed_out' && (!since || o.offeredAt.getTime() > since.getTime()),
+  );
+  if (unanswered)
+    await enqueueJob(scope, {
+      type: 'offer.retry',
+      payload: { jobId: job.id, escalatedAt: now.toISOString() },
+      dedupeKey: `offer.retry:${job.id}`,
+      runAt: nextMorning(now),
+    });
   return { outcome: 'escalated', reason };
 }
 
@@ -296,11 +349,13 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
     (o) => o.response === 'timed_out' && (!since || o.offeredAt.getTime() > since.getTime()),
   ).length;
   if (expiries >= 3) return escalate(scope, job, step, 'expiries_exhausted', made);
-  const candidates = await step.match(
-    scope,
-    { jobId: job.id, exclude: made.map((o) => o.contractorPartyId) },
-    now,
-  );
+  const matched = await step.match(scope, { jobId: job.id, exclude: notAskedAgain(made, since) }, now);
+  // Somebody never asked comes before somebody asked again; each keeps the matcher's order.
+  const asked = new Set(made.map((o) => o.contractorPartyId));
+  const candidates = [
+    ...matched.filter((candidate) => !asked.has(candidate.contractorPartyId)),
+    ...matched.filter((candidate) => asked.has(candidate.contractorPartyId)),
+  ];
   const [repeat] = await scope.tx
     .select({ scope: jobs.scope, customerTimeframe: jobs.customerTimeframe })
     .from(jobs)
@@ -475,6 +530,7 @@ async function close(
   response: 'accepted' | 'declined' | 'timed_out',
   by: Actor,
   now: Date,
+  declineReason?: OfferDeclineReason,
 ): Promise<void> {
   await scope.tx
     .update(offers)
@@ -484,7 +540,7 @@ async function close(
     type: 'offer.responded',
     actor: by,
     subjectId: offer.id,
-    payload: { response },
+    payload: { response, ...(response === 'declined' && declineReason ? { declineReason } : {}) },
     idempotencyKey:
       offer.response === 'accepted' ? `offer.responded:${offer.id}:withdrawn` : `offer.responded:${offer.id}`,
     occurredAt: now,
@@ -637,7 +693,13 @@ export type OfferAnswer =
  */
 export async function respondToOffer(
   scope: BusinessScope,
-  input: { offerId: string; response: 'accepted' | 'declined'; by: Principal },
+  input: {
+    offerId: string;
+    response: 'accepted' | 'declined';
+    by: Principal;
+    /** Why he declined, when he chose to say. Kept on the event; never read by matching. */
+    declineReason?: OfferDeclineReason;
+  },
   now: Date = new Date(),
   options: OfferChainOptions = {},
 ): Promise<OfferAnswer> {
@@ -666,7 +728,7 @@ export async function respondToOffer(
         );
       if (!lead) throw new OfferClosedError(offer.id, offer.response);
       await releaseLead(scope, job.id, partyActor(by.partyId), now, 'declined');
-      await close(scope, offer, 'declined', partyActor(by.partyId), now);
+      await close(scope, offer, 'declined', partyActor(by.partyId), now, input.declineReason);
       const next = await advance(scope, job, {
         now,
         by: OFFER_CHAIN,
@@ -710,7 +772,7 @@ export async function respondToOffer(
     );
     return { response, changed: true, assignmentId };
   }
-  await close(scope, offer, 'declined', himself, now);
+  await close(scope, offer, 'declined', himself, now, input.declineReason);
   const next = await advance(scope, job, {
     now,
     by: OFFER_CHAIN,
@@ -741,6 +803,26 @@ export async function expireOffer(
     match: options.match ?? routedDayMatch,
   });
   return { expired: true, next };
+}
+
+/**
+ * The morning after a job went to the operator with offers that ran out unanswered: ask again. Only
+ * while it is still with him exactly as it was (`escalatedAt`): a job Ben has placed, re-offered or
+ * that has gone to him again since is left alone, as is one that is over or already being asked.
+ */
+export async function retryOfferChain(
+  scope: BusinessScope,
+  input: { jobId: string; escalatedAt: string },
+  now: Date = new Date(),
+  options: OfferChainOptions = {},
+): Promise<ChainStep> {
+  const job = await lockJob(scope, input.jobId);
+  if (!isJobOpen(job)) return { outcome: 'stopped' };
+  if (job.escalatedToOperatorAt?.getTime() !== Date.parse(input.escalatedAt)) return { outcome: 'stopped' };
+  if (await liveLead(scope, job.id)) return { outcome: 'stopped' };
+  const open = (await offersOf(scope, job.id)).find((o) => o.response === null);
+  if (open) return offered(open);
+  return advance(scope, job, { now, by: OFFER_RETRY, match: options.match ?? routedDayMatch });
 }
 
 /**

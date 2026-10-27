@@ -98,9 +98,10 @@ describe('the job page, with an open offer', () => {
     expect(panel).toHaveTextContent('Nottingham NG2 · about 2 miles away');
     expect(panel).not.toHaveTextContent('Proposed');
     expect(panel).not.toHaveTextContent('Thu 8 Oct');
-    expect(panel).toHaveTextContent("for half a day's work");
+    // One time figure, the priced quote's on-site time, and what the pay is an hour.
+    expect(panel).toHaveTextContent('for 4 hours on site · £24/hr');
     expect(await within(panel).findByText(/£6\.50 each · £13\.00/)).toBeInTheDocument();
-    expect(panel.textContent?.match(/£\d/g)).toHaveLength(3);
+    expect(panel.textContent?.match(/£\d/g)).toHaveLength(4);
     const accept = within(panel).getByRole('button', { name: 'Accept job' });
     const decline = within(panel).getByRole('button', { name: 'Decline' });
     expect(accept).toHaveClass('hs-btn-amber', 'hs-btn-lg');
@@ -120,11 +121,13 @@ describe('the job page, with an open offer', () => {
     });
     const scope = await screen.findByRole('region', { name: 'The job' });
     expect(within(scope).getAllByRole('listitem')).toHaveLength(2);
-    expect(scope).toHaveTextContent('Rake out the old groutAbout 1½ hours');
+    expect(scope).toHaveTextContent('Rake out the old grout');
+    // The task rows carry no time of their own: the offer shows one time figure.
+    expect(scope).not.toHaveTextContent(/About|hour/);
     expect(scope).not.toHaveTextContent('Clear up after.');
   });
 
-  it('shows the size of every returned task', async () => {
+  it('lists every returned task, with no time of its own', async () => {
     const tasks = [
       ...sheet().tasks,
       {
@@ -137,7 +140,7 @@ describe('the job page, with an open offer', () => {
     renderApp({ at, answers: offerAnswers({ tasks }) });
     await userEvent.click(await screen.findByText('+1 more'));
     const title = await screen.findByText('Clear up');
-    expect(title.closest('li')).toHaveTextContent('Clear upUnder an hour');
+    expect(title.closest('li')).toHaveTextContent(/^Clear up$/);
     expect(screen.getByText('AI summary · 3 jobs')).toBeInTheDocument();
   });
 
@@ -148,7 +151,7 @@ describe('the job page, with an open offer', () => {
       within(scope)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Rake out the old groutAbout 1½ hours', 'Re-grout and sealAbout 2 hours']);
+    ).toEqual(['Rake out the old grout', 'Re-grout and seal']);
   });
 
   it('never shows the street, even when the sheet carries a visit', async () => {
@@ -363,9 +366,63 @@ describe('the job page, with an open offer', () => {
       }),
     );
     await userEvent.click(decline);
+    await userEvent.click(await screen.findByRole('button', { name: 'Decline without a reason' }));
     expect(declined.calls.find((call) => call.method === 'POST')?.body).toEqual({ response: 'declined' });
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
     expect(declined.path()).toBe('/work');
+  });
+
+  it('asks why on decline, optionally, and sends the reason he picks', async () => {
+    const declined = renderApp({
+      at,
+      answers: {
+        ...offerAnswers(),
+        ...answer(
+          'offerRespond',
+          { response: 'declined', changed: true, jobId: JOB },
+          { offerId: OFFER.offerId },
+        ),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    const why = screen.getByRole('group', { name: 'Why not?' });
+    expect(why).toHaveTextContent('Optional. It never counts against you.');
+    expect(
+      within(why)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual([
+      'Too far',
+      'Busy that day',
+      'Not my trade',
+      'Pay too low',
+      'Decline without a reason',
+      'Keep the offer',
+    ]);
+    // Changing his mind puts the offer back as it was, with nothing sent.
+    await userEvent.click(within(why).getByRole('button', { name: 'Keep the offer' }));
+    expect(screen.getByRole('button', { name: 'Accept job' })).toBeEnabled();
+    expect(declined.calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Too far' }));
+    await waitFor(() =>
+      expect(declined.calls.find((call) => call.method === 'POST')?.body).toEqual({
+        response: 'declined',
+        declineReason: 'too_far',
+      }),
+    );
+  });
+
+  it('puts the best day for his route, and how far past his usual area it is, on the first screen', async () => {
+    const offer = { ...OFFER, outsideRadiusMiles: 2.2, payMinutes: 300, payPence: 15_600 };
+    renderApp({ at, answers: { ...offerAnswers(), ...work({ offers: [offer] }) } });
+    const panel = await screen.findByRole('region', { name: 'New job offer' });
+    const chips = within(panel).getByRole('list', { name: 'When and where' });
+    expect(await within(chips).findByText('Best day: Wed 7 Oct')).toBeInTheDocument();
+    expect(chips).toHaveTextContent('Near your 1 job in Nottingham NG2 that day, about 6 min extra driving');
+    expect(chips).toHaveTextContent('2.2 miles past your usual area');
+    expect(panel).toHaveTextContent('About £156');
+    expect(panel).toHaveTextContent('for 5 hours on site · £31/hr');
   });
 
   it('disables both answers while the server records the choice, without celebrating early', async () => {

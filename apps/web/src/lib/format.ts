@@ -183,3 +183,16 @@ export function sizeWords(minutes: number): string {
   if (minutes <= 540) return 'A full day';
   return `${halfWords(Math.round(minutes / 240) / 2)} days`;
 }
+
+/** On-site time to the half hour, the one time figure on an offer: "under an hour", "an hour", "4½ hours". */
+export function onSiteWords(minutes: number): string {
+  if (minutes < 60) return 'under an hour';
+  const hours = Math.round(minutes / 30) / 2;
+  return hours === 1 ? 'an hour' : `${halfWords(hours)} hours`;
+}
+
+/** His pay per hour on site, to the whole pound: "£31/hr". Null without a time to divide by. */
+export function perHourLabel(payPence: number, minutes: number | null): string | null {
+  if (!minutes || minutes <= 0) return null;
+  return `£${Math.round((payPence * 60) / minutes / 100)}/hr`;
+}

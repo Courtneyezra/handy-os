@@ -12,6 +12,7 @@ import type { EscalationReason } from '@handy-os/contracts';
 import { schema, withBusiness, type Database } from '@handy-os/db';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { isJobOpen } from './offers';
+import { readOfferTimeoutMinutes } from './settings';
 
 const { assignments, jobs, offers } = schema;
 
@@ -22,6 +23,8 @@ export interface OfferMadeNotice {
   jobId: string;
   contractorPartyId: string;
   expiresAt: Date;
+  /** The business's offer timeout, in working minutes: what "please answer within" says. */
+  answerWithinMinutes: number;
   idempotencyKey: string;
 }
 
@@ -51,26 +54,29 @@ export async function deliverOfferNotice(
   job: { businessId: string; offerId: string },
   now: Date,
 ): Promise<Delivery> {
-  const [offer] = await withBusiness(db, job, ({ tx, businessId }) =>
-    tx
+  const read = await withBusiness(db, job, async (scope) => {
+    const [row] = await scope.tx
       .select()
       .from(offers)
       .where(
         and(
-          eq(offers.businessId, businessId),
+          eq(offers.businessId, scope.businessId),
           eq(offers.id, job.offerId),
           isNull(offers.response),
           gt(offers.expiresAt, now),
         ),
-      ),
-  );
-  if (!offer) return 'skipped';
+      );
+    return row ? { offer: row, minutes: await readOfferTimeoutMinutes(scope) } : null;
+  });
+  if (!read) return 'skipped';
+  const { offer } = read;
   const result = await notifier.offerMade({
     businessId: job.businessId,
     offerId: offer.id,
     jobId: offer.jobId,
     contractorPartyId: offer.contractorPartyId,
     expiresAt: offer.expiresAt,
+    answerWithinMinutes: read.minutes,
     idempotencyKey: `offer.notify:${offer.id}`,
   });
   return result ?? 'sent';

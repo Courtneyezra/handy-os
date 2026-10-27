@@ -31,7 +31,9 @@ import {
   OfferStillOpenError,
   offerClockAt,
   reassignAcceptedJob,
+  nextMorning,
   respondToOffer,
+  retryOfferChain,
   startOfferChain,
   unassignedJobs,
   type ChainStep,
@@ -121,6 +123,7 @@ describe('offered and accepted', () => {
         freeDays: 22,
         rating: null,
         daysSinceLastJob: null,
+        outsideRadiusMiles: null,
       },
       offered_at: NOW,
       response: null,
@@ -401,6 +404,142 @@ describe('three offers that run out of time go to Ben (PRD requirement 15)', () 
       outcome: 'escalated',
       reason: 'expiries_exhausted',
     });
+  });
+});
+
+describe('not answering is not declining (hos-offer-screen-matcher)', () => {
+  it('Ben offering it round again asks who did not answer, never who declined', async () => {
+    // The scout's Sherwood job: with every handyman asked once, a re-offer used to find nobody new.
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    const declined = await answer(first.offerId, near, 'declined', minutesAfter(NOW, 2));
+    if (declined.response !== 'declined') throw new Error('expected a decline');
+    const second = offeredTo(declined.next);
+    expect(second).toMatchObject({ contractorPartyId: far });
+    expect((await expire(second.offerId, second.expiresAt)).next).toEqual({
+      outcome: 'escalated',
+      reason: 'chain_exhausted',
+    });
+
+    const again = offeredTo(await start(jobId, minutesAfter(second.expiresAt, 60)));
+    expect(again).toMatchObject({ contractorPartyId: far, rank: 3 });
+    expect(await inFirst((scope) => unassignedJobs(scope))).not.toContainEqual(
+      expect.objectContaining({ jobId }),
+    );
+    // He declines this time: nobody is left who has not said no, so it is Ben's again.
+    expect(await answer(again.offerId, far, 'declined', minutesAfter(second.expiresAt, 65))).toMatchObject({
+      next: { outcome: 'escalated', reason: 'chain_exhausted' },
+    });
+  });
+
+  it('within one round nobody is asked twice', async () => {
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    const second = offeredTo((await expire(first.offerId, first.expiresAt)).next);
+    expect(second).toMatchObject({ contractorPartyId: far });
+    expect(second.contractorPartyId).not.toBe(near);
+    expect((await expire(second.offerId, second.expiresAt)).next).toMatchObject({ outcome: 'escalated' });
+  });
+
+  it('asks again once by itself at the next morning’s opening, unless Ben has moved it since', async () => {
+    const skill = newSkill();
+    const only = await handyman({ skills: [skill] });
+    const jobId = await job({ skills: [skill] });
+    const first = offeredTo(await start(jobId));
+    expect((await expire(first.offerId, first.expiresAt)).next).toEqual({
+      outcome: 'escalated',
+      reason: 'chain_exhausted',
+    });
+    // Tuesday 6 October, 10:30 BST: the next opening is Wednesday at 08:00 BST.
+    const morning = new Date('2026-10-07T07:00:00Z');
+    expect(nextMorning(first.expiresAt)).toEqual(morning);
+    expect(await queuedFor(`offer.retry:${jobId}`)).toEqual([
+      {
+        type: 'offer.retry',
+        run_at: morning,
+        payload: { jobId, escalatedAt: first.expiresAt.toISOString() },
+      },
+    ]);
+
+    const retried = offeredTo(
+      await inFirst((scope) =>
+        retryOfferChain(scope, { jobId, escalatedAt: first.expiresAt.toISOString() }, morning),
+      ),
+    );
+    expect(retried).toMatchObject({ contractorPartyId: only, rank: 2 });
+    expect((await eventsOf(jobId)).filter((e) => e.type === 'offer.made').map((e) => e.actor)).toEqual([
+      'system:desk',
+      'system:offer-retry',
+    ]);
+    // It runs out again: back to Ben, and no second morning retry is queued for the job.
+    expect((await expire(retried.offerId, retried.expiresAt)).next).toMatchObject({ outcome: 'escalated' });
+    expect(await queuedFor(`offer.retry:${jobId}`)).toHaveLength(1);
+
+    // A retry for a hand-over that is no longer the latest one changes nothing.
+    expect(
+      await inFirst((scope) =>
+        retryOfferChain(
+          scope,
+          { jobId, escalatedAt: first.expiresAt.toISOString() },
+          minutesAfter(morning, 600),
+        ),
+      ),
+    ).toEqual({ outcome: 'stopped' });
+  });
+
+  it('queues no retry when everyone asked declined', async () => {
+    const skill = newSkill();
+    const only = await handyman({ skills: [skill] });
+    const jobId = await job({ skills: [skill] });
+    const first = offeredTo(await start(jobId));
+    await answer(first.offerId, only, 'declined');
+    expect(await queuedFor(`offer.retry:${jobId}`)).toEqual([]);
+  });
+
+  it('nextMorning is today at 08:00 before the opening, otherwise tomorrow', () => {
+    expect(nextMorning(new Date('2026-10-06T05:00:00Z'))).toEqual(new Date('2026-10-06T07:00:00Z'));
+    expect(nextMorning(new Date('2026-10-06T19:30:00Z'))).toEqual(new Date('2026-10-07T07:00:00Z'));
+    // After the clocks go back, 08:00 is 08:00Z.
+    expect(nextMorning(new Date('2026-10-27T10:00:00Z'))).toEqual(new Date('2026-10-28T08:00:00Z'));
+  });
+});
+
+describe('the reason he gives for declining', () => {
+  it('is kept on the decline’s event, and the chain moves on as for any decline', async () => {
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    const by = await who(near);
+    const declined = await inFirst((scope) =>
+      respondToOffer(
+        scope,
+        { offerId: first.offerId, response: 'declined', by, declineReason: 'too_far' },
+        NOW,
+      ),
+    );
+    if (declined.response !== 'declined') throw new Error('expected a decline');
+    expect(offeredTo(declined.next)).toMatchObject({ contractorPartyId: far });
+    expect((await eventsOf(jobId)).find((e) => e.type === 'offer.responded')?.payload).toEqual({
+      response: 'declined',
+      declineReason: 'too_far',
+    });
+  });
+
+  it('is never read by matching: he is asked first for the next job as before', async () => {
+    const { near, far, jobId } = await twoHandymenAndAJob();
+    const first = offeredTo(await start(jobId));
+    const by = await who(near);
+    await inFirst((scope) =>
+      respondToOffer(
+        scope,
+        { offerId: first.offerId, response: 'declined', by, declineReason: 'pay_too_low' },
+        NOW,
+      ),
+    );
+    const skill = (await inFirst((scope) => matchJob(scope, { jobId }, NOW)))[0]?.skills ?? [];
+    const nextJob = await job({ skills: skill });
+    expect(
+      (await inFirst((scope) => matchJob(scope, { jobId: nextJob }, NOW))).map((c) => c.contractorPartyId),
+    ).toEqual([near, far]);
   });
 });
 
