@@ -50,7 +50,7 @@ import { finishLineMisses, summarise } from './summary';
 
 export const SWEEP_KIND = 'messaging-sweep';
 /**
- * The captain's messaging budget (`MESSAGING_BUDGET` in ../spend.ts: £100 in all from 23 Oct 2026),
+ * The captain's messaging budget (owned by `MESSAGING_BUDGET` in ../spend.ts),
  * counted over every run that draws on it, the sweep included, and the sweeps' own cap across all
  * their batches: £11 for the first sweep, £17 for its rerun after the first batch of fixes
  * (firstmate, 26 Oct 2026: £11, raised to £17 when the fixes found mid-rerun needed re-plays), and
