@@ -233,6 +233,30 @@ describe('the day packer over a Nottingham week', () => {
     }
   });
 
+  it('keeps both confirmed mornings after his working day narrows', async () => {
+    const partyId = await addTestHandyman(t.db, seeded.first, {
+      skills: ['carpentry'],
+      base: point(PLACES.base),
+      now: new Date(NOW.getTime() - 86_400_000),
+    });
+    const first = await leadJob(partyId, PLACES.city, 60, { day: '2026-11-12', slot: 'am' });
+    const second = await leadJob(partyId, PLACES.city, 60, { day: '2026-11-12', slot: 'am' });
+    await inFirst((scope) =>
+      setTypedDay(
+        scope,
+        { partyId, day: '2026-11-12', isAvailable: true, startTime: '12:00', endTime: '18:00', by: FIXTURE },
+        NOW,
+      ),
+    );
+    const day = await inFirst((scope) => suggestedDay(scope, partyId, THURSDAY_MORNING, { provider }));
+    expect(day.stops.map(({ jobId }) => jobId).sort()).toEqual([first, second].sort());
+    expect(day.stops.every(({ booking }) => booking === 'confirmed')).toBe(true);
+    expect(day.stops[0]!.startAt).toBe('2026-11-12T12:00:00.000Z');
+    expect(new Date(day.stops[1]!.startAt).getTime()).toBeGreaterThanOrEqual(
+      new Date(day.stops[0]!.startAt).getTime() + 60 * 60_000,
+    );
+  });
+
   it('plans the three-job Thursday: the booked mornings in visit order, the Lenton job after lunch', async () => {
     const { partyId, jobs } = await hisWeek();
     const day = await inFirst((scope) => suggestedDay(scope, partyId, THURSDAY_MORNING, { provider }));

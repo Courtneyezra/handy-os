@@ -230,33 +230,27 @@ function placeInHalf(
   stop: DayStop,
   booked: ReadonlySet<DayStop['half']>,
   shape: DayShape,
+  before: number,
 ): { start: number; end: number } | null {
   const half = stop.half ?? null;
-  let periods = HALVES.flatMap((name) => {
-    if (stop.withinHalf && stop.withinHalf !== name) return [];
-    if (half !== null) {
-      if (half !== 'day' && half !== name) return [];
-      return [shape[name] ?? FULL_WORKING_DAY[name]!];
+  if (half !== null) {
+    const first = half === 'pm' ? 'pm' : 'am';
+    const period = shape[first] ?? FULL_WORKING_DAY[first]!;
+    const start = Math.max(ready, period.start);
+    let end = start + Math.max(0, stop.durationMinutes);
+    if (half === 'day' && end > period.end) {
+      const afternoon = shape.pm ?? FULL_WORKING_DAY.pm!;
+      end += Math.max(0, afternoon.start - Math.max(start, period.end));
     }
+    return { start, end };
+  }
+  const periods = HALVES.flatMap((name) => {
+    if (stop.withinHalf && stop.withinHalf !== name) return [];
     const period = shape[name];
     if (!period || !shape.free[name] || booked.has(name) || booked.has('day')) return [];
-    return [period];
+    return [{ start: period.start, end: Math.min(period.end, before) }];
   });
-  if (
-    half !== null &&
-    periods.reduce((minutes, period) => minutes + period.end - period.start, 0) < stop.durationMinutes
-  ) {
-    periods = HALVES.flatMap((name) =>
-      (half === 'day' || half === name) && (!stop.withinHalf || stop.withinHalf === name)
-        ? [FULL_WORKING_DAY[name]!]
-        : [],
-    );
-  }
-  return placeWork(
-    half === null ? Math.max(ready, shape.earliestMinute ?? 0) : ready,
-    stop.durationMinutes,
-    periods,
-  );
+  return placeWork(Math.max(ready, shape.earliestMinute ?? 0), stop.durationMinutes, periods);
 }
 
 function place(
@@ -273,7 +267,7 @@ function place(
   let totalDrive = 0;
   let legal = true;
   const booked = new Set(order.map((stop) => stop.half).filter(Boolean));
-  for (const stop of order) {
+  for (const [index, stop] of order.entries()) {
     let driveMinutes = 0;
     if (previous) {
       const minutes = drive.minutes(previous, stop.id);
@@ -286,7 +280,12 @@ function place(
       }
     }
     const ready = previous ? cursor + driveMinutes : 0;
-    const slot = placeInHalf(ready, stop, booked, shape);
+    const before = order.slice(index + 1).reduce((limit, next) => {
+      if (!next.half) return limit;
+      const first = next.half === 'pm' ? 'pm' : 'am';
+      return Math.min(limit, (shape[first] ?? FULL_WORKING_DAY[first]!).start);
+    }, Number.POSITIVE_INFINITY);
+    const slot = placeInHalf(ready, stop, booked, shape, before);
     if (!slot) {
       if (stop.kept && requireLegal) return null;
       if (stop.kept) legal = false;
@@ -444,8 +443,8 @@ export function planDay(
   const legal = search(stops, drive, settings, true, shape);
   if (legal) return toPlan(legal, stops.length, settings);
 
-  const kept = stops.filter((stop) => stop.kept);
-  const optional = stops.filter((stop) => !stop.kept);
+  const kept = stops.filter((stop) => stop.kept || stop.half != null);
+  const optional = stops.filter((stop) => !stop.kept && stop.half == null);
   let best: Placement | null = null;
   for (const dropped of subsets(optional)) {
     if (dropped.length === optional.length) continue;

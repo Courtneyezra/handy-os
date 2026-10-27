@@ -313,10 +313,58 @@ describe('the hours he works', () => {
     expect(spans(plan)).toEqual([
       {
         id: 'a',
-        startMinute: half === 'pm' ? 14 * 60 : 9 * 60,
-        endMinute: half === 'am' ? 13 * 60 : 18 * 60,
+        startMinute: half === 'pm' ? 14 * 60 : 10 * 60,
+        endMinute: half === 'am' ? 14 * 60 : half === 'pm' ? 18 * 60 : 19 * 60,
       },
     ]);
+  });
+
+  it.each([
+    { half: 'am' as const, start: 12 * 60 },
+    { half: 'pm' as const, start: 17 * 60 },
+    { half: 'day' as const, start: 12 * 60 },
+  ])('keeps every booked $half after the window narrows', ({ half, start }) => {
+    const plan = planDay([stop('a', { half, kept: true }), stop('b', { half, kept: true })], near, settings, {
+      am: { start: 12 * 60, end: 13 * 60 },
+      pm: { start: half === 'pm' ? 17 * 60 : 13 * 60, end: 18 * 60 },
+      free: { am: false, pm: false },
+      earliestMinute: 19 * 60,
+    });
+    expect(plan.omitted).toEqual([]);
+    expect(plan.withinDriveLimit).toBe(true);
+    expect(spans(plan)).toEqual([
+      { id: 'a', startMinute: start, endMinute: start + 60 },
+      { id: 'b', startMinute: start + 70, endMinute: start + 130 },
+    ]);
+    expect(plan.stops[1]!.driveMinutesBefore).toBe(10);
+  });
+
+  it('keeps both booked mornings when the day narrows to noon until six', () => {
+    const plan = planDay(
+      [stop('a', { half: 'am', kept: true }), stop('b', { half: 'am', kept: true })],
+      near,
+      settings,
+      {
+        am: { start: 12 * 60, end: 13 * 60 },
+        pm: { start: 13 * 60, end: 18 * 60 },
+        free: { am: false, pm: true },
+      },
+    );
+    expect(plan.omitted).toEqual([]);
+    expect(spans(plan)).toEqual([
+      { id: 'a', startMinute: 12 * 60, endMinute: 13 * 60 },
+      { id: 'b', startMinute: 13 * 60 + 10, endMinute: 14 * 60 + 10 },
+    ]);
+  });
+
+  it('keeps bookings even when no order can meet the drive limit', () => {
+    const plan = planDay(
+      [stop('a', { half: 'am' }), stop('b', { half: 'pm' }), stop('c')],
+      drives({ 'a>b': 40, 'a>c': 40, 'b>c': 40 }),
+      settings,
+    );
+    expect(plan.stops.map(({ id }) => id)).toContain('a');
+    expect(plan.stops.map(({ id }) => id)).toContain('b');
   });
 
   it('clips only unbooked work to the remaining window', () => {
