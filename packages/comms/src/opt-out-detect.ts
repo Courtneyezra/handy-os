@@ -60,7 +60,7 @@ export function isBareYes(text: string | null | undefined): boolean {
 
 /** Words that take back or qualify a yes: a message with one of them is never a clear yes. */
 const NOT_YES =
-  /\b(?:no|nope|nah|not|never|stop|stopped|unsubscribe|but|although|though|later|leave|alone|cancel|maybe)\b|n't\b|\bdont\b/;
+  /\b(?:no|nope|nah|not|never|stop|stopped|unsubscribe|but|although|though|later|leave|alone|cancel|maybe|if|unless|provided|providing|from|after|when|until|tomorrow|next|once|before|later|assuming)\b|n't\b|\bdont\b/;
 
 /**
  * Whether a message is a clear yes to a stop's one question (ruling 277): a bare yes (`isBareYes`),
@@ -72,14 +72,10 @@ const NOT_YES =
 export function isClearYes(text: string | null | undefined): boolean {
   if (isBareYes(text)) return true;
   const words = wordsOf(text);
-  const opening = words.findIndex((word) => !BESIDE_YES.has(word));
   if ((text ?? '').includes('?') || NOT_YES.test(words.join(' '))) return false;
   // A yes later in the message counts when it comes with the wish to carry on ("Thank you for
   // confirming, and I do want to keep going, so yes please.", the live re-play of 27 Oct 2026).
-  return (
-    (opening !== -1 && YES.has(words[opening]!)) ||
-    (words.some((word) => YES.has(word)) && CARRY_ON.test(words.join(' ')))
-  );
+  return words.some((word) => YES.has(word)) && CARRY_ON.test(words.join(' '));
 }
 
 /** The wish to carry on, which makes a yes anywhere in the message a clear one. */

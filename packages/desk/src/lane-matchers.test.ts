@@ -21,6 +21,42 @@ import {
 } from './lane-matchers';
 
 describe('the belts', () => {
+  it.each([
+    'Cancel the job',
+    'Cancel my booking please',
+    'Please cancel the booking',
+    'I need to cancel',
+    'We want to cancel',
+    'I would like to cancel',
+    'Call it off',
+    'Please call the booking off',
+    'Can you cancel the job?',
+  ])('recognizes an affirmative cancellation: %s', (text) => {
+    expect(cancellationMatch(text)).toBeTruthy();
+  });
+
+  it.each([
+    "I don't want to cancel the job",
+    'I don’t want to cancel the job',
+    'I do not want to cancel the booking',
+    'I am not asking you to cancel the job',
+    'Never cancel the booking',
+    'There is no need to cancel the job',
+    "Don't call it off",
+    'Do not call the booking off',
+    'I am not asking you to call it off',
+    'Never call it off',
+    'No need to call it off',
+    'What is the cancellation policy?',
+    'Is there a fee if I need to cancel?',
+    'How much does it cost to cancel the job?',
+    'Has someone cancelled the booking?',
+    'What happens if I need to cancel?',
+    'Can you explain how to cancel the booking?',
+  ])('rejects cancellation mentions without an affirmative request: %s', (text) => {
+    expect(cancellationMatch(text)).toBeNull();
+  });
+
   it('a cancellation matches a booked job called off, never a date change', () => {
     expect(
       cancellationMatch("Sorry, I need to cancel the wardrobe job altogether, I've sold the flat"),
