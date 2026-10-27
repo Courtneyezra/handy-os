@@ -52,10 +52,12 @@ import {
   DOCUMENT_KINDS,
   ENVELOPE_BREACH_KINDS,
   ERASURE_VERIFICATIONS,
+  ESTIMATE_CONFIDENCES,
   FLEX_TIERS,
   JOB_CATEGORIES,
   JOB_STAGES,
   OFFER_RESPONSES,
+  OPEN_QUESTION_IMPACTS,
   PROGRESS_STEPS,
   QUOTE_VERSION_STATUSES,
   SERVICE_OPTIONS,
@@ -2234,6 +2236,10 @@ export const HandymanQuoteLine = z.object({
   allowedLowMinutes: minutes.nullable(),
   allowedHighMinutes: minutes.nullable(),
   materials: z.array(HandymanMaterial),
+  /** How sure the draft was of this line's time and materials. Null when the draft gave no confidence. */
+  confidence: z.enum(ESTIMATE_CONFIDENCES).nullable().optional(),
+  /** On a redraft: the line is new, or its wording, time or materials changed from the version he sent back. */
+  changedInRedraft: z.boolean().optional(),
 });
 export type HandymanQuoteLine = z.infer<typeof HandymanQuoteLine>;
 
@@ -2262,6 +2268,17 @@ export const HandymanQuoteView = z.object({
   withoutMedia: z.boolean().optional(),
   maxSteps: z.number().int().nonnegative(),
   lines: z.array(HandymanQuoteLine),
+  /** What the draft could not settle, each with how much it could move the quote (PRD requirement 13). */
+  openQuestions: z
+    .array(z.object({ question: z.string(), impact: z.enum(OPEN_QUESTION_IMPACTS) }))
+    .optional(),
+  /**
+   * He sent this draft back with his note, and the quote agent is redrafting it: nothing on it can be
+   * decided until the redraft stands (PRD requirement 14).
+   */
+  sentBack: z.boolean().optional(),
+  /** This draft is the quote agent's redraft of the version he sent back. */
+  redraftOf: z.object({ versionNo: z.number().int().min(1) }).optional(),
   /** Price-list materials he may add, by name. No costs. */
   catalogue: z.array(z.object({ skuCode: z.string(), name: z.string() })),
   /**
@@ -2400,6 +2417,23 @@ export const HandymanQuoteDecisionRequest = z.strictObject({
   lines: QuoteEditRequest.shape.lines.optional(),
 });
 export type HandymanQuoteDecisionRequest = z.infer<typeof HandymanQuoteDecisionRequest>;
+
+/** What he says is wrong when he sends a draft back to be redrafted. */
+export const QUOTE_SEND_BACK_REASONS = ['wrong_fix', 'missing_work', 'wrong_assumption', 'other'] as const;
+export type QuoteSendBackReason = (typeof QUOTE_SEND_BACK_REASONS)[number];
+
+/**
+ * He sends the draft on his screen back to the quote agent: what is wrong, the line it is about (or
+ * the whole quote), and his note. The quote agent redrafts from it and the redraft comes back to him.
+ */
+export const HandymanQuoteSendBackRequest = z.strictObject({
+  versionId: id,
+  reason: z.enum(QUOTE_SEND_BACK_REASONS),
+  lineKey: z.string().trim().min(1).max(80).optional(),
+  note: z.string().trim().min(1).max(1500),
+});
+export type HandymanQuoteSendBackRequest = z.infer<typeof HandymanQuoteSendBackRequest>;
+export const HandymanQuoteSendBackResult = z.object({ status: z.literal('redrafting') });
 
 /**
  * What his edit would pay him, priced by the same engine as the decision and written nowhere.
@@ -2610,6 +2644,14 @@ export const API_ROUTES = {
     anyOf: ['quotes.approve_within_guardrails'],
     body: HandymanQuoteDecisionRequest,
     response: QuoteApprovalResult,
+  },
+  /** He sends the draft back with his note; the quote agent redrafts it and it comes back to him. */
+  handymanQuoteSendBack: {
+    path: '/v1/jobs/:jobId/quote/send-back',
+    method: 'POST',
+    anyOf: ['quotes.approve_within_guardrails'],
+    body: HandymanQuoteSendBackRequest,
+    response: HandymanQuoteSendBackResult,
   },
   /** What an edit would pay him, before he decides it. Reads and writes nothing else. */
   handymanQuotePreview: {

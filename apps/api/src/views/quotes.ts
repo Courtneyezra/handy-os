@@ -7,7 +7,7 @@
  * It says when the customer has sent no photo or video, so he knows he is quoting from her words.
  * A quote that leaves the steps is raised on the exceptions table, which is the one queue.
  */
-import type { HandymanQuoteView, QuoteVersionStatus } from '@handy-os/contracts';
+import { OPEN_QUESTION_IMPACTS, type HandymanQuoteView, type QuoteVersionStatus } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { allowedMinutes, stepMinutesFor } from '@handy-os/domain';
 import {
@@ -63,6 +63,33 @@ async function isLead(scope: BusinessScope, jobId: string, partyId: string): Pro
 
 export { payOf } from '@handy-os/quoting';
 
+type OpenQuestion = NonNullable<HandymanQuoteView['openQuestions']>[number];
+const isImpact = (value: unknown): value is OpenQuestion['impact'] =>
+  (OPEN_QUESTION_IMPACTS as readonly unknown[]).includes(value);
+
+/** The draft's open questions as stored, keeping only the well-formed ones. */
+function openQuestionsOf(stored: unknown): OpenQuestion[] {
+  if (!Array.isArray(stored)) return [];
+  return stored.flatMap((item: unknown) => {
+    const { question, impact } = (item ?? {}) as { question?: unknown; impact?: unknown };
+    return typeof question === 'string' && question.trim() && isImpact(impact) ? [{ question, impact }] : [];
+  });
+}
+
+/** Commercial changes from the stored diff; quoteForHandyman also compares assumptions and exclusions. */
+function redraftOf(stored: unknown): { versionNo: number; lineKeys: Set<string> } | null {
+  const diff = stored as {
+    fromVersionNo?: unknown;
+    added?: Array<{ lineKey?: unknown }>;
+    changed?: Array<{ lineKey?: unknown }>;
+  } | null;
+  if (!diff || typeof diff.fromVersionNo !== 'number') return null;
+  const keys = [...(diff.added ?? []), ...(diff.changed ?? [])].flatMap((line) =>
+    typeof line.lineKey === 'string' ? [line.lineKey] : [],
+  );
+  return { versionNo: diff.fromVersionNo, lineKeys: new Set(keys) };
+}
+
 /** The quote the assigned lead may approve. Null when it is not his, or there is nothing to show. */
 export async function quoteForHandyman(
   scope: BusinessScope,
@@ -81,6 +108,21 @@ export async function quoteForHandyman(
     .where(and(eq(skus.businessId, scope.businessId), eq(skus.kind, 'material'), eq(skus.isActive, true)))
     .orderBy(asc(skus.name));
   const rates = await readRates(scope, current);
+  const draft = current.status === 'draft';
+  const redraft = draft ? redraftOf(current.diff) : null;
+  if (redraft && current.supersedesVersionId) {
+    const previous = await loadQuoteVersion(scope, current.supersedesVersionId);
+    for (const line of current.lines) {
+      const before = previous?.lines.find((old) => old.lineKey === line.lineKey);
+      if (
+        before &&
+        (JSON.stringify(before.assumptions) !== JSON.stringify(line.assumptions) ||
+          JSON.stringify(before.notIncluded) !== JSON.stringify(line.notIncluded))
+      )
+        redraft.lineKeys.add(line.lineKey);
+    }
+  }
+  const openQuestions = draft ? openQuestionsOf(current.openQuestions) : [];
   return {
     jobId,
     quoteId: quote.quoteId,
@@ -93,6 +135,9 @@ export async function quoteForHandyman(
     payPence: payOf(current, settings.handymanLabourSharePercent),
     withoutMedia: (await mediaAtQuote(scope, jobId, null)).withoutMedia,
     maxSteps: settings.handymanMaxSteps,
+    ...(openQuestions.length ? { openQuestions } : {}),
+    ...(draft && current.clarification != null ? { sentBack: true } : {}),
+    ...(redraft ? { redraftOf: { versionNo: redraft.versionNo } } : {}),
     lines: current.lines.map((line) => {
       const step = line.aiMinutes == null ? null : stepMinutesFor(line.aiMinutes, settings.timeSteps);
       const allowed =
@@ -122,6 +167,8 @@ export async function quoteForHandyman(
             ? { receiptDocumentId: material.receiptDocumentId, receiptUnitPence: material.unitCostPence }
             : {}),
         })),
+        confidence: line.confidence ?? null,
+        ...(redraft ? { changedInRedraft: redraft.lineKeys.has(line.lineKey) } : {}),
       };
     }),
     catalogue,

@@ -115,6 +115,8 @@
 .hq-slide .hs-quote-line {
   flex: 1;
   min-height: 0;
+  /* On a short screen the line scrolls; the card never clips what the line assumes. */
+  overflow-y: auto;
   padding: 6px 18px 0;
   gap: 0;
   border: 0;
@@ -122,7 +124,8 @@
 .hq-card {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  /* Grows into spare room and never shrinks below its words: the photos give way first. */
+  flex: 1 0 auto;
   min-height: 240px;
   position: relative;
   overflow: hidden;
@@ -131,8 +134,8 @@
 }
 .hq-photos {
   position: relative;
-  flex: 1;
-  min-height: 180px;
+  flex: 1 1 0;
+  min-height: 120px;
   overflow: hidden;
 }
 .hq-media-viewport {
@@ -298,9 +301,94 @@
   font-weight: 700;
   cursor: pointer;
 }
-.hq-concern {
-  color: var(--amber-400);
+.hq-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hq-chip {
+  border-radius: 10px;
+  padding: 4px 8px;
   font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--amber-700);
+  background: rgb(251 191 36 / 0.12);
+  color: var(--amber-100);
+}
+.hq-chip.low {
+  border-color: var(--bad-line);
+  background: rgb(185 28 28 / 0.25);
+  color: var(--bad-bg);
+}
+.hq-chip.changed {
+  border-color: var(--good);
+  background: rgb(21 128 61 / 0.25);
+  color: var(--good-bg);
+}
+.hq-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hq-reasons button {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--slate-500);
+  background: none;
+  color: var(--white);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.hq-reasons button[aria-pressed='true'] {
+  background: var(--amber-400);
+  border-color: var(--amber-400);
+  color: var(--slate-900);
+  font-weight: 700;
+}
+.hq-note {
+  min-height: 96px;
+  resize: vertical;
+  font: inherit;
+}
+.hq-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+}
+.hq-questions li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--amber-400);
+  background: var(--slate-800);
+  border-radius: 8px;
+}
+.hq-impact {
+  font-size: 12px;
+  color: var(--slate-300);
+}
+.hq-impact.high {
+  color: var(--bad-line);
+}
+/* The draft's open questions: what it could not settle, and one tap to see them. */
+.hq-ai-questions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--white);
+  background: var(--slate-800);
+}
+.hq-ai-questions > p {
+  flex: 1 1 200px;
+  font-size: 12px;
+}
+.hq-ai-questions b {
+  color: var(--amber-400);
 }
 .hq-fixes {
   display: flex;

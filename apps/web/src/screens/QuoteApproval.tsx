@@ -9,8 +9,13 @@
  * With no photo or video from the customer that he can open, he is quoting from her description: the screen says so,
  * he can ask her for photos in the chat, and he ticks every assumption before the quote goes, since
  * those are what her page leads with ("This price assumes").
+ *
+ * When the draft is wrong (the fix, missing work, an assumption) he does not patch it here: he sends
+ * it back with a note, the quote agent redrafts it, and the redraft comes back to him to check (PRD
+ * requirement 14). The draft's own doubts, its open questions and how sure it was of each line, are
+ * shown so he can answer them.
  */
-import type { HandymanQuoteLine, HandymanQuoteView } from '@handy-os/contracts';
+import type { HandymanQuoteLine, HandymanQuoteView, QuoteSendBackReason } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Avatar, Button, OutlineIcon, RoundButton, Sheet, Wordmark } from '@handy-os/ui';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -26,6 +31,9 @@ import { QuoteTime } from './QuoteTime';
 import { QuotePhotos } from './QuotePhotos';
 import { QuoteSent, useQuoteSendNotice } from './QuoteSent';
 import './quote-review.css';
+
+/** How often a quote that was sent back is read again, until its redraft stands. */
+const REDRAFT_POLL_MS = 5_000;
 
 /** The longest line the engine will price, in minutes. */
 const MAX_MINUTES = 6_000;
@@ -51,7 +59,8 @@ interface DraftLine {
   allowedLowMinutes: number | null;
   allowedHighMinutes: number | null;
   materials: DraftMaterial[];
-  concern?: string;
+  confidence: HandymanQuoteLine['confidence'];
+  changedInRedraft: boolean;
   reviewed?: boolean;
 }
 
@@ -67,7 +76,6 @@ const savedReviewSchema = z.object({
       stepMinutes: z.number().nullable(),
       allowedLowMinutes: z.number().nullable(),
       allowedHighMinutes: z.number().nullable(),
-      concern: z.string().optional(),
       reviewed: z.boolean().optional(),
       materials: z.array(
         z.object({
@@ -88,7 +96,19 @@ const savedReviewSchema = z.object({
 function readReview(key: string, view: HandymanQuoteView) {
   if (!view.editable) return null;
   try {
-    const saved = savedReviewSchema.parse(JSON.parse(localStorage.getItem(key) ?? 'null'));
+    const parsed = savedReviewSchema.parse(JSON.parse(localStorage.getItem(key) ?? 'null'));
+    // What the draft says about each line is the view's, never the saved copy's.
+    const saved = {
+      ...parsed,
+      drafts: parsed.drafts.map((line) => {
+        const base = view.lines.find((item) => item.lineKey === line.lineKey);
+        return {
+          ...line,
+          confidence: base?.confidence ?? null,
+          changedInRedraft: base?.changedInRedraft === true,
+        };
+      }),
+    };
     const keys = saved.drafts.map((line) => line.lineKey);
     if (
       keys.length !== view.lines.length ||
@@ -137,7 +157,129 @@ function toDraft(line: HandymanQuoteLine): DraftLine {
       ...(material.receiptDocumentId ? { receiptDocumentId: material.receiptDocumentId } : {}),
       ...(material.receiptUnitPence ? { receiptUnitPence: material.receiptUnitPence } : {}),
     })),
+    confidence: line.confidence ?? null,
+    changedInRedraft: line.changedInRedraft === true,
   };
+}
+
+/** How sure the draft was of a line, in his words. Nothing is said of a line it was sure of. */
+const CONFIDENCE_WORDS: Record<'low' | 'medium', string> = {
+  low: 'The AI was unsure of this line',
+  medium: 'The AI was fairly sure of this line',
+};
+
+/** How much an open question could move the quote. */
+const IMPACT_WORDS: Record<'high' | 'medium' | 'low', string> = {
+  high: 'Could change the quote a lot',
+  medium: 'Could change the quote',
+  low: 'A small difference',
+};
+
+/** What he can say is wrong when he sends the draft back. */
+const SEND_BACK_REASONS: { reason: QuoteSendBackReason; label: string }[] = [
+  { reason: 'wrong_fix', label: 'Wrong fix' },
+  { reason: 'missing_work', label: 'Missing work' },
+  { reason: 'wrong_assumption', label: 'An assumption is wrong' },
+  { reason: 'other', label: 'Something else' },
+];
+
+interface SendBackAsk {
+  reason?: QuoteSendBackReason;
+  /** The line it is about; absent for the whole quote. */
+  lineKey?: string;
+}
+
+/**
+ * He sends the draft back: what is wrong, the line, and his note. The quote agent redrafts it from
+ * the note and the redraft comes back here. Nothing goes to the customer or to Ben.
+ */
+function SendBackSheet({
+  jobId,
+  versionId,
+  lines,
+  ask,
+  onClose,
+}: {
+  jobId: string;
+  versionId: string;
+  lines: readonly DraftLine[];
+  ask: SendBackAsk;
+  onClose: () => void;
+}) {
+  const [reason, setReason] = useState<QuoteSendBackReason | undefined>(ask.reason);
+  const [lineKey, setLineKey] = useState(ask.lineKey ?? '');
+  const [note, setNote] = useState('');
+  const send = usePost('handymanQuoteSendBack', { jobId }, ['handymanQuote', 'handymanWork']);
+  const ready = reason !== undefined && note.trim() !== '';
+  return (
+    <Sheet title="What's wrong?" onClose={onClose}>
+      <div className="hq-reasons" role="group" aria-label="What is wrong">
+        {SEND_BACK_REASONS.map((item) => (
+          <button
+            key={item.reason}
+            type="button"
+            aria-pressed={reason === item.reason}
+            onClick={() => setReason(item.reason)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <label className="hs-stack">
+        Which line
+        <select className="hs-field" value={lineKey} onChange={(event) => setLineKey(event.target.value)}>
+          {lines.map((line) => (
+            <option key={line.lineKey} value={line.lineKey}>
+              {line.description}
+            </option>
+          ))}
+          <option value="">The whole quote</option>
+        </select>
+      </label>
+      <label className="hs-stack">
+        Your note
+        <textarea
+          className="hs-field hq-note"
+          rows={4}
+          maxLength={1500}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder="What the job really needs: the fix, the time, the parts."
+        />
+      </label>
+      <p className="hs-tiny">
+        The AI redrafts the quote from your note, and it comes back here for you to check. Nothing goes to the
+        customer.
+      </p>
+      {send.isError && <p role="alert">That did not go. Your note is still here. Try again.</p>}
+      <Button
+        disabled={!ready}
+        busy={send.isPending}
+        onClick={() =>
+          send.mutate(
+            { versionId, reason, ...(lineKey ? { lineKey } : {}), note: note.trim() },
+            { onSuccess: onClose },
+          )
+        }
+      >
+        Send back for a redraft
+      </Button>
+    </Sheet>
+  );
+}
+
+/** The draft's open questions: what it could not settle, and how much each could move the quote. */
+function OpenQuestions({ questions }: { questions: NonNullable<HandymanQuoteView['openQuestions']> }) {
+  return (
+    <ul className="hq-questions">
+      {questions.map((item) => (
+        <li key={item.question}>
+          <span>{item.question}</span>
+          <small className={`hq-impact ${item.impact}`}>{IMPACT_WORDS[item.impact]}</small>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** A time he may approve himself sits on the step grid, inside the one step either way. */
@@ -250,9 +392,8 @@ function LineEditor({
   onUpload,
   rate,
   photos,
-  onUnsure,
+  onSendBack,
   onReady,
-  onNeedInfo,
 }: {
   line: DraftLine;
   position: number;
@@ -264,9 +405,9 @@ function LineEditor({
   /** What the line is priced at, read-only: his pay an hour and the materials markup. */
   rate: { payPencePerHour: number; materialsMarkupPercent: number; fromProfile: boolean } | null;
   photos: { url: string; label: string; kind: 'photo' | 'video' }[];
-  onUnsure: (reason: string) => void;
+  /** Send the draft back about this line, with what is wrong when he has said. */
+  onSendBack: (reason?: QuoteSendBackReason) => void;
   onReady: () => void;
-  onNeedInfo: () => void;
 }) {
   const [dx, setDx] = useState(0);
   const gesture = useRef<{ x: number; y: number; moved: boolean } | null>(null);
@@ -356,7 +497,7 @@ function LineEditor({
           setDx(0);
           if (locked || !swiped) return;
           if (dx > 90) onReady();
-          else if (dx < -90) onNeedInfo();
+          else if (dx < -90) onSendBack();
         }}
         onPointerCancel={() => {
           gesture.current = null;
@@ -412,7 +553,14 @@ function LineEditor({
               )}
             </section>
           )}
-          {line.concern && <p className="hq-concern">Needs review · {line.concern}</p>}
+          {(line.changedInRedraft || line.confidence === 'low' || line.confidence === 'medium') && (
+            <p className="hq-chips">
+              {line.changedInRedraft && <span className="hq-chip changed">Changed in the redraft</span>}
+              {(line.confidence === 'low' || line.confidence === 'medium') && (
+                <span className={`hq-chip ${line.confidence}`}>{CONFIDENCE_WORDS[line.confidence]}</span>
+              )}
+            </p>
+          )}
         </div>
       </div>
       {fixOpen && (
@@ -427,17 +575,14 @@ function LineEditor({
               aria-label="Other fix"
               onClick={() => {
                 setFixOpen(false);
-                onUnsure('A different fix');
+                onSendBack('wrong_fix');
               }}
             >
               Other fix
-              <span>Redrafting unavailable · mark for review only</span>
+              <span>Send it back with a note · the AI redrafts it</span>
             </button>
           </div>
-          <p>
-            Alternative fixes are unavailable. This only saves a concern on this device; no redraft or request
-            is sent.
-          </p>
+          <p>Say what the job really needs, and the redraft comes back to you to check.</p>
         </Sheet>
       )}
       {assumptionsOpen && (
@@ -453,10 +598,10 @@ function LineEditor({
               variant="ghost"
               onClick={() => {
                 setAssumptionsOpen(false);
-                onUnsure('An assumption to check');
+                onSendBack('wrong_assumption');
               }}
             >
-              Not sure
+              One is wrong
             </Button>
           )}
           <Button onClick={() => setAssumptionsOpen(false)}>Done</Button>
@@ -648,7 +793,8 @@ function PersistedQuoteCheck({
   const { setNotice } = useQuoteSendNotice();
   const [checking, setChecking] = useState(false);
   const [conversationOpen, setConversationOpen] = useState(false);
-  const [unsureOpen, setUnsureOpen] = useState(false);
+  const [sendBack, setSendBack] = useState<SendBackAsk | null>(null);
+  const [questionsOpen, setQuestionsOpen] = useState(false);
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const sheet = useRoute('jobSheet', { jobId });
   const customerName = sheet.data?.visit?.customerName ?? thread.data?.customerName;
@@ -672,7 +818,8 @@ function PersistedQuoteCheck({
     setForEditable(view.editable);
     setPreviewed(null);
     setUpdating(false);
-    setUnsureOpen(false);
+    setSendBack(null);
+    setQuestionsOpen(false);
     setConversationOpen(false);
     setConfirmed(new Set());
     setDrafts(restored?.drafts ?? view.lines.map(toDraft));
@@ -693,7 +840,9 @@ function PersistedQuoteCheck({
     if (node) node.scrollLeft = page * node.clientWidth;
   }, [page, view.versionId, drafts.length]);
 
-  const locked = !view.editable || checking || decide.isPending || decide.data != null;
+  const locked =
+    !view.editable || view.sentBack === true || checking || decide.isPending || decide.data != null;
+  const questions = view.openQuestions ?? [];
   const body = useMemo(() => decisionBody(view, drafts), [view, drafts]);
   const changed = 'lines' in body;
   const ask = preview.mutateAsync;
@@ -748,7 +897,7 @@ function PersistedQuoteCheck({
   const toConfirm = noMedia ? drafts.flatMap(confirmKeys) : [];
   const unconfirmed = toConfirm.filter((key) => !confirmed.has(key)).length;
   const submit = (request: Record<string, unknown>) => {
-    if (locked || drafts.length === 0 || drafts.some((line) => line.concern) || unconfirmed > 0) return;
+    if (locked || drafts.length === 0 || unconfirmed > 0) return;
     decide.mutate(request, {
       onSuccess: (result) => {
         setNotice({
@@ -780,17 +929,6 @@ function PersistedQuoteCheck({
   };
   const review = page >= drafts.length;
   const active = drafts[page];
-  const unresolved = drafts.filter((line) => line.concern);
-  const markConcern = (reason: string) => {
-    if (!active || locked) return;
-    setDrafts((current) =>
-      current.map((line) =>
-        line.lineKey === active.lineKey ? { ...line, concern: reason, reviewed: false } : line,
-      ),
-    );
-    setUnsureOpen(false);
-    go(Math.min(page + 1, drafts.length));
-  };
   if (decide.data)
     return (
       <div className="hq-review">
@@ -824,7 +962,7 @@ function PersistedQuoteCheck({
               aria-current={page === index ? 'step' : undefined}
               onClick={() => go(index)}
             >
-              <i className={line.concern ? 'hq-unsure-dot' : undefined} />
+              <i className={line.confidence === 'low' ? 'hq-unsure-dot' : undefined} />
             </button>
           ))}
           <button
@@ -856,6 +994,29 @@ function PersistedQuoteCheck({
         <p className="hq-banner" role="status">
           Ben is checking a change.
         </p>
+      )}
+      {view.sentBack && (
+        <p className="hq-banner" role="status">
+          Sent back. The AI is redrafting from your note, and the new quote comes back here.
+        </p>
+      )}
+      {view.redraftOf && view.editable && !view.sentBack && (
+        <p className="hq-banner" role="status">
+          Redrafted from your note on version {view.redraftOf.versionNo}. Check what changed.
+        </p>
+      )}
+      {questions.length > 0 && view.editable && !view.sentBack && (
+        <section className="hq-banner hq-ai-questions" aria-label="The AI's questions">
+          <p>
+            <b>
+              The AI wasn't sure: {questions.length === 1 ? '1 question' : `${questions.length} questions`}.
+            </b>{' '}
+            Know the answer? Send it back with a note.
+          </p>
+          <Button variant="ghost" block={false} onClick={() => setQuestionsOpen(true)}>
+            See {questions.length === 1 ? 'it' : 'them'}
+          </Button>
+        </section>
       )}
       {noMedia && view.editable && (
         <section className="hq-banner hq-no-media" aria-label="No photos">
@@ -915,13 +1076,12 @@ function PersistedQuoteCheck({
             <LineEditor
               line={line}
               photos={photos}
-              onUnsure={markConcern}
-              onNeedInfo={() => setUnsureOpen(true)}
+              onSendBack={(reason) => {
+                if (!locked) setSendBack({ ...(reason ? { reason } : {}), lineKey: line.lineKey });
+              }}
               onReady={() => {
                 setDrafts((current) =>
-                  current.map((item) =>
-                    item.lineKey === line.lineKey ? { ...item, concern: undefined, reviewed: true } : item,
-                  ),
+                  current.map((item) => (item.lineKey === line.lineKey ? { ...item, reviewed: true } : item)),
                 );
                 go(index + 1);
               }}
@@ -942,19 +1102,14 @@ function PersistedQuoteCheck({
           aria-hidden={!review}
           {...(!review ? { inert: '' } : {})}
         >
-          {unresolved.length > 0 && (
-            <section className="hq-review-flags" aria-label="Needs more information">
-              <h2>Needs more information</h2>
-              {unresolved.map((line) => (
-                <button type="button" key={line.lineKey} onClick={() => go(drafts.indexOf(line))}>
-                  {line.description}
-                  <span>{line.concern}</span>
-                </button>
-              ))}
-              <p>
-                Keep this quote unsent until you are happy with every line. These checks are saved on this
-                device for this quote version.
-              </p>
+          {questions.length > 0 && view.editable && !view.sentBack && (
+            <section className="hq-review-flags" aria-label="The AI's open questions">
+              <h2>The AI's open questions</h2>
+              <OpenQuestions questions={questions} />
+              <p>If an answer changes the quote, send it back with a note and the AI redrafts it.</p>
+              <Button variant="ghost" onClick={() => setSendBack({})}>
+                Send it back with a note
+              </Button>
             </section>
           )}
           {toConfirm.length > 0 && view.editable && (
@@ -1092,7 +1247,7 @@ function PersistedQuoteCheck({
                 busy={decide.isPending || checking}
                 disabled={
                   drafts.length === 0 ||
-                  unresolved.length > 0 ||
+                  locked ||
                   unconfirmed > 0 ||
                   (changed && (updating || currentPreview == null))
                 }
@@ -1106,11 +1261,7 @@ function PersistedQuoteCheck({
                 </Button>
               )}
               {capped && (
-                <Button
-                  variant="ghost"
-                  disabled={decide.isPending || unresolved.length > 0 || unconfirmed > 0}
-                  onClick={() => askBen(capped)}
-                >
+                <Button variant="ghost" disabled={locked || unconfirmed > 0} onClick={() => askBen(capped)}>
                   Ask Ben
                 </Button>
               )}
@@ -1122,9 +1273,9 @@ function PersistedQuoteCheck({
         <footer className="hq-roundbar">
           <RoundButton
             className="hq-judge unsure"
-            aria-label={`Not sure: need more info on ${active.description}`}
+            aria-label={`Not sure: send back ${active.description}`}
             disabled={locked}
-            onClick={() => setUnsureOpen(true)}
+            onClick={() => setSendBack({ lineKey: active.lineKey })}
           >
             <span aria-hidden="true">?</span>
           </RoundButton>
@@ -1144,9 +1295,7 @@ function PersistedQuoteCheck({
             disabled={locked}
             onClick={() => {
               setDrafts((current) =>
-                current.map((line) =>
-                  line.lineKey === active.lineKey ? { ...line, concern: undefined, reviewed: true } : line,
-                ),
+                current.map((line) => (line.lineKey === active.lineKey ? { ...line, reviewed: true } : line)),
               );
               go(page + 1);
             }}
@@ -1157,18 +1306,27 @@ function PersistedQuoteCheck({
           </RoundButton>
         </footer>
       )}
-      {unsureOpen && (
-        <Sheet title="What needs checking?" onClose={() => setUnsureOpen(false)}>
-          <p>{active?.description}</p>
-          {['More information', 'A different fix', 'An assumption to check'].map((reason) => (
-            <Button key={reason} variant="ghost" onClick={() => markConcern(reason)}>
-              {reason}
-            </Button>
-          ))}
-          <p>
-            This saves a concern on this device and keeps your quote unsent. Information requests and
-            alternative fixes are unavailable; nothing is sent to Ben or the customer.
-          </p>
+      {sendBack && (
+        <SendBackSheet
+          jobId={jobId}
+          versionId={view.versionId}
+          lines={drafts}
+          ask={sendBack}
+          onClose={() => setSendBack(null)}
+        />
+      )}
+      {questionsOpen && (
+        <Sheet title="The AI's questions" onClose={() => setQuestionsOpen(false)}>
+          <OpenQuestions questions={questions} />
+          <p>Know the answer and it changes the quote? Send it back with a note, and the AI redrafts it.</p>
+          <Button
+            onClick={() => {
+              setQuestionsOpen(false);
+              setSendBack({});
+            }}
+          >
+            Answer in a note
+          </Button>
         </Sheet>
       )}
       {conversationOpen && (
@@ -1210,7 +1368,11 @@ export function QuoteCheck(props: {
  * shown it stays, so what he did on it is still there after it is sent.
  */
 export function QuoteApproval({ jobId, fallback }: { jobId: string; fallback?: ReactNode }) {
-  const quote = useRoute('handymanQuote', { jobId });
+  // While the draft is being redrafted, look for the redraft until it stands.
+  const [watching, setWatching] = useState(false);
+  const quote = useRoute('handymanQuote', { jobId }, watching ? { refetchInterval: REDRAFT_POLL_MS } : {});
+  const sentBack = quote.data?.sentBack === true;
+  if (sentBack !== watching) setWatching(sentBack);
   const [shown, setShown] = useState(false);
   const editable = quote.data?.editable === true;
   if (editable && !shown) setShown(true);

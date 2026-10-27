@@ -221,6 +221,7 @@ This package prices them and stores them; no model is in the price.
 ```
 draftAgentQuote           the agent's lines -> Handy's price card and the price factors -> a draft version, or a redraft that supersedes
 recordQuoteClarification  the handyman answers the draft's questions; a redraft is queued (quote.redraft)
+sendQuoteBack             his reason, the line (or the whole quote) and his note, as that answer (POST /quote/send-back)
 ```
 
 - **Priced at Handy's price card, through the price factors.** The customer's price is the same
@@ -279,6 +280,8 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
     (PRD requirement 14).
   - Queue retries name that source version, return the same successor, and cannot replace another predecessor.
   - His answer is kept on the draft (`quote_versions.clarification`) and never in the event record.
+    While it awaits a redraft, the price writer refuses handyman approval, edits and edit previews;
+    these checks and recording the answer serialize on the job row. Proved by `src/agent-quote.test.ts`.
   - Proved by `src/agent-quote.test.ts` and the journey `handyman-clarifies-and-redraft`.
 - **The date tiers are priced here, not by a model.** `flex_options` on the version holds each tier
   of `flex-tiers.json` (or the business's `quoting.flex_tiers`). For each tier it stores:

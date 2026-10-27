@@ -96,6 +96,7 @@ import {
   loadPricingSettings,
   loadQuoteVersion,
   previewQuoteEdit,
+  sendQuoteBack,
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
   StaleQuoteVersionError,
@@ -912,6 +913,37 @@ export function createApp(options: AppOptions): Hono<Env> {
       return c.json(
         quotePreview.response.parse({ payPence: preview.payPence, needsBen: preview.status === 'held' }),
       );
+    } catch (error) {
+      const refused = refusalOf(error);
+      if (refused) return refused;
+      throw error;
+    }
+  });
+
+  /** He sends the draft back with his note: the quote agent redrafts it, and the redraft comes back to him. */
+  const sendBack = API_ROUTES.handymanQuoteSendBack;
+  app.post(sendBack.path, async (c) => {
+    const principal = c.get('principal');
+    if (!sendBack.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { jobId } = c.req.param();
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    const body = sendBack.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'rejected');
+    try {
+      const gate = await withBusiness(auth.db, principal, (scope) =>
+        standingForLead(scope, principal.partyId, jobId, body.data.versionId),
+      );
+      if (gate.state === 'missing') throw new RouteRefusal(404, 'not_found');
+      if (gate.state === 'stale')
+        throw new StaleQuoteVersionError(body.data.versionId, gate.status, 'the version that stands');
+      await sendQuoteBack(auth.db, principal, {
+        versionId: body.data.versionId,
+        byPartyId: principal.partyId,
+        reason: body.data.reason,
+        ...(body.data.lineKey ? { lineKey: body.data.lineKey } : {}),
+        note: body.data.note,
+      });
+      return c.json(sendBack.response.parse({ status: 'redrafting' }));
     } catch (error) {
       const refused = refusalOf(error);
       if (refused) return refused;

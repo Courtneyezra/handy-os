@@ -46,14 +46,20 @@ tracker and the web form:
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. Changes outside his steps go to Ben first. If an edited
   draft's pay preview fails, current
-  pay is shown as unavailable and not final. Unfinished edits, verdicts, concerns and
+  pay is shown as unavailable and not final. Unfinished edits, verdicts and
   review position persist in local storage on this device, scoped to business, authenticated contractor,
   job and quote version. They restore only while the quote is editable; confirmed decisions clear
   the saved review, and becoming noneditable clears rendered edits even without a version change.
   These local checks make no commercial changes until the existing decision command succeeds.
-  **Other fix** and **Not sure** can record concerns that block Send; alternative-fix redrafting
-  and missing-information requests are explicitly unavailable and deferred, so full scenario parity
-  is incomplete. No redraft or request is sent by those controls.
+  **Other fix**, **Not sure** (the round **?**, or a swipe left) and an assumption he says is wrong
+  open **What's wrong?**: the reason (wrong fix, missing work, an assumption, something else), the
+  line or the whole quote, and his note. **Send back for a redraft** keeps the note on the draft and
+  queues the quote agent's redraft (PRD requirement 14); until the redraft stands the draft is locked
+  and says so, and the screen reads the quote again every few seconds. The redraft says which version
+  it came from and marks the lines it added or changed. Lines and their wording change only this way.
+  The draft's open questions, with how much each could move the quote, are one tap from a banner and
+  listed on the review page; a line the draft was unsure or only fairly sure of says so on its card.
+  On a short phone the line scrolls rather than clip the card, so every assumption can be read.
   Send locks controls while pending and animates only after a successful decision. Held, sent,
   approved-but-unsent and unconfirmed outcomes have distinct messages; an unconfirmed outcome can
   reload actual quote status. Confirmed send returns to Work. Reduced motion skips the animation.

@@ -386,7 +386,10 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   await shot(page, info, 'quote-work-destination');
 });
 
-test('quote job photos and fix review keep the real draft unsent', async ({ page, request }, info) => {
+test('quote job photos, every assumption in reach, and a wrong fix sent back for a redraft', async ({
+  page,
+  request,
+}, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as Fixture;
   await person(page, 'handyman');
   await page.goto(`/jobs/${fixture.draft.jobId}/quote`);
@@ -397,7 +400,6 @@ test('quote job photos and fix review keep the real draft unsent', async ({ page
   await page.getByRole('button', { name: 'Next job photo' }).tap();
   await expect(page.getByRole('img', { name: 'Job photo 2', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Previous job photo' }).tap();
-  await page.setViewportSize({ width: 393, height: 852 });
   const card = page.locator('.hq-slide:not([aria-hidden="true"]) .hq-card').first();
   const assertHit = async (target: Locator) => {
     expect(
@@ -410,6 +412,15 @@ test('quote job photos and fix review keep the real draft unsent', async ({ page
       }),
     ).toBe(true);
   };
+  // At the phone's own height, every assumption can be reached and read: the card never clips one.
+  const assumptions = card.getByRole('button', { name: /Check assumption/ });
+  await expect(assumptions).toHaveCount(2);
+  for (const assumption of await assumptions.all()) {
+    await assumption.scrollIntoViewIfNeeded();
+    await assertHit(assumption);
+  }
+  await shot(page, info, 'quote-assumptions-in-reach');
+  await page.setViewportSize({ width: 393, height: 852 });
   await assertHit(card.getByRole('button', { name: 'Next job photo' }));
   await card.getByRole('button', { name: 'Next job photo' }).tap();
   await expect(card.getByRole('img', { name: 'Job photo 2', exact: true })).toBeVisible();
@@ -441,10 +452,15 @@ test('quote job photos and fix review keep the real draft unsent', async ({ page
   await shot(page, info, 'quote-real-job-media');
   await page.getByRole('button', { name: /^The fix:/ }).tap();
   await page.getByRole('button', { name: 'Other fix', exact: true }).tap();
+  const sendBack = page.getByRole('dialog', { name: "What's wrong?" });
+  await expect(sendBack.getByRole('button', { name: 'Wrong fix' })).toHaveAttribute('aria-pressed', 'true');
+  await sendBack.getByLabel('Your note').fill('The drip is the connector under the sink, not the cartridge.');
+  await shot(page, info, 'quote-send-back-note');
+  await sendBack.getByRole('button', { name: 'Send back for a redraft' }).tap();
+  await expect(page.getByText('The AI is redrafting from your note', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Quote review page' }).tap();
-  await expect(page.getByRole('region', { name: 'Needs more information' })).toContainText('A different fix');
   await expect(page.getByRole('button', { name: 'Send quote', exact: true })).toBeDisabled();
-  await shot(page, info, 'quote-unsupported-fix-stays-unsent');
+  await shot(page, info, 'quote-sent-back-for-redraft');
   await page.getByRole('button', { name: 'Conversation', exact: true }).tap();
   await expect(page.getByRole('dialog', { name: 'Conversation' })).toBeVisible();
   await shot(page, info, 'quote-real-conversation');

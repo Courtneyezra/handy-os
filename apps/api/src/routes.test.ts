@@ -77,6 +77,7 @@ import {
 import { startOfferChain, respondToOffer, type JobMatcher } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
+  draftAgentQuote,
   draftQuoteFromIntake,
   quoteLink,
   loadQuoteForJob,
@@ -2009,9 +2010,10 @@ async function bookDraft(jobId: string, days = ['2026-10-08']) {
 }
 
 /** A job of this business, with the engine's draft on it, so the seeded tap stays a draft. */
-async function freshDraft(business: SeededBusiness = seeded.first) {
+/** A job for the seeded customer that the seeded handyman leads, with no quote yet. */
+async function freshJob(business: SeededBusiness = seeded.first) {
   const by = systemActor('test');
-  const jobId = await withBusiness(t.db, business, async (scope) => {
+  return withBusiness(t.db, business, async (scope) => {
     const objectiveId = randomUUID();
     await scope.tx.insert(schema.objectives).values({
       id: objectiveId,
@@ -2060,6 +2062,10 @@ async function freshDraft(business: SeededBusiness = seeded.first) {
     });
     return id;
   });
+}
+
+async function freshDraft(business: SeededBusiness = seeded.first) {
+  const jobId = await freshJob(business);
   const drafted = await draftQuoteFromIntake(
     t.db,
     business,
@@ -2209,6 +2215,140 @@ describe('the handyman’s quote', () => {
     );
     const { jobId } = await freshDraft();
     expect((await read('handymanQuote', { as: 'handyman', jobId })).withoutMedia).toBe(true);
+  });
+
+  it('shows the quote agent’s open questions and how sure it was of each line, and marks what a redraft changed', async () => {
+    const jobId = await freshJob();
+    const handyman = seeded.first.parties.contractor;
+    const line = {
+      lineKey: 'tap',
+      description: 'Replace the kitchen tap cartridge',
+      category: 'plumbing_minor' as const,
+      minutes: 30,
+      materials: [{ ref: 'sku:MAT-TAP-CART-35', quantity: 1 }],
+      confidence: 0.4,
+      assumptions: ['The leak is from the spout.'],
+    };
+    const first = await draftAgentQuote(t.db, seeded.first, {
+      jobId,
+      pricedForPartyId: handyman,
+      lines: [line, ...['seal', 'assumption', 'excluded'].map((lineKey) => ({ ...line, lineKey }))],
+      openQuestions: [
+        { question: 'Where exactly is the water coming from?', impact: 'high', field: 'leak_location' },
+      ],
+      explanation: 'A leaking kitchen tap.',
+      flexDays: {},
+      attemptKey: `test:${jobId}:1`,
+    });
+    const drafted = await read('handymanQuote', { as: 'handyman', jobId });
+    expect(drafted.openQuestions).toEqual([
+      { question: 'Where exactly is the water coming from?', impact: 'high' },
+    ]);
+    expect(drafted.lines.map((item) => [item.lineKey, item.confidence])).toEqual([
+      ['tap', 'low'],
+      ['seal', 'low'],
+      ['assumption', 'low'],
+      ['excluded', 'low'],
+    ]);
+    expect(drafted.sentBack).toBeUndefined();
+    expect(drafted.redraftOf).toBeUndefined();
+
+    await command(
+      'handymanQuoteSendBack',
+      { versionId: first.versionId, reason: 'wrong_fix', lineKey: 'tap', note: 'It is the connector.' },
+      { as: 'handyman', jobId },
+    );
+    await draftAgentQuote(t.db, seeded.first, {
+      jobId,
+      pricedForPartyId: handyman,
+      lines: [
+        { ...line, description: 'Replace the leaking flexi connector', minutes: 90, confidence: 0.85 },
+        { ...line, lineKey: 'seal' },
+        { ...line, lineKey: 'assumption', assumptions: ['The wall is plasterboard.'] },
+        { ...line, lineKey: 'excluded', notIncluded: ['Wall repairs.'] },
+      ],
+      openQuestions: [],
+      explanation: 'A leaking connector under the sink.',
+      flexDays: {},
+      attemptKey: `test:${jobId}:2`,
+      sourceVersionId: first.versionId,
+    });
+    const redrafted = await read('handymanQuote', { as: 'handyman', jobId });
+    expect(redrafted.versionId).not.toBe(first.versionId);
+    expect(redrafted.redraftOf).toEqual({ versionNo: 1 });
+    expect(redrafted.sentBack).toBeUndefined();
+    expect(redrafted.openQuestions).toBeUndefined();
+    expect(redrafted.lines.map((item) => [item.lineKey, item.changedInRedraft])).toEqual([
+      ['tap', true],
+      ['seal', false],
+      ['assumption', true],
+      ['excluded', true],
+    ]);
+  });
+
+  it('sends a draft back with his note for the quote agent to redraft, once, and only his own', async () => {
+    const { jobId, versionId } = await freshDraft();
+    const sent = await command(
+      'handymanQuoteSendBack',
+      { versionId, reason: 'wrong_fix', lineKey: 'line_1', note: 'The leak is the connector, not the tap.' },
+      { as: 'handyman', jobId },
+    );
+    expect(sent).toEqual({ status: 'redrafting' });
+    const [row] = await t.admin<{ clarification: string }>(
+      'select clarification from quote_versions where business_id=$1 and id=$2',
+      [seeded.first.businessId, versionId],
+    );
+    expect(row!.clarification).toBe(
+      'The fix is wrong. Line "Fix the dripping kitchen tap": The leak is the connector, not the tap.',
+    );
+    const redrafts = await t.admin<{ type: string }>(
+      "select type from queue.jobs where business_id=$1 and type='quote.redraft' and payload->>'versionId'=$2",
+      [seeded.first.businessId, versionId],
+    );
+    expect(redrafts).toHaveLength(1);
+    const view = await read('handymanQuote', { as: 'handyman', jobId });
+    expect(view).toMatchObject({ versionId, editable: true, sentBack: true });
+
+    const again = await ask(pathOf('handymanQuoteSendBack', jobId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { versionId, reason: 'other', note: 'And the waste.' },
+    });
+    expect(again.status).toBe(400);
+    expect(await again.json()).toEqual({ error: 'rejected' });
+
+    const { jobId: other, versionId: otherVersion } = await freshDraft();
+    for (const body of [
+      { versionId: otherVersion, reason: 'wrong_fix', lineKey: 'line_9', note: 'No such line.' },
+      { versionId: otherVersion, reason: 'wrong_fix', note: '   ' },
+      { versionId: otherVersion, reason: 'cheaper', note: 'Not a reason.' },
+      { versionId: otherVersion, reason: 'other', note: 'A price: £40', price: 4000 },
+    ]) {
+      const refused = await ask(pathOf('handymanQuoteSendBack', other), {
+        as: 'handyman',
+        method: 'POST',
+        body,
+      });
+      expect(refused.status).toBe(400);
+    }
+    const notHis = await ask(pathOf('handymanQuoteSendBack', other), {
+      as: 'other',
+      method: 'POST',
+      body: { versionId: otherVersion, reason: 'other', note: 'Not my job.' },
+    });
+    expect([403, 404]).toContain(notHis.status);
+    await command('handymanQuoteDecision', { versionId: otherVersion }, { as: 'handyman', jobId: other });
+    const stale = await ask(pathOf('handymanQuoteSendBack', other), {
+      as: 'handyman',
+      method: 'POST',
+      body: { versionId: otherVersion, reason: 'other', note: 'Too late.' },
+    });
+    expect(stale.status).toBe(409);
+    const [untouched] = await t.admin<{ clarification: string | null }>(
+      'select clarification from quote_versions where business_id=$1 and id=$2',
+      [seeded.first.businessId, otherVersion],
+    );
+    expect(untouched!.clarification).toBeNull();
   });
 
   it('answers 404 when he is not the lead, and when the job is not his to see', async () => {

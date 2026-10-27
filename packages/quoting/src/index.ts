@@ -238,6 +238,7 @@ export {
   retainQuoteFlexDays,
   QUOTE_AGENT,
   recordQuoteClarification,
+  sendQuoteBack,
   type ClarificationInput,
   type AgentDraftInput,
   type AgentDraftLine,
