@@ -185,6 +185,7 @@ describe('the guards', () => {
         ports: {
           knowledge: () => [],
           readQuote: async () => ({
+            ...(picker === 'no_days' ? { picker: 'no_days' as const } : {}),
             ref: 'q1',
             status: 'sent',
             lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 9500, status: 'approved_by_handyman' }],
@@ -232,6 +233,7 @@ describe('the guards', () => {
             depositPence: 3000,
             link: 'https://quotes.invalid/q1',
             expired: { canRefresh },
+            picker: 'no_days',
           }),
           proposeSlots: async () => [],
         },
@@ -240,6 +242,7 @@ describe('the guards', () => {
       const result = read.result as { note?: string; link: string };
       expect(result.link).toBe('https://quotes.invalid/q1');
       expect(result.note).toMatch(note);
+      expect((read.result as { picker?: string }).picker).toBeUndefined();
     },
   );
 

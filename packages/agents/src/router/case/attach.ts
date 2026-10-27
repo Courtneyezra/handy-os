@@ -69,17 +69,14 @@ export function attachCase({ intent, readCaseId, readJob, text, openCases, at }:
   const named = openCases.find((c) => c.ref === readCaseId) ?? null;
   if (intent === 'new_enquiry') {
     if (named) return { caseId: named.ref, attachment: 'by_content' };
+    if (readCaseId || readJob?.trim()) return { caseId: null, attachment: 'new' };
     // A message about the only quoted case's quote or its link carries on with it, however long ago
     // it was sent: the live golden 145's "the link says expired. Can I still book?" was read as new
     // work and scoped afresh, so the reply never carried the quote's link.
     const quoted = RE_ABOUT_SENT_QUOTE.test(text)
       ? only(openCases.filter((c) => STAGES_OF_INTENT.quote_followup!.includes(c.stage.toLowerCase())))
       : null;
-    const sameJob =
-      !readJob || (quoted && wordsOf(quoted.label).some((word) => wordsOf(readJob).includes(word)));
-    return quoted && sameJob
-      ? { caseId: quoted.ref, attachment: 'by_content' }
-      : { caseId: null, attachment: 'new' };
+    return quoted ? { caseId: quoted.ref, attachment: 'by_content' } : { caseId: null, attachment: 'new' };
   }
   if (openCases.length === 1) return { caseId: openCases[0]!.ref, attachment: 'only_open' };
   if (named) return { caseId: named.ref, attachment: 'by_content' };

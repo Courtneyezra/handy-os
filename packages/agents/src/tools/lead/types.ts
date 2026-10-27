@@ -177,6 +177,7 @@ export interface QuoteSummary {
   link: string | null;
   /** Its price lock has lapsed, so the link shows it expired; whether its refresh button still works. */
   expired?: { canRefresh: boolean };
+  picker?: 'no_days';
 }
 
 /** A day the diary has room on, with why it suits. */

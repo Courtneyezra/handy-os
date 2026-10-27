@@ -125,6 +125,22 @@ describe('case attachment: contact plus recency plus content', () => {
     ).toEqual({ caseId: null, attachment: 'new' });
   });
 
+  it.each(['fit garden fence', 'fit kitchen tap'])(
+    'never infers job ownership from shared words: %s',
+    (readJob) => {
+      expect(
+        attachCase({
+          intent: 'new_enquiry',
+          readCaseId: null,
+          readJob,
+          text: 'Please resend my quote for fitting work',
+          openCases: [{ ...tap, label: 'fit kitchen tap' }],
+          at: AT,
+        }),
+      ).toEqual({ caseId: null, attachment: 'new' });
+    },
+  );
+
   it.each([
     'Please send my quote for fitting a new garden fence',
     'Please resend my quote for fitting a new garden fence',

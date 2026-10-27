@@ -644,12 +644,6 @@ export async function leadDeskTurn(
   // A sent quote whose diary has no day to give is Ben's to fill (golden conversation 143), whether or
   // not the agent escalated it: an item beside the reply, once a conversation. Before the quote the
   // day is chosen when it is accepted, so nothing is his.
-  const dateSearches = result.toolCalls.filter(
-    (call) =>
-      call.name === 'propose_slots' &&
-      !call.refused &&
-      Array.isArray((call.result as { slots?: unknown } | null)?.slots),
-  );
   // read_quote says when the picker on the quote's link has no day (golden 143 read only the quote).
   const pickerEmpty = result.toolCalls.some(
     (call) =>
@@ -657,13 +651,7 @@ export async function leadDeskTurn(
       !call.refused &&
       (call.result as { picker?: unknown } | null)?.picker === 'no_days',
   );
-  const noDays =
-    leadCase.state === 'quoted' &&
-    (pickerEmpty ||
-      ((dateSearches.some((call) => call.args.within === 'two_weeks') ||
-        (dateSearches.some((call) => call.args.within === 'this_week') &&
-          dateSearches.some((call) => call.args.within === 'next_week'))) &&
-        dateSearches.every((call) => !(call.result as { slots: unknown[] }).slots.length)));
+  const noDays = leadCase.state === 'quoted' && pickerEmpty;
   if (
     noDays &&
     !result.effects.some(

@@ -51,7 +51,7 @@ import {
   releaseThread,
   takeThread,
 } from '@handy-os/desk';
-import { setStandingDay } from '@handy-os/scheduling';
+import { setStandingDay, setTypedDay, addDays, ukDay } from '@handy-os/scheduling';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
 import { leadAgentFor, leadNudgeDue } from './lead-agent';
@@ -989,6 +989,37 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
       }),
     ).toBe(true);
     expect(await withBusiness(isolated.db, seeded, (scope) => leadOwnsQuote(scope, seeded.jobId))).toBe(true);
+    await withBusiness(isolated.db, seeded, async (scope) => {
+      for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++)
+        await setStandingDay(
+          scope,
+          {
+            partyId: seeded.parties.contractor,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: false,
+            by: systemActor('test'),
+          },
+          now(),
+        );
+    });
+    expect((await ports.readQuote!(seeded.quoteId))?.picker).toBe('no_days');
+    await withBusiness(isolated.db, seeded, (scope) =>
+      setTypedDay(
+        scope,
+        {
+          partyId: seeded.parties.contractor,
+          day: addDays(ukDay(now()), 17),
+          isAvailable: true,
+          startTime: '09:00',
+          endTime: '18:00',
+          by: systemActor('test'),
+        },
+        now(),
+      ),
+    );
+    expect((await ports.readQuote!(seeded.quoteId))?.picker).toBeUndefined();
     const sent = await ports.readQuote!(seeded.quoteId);
     expect(sent).not.toBeNull();
     const ctx: LeadToolContext = {

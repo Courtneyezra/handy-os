@@ -58,13 +58,21 @@ import {
 } from '@handy-os/desk';
 import { matchJob } from '@handy-os/orchestration';
 import {
+  onSiteMinutes,
   loadPriceLock,
   loadQuoteForJob,
   loadQuoteVersion,
   lastSentQuote,
   quoteLink,
 } from '@handy-os/quoting';
-import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
+import {
+  quoteDiary,
+  loadJobBooking,
+  capacityOverDays,
+  ukDay,
+  addDays,
+  weekdayOf,
+} from '@handy-os/scheduling';
 import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
@@ -141,7 +149,29 @@ async function readQuote(
       .where(
         and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'app.public_origin')),
       );
+    const [assigned] = await scope.tx
+      .select({ contractorPartyId: schema.assignments.contractorPartyId })
+      .from(schema.assignments)
+      .where(
+        and(
+          eq(schema.assignments.businessId, scope.businessId),
+          eq(schema.assignments.jobId, quote.jobId),
+          isNull(schema.assignments.releasedAt),
+        ),
+      );
+    const booking = await loadJobBooking(scope, quote.jobId);
+    const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
+    const diary = assigned
+      ? await quoteDiary(
+          scope,
+          assigned.contractorPartyId,
+          onSiteMinutes(version.lines.filter((line) => line.status !== 'declined')),
+          now,
+          own,
+        )
+      : { dates: [] };
     return {
+      ...(!diary.dates.length ? { picker: 'no_days' as const } : {}),
       ref: quoteId,
       status: 'sent',
       lines: version.lines.map((l) => ({

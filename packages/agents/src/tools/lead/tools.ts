@@ -1612,22 +1612,16 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     if (summary.expired)
       return ok({
         ...summary,
+        picker: undefined,
         note: summary.expired.canRefresh
           ? 'the quote has expired: the link shows a button that gives them a fresh quote, which they can then book; tell them to tap it and send the link; this needs nothing from Ben'
           : 'the quote has expired and has already been refreshed once: say we will sort a fresh one and flag it for Ben to reissue',
       });
-    // A sent quote's day is picked on its link (ruling 12). When the diary has no day in the next two
-    // weeks the picker shows none, and the agent says so rather than a time frame (golden 143's "within
-    // a few days"); the desk puts it to Ben beside the reply.
-    if (ctx.leadCase.state === 'quoted' && ctx.ports.proposeSlots) {
-      const days = await ctx.ports.proposeSlots({ jobId: ctx.leadCase.jobId, within: 'two_weeks' });
-      if (!days.length)
-        return ok({
-          ...summary,
-          picker: 'no_days',
-          note: "the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we're on it, and name no day, date or time frame (not even a usual lead time); Ben is told and finds them one",
-        });
-    }
+    if (summary.picker === 'no_days')
+      return ok({
+        ...summary,
+        note: "the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we're on it, and name no day, date or time frame (not even a usual lead time); Ben is told and finds them one",
+      });
     return ok(summary);
   },
 };

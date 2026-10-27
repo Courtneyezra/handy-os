@@ -166,12 +166,11 @@ import {
   BookingNotConfirmedError,
   BookingNotFoundError,
   addDays,
-  capacityOverDays,
+  quoteDiary,
   confirmBooking,
   holdSlot,
   JobAlreadyBookedError,
   loadJobBooking,
-  openDays,
   releaseHold,
   sendBookingConfirmation,
   SLOT_HOLD_MINUTES,
@@ -246,7 +245,7 @@ export interface QuotePageDeps {
 }
 
 /** How far ahead the customer can pick a date: four weeks from tomorrow. */
-export const QUOTE_DATES_AHEAD = 28;
+export { QUOTE_DATES_AHEAD } from '@handy-os/scheduling';
 /** A book-and-pay request is three short fields. */
 export const MAX_CHECKOUT_BYTES = 1024;
 const MAX_COMPLETION_BYTES = 12_000;
@@ -767,7 +766,7 @@ async function pageOf(
   const minutes = onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey)));
   const { dates, nextWorkingDay } =
     payable && standing.handyman
-      ? await diaryDates(scope, standing.handyman.partyId, minutes, now, held?.id)
+      ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id)
       : NO_DIARY;
   const quote = await quoteOnPage(
     scope,
@@ -864,31 +863,6 @@ interface Diary {
 }
 const NO_DIARY: Diary = { dates: [], nextWorkingDay: null };
 
-/** The days a handyman's diary can take the work, from tomorrow, four weeks ahead, with their parts. */
-async function diaryDates(
-  scope: BusinessScope,
-  contractorPartyId: string,
-  minutes: number,
-  now: Date,
-  ignoreBookingId?: string,
-): Promise<Diary> {
-  const capacities = await capacityOverDays(
-    scope,
-    {
-      contractorPartyId,
-      from: addDays(ukDay(now), 1),
-      days: QUOTE_DATES_AHEAD,
-      ...(ignoreBookingId ? { ignoreBookingId } : {}),
-    },
-    now,
-  );
-  return {
-    dates: openDays(capacities, minutes),
-    // A day with working hours, booked up or not: a full next working day has no Priority room.
-    nextWorkingDay: capacities.find((day) => day.window !== undefined)?.day ?? null,
-  };
-}
-
 // ---------------------------------------------------------------- book and pay
 
 const CheckoutRefused = ChoiceRefused;
@@ -943,7 +917,7 @@ async function startCheckout(
     onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
     (gift?.minutes ?? 0) +
     (await optionMinutes(scope, version, optionsToAdd(version, request.options ?? [])));
-  const { dates, nextWorkingDay } = await diaryDates(scope, handyman.partyId, minutes, now, own);
+  const { dates, nextWorkingDay } = await quoteDiary(scope, handyman.partyId, minutes, now, own);
   const choice = await resolveChoice(
     scope,
     choices,
@@ -1571,7 +1545,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           (gift?.minutes ?? 0) +
           (await optionMinutes(scope, version, adding));
         const { dates, nextWorkingDay } = standing.handyman
-          ? await diaryDates(scope, standing.handyman.partyId, minutes, now, own)
+          ? await quoteDiary(scope, standing.handyman.partyId, minutes, now, own)
           : NO_DIARY;
         const dateTiers = await tiersOnPage(
           scope,
