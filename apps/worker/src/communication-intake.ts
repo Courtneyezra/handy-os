@@ -166,7 +166,10 @@ async function classifySingleCommunication(
     const jobIds = files.flatMap((file) => (file.jobId ? [file.jobId] : []));
     const cases = files.map((file) => ({ id: file.file.id, revision: file.revision }));
     const [ours] = await scope.tx
-      .select({ body: schema.turns.body })
+      .select({
+        body: schema.turns.body,
+        status: schema.turns.status,
+      })
       .from(schema.turns)
       .where(
         and(
@@ -178,7 +181,8 @@ async function classifySingleCommunication(
       )
       .orderBy(desc(schema.turns.occurredAt))
       .limit(1);
-    const stopChecked = isUnsureStopReply(ours?.body ?? '');
+    const stopChecked =
+      !!ours && (ours.status === 'sent' || ours.status === 'delivered') && isUnsureStopReply(ours.body);
     return { row, partyId: from.partyId, contact, turns, jobIds, cases, stopChecked };
   });
   if (!input) return false;

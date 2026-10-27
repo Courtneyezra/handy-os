@@ -17,6 +17,7 @@ import {
   linkConversationJob,
   recordClassifiedOptOut,
   sendMessage,
+  ProviderSendError,
   attributeTurnToJob,
 } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
@@ -589,6 +590,54 @@ it.each([
   const yes = await inbound('whatsapp', 'Yes', source.phone);
   await run(clientFor('none'), { caseRouter: true });
   expect(await consents(yes.partyId)).toEqual([]);
+});
+
+it('does not confirm a stop when only the preceding notice was sent', async () => {
+  const source = await inbound('whatsapp', 'Stop messages for now, I will be in touch.');
+  await run(clientFor('all_contact', 0.6, 'No worries.'), { caseRouter: true });
+  expect(await consents(source.partyId)).toEqual([]);
+  clock += 1000;
+  const partial = createFakeProviders('failed-confirmation-' + source.turnId);
+  const sendWhatsApp = partial.messaging.sendWhatsApp.bind(partial.messaging);
+  partial.messaging.sendWhatsApp = async (message) => {
+    if (message.body.includes(UNSURE_STOP_QUESTION))
+      throw new ProviderSendError('synthetic confirmation failure', null, 400);
+    return sendWhatsApp(message);
+  };
+  const body = "We can't listen to voice notes here.\n---\n" + UNSURE_STOP_QUESTION;
+  const sent = await sendMessage(
+    db.db,
+    business,
+    {
+      preparedThrough: await withBusiness(db.db, business, (scope) =>
+        customerInputSequence(scope, source.partyId),
+      ),
+      sender: 'agent.desk',
+      approver: 'agent:desk',
+      toPartyId: source.partyId,
+      channel: 'whatsapp',
+      body,
+      idempotencyKey: 'test:failed-confirmation:' + source.turnId,
+      runId: 'test:failed-confirmation:' + source.turnId,
+    },
+    { providers: partial, now },
+  );
+  expect(sent.outcome).toBe('failed');
+  expect(partial.messaging.sent.map((message) => message.body)).toEqual([
+    "We can't listen to voice notes here.",
+  ]);
+  const [attempt] = await db.admin<{ status: string; body: string }>(
+    "select status, body from turns where conversation_id=$1 and direction='outbound' order by occurred_at desc limit 1",
+    [source.conversationId],
+  );
+  expect(attempt).toEqual({ status: 'failed', body: body.replace('\n---\n', '\n\n') });
+  const yes = await inbound('whatsapp', 'Yes', source.phone);
+  await run(clientFor('none'), { caseRouter: true });
+  expect(await consents(yes.partyId)).toEqual([]);
+  expect(await withBusiness(db.db, business, (scope) => communicationOf(scope, yes.turnId))).toMatchObject({
+    verdict: { kind: 'none' },
+    blocked: false,
+  });
 });
 
 it('does not turn lost queue custody into an opt-out review', async () => {

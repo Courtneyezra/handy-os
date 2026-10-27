@@ -1327,10 +1327,11 @@ export class Desk implements DeskLike {
       return item;
     };
     const detectedOptOut = detectOptOut(turn.body);
+    const priorCommunication = !detectedOptOut ? await this.deps.readCommunication?.(file, turn) : null;
     // A yes to the desk's one question about an unsure stop is the stop (ruling 277).
     let optOut =
       detectedOptOut ??
-      (isBareYes(turn.body) && answersStopCheck(file, turn)
+      (!priorCommunication && isBareYes(turn.body) && answersStopCheck(file, turn)
         ? { scope: 'all' as const, keyword: turn.body, rule: 'phrase' as const }
         : null);
     const controlled = controlOn(file);
@@ -1341,7 +1342,6 @@ export class Desk implements DeskLike {
         ? restrictedScopeReview(turn.body, await this.deps.scopeReviewLineTitles(file))
         : null);
     let classifiedRoute: Route | null = null;
-    const priorCommunication = !optOut ? await this.deps.readCommunication?.(file, turn) : null;
     const threadHeld = await this.deps.threadHold?.(file, party.personId);
     if (!optOut) {
       try {

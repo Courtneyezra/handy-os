@@ -135,6 +135,21 @@ describe('an unsure stop on the lead lane (ruling 277)', () => {
     expect(yes.received.join(' ')).not.toContain(UNSURE_STOP_QUESTION);
   });
 
+  it('does not interpret yes as a stop after a refused confirmation', async () => {
+    const { door } = leadDoor([send('No worries.'), final(), send('Thanks.'), final()], (user) =>
+      user.includes('stop with the messages')
+        ? { kind: 'all_contact', confidence: 0.6 }
+        : { kind: 'none', confidence: 1 },
+    );
+    door.gate.refuseWith = 'provider_failed';
+    const attempted = await door.message({ from: DRAMA_PHONE, text: STOP_FOR_NOW });
+    expect(attempted.result.delivered).toBe(false);
+    expect(door.gate.sent).toEqual([]);
+    door.gate.refuseWith = null;
+    const yes = await door.message({ from: DRAMA_PHONE, text: 'Yes' });
+    expect(yes.file.held.some((item) => item.reason.includes('the customer asked us to stop'))).toBe(false);
+  });
+
   it('a failed reading still holds the turn for Ben', async () => {
     const { door } = leadDoor([send('Thanks.'), final()], () => ({
       kind: 'all_contact',
