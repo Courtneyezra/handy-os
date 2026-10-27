@@ -107,6 +107,8 @@ import {
   regulatedWithoutLine,
   saveCaseFile,
   setStage,
+  reopenCaseGate,
+  turnsAsRead,
   type CaseFile,
   type DeskLike,
   type DeskResult,
@@ -458,8 +460,8 @@ async function readInboundTurn(
         await deps.claim?.assertCurrent(scope);
         await assertBurstCurrent(scope, held.file.id, holder, now());
         const reviewed = file.scopeReviewTurnId;
-        const quoteRef = file.job.quoteRef;
         const stage = file.stage;
+        const gateReopen = file.gateReopen;
         for (const id of turnIds) {
           const [row] = await scope.tx
             .select()
@@ -467,7 +469,7 @@ async function readInboundTurn(
             .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, id)));
           if (row) await reviewHandoff(scope, row, held.jobId!, file, now());
         }
-        if (file.scopeReviewTurnId !== reviewed || file.job.quoteRef !== quoteRef || file.stage !== stage)
+        if (file.scopeReviewTurnId !== reviewed || file.stage !== stage || file.gateReopen !== gateReopen)
           Object.assign(held, await saveCaseFile(scope, held, { by: DESK_INTAKE, now: now() }));
       });
     // A message on a live job is his, a booked job's date change included (rulings 274, 275); the
@@ -1198,13 +1200,41 @@ async function reviewHandoff(
       : null) ??
     ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
   if (evidence && quote && !(await lastSentQuote(scope, quote.quoteId))) {
-    if (!file.gateReopen) {
-      await reviewQuoteScope(scope, { jobId, turnId: row.id, by: DESK_INTAKE });
-      file.job.quoteRef = null;
+    const [version] = await scope.tx
+      .select({ id: schema.quoteVersions.id, status: schema.quoteVersions.status })
+      .from(schema.quoteVersions)
+      .where(
+        and(
+          eq(schema.quoteVersions.businessId, scope.businessId),
+          eq(schema.quoteVersions.quoteId, quote.quoteId),
+          inArray(schema.quoteVersions.status, ['draft', 'approved', 'held']),
+        ),
+      )
+      .orderBy(desc(schema.quoteVersions.versionNo))
+      .limit(1);
+    if (version?.status === 'draft') {
+      if (!file.gateReopen) {
+        const reopened = reopenCaseGate(
+          file,
+          {
+            versionId: version.id,
+            fields: [
+              {
+                key: 'job_type',
+                label: 'The corrected work to quote',
+                evidence: 'answer',
+                minConfidence: 0.8,
+              },
+            ],
+          },
+          { now: () => now },
+        );
+        if (!reopened.ok) throw new Error(reopened.reason);
+        reopened.value.atMessage = turnsAsRead(file).findIndex((turn) => turn.id === row.id);
+      } else if (file.stage === 'ready')
+        setStage(file, 'scoping', 'the customer corrected the undelivered scope', { now: () => now });
+      return;
     }
-    if (file.stage === 'ready')
-      setStage(file, 'scoping', 'the customer corrected the undelivered scope', { now: () => now });
-    return;
   }
   if (evidence && quote && file.scopeReviewTurnId !== row.id) {
     await recordScopeAmendment(scope, [row.id]);
@@ -1735,8 +1765,8 @@ export async function reviewCommunicationScope(
   if (!jobId) return;
   if (standing?.jobId === jobId) {
     const previous = standing.file.scopeReviewTurnId;
-    const quoteRef = standing.file.job.quoteRef;
     const stage = standing.file.stage;
+    const gateReopen = standing.file.gateReopen;
     if (!standing.file.turns.some((turn) => turn.id === row.id)) land(standing.file, from.partyId, row, []);
     await reviewHandoff(scope, row, jobId, standing.file, at);
     if (standing.file.scopeReviewTurnId === turnId)
@@ -1746,8 +1776,8 @@ export async function reviewCommunicationScope(
       );
     if (
       standing.file.scopeReviewTurnId !== previous ||
-      standing.file.job.quoteRef !== quoteRef ||
-      standing.file.stage !== stage
+      standing.file.stage !== stage ||
+      standing.file.gateReopen !== gateReopen
     )
       await saveCaseFile(scope, standing, { by: DESK_INTAKE, now: at });
   } else {

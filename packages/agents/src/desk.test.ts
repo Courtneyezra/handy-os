@@ -47,6 +47,31 @@ function tapDoor(replies: string[], opts: ConstructorParameters<typeof StubDoor>
 
 describe('communication at the desk boundary', () => {
   it.each([
+    'Could you send a video of the tap?',
+    'Thanks for explaining.\n\nCould you send a photo of the tap?',
+  ])('keeps the legacy stop question clear of media requests: %s', async (media) => {
+    const door = tapDoor(['What is the postcode?', media], {
+      models: {
+        router: ({ user }) =>
+          routerReading({
+            communication: user.includes('stop for now')
+              ? { kind: 'all_contact', confidence: 0.96 }
+              : { kind: 'none', confidence: 1 },
+          }),
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips.' });
+    const told = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Please stop for now. The kitchen tap still drips.',
+    });
+    expect(told.received).toEqual(
+      media.startsWith('Thanks') ? ['Thanks for explaining.', UNSURE_STOP_QUESTION] : [UNSURE_STOP_QUESTION],
+    );
+    expect(told.file.held).toEqual([]);
+  });
+
+  it.each([
     "Please don't send me any more messages",
     'no more messages',
     "don't message me again",

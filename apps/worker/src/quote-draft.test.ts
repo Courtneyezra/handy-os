@@ -499,8 +499,8 @@ it('keeps a reopened undelivered draft unavailable for handyman approval', async
 });
 
 it.each([false, true])(
-  'replaces an undelivered draft after intake correction (lead: %s)',
-  async (leadAgent) => {
+  'routes an undelivered correction through redraft or Ben (approved: %s)',
+  async (approved) => {
     const { receiveMessage } = await import('@handy-os/comms');
     const { createFakeProviders } = await import('@handy-os/comms/testing');
     const { openConversation } = await import('@handy-os/desk/testing');
@@ -508,12 +508,12 @@ it.each([false, true])(
     const { approveOrEditQuote, loadQuoteForJob } = await import('@handy-os/quoting');
     const { callRepliesRead, routerReading, scopingReading, composerWrites, boundedScope, classifiedSource } =
       await import('@handy-os/agents/testing');
-    const { COMMUNICATION_SYSTEM, EXTRACTION_SYSTEM } = await import('@handy-os/agents');
+    const { COMMUNICATION_SYSTEM, EXTRACTION_SYSTEM, QUOTE_AGENT_SYSTEM } = await import('@handy-os/agents');
     const { reviewCommunicationScope } = await import('./desk-intake');
     const { workDeskQueue } = await import('./desk-worker');
     let clock = Date.parse('2026-10-20T10:00:00Z');
     const now = () => new Date(clock);
-    const phone = leadAgent ? '+447700900871' : '+447700900870';
+    const phone = approved ? '+447700900871' : '+447700900870';
     const writes = async (body: string) => {
       clock += 1000;
       const result = await receiveMessage(
@@ -533,21 +533,32 @@ it.each([false, true])(
     };
     const initial = await writes('Fit one blind please. I have the blind, the wall is brick. NG1 1AA.');
     const jobId = await newJob(seeded.first, initial.partyId);
-    const pricing = {
-      llm: createFakeModel(),
-      runner: createFakeRunner(async (call) => {
-        await call('submit_build', {
-          lines: [{ lineIndex: 0, time: { minutes: 40, confidence: 'high' }, materials: [] }],
-        });
-      }),
-      retryDelayMs: 0,
-    };
-    const first = await draftScopedQuote(
+    const agentDraft = (description: string) => ({
+      lines: [
+        {
+          line_key: 'line_1',
+          description,
+          hours: 1,
+          materials: [],
+          confidence: 0.9,
+          category: 'curtain_blinds',
+          not_included: [],
+          assumptions: [],
+          scope_steps: ['Fit the blinds'],
+        },
+      ],
+      open_questions: [],
+      no_catalogue_match: [],
+      explanation: 'Fit the blinds the customer described.',
+    });
+    const initialDraft = await draftWithQuoteAgent(
       t.db,
       seeded.first,
-      { jobId, lines: [{ lineId: 'line_1', title: 'Fit one blind', category: 'curtain_blinds' }] },
-      pricing,
+      { jobId, intakeLines: [{ lineKey: 'line_1', title: 'Fit one blind', category: 'curtain_blinds' }] },
+      { client: new FakeModelClient({ specialist: () => agentDraft('Fit one blind') }) },
     );
+    const first = initialDraft.drafted!;
+    expect(first).toBeTruthy();
     const { file } = openConversation(
       { personId: initial.partyId, text: 'Fit one blind please. NG1 1AA.' },
       { newId: () => randomUUID(), now },
@@ -579,13 +590,24 @@ it.each([false, true])(
         by: TEST,
       }),
     );
+    if (approved)
+      await approveOrEditQuote(t.db, seeded.first, {
+        versionId: first.versionId,
+        byPartyId: seeded.first.parties.contractor,
+      });
     const correction = await writes('Two blinds actually, not one. I have both, the wall is brick. NG1 1AA.');
     await withBusiness(t.db, seeded.first, (scope) =>
       reviewCommunicationScope(scope, correction.turnId, now()),
     );
     const reset = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, file.id));
-    expect(reset!.file.stage).toBe('scoping');
-    expect(reset!.file.job.quoteRef).toBeNull();
+    expect(reset!.file.job.quoteRef).toBe(first.quoteId);
+    if (approved) {
+      expect(reset!.file.held.some((item) => item.reason.startsWith('scope_changed:'))).toBe(true);
+      expect(reset!.file.gateReopen).toBeFalsy();
+    } else {
+      expect(reset!.file.stage).toBe('scoping');
+      expect(reset!.file.gateReopen?.versionId).toBe(first.versionId);
+    }
     await expect(
       approveOrEditQuote(t.db, seeded.first, {
         versionId: first.versionId,
@@ -603,6 +625,7 @@ it.each([false, true])(
         notIncluded: [],
       },
     ];
+    let replacements = 0;
     const client = new FakeModelClient({
       router: callRepliesRead({}, (call) =>
         call.system === COMMUNICATION_SYSTEM
@@ -616,8 +639,12 @@ it.each([false, true])(
                 : {},
             ),
       ),
-      specialist: (call) =>
-        call.system === EXTRACTION_SYSTEM
+      specialist: (call) => {
+        if (call.system.startsWith(QUOTE_AGENT_SYSTEM)) {
+          replacements++;
+          return agentDraft('Fit two blinds');
+        }
+        return call.system === EXTRACTION_SYSTEM
           ? call.user.startsWith('Choose')
             ? { category: 'curtain_poles' }
             : { statements: [], fields: [], flags: [], counts: [], terms: [] }
@@ -633,7 +660,8 @@ it.each([false, true])(
                   ...boundedScope,
                   lines: [{ ...boundedScope.lines[0]!, task: 'Fit two blinds', category: 'curtain_blinds' }],
                 },
-              }),
+              });
+      },
       lead: ({ messages }) =>
         messages?.at(-1)?.role === 'tool_results'
           ? {
@@ -664,29 +692,22 @@ it.each([false, true])(
             },
       composer: () => composerWrites("Thanks, we'll get your quote over."),
     });
-    let replacements = 0;
     await workDeskQueue(t.db, seeded.first, {
       providers: createFakeProviders(),
       now,
       quietMs: 0,
-      leadAgent,
+      leadAgent: true,
       locatePostcode: () => ({ latitude: 52.9548, longitude: -1.1581 }),
-      desk: {
-        client,
-        quoting: {
-          jobIdOf: () => jobId,
-          draft: {
-            draft: async (input) => {
-              replacements++;
-              return draftScopedQuote(t.db, seeded.first, input, pricing);
-            },
-          },
-        },
-      },
+      desk: { client },
     });
-    expect(replacements).toBe(1);
+    expect(replacements).toBe(approved ? 0 : 1);
     const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
-    expect(quote?.current).toMatchObject({ versionNo: 2, status: 'draft', scopeVersion: 2 });
+    if (approved) {
+      const held = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, file.id));
+      expect(held!.file.held.some((item) => item.reason.startsWith('scope_changed:'))).toBe(true);
+      return;
+    }
+    expect(quote?.current).toMatchObject({ versionNo: 2, status: 'draft', scopeVersion: 1 });
     expect(quote!.current!.lines.map((line) => line.description).join(' ')).toMatch(/two blinds/i);
     expect(
       await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, first.versionId)),

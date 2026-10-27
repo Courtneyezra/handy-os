@@ -167,7 +167,19 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           .select({ id: schema.quotes.id })
           .from(schema.quotes)
           .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, stored.jobId)));
-        return quote && (await lastSentQuote(scope, quote.id)) ? quote.id : null;
+        if (!quote) return null;
+        const [approved] = await scope.tx
+          .select({ id: schema.quoteVersions.id })
+          .from(schema.quoteVersions)
+          .where(
+            and(
+              eq(schema.quoteVersions.businessId, scope.businessId),
+              eq(schema.quoteVersions.quoteId, quote.id),
+              eq(schema.quoteVersions.status, 'approved'),
+            ),
+          )
+          .limit(1);
+        return approved || (await lastSentQuote(scope, quote.id)) ? quote.id : null;
       }),
     reviewCustomerMedia: true,
     finishScopeRead: (file, turn, route) =>

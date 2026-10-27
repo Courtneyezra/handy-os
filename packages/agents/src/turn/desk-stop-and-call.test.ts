@@ -75,6 +75,23 @@ describe('an unsure stop on the lead lane (ruling 277)', () => {
     expect(told.file.held.some((item) => item.reason.includes('opt_out'))).toBe(false);
   });
 
+  it.each([
+    'Could you send a video of the tap?',
+    'Thanks for explaining.\n\nCould you send a photo of the tap?',
+  ])('defers a media request when the final reply needs the stop question: %s', async (media) => {
+    const { door } = leadDoor([send('Is it a mixer tap?'), final(), send(media), final()], (user) =>
+      user.includes('stop with the messages')
+        ? { kind: 'all_contact', confidence: 0.96 }
+        : { kind: 'none', confidence: 1 },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips.' });
+    const told = await door.message({ from: DRAMA_PHONE, text: `${STOP_FOR_NOW}. The kitchen tap drips.` });
+    expect(told.received).toEqual(
+      media.startsWith('Thanks') ? ['Thanks for explaining.', UNSURE_STOP_QUESTION] : [UNSURE_STOP_QUESTION],
+    );
+    expect(told.file.held).toEqual([]);
+  });
+
   it('asks alone when the lead says nothing, so the turn is never silent', async () => {
     const { door } = leadDoor([final('silent')], (user) =>
       user.includes('stop with the messages') ? { kind: 'all_contact', confidence: 0.96 } : null,
