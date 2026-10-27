@@ -222,8 +222,16 @@ This package prices them and stores them; no model is in the price.
 draftAgentQuote           the agent's lines -> Handy's price card and the price factors -> a draft version, or a redraft that supersedes
 recordQuoteClarification  the handyman answers the draft's questions; a redraft is queued (quote.redraft)
 sendQuoteBack             his reason, the line (or the whole quote) and his note, as that answer (POST /quote/send-back)
-flagVisitNeeded           he must see the job first: a held visit_needed card for Ben; his decision waits until Ben closes it
+flagVisitNeeded           he must see the job first: a held visit_needed card for Ben
 ```
+
+`flagVisitNeeded` accepts an assigned handyman's draft that is not awaiting a redraft, with a
+reason and optionally a line on that version. It takes the same job lock as quote decisions and
+clarification, then reloads the version before validating it. One open `visit_needed` card per job
+holds handyman approval, edits and edit previews until Ben closes it; Ben may still decide the
+draft himself. Flagging books no visit and sends nothing to the customer. Proved by
+`src/agent-quote.test.ts`; the controls and status are described in the
+[web app guide](../../apps/web/README.md).
 
 - **Priced at Handy's price card, through the price factors.** The customer's price is the same
   whoever does the work (call C5a). Each line costs its minutes at the card's rate for its category,
