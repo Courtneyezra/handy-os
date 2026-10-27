@@ -353,6 +353,7 @@ describe('GET /v1/me', () => {
       'knowledge.approve',
       'knowledge.approve_reserved',
       'diaries.manage',
+      'handymen.manage',
     ]);
   });
 });
