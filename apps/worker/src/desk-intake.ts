@@ -106,6 +106,7 @@ import {
   regulatedLineFor,
   regulatedWithoutLine,
   saveCaseFile,
+  setStage,
   type CaseFile,
   type DeskLike,
   type DeskResult,
@@ -457,6 +458,8 @@ async function readInboundTurn(
         await deps.claim?.assertCurrent(scope);
         await assertBurstCurrent(scope, held.file.id, holder, now());
         const reviewed = file.scopeReviewTurnId;
+        const quoteRef = file.job.quoteRef;
+        const stage = file.stage;
         for (const id of turnIds) {
           const [row] = await scope.tx
             .select()
@@ -464,7 +467,7 @@ async function readInboundTurn(
             .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, id)));
           if (row) await reviewHandoff(scope, row, held.jobId!, file, now());
         }
-        if (file.scopeReviewTurnId !== reviewed)
+        if (file.scopeReviewTurnId !== reviewed || file.job.quoteRef !== quoteRef || file.stage !== stage)
           Object.assign(held, await saveCaseFile(scope, held, { by: DESK_INTAKE, now: now() }));
       });
     // A message on a live job is his, a booked job's date change included (rulings 274, 275); the
@@ -1195,7 +1198,12 @@ async function reviewHandoff(
       : null) ??
     ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
   if (evidence && quote && !(await lastSentQuote(scope, quote.quoteId))) {
-    if (!file.gateReopen) await reviewQuoteScope(scope, { jobId, turnId: row.id, by: DESK_INTAKE });
+    if (!file.gateReopen) {
+      await reviewQuoteScope(scope, { jobId, turnId: row.id, by: DESK_INTAKE });
+      file.job.quoteRef = null;
+    }
+    if (file.stage === 'ready')
+      setStage(file, 'scoping', 'the customer corrected the undelivered scope', { now: () => now });
     return;
   }
   if (evidence && quote && file.scopeReviewTurnId !== row.id) {
@@ -1727,6 +1735,8 @@ export async function reviewCommunicationScope(
   if (!jobId) return;
   if (standing?.jobId === jobId) {
     const previous = standing.file.scopeReviewTurnId;
+    const quoteRef = standing.file.job.quoteRef;
+    const stage = standing.file.stage;
     if (!standing.file.turns.some((turn) => turn.id === row.id)) land(standing.file, from.partyId, row, []);
     await reviewHandoff(scope, row, jobId, standing.file, at);
     if (standing.file.scopeReviewTurnId === turnId)
@@ -1734,7 +1744,11 @@ export async function reviewCommunicationScope(
         standing.file,
         standing.file.turns.find((turn) => turn.id === turnId)!,
       );
-    if (standing.file.scopeReviewTurnId !== previous)
+    if (
+      standing.file.scopeReviewTurnId !== previous ||
+      standing.file.job.quoteRef !== quoteRef ||
+      standing.file.stage !== stage
+    )
       await saveCaseFile(scope, standing, { by: DESK_INTAKE, now: at });
   } else {
     const evidence =

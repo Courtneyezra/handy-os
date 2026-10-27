@@ -2704,30 +2704,34 @@ describe('a spent question budget', () => {
   it('takes not_known once the budget is spent, and not before the detail was asked', async () => {
     const early = toolContext(shelves());
     expect((await runLeadTool('update_brief', notKnown('wall_type'), ALL, early)).refused).toMatch(
-      /recorded only for a detail you asked/,
+      /requires your reading/,
     );
     const spent = toolContext(shelves({ questionsAsked: 5 }));
     expect((await runLeadTool('update_brief', notKnown('wall_type'), ALL, spent)).refused).toBeUndefined();
     expect(spent.effects.some((e) => e.kind === 'brief')).toBe(true);
   });
 
-  it.each(["I don't know", "I haven't a clue how to tell"])(
-    'accepts an explicit inability to answer an already asked field with budget remaining: %s',
-    async (answer) => {
+  it.each([
+    ['wall_type', 'Is it brick or plasterboard?', "I don't know"],
+    ['wall_type', 'Is it brick or plasterboard?', "I haven't a clue how to tell"],
+    ['customer_supplies_shelves', 'Have you got them already?', "I don't know"],
+  ])(
+    'accepts the lead reading of inability without vocabulary matching: %s',
+    async (key, question, answer) => {
       const c = shelves({
         questionsAsked: 1,
         thread: thread(
           ['customer', 'Please put up floating shelves'],
-          ['agent', 'Is the wall plasterboard or brick?'],
-          ['customer', answer],
+          ['agent', question!],
+          ['customer', answer!],
         ),
       });
       const ctx = toolContext(c);
       const result = await runLeadTool(
         'update_brief',
         {
-          ...notKnown('wall_type'),
-          fields: [{ key: 'wall_type', value: 'not known', confidence: 0.9, evidence_message: 3 }],
+          ...notKnown(key!),
+          fields: [{ key: key!, value: 'not known', confidence: 0.9, evidence_message: 3 }],
           settled_questions: ['q2.1'],
         },
         ALL,
@@ -2737,11 +2741,31 @@ describe('a spent question budget', () => {
       expect(ctx.effects).toContainEqual(
         expect.objectContaining({
           kind: 'brief',
-          fields: expect.objectContaining({ wall_type: expect.objectContaining({ value: 'not known' }) }),
+          fields: expect.objectContaining({ [key!]: expect.objectContaining({ value: 'not known' }) }),
         }),
       );
     },
   );
+
+  it('requires the latest customer message as evidence for a new inability reading', async () => {
+    const c = shelves({
+      questionsAsked: 1,
+      thread: thread(
+        ['customer', 'Please put up shelves'],
+        ['agent', 'Is it brick or plasterboard?'],
+        ['customer', "I don't know"],
+        ['customer', 'Please wait while I check'],
+      ),
+    });
+    delete c.brief.fields.postcode;
+    const args = {
+      ...notKnown('wall_type'),
+      fields: [{ key: 'wall_type', value: 'not known', confidence: 0.9, evidence_message: 3 }],
+    };
+    expect((await runLeadTool('update_brief', args, ALL, toolContext(c))).refused).toMatch(
+      /latest customer message/,
+    );
+  });
 
   it("takes not_known on a field the quoter's questions put back", async () => {
     const c = shelves({
@@ -2814,4 +2838,41 @@ it('never asks for a video in the first reply, and does once the job is being de
   expect((await runLeadTool('send_message', { text: ask, template: null }, ALL, later)).refused).not.toMatch(
     /first reply/,
   );
+});
+
+it.each([
+  ['My tap drips', 'image'],
+  ['My tap drips', 'video'],
+  ["My tap drips. I'll send a video later", null],
+])('refuses a first-reply media ask with incoming evidence: %s %s', async (text, kind) => {
+  const c = leadCase({ thread: thread(['customer', text!]) });
+  if (kind)
+    c.thread[0]!.media = [
+      { id: 'incoming-media', kind: kind as 'image' | 'video', description: 'A dripping tap' },
+    ];
+  const ctx = toolContext(c);
+  expect(
+    (
+      await runLeadTool(
+        'send_message',
+        { text: 'Could you send a video of the tap?', template: null },
+        ALL,
+        ctx,
+      )
+    ).refused,
+  ).toMatch(/first reply/);
+  expect(
+    (await runLeadTool('send_message', { text: 'Thanks for explaining.', template: null }, ALL, ctx)).refused,
+  ).toBeUndefined();
+  expect(
+    (
+      await runLeadTool(
+        'send_message',
+        { text: 'Could you send a video of the tap?', template: null },
+        ALL,
+        ctx,
+      )
+    ).refused,
+  ).toMatch(/first reply/);
+  expect(ctx.state.reply?.text).toBe('Thanks for explaining.');
 });

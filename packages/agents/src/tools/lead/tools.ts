@@ -762,7 +762,7 @@ const updateBrief: LeadToolDef<{
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts by appending __ and its one-based position in job_type to the field key (door_type__2); shared fields have no suffix. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts by appending __ and its one-based position in job_type to the field key (door_type__2); shared fields have no suffix. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. When the latest customer message explicitly says they cannot answer and an earlier question was asked, record the missing field as "not known", citing that latest customer message; use your reading of their answer, without matching field names to question words. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
@@ -860,15 +860,12 @@ const updateBrief: LeadToolDef<{
       args.fields.some((f) => {
         if (f.value !== NOT_KNOWN || reopenedKeys.has(f.key)) return false;
         const source = ctx.leadCase.thread.find((m) => m.n === f.evidence_message);
-        const words = contentWords(f.key.replace(/__\d+$/, '').replaceAll('_', ' '));
+        const latest = ctx.leadCase.thread.findLast((m) => m.from === 'customer');
         return !(
           source &&
-          source.from !== 'agent' &&
+          source === latest &&
           ctx.leadCase.thread.some(
-            (m) =>
-              m.from === 'agent' &&
-              m.n < source.n &&
-              questionsIn(m.text).some((q) => [...words].some((word) => contentWords(q).has(word))),
+            (m) => m.from === 'agent' && m.n < source.n && questionsIn(m.text).length > 0,
           )
         );
       }) &&
@@ -877,7 +874,7 @@ const updateBrief: LeadToolDef<{
       ctx.leadCase.questionsAsked < caseQuestionBudget(ctx.leadCase, ctx.config)
     )
       return refuse(
-        `"${NOT_KNOWN}" is recorded only for a detail you asked about which they explicitly cannot answer, or asked and reminded them of; ask it, or remind them once`,
+        `"${NOT_KNOWN}" requires your reading that the latest customer message explicitly cannot answer, citing that message after an earlier question; otherwise ask or remind them once`,
       );
     // The quoter's questions put their fields back on the gate: their answers are fields of the brief.
     const allowed = briefFieldKeys(
@@ -1330,11 +1327,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // Never in the first reply (rulings 265, 282): the one media ask follows the job's description,
     // so the first reply asks the one question that matters (the live golden 03, 27 Oct 2026: "How
     // many doors need planing?" and the video ask together, and nothing left to ask on the next turn).
-    if (
-      media &&
-      !mediaAsks &&
-      c.thread.every((m) => m.from === 'customer' && !m.media.length && !RE_MEDIA_PROMISE.test(m.text))
-    )
+    if (media && !c.thread.some((m) => m.from === 'agent'))
       return refuse(
         'never ask for a photo or video in your first reply: answer them and ask the one question that matters most; ask for the video on a later turn, once they have described the job, in a reply that asks nothing else',
       );
@@ -1563,7 +1556,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
                 ? `. The question budget is spent: record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
                 : c.brief.reopened?.fields.length
                   ? `. Those are the quoter's questions: ask the one that matters most, once; one the customer has already said they cannot tell, record as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
-                  : `. If they explicitly cannot answer a field you already asked about, record it as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready`
+                  : `. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready`
           }`,
         );
       const words = (value: unknown) => typeof value === 'string' && value.trim() !== '';
