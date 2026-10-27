@@ -1660,8 +1660,7 @@ export async function flagVisitNeeded(
   input: VisitNeededInput,
 ): Promise<{ jobId: string; key: string }> {
   return withBusiness(db, context, async (scope) => {
-    const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
-    if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+    const version = await loadDecisionVersion(scope, input.versionId);
     await authorise(scope, input.byPartyId, version.jobId);
     if (version.status !== 'draft') throw new StaleQuoteVersionError(version.id, version.status, 'the draft');
     if (version.clarification != null)
