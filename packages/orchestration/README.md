@@ -22,6 +22,12 @@ the one gate (the worker's notifier), and runs its clocks on the queue.
 | Accept takes the job's lock and makes him the lead; a late or second accept is refused with its reason (`taken`, `expired`, `closed`)                                                                                                                                                                                                                                                                                                                                                                                                         | `offers.ts` `respondToOffer`, `offer-pack.ts` `offerRefusalReason`             | `offer-pack.test.ts` ("accept takes the job"); `routes.test.ts` ("refuses an accept once the offer’s clock has run out")                          |
 | His day shows his offers and jobs in visit order with the drive between them, and a customer's hold or confirmed booking (PRD 19)                                                                                                                                                                                                                                                                                                                                                                                                             | `day.ts` `suggestedDay`                                                        | `day.test.ts` ("his suggested day")                                                                                                               |
 
+Forward utilisation counts booked or held minutes against working capacity before bookings are
+deducted, plus accepted work not yet booked, capped at full. Fully booked working days count as full;
+non-working days and today’s halves past their booking cut-offs are excluded. Unanswered offers do
+not count as work, and handymen with no working capacity in the fortnight are left out of the average.
+See `day.ts` `forwardUtilisation` and the fully booked working-day cases in `day.test.ts`.
+
 ## The seams other work packages fill
 
 - **Route density (WP5).** The matcher's and the offer pack's drive between jobs is the
