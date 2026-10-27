@@ -9,6 +9,9 @@ function port(name: string, fallback: number): number {
 
 export const webPort = port('HANDY_E2E_WEB_PORT', 4173);
 export const apiPort = port('HANDY_E2E_API_PORT', 4174);
-if (webPort === apiPort) throw new Error('HANDY_E2E_WEB_PORT and HANDY_E2E_API_PORT must differ');
+export const productionPort = port('HANDY_E2E_PRODUCTION_PORT', 4175);
+if (new Set([webPort, apiPort, productionPort]).size !== 3)
+  throw new Error('HANDY_E2E_WEB_PORT, HANDY_E2E_API_PORT and HANDY_E2E_PRODUCTION_PORT must differ');
 export const webOrigin = `http://127.0.0.1:${webPort}`;
 export const apiOrigin = `http://127.0.0.1:${apiPort}`;
+export const productionOrigin = `http://127.0.0.1:${productionPort}`;

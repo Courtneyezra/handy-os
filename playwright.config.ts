@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { apiOrigin, webOrigin } from './tools/e2e/addresses';
+import { apiOrigin, productionOrigin, webOrigin } from './tools/e2e/addresses';
 export default defineConfig({
   testDir: './tools/e2e',
   testMatch: '**/*.spec.ts',
@@ -41,6 +41,12 @@ export default defineConfig({
       command: 'pnpm exec vite --config tools/e2e/vite.config.ts',
       url: webOrigin,
       timeout: 60_000,
+    },
+    {
+      command:
+        'pnpm exec vite build --config tools/e2e/vite.production.config.ts && pnpm exec vite preview --config tools/e2e/vite.production.config.ts',
+      url: productionOrigin,
+      timeout: 120_000,
     },
   ],
 });

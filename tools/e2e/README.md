@@ -1,12 +1,12 @@
 Run `pnpm exec playwright install --with-deps webkit`, then `pnpm e2e:iphone`.
-If another local run owns the default ports, select two unused ports for this invocation:
+If another local run owns the default ports, select three unused ports for this invocation:
 
 ```sh
-HANDY_E2E_WEB_PORT=4273 HANDY_E2E_API_PORT=4274 pnpm e2e:iphone
+HANDY_E2E_WEB_PORT=4273 HANDY_E2E_API_PORT=4274 HANDY_E2E_PRODUCTION_PORT=4275 pnpm e2e:iphone
 ```
 
-Both ports must be distinct integers between 1024 and 65535. The fixture API, Vite proxy,
-payment redirects and browser share these settings; the defaults remain 4173 and 4174.
+The ports must be distinct integers between 1024 and 65535. The fixture API, Vite proxy,
+payment redirects and browser share these settings; the defaults remain 4173, 4174 and 4175.
 An occupied port still fails the run, so it cannot reuse another run's fixture database.
 
 CI runs this lane inside Playwright's own image (`mcr.microsoft.com/playwright`, tagged with the locked
@@ -21,7 +21,7 @@ WebKit in CI is the iPhone proof. `pnpm e2e:iphone:local` is only a local conven
 
 This lane uses Playwright's WebKit engine and iPhone 15 device descriptor. It emulates the mobile viewport, touch input and browser engine; it is not an Apple iOS Simulator or a physical iPhone test.
 
-The test host binds only to loopback, migrates an in-memory PGlite database, seeds both invented businesses, and uses the existing fake identity, messaging, document and payment providers. Photos and receipts go to an in-memory object store. No credentials or production database are read. The separate Vite entry is outside the production web build. The fake payment form settles the existing provider and delivers its signed deposit or balance webhook to the real API.
+The test host binds only to loopback, migrates an in-memory PGlite database, seeds both invented businesses, and uses the existing fake identity, messaging, document and payment providers. Photos and receipts go to an in-memory object store. No credentials or production database are read. The separate Vite entry is outside the production web build. One spec (`production-build.spec.ts`) instead loads the production web build itself, built and served by `vite preview` on the third port against the same fixture API, so a fault that only exists between bundled chunks fails here. The fake payment form settles the existing provider and delivers its signed deposit or balance webhook to the real API.
 
 For manual preview, the signed-in fixture entry offers a Handyman, Ben and Owner role switcher. It
 changes the fake session and returns to `/`; browser automation hides it. Customer quote and enquiry
