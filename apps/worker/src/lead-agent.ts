@@ -246,7 +246,7 @@ export function leadAgentFor(
               isNull(schema.caseFiles.redactedAt),
             ),
           )
-          .orderBy(desc(schema.caseFiles.updatedAt))
+          .orderBy(desc(schema.caseFiles.openedAt), desc(schema.caseFiles.id))
           .limit(20);
         // Their latest job's full postcode, as an earlier conversation's own record holds it (answer 220).
         for (const row of earlier) {

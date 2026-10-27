@@ -44,6 +44,7 @@ import {
   holdItem,
   noteOnItem,
   saveCaseFile,
+  createCaseFile,
   openCaseFilesOf,
   loadStateConfig,
   readDecisionLog,
@@ -527,6 +528,43 @@ describe('lead service boundaries', () => {
     const after = await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, stored.partyId));
     expect(after.map((entry) => entry.jobId)).toEqual(before.map((entry) => entry.jobId));
     expect(turn.handledBy).toBeUndefined();
+  });
+
+  it('uses conversation chronology for earlier locations despite a later save of an old case', async () => {
+    const source = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
+    if (!source) throw new Error('missing case');
+    const files = await withBusiness(t.db, business, async (scope) => {
+      const old = structuredClone(source.file);
+      old.id = randomUUID();
+      old.openedAt = '2026-10-01T10:00:00Z';
+      old.job.location = 'NG1 1AA';
+      const recent = structuredClone(old);
+      recent.id = randomUUID();
+      recent.openedAt = '2026-10-02T10:00:00Z';
+      recent.stage = 'done';
+      recent.job.location = 'NG9 2AB';
+      const older = await createCaseFile(scope, {
+        file: old,
+        conversationId: source.conversationId,
+        partyId: source.partyId,
+        jobId: null,
+        by: systemActor('test'),
+      });
+      const newer = await createCaseFile(scope, {
+        file: recent,
+        conversationId: source.conversationId,
+        partyId: source.partyId,
+        jobId: null,
+        by: systemActor('test'),
+      });
+      await saveCaseFile(scope, older, { by: systemActor('test'), now: new Date('2026-10-27T10:00:00Z') });
+      return { older, newer };
+    });
+    const lead = leadAgentFor(t.db, business, now);
+    expect(await lead.earlierLocation!(source.file)).toEqual({
+      postcode: 'NG9 2AB',
+      caseId: files.newer.file.id,
+    });
   });
 
   it('selects calendar windows before filtering a weekday diary', async () => {

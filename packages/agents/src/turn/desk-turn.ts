@@ -644,12 +644,18 @@ export async function leadDeskTurn(
   // A sent quote whose diary has no day to give is Ben's to fill (golden conversation 143), whether or
   // not the agent escalated it: an item beside the reply, once a conversation. Before the quote the
   // day is chosen when it is accepted, so nothing is his.
+  const dateSearches = result.toolCalls.filter(
+    (call) =>
+      call.name === 'propose_slots' &&
+      !call.refused &&
+      Array.isArray((call.result as { slots?: unknown } | null)?.slots),
+  );
   const noDays =
     leadCase.state === 'quoted' &&
-    result.toolCalls.some((call) => {
-      const slots = (call.result as { slots?: unknown } | null)?.slots;
-      return call.name === 'propose_slots' && !call.refused && Array.isArray(slots) && !slots.length;
-    });
+    (dateSearches.some((call) => call.args.within === 'two_weeks') ||
+      (dateSearches.some((call) => call.args.within === 'this_week') &&
+        dateSearches.some((call) => call.args.within === 'next_week'))) &&
+    dateSearches.every((call) => !(call.result as { slots: unknown[] }).slots.length);
   if (
     noDays &&
     !result.effects.some((e) => e.kind === 'escalate' && e.target === 'ben') &&
@@ -700,7 +706,10 @@ export async function leadDeskTurn(
       const next = await runPass(reopened, entry);
       const again = {
         ...next,
-        decisions: next.decisions.map((d) => ({ ...d, step: d.step + result.decisions.length })),
+        decisions: next.decisions.map((d) => ({
+          ...d,
+          step: d.step + Math.max(0, ...result.decisions.map((decision) => decision.step)),
+        })),
       };
       record(again, entry);
       if (again.exit === 'error') {

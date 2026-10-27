@@ -31,11 +31,20 @@ export function dateChangeMatch(text: string): string | null {
  * Not a date change ("cancel Tuesday and do Thursday" is one, read by `dateChangeMatch` first).
  */
 export const RE_CANCELLATION =
-  /\b(?:cancel(?:l?ing|l?ed|lation|s)?|call (?:it|the (?:job|booking|visit)) off|(?:no longer|don'?t|do not) need (?:it|the (?:job|work|visit)|you)(?: (?:doing|done|to come|coming))?(?: any ?more)?(?=[\s.,!?]|$))/i;
+  /\b(?:cancel(?:l?ing|l?ed|s)?\b|call (?:it|the (?:job|booking|visit)) off|(?:no longer|don'?t|do not) need (?:it|the (?:job|work|visit)|you)(?: (?:doing|done|to come|coming))?(?: any ?more)?(?=[\s.,!?]|$))/i;
 
 export function cancellationMatch(text: string): string | null {
   if (dateChangeMatch(text)) return null;
-  const m = RE_CANCELLATION.exec(text);
+  const request = text.replace(/\u2019/g, "'");
+  if (
+    /\b(?:don'?t|do not|never|not to)\s+(?:please\s+)?(?:cancel|call\b[^.!?]*\boff)|\b(?:cancellation|cancelling|canceling|cancel)\s+(?:policy|terms|fees?|charges?|costs?)\b/i.test(
+      request,
+    )
+  )
+    return null;
+  if (/\b(?:what|how much)\b[^.!?]*\b(?:cost|charge|fee|happen)\w*[^.!?]*\bcancel\b/i.test(request))
+    return null;
+  const m = RE_CANCELLATION.exec(request);
   return m ? m[0] : null;
 }
 

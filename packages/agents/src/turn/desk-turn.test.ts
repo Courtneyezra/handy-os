@@ -1198,6 +1198,7 @@ describe('the lead agent on the desk', () => {
       [
         {
           tools: [
+            { name: 'analyse_media', input: { media: 'missing' } },
             {
               name: 'update_brief',
               input: {
@@ -1638,6 +1639,58 @@ describe('the lead agent on the desk', () => {
     expect(result.delivered).toBe(true);
     expect(file.held.map((item) => item.reason)).toEqual([expect.stringMatching(/to ben, no_dates/)]);
   });
+
+  it.each(['empty', 'available', 'partial'] as const)(
+    'checks the combined diary horizon before escalating: %s',
+    async (availability) => {
+      const { door } = leadDoor(
+        [
+          {
+            tools: [
+              { name: 'propose_slots', input: { within: 'this_week' } },
+              ...(availability === 'partial'
+                ? []
+                : [{ name: 'propose_slots', input: { within: 'next_week' } }]),
+              {
+                name: 'send_message',
+                input: {
+                  text: "Sorry, nothing's showing on the link just yet. We won't guess at a time.",
+                  template: null,
+                },
+              },
+            ],
+          },
+          final(),
+        ],
+        {
+          ports: () => ({
+            knowledge: () => [],
+            proposeSlots: async ({ within }) =>
+              availability === 'available' && within === 'next_week'
+                ? [{ date: '2026-10-28', reason: null }]
+                : [],
+            gate: () => ({ pass: true, missing: [] }),
+          }),
+        },
+      );
+      const { file: opened } = openConversation({
+        text: 'Please fix my tap',
+        personId: door.personOf(DRAMA_PHONE),
+        at: '2026-10-20T09:30:00Z',
+      });
+      opened.stage = 'quoted';
+      opened.job.quoteRef = 'quote-no-dates';
+      door.store.put(opened);
+      const { file, result } = await door.message({
+        from: DRAMA_PHONE,
+        text: 'When could you come and do it?',
+      });
+      expect(result.delivered).toBe(true);
+      expect(file.held.map((item) => item.reason)).toEqual(
+        availability === 'empty' ? [expect.stringMatching(/to ben, no_dates/)] : [],
+      );
+    },
+  );
 
   it('holds a turn whose model failed and sends nothing', async () => {
     const { door, decisions } = leadDoor([

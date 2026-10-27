@@ -29,6 +29,16 @@ describe('the belts', () => {
     expect(cancellationMatch("We don't need it doing any more")).toBeTruthy();
     expect(cancellationMatch('Can we cancel Tuesday and move it to another day?')).toBeNull();
     expect(cancellationMatch("Don't need the ladder, we've got one")).toBeNull();
+    for (const text of [
+      "Please don't cancel the booking",
+      'Please don’t cancel the booking',
+      'Do not call it off',
+      'What is your cancellation policy?',
+      'What does it cost to cancel?',
+      'How does cancellation work?',
+    ]) {
+      expect(cancellationMatch(text)).toBeNull();
+    }
     expect(cancellationMatch('What time is he coming?')).toBeNull();
   });
 
