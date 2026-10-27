@@ -2,7 +2,7 @@ import { questionAfterPostcode, scopingQuestionsIn, RE_MEDIA_ASK } from './tools
 import { runawayIn } from './turn/runaway';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
-import { GATE_TAXONOMY, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
+import { GATE_TAXONOMY, UNSURE_STOP_QUESTION, isUnsureStopReply } from '@handy-os/contracts';
 import { communicationBlocks, communicationThreshold } from './router/communication';
 import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
 /**
@@ -436,12 +436,16 @@ function withoutNextStepCallQuestions(text: string): string {
     .join(' ');
 }
 
-function withoutMediaRequests(text: string): string {
+function reserveStopQuestion(text: string): string {
   return text
     .split(/\n\s*\n/)
     .map((paragraph) =>
       sentencesOf(paragraph)
-        .filter((sentence) => !RE_MEDIA_ASK.test(sentence))
+        .filter(
+          (sentence) =>
+            sentence.trim() === UNSURE_STOP_QUESTION ||
+            (!sentence.includes('?') && !RE_MEDIA_ASK.test(sentence)),
+        )
         .join(' '),
     )
     .filter((paragraph) => paragraph.trim())
@@ -452,7 +456,7 @@ function withoutMediaRequests(text: string): string {
 function answersStopCheck(file: CaseFile, turn: Turn): boolean {
   const at = file.turns.findIndex((t) => t.id === turn.id);
   const before = at < 0 ? file.turns : file.turns.slice(0, at);
-  return !!before.findLast((t) => t.direction === 'outbound')?.body.includes(UNSURE_STOP_QUESTION);
+  return isUnsureStopReply(before.findLast((t) => t.direction === 'outbound')?.body ?? '');
 }
 
 /** Turn kinds that ask the desk nothing: a thanks, a pause, a promise of more, not ready yet. */
@@ -2275,7 +2279,7 @@ export class Desk implements DeskLike {
       ]
         .filter(Boolean)
         .join('\n\n');
-      const checked = joined.includes(UNSURE_STOP_QUESTION) ? withoutMediaRequests(joined) : joined;
+      const checked = joined.includes(UNSURE_STOP_QUESTION) ? reserveStopQuestion(joined) : joined;
       return signedOff && !afterLine && !askLine && !attachmentLine
         ? `${checked}\n${SIGN_OFF_LINES}`
         : checked;
@@ -3063,15 +3067,12 @@ export class Desk implements DeskLike {
     if (fixedLineOnly && attachmentLine) {
       for (const line of fixedLines) line.text = writtenWords(line.text);
       reply = `${writtenWords(reply!)}\n\n${attachmentLine.text}`;
-      if (reply.includes(UNSURE_STOP_QUESTION)) reply = withoutMediaRequests(reply);
+      if (reply.includes(UNSURE_STOP_QUESTION)) reply = reserveStopQuestion(reply);
     }
 
     const summary = summarise(route, specialists);
     // 5. Guards, the repeat check and the length, with one retry to the composer.
-    const proposal =
-      attachmentLine?.text === UNSURE_STOP_QUESTION && RE_MEDIA_ASK.test(composed ?? '')
-        ? undefined
-        : scopingProposal(specialists);
+    const proposal = attachmentLine?.text === UNSURE_STOP_QUESTION ? undefined : scopingProposal(specialists);
     const proposedSubject = proposal?.nextQuestion?.subject ?? null;
     const proposedUnknowns = proposal?.nextQuestion?.subject === 'job' ? proposal.nextQuestion.unknowns : [];
     const lookedUp = specialists.flatMap((s) => s.factIds);
@@ -4161,9 +4162,12 @@ export class Desk implements DeskLike {
       input = {
         ...input,
         bubbles: input.bubbles
-          .map((bubble) => ({ ...bubble, text: withoutMediaRequests(bubble.text) }))
+          .map((bubble) => ({ ...bubble, text: reserveStopQuestion(bubble.text) }))
           .filter((bubble) => bubble.text.trim()),
-        lines: input.lines.filter((line) => !RE_MEDIA_ASK.test(line.text)),
+        lines: input.lines.filter(
+          (line) =>
+            line.text === UNSURE_STOP_QUESTION || (!line.text.includes('?') && !RE_MEDIA_ASK.test(line.text)),
+        ),
       };
     const receipt = this.receipts.get(input.runId);
     if (receipt?.timer) {

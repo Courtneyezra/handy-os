@@ -18,7 +18,7 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import {
   CommunicationRecovery,
   DESK_INBOUND_TOPIC,
-  UNSURE_STOP_QUESTION,
+  isUnsureStopReply,
   systemActor,
 } from '@handy-os/contracts';
 import {
@@ -182,7 +182,7 @@ async function classifySingleCommunication(
       )
       .orderBy(desc(schema.turns.occurredAt))
       .limit(1);
-    const stopChecked = !!ours?.body?.includes(UNSURE_STOP_QUESTION);
+    const stopChecked = isUnsureStopReply(ours?.body ?? '');
     return { row, partyId: from.partyId, contact, turns, jobIds, cases, stopChecked };
   });
   if (!input) return false;

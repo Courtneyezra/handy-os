@@ -196,6 +196,12 @@ it('answers the tap question and asks once about the uncertain opt-out, with not
       .map((send) => send.body)
       .join('\n'),
   ).toContain(UNSURE_STOP_QUESTION);
+  const reply = providers.messaging.sent
+    .slice(before)
+    .map((send) => send.body)
+    .join(' ');
+  expect(reply.match(/\?/g)).toHaveLength(1);
+  expect(reply).not.toContain('spout or the base');
   const reviews = (await withBusiness(db.db, business, listOpenExceptions)).filter(
     (card) =>
       card.conversationId === source.conversationId &&
@@ -553,6 +559,35 @@ it('reads a bare yes to the unsure-stop question as the stop (ruling 277)', asyn
     { scope: 'all', channel: 'whatsapp', recorded_from_turn_id: yes.turnId },
   ]);
 });
+
+it.each(['Is it a mixer tap?', 'Is it a mixer tap? ' + UNSURE_STOP_QUESTION])(
+  'never treats a yes to an ambiguous or tap question as a stop: %s',
+  async (body) => {
+    const source = await inbound('whatsapp', 'My kitchen tap drips.');
+    await run(clientFor('none'), { caseRouter: true });
+    const sent = await sendMessage(
+      db.db,
+      business,
+      {
+        preparedThrough: await withBusiness(db.db, business, (scope) =>
+          customerInputSequence(scope, source.partyId),
+        ),
+        sender: 'agent.desk',
+        approver: 'agent:desk',
+        toPartyId: source.partyId,
+        channel: 'whatsapp',
+        body,
+        idempotencyKey: 'test:ambiguous-stop:' + source.turnId,
+        runId: 'test:ambiguous-stop:' + source.turnId,
+      },
+      { providers, now },
+    );
+    expect(sent.outcome).toBe('sent');
+    const yes = await inbound('whatsapp', 'Yes', source.phone);
+    await run(clientFor('none'), { caseRouter: true });
+    expect(await consents(yes.partyId)).toEqual([]);
+  },
+);
 
 it('does not turn lost queue custody into an opt-out review', async () => {
   const source = await inbound('whatsapp', 'Please check this.');

@@ -122,8 +122,9 @@ async function readQuote(
       .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.id, quoteId)));
     if (!quote) return null;
     const job = await loadQuoteForJob(scope, quote.jobId);
-    const version = job ? await lastSentQuote(scope, job.quoteId) : null;
-    if (!version) return null;
+    const sent = job ? await lastSentQuote(scope, job.quoteId) : null;
+    if (!sent) return null;
+    const version = job?.current?.status === 'approved' ? job.current : sent;
     // A lapsed price lock is the quote page's "This quote has expired": its refresh button gives a fresh
     // quote once (ruling 274), and after that the business reissues it.
     const lock = await loadPriceLock(scope, version.id, now);

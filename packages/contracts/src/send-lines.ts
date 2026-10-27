@@ -50,5 +50,9 @@ export const STOP_RESUME_QUESTION =
  */
 export const UNSURE_STOP_QUESTION = 'Just to check, did you mean to stop all messages from us?';
 
+export function isUnsureStopReply(text: string): boolean {
+  return text.includes(UNSURE_STOP_QUESTION) && (text.match(/\?/g)?.length ?? 0) === 1;
+}
+
 /** The only words a stop lets through: its one line and its one question (rulings 214 and 277). */
 export const STOP_LINES: readonly string[] = [PREFERENCE_CONFIRMATIONS.all_contact, STOP_RESUME_QUESTION];
