@@ -76,6 +76,25 @@ describe('inviting a person to sign in', () => {
     expect(JSON.stringify(recorded)).not.toContain(login);
   });
 
+  it('closes a fresh invitation for the same linked party without accepting invalid invitations', async () => {
+    const partyId = seeded.first.parties.contractor;
+    const login = subject();
+    const first = await invite(partyId);
+    expect(await claim(first.loginId, login)).toBe('linked');
+    const fresh = await invite(partyId);
+    expect(await claim(fresh.loginId, login)).toBe('already_linked');
+    expect(await whoIs(login)).toBe(partyId);
+    expect(await claim(fresh.loginId, subject())).toBe('refused');
+    expect(await claim(fresh.loginId, login)).toBe('refused');
+    const other = await invite(seeded.first.parties.customer);
+    expect(await claim(other.loginId, login)).toBe('refused');
+    const expired = await invite(partyId, new Date(NOW.getTime() + 1000));
+    expect(await claim(expired.loginId, login, new Date(NOW.getTime() + 1000))).toBe('refused');
+    const revoked = await invite(partyId);
+    await inFirst((scope) => revokeLogin(scope, { loginId: revoked.loginId, by }, NOW));
+    expect(await claim(revoked.loginId, login)).toBe('refused');
+  });
+
   it('gives no role: the invited person holds exactly what they were assigned, and nothing by signing in', async () => {
     const partyId = seeded.first.parties.landlordAgent;
     const before = await t.admin(`select count(*)::int as n from role_assignments`);

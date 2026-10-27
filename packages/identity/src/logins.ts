@@ -136,7 +136,7 @@ export interface LoginClaim {
 
 /**
  * `linked`: the invitation is now this login's. `already_linked`: it already was, and nothing
- * changed. `refused`: there is no such invitation here, or it has expired, been revoked or been
+ * changed, or a fresh invitation was withdrawn for the same party. `refused`: there is no such invitation here, or it has expired, been revoked or been
  * claimed by a different login, or this login is already someone else in this business.
  */
 export type ClaimOutcome = 'linked' | 'already_linked' | 'refused';
@@ -155,10 +155,29 @@ export async function claimLogin(
   if (!isUuid(claim.loginId)) return 'refused';
 
   const [held] = await scope.tx
-    .select({ id: loginIdentities.id })
+    .select({ id: loginIdentities.id, partyId: loginIdentities.partyId })
     .from(loginIdentities)
     .where(liveLogin(scope, claim.provider, claim.subject));
-  if (held) return held.id === claim.loginId ? 'already_linked' : 'refused';
+  if (held) {
+    if (held.id === claim.loginId) return 'already_linked';
+    const [invitation] = await scope.tx
+      .select({ id: loginIdentities.id })
+      .from(loginIdentities)
+      .where(
+        and(
+          eq(loginIdentities.businessId, scope.businessId),
+          eq(loginIdentities.id, claim.loginId),
+          eq(loginIdentities.partyId, held.partyId),
+          eq(loginIdentities.provider, claim.provider),
+          isNull(loginIdentities.subject),
+          isNull(loginIdentities.revokedAt),
+          gt(loginIdentities.inviteExpiresAt, now),
+        ),
+      );
+    if (!invitation) return 'refused';
+    await revokeLogin(scope, { loginId: invitation.id, by: claim.by }, now);
+    return 'already_linked';
+  }
 
   const [row] = await scope.tx
     .update(loginIdentities)

@@ -294,19 +294,22 @@ export async function editHandyman(
       by,
       idempotencyKey: `party.name_confirmed:${partyId}:${randomUUID()}`,
     });
-    await replaceIdentifier(scope, {
+    const phone = await replaceIdentifier(scope, {
       partyId,
       address: { kind: 'phone_e164', value: checked.phone },
       source: 'staff',
       by,
     });
-    if (checked.email)
-      await replaceIdentifier(scope, {
-        partyId,
-        address: { kind: 'email', value: checked.email },
-        source: 'staff',
-        by,
-      });
+    const email = checked.email
+      ? await replaceIdentifier(scope, {
+          partyId,
+          address: { kind: 'email', value: checked.email },
+          source: 'staff',
+          by,
+        })
+      : null;
+    if (phone.changed || email?.changed)
+      await revokeLoginsOf(scope, { partyId, by, linked: false }, deps.now?.() ?? new Date());
     await writeProfile(scope, partyId, checked, by);
   });
   return { partyId, invitation: null };

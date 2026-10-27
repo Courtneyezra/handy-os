@@ -36,7 +36,16 @@ let seeded: Awaited<ReturnType<typeof seedTestBusinesses>>;
 let providers: FakeProviders;
 let clock = NOW;
 
-const LOGINS = ['ben', 'owner', 'handyman', 'newcomer', 'stranger', 'later'] as const;
+const LOGINS = [
+  'ben',
+  'owner',
+  'handyman',
+  'newcomer',
+  'stranger',
+  'later',
+  'correction_mobile',
+  'correction_email',
+] as const;
 type Login = (typeof LOGINS)[number];
 
 const appWith = (extra: Partial<Parameters<typeof createApp>[0]> = {}) =>
@@ -295,6 +304,43 @@ describe('Ben adds a handyman, and he signs in from his phone and is offered wor
     expect(second).not.toBe(first);
     expect((await claim(first, 'later')).status).toBe(409);
     expect((await claim(second, 'later')).status).toBe(200);
+  });
+
+  it.each(['mobile', 'email'] as const)('withdraws invitations when Ben corrects the %s', async (field) => {
+    const mobile = field === 'mobile' ? '+447700900891' : '+447700900893';
+    const original = details({ mobile, email: `correction-${field}@example.invalid` });
+    const added = await request('POST', API_ROUTES.deskAddHandyman.path, 'ben', {
+      ...original,
+      invite: 'sms',
+    });
+    expect(added.status).toBe(200);
+    const { partyId } = (await added.json()) as ApiResponse<'deskAddHandyman'>;
+    const old = tokenSentTo(mobile);
+    const corrected = {
+      ...original,
+      [field]: field === 'mobile' ? '+447700900892' : 'corrected@example.invalid',
+    };
+    expect((await request('POST', `/v1/desk/handymen/${partyId}`, 'ben', corrected)).status).toBe(200);
+    const refused = await claim(old, 'stranger');
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'invitation_refused' });
+    expect(
+      (await request('POST', `/v1/desk/handymen/${partyId}/invitation`, 'ben', { channel: 'sms' })).status,
+    ).toBe(200);
+    expect((await claim(tokenSentTo(corrected.mobile), `correction_${field}`)).status).toBe(200);
+  });
+
+  it('accepts a fresh invitation for his existing account and closes the invitation', async () => {
+    expect(
+      (await request('POST', `/v1/desk/handymen/${casey}/invitation`, 'ben', { channel: 'sms' })).status,
+    ).toBe(200);
+    const fresh = tokenSentTo('+447700900871');
+    expect((await claim(fresh, 'ben')).status).toBe(409);
+    expect((await claim(fresh, 'newcomer')).status).toBe(200);
+    expect((await request('GET', API_ROUTES.me.path, 'newcomer')).status).toBe(200);
+    expect((await claim(fresh, 'stranger')).status).toBe(409);
+    expect((await claim(fresh, 'newcomer')).status).toBe(409);
+    expect((await personIn(casey))?.login.state).toBe('signed_in');
   });
 
   it('says plainly when an invitation could not go by WhatsApp, and it stands to be sent again', async () => {
