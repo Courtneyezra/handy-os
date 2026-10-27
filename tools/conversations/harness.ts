@@ -120,6 +120,17 @@ const locatePostcode = (postcode: string) =>
 
 /** The licensed tap photograph, made unique per attachment so its description can be found again. */
 const PHOTO = new Uint8Array(readFileSync(join(JOURNEY_MEDIA_DIR, 'dripping-tap.jpg')));
+/**
+ * A video's bytes: an MP4 file-type box, so intake's signature check stores it as the customer's video
+ * (`validCustomerMedia`). Photo bytes sent as `video/mp4` were refused, so every video went unread to
+ * Ben's media review (the live re-play of 27 Oct 2026, the first with video asked for first).
+ */
+const VIDEO = new Uint8Array([
+  ...[0, 0, 0, 24],
+  ...new TextEncoder().encode('ftypmp42'),
+  ...[0, 0, 0, 0],
+  ...new TextEncoder().encode('mp42isom'),
+]);
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 /** A voice note's `describe` that makes its transcription fail, as Deepgram unreachable or silence would. */
 const TRANSCRIPTION_FAILS = 'transcription fails';
@@ -437,7 +448,8 @@ async function preparePlay(
       ...(channel === 'whatsapp' ? { ProfileName: scenario.setup.customer.name, WaId: phone.slice(1) } : {}),
     };
     attachments.forEach((a, i) => {
-      const bytes = new Uint8Array([...PHOTO, ...new TextEncoder().encode(`conversations:${sid}:${i}`)]);
+      const head = a.kind === 'video' ? VIDEO : PHOTO;
+      const bytes = new Uint8Array([...head, ...new TextEncoder().encode(`conversations:${sid}:${i}`)]);
       // A voice note is sent as audio; the fake transcriber hears the scenario's `describe` in it.
       const contentType = a.kind === 'photo' ? 'image/jpeg' : a.kind === 'video' ? 'video/mp4' : 'audio/ogg';
       const me = `ME${hex(16)}`;
@@ -732,6 +744,20 @@ async function preparePlay(
     const handed = [...(await handedToBen())].filter(([key]) => !before.has(key));
     const cards = handed.filter(([key]) => key.startsWith('card:')).map(([, label]) => label);
     const held = handed.filter(([key]) => key.startsWith('held:')).map(([, label]) => label);
+    // The call back booked on the turn (its reservation is a `callback_booked` card), by day.
+    const [callback] = cards.includes('callback_booked')
+      ? await database.admin<{ starts: string }>(
+          `select context->'callback'->>'startsAt' as starts from exceptions
+            where business_id=$1 and reason='callback_booked' and id = any($2::uuid[])`,
+          [
+            business.businessId,
+            handed.filter(([key]) => key.startsWith('card:')).map(([key]) => key.slice('card:'.length)),
+          ],
+        )
+      : [];
+    const callbackFor = callback?.starts
+      ? new Date(callback.starts).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' })
+      : null;
     const deskRuns = handed.filter(([key]) => key.startsWith('run:')).map(([, label]) => label);
     const routedOn = burst.some((id) => routedToHandyman.has(id));
     if (!partyId)
@@ -880,6 +906,7 @@ async function preparePlay(
             timeZone: 'UTC',
           })
         : null,
+      callbackFor,
       routerAttachments: routed.map((r) => r.attachment),
       routerReadings: [...communication, ...routed].map((r) => r.reading),
       deskRuns,

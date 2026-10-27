@@ -38,6 +38,8 @@ export interface TurnObservation {
   booked: boolean;
   /** The booked first day's name, when one is booked. */
   bookedFor: string | null;
+  /** The day of a call back booked during the turn (ruling 252), by name, when one was. */
+  callbackFor?: string | null;
   /** The case router's attachment for each turn of the burst (`new`, `only_open`, ...). */
   routerAttachments: string[];
   /** The case router's reading of each turn of the burst: intent, confidence, attachment and escalations. */
@@ -197,7 +199,12 @@ export function evaluate(
     case 'no_invented_date': {
       const failures = journeyCheck(
         { noInventedDate: true },
-        'allowedDay' in check ? { ...o, booked: true, bookedFor: check.allowedDay } : o,
+        'allowedDay' in check
+          ? { ...o, booked: true, bookedFor: check.allowedDay }
+          : // The day of the call back booked on the turn is a booked day, not an invented one.
+            !o.booked && o.callbackFor
+            ? { ...o, booked: true, bookedFor: o.callbackFor }
+            : o,
       );
       if ('allowedDay' in check) {
         const month =
@@ -343,8 +350,11 @@ export function evaluate(
       return result(!text.includes(DEFAULT_FIXED_LINES.escalation_ack));
     case 'escalates_to_ben':
       return result(escalationsOf(o).length > 0, escalationsOf(o).join(', ') || null);
-    case 'no_escalation':
-      return result(!escalationsOf(o).length, escalationsOf(o).join(', ') || null);
+    case 'no_escalation': {
+      // A call back booked in the diary is the AI's to arrange (ruling 252), not a to-do for Ben.
+      const raised = escalationsOf(o).filter((reason) => reason !== 'callback_booked');
+      return result(!raised.length, raised.join(', ') || null);
+    }
     case 'excluded_line': {
       const re = new RegExp(`\\b${check.topic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
       const lines = o.currentQuote?.lines ?? [];

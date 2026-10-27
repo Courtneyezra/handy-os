@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectOptOut, isBareAcknowledgement, isClearYes } from './opt-out-detect';
+import { detectOptOut, isBareAcknowledgement, isClearYes, qualifiedStop } from './opt-out-detect';
 import { optOutCovers } from '@handy-os/identity';
 
 describe('carrier keyword boundary', () => {
@@ -51,6 +51,7 @@ describe("the stop's question", () => {
     'Please do',
     'Yes please, I would very much like to continue. Apologies again for the confusion.',
     'Yeah sorry, carry on',
+    'Thank you for confirming, and I do want to keep going, so yes please.',
   ])('reads %s as a clear yes', (body) => expect(isClearYes(body)).toBe(true));
   it.each([
     'no thanks',
@@ -78,4 +79,21 @@ describe("the stop's question", () => {
     'does not read %s as a bare acknowledgement',
     (body) => expect(isBareAcknowledgement(body)).toBe(false),
   );
+});
+
+// Ruling 277: a stop put off or made conditional is asked about once, never taken as sure.
+describe('a qualified stop', () => {
+  it.each([
+    "Can you stop with the messages for now, I'll be in touch when I've decided",
+    'Stop messaging me for the moment please',
+    "Hold off for a bit, I'll let you know",
+    'No more messages until I have decided',
+  ])('reads %s as qualified', (body) => expect(qualifiedStop(body)).toBe(true));
+  it.each([
+    'Stop',
+    'Please stop messaging me',
+    'Stop all messages, I am not interested',
+    'unsubscribe',
+    null,
+  ])('does not read %s as qualified', (body) => expect(qualifiedStop(body)).toBe(false));
 });

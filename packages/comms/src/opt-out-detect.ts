@@ -12,6 +12,17 @@ export function detectOptOut(text: string | null | undefined): OptOutMatch | nul
   return keyword === 'stop' || keyword === 'unsubscribe' ? { scope: 'all', keyword, rule: 'exact' } : null;
 }
 
+/**
+ * A stop put off or made conditional ("Can you stop with the messages for now, I'll be in touch when
+ * I've decided"): never a sure stop, whatever a model reads, so it is asked about once (ruling 277;
+ * the captain's Q16 b). The live runs of 26 and 27 Oct 2026 confirmed it as a stop.
+ */
+export function qualifiedStop(text: string | null | undefined): boolean {
+  return /\b(?:for now|for the (?:moment|time being)|for a (?:bit|while)|until i(?:'ve| have)? |(?:i'll|i will) (?:be in touch|get back to you|let you know)|when i(?:'ve| have)? decided|when i'm ready)/i.test(
+    (text ?? '').replace(/[\u2018\u2019]/g, "'"),
+  );
+}
+
 /** A message's words, lower case, without punctuation or emoji. */
 const wordsOf = (text: string | null | undefined) =>
   (text ?? '')
@@ -62,13 +73,17 @@ export function isClearYes(text: string | null | undefined): boolean {
   if (isBareYes(text)) return true;
   const words = wordsOf(text);
   const opening = words.findIndex((word) => !BESIDE_YES.has(word));
+  if ((text ?? '').includes('?') || NOT_YES.test(words.join(' '))) return false;
+  // A yes later in the message counts when it comes with the wish to carry on ("Thank you for
+  // confirming, and I do want to keep going, so yes please.", the live re-play of 27 Oct 2026).
   return (
-    opening !== -1 &&
-    YES.has(words[opening]!) &&
-    !(text ?? '').includes('?') &&
-    !NOT_YES.test(words.join(' '))
+    (opening !== -1 && YES.has(words[opening]!)) ||
+    (words.some((word) => YES.has(word)) && CARRY_ON.test(words.join(' ')))
   );
 }
+
+/** The wish to carry on, which makes a yes anywhere in the message a clear one. */
+const CARRY_ON = /\b(?:keep going|carry on|continue|keep hearing|go ahead)\b/;
 
 const THANKS = new Set([
   'ok',

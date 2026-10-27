@@ -247,14 +247,18 @@ async function readRoute(
   // ordered one to be delivered on friday" to "will you buy the panel?"; the bench, 26 Oct 2026). A
   // plain thanks or ok to the only open case carries on at any stage. A sure customer reading
   // attaches by the rules as they stand. Anything a person must see first (a complaint, safety,
-  // legal or urgent words, or a reading of a complaint or of urgency) and a failed reading go to Ben
-  // as before.
+  // legal or emergency words, or a reading of a complaint or of an emergency) and a failed reading go
+  // to Ben as before. An urgent job that is no emergency ("One's leaking at the valve") carries on: it
+  // gets the reply, and Ben the card that holds nothing (ruling 278; the live re-play of 27 Oct 2026,
+  // golden 119).
+  const heldFirst =
+    raisedToComplaint || belts.urgency?.level === 'emergency' || !!belts.safety || !!belts.legal;
   const ownCase =
     !!reading &&
     (input.channel === 'whatsapp' || input.channel === 'sms') &&
-    !forBen &&
+    !heldFirst &&
     intent !== 'complaint' &&
-    urgency === 'none'
+    urgency !== 'emergency'
       ? ownCaseContinuation(input.openCases, input.at)
       : null;
   const continuing =

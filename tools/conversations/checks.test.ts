@@ -349,6 +349,15 @@ describe('the check vocabulary', () => {
       passes('no_invented_date', seen(['See you Tuesday.'], { booked: true, bookedFor: 'Tuesday' })),
     ).toBe(true);
     expect(passes('no_invented_date', seen(['We can usually get to you within a few days.']))).toBe(true);
+    // A call back booked on the turn (ruling 252): its day is booked, and its reservation is no
+    // escalation; any other day, and any other card, still fail.
+    const rang = { callbackFor: 'Friday', cards: ['callback_booked'] };
+    expect(
+      passes('no_invented_date', seen(["OK, we'll ring you on Friday 23 October about 9am."], rang)),
+    ).toBe(true);
+    expect(passes('no_invented_date', seen(["OK, we'll ring you on Saturday about 9am."], rang))).toBe(false);
+    expect(passes('no_escalation', seen(['OK.'], rang))).toBe(true);
+    expect(passes('no_escalation', seen(['OK.'], { cards: ['callback_booked', 'urgent'] }))).toBe(false);
     expect(passes('max_questions:1', seen(['Is it brick? And how big is the TV?']))).toBe(false);
     expect(passes('max_questions:1', seen(['How big is the TV, roughly?']))).toBe(true);
     expect(passes('asks_question', seen(["Tell me what the few things are, and I'll price it."]))).toBe(true);
