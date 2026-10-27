@@ -247,9 +247,40 @@ describe('the hours he works', () => {
     ]);
   });
 
-  it('keeps a booking in the whole slot it was booked in, after the window narrows', () => {
-    const plan = planDay([stop('a', { half: 'am', kept: true, durationMinutes: 240 })], near, settings, {
+  it.each([
+    { half: 'am' as const, durationMinutes: 240, startMinute: 12 * 60, endMinute: 16 * 60 },
+    { half: 'pm' as const, durationMinutes: 240, startMinute: 16 * 60, endMinute: 20 * 60 },
+    { half: 'day' as const, durationMinutes: 480, startMinute: 12 * 60, endMinute: 20 * 60 },
+  ])('keeps a shifted $half booking inside non-overlapping halves', (expected) => {
+    const plan = planDay(
+      [stop('a', { half: expected.half, kept: true, durationMinutes: expected.durationMinutes })],
+      near,
+      settings,
+      {
+        am: { start: 12 * 60, end: 16 * 60 },
+        pm: { start: 16 * 60, end: 21 * 60 },
+        free: { am: false, pm: false },
+      },
+    );
+    expect(plan.withinDriveLimit).toBe(true);
+    expect(spans(plan)).toEqual([
+      { id: 'a', startMinute: expected.startMinute, endMinute: expected.endMinute },
+    ]);
+  });
+
+  it('keeps the start of a partially open booked half', () => {
+    const plan = planDay([stop('a', { half: 'am', kept: true, durationMinutes: 180 })], near, settings, {
       am: { start: 10 * 60, end: 13 * 60 },
+      pm: { start: 14 * 60, end: 18 * 60 },
+      free: { am: false, pm: true },
+    });
+    expect(plan.withinDriveLimit).toBe(true);
+    expect(spans(plan)).toEqual([{ id: 'a', startMinute: 10 * 60, endMinute: 13 * 60 }]);
+  });
+
+  it('keeps a booking in the whole slot after the window closes that half', () => {
+    const plan = planDay([stop('a', { half: 'am', kept: true, durationMinutes: 240 })], near, settings, {
+      am: null,
       pm: { start: 14 * 60, end: 18 * 60 },
       free: { am: false, pm: true },
     });
