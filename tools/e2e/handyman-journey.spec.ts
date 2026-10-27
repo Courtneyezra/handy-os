@@ -32,6 +32,8 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   browser,
   baseURL,
 }, info) => {
+  // Both customer payments arrive on another phone; allow two full live-refresh intervals.
+  test.setTimeout(150_000);
   const journeyState = async () => (await (await request.get('/__e2e/journey')).json()) as Journey;
   // The descriptor's browser type is a launch choice, not a context option.
   const phone = { ...devices['iPhone 15'], defaultBrowserType: undefined };
@@ -115,7 +117,8 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   const bookedJob = page
     .getByRole('region', { name: /Booked/ })
     .getByRole('link', { name: /Rehang the back door/ });
-  await expect(bookedJob).toBeVisible();
+  // Work may still have its cached pre-payment view until its 30-second refresh.
+  await expect(bookedJob).toBeVisible({ timeout: 45_000 });
   await shot(page, info, 'journey-09-work-booked');
 
   // The day: on his way, arrived, before and after photos, signed off.
@@ -155,7 +158,7 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
     page
       .getByRole('region', { name: /Done · being paid|Finished work/ })
       .getByRole('link', { name: /Rehang the back door/ }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 45_000 });
   await shot(page, info, 'journey-13-work-done');
   await her.context().close();
 });
