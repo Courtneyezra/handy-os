@@ -125,6 +125,57 @@ describe('case attachment: contact plus recency plus content', () => {
     ).toEqual({ caseId: null, attachment: 'new' });
   });
 
+  it.each([
+    'Please send my quote for fitting a new garden fence',
+    'Please resend my quote for fitting a new garden fence',
+    'My quote expired. Please quote for fitting a new garden fence',
+    'Please send the link for a quote for fitting a new garden fence',
+    'The warranty expired on my fence. Please send my quote for a replacement fence',
+  ])('preserves a confident new enquiry despite generic quote words: %s', async (text) => {
+    expect(
+      attachCase({
+        intent: 'new_enquiry',
+        readCaseId: null,
+        readJob: 'fitting a new garden fence',
+        text,
+        openCases: [tap],
+        at: AT,
+      }),
+    ).toEqual({
+      caseId: null,
+      attachment: 'new',
+    });
+    expect(
+      await routeCase(
+        input(text, { openCases: [tap] }),
+        new FakeModelClient({
+          router: () =>
+            reading({
+              confidence: 0.99,
+              entities: { job: 'fitting a new garden fence', location: null, when: null },
+            }),
+        }),
+      ),
+    ).toMatchObject({ caseId: null, attachment: 'new', intent: 'new_enquiry' });
+  });
+
+  it.each([
+    'My quote has expired. Can I still book?',
+    "The link won't open. Can you help?",
+    'Could you resend my quote?',
+  ])('attaches an explicit existing quote or link request: %s', async (text) => {
+    expect(attachCase({ intent: 'new_enquiry', readCaseId: null, text, openCases: [tap], at: AT })).toEqual({
+      caseId: tap.ref,
+      attachment: 'by_content',
+    });
+    expect(
+      await routeCase(
+        input(text, { openCases: [tap] }),
+        new FakeModelClient({ router: () => reading({ confidence: 0.99 }) }),
+      ),
+    ).toMatchObject({ caseId: tap.ref, attachment: 'by_content' });
+  });
+
   it('several open cases: the one the reading named, never a case that is not the sender’s', () => {
     expect(
       attachCase({

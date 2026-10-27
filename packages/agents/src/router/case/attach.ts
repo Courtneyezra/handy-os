@@ -52,6 +52,7 @@ export interface AttachInput {
   intent: RouterIntent;
   /** The case the reading named, if any. Only an open case of the sender's counts. */
   readCaseId: string | null;
+  readJob?: string | null;
   text: string;
   openCases: readonly OpenCase[];
   at: Date;
@@ -59,10 +60,10 @@ export interface AttachInput {
 
 const only = <T>(xs: readonly T[]): T | null => (xs.length === 1 ? xs[0]! : null);
 
-/** Words about a quote already sent or its link ("the link says expired", "my quote"): never new work. */
-const RE_ABOUT_SENT_QUOTE = /\b(?:the|my|your|that) (?:link|quote)\b|\bexpired\b/i;
+const RE_ABOUT_SENT_QUOTE =
+  /\b(?:the|my|your|that) (?:link|quote)\s+(?:(?:has|had|is|was|says|looks|seems|still)\s+)*(?:expired|valid|out of date|not (?:working|opening)|won['’]?t open|will not open|doesn['’]?t (?:work|open)|does not (?:work|open))\b|\b(?:re-?send|reissue|renew|extend|open|accept|book|pay)\b[^.?!]*\b(?:the|my|your|that) (?:quote|link)\b/i;
 
-export function attachCase({ intent, readCaseId, text, openCases, at }: AttachInput): Attached {
+export function attachCase({ intent, readCaseId, readJob, text, openCases, at }: AttachInput): Attached {
   if (NO_CASE_INTENTS.has(intent)) return { caseId: null, attachment: 'none' };
   if (!openCases.length) return { caseId: null, attachment: 'new' };
   const named = openCases.find((c) => c.ref === readCaseId) ?? null;
@@ -74,7 +75,11 @@ export function attachCase({ intent, readCaseId, text, openCases, at }: AttachIn
     const quoted = RE_ABOUT_SENT_QUOTE.test(text)
       ? only(openCases.filter((c) => STAGES_OF_INTENT.quote_followup!.includes(c.stage.toLowerCase())))
       : null;
-    return quoted ? { caseId: quoted.ref, attachment: 'by_content' } : { caseId: null, attachment: 'new' };
+    const sameJob =
+      !readJob || (quoted && wordsOf(quoted.label).some((word) => wordsOf(readJob).includes(word)));
+    return quoted && sameJob
+      ? { caseId: quoted.ref, attachment: 'by_content' }
+      : { caseId: null, attachment: 'new' };
   }
   if (openCases.length === 1) return { caseId: openCases[0]!.ref, attachment: 'only_open' };
   if (named) return { caseId: named.ref, attachment: 'by_content' };

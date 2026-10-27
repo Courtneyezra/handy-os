@@ -494,6 +494,25 @@ describe('route', () => {
     );
     expect(r).toMatchObject({ party: 'someone_else', subjects: ['service'] });
   });
+  it.each([
+    'There is no gas supply to the cooker. Can you fix it?',
+    'No gas coming through to the cooker.',
+    "It's not gas coming through, the supply is faulty.",
+  ])('keeps gas supply faults regulated under either model reading: %s', async (text) => {
+    for (const regulated of [false, true]) {
+      const file = fixture(text);
+      const routed = await route(
+        file,
+        file.turns[0]!,
+        new FakeModelClient({
+          router: () => reading(regulated ? { ...asks('regulated_work'), exception: 'regulated' } : {}),
+        }),
+      );
+      expect(routed.belts.regulated).toBeTruthy();
+      expect(routed.exceptions).toContain('regulated');
+    }
+  });
+
   it('the belts: regulated and money hold whatever the model read, and each firing is stored with the route (`§nets` R1, R2)', async () => {
     const gas = fixture('my gas fire is not lighting');
     const r1 = await route(gas, gas.turns[0]!, new FakeModelClient({ router: () => reading() }));

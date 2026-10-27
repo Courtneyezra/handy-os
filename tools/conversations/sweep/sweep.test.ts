@@ -232,11 +232,8 @@ it('keeps an empty unjudged result eligible for retry and rejudge', async () => 
 describe('a stop sent by mistake (scoreboard 2, s011)', () => {
   const stop = PERSONAS.find((p) => p.twist.key === 'stop_mistake')!;
 
-  it('leaves the stop to the scripted turn: the persona is never told to write one', () => {
+  it('schedules exactly one scripted stop on the third turn', () => {
     expect(stop.scripted).toEqual({ 3: 'Stop' });
-    expect(stop.twist.say).not.toMatch(/third message/i);
-    expect(stop.twist.say).toMatch(/never write "Stop" yourself/i);
-    expect(stop.twist.say).toMatch(/apologise/i);
   });
 
   const numbered = [

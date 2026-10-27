@@ -358,6 +358,7 @@ async function readRoute(
     : attachCase({
         intent: toHuman ? 'unclear' : routed,
         readCaseId: reading?.case_id ?? null,
+        readJob: reading?.entities.job,
         text: input.text,
         openCases: input.openCases,
         at: input.at,

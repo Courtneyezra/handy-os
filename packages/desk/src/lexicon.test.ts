@@ -452,6 +452,9 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
 // The sweep's s030: a denied mention is not gas work; the model reads it in context.
 describe('a regulated word the customer denies', () => {
   it.each([
+    "It's not gas, just a dripping radiator valve.",
+    'The work is not gas work, it is a radiator valve.',
+    'Nothing to do with gas. The radiator valve drips.',
     "The radiator valve is dripping, it's not a gas or boiler problem, just the valve.",
     'Nothing to do with the boiler, the tap in the bath drips.',
     "It's the valve at the bottom of the radiator, not the boiler or anything gas, and it's only a slow drip",
@@ -465,6 +468,12 @@ describe('a regulated word the customer denies', () => {
     expect(regulatedDenied('Not the boiler, but the gas hob will not light either')).toBe(false);
   });
   it.each([
+    ['There is no gas supply to the cooker. Can you fix it?', 'gas supply'],
+    ['No gas coming through to the cooker.', 'gas'],
+    ['There is not gas coming through to the cooker.', 'gas'],
+    ['The cooker is without gas supply.', 'gas supply'],
+    ["It's not gas coming through, the supply is faulty.", 'gas'],
+    ['Not the radiator valve, the boiler is not lighting.', 'boiler'],
     ["I can't get the boiler to light", 'boiler'],
     ['No heating because the gas boiler has stopped', 'gas boiler'],
     ['Not sure, but the gas hob clicks and will not light', 'gas hob'],
@@ -472,6 +481,7 @@ describe('a regulated word the customer denies', () => {
     ["We don't have a working boiler", 'boiler'],
   ])('still states it: %s', (text, words) => {
     expect(regulatedMatch(text)).toBe(words);
+    expect(regulatedDenied(text)).toBe(false);
   });
 });
 
