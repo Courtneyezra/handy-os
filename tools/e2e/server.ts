@@ -3,6 +3,7 @@ import { seedOfferQuote, seedQuoteReviewFixtures } from './quote-review-fixtures
 import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
 import { seedHandymanJourney } from './handyman-journey-fixtures';
+import { onboardingDoors } from './onboarding-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -116,9 +117,10 @@ await withBusiness(database.db, business, async (scope) => {
       by: systemActor('iphone-fixture'),
     });
 });
+// `newcomer` is a login nobody has linked: the handyman Ben adds signs in with it from his invitation.
 const provider = createStubAuthProvider(
   Object.fromEntries(
-    Object.keys(people).map((person) => [
+    [...Object.keys(people), 'newcomer'].map((person) => [
       person,
       { provider: 'clerk', subject: `iphone_${person}`, expiresAt: new Date('2026-10-08T10:00:00Z') },
     ]),
@@ -179,11 +181,14 @@ const app = createApp({
     webBaseUrl: origin,
   },
 });
+const onboarding = onboardingDoors({ db: database.db, business, providers, now });
 const server = serve({
   hostname: '127.0.0.1',
   port: apiPort,
   fetch: async (request) => {
     const url = new URL(request.url);
+    const door = await onboarding(request, url);
+    if (door) return door;
     if (url.pathname === '/__e2e/fixture')
       return Response.json({
         businessId: business.businessId,

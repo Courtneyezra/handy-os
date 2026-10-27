@@ -71,6 +71,15 @@ A closed-window notice missing approval or origin, an unconfigured provider, a r
 send or a delivery failure puts the notice on Ben's queue;
 closed-window free text is never sent as SMS. No template submission is performed by the worker.
 
+A handyman's sign-in invitation goes by text as the registered sender's fixed copy, with a link to
+`/join/<token>` on `app.public_origin` (else `SITE_ADDRESS`'s web origin). By WhatsApp it needs the
+proposed `handyman_invitation_v1` utility copy approved and configured the same way; until then Ben
+sends it by text. The link signs him in through Clerk, so the Clerk application must let a person
+sign up with a phone number and a code (and may offer passkeys and email as well); it must not be
+restricted to Clerk's own invitations, because Handy's link is the invitation. A Clerk user who
+signs up without a link is still nobody to the API. See the
+[comms guide](../packages/comms/README.md#a-handymans-sign-in-invitation).
+
 Call-first delivery and bridge policy are owned by the [comms guide](../packages/comms/README.md#the-call-first-flow-wp2);
 callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).
 Configure the pool and Ben's handset through the business settings described in
