@@ -43,10 +43,11 @@ approval invalidating a saved review and rendered media-control hit targets at 3
 
 ## Backend and commercial gaps retained explicitly
 
-The user approved deferring alternative-fix redrafting and missing-information requests for this visual-parity pass. Alternative fixes now go back to the quote agent for a redraft from the handyman's note (see `apps/web/README.md`); missing-information requests to the customer remain incomplete.
+For the current send-back workflow, see [the web app README](../../apps/web/README.md).
+Missing-information requests to the customer remain incomplete.
 
 - The estimator does not provide ranked alternative fixes with their own estimates/materials. The picker
-  cannot safely price a different fix; Other fix sends the draft back with his note and the quote agent redrafts it.
+  cannot price a selected alternative directly.
 - There is no server-side per-line verdict, waiting-for-photo state, assumption-to-photo association or
   quote-line-to-task-photo association. Photos are labelled **Job photos**. Checks persist on this device; the
   interface does not claim a photo verifies an assumption or that a customer request has been sent.
@@ -58,9 +59,9 @@ The user approved deferring alternative-fix redrafting and missing-information r
 
 ## Validation
 
-The synthetic browser journeys exercise one offered job through acceptance, assumptions, time steps,
+The initial synthetic browser journeys exercised one offered job through acceptance, assumptions, time steps,
 materials, finished review, a transport refusal, a pending request, successful send through fake transport,
-and automatic return to the correct Work group. A second journey exercises actual signed media,
+and automatic return to the correct Work group. A second journey exercised actual signed media,
 full-screen focus, the fix picker, disabled send while unresolved, and the real conversation modal.
 
 Initial validation result (before subsequent review fixes): **157 tests passed across six files; two API-backed iPhone Chromium journeys passed.** Workspace type checking, the production web build, changed-file ESLint and Prettier checks passed. A native Chrome DevTools AXI drag also advanced the real card from line one to line two without stepping its photos.

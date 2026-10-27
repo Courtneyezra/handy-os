@@ -76,7 +76,7 @@ function openQuestionsOf(stored: unknown): OpenQuestion[] {
   });
 }
 
-/** The lines a redraft added or changed, by key, from the diff it carries against the version sent back. */
+/** Commercial changes from the stored diff; quoteForHandyman also compares assumptions and exclusions. */
 function redraftOf(stored: unknown): { versionNo: number; lineKeys: Set<string> } | null {
   const diff = stored as {
     fromVersionNo?: unknown;
