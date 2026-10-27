@@ -211,6 +211,28 @@ describe('the day packer over a Nottingham week', () => {
     for (const day of pick.days) expect(['2026-11-13', '2026-11-14', '2026-11-15']).not.toContain(day.date);
   });
 
+  it.each([
+    { slot: 'am' as const, minutes: 240, startAt: '2026-11-12T09:00:00.000Z' },
+    { slot: 'pm' as const, minutes: 240, startAt: '2026-11-12T14:00:00.000Z' },
+    { slot: 'full_day' as const, minutes: 480, startAt: '2026-11-12T09:00:00.000Z' },
+  ])('keeps the booked $slot visible after its start', async ({ slot, minutes, startAt }) => {
+    const partyId = await addTestHandyman(t.db, seeded.first, {
+      skills: ['carpentry'],
+      base: point(PLACES.base),
+      radiusMiles: 20,
+      now: new Date(NOW.getTime() - 86_400_000),
+    });
+    const jobId = await leadJob(partyId, PLACES.city, minutes, { day: '2026-11-12', slot });
+    for (const hour of ['10', '16', '19']) {
+      const day = await inFirst((scope) =>
+        suggestedDay(scope, partyId, new Date(`2026-11-12T${hour}:00:00Z`), { provider }),
+      );
+      expect(day.stops).toEqual([
+        expect.objectContaining({ jobId, startAt, durationMinutes: minutes, booking: 'confirmed' }),
+      ]);
+    }
+  });
+
   it('plans the three-job Thursday: the booked mornings in visit order, the Lenton job after lunch', async () => {
     const { partyId, jobs } = await hisWeek();
     const day = await inFirst((scope) => suggestedDay(scope, partyId, THURSDAY_MORNING, { provider }));

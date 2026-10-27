@@ -260,6 +260,7 @@ describe('the hours he works', () => {
         am: { start: 12 * 60, end: 16 * 60 },
         pm: { start: 16 * 60, end: 21 * 60 },
         free: { am: false, pm: false },
+        earliestMinute: 19 * 60,
       },
     );
     expect(plan.withinDriveLimit).toBe(true);
@@ -276,6 +277,58 @@ describe('the hours he works', () => {
     });
     expect(plan.withinDriveLimit).toBe(true);
     expect(spans(plan)).toEqual([{ id: 'a', startMinute: 10 * 60, endMinute: 13 * 60 }]);
+  });
+
+  it.each([
+    { half: 'am' as const, durationMinutes: 240, startMinute: 9 * 60, endMinute: 13 * 60 },
+    { half: 'pm' as const, durationMinutes: 240, startMinute: 14 * 60, endMinute: 18 * 60 },
+    { half: 'day' as const, durationMinutes: 480, startMinute: 9 * 60, endMinute: 18 * 60 },
+  ])('keeps a booked $half visible throughout the day', (expected) => {
+    for (const earliestMinute of [10 * 60, 13 * 60, 16 * 60, 19 * 60]) {
+      const plan = planDay(
+        [stop('a', { half: expected.half, kept: true, durationMinutes: expected.durationMinutes })],
+        near,
+        settings,
+        { ...FULL_WORKING_DAY, earliestMinute },
+      );
+      expect(plan.withinDriveLimit).toBe(true);
+      expect(spans(plan)).toEqual([
+        { id: 'a', startMinute: expected.startMinute, endMinute: expected.endMinute },
+      ]);
+    }
+  });
+
+  it.each(['am', 'pm', 'day'] as const)('keeps a narrowed %s booking whole', (half) => {
+    const plan = planDay(
+      [stop('a', { half, kept: true, durationMinutes: half === 'day' ? 480 : 240 })],
+      near,
+      settings,
+      {
+        am: { start: 10 * 60, end: 13 * 60 },
+        pm: { start: 14 * 60, end: 17 * 60 },
+        free: { am: false, pm: false },
+      },
+    );
+    expect(plan.withinDriveLimit).toBe(true);
+    expect(spans(plan)).toEqual([
+      {
+        id: 'a',
+        startMinute: half === 'pm' ? 14 * 60 : 9 * 60,
+        endMinute: half === 'am' ? 13 * 60 : 18 * 60,
+      },
+    ]);
+  });
+
+  it('clips only unbooked work to the remaining window', () => {
+    const shape = { ...FULL_WORKING_DAY, earliestMinute: 10 * 60 };
+    const plan = planDay([stop('a', { durationMinutes: 60 })], near, settings, shape);
+    expect(spans(plan)).toEqual([{ id: 'a', startMinute: 10 * 60, endMinute: 11 * 60 }]);
+    const closed = planDay([stop('a', { durationMinutes: 60 })], near, settings, {
+      ...shape,
+      earliestMinute: 19 * 60,
+    });
+    expect(closed.stops).toEqual([]);
+    expect(closed.omitted).toEqual(['a']);
   });
 
   it('keeps a booking in the whole slot after the window closes that half', () => {

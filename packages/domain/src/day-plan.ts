@@ -39,6 +39,7 @@ export interface DayShape {
   am: WorkPeriod | null;
   pm: WorkPeriod | null;
   free: Readonly<Record<'am' | 'pm', boolean>>;
+  earliestMinute?: number;
 }
 
 /** 09:00–13:00 and 14:00–18:00, both free: a whole working day with nothing in it. */
@@ -231,7 +232,7 @@ function placeInHalf(
   shape: DayShape,
 ): { start: number; end: number } | null {
   const half = stop.half ?? null;
-  const periods = HALVES.flatMap((name) => {
+  let periods = HALVES.flatMap((name) => {
     if (stop.withinHalf && stop.withinHalf !== name) return [];
     if (half !== null) {
       if (half !== 'day' && half !== name) return [];
@@ -241,7 +242,21 @@ function placeInHalf(
     if (!period || !shape.free[name] || booked.has(name) || booked.has('day')) return [];
     return [period];
   });
-  return placeWork(ready, stop.durationMinutes, periods);
+  if (
+    half !== null &&
+    periods.reduce((minutes, period) => minutes + period.end - period.start, 0) < stop.durationMinutes
+  ) {
+    periods = HALVES.flatMap((name) =>
+      (half === 'day' || half === name) && (!stop.withinHalf || stop.withinHalf === name)
+        ? [FULL_WORKING_DAY[name]!]
+        : [],
+    );
+  }
+  return placeWork(
+    half === null ? Math.max(ready, shape.earliestMinute ?? 0) : ready,
+    stop.durationMinutes,
+    periods,
+  );
 }
 
 function place(
