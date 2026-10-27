@@ -1023,8 +1023,12 @@ including its variables, retain their punctuation.
   `customer_asked_to_resume`, and that message is answered as normal; anything else leaves the stop,
   and nothing more is sent (ruling 277). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
-  confidence score; an uncertain reading puts only the opt-out to Ben, without changing consent, and the rest
-  of the message is answered (the captain's Q16 of 23 Oct 2026); a failed reading holds the turn. Except an unsure
+  confidence score. An unsure stop on WhatsApp changes no consent and raises no Ben item: the desk
+  asks "Just to check, did you mean to stop all messages from us?" as its only question, deferring
+  other questions and media requests. An unavailable-media notice can accompany it. A bare yes
+  confirms the stop only after the confirmation reply was successfully sent; a failed or refused
+  send never authorizes withdrawal. Other uncertain readings put only the preference to Ben, without
+  changing consent, and the rest of the message is answered; a failed reading holds the turn. Except an unsure
   `none` whose source has no potential contact-withdrawal wording, or an unsure no-call reading
   whose source has neither withdrawal wording nor a contact channel. Otherwise a stop sent by
   mistake or misread is lifted by Ben from the customer's thread, with a reason and a confirming
@@ -1039,8 +1043,10 @@ including its variables, retain their punctuation.
 - Corrections, withdrawal or replacement of quoted work go to human scope review before further
   quote or payment actions. Uncertain changes temporarily withhold those actions; the named owner's
   confirmation that the work is unchanged can restore an approved quote. Confirmed changes require
-  scope and price review, preserving the old quote history. Before any quote exists, a correction
-  ("two shelves not three") is ordinary scoping input and gets a reply; no scope review is opened.
+  scope and price review, preserving the old quote history. Before any quote exists, or while the
+  only version is an unsent draft, a correction
+  ("two shelves not three") is ordinary scoping input and gets a reply; an unsent draft reopens
+  scoping for the corrected work. An approved but unsent quote still goes to Ben for amendment review.
   The [quote writer contract](packages/quoting/README.md#the-rules) owns the version rules.
 - A complaint gets the fixed complaint line, including on complaint follow-ups. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
 - A discount ask gets a polite fixed reply holding the price and pointing to the cheaper Flex and

@@ -119,7 +119,8 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   (`questionAfterPostcode`); the draft's questions are then its assumptions.
 - **A photo never holds up the quote.** The lead agent asks once for a short video with the
   customer talking through the job, saying it helps us price it. A photo is requested only where
-  video adds nothing: a model label, serial plate or single measurement (ruling 282). Where a call
+  video adds nothing: a model label, serial plate or single measurement (ruling 282). Never ask in
+  the first reply, even if the opening message describes the job, or beside another question. Where a call
   is offered, it comes first: the media ask follows a declined or unanswered offer, never accompanies it (rulings 250,
   266, 270). Never insist when the customer hesitates or refuses (ruling 3).
   The ask is spent (`photoAskSpent`) when the customer has written since without media and is
@@ -134,7 +135,7 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   line rather than being lost; for a single-job case, every line gets it. The fallback also applies
   once the postcode is in and a question we reminded them of went unanswered (`evidenceAskSpent`);
   a first photo ask is then refused, as it would hold up the quote. `send_message` allows one light
-  reminder, only in the reply that asks for the postcode once scoping needs nothing else, and never
+  reminder on its own once scoping needs nothing else and no media came, and never
   a second; it also refuses a question about a
   detail the quote took from the description. Proved by
   `src/tools/lead/tools.test.ts`, `src/turn/desk-case.test.ts` and golden conversation 166.
@@ -145,7 +146,8 @@ Each routed request has a source-turn/ordinal identity and retains its words, so
 reference in the case record. Held coverage uses identity rather than overlapping fragments; later
 requests may share the existing lane card while retaining their own provenance. The
 [product message rules](../../README.md#notification-and-message-tone) own communication preferences.
-They are sourced before lane selection. Post-draft scope amendments become review holds; the
+They are sourced before lane selection. Scope amendments follow the
+[product message rules](../../README.md#notification-and-message-tone); the
 [quote writer contract](../quoting/README.md#the-rules) owns version invalidation and pending-only
 review semantics. The focused [currentness regressions](src/currentness.test.ts) cover punctuation,
 paraphrase, split asks, preference persistence, withdrawal and late composition input. These checks
@@ -277,7 +279,11 @@ below names the test or journey that proves it.
   On the next customer reply, the agent checks for an answer: it records a supplied fact and
   settles the question, or records the unanswered detail as `not known` for the handyman to
   confirm on arrival and settles it without asking again. `update_brief` accepts settlement
-  for both open questions and reminded questions with a later reply. There is no
+  for both open questions and reminded questions with a later reply. An explicit inability to answer
+  after an earlier question permits `not known` immediately, citing the latest customer message.
+  Once the question budget is spent, offer a call only if still eligible; otherwise record missing
+  details as `not known` for arrival checks and move to ready, rather than handing to Ben. Reopened
+  fields also accept this answer. There is no
   "the quote will follow" while one is open in scoping or while the gate still needs a field, and the agent marks one its customer's
   words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; recording facts
   never settles questions; "is that everything?" or "anything else on the list?" is never asked,
@@ -438,7 +444,10 @@ below names the test or journey that proves it.
   customer input during release.
 - **A sent quote.** The worker reads the case's state and quote from the job's record
   (`LeadDeskDeps.enrich`), so a quote delivered by its own lane is `quoted`; a question about it is
-  answered from `read_quote`, to a proven contact, with only the quote's own figures. The quoted-state instructions require the explanation, requested figures and exact acceptance link in the first staged reply; verified with the guarded live sent-quote worker probe (quote contents and deposit question). Proved by the
+  answered from `read_quote`, to a proven contact, with only the quote's own figures. `read_quote` also reports an
+  empty day picker: name no date or lead time and flag Ben to find a day. For an expired quote,
+  send its link for the one self-service refresh; after that refresh has been used, flag Ben to
+  reissue. The quoted-state instructions require the explanation, requested figures and exact acceptance link in the first staged reply; verified with the guarded live sent-quote worker probe (quote contents and deposit question). Proved by the
   N+1 fixture `n1-quote-question-reads-quote` through the binding
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) and the guards in
   [`tools.test.ts`](src/tools/lead/tools.test.ts). The `customer-asks-about-a-sent-quote` journey in `apps/worker/src/v1-journeys.test.ts` proves the production intake and both outbound ownership checks let the lead answer on a sent quote, while booked work remains with its handyman.
