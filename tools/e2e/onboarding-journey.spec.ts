@@ -74,7 +74,8 @@ test('Ben adds a handyman, who accepts the invitation on his phone, sets his wee
     await request.post('/__e2e/onboarding/offer', { data: { mobile: MOBILE, skill: 'plumbing' } })
   ).json()) as { outcome: string };
   expect(offer.outcome).toBe('offered');
-  await his.getByRole('navigation').getByRole('link', { name: /Work$/ }).tap();
+  // He opens his work afresh, as he would from the offer's notice.
+  await his.goto('/work');
   await expect(
     his
       .getByRole('region', { name: 'New offers' })

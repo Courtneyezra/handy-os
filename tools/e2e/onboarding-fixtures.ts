@@ -10,6 +10,7 @@ import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { findPartyByAddress, parsePhone } from '@handy-os/identity';
 import { routedDayMatch, startOfferChain } from '@handy-os/orchestration';
+import { priceTestJob } from '@handy-os/quoting/testing';
 
 /** Sherwood, NG5: inside a radius from a base in NG5. */
 const SHERWOOD = { latitude: 52.9842, longitude: -1.1497 };
@@ -83,6 +84,8 @@ async function offerJobTo(db: Database, business: SeededBusiness, partyId: strin
       idempotencyKey: `iphone-onboarding:task.created:${taskId}`,
       jobId: id,
     });
+    // The chain puts only a priced job to anyone.
+    await priceTestJob(scope, id, 60);
     return id;
   });
   return withBusiness(db, business, (scope) =>
