@@ -21,7 +21,7 @@ This PRD specifies the deterministic system in prose and the agents as evals (`E
 | WhatsApp transport | Twilio, as in the current code |
 | Masked numbers | Mandatory from day one for every handyman-to-customer call and message |
 | Flex and dispatch | In the first release: Flex tiers and route-aware dates on quotes |
-| Handymen at launch | A handful already known; onboarding is manual |
+| Handymen at launch | A handful already known; Ben sets them up through the [desk's handyman flow](../../apps/web/README.md) |
 | Success metric | Time from first contact to quote sent, in working hours |
 | Ben's role | First call plus the exceptions queue |
 | Channels | WhatsApp, phone calls and the webform; SMS and email later |
@@ -63,7 +63,7 @@ This PRD specifies the deterministic system in prose and the agents as evals (`E
 ### Out of scope
 
 - SMS and email as inbound channels (route to WhatsApp or a human).
-- Handyman onboarding and vetting as a product feature; the onboarding agent.
+- Automated handyman onboarding and vetting; the onboarding agent. Ben's manual setup is available through the [desk guide](../../apps/web/README.md).
 - Handyman Buddy on site.
 - Landlords and agencies with multiple properties.
 - White-label tenants beyond the data model's `business_id`.

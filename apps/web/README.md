@@ -153,6 +153,9 @@ tracker and the web form:
   or says he needs one, and stops or restarts his work. Stopping asks Ben to confirm: he can no
   longer be offered jobs or sign in, his number reaches the desk, and any live jobs still with him
   are counted for Ben to give to someone else. A restarted handyman needs a new invitation.
+  Changing his mobile or email withdraws unused invitations; Ben must send a fresh one to the
+  corrected number. Existing linked logins stay. His saved base map point is shown in the editor
+  and kept when the postcode is unchanged and no replacement point is supplied.
   <a id="working-days-panel"></a>
   **Working days and days off** opens `/desk/handymen/:partyId/availability`:
   Ben ticks working weekdays, enters hours and chooses **Confirm working week** to vouch for them
@@ -402,8 +405,11 @@ with a Clerk invitation's ticket, or with Handy's own invitation link (`/join/<t
 sends a handyman), is shown the sign-up; everyone else the sign-in, which offers no way to sign up.
 The join link's token is kept on the device (`src/join/invitation.ts`) while he signs up or signs in;
 once he is signed in the app claims it with his session (`POST /v1/invitations/claim`, no business
-named), keeps the business it names on his Clerk user, and opens his app. An invitation that has run
-out, been replaced or been used is refused, and he is told to ask Ben for a new one.
+named), keeps the business it names on his Clerk user, and opens his app. A fresh invitation also
+works with an account already linked to that same handyman; it closes the invitation and keeps
+the existing login. An account linked to someone else cannot claim it. Expired or withdrawn
+invitations, and invitations claimed by a different account, are refused; he is told to ask Ben
+for a new one.
 
 ## Tests
 
