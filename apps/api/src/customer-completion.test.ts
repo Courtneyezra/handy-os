@@ -57,7 +57,16 @@ async function fixture() {
   const handyman = await seedFixtureHandyman(t.db, business, 'Completion Handyman', NOW);
   const quoted = await seedQuoteFixture(t.db, business, { handyman });
   const photos = memoryObjectStore();
-  const payments = createFakePaymentProvider({ now: () => NOW });
+  const fake = createFakePaymentProvider({ now: () => NOW });
+  /** Each return address the provider was asked to send the customer back to, in order. */
+  const returnUrls: Array<string | undefined> = [];
+  const payments: typeof fake = {
+    ...fake,
+    requestPayment: (request) => {
+      returnUrls.push(request.returnUrl);
+      return fake.requestPayment(request);
+    },
+  };
   const documents = createFakeDocumentStore();
   const providers = createFakeProviders(quoted.jobId);
   const notices = { providers, now: () => NOW };
@@ -160,6 +169,7 @@ async function fixture() {
     handyman,
     photos,
     payments,
+    returnUrls,
     documents,
     notices,
     providers,
@@ -205,6 +215,8 @@ it('requires independent customer confirmation, sends the invoice without Ben an
   expect(page.completion).toEqual({ status: 'passed', customerSigned: true });
   expect(page.booking?.invoiceUrl).toBeTruthy();
   expect(page.booking?.balancePayUrl).toBeTruthy();
+  // Paid, she comes back to her own quote page, as from the deposit.
+  expect(f.returnUrls.at(-1)).toBe(`https://app.example.invalid/quote/${f.token}?paid=1`);
   const sent = f.providers.email.sent.length;
   expect((await f.publicPost('completion', { verdict: 'happy' })).status).toBe(200);
   expect(f.providers.email.sent.length).toBe(sent);

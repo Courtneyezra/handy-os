@@ -585,11 +585,20 @@ export async function completeJob(
   db: Database,
   context: BusinessContext,
   input: { jobId: string; by: Actor },
-  deps: { provider: PaymentProvider; pdf: InvoicePdfDelivery; deliver: NoticeDelivery; at?: Date },
+  deps: {
+    provider: PaymentProvider;
+    pdf: InvoicePdfDelivery;
+    deliver: NoticeDelivery;
+    at?: Date;
+    /** Where the customer comes back to once she has paid: her quote page. The provider's own, unless given. */
+    returnUrl?: string;
+  },
 ): Promise<PresentedBalance> {
   const at = deps.at ?? new Date();
   const asking = await withBusiness(db, context, (scope) => balanceToRequest(scope, input.jobId));
-  const payment = asking ? await requestBalancePayment(deps.provider, context, asking) : null;
+  const payment = asking
+    ? await requestBalancePayment(deps.provider, context, { ...asking, returnUrl: deps.returnUrl })
+    : null;
   const presented = await withBusiness(db, context, (scope) =>
     presentBalance(
       scope,
@@ -607,7 +616,7 @@ export async function completeJob(
 async function requestBalancePayment(
   provider: PaymentProvider,
   context: BusinessContext,
-  asking: { invoiceId: string; jobId: string; amountPence: number },
+  asking: { invoiceId: string; jobId: string; amountPence: number; returnUrl?: string },
 ): Promise<ProviderPayment> {
   return provider.requestPayment({
     idempotencyKey: `balance:${asking.invoiceId}:${asking.amountPence}`,
@@ -616,6 +625,7 @@ async function requestBalancePayment(
     currency: 'GBP',
     invoiceId: asking.invoiceId,
     jobId: asking.jobId,
+    ...(asking.returnUrl ? { returnUrl: asking.returnUrl } : {}),
   });
 }
 

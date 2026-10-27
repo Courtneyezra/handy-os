@@ -59,7 +59,7 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await tab('Work').tap();
   await page
     .getByRole('region', { name: 'New offers' })
-    .getByRole('link', { name: /Test job/ })
+    .getByRole('link', { name: /Rehang the back door/ })
     .tap();
   await expect(page.getByRole('region', { name: 'New job offer' })).toBeVisible();
   await expect(
@@ -109,10 +109,12 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
     true,
   );
   await tab('Today').tap();
-  await expect(page.getByText('Test job').first()).toBeVisible();
+  await expect(page.getByText('Rehang the back door').first()).toBeVisible();
   await shot(page, info, 'journey-08-day');
   await tab('Work').tap();
-  const bookedJob = page.getByRole('region', { name: /Booked/ }).getByRole('link', { name: /Test job/ });
+  const bookedJob = page
+    .getByRole('region', { name: /Booked/ })
+    .getByRole('link', { name: /Rehang the back door/ });
   await expect(bookedJob).toBeVisible();
   await shot(page, info, 'journey-09-work-booked');
 
@@ -139,8 +141,9 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await her.getByRole('button', { name: 'I confirm the work is complete' }).tap();
   await her.getByRole('link', { name: /Pay.*balance/ }).tap();
   await her.getByRole('button', { name: 'Pay with fake provider' }).tap();
-  // The balance is asked for without a way back to her quote, so she opens her link again.
-  await her.goto(`/quote/${sent.token}`);
+  // Paid, she comes back to her own quote page, as from the deposit.
+  // The fake provider's form returns to the path it was given.
+  await expect(her).toHaveURL(new RegExp(`/quote/${sent.token}$`));
   await expect(her.getByText('Nothing left to pay.')).toBeVisible();
   await shot(her, info, 'journey-12-balance-paid');
 
@@ -149,7 +152,7 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await expect(
     page
       .getByRole('region', { name: /Done · being paid|Finished work/ })
-      .getByRole('link', { name: /Test job/ }),
+      .getByRole('link', { name: /Rehang the back door/ }),
   ).toBeVisible();
   await shot(page, info, 'journey-13-work-done');
   await her.context().close();

@@ -159,6 +159,7 @@ export {
   businessOfQuoteLinkToken,
   createQuoteLink,
   findQuoteLink,
+  findQuoteLinkForJob,
   loadPriceLock,
   newQuoteLinkToken,
   QuoteNotFoundError,

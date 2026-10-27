@@ -2,11 +2,12 @@
  * Synthetic proof of one handyman's job end to end: a handyman with his own working week, and a job
  * the real matcher offers him. Nobody here is real; the property sits in an invented street in NG5.
  */
+import { randomUUID } from 'node:crypto';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness, type Database } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { routedDayMatch, startOfferChain } from '@handy-os/orchestration';
-import { addTestHandyman, addTestJob, TEST_CENTRE } from '@handy-os/orchestration/testing';
+import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { draftAgentQuote } from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 
@@ -46,12 +47,60 @@ export async function seedHandymanJourney(
         new Date(now.getTime() + 1),
       );
   });
-  const jobId = await addTestJob(db, business, {
-    customerPartyId: business.parties.customer,
-    postcode: 'NG5 1AA',
-    skills: ['door_fitting'],
-    minutes: 150,
-    location: SHERWOOD,
+  // The job as the desk opens it: a placed property and an objective, and no task until it is booked,
+  // so what it needs is read from the draft's lines.
+  const jobId = await withBusiness(db, business, async (scope) => {
+    const { tx, businessId } = scope;
+    const propertyId = randomUUID();
+    await tx.insert(schema.properties).values({
+      id: propertyId,
+      businessId,
+      address: { line1: '9 Example Grove', town: 'Nottingham' },
+      postcode: 'NG5 1AA',
+      dedupeKey: `iphone-journey-${propertyId}`,
+      latitude: SHERWOOD.latitude,
+      longitude: SHERWOOD.longitude,
+    });
+    await appendEvent(scope, {
+      type: 'property.created',
+      actor: fixtures,
+      subjectId: propertyId,
+      payload: {},
+      idempotencyKey: `iphone-journey:property.created:${propertyId}`,
+    });
+    const objectiveId = randomUUID();
+    await tx.insert(schema.objectives).values({
+      id: objectiveId,
+      businessId,
+      title: 'Rehang the back door',
+      requestedByPartyId: business.parties.customer,
+      propertyId,
+    });
+    await appendEvent(scope, {
+      type: 'objective.created',
+      actor: fixtures,
+      subjectId: objectiveId,
+      payload: {},
+      idempotencyKey: `iphone-journey:objective.created:${objectiveId}`,
+    });
+    const id = randomUUID();
+    await tx.insert(schema.jobs).values({
+      id,
+      businessId,
+      objectiveId,
+      propertyId,
+      customerPartyId: business.parties.customer,
+      stage: 'scoping',
+    });
+    await appendEvent(scope, {
+      type: 'job.created',
+      actor: fixtures,
+      subjectId: id,
+      payload: { objectiveId, stage: 'scoping' },
+      idempotencyKey: `iphone-journey:job.created:${id}`,
+      jobId: id,
+    });
+    return id;
   });
   // Drafted as the quote agent drafts it (WP5): priced for the nearest handyman, with the date tiers
   // from config and no route days yet, which her first open asks for.
