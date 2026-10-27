@@ -86,7 +86,7 @@ These are the choices from the prototype review. The variants that were not chos
 | Name on the quote               | The customer sees the handyman's name, with his checks and his rating.                                                                                      |
 | Address                         | Area on the offer. Full address once the job is booked.                                                                                                     |
 | A blocked message               | Stop it, explain it, and he fixes it himself.                                                                                                               |
-| Materials off the list          | See [the quoting rules](packages/quoting/README.md#the-handymans-envelope).                                                          |
+| Materials off the list          | See [the quoting rules](packages/quoting/README.md#the-handymans-envelope).                                                                                 |
 | Who buys materials              | He pays and is repaid with the job.                                                                                                                         |
 | Payout wording                  | See [the money guide](packages/money/README.md#the-balance-invoice) for payout approval and manual payment wording.                                         |
 | Quote link                      | A mini preview image on each link: the price, the jobs, the handyman.                                                                                       |
