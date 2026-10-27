@@ -21,7 +21,7 @@ WebKit in CI is the iPhone proof. `pnpm e2e:iphone:local` is only a local conven
 
 This lane uses Playwright's WebKit engine and iPhone 15 device descriptor. It emulates the mobile viewport, touch input and browser engine; it is not an Apple iOS Simulator or a physical iPhone test.
 
-The test host binds only to loopback, migrates an in-memory PGlite database, seeds both invented businesses, and uses the existing fake identity, messaging, document and payment providers. Photos and receipts go to an in-memory object store. No credentials or production database are read. The separate Vite entry is outside the production web build. The fake payment form settles the existing provider and delivers its signed deposit webhook to the real API.
+The test host binds only to loopback, migrates an in-memory PGlite database, seeds both invented businesses, and uses the existing fake identity, messaging, document and payment providers. Photos and receipts go to an in-memory object store. No credentials or production database are read. The separate Vite entry is outside the production web build. The fake payment form settles the existing provider and delivers its signed deposit or balance webhook to the real API.
 
 For manual preview, the signed-in fixture entry offers a Handyman, Ben and Owner role switcher. It
 changes the fake session and returns to `/`; browser automation hides it. Customer quote and enquiry

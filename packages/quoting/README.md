@@ -306,7 +306,9 @@ recordQuoteClarification  the handyman answers the draft's questions; a redraft 
   Duration edits and both reissues first filter inherited days through the scheduling resolver,
   then enqueue `quote.flex_refresh` in the version transaction. The worker checks every feasible
   day in each non-Priority tier's horizon through `suggest_slots`, including packed work and booked
-  halves; Priority reads live diary capacity on the quote page.
+  halves, excluding Priority's reserved reach for Pick a Day and Flex. The worker and quote page
+  share `priorityReachEnds` (`src/date-tiers.ts`); the [API guide](../../apps/api/README.md) owns
+  the date-choice rules. Relax retains its whole horizon; Priority reads live diary capacity on the quote page.
   `retainQuoteFlexDays` updates only the standing version, once per version, retaining inherited
   date order and route reasons with the planner-verified slots. Standing identity follows lifecycle
   status, including after a newer held edit is declined. Pending refreshes, including those queued
