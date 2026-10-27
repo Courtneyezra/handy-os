@@ -58,27 +58,23 @@ export function isBareYes(text: string | null | undefined): boolean {
   return words.some((word) => YES.has(word)) && words.every((word) => YES.has(word) || BESIDE_YES.has(word));
 }
 
-/** Words that take back or qualify a yes: a message with one of them is never a clear yes. */
-const NOT_YES =
-  /\b(?:no|nope|nah|not|never|stop|stopped|unsubscribe|but|although|though|later|leave|alone|cancel|maybe|if|unless|provided|providing|from|after|when|until|tomorrow|next|once|before|later|assuming)\b|n't\b|\bdont\b/;
+const CONSENT_WORDS = new Set(
+  'yes yeah yep yup sure aye ok okay please do i you we us thanks thank ta cheers for confirming and so want to would like very much keep going carry on continue hearing from go ahead sorry apologies again the confusion that was a mistake my phone meant it is fine'.split(
+    ' ',
+  ),
+);
 
-/**
- * Whether a message is a clear yes to a stop's one question (ruling 277): a bare yes (`isBareYes`),
- * or one that opens with that yes and goes on only to say so in more words ("Yes please, I would
- * very much like to continue. Apologies again for the confusion.", the sweep's live run, 26 Oct
- * 2026, which went unanswered as no yes). Read in code, never by a model; a question, or "no",
- * "not", "but" or "stop" anywhere in it, is not a yes.
- */
 export function isClearYes(text: string | null | undefined): boolean {
-  if (isBareYes(text)) return true;
   const words = wordsOf(text);
-  if ((text ?? '').includes('?') || NOT_YES.test(words.join(' '))) return false;
-  // A yes later in the message counts when it comes with the wish to carry on ("Thank you for
-  // confirming, and I do want to keep going, so yes please.", the live re-play of 27 Oct 2026).
-  return words.some((word) => YES.has(word)) && CARRY_ON.test(words.join(' '));
+  if ((text ?? '').includes('?') || !words.every((word) => CONSENT_WORDS.has(word))) return false;
+  const opening = words.findIndex((word) => !BESIDE_YES.has(word));
+  return (
+    words.join(' ') === 'please do' ||
+    (opening !== -1 && YES.has(words[opening]!)) ||
+    CARRY_ON.test(words.join(' '))
+  );
 }
 
-/** The wish to carry on, which makes a yes anywhere in the message a clear one. */
 const CARRY_ON = /\b(?:keep going|carry on|continue|keep hearing|go ahead)\b/;
 
 const THANKS = new Set([

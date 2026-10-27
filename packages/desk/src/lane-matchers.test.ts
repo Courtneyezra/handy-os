@@ -22,6 +22,13 @@ import {
 
 describe('the belts', () => {
   it.each([
+    'Please cancel',
+    'Cancel this job',
+    'Please cancel the booking. Is there a cancellation fee?',
+    'Is there a cancellation fee? Please cancel the booking.',
+    'Hi, I need to cancel the booking',
+    'Thanks and please cancel my booking',
+    "I don't want to cancel the job. Please call it off",
     'Cancel the job',
     'Cancel my booking please',
     'Please cancel the booking',
@@ -52,6 +59,8 @@ describe('the belts', () => {
     'How much does it cost to cancel the job?',
     'Has someone cancelled the booking?',
     'What happens if I need to cancel?',
+    'I need to cancel if the fee is low',
+    'Please cancel if there is no charge',
     'Can you explain how to cancel the booking?',
   ])('rejects cancellation mentions without an affirmative request: %s', (text) => {
     expect(cancellationMatch(text)).toBeNull();
