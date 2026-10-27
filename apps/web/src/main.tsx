@@ -36,11 +36,12 @@ const quoteToken = quoteTokenOf(window.location.pathname);
 const enquiryBusinessId = enquiryBusinessIdOf(window.location.pathname);
 if (quoteToken) {
   // The quote page loads on its own: its styles and animations never reach the signed-in app.
-  const { QuoteApp } = await import('./quote/QuoteApp');
-  root.render(
-    <StrictMode>
-      <QuoteApp token={quoteToken} search={window.location.search} api={api} />
-    </StrictMode>,
+  void import('./quote/QuoteApp').then(({ QuoteApp }) =>
+    root.render(
+      <StrictMode>
+        <QuoteApp token={quoteToken} search={window.location.search} api={api} />
+      </StrictMode>,
+    ),
   );
 } else if (enquiryBusinessId) {
   root.render(
@@ -49,12 +50,13 @@ if (quoteToken) {
     </StrictMode>,
   );
 } else {
-  const Session = await loadSession();
-  root.render(
-    <StrictMode>
-      <Session>
-        <App api={api} />
-      </Session>
-    </StrictMode>,
+  void loadSession().then((Session) =>
+    root.render(
+      <StrictMode>
+        <Session>
+          <App api={api} />
+        </Session>
+      </StrictMode>,
+    ),
   );
 }

@@ -1,0 +1,20 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { apiOrigin, productionPort } from './addresses';
+// The production web build itself (apps/web/index.html and src/main.tsx, bundled and chunked as
+// deployed), served by vite preview. The dev server never bundles, so a fault that only exists
+// between built chunks shows here and nowhere else in this lane.
+export default defineConfig({
+  root: new URL('../../apps/web', import.meta.url).pathname,
+  plugins: [react()],
+  build: {
+    outDir: new URL('../../node_modules/.cache/handy-e2e-production', import.meta.url).pathname,
+    emptyOutDir: true,
+  },
+  preview: {
+    host: '127.0.0.1',
+    port: productionPort,
+    strictPort: true,
+    proxy: { '/v1': apiOrigin, '/public': apiOrigin },
+  },
+});
