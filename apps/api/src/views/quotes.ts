@@ -110,6 +110,18 @@ export async function quoteForHandyman(
   const rates = await readRates(scope, current);
   const draft = current.status === 'draft';
   const redraft = draft ? redraftOf(current.diff) : null;
+  if (redraft && current.supersedesVersionId) {
+    const previous = await loadQuoteVersion(scope, current.supersedesVersionId);
+    for (const line of current.lines) {
+      const before = previous?.lines.find((old) => old.lineKey === line.lineKey);
+      if (
+        before &&
+        (JSON.stringify(before.assumptions) !== JSON.stringify(line.assumptions) ||
+          JSON.stringify(before.notIncluded) !== JSON.stringify(line.notIncluded))
+      )
+        redraft.lineKeys.add(line.lineKey);
+    }
+  }
   const openQuestions = draft ? openQuestionsOf(current.openQuestions) : [];
   return {
     jobId,

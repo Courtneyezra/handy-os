@@ -305,6 +305,17 @@ describe('the quote agent’s draft', () => {
         text: 'Again',
       }),
     ).rejects.toThrow(/already been answered/);
+    for (const edit of [undefined, { lines: [{ lineKey: 'line-1', minutes: 105 }] }]) {
+      const input = {
+        versionId: v1.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        edit,
+      };
+      await expect(previewQuoteEdit(t.db, seeded.first, input)).rejects.toThrow(QuoteEditRejectedError);
+      await expect(approveOrEditQuote(t.db, seeded.first, input)).rejects.toThrow(QuoteEditRejectedError);
+    }
+    const pending = await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, v1.versionId));
+    expect(pending?.status).toBe('draft');
     const queued = await t.admin<{ dedupe_key: string; payload: unknown }>(
       'select dedupe_key, payload from queue.jobs where business_id = $1 and type = $2',
       [seeded.first.businessId, 'quote.redraft'],

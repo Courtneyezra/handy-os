@@ -2232,7 +2232,7 @@ describe('the handyman’s quote', () => {
     const first = await draftAgentQuote(t.db, seeded.first, {
       jobId,
       pricedForPartyId: handyman,
-      lines: [line, { ...line, lineKey: 'seal', description: 'Re-seal the sink', confidence: 0.9 }],
+      lines: [line, ...['seal', 'assumption', 'excluded'].map((lineKey) => ({ ...line, lineKey }))],
       openQuestions: [
         { question: 'Where exactly is the water coming from?', impact: 'high', field: 'leak_location' },
       ],
@@ -2246,7 +2246,9 @@ describe('the handyman’s quote', () => {
     ]);
     expect(drafted.lines.map((item) => [item.lineKey, item.confidence])).toEqual([
       ['tap', 'low'],
-      ['seal', 'high'],
+      ['seal', 'low'],
+      ['assumption', 'low'],
+      ['excluded', 'low'],
     ]);
     expect(drafted.sentBack).toBeUndefined();
     expect(drafted.redraftOf).toBeUndefined();
@@ -2261,7 +2263,9 @@ describe('the handyman’s quote', () => {
       pricedForPartyId: handyman,
       lines: [
         { ...line, description: 'Replace the leaking flexi connector', minutes: 90, confidence: 0.85 },
-        { ...line, lineKey: 'seal', description: 'Re-seal the sink', confidence: 0.9 },
+        { ...line, lineKey: 'seal' },
+        { ...line, lineKey: 'assumption', assumptions: ['The wall is plasterboard.'] },
+        { ...line, lineKey: 'excluded', notIncluded: ['Wall repairs.'] },
       ],
       openQuestions: [],
       explanation: 'A leaking connector under the sink.',
@@ -2277,6 +2281,8 @@ describe('the handyman’s quote', () => {
     expect(redrafted.lines.map((item) => [item.lineKey, item.changedInRedraft])).toEqual([
       ['tap', true],
       ['seal', false],
+      ['assumption', true],
+      ['excluded', true],
     ]);
   });
 

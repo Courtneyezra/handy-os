@@ -1536,6 +1536,19 @@ export interface ClarificationInput {
   text: string;
 }
 
+async function loadDecisionVersion(scope: BusinessScope, versionId: string) {
+  const version = isUuid(versionId) ? await loadQuoteVersion(scope, versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(versionId);
+  await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)))
+    .for('no key update');
+  const current = await loadQuoteVersion(scope, versionId);
+  if (!current) throw new QuoteVersionNotFoundError(versionId);
+  return current;
+}
+
 /**
  * The assigned handyman (or the operator) sends the draft back with his answer to its open
  * questions: the answer is kept on the draft and the quote agent redrafts from it, as a new version
@@ -1551,8 +1564,7 @@ export async function recordQuoteClarification(
   if (!text || text.length > 2000)
     throw new QuoteEditRejectedError(['The answer needs between 1 and 2000 characters.']);
   return withBusiness(db, context, async (scope) => {
-    const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
-    if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+    const version = await loadDecisionVersion(scope, input.versionId);
     await authorise(scope, input.byPartyId, version.jobId);
     if (version.status !== 'draft') throw new StaleQuoteVersionError(version.id, version.status, 'the draft');
     if (version.clarification) throw new QuoteEditRejectedError(['This draft has already been answered.']);
@@ -2069,10 +2081,11 @@ async function priceEdit(
   input: ApproveOrEditInput,
   heldApproval = false,
 ): Promise<PricedEdit> {
-  const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
-  if (!base) throw new QuoteVersionNotFoundError(input.versionId);
+  const base = await loadDecisionVersion(scope, input.versionId);
   const editor = await authorise(scope, input.byPartyId, base.jobId);
   await assertQuoteScopeCurrent(scope, base);
+  if (base.status === 'draft' && base.clarification != null)
+    throw new QuoteEditRejectedError(['This draft is waiting for a redraft.']);
   if (
     base.status !== 'draft' &&
     base.status !== 'approved' &&
