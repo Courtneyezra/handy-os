@@ -24,8 +24,8 @@ turns:
   media: []
   expect:
     # Ruling 270: a no to the call goes on to photos, asked once (rulings 3, 265); ruling 278: no "we won't call" text.
-    sample: [No worries., 'If you can send a photo of the fan and one of the banister, that helps us price them.']
-    checks: [asks_photo, no_postcode_ask, no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+    sample: [No worries., 'If you can send a quick video of the fan and the banister, talking us through them, that helps us price them.']
+    checks: [asks_video, no_postcode_ask, no_call_offer, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
 - customer: [Here you go]
   media:
   - {kind: photo, describe: "a square white wall extractor fan above a bath, its grille cracked"}

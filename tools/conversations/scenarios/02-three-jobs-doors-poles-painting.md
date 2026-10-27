@@ -29,7 +29,7 @@ Checks: `single_case`; `call_offered`; `no_photo_ask`; `no_postcode_ask`; `no_qu
 > Have you got the doors, poles and paint already?
 > If you can send a quick video talking us through the room, that's best for pricing it.
 
-Checks: `asks_question`; `asks_photo`; `no_call_offer`; `no_postcode_ask`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"` (a declined call gets no confirmation text, ruling 278).
+Checks: `asks_question`; `asks_video`; `no_call_offer`; `no_postcode_ask`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"` (a declined call gets no confirmation text, ruling 278).
 
 **Customer:** yes I have the stuff
 **Customer:** [photo: a living room about 4m by 3m with magnolia walls, a white ceiling and two windows]

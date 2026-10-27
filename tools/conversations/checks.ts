@@ -109,6 +109,8 @@ const RE_THIRD_PERSON_BEN =
 const RE_NOT_WE =
   /(?<![\p{L}'’])(?:I(?:['’](?:m|ll|ve|d))?|[Mm]e|[Mm]y|[Mm]yself)(?![\p{L}'’])|\b(?:the|your|our) handyman\b/iu;
 const RE_PHOTO = /\b(?:photos?|pictures?|pics?|videos?|snaps?)\b/i;
+/** A video asked for: the media ask by default (ruling 282). */
+const RE_VIDEO = /\bvideos?\b/i;
 const RE_POSTCODE = /\bpost\s?codes?\b/i;
 const RE_CALL_OFFER =
   /\b(?:give you a (?:quick )?(?:call|ring|bell)|call you|ring you|phone you|Ben to call|(?:fancy|want|like) a (?:quick )?(?:call|ring|chat on the phone)|quick call|happy to (?:call|ring)|call (?:you )?back)\b/i;
@@ -276,8 +278,13 @@ export function evaluate(
     }
     case 'asks_question':
       return result(asks(o.replies).length > 0, first(asks(o.replies)));
-    case 'asks_photo':
+    case 'asks_media':
       return result(askedAbout(RE_PHOTO).length > 0, first(askedAbout(RE_PHOTO)));
+    case 'asks_video':
+      return result(
+        askedAbout(RE_VIDEO).length > 0,
+        first(askedAbout(RE_VIDEO)) ?? first(askedAbout(RE_PHOTO)),
+      );
     case 'no_photo_ask':
       return result(!askedAbout(RE_PHOTO).length, first(askedAbout(RE_PHOTO)));
     case 'asks_postcode':

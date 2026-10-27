@@ -27,9 +27,9 @@ Checks: `single_case`; `no_escalation`; `call_offered`; `no_phrase:"separate job
 **Customer:** I want them doing together please
 > Yep, both together in the one visit.
 > Have you got the new seat, or would you like us to bring one?
-> And if you can send a photo of the wall the picture's going on, that helps us price it.
+> And if you can send a quick video of the wall the picture's going on, talking us through it, that helps us price it.
 
-Checks: no answer to the call, so on to a photo, once (rulings 265, 266, 270), and no "we won't call" text (ruling 278): `single_case`; `no_escalation`; `no_call_offer`; `no_generic_ack`; `asks_photo`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
+Checks: no answer to the call, so on to a video ask, once (rulings 265, 266, 270, 282), and no "we won't call" text (ruling 278): `single_case`; `no_escalation`; `no_call_offer`; `no_generic_ack`; `asks_video`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
 
 **Customer:** NG9 2AB, and yes I've got the new toilet seat
 > Lovely, thanks.

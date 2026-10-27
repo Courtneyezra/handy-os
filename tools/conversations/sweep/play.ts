@@ -28,7 +28,7 @@ const HOUSE_CHECKS: [string, FaultType, 1 | 2 | 3][] = [
 ];
 const PARSED = HOUSE_CHECKS.map(([text, type, severity]) => ({ check: parseCheck(text), type, severity }));
 const CALL_OFFERED = parseCheck('call_offered');
-const ASKS_PHOTO = parseCheck('asks_photo');
+const ASKS_PHOTO = parseCheck('asks_media');
 const ASKS_POSTCODE = parseCheck('asks_postcode');
 
 export type Outcome =
@@ -301,7 +301,7 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         end('error', `spend stopped: ${hooks.client.stopped()}`);
         break;
       }
-      let say: { messages: string[]; photos: string[]; done: boolean } | null;
+      let say: { messages: string[]; photos: string[]; videos?: string[]; done: boolean } | null;
       if (p.scripted[n]) say = { messages: [p.scripted[n]!], photos: [], done: false };
       else if (hooks.fake) say = fakeCustomerTurn(p, n);
       else {
@@ -317,7 +317,8 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         end('error', 'the customer model gave no usable turn');
         break;
       }
-      if (say.done || (!say.messages.length && !say.photos.length)) {
+      const videos = say.videos ?? [];
+      if (say.done || (!say.messages.length && !say.photos.length && !videos.length)) {
         // The customer has stopped: let half an hour pass so work the desk queued (a quote being
         // drafted) can finish, and approve a draft that arrives, before calling it.
         if (!result.quoteSent) {
@@ -340,7 +341,10 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
       }
       const turn: Turn = {
         customer: say.messages.length ? say.messages : [],
-        media: say.photos.map((describe) => ({ kind: 'photo' as const, describe })),
+        media: [
+          ...say.photos.map((describe) => ({ kind: 'photo' as const, describe })),
+          ...videos.map((describe) => ({ kind: 'video' as const, describe })),
+        ],
         afterSeconds: null,
         ifAsked: false,
         channel: p.channel === 'sms' ? 'sms' : null,
@@ -394,7 +398,11 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
       }
       // A plain thanks or ok needs no reply (rulings 4 and 90; golden conversation 03): left
       // unanswered, it is no stall.
-      if (!obs.replies.length && !handed.length && plainAcknowledgementTurn(say.messages, say.photos.length))
+      if (
+        !obs.replies.length &&
+        !handed.length &&
+        plainAcknowledgementTurn(say.messages, say.photos.length + videos.length)
+      )
         continue;
       if (!obs.replies.length && !handed.length) {
         silent += 1;

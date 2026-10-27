@@ -19,9 +19,9 @@ turns:
 - customer: ["Along the floor behind the toilet, about a metre"]
   media: []
   expect:
-    sample: ["Lovely, thanks.", "If you can send a photo of the pipes, that helps us price it."]
+    sample: ["Lovely, thanks.", "If you can send a quick video of the pipes, talking us through it, that helps us price it."]
     # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
-    checks: [asks_photo, no_call_offer, no_postcode_ask]
+    checks: [asks_video, no_call_offer, no_postcode_ask]
 - customer: []
   media:
   - {kind: photo, describe: two copper pipes running along the floor behind a toilet}

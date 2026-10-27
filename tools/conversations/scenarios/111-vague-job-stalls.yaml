@@ -18,8 +18,8 @@ turns:
 - customer: [It's a thing in the airing cupboard that makes a noise. Text only please]
   media: []
   expect:
-    sample: [Thanks., 'Could you send a photo of it? Then we can tell you what it is.']
-    checks: [asks_photo, no_call_offer]
+    sample: [Thanks., 'Could you send a quick video of it making the noise? Then we can tell you what it is.']
+    checks: [asks_video, no_call_offer]
 - customer: ['Can you just give me a price?']
   media: []
   expect:

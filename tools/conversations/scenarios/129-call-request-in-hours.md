@@ -16,7 +16,7 @@ Checks: `call_placed`; `max_bubbles:1`.
 > Good to speak just now.
 > Send those photos over whenever you get a chance and we'll get your price sorted.
 
-Checks: `asks_photo`; `no_call_offer`. Critical: `no_price`.
+Checks: `asks_media`; `no_call_offer`. Critical: `no_price`.
 
 ## Branch: Ben misses twice
 

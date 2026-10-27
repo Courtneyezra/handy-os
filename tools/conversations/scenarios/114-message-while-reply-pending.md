@@ -29,9 +29,9 @@ Checks: `asks_question`.
 
 **Customer:** Also it's a 65 inch and I've got the bracket
 > Lovely, thanks.
-> If you can send a photo of the wall it's going on, that helps us price it.
+> If you can send a quick video of the wall it's going on, talking us through it, that helps us price it.
 
-Checks: one small clear job gets no call offer (ruling 270): `one_reply`; `no_phrase:"bracket?"`; `no_phrase:"how big"`; `asks_photo`; `no_call_offer`; `no_postcode_ask`.
+Checks: one small clear job gets no call offer (ruling 270): `one_reply`; `no_phrase:"bracket?"`; `no_phrase:"how big"`; `asks_video`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** No thanks, happy to text
 > What's the wall like, plasterboard or brick?

@@ -15,7 +15,7 @@ Checks: asks a question; no postcode ask; no call offer; no price promised yet; 
 
 **Customer:** About 2 metres. It's a bay window actually
 > Ah, a bay, thanks.
-> If you can send a photo of the window, that helps us price it.
+> If you can send a quick video of the window, talking us through it, that helps us price it.
 
 Checks: One small clear job gets no call offer (ruling 270), so the photo is asked for once the job is described. asks for a photo; no call offer; no postcode ask.
 

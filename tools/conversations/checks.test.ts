@@ -94,7 +94,7 @@ it('asks landlord postcodes after scoping and keeps the call offer separate', ()
   const scenario = readScenario(join(SCENARIOS_DIR, '117-landlord-several-properties.yaml'));
   const asks = scenario.turns.map((turn) => allOf(turn).map((check) => check.kind));
   expect(asks.slice(0, 3).every((checks) => checks.includes('no_postcode_ask'))).toBe(true);
-  expect(asks[2]).toContain('asks_photo');
+  expect(asks[2]).toContain('asks_video');
   expect(asks[3]).toContain('asks_postcode');
   expect(asks[4]).toContain('no_postcode_ask');
   expect(asks[1]).toContain('call_offered');
@@ -199,7 +199,12 @@ describe('the check vocabulary', () => {
     const photo = seen([
       "Could you send a quick photo of the wall where the TV's going? It helps me price it right.",
     ]);
-    expect(passes('asks_photo', photo)).toBe(true);
+    expect(passes('asks_media', photo)).toBe(true);
+    // A photo is no video (ruling 282): a video ask is one that names a video.
+    expect(passes('asks_video', photo)).toBe(false);
+    const video = seen(["If you can send a quick video talking us through it, that's best for pricing it."]);
+    expect(passes('asks_video', video)).toBe(true);
+    expect(passes('asks_media', video)).toBe(true);
     expect(passes('asks_question', photo)).toBe(true);
     expect(passes('no_postcode_ask', photo)).toBe(true);
     expect(passes('no_photo_ask', seen(['No problem at all.', 'How big is the TV, roughly?']))).toBe(true);

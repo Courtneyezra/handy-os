@@ -21,7 +21,7 @@ postcode ask; nothing the page answers is asked (size, height, dimensions, which
 
 **Customer:** Brick I think. I've already got it, it's still in the boxes
 > Lovely, brick's easy to fix into.
-> If you can send a photo of where it's going, that helps us price it.
+> If you can send a quick video of where it's going, talking us through it, that helps us price it.
 
 Checks: one small, clear job gets no call offer and goes straight to photos (rulings 270, 265): no call
 offer; asks for a photo; attached to the open case; at most one question; the size, weight and box

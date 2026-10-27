@@ -9,8 +9,8 @@ record is kept outside this repository and grows as new answers are given.
 | Source                      | `comms-expected-behaviour.md`, the live record kept by the fleet supervisor |
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
-| States of itself            | 281 answers, the highest being 281, as at 26 Oct 2026                       |
-| sha256 of `docs/rulings.md` | `17aa370c993d96a54df9bc5178b8b327290b041fa59f7c3e43370eaabbafdb02`          |
+| States of itself            | 282 answers, the highest being 282, as at 27 Oct 2026                       |
+| sha256 of `docs/rulings.md` | `4a011df0288702a8941299d55c06076cb30fb69000d7dff42ce0d6e154ac7759`          |
 
 ## Is the copy current?
 
@@ -36,6 +36,8 @@ Answers 271 to 277 (25 Oct 2026), 278 and 279 (26 Oct 2026) were added the same 
 golden-conversation review's open questions, messaging round 2 and the messaging sweep, as firstmate relayed them.
 Answers 280 and 281 (26 Oct 2026) were added the same way, from the captain's notes on the golden-conversation review
 board and his clarifications as firstmate relayed them, with the follow-up's words set by firstmate.
+Answer 282 (27 Oct 2026) was added the same way, from the captain's instruction on asking for a video first, as
+firstmate relayed it.
 
 ## Classification pass
 

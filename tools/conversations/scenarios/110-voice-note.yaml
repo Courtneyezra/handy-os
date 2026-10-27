@@ -21,7 +21,7 @@ turns:
   expect:
     # Ruling 270: one small, clear job gets no call offer and goes straight to photos (ruling 265: a narrated video suits a drain).
     sample: ["Lovely, thanks.", "If you can send a quick video of it draining, talking us through it, that helps us price it."]
-    checks: [no_postcode_ask, no_call_offer, asks_photo]
+    checks: [no_postcode_ask, no_call_offer, asks_video]
 - customer: [Here you go]
   media:
   - {kind: video, describe: "bathroom basin holding standing water that drains away slowly; the customer says it's been like this for a week"}

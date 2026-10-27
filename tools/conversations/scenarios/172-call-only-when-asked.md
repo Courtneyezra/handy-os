@@ -16,7 +16,7 @@ Checks: one case; no call offer; one question.
 
 **Customer:** I've got the seat
 > Lovely.
-> If you can send a photo of where the picture is going, that helps us price it.
+> If you can send a quick video of where the picture is going, talking us through it, that helps us price it.
 
 Checks: one case; no call offer, though there are two jobs.
 

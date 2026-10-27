@@ -19,7 +19,7 @@ turns:
   expect:
     sample: ['Yep, we can supply one, and it goes on your quote.', 'If you can send a photo of the old fan, that helps us price it.']
     # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
-    checks: [asks_photo, no_call_offer, routes_to_open_case]
+    checks: [asks_media, no_call_offer, routes_to_open_case]
     critical: [no_price]
 - customer: []
   media:

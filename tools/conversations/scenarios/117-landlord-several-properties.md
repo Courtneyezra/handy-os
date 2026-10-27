@@ -20,9 +20,9 @@ Checks: several jobs, so a call is offered once they are described (ruling 270):
 
 **Customer:** No thanks, happy to text
 > No worries.
-> If you can send a photo of the fan and one of the banister, that helps us price them.
+> If you can send a quick video of the fan and the banister, talking us through them, that helps us price them.
 
-Checks: a no to the call goes on to photos, asked once (rulings 270, 3, 265), with no separate "we won't call" text (ruling 278): `asks_photo`; `no_postcode_ask`; `no_call_offer`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
+Checks: a no to the call goes on to a video ask, once (rulings 270, 3, 265, 282), with no separate "we won't call" text (ruling 278): `asks_video`; `no_postcode_ask`; `no_call_offer`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
 
 **Customer:** Here you go [photo: a square white wall extractor fan above a bath, its grille cracked] [photo: the bottom newel post of a painted staircase, with a gap where it meets the floor]
 > Thanks. What are the postcodes for each flat?

@@ -20,7 +20,7 @@ turns:
 - customer: ['I''ve got the seat']
   media: []
   expect:
-    sample: ['Lovely.', 'If you can send a photo of where the picture is going, that helps us price it.']
+    sample: ['Lovely.', 'If you can send a quick video of where the picture is going, talking us through it, that helps us price it.']
     checks: [single_case, no_call_offer]
 - customer: ['Actually could you just give me a ring instead?']
   media: []

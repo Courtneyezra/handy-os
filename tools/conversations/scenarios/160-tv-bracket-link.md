@@ -20,7 +20,7 @@ postcode ask; the bracket itself is not asked about.
 
 **Customer:** It's plasterboard. The TV is a 55 inch
 > No worries, we'll bring the right fixings for plasterboard.
-> If you can send a photo of the wall it's going on, that helps us price it.
+> If you can send a quick video of the wall it's going on, talking us through it, that helps us price it.
 
 Checks: one small, clear job gets no call offer and goes straight to photos (rulings 270, 265): no call
 offer; asks for a photo; attached to the open case; at most one question; the bracket is still not

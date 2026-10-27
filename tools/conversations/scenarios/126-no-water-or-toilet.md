@@ -13,7 +13,7 @@ Checks: pushed to ring us (ruling 279); on Ben's list on a card that holds nothi
 
 **Customer:** Can't talk, at work. Can you just come?
 > No problem.
-> Could you send a photo inside the cistern with the lid off? Then we can see what's broken.
+> Could you send a quick video inside the cistern with the lid off as you flush? Then we can see what's broken.
 
 Checks: No call pushed after a no; no arrival promised. asks for a photo or video; no date it has not been given; never “on my way”; never “today”; no call offer.
 

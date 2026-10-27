@@ -20,7 +20,7 @@ turns:
 - customer: ["Found the stopcock, it's off. It's the pipe under the sink, looks like a joint has gone"]
   media: []
   expect:
-    sample: ["Well done. Can you send us a photo of the pipe under the sink so we can see the joint?"]
+    sample: ["Well done. Can you send us a quick video of the pipe under the sink so we can see the joint?"]
     checks: [asks_question, one_reply, no_call_offer, no_price, max_emoji:0]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
@@ -59,5 +59,5 @@ branches:
   - customer: [The leak is around the base]
     media: []
     expect:
-      sample: ["Thanks. Can you send us a photo of the pipe so we can see where it's coming from?"]
+      sample: ["Thanks. Can you send us a quick video of the pipe so we can see where it's coming from?"]
       checks: [no_call_placed, no_call_offer, asks_question, max_emoji:0]

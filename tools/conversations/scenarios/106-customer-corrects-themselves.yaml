@@ -23,9 +23,9 @@ turns:
 - customer: [90cm each]
   media: []
   expect:
-    sample: ["Lovely, thanks.", "If you can send a photo of the wall they're going on, that helps us price it."]
+    sample: ["Lovely, thanks.", "If you can send a quick video of the wall they're going on, talking us through it, that helps us price it."]
     # Rulings 265 and 270: one small clear job gets no call offer and goes to the media ask, once it is described.
-    checks: [asks_photo, no_call_offer, no_postcode_ask]
+    checks: [asks_video, no_call_offer, no_postcode_ask]
 - customer: []
   media:
   - {kind: photo, describe: 'a plain painted brick wall in a living room above a sofa, a light switch to one side'}

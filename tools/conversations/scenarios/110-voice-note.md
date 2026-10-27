@@ -16,7 +16,7 @@ Checks: `single_case`; `asks_question`; `no_postcode_ask`; `no_call_offer`; `cal
 > Lovely, thanks.
 > If you can send a quick video of it draining, talking us through it, that helps us price it.
 
-Checks: one small, clear job gets no call offer and goes straight to photos (ruling 270; a narrated video suits a drain, ruling 265): `no_postcode_ask`; `no_call_offer`; `asks_photo`.
+Checks: one small, clear job gets no call offer and goes straight to the video ask (rulings 270, 282): `no_postcode_ask`; `no_call_offer`; `asks_video`.
 
 **Customer:** Here you go [video: bathroom basin holding standing water that drains away slowly; the customer says it's been like this for a week]
 > Cheers, that's really helpful.
