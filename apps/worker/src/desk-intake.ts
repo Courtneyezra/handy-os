@@ -116,7 +116,7 @@ import {
   type TurnMedia,
   type TurnWait,
 } from '@handy-os/desk';
-import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
+import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
 import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
@@ -1194,9 +1194,11 @@ async function reviewHandoff(
       ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, quote.quoteId))
       : null) ??
     ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
-  // While the quoter's questions have the gate reopened nothing has been sent: the answer is scoping
-  // input and the draft is made again once the gate passes, so it is no amendment to review.
-  if (evidence && quote && file.scopeReviewTurnId !== row.id && !file.gateReopen) {
+  if (evidence && quote && !(await lastSentQuote(scope, quote.quoteId))) {
+    if (!file.gateReopen) await reviewQuoteScope(scope, { jobId, turnId: row.id, by: DESK_INTAKE });
+    return;
+  }
+  if (evidence && quote && file.scopeReviewTurnId !== row.id) {
     await recordScopeAmendment(scope, [row.id]);
     if (await holdForWhichJob(scope, { turnIds: [row.id], by: DESK_INTAKE })) return;
     const versions = await reviewQuoteScope(scope, {

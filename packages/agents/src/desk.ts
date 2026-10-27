@@ -368,11 +368,6 @@ export interface DeskDeps extends CaseFileDeps {
   ) => Promise<void>;
   /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
   scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
-  /**
-   * The quote on this file's job, by id, when the file carries no reference to one: a quote the desk
-   * did not draft itself. Unset, only the file's own reference counts. A scope review is opened only
-   * against a quote; before one exists an amendment is scoping input.
-   */
   quoteOf?: (file: CaseFile) => Promise<string | null>;
   /** Persist the price exception before telling the customer Ben has it. */
   recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
@@ -1278,17 +1273,8 @@ export class Desk implements DeskLike {
         this.log(`lead agent: the nudge schedule was not cancelled (${messageOf(error)})`),
       );
     let scopeHoldId: string | null = null;
-    // A scope review weighs a change against a quote. Before a quote exists there is nothing to
-    // amend: a correction ("two shelves not three") is scoping input, answered like any other turn.
-    // So is an answer while the quoter's questions have the gate reopened: nothing has been sent,
-    // and the draft is made again once the gate passes (s004, s054).
     let standingQuote: Promise<string | null> | undefined;
-    const quoteToAmend = () =>
-      (standingQuote ??= file.gateReopen
-        ? Promise.resolve(null)
-        : file.job.quoteRef
-          ? Promise.resolve(file.job.quoteRef)
-          : (this.deps.quoteOf?.(file) ?? Promise.resolve(null)));
+    const quoteToAmend = () => (standingQuote ??= this.deps.quoteOf?.(file) ?? Promise.resolve(null));
     const reviewAmendment = async (quoteRef: string, pendingOnly = false, clarify = false) => {
       scopeHoldId = (await this.deps.holdScopeAmendment?.(file, turn)) ?? null;
       if (scopeHoldId) {

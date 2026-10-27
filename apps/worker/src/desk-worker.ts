@@ -57,7 +57,7 @@ import {
   type EnquiryLocation,
   pickLineText,
 } from '@handy-os/desk';
-import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
+import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
@@ -167,7 +167,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           .select({ id: schema.quotes.id })
           .from(schema.quotes)
           .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, stored.jobId)));
-        return quote?.id ?? null;
+        return quote && (await lastSentQuote(scope, quote.id)) ? quote.id : null;
       }),
     reviewCustomerMedia: true,
     finishScopeRead: (file, turn, route) =>

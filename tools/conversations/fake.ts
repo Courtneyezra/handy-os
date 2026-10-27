@@ -28,7 +28,7 @@ import {
   type AgentMessage,
   type ModelClient,
 } from '@handy-os/agents';
-import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
+import { FakeModelClient, composerWrites, routerReading, callRepliesRead } from '@handy-os/agents/testing';
 import { qualifiedStop } from '@handy-os/comms';
 import { RE_BUSINESS_CLAIM, isQuestion, regulatedMatch, sentencesOf } from '@handy-os/desk';
 import { createFakeModel } from '@handy-os/quoting/testing';
@@ -472,7 +472,7 @@ export function scriptedClient(scenario?: Scenario): {
   };
 
   const fake = new FakeModelClient({
-    router: (call) =>
+    router: callRepliesRead({}, (call) =>
       call.system === CASE_ROUTER_SYSTEM
         ? caseReading(call.user, expect)
         : call.system === JUDGE_SYSTEM
@@ -480,6 +480,7 @@ export function scriptedClient(scenario?: Scenario): {
           : call.system === COMMUNICATION_SYSTEM
             ? communicationReading(call.user, expect)
             : turnReading(call.user),
+    ),
     lead,
     specialist: (call) => {
       if (call.system === EXTRACTION_SYSTEM)

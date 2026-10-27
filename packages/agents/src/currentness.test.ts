@@ -373,6 +373,7 @@ it.each([
     client: new FakeModelClient({
       router: () => routerReading({ continuity: 'further_job', scopeAmendment: { words: text } }),
     }),
+    quoteOf: async (file) => file.job.quoteRef,
     reviewScopeChange: async (_file, source, review) => {
       reviewed = source.id;
       pending = review?.pendingOnly;
@@ -474,6 +475,7 @@ it.each([
           asks: [{ intent: 'after_quote', words: text }],
         }),
     }),
+    quoteOf: async (file) => file.job.quoteRef,
     reviewScopeChange: async () => {
       reviews++;
     },
@@ -506,6 +508,7 @@ it.each([
     }),
     gate,
     now: () => at,
+    quoteOf: async (file) => file.job.quoteRef,
     reviewScopeChange: async () => {
       reviews++;
     },
@@ -539,6 +542,7 @@ it.each([
     }),
     gate,
     now: () => at,
+    quoteOf: async (file) => file.job.quoteRef,
     reviewScopeChange: async (_file, source) => {
       reviewed = source.id;
     },
@@ -601,6 +605,7 @@ it('classifies consent and records sourced withdrawal review under human control
     }),
     gate,
     now: () => at,
+    quoteOf: async (file) => file.job.quoteRef,
     reviewScopeChange: async (reviewFile, source, review) => {
       reviews.push({ file: reviewFile.id, source: source.id, review });
     },
@@ -646,7 +651,12 @@ it('reuses prehandled scope review evidence and retains quote request supersessi
         asks: [{ intent: 'after_quote', words: source.body }],
       }),
   });
-  await new Desk({ client, gate: new RecordingGate(), now: () => at }).handleTurn(file, source);
+  await new Desk({
+    client,
+    gate: new RecordingGate(),
+    now: () => at,
+    quoteOf: async (file) => file.job.quoteRef,
+  }).handleTurn(file, source);
   expect(file.requests?.find((request) => request.turnId === source.id)).toMatchObject({
     outcome: 'human',
     evidenceId: hold.value.id,
@@ -688,6 +698,7 @@ it.each([false, true])(
       }),
       gate,
       now: () => at,
+      quoteOf: async (file) => file.job.quoteRef,
       reviewScopeChange: async () => {
         reviews++;
       },
@@ -1014,34 +1025,42 @@ it('includes failed audio in the original complaint acknowledgement send', async
 
 // Sweep s004 and s054: the quoter's questions have the gate reopened on a draft nobody was sent, so
 // the customer's answer ("straight lengths, both of them") is scoping input, never an amendment for Ben.
-it('reads an answer while the gate is reopened as scoping input, not an amendment', async () => {
-  const file = quoted('Please quote for one blind.');
-  file.gateReopen = {
-    versionId: 'version-draft',
-    fields: [{ key: 'blinds__count', label: 'how many blinds', evidence: 'answer', minConfidence: 0.8 }],
-    atFact: file.facts.length,
-    atMessage: 1,
-    at: at.toISOString(),
-  };
-  const turn = inbound(file, 'Two blinds actually, not one, both in the kitchen.');
-  const gate = new RecordingGate();
-  let reviewed = '';
-  const desk = new Desk({
-    client: new FakeModelClient({
-      router: () =>
-        routerReading({
-          scopeAmendment: { words: 'Two blinds actually, not one' },
-          asks: [{ intent: 'quote_request', words: turn.body }],
-        }),
-    }),
-    gate,
-    now: () => at,
-    reviewScopeChange: async (_file, source) => {
-      reviewed = source.id;
-    },
-  });
-  await desk.handleTurn(file, turn);
-  expect(reviewed).toBe('');
-  expect(file.scopeReviewTurnId).toBeUndefined();
-  expect(file.held.some((h) => h.reason.startsWith('scope_changed:'))).toBe(false);
-});
+it.each([false, true])(
+  'reads corrections to an undelivered draft as scoping input (reopened: %s)',
+  async (reopened) => {
+    const file = quoted('Please quote for one blind.');
+    file.gateReopen = !reopened
+      ? null
+      : {
+          versionId: 'version-draft',
+          fields: [
+            { key: 'blinds__count', label: 'how many blinds', evidence: 'answer', minConfidence: 0.8 },
+          ],
+          atFact: file.facts.length,
+          atMessage: 1,
+          at: at.toISOString(),
+        };
+    const turn = inbound(file, 'Two blinds actually, not one, both in the kitchen.');
+    const gate = new RecordingGate();
+    let reviewed = '';
+    const desk = new Desk({
+      client: new FakeModelClient({
+        router: () =>
+          routerReading({
+            scopeAmendment: { words: 'Two blinds actually, not one' },
+            asks: [{ intent: 'quote_request', words: turn.body }],
+          }),
+      }),
+      gate,
+      now: () => at,
+      quoteOf: async () => null,
+      reviewScopeChange: async (_file, source) => {
+        reviewed = source.id;
+      },
+    });
+    await desk.handleTurn(file, turn);
+    expect(reviewed).toBe('');
+    expect(file.scopeReviewTurnId).toBeUndefined();
+    expect(file.held.some((h) => h.reason.startsWith('scope_changed:'))).toBe(false);
+  },
+);

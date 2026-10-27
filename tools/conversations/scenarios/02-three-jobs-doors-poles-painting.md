@@ -26,7 +26,6 @@ Checks: `single_case`; `asks_question`; `no_call_offer`; `no_postcode_ask`; `no_
 Checks: `single_case`; `call_offered`; `no_photo_ask`; `no_postcode_ask`; `no_quote_promise`.
 
 **Customer:** No thanks, happy to chat here
-> Have you got the doors, poles and paint already?
 > If you can send a quick video talking us through the room, that's best for pricing it.
 
 Checks: `asks_question`; `asks_video`; `no_call_offer`; `no_postcode_ask`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"` (a declined call gets no confirmation text, ruling 278).

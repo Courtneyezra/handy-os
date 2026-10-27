@@ -855,18 +855,29 @@ const updateBrief: LeadToolDef<{
     const unlisted = (key: string, value: BriefValue) =>
       value !== NOT_KNOWN &&
       rules.find((field) => field.key === key)?.values?.includes(String(value)) === false;
-    // Not known is only for a detail asked and reminded without an answer (ruling 3: never insist),
-    // once the question budget is spent, or for a field the quoter's questions put back: either is a
-    // detail the handyman checks on arrival, never Ben's (the sweep, 27 Oct 2026: s034, s036, s047).
     const reopenedKeys = new Set(ctx.leadCase.brief.reopened?.fields.map((f) => f.key));
     if (
-      args.fields.some((f) => f.value === NOT_KNOWN && !reopenedKeys.has(f.key)) &&
+      args.fields.some((f) => {
+        if (f.value !== NOT_KNOWN || reopenedKeys.has(f.key)) return false;
+        const source = ctx.leadCase.thread.find((m) => m.n === f.evidence_message);
+        const words = contentWords(f.key.replace(/__\d+$/, '').replaceAll('_', ' '));
+        return !(
+          source &&
+          source.from !== 'agent' &&
+          ctx.leadCase.thread.some(
+            (m) =>
+              m.from === 'agent' &&
+              m.n < source.n &&
+              questionsIn(m.text).some((q) => [...words].some((word) => contentWords(q).has(word))),
+          )
+        );
+      }) &&
       !letGoQuestions(ctx.leadCase).length &&
       !questionAfterPostcode(ctx.leadCase)?.answered &&
       ctx.leadCase.questionsAsked < caseQuestionBudget(ctx.leadCase, ctx.config)
     )
       return refuse(
-        `"${NOT_KNOWN}" is recorded only for a detail you asked and reminded them of, which they still did not give; ask it, or remind them once`,
+        `"${NOT_KNOWN}" is recorded only for a detail you asked about which they explicitly cannot answer, or asked and reminded them of; ask it, or remind them once`,
       );
     // The quoter's questions put their fields back on the gate: their answers are fields of the brief.
     const allowed = briefFieldKeys(
@@ -1313,11 +1324,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'several jobs get the call first (ruling 270): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
       );
-    // A photo ask is the customer's second thing to do: beside it, one question that asks one thing.
-    if (media && questions.length >= MAX_QUESTIONS_PER_REPLY)
-      return refuse(
-        'a photo or video ask goes beside one short question at most: ask the most useful one, and the rest once they have answered',
-      );
+    if (media && questions.some((q) => !RE_MEDIA_ASK.test(q)))
+      return refuse('a photo or video ask goes on its own, never beside another question');
     const mediaAsks = mediaAsksIn(c.thread);
     // Never in the first reply (rulings 265, 282): the one media ask follows the job's description,
     // so the first reply asks the one question that matters (the live golden 03, 27 Oct 2026: "How
@@ -1351,7 +1359,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     if (media && mediaAsks === 1 && (!evidenceAskSpent(c) || scopingStillNeeded(c).length))
       return refuse(
-        'remind them about the photo at most once, in the reply that asks for the postcode once scoping needs nothing else and no photo came',
+        'remind them about the photo at most once, on its own, once scoping needs nothing else and no photo came',
       );
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
@@ -1395,7 +1403,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     // Asked plainly and on its own: a first photo ask beside it says the job is still being found out
     // (the live sweep, 26 Oct 2026: "If you can send a photo ..." then "What's the postcode for the job?").
-    if (postcodeAsk && (scoped.length > 1 || (media && !mediaAsks)))
+    if (postcodeAsk && scoped.length > 1)
       return refuse(
         `"${postcodeAsk}": ask for the postcode plainly and on its own, once the job is understood: no other question and no first photo or video ask beside it; ask for the photo now and the postcode once they have replied`,
       );
@@ -1555,7 +1563,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
                 ? `. The question budget is spent: record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
                 : c.brief.reopened?.fields.length
                   ? `. Those are the quoter's questions: ask the one that matters most, once; one the customer has already said they cannot tell, record as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
-                  : ''
+                  : `. If they explicitly cannot answer a field you already asked about, record it as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready`
           }`,
         );
       const words = (value: unknown) => typeof value === 'string' && value.trim() !== '';

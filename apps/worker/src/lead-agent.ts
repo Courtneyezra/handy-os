@@ -61,11 +61,11 @@ import {
   loadPriceLock,
   loadQuoteForJob,
   loadQuoteVersion,
-  quoteLinkWasSent,
+  lastSentQuote,
   quoteLink,
 } from '@handy-os/quoting';
 import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
-import { and, eq, gt, gte, isNull, isNotNull, inArray, count, desc, or, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
   type LeadNudgeDue,
@@ -98,25 +98,6 @@ function syncOnce(db: Database, context: BusinessContext): Promise<void> {
     byBusiness.set(context.businessId, done);
   }
   return done;
-}
-
-async function lastSentQuote(scope: BusinessScope, quoteId: string) {
-  const versions = await scope.tx
-    .select({ id: schema.quoteVersions.id })
-    .from(schema.quoteVersions)
-    .where(
-      and(
-        eq(schema.quoteVersions.businessId, scope.businessId),
-        eq(schema.quoteVersions.quoteId, quoteId),
-        isNotNull(schema.quoteVersions.approvedAt),
-        isNotNull(schema.quoteVersions.approvedBy),
-        inArray(schema.quoteVersions.status, ['approved', 'superseded']),
-      ),
-    )
-    .orderBy(desc(schema.quoteVersions.versionNo));
-  for (const version of versions)
-    if (await quoteLinkWasSent(scope, version.id)) return loadQuoteVersion(scope, version.id);
-  return null;
 }
 
 /** The case's quote, read back as the agent may say it: lines, total and deposit; figures are read, never written. */

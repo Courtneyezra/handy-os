@@ -197,7 +197,20 @@ export async function projectEnquiry(
     input.file.scopeReviewTurnId &&
     Array.isArray(reviewedSources) &&
     reviewedSources.includes(input.file.scopeReviewTurnId);
-  const work = input.file.job.quoteRef && !reviewed ? undefined : input.lines;
+  const [currentQuote] = input.file.job.quoteRef
+    ? await scope.tx
+        .select({ id: schema.quoteVersions.id })
+        .from(schema.quoteVersions)
+        .where(
+          and(
+            eq(schema.quoteVersions.businessId, scope.businessId),
+            eq(schema.quoteVersions.quoteId, input.file.job.quoteRef),
+            eq(schema.quoteVersions.scopeVersion, job.scopeVersion),
+          ),
+        )
+        .limit(1)
+    : [];
+  const work = currentQuote && !reviewed ? undefined : input.lines;
   const title = work?.length
     ? work.map((line) => line.title).join('; ')
     : objective!.title === 'New enquiry'

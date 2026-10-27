@@ -415,3 +415,61 @@ it('rejects a pricing result when the authoritative scope changes while the mode
     ]),
   ).toHaveLength(0);
 });
+
+it('keeps a reopened undelivered draft unavailable for handyman approval', async () => {
+  const { openConversation } = await import('@handy-os/desk/testing');
+  const { createCaseFile, hasPendingQuoteInput } = await import('@handy-os/desk');
+  const { approveOrEditQuote } = await import('@handy-os/quoting');
+  const jobId = await newJob(seeded.first);
+  const drafted = await draftScopedQuote(
+    t.db,
+    seeded.first,
+    {
+      jobId,
+      lines: [{ lineId: 'line_1', title: 'Fit one blind', category: 'curtain_blinds' }],
+    },
+    {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', {
+          lines: [{ lineIndex: 0, time: { minutes: 40, confidence: 'high' }, materials: [] }],
+        });
+      }),
+      retryDelayMs: 0,
+    },
+  );
+  expect(
+    await withBusiness(t.db, seeded.first, (scope) => hasPendingQuoteInput(scope, jobId, drafted.versionId)),
+  ).toBe(false);
+  const { file } = openConversation(
+    { personId: seeded.first.parties.customer, text: 'Two blinds actually, not one.' },
+    { newId: () => randomUUID() },
+  );
+  file.stage = 'scoping';
+  file.gateReopen = {
+    versionId: drafted.versionId,
+    fields: [{ key: 'count', label: 'how many blinds', evidence: 'answer', minConfidence: 0.9 }],
+    atFact: 0,
+    atMessage: 1,
+    at: new Date().toISOString(),
+  };
+  await withBusiness(t.db, seeded.first, (scope) =>
+    createCaseFile(scope, {
+      file,
+      conversationId: seeded.first.conversationId,
+      partyId: seeded.first.parties.customer,
+      jobId,
+      by: TEST,
+    }),
+  );
+  expect(
+    await withBusiness(t.db, seeded.first, (scope) => hasPendingQuoteInput(scope, jobId, drafted.versionId)),
+  ).toBe(true);
+  await expect(
+    approveOrEditQuote(t.db, seeded.first, {
+      versionId: drafted.versionId,
+      byPartyId: seeded.first.parties.contractor,
+      edit: { lines: [] },
+    }),
+  ).rejects.toThrow(/current scope/);
+});

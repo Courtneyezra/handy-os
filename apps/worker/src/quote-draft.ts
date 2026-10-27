@@ -166,12 +166,17 @@ export async function storedScopedQuote(
   context: BusinessContext,
   input: { jobId: string; gate?: DraftInput['gate'] },
 ): Promise<DraftedLines | null> {
-  const stored = await withBusiness(db, context, (scope) =>
-    storedAgentDraft(scope, {
+  const stored = await withBusiness(db, context, async (scope) => {
+    const [job] = await scope.tx
+      .select({ scopeVersion: schema.jobs.scopeVersion })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, input.jobId)));
+    if (!job) return null;
+    return storedAgentDraft(scope, {
       jobId: input.jobId,
-      attemptKey: agentDraftAttemptKey(input.jobId, input.gate?.redraftOf),
-    }),
-  );
+      attemptKey: agentDraftAttemptKey(input.jobId, input.gate?.redraftOf, job.scopeVersion),
+    });
+  });
   return stored ? readDraft(db, context, { ...stored, estimatorFailed: null }, !!input.gate) : null;
 }
 

@@ -103,7 +103,13 @@ export {
   type ModelTask,
   type StructuredRequest,
 } from './model';
-export { deliverApprovedQuote, quoteLinkWasSent, quoteLink, type DeliverQuoteInput } from './deliver-quote';
+export {
+  deliverApprovedQuote,
+  quoteLinkWasSent,
+  lastSentQuote,
+  quoteLink,
+  type DeliverQuoteInput,
+} from './deliver-quote';
 export {
   acceptOfferedQuote,
   acceptOfferedWithin,

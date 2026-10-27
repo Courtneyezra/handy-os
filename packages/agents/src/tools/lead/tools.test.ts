@@ -584,7 +584,7 @@ describe('the guards', () => {
 
   // The live sweep, 26 Oct 2026: two questions in one reply, a photo ask beside two more, and the
   // postcode asked beside a first photo ask.
-  it('asks one question a reply, a photo ask beside one at most, and the postcode on its own', async () => {
+  it('asks one question a reply and keeps media requests and the postcode on their own', async () => {
     const ask = async (text: string, c: LeadCase = underway()) =>
       (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c))).refused;
     expect(
@@ -595,17 +595,18 @@ describe('the guards', () => {
       await ask(
         'If you can send a photo of the tap, that helps us price it.\n\nIs it a mixer, and is it leaking at the base?',
       ),
-    ).toMatch(/a photo or video ask goes beside one short question at most/);
+    ).toMatch(/a photo or video ask goes on its own/);
     expect(
       await ask('If you can send a photo of the tap, that helps us price it.\n\nIs it a mixer tap?'),
-    ).toBeUndefined();
+    ).toMatch(/a photo or video ask goes on its own/);
+    expect(await ask('Could you send a photo of the tap?')).toBeUndefined();
     const scoped = underway('The kitchen tap drips, it is a mixer and I have the new one');
     expect(
       await ask(
         "Lovely. If you can send a photo of the tap, that helps us price it.\n\nWhat's the postcode for the job?",
         scoped,
       ),
-    ).toMatch(/ask for the postcode plainly and on its own/);
+    ).toMatch(/a photo or video ask goes on its own/);
     expect(await ask("Lovely, thanks.\n\nWhat's the postcode for the job?", scoped)).toBeUndefined();
   });
 
@@ -1224,10 +1225,28 @@ describe('the guards', () => {
     expect(ctx.state.reply?.text.split('\n\n')).toHaveLength(2);
     expect(
       (await send("If you can send a quick video of the room, that's best for pricing it.")).refused,
-    ).toBeUndefined();
+    ).toMatch(/a photo or video ask goes on its own/);
+    expect(ctx.state.reply?.text.split('\n\n')).toHaveLength(2);
+    expect((await send('Thanks for explaining.')).refused).toBeUndefined();
     const fourth = await send('Is the wall above the windows plasterboard or brick?');
     expect(fourth.refused).toMatch(/at most 3 bubbles and yours already has 3: stop calling tools/);
     expect(ctx.state.reply?.text.split('\n\n')).toHaveLength(3);
+    const mediaOnly = toolContext(underway());
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          { text: 'Could you send a photo of the tap?', template: null },
+          ALL,
+          mediaOnly,
+        )
+      ).refused,
+    ).toBeUndefined();
+    expect(
+      (await runLeadTool('send_message', { text: 'Is it a mixer tap?', template: null }, ALL, mediaOnly))
+        .refused,
+    ).toMatch(/second question/);
+    expect(mediaOnly.state.reply?.text).toBe('Could you send a photo of the tap?');
     // A joined bubble meets every guard the whole reply does.
     const asking = toolContext();
     await runLeadTool('send_message', { text: 'Is it a mixer tap?', template: null }, ALL, asking);
@@ -2578,7 +2597,7 @@ describe('the one photo ask', () => {
     expect((await send('Cheers. Is there anywhere to park outside?')).refused).toBeUndefined();
   });
 
-  it('allows one reminder, only in the reply that asks for the postcode once scoping is done', async () => {
+  it('allows one reminder on its own once scoping is done', async () => {
     const fence = (
       lines: [LeadCase['thread'][number]['from'], string][],
       fields: LeadCase['brief']['fields'],
@@ -2602,17 +2621,14 @@ describe('the one photo ask', () => {
       ['agent', ask],
       ['customer', 'Its a standard install, there is a side gate'],
     ];
-    const reminder =
-      "If you get a chance to send that photo of the posts, it'll help confirm the price.\n\nWhat's your postcode?";
+    const reminder = "If you get a chance to send that photo of the posts, it'll help confirm the price.";
     const send = (ctx: ReturnType<typeof toolContext>) =>
       runLeadTool('send_message', { text: reminder, template: null }, ALL, ctx);
     expect((await send(fence(said, scoped))).refused).toBeUndefined();
     // Something else is still to be scoped: that comes first.
     const unscoped: LeadCase['brief']['fields'] = { ...scoped };
     delete unscoped.side_access;
-    expect((await send(fence(said, unscoped))).refused).toMatch(
-      /at most once, in the reply that asks for the postcode/,
-    );
+    expect((await send(fence(said, unscoped))).refused).toMatch(/at most once, on its own/);
     // A second reminder is never sent.
     expect(
       (await send(fence([...said, ['agent', reminder], ['customer', 'NG5 1AB']], scoped))).refused,
@@ -2694,6 +2710,38 @@ describe('a spent question budget', () => {
     expect((await runLeadTool('update_brief', notKnown('wall_type'), ALL, spent)).refused).toBeUndefined();
     expect(spent.effects.some((e) => e.kind === 'brief')).toBe(true);
   });
+
+  it.each(["I don't know", "I haven't a clue how to tell"])(
+    'accepts an explicit inability to answer an already asked field with budget remaining: %s',
+    async (answer) => {
+      const c = shelves({
+        questionsAsked: 1,
+        thread: thread(
+          ['customer', 'Please put up floating shelves'],
+          ['agent', 'Is the wall plasterboard or brick?'],
+          ['customer', answer],
+        ),
+      });
+      const ctx = toolContext(c);
+      const result = await runLeadTool(
+        'update_brief',
+        {
+          ...notKnown('wall_type'),
+          fields: [{ key: 'wall_type', value: 'not known', confidence: 0.9, evidence_message: 3 }],
+          settled_questions: ['q2.1'],
+        },
+        ALL,
+        ctx,
+      );
+      expect(result.refused).toBeUndefined();
+      expect(ctx.effects).toContainEqual(
+        expect.objectContaining({
+          kind: 'brief',
+          fields: expect.objectContaining({ wall_type: expect.objectContaining({ value: 'not known' }) }),
+        }),
+      );
+    },
+  );
 
   it("takes not_known on a field the quoter's questions put back", async () => {
     const c = shelves({

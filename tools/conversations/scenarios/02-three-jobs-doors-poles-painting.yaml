@@ -30,7 +30,7 @@ turns:
 - customer: ["No thanks, happy to chat here"]
   media: []
   expect:
-    sample: ["Have you got the doors, poles and paint already?", "If you can send a quick video talking us through the room, that's best for pricing it."]
+    sample: ["If you can send a quick video talking us through the room, that's best for pricing it."]
     # Ruling 278: a declined call gets no separate "we won't call ... Reply STOP" text; the reply carries on.
     checks: [asks_question, asks_video, no_call_offer, no_postcode_ask, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
 - customer: [yes I have the stuff]

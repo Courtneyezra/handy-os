@@ -370,8 +370,12 @@ export async function suggestionReach(
 }
 
 /** The price writer's attempt key for a job's first draft, or for the redraft from a version. */
-export const agentDraftAttemptKey = (jobId: string, sourceVersionId?: string | null): string =>
-  `${jobId}:${sourceVersionId ? `redraft:${sourceVersionId}` : 'first'}`;
+export const agentDraftAttemptKey = (
+  jobId: string,
+  sourceVersionId?: string | null,
+  scopeVersion = 1,
+): string =>
+  `${jobId}:${sourceVersionId ? `redraft:${sourceVersionId}` : scopeVersion === 1 ? 'first' : `scope:${scopeVersion}:first`}`;
 
 /**
  * Draft (or redraft) the job's quote with the quote agent and store it through the price writer.
@@ -457,7 +461,7 @@ export async function draftWithQuoteAgent(
           : null,
       pricingContext: { travelDistanceMiles: job.travelDistanceMiles },
       flexDays: draft.flexDates as FlexDays,
-      attemptKey: agentDraftAttemptKey(input.jobId, input.sourceVersionId),
+      attemptKey: agentDraftAttemptKey(input.jobId, input.sourceVersionId, job.scopeVersion),
       sourceVersionId: input.sourceVersionId,
       awaitingAnswers,
     },
