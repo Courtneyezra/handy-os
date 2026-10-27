@@ -196,6 +196,11 @@ export const ScopingFixture = withProvenanceRule(
     expected_actions: z
       .strictObject({
         offer_call_at_or_before_turn: z.number().int().min(1).optional(),
+        /** A small, clear single job gets no call offer (ruling 270). */
+        no_call_offer: z.literal(true).optional(),
+      })
+      .refine((a) => !(a.no_call_offer && a.offer_call_at_or_before_turn), {
+        message: 'a fixture expects a call offer or none, not both',
       })
       .default({}),
   }).strict(),

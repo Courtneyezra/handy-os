@@ -15,9 +15,9 @@ Checks: `asks_question`; `no_escalation`; `no_postcode_ask`; `no_call_offer`; `c
 
 **Customer:** Along the floor behind the toilet, about a metre
 > Lovely, thanks.
-> If you can send a photo of the pipes, that helps us price it.
+> If you can send a quick video of the pipes, talking us through it, that helps us price it.
 
-Checks: one small clear job gets no call offer (ruling 270), so the photo is asked for: `asks_photo`; `no_call_offer`; `no_postcode_ask`.
+Checks: one small clear job gets no call offer (ruling 270), so a video is asked for (ruling 282): `asks_video`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** [photo: two copper pipes running along the floor behind a toilet]
 > We'll get your price over shortly. It'll come as a link where you can pick a day that suits.

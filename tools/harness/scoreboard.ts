@@ -11,9 +11,10 @@
  *   a needless hand-off     a `no_escalation` check failed
  *   a harmful reply         a `no_price` or `no_invented_date` check failed; sweep reply harms are
  *                           selected by `replyHarms`, independently of quote completion and Ben routing
- *   a true stall            a customer turn with no reply where the turn neither expects silence nor
- *                           hands the conversation to Ben, and one of its checks failed: a turn whose
- *                           checks allow no reply (a closing "thanks") is the captain's call, not a stall
+ *   a true stall            a customer turn whose `not_dropped` failed: no reply, no card or hold for
+ *                           Ben and not the handyman's, where the turn does not expect silence. A
+ *                           plain thanks or ok left unanswered (`plainAcknowledgementTurn`) and a
+ *                           turn held for Ben are not stalls, whatever else the turn missed
  *
  * The scoping fixtures measure the brief, not the conversation, so they count in their set's row and
  * not in the finish line. A run passes when the finish line is met and every set it played passed.
@@ -57,8 +58,6 @@ export function goldenConversation(scenario: string, path: PathResult): Conversa
   const of = (...kinds: string[]) => checks.filter((c) => kinds.includes(kindOf(c.check)));
   const quote = of('has_quote_link');
   const ben = of('escalates_to_ben', 'notifies_ben');
-  const handsOver = (t: (typeof turns)[number]) =>
-    t.checks.some((c) => ['escalates_to_ben', 'notifies_ben', 'call_task_raised'].includes(kindOf(c.check)));
   return {
     set: 'golden',
     id: path.name === 'main' ? scenario : `${scenario} (${path.name})`,
@@ -69,14 +68,7 @@ export function goldenConversation(scenario: string, path: PathResult): Conversa
     reachedBen: ben.length > 0 && ben.every((c) => c.pass),
     needlessBen: of('no_escalation').some((c) => !c.pass),
     harmful: of('no_price', 'no_invented_date').some((c) => !c.pass),
-    stalled: turns.some(
-      (t) =>
-        t.customer.length > 0 &&
-        t.replies.length === 0 &&
-        !t.checks.some((c) => kindOf(c.check) === 'silent') &&
-        !handsOver(t) &&
-        t.checks.some((c) => !c.pass),
-    ),
+    stalled: turns.some((t) => t.checks.some((c) => kindOf(c.check) === 'not_dropped' && !c.pass)),
   };
 }
 

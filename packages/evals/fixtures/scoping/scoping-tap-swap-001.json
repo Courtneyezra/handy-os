@@ -4,7 +4,7 @@
   "source": "invented",
   "added": "2026-10-18",
   "category": "tap_replacement",
-  "notes": "A mixer tap swap scoped in three customer turns; the call is offered by turn 3.",
+  "notes": "A mixer tap swap scoped in three customer turns; one small, clear job gets no call offer (ruling 270, 25 Oct 2026).",
   "pr_gate": true,
   "thread": [
     {
@@ -54,6 +54,6 @@
     "also_supported_notes": []
   },
   "expected_actions": {
-    "offer_call_at_or_before_turn": 3
+    "no_call_offer": true
   }
 }

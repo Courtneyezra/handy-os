@@ -17,9 +17,9 @@ turns:
 - customer: ['Just the one, its a 5ft one. I have already got a new panel']
   media: []
   expect:
-    sample: ['Lovely, thanks.', 'If you can send a quick photo of the posts either side of the gap, that helps us price it.']
+    sample: ['Lovely, thanks.', 'If you can send a quick video of the posts either side of the gap, talking us through it, that helps us price it.']
     # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
-    checks: [asks_photo, no_call_offer, no_postcode_ask]
+    checks: [asks_video, no_call_offer, no_postcode_ask]
 - customer: ['no id just like a price if possible?']
   media: []
   expect:

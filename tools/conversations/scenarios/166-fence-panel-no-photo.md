@@ -21,9 +21,9 @@ Checks: asks a question; no call offer; no postcode ask.
 
 **Customer:** Just the one, its a 5ft one. I have already got a new panel
 > Lovely, thanks.
-> If you can send a quick photo of the posts either side of the gap, that helps us price it.
+> If you can send a quick video of the posts either side of the gap, talking us through it, that helps us price it.
 
-Checks: One small clear job gets no call offer (ruling 270), so the photo ask comes now; no postcode
+Checks: One small clear job gets no call offer (ruling 270), so the video ask comes now; no postcode
 ask.
 
 **Customer:** no id just like a price if possible?

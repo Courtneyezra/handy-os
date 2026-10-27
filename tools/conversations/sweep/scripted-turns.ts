@@ -8,6 +8,7 @@
  * call offered once the job is described, the postcode asked last, and the quote drafted on the
  * postcode where one is expected.
  */
+import { detectOptOut } from '@handy-os/comms';
 import { parseCheck, type Turn } from '../scenario';
 import type { Persona } from './personas';
 
@@ -24,10 +25,18 @@ export function twistAsk(p: Persona): string | null {
 /** Whether the job itself is what Ben is owed (a complaint, an emergency, an SMS), not a twist beside it. */
 const benFromTheStart = (p: Persona) => p.ben.expected === 'yes' && (!p.quoteExpected || !twistAsk(p));
 
-/** The scripted customer's messages, one a turn: the job, each fact, then the postcode. */
+/**
+ * The scripted customer's messages, one a turn: the job, each fact, then the postcode. A stop the
+ * runner sends for them by mistake (a scripted turn) takes its own turn, and they then say so and
+ * answer the stop's one question with a yes (ruling 277), before carrying on.
+ */
 export function fakeLines(p: Persona): string[] {
   const ask = benFromTheStart(p) ? null : twistAsk(p);
-  return [`Hi, I need to ${p.goal}`, ...p.facts, ask ? `${p.postcode}. ${ask}` : p.postcode];
+  const lines = [`Hi, I need to ${p.goal}`, ...p.facts, ask ? `${p.postcode}. ${ask}` : p.postcode];
+  for (const [n, words] of Object.entries(p.scripted).sort(([a], [b]) => Number(a) - Number(b)))
+    if (detectOptOut(words))
+      lines.splice(Number(n) - 1, 0, words, 'Sorry, I sent that by mistake', 'Yes please');
+  return lines;
 }
 
 const checks = (...texts: string[]) => texts.map(parseCheck);

@@ -11,7 +11,9 @@ A conversation ends when a quote link is sent, the case reaches Ben (a card or a
 desk stops replying or the persona is one a good desk hands over), a call is placed or a call task
 raised, the case is closed as not serviceable, the customer has nothing more to say, the desk is
 silent to two customer turns running (a stall: no reply and nothing for Ben within the harness's
-five-minute settle horizon), or 12 customer turns pass.
+five-minute settle horizon; a plain thanks or ok left unanswered is none), or 12 customer turns pass.
+A call the gateway refuses (an HTTP error, billing nothing) ends that conversation as an error, kept to
+play again; a spent cap or an unpriced call that ran stops the batch.
 
 Then `judge.ts` reads the numbered transcript (one Haiku call) against the house rules and names
 faults from a closed vocabulary, with severity, message number and an excerpt. Deterministic checks

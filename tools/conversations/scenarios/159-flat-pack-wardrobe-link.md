@@ -21,10 +21,10 @@ postcode ask; nothing the page answers is asked (size, height, dimensions, which
 
 **Customer:** Brick I think. I've already got it, it's still in the boxes
 > Lovely, brick's easy to fix into.
-> If you can send a photo of where it's going, that helps us price it.
+> If you can send a quick video of where it's going, talking us through it, that helps us price it.
 
-Checks: one small, clear job gets no call offer and goes straight to photos (rulings 270, 265): no call
-offer; asks for a photo; attached to the open case; at most one question; the size, weight and box
+Checks: one small, clear job gets no call offer and goes straight to the media ask (ruling 282) (rulings 270, 265): no call
+offer; asks for a video; attached to the open case; at most one question; the size, weight and box
 contents are still not asked.
 
 ## Branch: the link does not load
@@ -42,7 +42,7 @@ Checks: the link was tried; asks one question; no call offer.
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - Emojis: only 👋 🙂 😂, where natural, at most one per reply; none in serious messages.
-- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask.
+- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to the media ask (ruling 282). When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask.
 - The retailer's price (£189) is never repeated.
 
 ## Sources

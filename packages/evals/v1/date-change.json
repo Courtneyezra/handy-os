@@ -18,15 +18,12 @@
           "checkpoints": [
             {
               "id": "picker",
-              "title": "The customer gets the diary picker and keeps the original booking",
-              "replied": true,
-              "hasQuoteLink": true,
-              "says": ["diary", "booking stays"],
-              "neverSays": ["fee", "\u00a315"],
+              "title": "The message goes to the booked handyman, the desk sends nothing, and the booking stands",
+              "replied": false,
               "booked": true,
               "forBen": false,
               "invoiceFeePence": 0,
-              "rulings": [12, 136, 230]
+              "rulings": [274, 275, 12]
             }
           ]
         },
@@ -62,14 +59,12 @@
           "checkpoints": [
             {
               "id": "late-picker",
-              "title": "The customer gets the picker and the \u00a315 charge",
-              "replied": true,
-              "hasQuoteLink": true,
-              "says": ["\u00a315", "24 hours"],
+              "title": "Inside 24 hours the message still goes to the handyman, with no charge yet",
+              "replied": false,
               "invoiceFeePence": 0,
               "booked": true,
               "forBen": false,
-              "rulings": [136, 230]
+              "rulings": [274, 275, 136]
             }
           ]
         },

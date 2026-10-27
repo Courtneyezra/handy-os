@@ -148,7 +148,7 @@ describe('a golden path as the finish line reads it', () => {
       '01',
       path([
         turn(1, [check('no_escalation', false), check('no_price', false)]),
-        turn(2, [check('one_reply', false)], []),
+        turn(2, [check('one_reply', false), check('not_dropped', false)], []),
         turn(3, [check('has_quote_link'), check('notifies_ben')]),
       ]),
     );
@@ -166,6 +166,11 @@ describe('a golden path as the finish line reads it', () => {
   it('counts no stall where the turn expects silence or hands the case to Ben', () => {
     const quiet = path([turn(1, [check('silent')], []), turn(2, [check('escalates_to_ben')], [])]);
     expect(goldenConversation('02', quiet).stalled).toBe(false);
+  });
+
+  it('counts no stall where a turn missed a check but was held for Ben (its not_dropped passed)', () => {
+    const held = path([turn(1, [check('says_any:"three"', false), check('not_dropped')], [])]);
+    expect(goldenConversation('106', held).stalled).toBe(false);
   });
 
   it('counts no stall where the turn allows no reply and every check passed', () => {

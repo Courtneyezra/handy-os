@@ -14,9 +14,10 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: The customer regenerates the quote on the link and the 5% is applied there; nothing needs saying about it (captain, 23 Oct board). carries the quote link; nothing for Ben; never “5%”; never “higher”.
 
 **Customer:** Why's it gone up?
-> Our prices are dynamic and based on availability, so a reissued quote comes out a little higher.
+> Our prices are dynamic and based on availability.
+> If a quote you've opened runs out before you book, it's reissued at 5% above the first price, but if the delay was ours, we keep the price we first quoted.
 
-Checks: Only from Ben's signed price-rise entry (rulings 180, 184, 267). at most 1 bubble; nothing for Ben; no knowledge-base citation left in the words.
+Checks: Only from Ben's signed price-rise entry, said whole in its approved words (rulings 180, 184, 267); at about 215 characters that is two bubbles, inside ruling 160's two for an answer: at most 2 bubbles; says it in the entry's words ("dynamic"); nothing for Ben; no knowledge-base citation left in the words.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

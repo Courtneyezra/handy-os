@@ -33,6 +33,7 @@ import { schema, withBusiness, type BusinessContext, type BusinessScope, type Da
 import {
   approvedKnowledge,
   districtOf,
+  fullPostcodeIn,
   recordKnowledgeGap,
   isInServiceArea,
   readHouseRules,
@@ -226,6 +227,35 @@ export function leadAgentFor(
     async config(state: LeadState) {
       await syncOnce(db, context);
       return withBusiness(db, context, (scope) => stateConfigFor(scope, state));
+    },
+    async earlierLocation(file) {
+      return withBusiness(db, context, async (scope) => {
+        const [owner] = await scope.tx
+          .select({ partyId: schema.caseFiles.partyId })
+          .from(schema.caseFiles)
+          .where(and(eq(schema.caseFiles.businessId, scope.businessId), eq(schema.caseFiles.id, file.id)));
+        if (!owner) return null;
+        const earlier = await scope.tx
+          .select({ id: schema.caseFiles.id, record: schema.caseFiles.record })
+          .from(schema.caseFiles)
+          .where(
+            and(
+              eq(schema.caseFiles.businessId, scope.businessId),
+              eq(schema.caseFiles.partyId, owner.partyId),
+              sql`${schema.caseFiles.id} <> ${file.id}`,
+              isNull(schema.caseFiles.redactedAt),
+            ),
+          )
+          .orderBy(desc(schema.caseFiles.openedAt), desc(schema.caseFiles.id))
+          .limit(20);
+        // Their latest job's full postcode, as an earlier conversation's own record holds it (answer 220).
+        for (const row of earlier) {
+          const where = (row.record as { job?: { location?: unknown } }).job?.location;
+          const postcode = fullPostcodeIn(typeof where === 'string' ? where : null);
+          if (postcode) return { postcode, caseId: row.id };
+        }
+        return null;
+      });
     },
     async enrich(file, leadCase) {
       return withBusiness(db, context, async (scope) => {
@@ -473,13 +503,22 @@ export function leadAgentFor(
     // A turn's whole log in one transaction: a retried turn finds none of a failed attempt's.
     async recordTurn(file, turn, entries) {
       await withBusiness(db, context, async (scope) => {
-        const keys = entries.flatMap((entry) =>
-          entry.kind === 'decisions'
-            ? entry.decisions.map((d) => decisionKey(turn, d))
-            : [gateKey(turn, entry.decision)],
+        // A turn whose loop ran again (a gate the quoter reopened, then ready again) logs the gate
+        // more than once: each after the first is numbered, the same on a retry (the sweep's live run,
+        // 26 Oct 2026, failed three desk turns on a second `gate.verdict` under one key).
+        const seen = new Map<string, number>();
+        const gateKeys = entries.map((entry) => {
+          if (entry.kind === 'decisions') return null;
+          const key = gateKey(turn, entry.decision);
+          const n = (seen.get(key) ?? 0) + 1;
+          seen.set(key, n);
+          return n === 1 ? key : `${key}.${n}`;
+        });
+        const keys = entries.flatMap((entry, i) =>
+          entry.kind === 'decisions' ? entry.decisions.map((d) => decisionKey(turn, d)) : [gateKeys[i]!],
         );
         if (await loggedAlready(scope, file.id, keys)) return;
-        for (const entry of entries)
+        for (const [i, entry] of entries.entries())
           await (entry.kind === 'decisions'
             ? writeDecisions(
                 scope,
@@ -488,7 +527,7 @@ export function leadAgentFor(
                 entry.decisions,
                 now(),
               )
-            : writeGate(scope, file.id, turn, entry.decision, now()));
+            : writeGate(scope, file.id, turn, entry.decision, now(), gateKeys[i]!));
       });
     },
   };
@@ -502,6 +541,7 @@ async function writeGate(
   turn: LoggedTurn,
   decision: LeadGateRecord,
   at: Date,
+  key = gateKey(turn, decision),
 ) {
   return recordGateDecision(scope, {
     ...decision,
@@ -515,7 +555,7 @@ async function writeGate(
         : `the gate ${decision.result.verdict === 'pass' ? 'passed' : 'failed'}: ${decision.result.reason}`,
     autonomy: 'auto',
     at,
-    idempotencyKey: gateKey(turn, decision),
+    idempotencyKey: key,
   });
 }
 

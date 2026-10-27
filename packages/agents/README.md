@@ -45,11 +45,9 @@ and [worker journey](../../apps/worker/src/price-request.test.ts) cover drafting
 failures and durable Ben handoff. Customer-facing behavior belongs to the product guide linked above.
 
 Not built here: the Scheduling and Service lanes (a subject for one is held for a person, named
-for the lane). The one exception is a date change on a booked job: when a `dateChange` reader is
-handed in (the worker's is `apps/worker/src/date-change.ts`), the desk sends the assigned
-handyman's diary picker instead (rulings 136, 230, 252) and never moves the date in chat. The
-reader answers only for a booking paid through its checkout, the one whose quote page shows the
-picker; any other turn stays with the assigned handyman. The Quoting lane drafts a quote when a drafter is handed in (the worker hands in
+for the lane). Production routing of booked-job messages follows the
+[product message guidance](../../README.md#s9--messages-and-calls). The legacy `dateChange`
+reader remains available to desk callers outside that route. The Quoting lane drafts a quote when a drafter is handed in (the worker hands in
 its own, `apps/worker/src/quote-draft.ts`) and the file meets the
 [scoping assessment contract](#v1-scoping-judgement-roadmap-step-7-9-october-2026). Without a drafter, or before the file is ready, a quoting subject is still
 held. With the lead agent wired, sent-quote questions follow [the lead-agent path](#the-lead-agent-wp3). The [media guide](../../docs/object-storage.md) owns stored-media description routing.
@@ -119,10 +117,10 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   after the postcode is the customer's whole allowance (ruling 268): the reopen asks the quoter's
   first question only, and none at all once the lead asked its one question after the postcode
   (`questionAfterPostcode`); the draft's questions are then its assumptions.
-- **A photo never holds up the quote.** The lead agent asks once for a photo or a video, with a
-  reason suited to the job: a short narrated video for a leak, a sticking door, a room to paint
-  or several jobs in one room; a photo where a still is enough. Where a call is offered, it comes
-  first: the media ask follows a declined or unanswered offer, never accompanies it (rulings 250,
+- **A photo never holds up the quote.** The lead agent asks once for a short video with the
+  customer talking through the job, saying it helps us price it. A photo is requested only where
+  video adds nothing: a model label, serial plate or single measurement (ruling 282). Where a call
+  is offered, it comes first: the media ask follows a declined or unanswered offer, never accompanies it (rulings 250,
   266, 270). Never insist when the customer hesitates or refuses (ruling 3).
   The ask is spent (`photoAskSpent`) when the customer has written since without media and is
   not promising any. A promise requires an affirmative commitment naming photo or video media, or

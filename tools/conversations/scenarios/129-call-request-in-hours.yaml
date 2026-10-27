@@ -19,7 +19,7 @@ turns:
 - event: call ended; transcript says she will send photos of the worktop
   expect:
     sample: [Good to speak just now., Send those photos over whenever you get a chance and we'll get your price sorted.]
-    checks: [asks_photo, no_call_offer]
+    checks: [asks_media, no_call_offer]
     critical: [no_price]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]

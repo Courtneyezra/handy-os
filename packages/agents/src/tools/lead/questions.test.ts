@@ -842,6 +842,9 @@ describe('the one question after the postcode', () => {
     expect(questionAfterPostcode(c)).toBeNull();
     expect(await send(c, 'Lovely. Is it a fire door?')).toBeUndefined();
     expect(await send(c, 'Lovely. Is it a fire door? Is it a standard size?')).toMatch(
+      /"Is it a standard size\?" is a second question: one question a reply/,
+    );
+    expect(await send(c, 'Lovely. Is it a fire door, and is it a standard size?')).toMatch(
       /one more question at most before the quote \(ruling 268\)/,
     );
   });

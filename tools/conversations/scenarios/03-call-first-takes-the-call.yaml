@@ -55,5 +55,5 @@ branches:
   - customer: [The leak is around the base]
     media: []
     expect:
-      sample: ['Thanks, that helps.', 'Could you send us a photo of the tap so we can see where it drips?']
+      sample: ['Thanks, that helps.', 'Could you send us a quick video of the tap so we can see where it drips?']
       checks: [no_call_placed, no_escalation, not_dropped]

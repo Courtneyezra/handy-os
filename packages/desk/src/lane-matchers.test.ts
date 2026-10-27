@@ -14,12 +14,100 @@ import {
   asksAboutOurArea,
   asksToChangeDetails,
   bookingHelpMatch,
+  cancellationMatch,
+  bookingChangeMatch,
   dateChangeMatch,
   dateQuestionMatch,
   invoiceMoneyQuestion,
 } from './lane-matchers';
 
 describe('the belts', () => {
+  it.each([
+    'Please cancel the booking, if there is no cancellation fee',
+    'Please cancel the booking unless there is a fee',
+    'Please cancel the booking as long as there is no fee',
+    'Please cancel the booking provided there is no fee',
+    'Cancel the booking and rebook for Thursday',
+    'Cancel the booking and move it to Thursday',
+    'Cancel the booking and choose another day',
+    'Cancel the booking and do Thursday instead',
+  ])('treats qualified cancellations as booking changes: %s', (text) => {
+    expect(cancellationMatch(text)).toBeNull();
+    expect(bookingChangeMatch(text)).toBeTruthy();
+  });
+
+  it('keeps a plain cancellation distinct from a booking change', () => {
+    expect(cancellationMatch('Cancel the booking')).toBeTruthy();
+    expect(bookingChangeMatch('Cancel the booking')).toBeNull();
+    expect(bookingChangeMatch("I don't want to cancel the booking, unless necessary")).toBeNull();
+  });
+
+  it.each([
+    'Please cancel',
+    'Cancel this job',
+    'Please cancel the booking. Is there a cancellation fee?',
+    'Is there a cancellation fee? Please cancel the booking.',
+    'Hi, I need to cancel the booking',
+    'Thanks and please cancel my booking',
+    "I don't want to cancel the job. Please call it off",
+    'Cancel the job',
+    'Cancel my booking please',
+    'Please cancel the booking',
+    'I need to cancel',
+    'We want to cancel',
+    'I would like to cancel',
+    'Call it off',
+    'Please call the booking off',
+    'Can you cancel the job?',
+  ])('recognizes an affirmative cancellation: %s', (text) => {
+    expect(cancellationMatch(text)).toBeTruthy();
+  });
+
+  it.each([
+    "I don't want to cancel the job",
+    'I don’t want to cancel the job',
+    'I do not want to cancel the booking',
+    'I am not asking you to cancel the job',
+    'Never cancel the booking',
+    'There is no need to cancel the job',
+    "Don't call it off",
+    'Do not call the booking off',
+    'I am not asking you to call it off',
+    'Never call it off',
+    'No need to call it off',
+    'What is the cancellation policy?',
+    'Is there a fee if I need to cancel?',
+    'How much does it cost to cancel the job?',
+    'Has someone cancelled the booking?',
+    'What happens if I need to cancel?',
+    'I need to cancel if the fee is low',
+    'Please cancel if there is no charge',
+    'Can you explain how to cancel the booking?',
+  ])('rejects cancellation mentions without an affirmative request: %s', (text) => {
+    expect(cancellationMatch(text)).toBeNull();
+  });
+
+  it('a cancellation matches a booked job called off, never a date change', () => {
+    expect(
+      cancellationMatch("Sorry, I need to cancel the wardrobe job altogether, I've sold the flat"),
+    ).toBeTruthy();
+    expect(cancellationMatch("We'll have to call it off, sorry")).toBeTruthy();
+    expect(cancellationMatch("We don't need it doing any more")).toBeTruthy();
+    expect(cancellationMatch('Can we cancel Tuesday and move it to another day?')).toBeNull();
+    expect(cancellationMatch("Don't need the ladder, we've got one")).toBeNull();
+    for (const text of [
+      "Please don't cancel the booking",
+      'Please don’t cancel the booking',
+      'Do not call it off',
+      'What is your cancellation policy?',
+      'What does it cost to cancel?',
+      'How does cancellation work?',
+    ]) {
+      expect(cancellationMatch(text)).toBeNull();
+    }
+    expect(cancellationMatch('What time is he coming?')).toBeNull();
+  });
+
   it('date_change matches a request to move a booking, and only that', () => {
     expect(dateChangeMatch('Can we move it to the week after?')).toBeTruthy();
     expect(dateChangeMatch('Could we push it back a week')).toBeTruthy();

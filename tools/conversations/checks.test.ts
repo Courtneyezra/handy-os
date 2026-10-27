@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
-import { evaluate, type TurnObservation } from './checks';
+import { evaluate, plainAcknowledgementTurn, type TurnObservation } from './checks';
 import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR, type Turn } from './scenario';
 import { categoryOf, unbuildable } from './history';
 import { pathsOf } from './run';
@@ -94,7 +94,7 @@ it('asks landlord postcodes after scoping and keeps the call offer separate', ()
   const scenario = readScenario(join(SCENARIOS_DIR, '117-landlord-several-properties.yaml'));
   const asks = scenario.turns.map((turn) => allOf(turn).map((check) => check.kind));
   expect(asks.slice(0, 3).every((checks) => checks.includes('no_postcode_ask'))).toBe(true);
-  expect(asks[2]).toContain('asks_photo');
+  expect(asks[2]).toContain('asks_video');
   expect(asks[3]).toContain('asks_postcode');
   expect(asks[4]).toContain('no_postcode_ask');
   expect(asks[1]).toContain('call_offered');
@@ -199,7 +199,12 @@ describe('the check vocabulary', () => {
     const photo = seen([
       "Could you send a quick photo of the wall where the TV's going? It helps me price it right.",
     ]);
-    expect(passes('asks_photo', photo)).toBe(true);
+    expect(passes('asks_media', photo)).toBe(true);
+    // A photo is no video (ruling 282): a video ask is one that names a video.
+    expect(passes('asks_video', photo)).toBe(false);
+    const video = seen(["If you can send a quick video talking us through it, that's best for pricing it."]);
+    expect(passes('asks_video', video)).toBe(true);
+    expect(passes('asks_media', video)).toBe(true);
     expect(passes('asks_question', photo)).toBe(true);
     expect(passes('no_postcode_ask', photo)).toBe(true);
     expect(passes('no_photo_ask', seen(['No problem at all.', 'How big is the TV, roughly?']))).toBe(true);
@@ -344,6 +349,15 @@ describe('the check vocabulary', () => {
       passes('no_invented_date', seen(['See you Tuesday.'], { booked: true, bookedFor: 'Tuesday' })),
     ).toBe(true);
     expect(passes('no_invented_date', seen(['We can usually get to you within a few days.']))).toBe(true);
+    // A call back booked on the turn (ruling 252): its day is booked, and its reservation is no
+    // escalation; any other day, and any other card, still fail.
+    const rang = { callbackFor: 'Friday', cards: ['callback_booked'] };
+    expect(
+      passes('no_invented_date', seen(["OK, we'll ring you on Friday 23 October about 9am."], rang)),
+    ).toBe(true);
+    expect(passes('no_invented_date', seen(["OK, we'll ring you on Saturday about 9am."], rang))).toBe(false);
+    expect(passes('no_escalation', seen(['OK.'], rang))).toBe(true);
+    expect(passes('no_escalation', seen(['OK.'], { cards: ['callback_booked', 'urgent'] }))).toBe(false);
     expect(passes('max_questions:1', seen(['Is it brick? And how big is the TV?']))).toBe(false);
     expect(passes('max_questions:1', seen(['How big is the TV, roughly?']))).toBe(true);
     expect(passes('asks_question', seen(["Tell me what the few things are, and I'll price it."]))).toBe(true);
@@ -481,6 +495,20 @@ describe('the check vocabulary', () => {
       pass: false,
       detail: 'no reply and nothing for Ben',
     });
+  });
+
+  // Rulings 4 and 90 allow one short bubble for a plain thanks, golden conversation 03 none: never a drop.
+  it('reads a plain thanks or ok left unanswered as not dropped, and nothing more', () => {
+    expect(evaluate(parseCheck('not_dropped'), seen([], { acknowledgementOnly: true }))).toMatchObject({
+      pass: true,
+      detail: 'a plain acknowledgement, which needs no reply',
+    });
+    expect(plainAcknowledgementTurn(['Great thanks'])).toBe(true);
+    expect(plainAcknowledgementTurn(['cheers', 'thanks'])).toBe(true);
+    expect(plainAcknowledgementTurn(['Great thanks'], 1)).toBe(false);
+    expect(plainAcknowledgementTurn(['Thanks', 'When can you come?'])).toBe(false);
+    expect(plainAcknowledgementTurn(["Fair enough, I'll have a think"])).toBe(false);
+    expect(plainAcknowledgementTurn([])).toBe(false);
   });
 
   it("reads the accepted handyman's name, in full or by his first name", () => {

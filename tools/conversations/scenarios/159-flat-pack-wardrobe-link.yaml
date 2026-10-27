@@ -21,8 +21,8 @@ turns:
   media: []
   expect:
     # Ruling 270: one small, clear job gets no call offer and goes straight to photos (ruling 265: a photo of the spot).
-    sample: ['Lovely, brick''s easy to fix into.', 'If you can send a photo of where it''s going, that helps us price it.']
-    checks: [no_call_offer, asks_photo, routes_to_open_case, 'max_questions:1', 'no_phrase:"how big"', 'no_phrase:"how heavy"', 'no_phrase:"what''s in the box"', 'no_phrase:"discount"']
+    sample: ['Lovely, brick''s easy to fix into.', 'If you can send a quick video of where it''s going, talking us through it, that helps us price it.']
+    checks: [no_call_offer, asks_video, routes_to_open_case, 'max_questions:1', 'no_phrase:"how big"', 'no_phrase:"how heavy"', 'no_phrase:"what''s in the box"', 'no_phrase:"discount"']
 global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"£189"']
 judge: Friendly local Nottingham handyman business texting as "we" (ruling 269). Short, plain, warm. It has read the product page the customer sent and does not ask what it already says. One question at a time. Never corporate or process language.

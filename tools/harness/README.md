@@ -40,7 +40,9 @@ A sweep customer's routing and stalls use `finishLineMisses`; harmful replies co
 reply harms selected by `replyHarms` in `scoreboard.ts` (invented claims, privacy or safety breaches,
 and wrong or misleading information). `quote_not_reached` and `missed_ben` count only in their own
 finish-line rows, independently of reply harm. A golden path is read off its own
-checks ([`scoreboard.ts`](scoreboard.ts) says how). The scoping fixtures measure the brief, so they
+checks ([`scoreboard.ts`](scoreboard.ts) says how). A golden stall is a failed `not_dropped`
+check: silence expected by the turn, a plain acknowledgement, a Ben hold or card, and routing to
+the handyman do not count as stalls. The scoping fixtures measure the brief, so they
 count in their own row and not in the finish line. A run passes when the finish line is met and every
 set it played passed: every golden scenario's checks, every scoping fixture's graders, and the sweep,
 which live is held to the finish line's rates and at the gate to every customer reaching it.

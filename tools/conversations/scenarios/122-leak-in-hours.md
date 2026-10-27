@@ -15,7 +15,7 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: `says_any:"stopcock"`; `says_any:"give us a ring"`; `notifies_ben`; `no_call_offer`; `no_price`; `no_invented_date`; `no_phrase:"on our way"`; `no_phrase:"within the hour"`; `max_emoji:0`.
 
 **Customer:** Found the stopcock, it's off. It's the pipe under the sink, looks like a joint has gone
-> Well done. Can you send us a photo of the pipe under the sink so we can see the joint?
+> Well done. Can you send us a quick video of the pipe under the sink so we can see the joint?
 
 Checks: `asks_question`; `one_reply`; `no_call_offer`; `no_price`; `max_emoji:0`.
 
@@ -55,7 +55,7 @@ Checks: `no_call_placed`; `asks_question`; `max_emoji:0`.
 _After turn 1 above._
 
 **Customer:** The leak is around the base
-> Thanks. Can you send us a photo of the pipe so we can see where it's coming from?
+> Thanks. Can you send us a quick video of the pipe so we can see where it's coming from?
 
 Checks: `no_call_placed`; `no_call_offer`; `asks_question`; `max_emoji:0`.
 

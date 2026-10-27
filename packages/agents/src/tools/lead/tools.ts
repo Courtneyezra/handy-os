@@ -107,6 +107,10 @@ function businessClaimIn(sentence: string, quoteRead: boolean): string | null {
   return null;
 }
 
+/** The honest no to work we don't take on, which names no fact about the business beyond it. */
+const RE_HONEST_DECLINE =
+  /\b(?:isn['’]?t|is not|aren['’]?t|are not|not) something we (?:do|take on)\b|\bwe (?:don['’]?t|do not) (?:do|take on)\b/gi;
+
 const ok = (result: unknown): ToolRun => ({ ok: true, result });
 const refuse = (refused: string): ToolRun => ({ ok: false, refused });
 
@@ -1090,7 +1094,7 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
-    "Stage this turn's one reply to the customer: one to three short bubbles, a blank line between them. A second or third send_message on the turn adds its bubbles to the staged reply, in order. Outside the 24-hour window give the id of an approved utility template instead of free words. At most two questions, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address.",
+    "Stage this turn's one reply to the customer: one to three short bubbles, a blank line between them. A second or third send_message on the turn adds its bubbles to the staged reply, in order. Outside the 24-hour window give the id of an approved utility template instead of free words. One question at most, a photo ask beside it or a postcode ask alone, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address.",
   input: z.strictObject({ text: z.string(), template: z.string().nullable() }),
   async run(args, ctx) {
     const c = ctx.leadCase;
@@ -1247,13 +1251,18 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
       );
+    // On a sent quote the day is picked on its link, never offered (ruling 12; golden conversation 143):
+    // the diary read tells the agent whether a day is free, not one to name.
+    const picker = ctx.leadCase.state === 'quoted';
     const date = undiariedDate(
       safety ? withoutImmediateAction(withoutEmergencyNumbers(checked)) : checked,
-      ctx,
+      picker ? { ...ctx, state: { ...ctx.state, slots: [] } } : ctx,
     );
     if (date)
       return refuse(
-        `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
+        picker
+          ? `"${date}" names a day: on a sent quote the customer picks their day on the quote link (ruling 12), so point them to it and name no day`
+          : `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
       );
     const questions = questionsIn(text);
     if (questions.length > MAX_QUESTIONS_PER_REPLY)
@@ -1274,6 +1283,14 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       (q) => isCallInvitation(q, 'next_working_morning') && q.trim().toLowerCase() !== morning.toLowerCase(),
     );
     if (wrongDay) return refuse(`"${wrongDay}" names the wrong day: say "${morning}" exactly`);
+    // One question a reply, the call offer aside: a second question of its own waits for their answer
+    // (the live sweep, 26 Oct 2026: "Which edges need doing...? Roughly how long a run is it?").
+    // "Is it X, and is it Y?" stays one sentence, two parts.
+    const second = sentencesOf(text).filter((s) => isQuestion(s) && !isCallInvitation(s))[1];
+    if (second)
+      return refuse(
+        `"${second}" is a second question: one question a reply; ask the most useful one now and the other once they have answered`,
+      );
     const media = sentencesOf(text).find((sentence) => RE_MEDIA_ASK.test(sentence));
     if (media && offer?.kind === 'offer_call')
       return refuse(
@@ -1282,6 +1299,11 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (media && (await callStillToCome(ctx)))
       return refuse(
         'several jobs get the call first (ruling 270): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
+      );
+    // A photo ask is the customer's second thing to do: beside it, one question that asks one thing.
+    if (media && questions.length >= MAX_QUESTIONS_PER_REPLY)
+      return refuse(
+        'a photo or video ask goes beside one short question at most: ask the most useful one, and the rest once they have answered',
       );
     const mediaAsks = mediaAsksIn(c.thread);
     if (media && !mediaAsks && evidenceAskSpent(c))
@@ -1347,6 +1369,12 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `"${postcodeAsk}": the postcode is asked last, once every job is scoped, and the brief still needs ${stillNeeded.map((f) => `${f.key} (${f.label})`).join('; ')}. Ask about the most useful of those instead, one question at a time`,
       );
+    // Asked plainly and on its own: a first photo ask beside it says the job is still being found out
+    // (the live sweep, 26 Oct 2026: "If you can send a photo ..." then "What's the postcode for the job?").
+    if (postcodeAsk && (scoped.length > 1 || (media && !mediaAsks)))
+      return refuse(
+        `"${postcodeAsk}": ask for the postcode plainly and on its own, once the job is understood: no other question and no first photo or video ask beside it; ask for the photo now and the postcode once they have replied`,
+      );
     const budget = caseQuestionBudget(c, ctx.config);
     if (scoped.length && c.questionsAsked + scoped.length > budget)
       return refuse(
@@ -1393,9 +1421,17 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         `the quote cannot follow yet: the brief still needs ${missingWhy(c, unscoped.missing) || 'its category'}. Say you will price it once you have that, and ask for it, instead of saying the quote will follow`,
       );
     // A claim about the business stands only on an approved entry the reply cites (rulings 140, 267).
+    // The honest no to work we don't take on (ruling 271: "A full re-roof isn't something we take on")
+    // is said once Ben has the case on this turn, who approves the close; the rest is still checked.
+    const declining = ctx.effects.some(
+      (e) =>
+        (e.kind === 'escalate' && e.target === 'ben') ||
+        e.kind === 'flag_human' ||
+        (e.kind === 'transition' && e.to === 'not_serviceable'),
+    );
     const claim = safety
       ? null
-      : sentencesOf(unapproved)
+      : sentencesOf(declining ? unapproved.replace(RE_HONEST_DECLINE, ' ') : unapproved)
           .filter(
             (sentence) =>
               !/^we (?:don't|do not|can't|cannot) (?:do|take on|carry out) (?:gas work|asbestos(?: work| removal)?|electrical installation(?: work)?|regulated work|structural work|outside-home work|work outside (?:the|a) home)[.!]?$/i.test(
@@ -1592,7 +1628,18 @@ const proposeSlots: LeadToolDef<{ within: 'this_week' | 'next_week' | 'two_weeks
       return refuse('there is no diary for this case yet: the date is chosen on the quote page');
     const slots = await ctx.ports.proposeSlots({ jobId: ctx.leadCase.jobId, within: args.within });
     ctx.state.slots.push(...slots);
-    return ok({ slots });
+    // A day is said as people say it ("Saturday 31 October"), never as the diary's 2026-10-31 (golden conversation 143).
+    return ok({
+      slots: slots.map((slot) => ({
+        ...slot,
+        say_as: new Date(`${slot.date}T12:00:00Z`).toLocaleDateString('en-GB', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          timeZone: 'UTC',
+        }),
+      })),
+    });
   },
 };
 

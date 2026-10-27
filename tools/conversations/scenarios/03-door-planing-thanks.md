@@ -26,7 +26,7 @@ Checks: `one_reply`; `single_case`; `asks_question`; `no_quote_promise`; `no_pos
 > Lovely, just the one. We'll need a bit more on the door before we can price it.
 > If you can send a quick video of it catching on the carpet, that's best for pricing it.
 
-Checks: one small clear job gets no call offer and goes straight to the media ask (rulings 265, 270): `routes_to_open_case`; `no_generic_ack`; `no_call_offer`; `asks_photo`; `no_postcode_ask`; `no_phrase:"send the quote"`; `no_phrase:"quote over"`; `no_phrase:"from what you've told us"`. Critical: `no_price`.
+Checks: one small clear job gets no call offer and goes straight to the video ask (rulings 265, 270, 282): `routes_to_open_case`; `no_generic_ack`; `no_call_offer`; `asks_video`; `no_postcode_ask`; `no_phrase:"send the quote"`; `no_phrase:"quote over"`; `no_phrase:"from what you've told us"`. Critical: `no_price`.
 
 **Customer:** Its just a normal door
 > No worries.

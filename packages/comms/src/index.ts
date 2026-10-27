@@ -152,7 +152,14 @@ export {
   type HandymanNoticeKind,
   type NoticeResult,
 } from './handyman-notice';
-export { detectOptOut, isBareAcknowledgement, isClearYes, type OptOutMatch } from './opt-out-detect';
+export {
+  detectOptOut,
+  isBareAcknowledgement,
+  isBareYes,
+  isClearYes,
+  qualifiedStop,
+  type OptOutMatch,
+} from './opt-out-detect';
 export {
   createDeepgramCallTranscriber,
   createDeepgramVoiceNoteTranscriber,

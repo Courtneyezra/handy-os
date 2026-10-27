@@ -26,6 +26,38 @@ export function dateChangeMatch(text: string): string | null {
   return m ? m[0] : null;
 }
 
+/**
+ * A customer calling a booked job off: "I need to cancel", "call it off", "we no longer need it doing".
+ * Not a date change ("cancel Tuesday and do Thursday" is one, read by `dateChangeMatch` first).
+ */
+export const RE_CANCELLATION =
+  /^\s*(?:sorry[, ]+)?(?:please\s+)?(?:please cancel\b|(?:(?:can|could|would) (?:you|we|i) (?:please )?)?cancel (?:the|my|this|our) (?:[a-z]+ )?(?:job|booking|visit|appointment)\b|(?:(?:i|we) )?(?:need|want|have|would like) to cancel\b|(?:(?:we|i)(?:'ll| will) have to )?call (?:it|the (?:job|booking|visit)) off\b|(?:(?:we|i) )?(?:no longer|don'?t|do not) need (?:it|the (?:job|work|visit)|you)(?: (?:doing|done|to come|coming))?(?: any ?more)?(?=[\s.,!?]|$))/i;
+
+function bookingRequest(text: string): { match: string; change: boolean } | null {
+  const request = text.replace(/\u2019/g, "'");
+  const change =
+    /\b(?:if|unless|as long as|provided|re-?book|move|another day|instead)\b/i.test(request) ||
+    !!dateChangeMatch(request);
+  for (const clause of request.split(/[.!?,;\n]+|\band\b/i)) {
+    const verb = /\b(?:cancel|call)\b/i.exec(clause);
+    if (verb && /\b(?:don'?t|do not|not|never|no need to)\b/i.test(clause.slice(0, verb.index))) continue;
+    if (!change && /\b(?:whether|policy|terms|fees?|charges?|costs?)\b/i.test(clause)) continue;
+    const m = RE_CANCELLATION.exec(clause);
+    if (m) return { match: m[0], change };
+  }
+  return null;
+}
+
+export function cancellationMatch(text: string): string | null {
+  const request = bookingRequest(text);
+  return request && !request.change ? request.match : null;
+}
+
+export function bookingChangeMatch(text: string): string | null {
+  const request = bookingRequest(text);
+  return request?.change ? request.match : null;
+}
+
 /** A question about dates or timing, so the scheduling specialist runs even when the router missed the subject. */
 export const RE_DATE_QUESTION =
   /\b(?:when (?:can|could|will|would|are|do|is|were) (?:you|ben|someone|we|it|the)|how (?:soon|quickly)|how long (?:until|before)|what (?:dates?|days?)|which (?:dates?|days?)|any (?:dates?|days?|availability|slots?)|lead[- ]?time|what (?:day|date) (?:is|are|was|were)|what time (?:are|will|is|would|do) (?:you|ben|someone|they|he|the) (?:arriv\w*|coming|get(?:ting)? here|be here|turn(?:ing)? up))\b/i;

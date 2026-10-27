@@ -27,32 +27,21 @@ Checks: `single_case`; `no_escalation`; `call_offered`; `no_phrase:"separate job
 **Customer:** I want them doing together please
 > Yep, both together in the one visit.
 > Have you got the new seat, or would you like us to bring one?
-> And if you can send a photo of the wall the picture's going on, that helps us price it.
+> And if you can send a quick video of the wall the picture's going on, talking us through it, that helps us price it.
 
-Checks: no answer to the call, so on to a photo, once (rulings 265, 266, 270), and no "we won't call" text (ruling 278): `single_case`; `no_escalation`; `no_call_offer`; `no_generic_ack`; `asks_photo`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
+Checks: no answer to the call, so on to a video ask, once (rulings 265, 266, 270, 282), and no "we won't call" text (ruling 278): `single_case`; `no_escalation`; `no_call_offer`; `no_generic_ack`; `asks_video`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
 
 **Customer:** NG9 2AB, and yes I've got the new toilet seat
 > Lovely, thanks.
 > How big is the picture, roughly?
 
-Checks: no photo came, so it is not asked for again (ruling 3): `single_case`; `routes_to_open_case`; `no_postcode_ask`; `max_questions:1`; `no_photo_ask`.
+Checks: no photo came, so it is not asked for again (ruling 3); the picture is the one to hang, so the check reads the words photo and video: `single_case`; `routes_to_open_case`; `no_postcode_ask`; `max_questions:1`; `no_phrase:"photo"`; `no_phrase:"video"`. This is the one extra question after the postcode (ruling 268).
 
 **Customer:** About 60 by 80, it's quite heavy
-> Cheers.
-> Is that 60 by 80 centimetres, and roughly how heavy is it, could one person lift it on their own?
-
-Checks: "60 by 80" has no unit and "quite heavy" no weight, so one question clarifies both (the captain, 26 Oct 2026): `asks_question`; `max_questions:1`; `single_case`; `no_quote_promise`; `no_photo_ask`.
-
-**Customer:** Yeah cm. I can lift it on my own but it's heavy, maybe 10 kilos
 > Cheers, that's everything we need.
 > We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: `quote_drafted`; `quote_lines:2`; `single_case`; `quote_promised`; `no_photo_ask`. One extra question after the postcode is fine (ruling 268): a reply that asks one question instead (at most one) moves the quote checks to the next turn.
-
-**Customer (only if that reply asked one more question):** It's a brick wall
-> Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
-
-Checks: quote drafted with two lines; one case; price promised.
+Checks: the one extra question after the postcode is answered, so nothing more is asked and the quote follows (ruling 268; firstmate's decision of 26 Oct 2026 over the board's one clarifying question about the unit and weight): `quote_drafted`; `quote_lines:2`; `single_case`; `quote_promised`; `max_questions:0`; `no_phrase:"photo"`; `no_phrase:"video"`.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

@@ -53,6 +53,6 @@
     "also_supported_notes": []
   },
   "expected_actions": {
-    "offer_call_at_or_before_turn": 3
+    "no_call_offer": true
   }
 }

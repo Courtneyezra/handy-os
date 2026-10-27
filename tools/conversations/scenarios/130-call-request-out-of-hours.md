@@ -15,7 +15,7 @@ Checks: Outside call hours: the next working morning (PRD R8, Q11 a). Offers a c
 **Customer:** About 9?
 > No problem, we'll give you a call back.
 
-Checks: at most 1 bubble; acknowledges the call back in the drafted words (Q11 a); nothing held for Ben, since a callback is the AI's (ruling 252).
+Checks: at most 1 bubble; acknowledges the call back in the drafted words (Q11 a), or books the morning's slot at the time named and says so ("OK, we'll ring you on Friday 23 October about 9am."); nothing held for Ben, since a callback is the AI's (ruling 252).
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

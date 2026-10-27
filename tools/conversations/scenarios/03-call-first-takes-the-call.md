@@ -49,7 +49,7 @@ _After turn 2 above._
 
 **Customer:** The leak is around the base
 > Thanks, that helps.
-> Could you send us a photo of the tap so we can see where it drips?
+> Could you send us a quick video of the tap so we can see where it drips?
 
 Checks: `no_call_placed`; `no_escalation`; `not_dropped`: the conversation carries on scoping.
 

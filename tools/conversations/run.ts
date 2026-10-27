@@ -3,8 +3,8 @@
  * reads the checks off what each turn produced (./checks.ts).
  */
 import type { ModelClient } from '@handy-os/agents';
-import { evaluate, type CheckResult } from './checks';
-import { openPlay, UnplayableTurn, type Play, type TranscriptLine } from './harness';
+import { evaluate, plainAcknowledgementTurn, type CheckResult } from './checks';
+import { answeredWithTheNext, openPlay, UnplayableTurn, type Play, type TranscriptLine } from './harness';
 import { judgeReply } from './judge';
 import { unbuildable } from './history';
 import { notRunnable, parseCheck, type Check, type Scenario, type Turn } from './scenario';
@@ -137,7 +137,7 @@ const NOT_DROPPED = parseCheck('not_dropped');
  * The turn's own checks, and the scenario's global ones when the desk itself wrote a reply, each with
  * its tier. `deferred`: the reply asked its one question after the postcode (ruling 268), so the quote's
  * checks wait for the `if_asked` turn and this one asks one question at most. `answeredLater`: the next
- * message arrives before this one is answered, so its reply is the next turn's. Every other customer
+ * message arrives inside this one's quiet window, before it is answered, so its reply is the next turn's. Every other customer
  * turn that does not expect silence is checked as not dropped.
  */
 export const checksFor = (
@@ -279,13 +279,22 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
           !!turn.expect.one_question_first &&
           evaluate(parseCheck('asks_question'), { ...observation, judge }).pass;
         const next = path.turns[i + 1];
-        const answeredLater = !!next && 'customer' in next && next.afterSeconds !== null;
+        const answeredLater =
+          !!next &&
+          'customer' in next &&
+          next.afterSeconds !== null &&
+          answeredWithTheNext(next.afterSeconds);
         const checks = replayed
           ? []
           : checksFor(turn, s, replies.length > 0, asked, answeredLater).map(({ check, tier }) => ({
               ...evaluate(
                 check,
-                { ...observation, judge },
+                {
+                  ...observation,
+                  judge,
+                  acknowledgementOnly:
+                    'customer' in turn && plainAcknowledgementTurn(turn.customer, turn.media.length),
+                },
                 path.scenario.setup.knowledge_base?.insurance_policy?.limits,
               ),
               tier,

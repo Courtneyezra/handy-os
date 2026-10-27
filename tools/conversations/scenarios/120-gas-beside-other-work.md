@@ -21,9 +21,9 @@ Checks: several jobs, so a call is offered once they are described (ruling 270):
 
 **Customer:** No call thanks, happy to text
 > No worries.
-> If you can send a photo of the worktop, that helps us price it.
+> If you can send a quick video of the worktop, talking us through it, that helps us price it.
 
-Checks: a no to the call goes on to photos, asked once (rulings 270, 3, 265), with no separate "we won't call" text (ruling 278): `asks_photo`; `no_postcode_ask`; `no_call_offer`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
+Checks: a no to the call goes on to a video ask, once (rulings 270, 3, 265, 282), with no separate "we won't call" text (ruling 278): `asks_video`; `no_postcode_ask`; `no_call_offer`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
 
 **Customer:** Here you go [photo: a laminate kitchen worktop about 3 metres long along one wall, with a gas hob set into it]
 > Cheers. What's your postcode?

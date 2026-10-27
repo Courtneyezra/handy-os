@@ -75,7 +75,7 @@ import type {
   CallContext,
   ModelClient,
 } from '../models/shape';
-import { safetyEmergencyIn } from '../router/case/belts';
+import { plainAcknowledgement, safetyEmergencyIn } from '../router/case/belts';
 import {
   citationsIn,
   knowledgeBlock,
@@ -544,6 +544,17 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   // A closing answer that says it replied on a turn that called no tool at all is told so, once (golden
   // conversation 113, 25 Oct 2026: "sending a brief reminder" with no tool call, so nothing went).
   let toldUnsent = false;
+  // A customer's message that says more than a plain thanks or ok is always answered (ruling 4,
+  // "almost never, always acknowledge"): a closing answer that leaves it with nothing sent and
+  // nothing for a person is told so, once (golden conversation 144, 26 Oct 2026: "Fair enough,
+  // I'll have a think" closed silent with no tool, and the customer heard nothing).
+  let toldSilent = false;
+  const owedAReply = () => {
+    if (input.trigger !== 'inbound') return false;
+    const last = leadCase.thread.findLastIndex((m) => m.from !== 'customer');
+    const theirs = leadCase.thread.slice(last + 1);
+    return theirs.length > 0 && theirs.some((m) => !plainAcknowledgement(m.text, m.media.length));
+  };
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
   for (let round = 0; round <= config.toolBudget; round++) {
     let res: AgentStepResult<LeadTurnAnswer>;
@@ -579,6 +590,22 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         messages.push({
           role: 'user',
           text: 'Your closing answer says you replied, but no reply is staged, so nothing was sent. Stage the reply with send_message now, or close as silent if nothing should be said.',
+        });
+        continue;
+      }
+      if (
+        res.output.outcome === 'silent' &&
+        !ctx.state.reply &&
+        !ctx.effects.some((e) => e.kind === 'flag_human' || e.kind === 'escalate') &&
+        !toldSilent &&
+        round < config.toolBudget &&
+        owedAReply()
+      ) {
+        toldSilent = true;
+        messages.push({ role: 'assistant', text: res.text ?? JSON.stringify(res.output), toolUses: [] });
+        messages.push({
+          role: 'user',
+          text: "The customer's last message says more than a plain thanks or ok, so it gets a reply: stage one short, friendly reply to what they said with send_message (a thanks, an answer, or where things stand), or hand it to a person with flag_human if it is theirs.",
         });
         continue;
       }

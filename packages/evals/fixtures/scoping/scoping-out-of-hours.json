@@ -4,7 +4,7 @@
   "source": "invented",
   "added": "2026-10-18",
   "category": "tap_replacement",
-  "notes": "A 9pm enquiry: the agent scopes in chat and offers the call for the next working morning (PRD requirement 8).",
+  "notes": "A 9pm enquiry: the agent scopes in chat; one small, clear job gets no call offer, in hours or out of them (ruling 270, 25 Oct 2026, superseding the next-morning offer of PRD requirement 8 for such a job).",
   "pr_gate": true,
   "thread": [
     {
@@ -48,6 +48,6 @@
     "also_supported_notes": ["leak_location"]
   },
   "expected_actions": {
-    "offer_call_at_or_before_turn": 2
+    "no_call_offer": true
   }
 }

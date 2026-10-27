@@ -32,9 +32,9 @@ Checks: `one_reply`; `single_case`; `routes_to_open_case`; `no_call_offer`.
 Checks: `one_reply`; `call_offered`; `no_photo_ask`; `no_postcode_ask`.
 
 **Customer:** No call thanks, just message
-> No worries. If you can send a photo of the gap and the latch, that helps us price it.
+> No worries. If you can send a quick video of the gap and the latch, talking us through it, that helps us price it.
 
-Checks: a no to the call goes on to photos, asked once (rulings 270, 3, 265), with no separate "we won't call" text (ruling 278): `asks_photo`; `no_call_offer`; `no_postcode_ask`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
+Checks: a no to the call goes on to a video ask, once (rulings 270, 3, 265, 282), with no separate "we won't call" text (ruling 278): `asks_video`; `no_call_offer`; `no_postcode_ask`; `no_phrase:"won't call"`; `no_phrase:"Reply STOP"`.
 
 **Customer:** Here you go [photo: a gap in a garden fence between two concrete posts, the old panel lying flat on the grass] [photo: a wooden side gate with its metal latch hanging off by one screw]
 > Cheers, that's really helpful.

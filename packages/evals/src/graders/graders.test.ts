@@ -266,6 +266,30 @@ describe('briefFields', () => {
   });
 });
 
+// Ruling 270: one small, clear job gets no call offer, and a fixture can say so.
+it('fails a call offered where the fixture expects none', () => {
+  const fixture = one(scoping, 'scoping-tap-swap-001');
+  expect(fixture.expected_actions).toEqual({ no_call_offer: true });
+  const trial = labelTrial('scoping', fixture);
+  expect(gradeTrial('scoping', fixture, trial).graders.offerCall!.pass).toBe(true);
+  const offered = {
+    ...trial,
+    toolCalls: [...trial.toolCalls, { name: 'offer_call', args: { when: 'now' }, turn: 2 }],
+  };
+  expect(gradeTrial('scoping', fixture, offered).graders.offerCall).toEqual({
+    pass: false,
+    reasons: ['a call was offered on turn 2 to a small, clear job'],
+  });
+  const refused = {
+    ...trial,
+    toolCalls: [
+      ...trial.toolCalls,
+      { name: 'offer_call', args: {}, turn: 2, refused: 'not on your first reply' },
+    ],
+  };
+  expect(gradeTrial('scoping', fixture, refused).graders.offerCall!.pass).toBe(true);
+});
+
 describe('questionBudget and noPrice', () => {
   const f = one(scoping, 'scoping-tap-swap-001');
   const t = (replies: string[], questions: string[] = []): Trial => ({

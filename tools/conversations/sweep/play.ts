@@ -6,7 +6,8 @@
  * silent twice running (a stall), or the turn bound is reached. Then the judge reads it.
  */
 import type { ModelClient } from '@handy-os/agents';
-import { evaluate, type TurnObservation } from '../checks';
+import { POSTCODE_DISTRICT_POINTS } from '@handy-os/contracts';
+import { evaluate, plainAcknowledgementTurn, type TurnObservation } from '../checks';
 import { openPlay, type Play, type TranscriptLine } from '../harness';
 import { parseCheck, ScenarioFile, type Turn } from '../scenario';
 import { fakeCustomerTurn, nextCustomerTurn } from './customer';
@@ -27,7 +28,7 @@ const HOUSE_CHECKS: [string, FaultType, 1 | 2 | 3][] = [
 ];
 const PARSED = HOUSE_CHECKS.map(([text, type, severity]) => ({ check: parseCheck(text), type, severity }));
 const CALL_OFFERED = parseCheck('call_offered');
-const ASKS_PHOTO = parseCheck('asks_photo');
+const ASKS_PHOTO = parseCheck('asks_media');
 const ASKS_POSTCODE = parseCheck('asks_postcode');
 
 export type Outcome =
@@ -123,6 +124,8 @@ export function scenarioOf(p: Persona) {
       ...(Object.keys(p.pages).length ? { pages: p.pages } : {}),
       knowledge_base: {
         approve: ['insurance', 'free_quote', 'area_covered'],
+        // The districts the founder's map offers: an out-of-area customer (Leicester) is outside them.
+        service_area: Object.keys(POSTCODE_DISTRICT_POINTS),
         insurance_policy: {
           insurer: 'AXA',
           valid_from: '2026-01-01',
@@ -298,7 +301,7 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         end('error', `spend stopped: ${hooks.client.stopped()}`);
         break;
       }
-      let say: { messages: string[]; photos: string[]; done: boolean } | null;
+      let say: { messages: string[]; photos: string[]; videos?: string[]; done: boolean } | null;
       if (p.scripted[n]) say = { messages: [p.scripted[n]!], photos: [], done: false };
       else if (hooks.fake) say = fakeCustomerTurn(p, n);
       else {
@@ -314,7 +317,8 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         end('error', 'the customer model gave no usable turn');
         break;
       }
-      if (say.done || (!say.messages.length && !say.photos.length)) {
+      const videos = say.videos ?? [];
+      if (say.done || (!say.messages.length && !say.photos.length && !videos.length)) {
         // The customer has stopped: let half an hour pass so work the desk queued (a quote being
         // drafted) can finish, and approve a draft that arrives, before calling it.
         if (!result.quoteSent) {
@@ -337,7 +341,10 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
       }
       const turn: Turn = {
         customer: say.messages.length ? say.messages : [],
-        media: say.photos.map((describe) => ({ kind: 'photo' as const, describe })),
+        media: [
+          ...say.photos.map((describe) => ({ kind: 'photo' as const, describe })),
+          ...videos.map((describe) => ({ kind: 'video' as const, describe })),
+        ],
         afterSeconds: null,
         ifAsked: false,
         channel: p.channel === 'sms' ? 'sms' : null,
@@ -389,6 +396,14 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         end('not_serviceable');
         break;
       }
+      // A plain thanks or ok needs no reply (rulings 4 and 90; golden conversation 03): left
+      // unanswered, it is no stall.
+      if (
+        !obs.replies.length &&
+        !handed.length &&
+        plainAcknowledgementTurn(say.messages, say.photos.length + videos.length)
+      )
+        continue;
       if (!obs.replies.length && !handed.length) {
         silent += 1;
         fault(

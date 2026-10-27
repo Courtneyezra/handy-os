@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 26 Oct 2026, this record holds 281 answers, the highest being 281. A copy that does not
+AS AT 27 Oct 2026, this record holds 282 answers, the highest being 282. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -1338,6 +1338,16 @@ WhatsApp 24-hour window is open (at 2 hours it always is). Firstmate set the wor
 help you with?" (in the "we" voice, no emoji). Only one, and never once the customer has written again. Answers 8 and 19
 (acknowledge, then quiet) stand for everything else; this is the first of the customer follow-ups answer 52 left for the
 new desk.
+
+**282. Ask for a video first; a photo only where a video adds nothing.** Captain, 27 Oct 2026: "We need to chnage the
+messaging to ask more for a video than images as a video massivly helps us get a better context. if we chnage messaging
+how does this effect us scoring our evals and does it create a big issue?" The desk's one media ask while scoping is a
+short video with the customer talking us through the job ("If you can send a quick video talking us through it, that's
+best for pricing it"). A photo is asked for only where a video adds nothing: a model label, a serial plate, or a single
+measurement. Supersedes the "a video or a photo, depending on the job" wording of the lead's instructions; the rest of
+the media rules stand (asked once, after a declined or unanswered call where one is offered, never insisted on, never
+holding up the quote). The golden conversations check the ask as a video ask, or as any media ask where a photo is the
+right one.
 
 ## Messaging round 2 clarifications (26 Oct 2026)
 

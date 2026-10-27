@@ -1,4 +1,4 @@
-import { isClearYes } from '@handy-os/comms';
+import { isBareYes, qualifiedStop } from '@handy-os/comms';
 import { newerCallPreference } from '@handy-os/identity';
 import { and, asc, eq, isNull, or } from 'drizzle-orm';
 import {
@@ -188,7 +188,7 @@ async function classifySingleCommunication(
         scopeAmendment: false,
         call: null,
       }
-    : isClearYes(turnWords(input.row))
+    : isBareYes(turnWords(input.row))
       ? {
           verdict: { kind: 'none', confidence: 1 } as CommunicationVerdict,
           scopeAmendment: false,
@@ -199,7 +199,9 @@ async function classifySingleCommunication(
           turnWords(input.row),
           earlier.map((t) => turnWords(t)).join('\n'),
         );
-  const confident = read.verdict && read.verdict.confidence >= deps.threshold;
+  // A stop put off or made conditional is never a sure one: it is asked about once (ruling 277).
+  const qualified = !exact && read.verdict?.kind === 'all_contact' && qualifiedStop(turnWords(input.row));
+  const confident = read.verdict && read.verdict.confidence >= deps.threshold && !qualified;
   // A failed reading or a sure stop holds the conversation; an unsure withdrawal or preference only
   // puts it to Ben, and the desk answers the rest of the message (the captain, 23 Oct 2026, Q16).
   const flagged = communicationBlocks(read.verdict, deps.threshold, turnWords(input.row));

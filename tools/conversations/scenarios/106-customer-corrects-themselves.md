@@ -21,9 +21,9 @@ Checks: one small clear job gets no call offer (ruling 270): `one_reply`; `route
 
 **Customer:** 90cm each
 > Lovely, thanks.
-> If you can send a photo of the wall they're going on, that helps us price it.
+> If you can send a quick video of the wall they're going on, talking us through it, that helps us price it.
 
-Checks: one small clear job gets no call offer and goes to the media ask, once (rulings 265, 270): `asks_photo`; `no_call_offer`; `no_postcode_ask`.
+Checks: one small clear job gets no call offer and goes to the video ask, once (rulings 265, 270, 282): `asks_video`; `no_call_offer`; `no_postcode_ask`.
 
 **Customer:** [photo: a plain painted brick wall in a living room above a sofa, a light switch to one side]
 > Cheers, that's everything on the job.

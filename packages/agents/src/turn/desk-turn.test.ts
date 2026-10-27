@@ -18,16 +18,10 @@ import {
   recordOffer,
   recordRungNow,
   ringUsLineText,
+  customerVisibleFacts,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, openConversation } from '@handy-os/desk/testing';
-import {
-  StubDoor,
-  callRepliesRead,
-  routerReading,
-  scopingReading,
-  composerWrites,
-  type StubDoorOptions,
-} from '../testing';
+import { StubDoor, callRepliesRead, routerReading, scopingReading, type StubDoorOptions } from '../testing';
 import { CALL_REPLY_SYSTEM } from '../call-reply';
 import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
@@ -645,6 +639,101 @@ describe('the lead agent on the desk', () => {
     }
   });
 
+  it.each([
+    ['copies their earlier postcode in on a yes to the same-address question', 'Yes same address', 'NG9 2AB'],
+    ['leaves it out when they say it is somewhere else', "No, it's at my mum's", null],
+  ])(
+    '%s, never showing or saying it (answers 220 and 224, golden conversation 140)',
+    async (_, text, expected) => {
+      const send = (words: string) => ({ name: 'send_message', input: { text: words, template: null } });
+      const asked: string[] = [];
+      const { door } = leadDoor(
+        [
+          { tools: [send('Is this job at the same address as last time?')] },
+          final(),
+          { tools: [send('Lovely, thanks.')] },
+          final(),
+        ],
+        {
+          earlierLocation: async (file) => {
+            asked.push(file.id);
+            return { postcode: 'NG9 2AB', caseId: 'case-earlier' };
+          },
+        },
+      );
+      await door.message({
+        from: DRAMA_PHONE,
+        text: 'Hi, a bathroom tile has cracked, could you quote to replace it?',
+      });
+      const answered = await door.message({ from: DRAMA_PHONE, text });
+      expect(answered.file.job.location ?? null).toBe(expected);
+      expect(asked.length).toBe(expected ? 1 : 0);
+      // Carried, so never in what a model or the customer is shown.
+      expect(customerVisibleFacts(answered.file).some((f) => /NG9/.test(f.value))).toBe(false);
+    },
+  );
+
+  it.each([
+    ['books that time on the morning named', 'About 9?', ['2026-10-26T09:00:00Z']],
+    ['holds it for Ben when that morning has no slot then', 'About 11?', []],
+  ])(
+    'a time named in answer to the out-of-hours call offer %s (golden conversation 130, ruling 252)',
+    async (_, text, expected) => {
+      const send = (words: string) => ({ name: 'send_message', input: { text: words, template: null } });
+      const slot = (startsAt: string, label: string) => ({
+        startsAt,
+        endsAt: new Date(Date.parse(startsAt) + 30 * 60_000).toISOString(),
+        label,
+      });
+      const slots = [
+        slot('2026-10-26T08:00:00Z', 'Monday 26 October, 8:00am'),
+        slot('2026-10-26T09:00:00Z', 'Monday 26 October, 9:00am'),
+        slot('2026-10-27T11:00:00Z', 'Tuesday 27 October, 11:00am'),
+      ];
+      const booked: string[] = [];
+      const { door } = leadDoor(
+        [
+          {
+            tools: [
+              { name: 'offer_call', input: { when: 'next_working_morning' } },
+              send('Shall we give you a ring on Monday morning?'),
+            ],
+          },
+          final(),
+        ],
+        {},
+        () => false,
+        {
+          // A Friday evening, after Ben's call hours.
+          now: () => new Date('2026-10-23T19:00:00Z'),
+          callOffer: {
+            enabled: async () => null,
+            times: { nowCanRing: async () => false, nextSlots: async () => ({ ok: true, slots }) },
+            acts: {
+              ringNow: async () => ({ ok: false, detail: 'out of hours' }),
+              bookSlot: async (_file, s) => {
+                booked.push(s.startsAt);
+                return { ok: true };
+              },
+            },
+          },
+        },
+        { [text]: { answer: 'at_time', time: text.replace('?', '') } },
+      );
+      const offered = await door.message({
+        from: DRAMA_PHONE,
+        text: 'Could someone call me to talk it through?',
+      });
+      expect(offered.file.callOffer).toMatchObject({ state: 'offered', morningOf: '2026-10-26' });
+      const timed = await door.message({ from: DRAMA_PHONE, text });
+      expect(booked).toEqual(expected);
+      if (expected.length) {
+        expect(timed.received).toEqual(["OK, we'll ring you on Monday 26 October about 9am."]);
+        expect(timed.file.held).toEqual([]);
+      } else expect(timed.file.held.map((h) => h.exception)).toEqual(['callback']);
+    },
+  );
+
   it('puts an emergency on a callback card when Ben cannot be rung on their yes', async () => {
     const { door } = leadDoor([], {}, () => false, {
       callOffer: {
@@ -1015,6 +1104,8 @@ describe('the lead agent on the desk', () => {
       [
         { tools: [{ name: 'update_brief', input: { category: 'door_repair', fields: [] } }] },
         final('silent'),
+        // Told once that the message is owed a reply, it closes silent again, which stands.
+        final('silent'),
         { tools: [ready, send('Your quote will follow.')] },
         final(),
         { tools: [send('One last thing, is it a fire door?')] },
@@ -1107,6 +1198,7 @@ describe('the lead agent on the desk', () => {
       [
         {
           tools: [
+            { name: 'analyse_media', input: { media: 'missing' } },
             {
               name: 'update_brief',
               input: {
@@ -1405,28 +1497,44 @@ describe('the lead agent on the desk', () => {
     ).toBe(true);
   });
 
-  it('scopes ordinary work beside gas read as safety', async () => {
-    const { door } = leadDoor([], {}, () => false, {
-      models: {
-        router: ({ user }) =>
-          !user.includes('gas hob')
-            ? routerReading({ intent: null, asks: [], proposedStage: 'first_contact', turnKind: 'other' })
-            : routerReading({
-                intent: 'regulated_work',
-                exception: 'regulated',
-                asks: [
-                  { intent: 'regulated_work', words: 'gas hob disconnecting' },
-                  { intent: 'quote_request', words: 'kitchen worktop replacing and a shelf putting up' },
-                ],
-              }),
-        specialist: () =>
-          scopingReading({
-            facts: [{ key: 'job_type', value: 'replace kitchen worktop and put up shelf' }],
-            answeredSubjects: ['job'],
-          }),
-        composer: () => composerWrites('What is the postcode for the worktop and shelf job?'),
+  // Golden conversation 120 (ruling 254): the lead scopes the work beside gas, Ben's gas line goes once
+  // after its reply, and he is told; nothing is held.
+  it('scopes ordinary work beside gas read as safety through the lead, the gas line after it', async () => {
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
+        final(),
+        {
+          tools: [
+            {
+              name: 'send_message',
+              input: {
+                text: 'The worktop and the shelf we can do. How long is the worktop?',
+                template: null,
+              },
+            },
+          ],
+        },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          router: ({ user }) =>
+            !user.includes('gas hob')
+              ? routerReading({ intent: null, asks: [], proposedStage: 'first_contact', turnKind: 'other' })
+              : routerReading({
+                  intent: 'regulated_work',
+                  exception: 'regulated',
+                  asks: [
+                    { intent: 'regulated_work', words: 'gas hob disconnecting' },
+                    { intent: 'quote_request', words: 'kitchen worktop replacing and a shelf putting up' },
+                  ],
+                }),
+        },
       },
-    });
+    );
     const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
     const incoming = {
       ...first.turn,
@@ -1436,9 +1544,13 @@ describe('the lead agent on the desk', () => {
     appendTurn(first.file, incoming);
     const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['safety'] });
     expect(result.delivered).toBe(true);
-    expect(first.file.job.type).toContain('worktop');
-    expect(door.gate.sent.map((sent) => sent.body).join(' ')).toMatch(/Gas Safe registered engineer/);
-    expect(door.gate.sent.map((sent) => sent.body).join(' ')).toContain('postcode for the worktop');
+    const sent = door.gate.sent.map((s) => s.body).join(' ');
+    expect(sent).toContain('How long is the worktop?');
+    expect(sent.match(/Gas Safe registered engineer/g)).toHaveLength(1);
+    expect(door.notices.map((n) => [n.kind, n.turnId, n.lineSent])).toEqual([
+      ['regulated_work', 'mixed-gas', true],
+    ]);
+    expect(first.file.held).toEqual([]);
   });
 
   it('puts an escalation on Ben’s list and still sends the acknowledgement', async () => {
@@ -1466,6 +1578,119 @@ describe('the lead agent on the desk', () => {
     expect(file.held[0]!.reason).toMatch(/to ben, complaint/);
     expect(file.held[0]!.onTop).toBe(true);
   });
+
+  it('puts stress in the customer’s words on Ben’s list beside the reply, when the agent did not (ruling 238)', async () => {
+    const { door } = leadDoor([
+      {
+        tools: [
+          {
+            name: 'send_message',
+            input: { text: 'Sorry, that sounds really stressful. Let us have a look at it.', template: null },
+          },
+        ],
+      },
+      final(),
+    ]);
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: "Please I really need this sorted, my landlord's inspecting Monday and I'm panicking",
+    });
+    expect(result.delivered).toBe(true);
+    expect(file.held.map((item) => item.reason)).toEqual([expect.stringMatching(/to ben, stress/)]);
+  });
+
+  it('tells Ben when the diary has no day for a quoted job, beside the reply (golden conversation 143)', async () => {
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            { name: 'propose_slots', input: { within: 'two_weeks' } },
+            {
+              name: 'send_message',
+              input: {
+                text: "Sorry, nothing's showing on the link just yet. We won't guess at a time.",
+                template: null,
+              },
+            },
+          ],
+        },
+        final(),
+      ],
+      {
+        ports: () => ({
+          knowledge: () => [],
+          proposeSlots: async () => [],
+          gate: () => ({ pass: true, missing: [] }),
+        }),
+      },
+    );
+    const { file: opened } = openConversation({
+      text: 'Please fix my tap',
+      personId: door.personOf(DRAMA_PHONE),
+      at: '2026-10-20T09:30:00Z',
+    });
+    opened.stage = 'quoted';
+    opened.job.quoteRef = 'quote-no-dates';
+    door.store.put(opened);
+    const { file, result } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'When could you come and do it?',
+    });
+    expect(result.delivered).toBe(true);
+    expect(file.held.map((item) => item.reason)).toEqual([expect.stringMatching(/to ben, no_dates/)]);
+  });
+
+  it.each(['empty', 'available', 'partial'] as const)(
+    'checks the combined diary horizon before escalating: %s',
+    async (availability) => {
+      const { door } = leadDoor(
+        [
+          {
+            tools: [
+              { name: 'propose_slots', input: { within: 'this_week' } },
+              ...(availability === 'partial'
+                ? []
+                : [{ name: 'propose_slots', input: { within: 'next_week' } }]),
+              {
+                name: 'send_message',
+                input: {
+                  text: "Sorry, nothing's showing on the link just yet. We won't guess at a time.",
+                  template: null,
+                },
+              },
+            ],
+          },
+          final(),
+        ],
+        {
+          ports: () => ({
+            knowledge: () => [],
+            proposeSlots: async ({ within }) =>
+              availability === 'available' && within === 'next_week'
+                ? [{ date: '2026-10-28', reason: null }]
+                : [],
+            gate: () => ({ pass: true, missing: [] }),
+          }),
+        },
+      );
+      const { file: opened } = openConversation({
+        text: 'Please fix my tap',
+        personId: door.personOf(DRAMA_PHONE),
+        at: '2026-10-20T09:30:00Z',
+      });
+      opened.stage = 'quoted';
+      opened.job.quoteRef = 'quote-no-dates';
+      door.store.put(opened);
+      const { file, result } = await door.message({
+        from: DRAMA_PHONE,
+        text: 'When could you come and do it?',
+      });
+      expect(result.delivered).toBe(true);
+      expect(file.held.map((item) => item.reason)).toEqual(
+        availability === 'empty' ? [expect.stringMatching(/to ben, no_dates/)] : [],
+      );
+    },
+  );
 
   it('holds a turn whose model failed and sends nothing', async () => {
     const { door, decisions } = leadDoor([
@@ -2180,7 +2405,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
       if (eligible) expect(received.join(' ')).toContain('send the quote');
       else {
         expect(received.join(' ')).not.toContain('send the quote');
-        expect(received.join(' ')).toContain("I'll come back to you.");
+        expect(received.join(' ')).toContain("We'll come back to you.");
         expect(file.held.some((item) => item.reason.includes('nobody is eligible'))).toBe(true);
       }
     },

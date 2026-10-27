@@ -49,6 +49,7 @@ import {
   asksForCall,
   offerAnswerOf,
   raiseException,
+  raiseRegulatedWork,
   DEFAULT_FIXED_LINES,
   whichJobLine,
   emergencyDelivery,
@@ -221,8 +222,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         );
         return {
           holdId: null,
-          handoff: !!handoff && !handoff.pickerFirst,
-          pickerOnly: handoff?.pickerFirst ?? false,
+          handoff: !!handoff,
         };
       }),
     holdScopeAmendment: (_file, turn) =>
@@ -326,6 +326,25 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
             emergency,
             by: systemActor('desk'),
             at: (deps.now ?? (() => new Date()))(),
+          });
+        })),
+    // Gas or other regulated work is answered and Ben is told, as a card that holds nothing (rulings
+    // 240, 254): the conversation carries on.
+    notify:
+      deps.desk?.notify ??
+      ((notice) =>
+        withBusiness(db, context, async (scope) => {
+          await deps.assertCurrent?.(scope);
+          const [turn] = await scope.tx
+            .select({ conversationId: schema.turns.conversationId, jobId: schema.turns.jobId })
+            .from(schema.turns)
+            .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, notice.turnId)));
+          if (!turn) throw new Error(`the regulated work's turn ${notice.turnId} is not on record`);
+          await raiseRegulatedWork(scope, {
+            conversationId: turn.conversationId,
+            jobId: turn.jobId,
+            by: systemActor('desk'),
+            at: new Date(notice.at),
           });
         })),
     threadHold: async (_file, partyId) =>

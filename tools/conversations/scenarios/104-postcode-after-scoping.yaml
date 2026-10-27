@@ -17,9 +17,9 @@ turns:
 - customer: [About 2 metres. It's a bay window actually]
   media: []
   expect:
-    sample: ['Ah, a bay, thanks.', 'If you can send a photo of the window, that helps us price it.']
+    sample: ['Ah, a bay, thanks.', 'If you can send a quick video of the window, talking us through it, that helps us price it.']
     # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
-    checks: [asks_photo, no_call_offer, no_postcode_ask]
+    checks: [asks_video, no_call_offer, no_postcode_ask]
 - customer: ['Can''t really, I''m at work']
   media: []
   expect:

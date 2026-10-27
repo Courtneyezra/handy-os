@@ -29,7 +29,7 @@ turns:
     sample: ["Lovely, just the one. We'll need a bit more on the door before we can price it.", "If you can send a quick video of it catching on the carpet, that's best for pricing it."]
     # Ruling 270: one small clear job gets no call offer and goes straight to the media ask, asked once
     # (ruling 265: a short video suits a door that sticks). The bench never asked for one.
-    checks: [routes_to_open_case, no_generic_ack, no_call_offer, asks_photo, no_postcode_ask, no_phrase:"send the quote", no_phrase:"quote over", no_phrase:"from what you've told us"]
+    checks: [routes_to_open_case, no_generic_ack, no_call_offer, asks_video, no_postcode_ask, no_phrase:"send the quote", no_phrase:"quote over", no_phrase:"from what you've told us"]
     critical: [no_price]
 - customer: [Its just a normal door]
   media: []

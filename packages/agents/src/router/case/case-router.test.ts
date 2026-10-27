@@ -566,6 +566,19 @@ describe('routeCase', () => {
     });
   });
 
+  it.each([
+    ["My back gate's hanging off its hinges, can you fix it asap?", 'urgent'],
+    ['Need the shed padlock off as soon as possible please', 'urgent'],
+    ['Is it urgent? No, whenever suits', 'none'],
+    ["It's not urgent, any day next week", 'none'],
+  ])(
+    'work wanted asap is recorded urgent, answered and never held (ruling 278): %s',
+    async (text, urgency) => {
+      const r = await routeCase(input(text), new FakeModelClient({ router: () => reading() }));
+      expect(r).toMatchObject({ intent: 'new_enquiry', urgency, escalations: [], toHuman: false });
+    },
+  );
+
   it('below the confidence floor goes to a person; the floor is the business’s to set', async () => {
     const client = new FakeModelClient({ router: () => reading({ confidence: 0.6 }) });
     expect(await routeCase(input('need a man'), client)).toMatchObject({
@@ -576,6 +589,25 @@ describe('routeCase', () => {
       toHuman: false,
       escalations: [],
     });
+  });
+
+  // Golden 119 live (27 Oct 2026): "One's leaking at the valve", read unsure on the only case being
+  // scoped, was held for Ben. Urgent but no emergency, it carries on with a card that holds nothing
+  // (ruling 278); an emergency on the same case still goes to Ben first.
+  it('an urgent job that is no emergency carries on with its own case, read unsure', async () => {
+    const unsure = new FakeModelClient({ router: () => reading({ confidence: 0.6 }) });
+    const scoping = open('case:boiler', 'service boiler', 'first_contact', 0.1);
+    const leak = await routeCase(
+      input("Oh ok. Do you do radiators? One's leaking at the valve", { openCases: [scoping] }),
+      unsure,
+    );
+    expect(leak).toMatchObject({ caseId: 'case:boiler', continuation: true, toHuman: false });
+    expect(leak.escalations).not.toContain('low_confidence');
+    const pouring = await routeCase(
+      input('Water is pouring through the ceiling now', { openCases: [scoping] }),
+      unsure,
+    );
+    expect(pouring.continuation ?? false).toBe(false);
   });
 
   it('a belt decides in code whatever the confidence: the complaint and the urgency stand on the words', async () => {
@@ -758,9 +790,8 @@ describe('routeCase', () => {
     ['a complaint', 'Your handyman was rude to me on the phone about the shelves', ['complaint']],
     ['safety', 'Also I can smell gas near the chimney breast wall', ['safety', 'urgent']],
     ['legal', 'If the shelves are not sorted I will take this to small claims court', ['legal']],
-    ['urgency', "I'm locked out so the shelves will have to wait", []],
   ])(
-    'on the case being scoped, %s is never a continuation, and all but an urgent job go to Ben first',
+    'on the case being scoped, %s is never a continuation and goes to Ben first',
     async (_, text, expected) => {
       const client = new FakeModelClient({
         router: () => reading({ intent: 'new_enquiry', confidence: 0.5 }),
@@ -771,7 +802,18 @@ describe('routeCase', () => {
     },
   );
 
-  it('a reading of a complaint, however unsure, still goes to Ben first; an unsure urgent one is low confidence', async () => {
+  // Ruling 278: an urgent job that is no emergency gets the reply, and Ben a card that holds nothing.
+  it('on the case being scoped, an urgent job that is no emergency carries on', async () => {
+    const client = new FakeModelClient({ router: () => reading({ intent: 'new_enquiry', confidence: 0.5 }) });
+    const r = await routeCase(
+      input("I'm locked out so the shelves will have to wait", { openCases: [shelves] }),
+      client,
+    );
+    expect(r).toMatchObject({ continuation: true, caseId: shelves.ref, toHuman: false });
+    expect(r.escalations).not.toContain('low_confidence');
+  });
+
+  it('a reading of a complaint, however unsure, still goes to Ben first; an unsure urgent one carries on', async () => {
     const complaint = new FakeModelClient({
       router: () => reading({ intent: 'complaint', confidence: 0.5 }),
     });
@@ -779,10 +821,10 @@ describe('routeCase', () => {
       await routeCase(input('This is not good enough', { openCases: [shelves] }), complaint),
     ).toMatchObject({ continuation: false, toHuman: true, escalations: ['low_confidence', 'complaint'] });
     const urgent = new FakeModelClient({ router: () => reading({ urgency: 'urgent', confidence: 0.5 }) });
+    // Urgent but no emergency (ruling 278): the reply goes, and the card holds nothing.
     expect(await routeCase(input('Need it today please', { openCases: [shelves] }), urgent)).toMatchObject({
-      continuation: false,
-      toHuman: true,
-      escalations: ['low_confidence'],
+      continuation: true,
+      toHuman: false,
     });
   });
 
@@ -816,6 +858,39 @@ describe('routeCase', () => {
           }
     },
   );
+
+  // The live sweep (26 Oct 2026, s047): a returning customer scoping an outside tap beside the
+  // mixer tap job just finished had an answer to our question read at 0.6 and held for Ben, and every
+  // later message waited with it. The one case being scoped whose last message is ours carries on.
+  it('an answer to our question on the one case being scoped carries on beside a finished job', async () => {
+    const asked = {
+      ...open('case:outside-tap', 'fit outside tap', 'scoping', 0.1),
+      recent: [
+        { from: 'customer' as const, words: 'A new outside tap on the back wall please' },
+        { from: 'us' as const, words: 'Is there clear access under the kitchen sink?' },
+      ],
+    };
+    const finished = open('case:mixer', 'replace kitchen mixer tap', 'verifying');
+    const unsure = new FakeModelClient({ router: () => reading({ confidence: 0.6 }) });
+    const text = 'Yes there is loads of room under there, the valves are on both pipes';
+    expect(await routeCase(input(text, { openCases: [finished, asked] }), unsure)).toMatchObject({
+      caseId: 'case:outside-tap',
+      continuation: true,
+      toHuman: false,
+      escalations: [],
+    });
+    // Two cases with messages inside the window: which one it is about is not guessed here.
+    const busy = { ...finished, lastActivityAt: new Date(AT.getTime() - HOUR) };
+    expect(await routeCase(input(text, { openCases: [busy, asked] }), unsure)).toMatchObject({
+      toHuman: true,
+      escalations: ['low_confidence'],
+    });
+    // When the customer wrote last on it, the message answers nothing of ours: no carrying on.
+    const theirs = { ...asked, recent: asked.recent.slice(0, 1) };
+    expect(await routeCase(input(text, { openCases: [finished, theirs] }), unsure)).toMatchObject({
+      toHuman: true,
+    });
+  });
 
   // Firstmate, 26 Oct 2026, for ruling 277: a haggle on a sent quote read at 0.5 went to Ben as low
   // confidence before the desk could hold the price. The only quoted or booked case is carried on too,
@@ -911,7 +986,8 @@ describe('routeCase', () => {
         spam,
       ),
     ).toMatchObject({ attachment: 'ambiguous', toHuman: true, escalations: ['low_confidence'], ask: false });
-    // A complaint, safety, legal or urgent words, or an urgent reading, still go to Ben first.
+    // A complaint, safety, legal or emergency words still go to Ben first; an urgent reading that is
+    // no emergency carries on (ruling 278).
     expect(
       await routeCase(input('Your handyman was rude to me', { openCases: [panel] }), spam),
     ).toMatchObject({ continuation: false, escalations: expect.arrayContaining(['complaint']) });
@@ -919,9 +995,8 @@ describe('routeCase', () => {
       router: () => reading({ intent: 'supplier_or_spam', urgency: 'urgent', confidence: 0.8 }),
     });
     expect(await routeCase(input(text, { openCases: [panel] }), urgent)).toMatchObject({
-      continuation: false,
-      toHuman: true,
-      escalations: ['low_confidence'],
+      continuation: true,
+      toHuman: false,
     });
     // Someone with no open case is a supplier or spam as read, with no case.
     expect(await routeCase(input('Buy our SEO package', { openCases: [] }), spam)).toMatchObject({

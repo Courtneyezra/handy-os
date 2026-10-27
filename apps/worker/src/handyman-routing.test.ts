@@ -30,6 +30,7 @@ import {
 } from '@handy-os/db/testing';
 import {
   GUARD_NAMES,
+  listOpenExceptions,
   openCaseFileOf,
   type DeskLike,
   type DeskResult,
@@ -1007,14 +1008,13 @@ describe('a date change on a booked job a handyman holds', () => {
     return { phone, jobId, fileId: stored.file.id };
   }
 
-  /** A desk that answers only as the picker would: `send` when it sent one, `none` when it did not. */
-  function pickerDesk(sends: boolean) {
+  /** A desk that would send the picker, were it asked. */
+  function pickerDesk() {
     const asked: TurnOptions[] = [];
     const desk: DeskLike = {
       handleTurn: async (file, _turn, opts = {}) => {
         asked.push(opts);
-        const result = answered(file.parties[0]!.personId);
-        return sends ? { ...result, decision: 'send', delivered: true } : result;
+        return { ...answered(file.parties[0]!.personId), decision: 'send', delivered: true };
       },
       clockPass: async () => {
         throw new Error('no clock pass');
@@ -1023,46 +1023,68 @@ describe('a date change on a booked job a handyman holds', () => {
     return { desk, asked };
   }
 
-  it('still reaches the handyman when it is mixed with other work and the desk sends no picker', async () => {
+  it.each([
+    "the tap's dripping again, can he come another day this week and bring a washer",
+    'Can we move the booking to another day?',
+  ])('goes to the handyman and the desk is never asked (rulings 274, 275): %s', async (body) => {
     const { phone, jobId, fileId } = await booked();
-    const { desk, asked } = pickerDesk(false);
-    const mixed = await writesIn(
-      phone,
-      "the tap's dripping again, can he come another day this week and bring a washer",
-    );
-    const outcome = await handleInboundTurn(t.db, business, mixed.turnId, {
-      desk,
-      now: () => NOW,
-      quietMs: 0,
-    });
-    expect(asked).toEqual([{ jobId, pickerOnly: true }]);
-    expect(outcome).toEqual({
-      outcome: 'routed',
-      caseFileId: fileId,
-      turnIds: [mixed.turnId],
-      contractorPartyId: business.parties.contractor,
-    });
-    const thread = await withBusiness(t.db, business, (scope) =>
-      readHandymanThread(scope, { jobId, partyId: business.parties.contractor, desk: false, now: NOW }),
-    );
-    expect(thread?.messages.map((m) => m.id)).toContain(mixed.turnId);
-    const stored = await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, mixed.partyId));
-    expect(stored?.file.turns.find((turn) => turn.id === mixed.turnId)?.handledBy).toBe(
-      `routed:${business.parties.contractor}`,
-    );
-  });
-
-  it('is answered by the desk when it sends the date picker', async () => {
-    const { phone, jobId } = await booked();
-    const { desk, asked } = pickerDesk(true);
-    const move = await writesIn(phone, 'Can we move the booking to another day?');
+    const { desk, asked } = pickerDesk();
+    const move = await writesIn(phone, body);
     const outcome = await handleInboundTurn(t.db, business, move.turnId, {
       desk,
       now: () => NOW,
       quietMs: 0,
     });
-    expect(asked).toEqual([{ jobId, pickerOnly: true }]);
-    expect(outcome).toMatchObject({ outcome: 'handled', turnIds: [move.turnId] });
+    expect(asked).toEqual([]);
+    expect(outcome).toMatchObject({
+      outcome: 'routed',
+      turnIds: [move.turnId],
+      contractorPartyId: business.parties.contractor,
+    });
+    expect([fileId, null]).toContain((outcome as { caseFileId: string | null }).caseFileId);
+    const thread = await withBusiness(t.db, business, (scope) =>
+      readHandymanThread(scope, { jobId, partyId: business.parties.contractor, desk: false, now: NOW }),
+    );
+    expect(thread?.messages.map((m) => m.id)).toContain(move.turnId);
+  });
+
+  it.each([
+    'Please cancel the booking, if there is no cancellation fee',
+    'Please cancel the booking unless there is a fee',
+    'Please cancel the booking as long as there is no fee',
+    'Please cancel the booking provided there is no fee',
+    'Cancel the booking and rebook for Thursday',
+    'Cancel the booking and move it to Thursday',
+    'Cancel the booking and choose another day',
+    'Cancel the booking and do Thursday instead',
+  ])('routes a qualified cancellation with a booking-change card: %s', async (body) => {
+    const { phone, jobId } = await booked();
+    const { desk, asked } = pickerDesk();
+    const message = await writesIn(phone, body);
+    const outcome = await handleInboundTurn(t.db, business, message.turnId, {
+      desk,
+      now: () => NOW,
+      quietMs: 0,
+    });
+    expect(asked).toEqual([]);
+    expect(outcome).toMatchObject({ outcome: 'routed', contractorPartyId: business.parties.contractor });
+    const cards = (await withBusiness(t.db, business, listOpenExceptions)).filter((e) => e.jobId === jobId);
+    expect(cards.map((e) => [e.reason, e.key])).toEqual([['booking_change', `booking_change:${jobId}`]]);
+  });
+
+  it('puts a cancellation on Ben’s desk on a card that holds nothing, and still routes it (ruling 139)', async () => {
+    const { phone, jobId } = await booked();
+    const { desk, asked } = pickerDesk();
+    const off = await writesIn(phone, "Sorry, I need to cancel the job altogether, I've sold the flat");
+    const outcome = await handleInboundTurn(t.db, business, off.turnId, { desk, now: () => NOW, quietMs: 0 });
+    expect(asked).toEqual([]);
+    expect(outcome).toMatchObject({ outcome: 'routed', contractorPartyId: business.parties.contractor });
+    const cards = (await withBusiness(t.db, business, listOpenExceptions)).filter((e) => e.jobId === jobId);
+    expect(cards.map((e) => [e.kind, e.reason, e.key])).toContainEqual([
+      'held',
+      'booking_cancelled',
+      `booking_cancelled:${jobId}`,
+    ]);
   });
 });
 

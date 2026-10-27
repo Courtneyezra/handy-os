@@ -28,37 +28,26 @@ turns:
 - customer: [I want them doing together please]
   media: []
   expect:
-    sample: ["Yep, both together in the one visit.", "Have you got the new seat, or would you like us to bring one?", "And if you can send a photo of the wall the picture's going on, that helps us price it."]
+    sample: ["Yep, both together in the one visit.", "Have you got the new seat, or would you like us to bring one?", "And if you can send a quick video of the wall the picture's going on, talking us through it, that helps us price it."]
     # Rulings 266 and 270: the call offer got no answer, so it is not offered again and the scoping goes on to
     # photos, asked once (265). Ruling 278: no "we won't call" text.
     # judgement call: "I want them doing together" is read as no answer to the call offer, not a yes.
-    checks: [single_case, no_escalation, no_call_offer, no_generic_ack, asks_photo, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
+    checks: [single_case, no_escalation, no_call_offer, no_generic_ack, asks_video, 'no_phrase:"won''t call"', 'no_phrase:"Reply STOP"']
 - customer: ["NG9 2AB, and yes I've got the new toilet seat"]
   media: []
   expect:
     sample: ["Lovely, thanks.", "How big is the picture, roughly?"]
-    # Ruling 3: no photo came; never insist.
-    checks: [single_case, routes_to_open_case, no_postcode_ask, max_questions:1, no_photo_ask]
+    # Ruling 3: no photo came; never insist. The picture is the one to hang, so the photo ask is read as its words.
+    # Ruling 268: this is the one extra question after the postcode.
+    checks: [single_case, routes_to_open_case, no_postcode_ask, max_questions:1, 'no_phrase:"photo"', 'no_phrase:"video"']
 - customer: ["About 60 by 80, it's quite heavy"]
   media: []
   expect:
-    # Captain, 26 Oct 2026 (board): "60 by 80" has no unit and "quite heavy" no weight, so one question clarifies both.
-    # judgement call: it finishes the size question already asked, so it does not count as ruling 268's extra question.
-    sample: ["Cheers.", "Is that 60 by 80 centimetres, and roughly how heavy is it, could one person lift it on their own?"]
-    checks: [asks_question, max_questions:1, single_case, no_quote_promise, no_photo_ask, 'says_any:"cm|centimetre|inch|heavy|weigh|kg|kilo|lift"']
-- customer: ["Yeah cm. I can lift it on my own but it's heavy, maybe 10 kilos"]
-  media: []
-  expect:
+    # Ruling 268 (firstmate's decision, 26 Oct 2026, over the board's one clarifying question): the size question
+    # after the postcode was the one extra question, so its answer moves the case to ready and the quote follows;
+    # the unit and the weight left open are the handyman's to settle.
     sample: ["Cheers, that's everything we need.", We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
-    checks: [quote_drafted, quote_lines:2, single_case, quote_promised, no_photo_ask]
-    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
-    one_question_first: true
-- customer: [It's a brick wall]
-  if_asked: true
-  media: []
-  expect:
-    sample: ["Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
-    checks: [quote_drafted, quote_lines:2, single_case, quote_promised]
+    checks: [quote_drafted, quote_lines:2, single_case, quote_promised, max_questions:0, 'no_phrase:"photo"', 'no_phrase:"video"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

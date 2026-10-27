@@ -14,7 +14,7 @@ Checks: asks a question; no postcode ask.
 
 **Customer:** It's a thing in the airing cupboard that makes a noise. Text only please
 > Thanks.
-> Could you send a photo of it? Then we can tell you what it is.
+> Could you send a quick video of it making the noise? Then we can tell you what it is.
 
 Checks: 'Text only please' suppresses the call offer. asks for a photo or video; no call offer.
 

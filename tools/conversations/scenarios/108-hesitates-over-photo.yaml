@@ -19,7 +19,7 @@ turns:
   expect:
     sample: [Thanks., 'If you can send a quick video of the door catching, that''s best for pricing it.']
     # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
-    checks: [asks_photo, no_call_offer]
+    checks: [asks_video, no_call_offer]
 - customer: ['Do I have to? Not great with my phone']
   media: []
   expect:

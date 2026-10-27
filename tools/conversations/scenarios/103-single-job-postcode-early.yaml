@@ -18,9 +18,9 @@ turns:
 - customer: ['Yes same type, just a mixer']
   media: []
   expect:
-    sample: [Lovely., 'If you can send a photo of the pipes under the sink, that helps us price it.']
+    sample: [Lovely., 'If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.']
     # Ruling 270: one small clear job gets no call offer, so the photo ask comes once it is described.
-    checks: [routes_to_open_case, no_generic_ack, asks_photo, no_call_offer, no_postcode_ask]
+    checks: [routes_to_open_case, no_generic_ack, asks_video, no_call_offer, no_postcode_ask]
 - customer: []
   media:
   - {kind: photo, describe: 'under-sink cupboard, two isolation valves on the tap pipes'}

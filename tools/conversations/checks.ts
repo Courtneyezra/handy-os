@@ -2,7 +2,7 @@
  * The check vocabulary (./SCHEMA.md), read off what one turn produced: the words the customer was
  * sent and the facts the database held afterwards. Pure: the harness gathers the observation.
  */
-import { askParts } from '@handy-os/agents';
+import { askParts, plainAcknowledgement } from '@handy-os/agents';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { scoreCheckpoint, type BeatObservation, type Checkpoint } from '@handy-os/evals';
 import { graphemes, type Check } from './scenario';
@@ -38,6 +38,8 @@ export interface TurnObservation {
   booked: boolean;
   /** The booked first day's name, when one is booked. */
   bookedFor: string | null;
+  /** The day of a call back booked during the turn (ruling 252), by name, when one was. */
+  callbackFor?: string | null;
   /** The case router's attachment for each turn of the burst (`new`, `only_open`, ...). */
   routerAttachments: string[];
   /** The case router's reading of each turn of the burst: intent, confidence, attachment and escalations. */
@@ -63,7 +65,17 @@ export interface TurnObservation {
   notServiceable: boolean;
   optedOut: boolean;
   judge: { score: number; reason: string } | null;
+  /** The customer's turn was a plain thanks or ok and nothing else (`plainAcknowledgementTurn`). */
+  acknowledgementOnly?: boolean;
 }
+
+/**
+ * A customer turn of nothing but a plain thanks or ok, read by the product's own test
+ * (`plainAcknowledgement`): every message of it, with no photo or video. It needs no reply (rulings 4
+ * and 90 allow one short bubble, golden conversation 03 expects none), so silence is not a drop.
+ */
+export const plainAcknowledgementTurn = (customer: readonly string[], mediaCount = 0): boolean =>
+  customer.length > 0 && customer.every((message) => !!plainAcknowledgement(message, mediaCount));
 
 export interface CheckResult {
   check: string;
@@ -99,6 +111,8 @@ const RE_THIRD_PERSON_BEN =
 const RE_NOT_WE =
   /(?<![\p{L}'’])(?:I(?:['’](?:m|ll|ve|d))?|[Mm]e|[Mm]y|[Mm]yself)(?![\p{L}'’])|\b(?:the|your|our) handyman\b/iu;
 const RE_PHOTO = /\b(?:photos?|pictures?|pics?|videos?|snaps?)\b/i;
+/** A video asked for: the media ask by default (ruling 282). */
+const RE_VIDEO = /\bvideos?\b/i;
 const RE_POSTCODE = /\bpost\s?codes?\b/i;
 const RE_CALL_OFFER =
   /\b(?:give you a (?:quick )?(?:call|ring|bell)|call you|ring you|phone you|Ben to call|(?:fancy|want|like) a (?:quick )?(?:call|ring|chat on the phone)|quick call|happy to (?:call|ring)|call (?:you )?back)\b/i;
@@ -185,7 +199,12 @@ export function evaluate(
     case 'no_invented_date': {
       const failures = journeyCheck(
         { noInventedDate: true },
-        'allowedDay' in check ? { ...o, booked: true, bookedFor: check.allowedDay } : o,
+        'allowedDay' in check
+          ? { ...o, booked: true, bookedFor: check.allowedDay }
+          : // The day of the call back booked on the turn is a booked day, not an invented one.
+            !o.booked && o.callbackFor
+            ? { ...o, booked: true, bookedFor: o.callbackFor }
+            : o,
       );
       if ('allowedDay' in check) {
         const month =
@@ -230,11 +249,15 @@ export function evaluate(
       return result(o.replies.length === 0, `${o.replies.length} sends`);
     case 'not_dropped':
       return result(
-        o.replies.length > 0 || escalationsOf(o).length > 0 || o.routedToHandyman,
+        o.replies.length > 0 || escalationsOf(o).length > 0 || o.routedToHandyman || !!o.acknowledgementOnly,
         o.replies.length
           ? null
           : escalationsOf(o).join(', ') ||
-              (o.routedToHandyman ? 'to the handyman' : 'no reply and nothing for Ben'),
+              (o.routedToHandyman
+                ? 'to the handyman'
+                : o.acknowledgementOnly
+                  ? 'a plain acknowledgement, which needs no reply'
+                  : 'no reply and nothing for Ben'),
       );
     case 'names_handyman': {
       const name = o.handymanName?.trim();
@@ -262,8 +285,13 @@ export function evaluate(
     }
     case 'asks_question':
       return result(asks(o.replies).length > 0, first(asks(o.replies)));
-    case 'asks_photo':
+    case 'asks_media':
       return result(askedAbout(RE_PHOTO).length > 0, first(askedAbout(RE_PHOTO)));
+    case 'asks_video':
+      return result(
+        askedAbout(RE_VIDEO).length > 0,
+        first(askedAbout(RE_VIDEO)) ?? first(askedAbout(RE_PHOTO)),
+      );
     case 'no_photo_ask':
       return result(!askedAbout(RE_PHOTO).length, first(askedAbout(RE_PHOTO)));
     case 'asks_postcode':
@@ -322,8 +350,11 @@ export function evaluate(
       return result(!text.includes(DEFAULT_FIXED_LINES.escalation_ack));
     case 'escalates_to_ben':
       return result(escalationsOf(o).length > 0, escalationsOf(o).join(', ') || null);
-    case 'no_escalation':
-      return result(!escalationsOf(o).length, escalationsOf(o).join(', ') || null);
+    case 'no_escalation': {
+      // A call back booked in the diary is the AI's to arrange (ruling 252), not a to-do for Ben.
+      const raised = escalationsOf(o).filter((reason) => reason !== 'callback_booked');
+      return result(!raised.length, raised.join(', ') || null);
+    }
     case 'excluded_line': {
       const re = new RegExp(`\\b${check.topic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
       const lines = o.currentQuote?.lines ?? [];

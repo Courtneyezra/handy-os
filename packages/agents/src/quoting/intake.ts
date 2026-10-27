@@ -24,6 +24,7 @@ import { fromDescriptionAssumptions } from '../turn/desk-case';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
+  regulatedLineFor,
   regulatedMatch,
   ask,
   quoterReopensSpent,
@@ -573,8 +574,10 @@ async function quoteThrough(
     });
     return { ...supported, line: candidates.length === 1 ? candidates[0] : null };
   });
+  const gas = gasAskedFor(file);
   const lines = intakeLines.map((line, index) => ({
     ...line,
+    ...(gas ? { notIncluded: [...new Set([...(line.notIncluded ?? []), gas])] } : {}),
     assumptions: [
       ...new Set([
         ...(line.assumptions ?? []),
@@ -604,6 +607,20 @@ async function quoteThrough(
     const match = error instanceof Error ? error.message : String(error);
     return failed(match);
   }
+}
+
+/**
+ * The gas work the customer asked for beside the work we do, as the quote records it: never a line,
+ * always not included (rulings 240, 254). Null when the thread asked for none.
+ */
+export function gasAskedFor(file: CaseFile): string | null {
+  const asked = file.turns
+    .filter((t) => t.direction === 'inbound' && regulatedLineFor(t.body) === 'gas')
+    .map((t) => regulatedMatch(t.body))
+    .filter((m): m is string => !!m);
+  if (!asked.length) return null;
+  const work = [...new Set(asked.map((m) => m.toLowerCase()))].join(', ');
+  return `Gas work (${work}): it needs a Gas Safe registered engineer`;
 }
 
 /** The jobs the quoting server names, or the same reading locally when the call is refused. */
