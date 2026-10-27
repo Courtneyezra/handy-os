@@ -39,7 +39,6 @@ export interface DayShape {
   am: WorkPeriod | null;
   pm: WorkPeriod | null;
   free: Readonly<Record<'am' | 'pm', boolean>>;
-  earliestMinute?: number;
 }
 
 /** 09:00–13:00 and 14:00–18:00, both free: a whole working day with nothing in it. */
@@ -222,35 +221,27 @@ function placeWork(
 const HALVES = ['am', 'pm'] as const;
 
 /**
- * A booked stop sits in the slot it was booked in: his own half, which is where the customer was told
- * it starts (`bookedStart`). Any other stop sits only in a half that is open, has minutes free, and holds no booking.
+ * A booked stop sits in the whole slot it was booked in, whatever the window says now. Any other
+ * stop sits only in a half that is open, has minutes free, and holds no booking.
  */
 function placeInHalf(
   ready: number,
   stop: DayStop,
   booked: ReadonlySet<DayStop['half']>,
   shape: DayShape,
-  before: number,
 ): { start: number; end: number } | null {
   const half = stop.half ?? null;
-  if (half !== null) {
-    const first = half === 'pm' ? 'pm' : 'am';
-    const period = shape[first] ?? FULL_WORKING_DAY[first]!;
-    const start = Math.max(ready, period.start);
-    let end = start + Math.max(0, stop.durationMinutes);
-    if (half === 'day' && end > period.end) {
-      const afternoon = shape.pm ?? FULL_WORKING_DAY.pm!;
-      end += Math.max(0, afternoon.start - Math.max(start, period.end));
-    }
-    return { start, end };
-  }
   const periods = HALVES.flatMap((name) => {
     if (stop.withinHalf && stop.withinHalf !== name) return [];
+    if (half !== null) {
+      if (half !== 'day' && half !== name) return [];
+      return [FULL_WORKING_DAY[name]!];
+    }
     const period = shape[name];
     if (!period || !shape.free[name] || booked.has(name) || booked.has('day')) return [];
-    return [{ start: period.start, end: Math.min(period.end, before) }];
+    return [period];
   });
-  return placeWork(Math.max(ready, shape.earliestMinute ?? 0), stop.durationMinutes, periods);
+  return placeWork(ready, stop.durationMinutes, periods);
 }
 
 function place(
@@ -267,7 +258,7 @@ function place(
   let totalDrive = 0;
   let legal = true;
   const booked = new Set(order.map((stop) => stop.half).filter(Boolean));
-  for (const [index, stop] of order.entries()) {
+  for (const stop of order) {
     let driveMinutes = 0;
     if (previous) {
       const minutes = drive.minutes(previous, stop.id);
@@ -280,12 +271,7 @@ function place(
       }
     }
     const ready = previous ? cursor + driveMinutes : 0;
-    const before = order.slice(index + 1).reduce((limit, next) => {
-      if (!next.half) return limit;
-      const first = next.half === 'pm' ? 'pm' : 'am';
-      return Math.min(limit, (shape[first] ?? FULL_WORKING_DAY[first]!).start);
-    }, Number.POSITIVE_INFINITY);
-    const slot = placeInHalf(ready, stop, booked, shape, before);
+    const slot = placeInHalf(ready, stop, booked, shape);
     if (!slot) {
       if (stop.kept && requireLegal) return null;
       if (stop.kept) legal = false;
@@ -443,8 +429,8 @@ export function planDay(
   const legal = search(stops, drive, settings, true, shape);
   if (legal) return toPlan(legal, stops.length, settings);
 
-  const kept = stops.filter((stop) => stop.kept || stop.half != null);
-  const optional = stops.filter((stop) => !stop.kept && stop.half == null);
+  const kept = stops.filter((stop) => stop.kept);
+  const optional = stops.filter((stop) => !stop.kept);
   let best: Placement | null = null;
   for (const dropped of subsets(optional)) {
     if (dropped.length === optional.length) continue;
