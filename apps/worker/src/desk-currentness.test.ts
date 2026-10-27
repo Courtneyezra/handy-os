@@ -547,7 +547,7 @@ it.each([
   'Stop messaging me. There are two blinds, not one.',
   'Stop messaging me. The wall is tiled, not plaster.',
   'Please update the quote with my new phone number and remove the blind fitting.',
-])('M4 reviews sourced amendments with authoritative records: %s', async (text) => {
+])('M4 reopens undelivered drafts on sourced corrections: %s', async (text) => {
   const { providers, writes } = fixture();
   const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
   let amendment: string | null = null;
@@ -562,8 +562,8 @@ it.each([
   const wordsBefore = providers.messaging.sent.map((send) => send.body);
   expect(wordsBefore.join('\n')).toContain('quote');
   amendment = text;
-  let correction = await writes(text.split('\n')[0]!);
-  for (const part of text.split('\n').slice(1)) correction = await writes(part);
+  await writes(text.split('\n')[0]!);
+  for (const part of text.split('\n').slice(1)) await writes(part);
   if (text.includes('\n')) amendment = text.split('\n').at(-1)!;
   const processed = await workDeskQueue(t.db, seeded.first, deps);
   if (processed.turns.some((entry) => entry.outcome.outcome === 'waiting')) {
@@ -575,40 +575,57 @@ it.each([
   }
   const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
   expect(after!.file.job.quoteRef).toBe(first!.quoteId);
-  expect(after!.file.scopeReviewTurnId).toBe(correction.turnId);
+  expect(after!.file.scopeReviewTurnId).toBeUndefined();
+  expect(after!.file.gateReopen?.versionId).toBe(first!.current!.id);
   expect(
     after!.file.held.some(
       (item) => item.reason.startsWith('scope_changed:') && item.asked.includes(text.split('\n').at(-1)!),
     ),
-  ).toBe(true);
+  ).toBe(false);
   const wordsAfter = providers.messaging.sent.map((send) => send.body);
+  const restricted = text.includes('real person') || text.startsWith('Stop messaging me.');
   if (text.includes('real person')) {
     expect(wordsAfter.slice(wordsBefore.length).join(' ')).not.toMatch(/one blind/i);
-  } else expect(wordsAfter).toEqual(wordsBefore);
+  } else if (restricted) expect(wordsAfter).toEqual(wordsBefore);
+  else expect(wordsAfter.length).toBeGreaterThan(wordsBefore.length);
   expect(
     await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, first!.current!.id)),
   ).toEqual(first!.current);
-  expect(
-    (await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!)))?.current,
-  ).toBeNull();
+  const redrafted = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, before!.jobId!));
+  expect(redrafted?.current).toBeNull();
   const [job] = await t.admin<{ scope_version: number; customer_party_id: string }>(
     'select scope_version,customer_party_id from jobs where business_id=$1 and id=$2',
     [seeded.first.businessId, before!.jobId],
   );
-  expect(job).toMatchObject({ scope_version: 2, customer_party_id: lead.partyId });
+  expect(job).toMatchObject({ scope_version: 1, customer_party_id: lead.partyId });
   const recoveries = await t.admin<{ kind: string; conversation_id: string; job_id: string }>(
     'select kind,conversation_id,job_id,assignee from exceptions where business_id=$1 and job_id=$2 and resolved_at is null',
     [seeded.first.businessId, before!.jobId],
   );
-  expect(recoveries).toContainEqual(
-    expect.objectContaining({
-      kind: 'held',
-      conversation_id: lead.conversationId,
-      job_id: before!.jobId,
-      assignee: 'desk',
-    }),
-  );
-  expect(after!.file.held[0]!.approver).toBeTruthy();
+  if (text.includes('real person'))
+    expect(recoveries).toContainEqual(
+      expect.objectContaining({
+        kind: 'held',
+        conversation_id: lead.conversationId,
+        job_id: before!.jobId,
+        assignee: 'desk',
+      }),
+    );
+  if (text.startsWith('Stop messaging me.')) {
+    expect(
+      await t.admin('select control from conversations where business_id=$1 and id=$2', [
+        seeded.first.businessId,
+        lead.conversationId,
+      ]),
+    ).toEqual([{ control: 'human' }]);
+    expect(
+      await t.admin(
+        'select scope from consents where recorded_from_turn_id in (select id from turns where conversation_id=$1)',
+        [lead.conversationId],
+      ),
+    ).toContainEqual({ scope: 'all' });
+  }
+  expect(after!.file.held.some((item) => item.reason.startsWith('scope_changed:'))).toBe(false);
   await expect(
     approveOrEditQuote(t.db, seeded.first, {
       versionId: first!.current!.id,
@@ -894,8 +911,8 @@ it.each([
   const after = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
   const material = text.includes('not one') || text.includes('not plaster');
   const held = after!.file.held.filter((item) => item.reason.startsWith('scope_changed:'));
-  expect(held).toHaveLength(material ? 1 : 0);
-  if (material) {
+  expect(held).toHaveLength(material && approved ? 1 : 0);
+  if (material && approved) {
     expect(held[0]!.turnId).toBe(correction.turnId);
     expect(held[0]!.missing.name).toContain(quote!.current!.id);
     expect(held[0]!.missing.name).toContain(quote!.quoteId);

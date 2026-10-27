@@ -86,13 +86,13 @@ afterAll(async () => {
   vi.unstubAllGlobals();
 });
 
-async function inbound(body: string) {
+async function inbound(body: string, channel: 'whatsapp' | 'sms' = 'whatsapp') {
   const phone = `+447700900${serial++}`;
   const result = await receiveMessage(
     t.db,
     business,
     {
-      channel: 'whatsapp',
+      channel,
       from: phone,
       to: business.businessPhone,
       body,
@@ -962,15 +962,20 @@ it('does not turn a desk disposition into a named approver or landlord-rule deci
 });
 
 it.each([
-  ['confirm_opt_out', false],
-  ['decline_opt_out', false],
-  ['confirm_opt_out', true],
-  ['decline_opt_out', true],
+  ...(['whatsapp', 'sms'] as const).flatMap(
+    (channel) =>
+      [
+        ['confirm_opt_out', false, channel],
+        ['decline_opt_out', false, channel],
+        ['confirm_opt_out', true, channel],
+        ['decline_opt_out', true, channel],
+      ] as const,
+  ),
 ] as const)(
-  'source opt-out review %s survives later input (ownership transfer %s)',
-  async (decision, transfer) => {
+  'source opt-out review %s survives later input (ownership transfer %s, channel %s)',
+  async (decision, transfer, channel) => {
     at = new Date(T0.getTime() + 2_000_000);
-    const source = await inbound('Please stop all contact.');
+    const source = await inbound('Please stop all contact.', channel);
     const client = new FakeModelClient({
       router: ({ system, user }) =>
         routerReading({
@@ -992,6 +997,19 @@ it.each([
     const card = (await cards(source.conversationId)).find(
       (row) => row.recovery?.communicationReview?.requiresConfirmation,
     );
+    if (channel === 'whatsapp') {
+      expect(card).toBeUndefined();
+      expect(
+        providers.messaging.sent
+          .filter((message) => message.to === source.phone)
+          .map((message) => message.body)
+          .join(' '),
+      ).toContain('Just to check, did you mean to stop all messages from us?');
+      expect(
+        await t.admin('select id from consents where recorded_from_turn_id=$1', [source.turnId]),
+      ).toEqual([]);
+      return;
+    }
     expect(card?.recovery?.communicationReview?.proposedKind).toBe('all_contact');
     at = new Date(at.getTime() + 10_000);
     const later = await receiveMessage(
@@ -1076,51 +1094,59 @@ it.each([
   },
 );
 
-it('unsure source opt-out reviews never hand the conversation over, and declining them leaves it with the desk', async () => {
-  at = new Date(T0.getTime() + 3_000_000);
-  const source = await inbound('Please check whether I asked to stop.');
-  const client = new FakeModelClient({
-    router: () => routerReading({ communication: { kind: 'all_contact', confidence: 0.5 } }),
-  });
-  const run = () => workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
-  await run();
-  at = new Date(at.getTime() + 10_000);
-  await receiveMessage(
-    t.db,
-    business,
-    {
-      channel: 'whatsapp',
-      from: source.phone,
-      to: business.businessPhone,
-      body: 'Another uncertain contact request.',
-      providerMessageId: randomUUID(),
-    },
-    { now: () => at },
-  );
-  await run();
-  const reviews = (await cards(source.conversationId)).filter(
-    (card) => card.recovery?.communicationReview?.requiresConfirmation,
-  );
-  expect(reviews).toHaveLength(2);
-  for (const [index, card] of reviews.entries()) {
-    expect(
-      (
-        await request(resolvePath(card.id), {
-          resolution: 'decline_opt_out',
-          note: 'Synthetic source reviewed separately',
-        })
-      ).status,
-    ).toBe(200);
-    const control = await withBusiness(t.db, business, (scope) =>
-      conversationControl(scope, source.conversationId),
+it.each(['whatsapp', 'sms'] as const)(
+  'unsure source opt-out reviews never hand the conversation over on %s, and declining them leaves it with the desk',
+  async (channel) => {
+    at = new Date(T0.getTime() + 3_000_000);
+    const source = await inbound('Please check whether I asked to stop.', channel);
+    const client = new FakeModelClient({
+      router: () => routerReading({ communication: { kind: 'all_contact', confidence: 0.5 } }),
+    });
+    const run = () =>
+      workDeskQueue(t.db, business, { providers, now: () => at, quietMs: 0, desk: { client } });
+    await run();
+    at = new Date(at.getTime() + 10_000);
+    await receiveMessage(
+      t.db,
+      business,
+      {
+        channel,
+        from: source.phone,
+        to: business.businessPhone,
+        body: 'Another uncertain contact request.',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => at },
     );
-    // The captain, 23 Oct 2026, Q16: an unsure reading only waits for Ben; the desk keeps the conversation.
-    expect(control.control, `after review ${index + 1}`).toBe('desk');
-  }
-  expect(await t.admin('select id from consents where recorded_from_turn_id=$1', [source.turnId])).toEqual(
-    [],
-  );
-});
+    await run();
+    const reviews = (await cards(source.conversationId)).filter(
+      (card) => card.recovery?.communicationReview?.requiresConfirmation,
+    );
+    expect(reviews).toHaveLength(channel === 'whatsapp' ? 0 : 2);
+    expect(
+      (await withBusiness(t.db, business, (scope) => conversationControl(scope, source.conversationId)))
+        .control,
+    ).toBe('desk');
+    for (const [index, card] of reviews.entries()) {
+      expect(
+        (
+          await request(resolvePath(card.id), {
+            resolution: 'decline_opt_out',
+            note: 'Synthetic source reviewed separately',
+          })
+        ).status,
+      ).toBe(200);
+      const control = await withBusiness(t.db, business, (scope) =>
+        conversationControl(scope, source.conversationId),
+      );
+      // The captain, 23 Oct 2026, Q16: an unsure reading only waits for Ben; the desk keeps the conversation.
+      expect(control.control, `after review ${index + 1}`).toBe('desk');
+    }
+    expect(await t.admin('select id from consents where recorded_from_turn_id=$1', [source.turnId])).toEqual(
+      [],
+    );
+  },
+);
 
 it.each(['call_only', 'calls_allowed'] as const)(
   'Ben confirms %s with a single sourced confirmation obligation',
