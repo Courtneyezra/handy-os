@@ -216,6 +216,33 @@ describe('his page', () => {
     ]);
   });
 
+  it.each([false, true])(
+    'prefills his map point and discards it for a changed postcode: %s',
+    async (changePostcode) => {
+      const basePoint = { latitude: 52.9, longitude: -1.2 };
+      const { calls } = renderApp({
+        at: `/desk/handymen/${CASEY}`,
+        answers: {
+          ...base([{ ...casey, basePoint }]),
+          ...answer('deskEditHandyman', { partyId: CASEY, invitation: null }, { partyId: CASEY }),
+        },
+      });
+      const form = await screen.findByRole('form', { name: 'Details for Casey Example' });
+      expect(within(form).getByLabelText('Base latitude')).toHaveValue('52.9');
+      expect(within(form).getByLabelText('Base longitude')).toHaveValue('-1.2');
+      if (changePostcode) {
+        const postcode = within(form).getByLabelText('Base postcode');
+        await userEvent.clear(postcode);
+        await userEvent.type(postcode, 'NG7');
+      }
+      await userEvent.click(within(form).getByRole('button', { name: 'Save his details' }));
+      expect(await within(form).findByRole('status')).toHaveTextContent('His details are saved.');
+      const body = posts(calls).at(-1)!.body;
+      if (changePostcode) expect(body).not.toHaveProperty('basePoint');
+      else expect(body).toMatchObject({ basePoint });
+    },
+  );
+
   it('sends a new invitation, and says when WhatsApp would not carry it', async () => {
     const { calls } = renderApp({
       at: `/desk/handymen/${CASEY}`,

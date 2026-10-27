@@ -69,8 +69,8 @@ function valuesOf(person: DeskHandyman | null): Values {
     hourly: person?.rates ? pounds(person.rates.hourlyPence) : '',
     minimum: person?.rates ? pounds(person.rates.minimumChargePence) : '',
     markup: person?.rates ? String(person.rates.materialsMarkupBps / 100) : '',
-    latitude: '',
-    longitude: '',
+    latitude: person?.basePoint ? String(person.basePoint.latitude) : '',
+    longitude: person?.basePoint ? String(person.basePoint.longitude) : '',
   };
 }
 
@@ -140,7 +140,7 @@ function HandymanForm({
 }) {
   const [values, setValues] = useState(() => valuesOf(person));
   const [invite, setInvite] = useState<Invite>('sms');
-  const [needsPoint, setNeedsPoint] = useState(false);
+  const [needsPoint, setNeedsPoint] = useState(Boolean(person?.basePoint));
   const [said, setSaid] = useState<string | null>(null);
   const set = (field: keyof Values) => (event: { target: { value: string } }) =>
     setValues((held) => ({ ...held, [field]: event.target.value }));
@@ -224,7 +224,10 @@ function HandymanForm({
           className="hs-field"
           autoComplete="off"
           value={values.basePostcode}
-          onChange={set('basePostcode')}
+          onChange={(event) => {
+            setValues((held) => ({ ...held, basePostcode: event.target.value, latitude: '', longitude: '' }));
+            setNeedsPoint(false);
+          }}
         />
       </label>
       {needsPoint && (

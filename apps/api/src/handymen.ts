@@ -97,7 +97,11 @@ interface Checked {
 }
 
 /** The details as they are kept, or the refusal: one phone spelling, a canonical email, a placed base. */
-function check(details: HandymanDetails, allow: StagingAllowlist | undefined): Checked {
+function check(
+  details: HandymanDetails,
+  allow: StagingAllowlist | undefined,
+  saved?: { basePostcode: string | null; baseLatitude: number | null; baseLongitude: number | null },
+): Checked {
   const phone = parsePhone(details.mobile);
   if (!phone) throw new HandymanRefusedError('mobile_invalid');
   const typed = details.email?.trim() || null;
@@ -108,14 +112,19 @@ function check(details: HandymanDetails, allow: StagingAllowlist | undefined): C
   const postcode = POSTCODE.exec(details.basePostcode.trim().toUpperCase());
   if (!postcode) throw new HandymanRefusedError('base_unplaced');
   const [, district, inward] = postcode;
-  const base = details.basePoint ?? POSTCODE_DISTRICT_POINTS[district!] ?? null;
+  const basePostcode = inward ? `${district} ${inward}` : district!;
+  const savedPoint =
+    saved?.basePostcode === basePostcode && saved.baseLatitude !== null && saved.baseLongitude !== null
+      ? { latitude: saved.baseLatitude, longitude: saved.baseLongitude }
+      : null;
+  const base = details.basePoint ?? savedPoint ?? POSTCODE_DISTRICT_POINTS[district!] ?? null;
   if (!base) throw new HandymanRefusedError('base_unplaced');
   return {
     name: details.name.trim(),
     phone,
     email,
     skills: [...new Set(details.skills)],
-    basePostcode: inward ? `${district} ${inward}` : district!,
+    basePostcode,
     base: { latitude: base.latitude, longitude: base.longitude },
     radiusMiles: details.radiusMiles,
     rates: details.rates,
@@ -283,10 +292,23 @@ export async function editHandyman(
   details: HandymanDetails,
   deps: HandymenDeps,
 ): Promise<{ partyId: string; invitation: null }> {
-  const checked = check(details, deps.stagingAllowlist);
   const by = partyActor(principal.partyId);
   await withBusiness(db, principal, async (scope) => {
     if (!(await handymanStanding(scope, partyId))) throw new HandymanNotFoundError();
+    const [saved] = await scope.tx
+      .select({
+        basePostcode: schema.contractorProfiles.basePostcode,
+        baseLatitude: schema.contractorProfiles.baseLatitude,
+        baseLongitude: schema.contractorProfiles.baseLongitude,
+      })
+      .from(schema.contractorProfiles)
+      .where(
+        and(
+          eq(schema.contractorProfiles.businessId, scope.businessId),
+          eq(schema.contractorProfiles.partyId, partyId),
+        ),
+      );
+    const checked = check(details, deps.stagingAllowlist, saved);
     await ownAddresses(scope, checked, partyId);
     await confirmPartyName(scope, {
       partyId,

@@ -371,6 +371,46 @@ describe('Ben adds a handyman, and he signs in from his phone and is offered wor
     }
   });
 
+  it.each(['ZZ9 9ZZ', 'NG5 1AB'])(
+    'keeps a saved map point on unrelated edits at %s',
+    async (basePostcode) => {
+      const original = details({
+        mobile: basePostcode === 'ZZ9 9ZZ' ? '+447700900895' : '+447700900896',
+        email: null,
+        basePostcode,
+      });
+      const basePoint = { latitude: 52.9, longitude: -1.2 };
+      const added = await request('POST', API_ROUTES.deskAddHandyman.path, 'ben', {
+        ...original,
+        basePoint,
+        invite: null,
+      });
+      expect(added.status).toBe(200);
+      const { partyId } = (await added.json()) as ApiResponse<'deskAddHandyman'>;
+      expect(await personIn(partyId)).toMatchObject({ basePostcode, basePoint });
+      const path = `/v1/desk/handymen/${partyId}`;
+      expect(
+        (
+          await request('POST', path, 'ben', {
+            ...original,
+            name: 'Updated Example',
+            basePostcode: basePostcode.toLowerCase().replaceAll(' ', ''),
+          })
+        ).status,
+      ).toBe(200);
+      expect(await personIn(partyId)).toMatchObject({ name: 'Updated Example', basePostcode, basePoint });
+      const replacement = { latitude: 53, longitude: -1 };
+      expect((await request('POST', path, 'ben', { ...original, basePoint: replacement })).status).toBe(200);
+      expect((await personIn(partyId))?.basePoint).toEqual(replacement);
+      expect((await request('POST', path, 'ben', { ...original, basePostcode: 'NG7' })).status).toBe(200);
+      expect((await personIn(partyId))?.basePoint).not.toEqual(replacement);
+      const refused = await request('POST', path, 'ben', { ...original, basePostcode: 'ZZ8 8ZZ' });
+      expect(refused.status).toBe(422);
+      expect(await refused.json()).toEqual({ error: 'base_unplaced' });
+      expect((await personIn(partyId))?.basePostcode).toBe('NG7');
+    },
+  );
+
   it('lets Ben change his details, keeping what he does not edit', async () => {
     // The business has rated his work and recorded an accreditation: neither is Ben's to edit here.
     await withBusiness(t.db, seeded.first, (scope) =>

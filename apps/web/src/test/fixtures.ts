@@ -34,6 +34,7 @@ export const deskHandyman = (over: Partial<DeskHandyman> & Pick<DeskHandyman, 'p
   email: null,
   skills: ['general_fixing', 'plumbing'],
   basePostcode: 'NG5 1AA',
+  basePoint: null,
   radiusMiles: 15,
   rates: null,
   login: { state: 'signed_in', expiresAt: null },

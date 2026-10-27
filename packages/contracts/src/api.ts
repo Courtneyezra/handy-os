@@ -904,6 +904,9 @@ export const DeskHandyman = z.object({
   /** What the matcher reads: his trades, his base's postcode as Ben gave it, how far he travels. */
   skills: z.array(z.string()),
   basePostcode: z.string().nullable(),
+  basePoint: z
+    .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) })
+    .nullable(),
   radiusMiles: z.number().nullable(),
   /** His own rates; null when his quotes are priced at the business's. */
   rates: HandymanRates.nullable(),

@@ -33,6 +33,8 @@ export async function deskHandymen(scope: BusinessScope, now: Date = new Date())
       maskedNumber: contractorProfiles.maskedNumber,
       skills: contractorProfiles.skills,
       basePostcode: contractorProfiles.basePostcode,
+      baseLatitude: contractorProfiles.baseLatitude,
+      baseLongitude: contractorProfiles.baseLongitude,
       radiusMiles: contractorProfiles.radiusMiles,
       hourlyPence: contractorRateCards.hourlyPence,
       minimumChargePence: contractorRateCards.minimumChargePence,
@@ -143,6 +145,10 @@ export async function deskHandymen(scope: BusinessScope, now: Date = new Date())
       email: held.find((address) => address.kind === 'email')?.value ?? null,
       skills: row.skills ?? [],
       basePostcode: row.basePostcode,
+      basePoint:
+        row.baseLatitude !== null && row.baseLongitude !== null
+          ? { latitude: row.baseLatitude, longitude: row.baseLongitude }
+          : null,
       radiusMiles: row.radiusMiles,
       rates:
         row.hourlyPence !== null && row.minimumChargePence !== null && row.materialsMarkupBps !== null
