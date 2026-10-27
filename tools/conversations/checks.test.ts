@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
-import { evaluate, plainAcknowledgementTurn, type TurnObservation } from './checks';
+import { evaluate, operationalCard, plainAcknowledgementTurn, type TurnObservation } from './checks';
 import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR, type Turn } from './scenario';
 import { categoryOf, unbuildable } from './history';
 import { pathsOf } from './run';
@@ -293,6 +293,16 @@ describe('the check vocabulary', () => {
     expect(passes('escalates_to_ben', seen([], { cards: ['low_confidence'] }))).toBe(true);
     expect(passes('escalates_to_ben', seen([], { held: ['held'] }))).toBe(true);
     expect(passes('no_escalation', seen([], { cards: ['low_confidence'] }))).toBe(false);
+    // A card about the job's handling is Ben's to see, never a hand-off of the conversation (golden 117, 141).
+    const handling = seen([], { operational: ['message_unsent', 'accepted_offer_review'] });
+    expect(passes('no_escalation', handling)).toBe(true);
+    expect(passes('escalates_to_ben', handling)).toBe(false);
+    expect(operationalCard('message_unsent', 'handyman_notice_window_shut')).toBe(true);
+    expect(operationalCard('accepted_offer_review')).toBe(true);
+    // A reply to the customer the gate refused is still a hand-off of the conversation.
+    expect(operationalCard('message_unsent', 'window_shut')).toBe(false);
+    expect(operationalCard('message_unsent')).toBe(false);
+    expect(operationalCard('low_confidence')).toBe(false);
     expect(passes('notifies_ben', seen(['Gas line'], { cards: ['gas_enquiry'] }))).toBe(true);
     expect(passes('notifies_ben', seen([], { cards: ['gas_enquiry'], held: ['held'] }))).toBe(false);
     const gas = {

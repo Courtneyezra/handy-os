@@ -57,7 +57,7 @@ import {
   type EnquiryLocation,
   pickLineText,
 } from '@handy-os/desk';
-import { reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
+import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
@@ -167,7 +167,19 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           .select({ id: schema.quotes.id })
           .from(schema.quotes)
           .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, stored.jobId)));
-        return quote?.id ?? null;
+        if (!quote) return null;
+        const [approved] = await scope.tx
+          .select({ id: schema.quoteVersions.id })
+          .from(schema.quoteVersions)
+          .where(
+            and(
+              eq(schema.quoteVersions.businessId, scope.businessId),
+              eq(schema.quoteVersions.quoteId, quote.id),
+              eq(schema.quoteVersions.status, 'approved'),
+            ),
+          )
+          .limit(1);
+        return approved || (await lastSentQuote(scope, quote.id)) ? quote.id : null;
       }),
     reviewCustomerMedia: true,
     finishScopeRead: (file, turn, route) =>
@@ -396,6 +408,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           verdict,
           sourceTurnIds: calls,
           threshold: reads.at(-1)!.threshold,
+          unsure: !preference && reads.at(-1)!.unsure,
           scopeAmendment: reads.some((read) => read?.scopeAmendment),
           scopeReadPending: (await Promise.all(ids.map((id) => scopeReadPending(scope, id)))).some(Boolean),
         };

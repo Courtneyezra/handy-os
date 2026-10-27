@@ -494,6 +494,25 @@ describe('route', () => {
     );
     expect(r).toMatchObject({ party: 'someone_else', subjects: ['service'] });
   });
+  it.each([
+    'There is no gas supply to the cooker. Can you fix it?',
+    'No gas coming through to the cooker.',
+    "It's not gas coming through, the supply is faulty.",
+  ])('keeps gas supply faults regulated under either model reading: %s', async (text) => {
+    for (const regulated of [false, true]) {
+      const file = fixture(text);
+      const routed = await route(
+        file,
+        file.turns[0]!,
+        new FakeModelClient({
+          router: () => reading(regulated ? { ...asks('regulated_work'), exception: 'regulated' } : {}),
+        }),
+      );
+      expect(routed.belts.regulated).toBeTruthy();
+      expect(routed.exceptions).toContain('regulated');
+    }
+  });
+
   it('the belts: regulated and money hold whatever the model read, and each firing is stored with the route (`§nets` R1, R2)', async () => {
     const gas = fixture('my gas fire is not lighting');
     const r1 = await route(gas, gas.turns[0]!, new FakeModelClient({ router: () => reading() }));
@@ -512,6 +531,25 @@ describe('route', () => {
     expect(
       r2.nets.some((n) => n.startsWith('R2:') && n.includes('after a quote') && n.includes('held for Ben')),
     ).toBe(true);
+    // The customer says it is not gas: neither the belt nor the model's reading of regulated work holds
+    // it (the sweep's s030), while a real gas job beside the same words still does.
+    const denied = fixture("It's just the radiator valve, not the boiler or anything gas");
+    const r4 = await route(
+      denied,
+      denied.turns[0]!,
+      new FakeModelClient({
+        router: () => reading({ ...asks('regulated_work'), exception: 'regulated' }),
+      }),
+    );
+    expect(r4.belts.regulated).toBeNull();
+    expect(r4.exceptions).not.toContain('regulated');
+    const stated = fixture('Not the boiler, but the gas hob will not light either');
+    const r5 = await route(
+      stated,
+      stated.turns[0]!,
+      new FakeModelClient({ router: () => reading({ exception: 'regulated' }) }),
+    );
+    expect(r5.exceptions).toContain('regulated');
     const quote = fixture('Can I get a quote for a fence panel?');
     const r3 = await route(
       quote,

@@ -50,7 +50,9 @@ scoping or withholding the draft notification. Proved by `src/gate.test.ts` and
 
 Reopened fields retain canonical taxonomy keys. Other field names become slugs of at most 40
 characters, with a question-id suffix when a different question would collide with an existing
-key, including an unmet earlier reopen. Distinct questions therefore remain independently required;
+key, including an unmet earlier reopen. Reserved brief keys `detail`, `service_address` and
+`customer_timeframe` use a question-id key instead, so later notes remain writable.
+Distinct questions therefore remain independently required;
 `src/gate.test.ts` covers colliding bedroom and bathroom door questions.
 
 ## Gate precision (`src/gate-precision.ts`)

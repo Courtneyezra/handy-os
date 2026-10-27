@@ -314,6 +314,20 @@ describe('the gate reopened on the quoter questions', () => {
     );
   });
 
+  it("never reopens a question under the name of the brief's own notes", () => {
+    // The sweep, 27 Oct 2026 (s036): a reopened `detail` refused every later free-form note.
+    const { reopened } = reopenGate(
+      RULES,
+      tapBrief(),
+      [
+        { id: 'q1', question: 'Is the alcove wall plasterboard?', impact: 'high', field: 'detail' },
+        { id: 'q2', question: 'Which address?', impact: 'high', field: 'Service address' },
+      ],
+      { revision: 3 },
+    );
+    expect(reopened.map((r) => r.key)).toEqual(['open_question_q1', 'open_question_q2']);
+  });
+
   it.each([false, true])('keeps colliding questions distinct with an earlier reopen: %s', (earlier) => {
     const bedroom = {
       id: 'q1',

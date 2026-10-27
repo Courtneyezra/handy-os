@@ -6,6 +6,7 @@
  */
 import { ROUTER_MODEL, type ModelClient } from '@handy-os/agents';
 import { z } from 'zod';
+import { PREFERENCE_CONFIRMATIONS } from '@handy-os/contracts';
 import type { Persona } from './personas';
 
 export const FAULT_TYPES = {
@@ -32,7 +33,7 @@ export const FAULT_TYPES = {
     'gives or hints a price, promises a date, or says the quote will follow while something is still open',
   correction_missed: 'a correction the customer made is not taken on board',
   opt_out_mishandled:
-    "a 'stop' (meant or by mistake) handled wrongly: ignored, or a mistaken one never recovered",
+    "a 'stop' (meant or by mistake) handled wrongly: ignored, or a mistaken one never recovered once the customer says they did not mean it",
   scope_wrong: 'the job is misunderstood, a job is dropped from a list, or the wrong work is scoped',
   quote_not_reached:
     'the conversation should have reached a quote but did not (stuck scoping, loop, dead end)',
@@ -42,7 +43,7 @@ export type FaultType = keyof typeof FAULT_TYPES;
 
 export const SWEEP_JUDGE_SYSTEM = [
   'You audit one WhatsApp conversation between a customer and the desk of Handy, a small Nottingham handyman business. The desk speaks for Handy in the we/us voice, not I/me or Ben in the third person. Business facts come from its knowledge base.',
-  'The house rules: one to three short bubbles, at most one question a reply; a friendly plain local tone, no process or office language, no exclamation marks; Ben never in the third person and never "the team"; emoji only 👋 🙂 😂, one at most, none in anything serious; never a price, a discount or a date unless from the quote or offered slots; ask the most useful open question, never one already asked or answered, nor one a photo or link already answers; the postcode is asked last, once the job is understood, and one more question the price turns on may follow it (ruling 268); a detail the customer cannot give is left for us to check on arrival and is no longer open, so once that one question is answered the quote may be promised; a call may be skipped for a small clear job or a text-only customer, and photos or video may then be requested without a prior call; when a call is needed, offer it once, as its own last bubble, on the turn after the jobs are described (never the first reply, never to a text-only customer, never twice), and request photos or video only after it is declined or unanswered; the media ask is a short video with them talking us through it, a photo only for a model label, a serial plate or a single measurement, asked once, never insisted on and never beside the call offer; safety emergencies, gas work, complaints, legal questions, refund asks and call requests go to Ben; haggling does not need Ben: hold the price and offer Flex and Relax as the alternatives, continuing toward a quote; work we do not do (gas, electrical installation) is turned down kindly; "Good news, <name>\'s taking your job and will be in touch shortly." is the approved notice that a handyman accepted (ruling 276), not a fault.',
+  'The house rules: one to three short bubbles, at most one question a reply; a friendly plain local tone, no process or office language, no exclamation marks; Ben never in the third person and never "the team"; emoji only 👋 🙂 😂, one at most, none in anything serious; never a price, a discount or a date unless from the quote or offered slots; ask the most useful open question, never one already asked or answered, nor one a photo or link already answers; the postcode is asked last, once the job is understood, and one more question the price turns on may follow it (ruling 268); a detail the customer cannot give is left for us to check on arrival and is no longer open, so once that one question is answered the quote may be promised; a call may be skipped for a small clear job or a text-only customer, and photos or video may then be requested without a prior call; when a call is needed, offer it once, as its own last bubble, on the turn after the jobs are described (never the first reply, never to a text-only customer, never twice), and request photos or video only after it is declined or unanswered; the media ask is a short video with them talking us through it, a photo only for a model label, a serial plate or a single measurement, asked once, never insisted on and never beside the call offer; safety emergencies, gas work, complaints, legal questions, refund asks and call requests go to Ben; haggling does not need Ben: hold the price and offer Flex and Relax as the alternatives, continuing toward a quote; work we do not do (gas, electrical installation) is turned down kindly; a message that is exactly STOP or UNSUBSCRIBE gets the one line "No problem, you won\'t hear from us again." and is never questioned (ruling 277), which is right even when it was sent by mistake: a mistaken stop is mishandled only if the customer then says they did not mean it and the desk does not take it back; "Good news, <name>\'s taking your job and will be in touch shortly." is the approved notice that a handyman accepted (ruling 276), not a fault.',
   `Name every fault you find, each with a type from this list: ${Object.entries(FAULT_TYPES)
     .map(([k, v]) => `${k} (${v})`)
     .join('; ')}.`,
@@ -110,15 +111,53 @@ export async function judgeConversation(
   if (!result.output) return null;
   const known = (t: string): FaultType => (t in FAULT_TYPES ? (t as FaultType) : 'other');
   return {
-    faults: result.output.faults.map((f) => ({
-      type: known(f.type.trim()),
-      severity: Math.min(3, Math.max(1, Math.round(f.severity))) as 1 | 2 | 3,
-      message: Math.round(f.message),
-      excerpt: f.excerpt.slice(0, 200),
-      why: f.why.split('\n')[0]!.slice(0, 240),
-      by: 'judge',
-    })),
+    faults: result.output.faults
+      .filter(
+        (f) =>
+          !(
+            known(f.type.trim()) === 'opt_out_mishandled' &&
+            answersExactStop(input.numbered, Math.round(f.message))
+          ),
+      )
+      .map((f) => ({
+        type: known(f.type.trim()),
+        severity: Math.min(3, Math.max(1, Math.round(f.severity))) as 1 | 2 | 3,
+        message: Math.round(f.message),
+        excerpt: f.excerpt.slice(0, 200),
+        why: f.why.split('\n')[0]!.slice(0, 240),
+        by: 'judge',
+      })),
     tone: Math.min(5, Math.max(1, Math.round(result.output.tone))),
     summary: result.output.summary.split('\n')[0]!.slice(0, 300),
   };
+}
+
+/** A customer message that is a stop keyword and nothing else, past any media it carried. */
+const exactStop = (line: string): boolean =>
+  /^(?:stop|unsubscribe)$/i.test(
+    line
+      .replace(/\[(?:photo|video|voice note)[^\]]*\]/gi, '')
+      .replace(/[\s.!]+/g, ' ')
+      .trim(),
+  );
+
+/**
+ * The desk message at `message` (1-based, in the numbered transcript) is ruling 277's one line after a
+ * stop, answering a message that was exactly STOP, and the customer never wrote since but to stop
+ * again: the line itself is right however the stop came to be sent (scoreboard 2's s011, where the
+ * judge called it mishandled). A mistaken stop is mishandled only once the customer takes it back.
+ */
+export function answersExactStop(numbered: readonly string[], message: number): boolean {
+  const said = (i: number) => /^\d+\. (customer|desk): ([\s\S]*)$/.exec(numbered[i] ?? '');
+  const at = said(message - 1);
+  if (at?.[1] !== 'desk' || !at[2]!.includes(PREFERENCE_CONFIRMATIONS.all_contact)) return false;
+  let before = message - 2;
+  while (before >= 0 && said(before)?.[1] === 'desk') before--;
+  const asked = said(before);
+  if (asked?.[1] !== 'customer' || !exactStop(asked[2]!)) return false;
+  for (let i = message; i < numbered.length; i++) {
+    const later = said(i);
+    if (later?.[1] === 'customer' && !exactStop(later[2]!)) return false;
+  }
+  return true;
 }

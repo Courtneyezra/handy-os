@@ -5,7 +5,9 @@
  * Lifted from handyservices-app `server/comms-v2/desk/lexicon.test.ts`, whole.
  */
 import { describe, expect, it } from 'vitest';
+import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import {
+  isUnsureStopReply,
   angerMatch,
   bannedWordMatch,
   bareQuoteRequest,
@@ -22,6 +24,7 @@ import {
   partHeldBy,
   RE_BUSINESS_CLAIM,
   refundMatch,
+  regulatedDenied,
   regulatedMatch,
   sentenceThanks,
   stressMatch,
@@ -423,6 +426,22 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
     ])
       expect(stressMatch(text), text).toBeNull();
   });
+  it('phone calls the customer finds stressful are a wish to keep to text, never stress (ruling 238, sweep s007)', () => {
+    for (const text of [
+      'I find phone calls a bit stressful, can we keep to messages?',
+      'Calls stress me out to be honest, text is better',
+      'Phone calls make me anxious, could we do it all on here?',
+      'I get anxious on the phone, sorry',
+      'I have phone anxiety so text please',
+    ])
+      expect(stressMatch(text), text).toBeNull();
+    for (const text of [
+      "I'm so stressed, the tenants move in Friday, please call me",
+      'I find phone calls a bit stressful, and honestly I am at my wits end with this leak',
+      'I am panicking, can you ring me?',
+    ])
+      expect(stressMatch(text), text).not.toBeNull();
+  });
   it('none of the five reads gas or money, and the regulated belt is untouched by them', () => {
     const gas = 'My gas hob is not lighting';
     expect(regulatedMatch(gas)).toBe('gas hob');
@@ -435,12 +454,28 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
 // The sweep's s030: a denied mention is not gas work; the model reads it in context.
 describe('a regulated word the customer denies', () => {
   it.each([
+    "It's not gas, just a dripping radiator valve.",
+    'The work is not gas work, it is a radiator valve.',
+    'Nothing to do with gas. The radiator valve drips.',
     "The radiator valve is dripping, it's not a gas or boiler problem, just the valve.",
     'Nothing to do with the boiler, the tap in the bath drips.',
+    "It's the valve at the bottom of the radiator, not the boiler or anything gas, and it's only a slow drip",
+    "It's just the valve though, not the boiler or anything gas, so hopefully that's ok for you?",
   ])('is no statement of gas work: %s', (text) => {
     expect(regulatedMatch(text)).toBeNull();
+    expect(regulatedDenied(text)).toBe(true);
+  });
+  it('is not denied where no regulated word is said, or one is stated beside the denial', () => {
+    expect(regulatedDenied('The radiator valve is dripping')).toBe(false);
+    expect(regulatedDenied('Not the boiler, but the gas hob will not light either')).toBe(false);
   });
   it.each([
+    ['There is no gas supply to the cooker. Can you fix it?', 'gas supply'],
+    ['No gas coming through to the cooker.', 'gas'],
+    ['There is not gas coming through to the cooker.', 'gas'],
+    ['The cooker is without gas supply.', 'gas supply'],
+    ["It's not gas coming through, the supply is faulty.", 'gas'],
+    ['Not the radiator valve, the boiler is not lighting.', 'boiler'],
     ["I can't get the boiler to light", 'boiler'],
     ['No heating because the gas boiler has stopped', 'gas boiler'],
     ['Not sure, but the gas hob clicks and will not light', 'gas hob'],
@@ -448,6 +483,7 @@ describe('a regulated word the customer denies', () => {
     ["We don't have a working boiler", 'boiler'],
   ])('still states it: %s', (text, words) => {
     expect(regulatedMatch(text)).toBe(words);
+    expect(regulatedDenied(text)).toBe(false);
   });
 });
 
@@ -534,5 +570,18 @@ describe('money beside a question about how to pay (`moneyBesidePaying`)', () =>
       "How do I pay the balance after you've finished the work?",
     ])
       expect(moneyBesidePaying(said), said).toBeNull();
+  });
+});
+
+describe('the unsure-stop reply', () => {
+  it.each([
+    [UNSURE_STOP_QUESTION, true],
+    ['Thanks for explaining. ' + UNSURE_STOP_QUESTION, true],
+    ['Is it a mixer tap. ' + UNSURE_STOP_QUESTION, false],
+    [UNSURE_STOP_QUESTION + ' Is it a mixer tap.', false],
+    ['Is it a mixer tap? ' + UNSURE_STOP_QUESTION, false],
+    ['Is it a mixer tap.', false],
+  ])('accepts only the confirmation question: %s', (reply, expected) => {
+    expect(isUnsureStopReply(reply)).toBe(expected);
   });
 });

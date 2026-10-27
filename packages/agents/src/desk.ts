@@ -1,10 +1,10 @@
-import { questionAfterPostcode, scopingQuestionsIn } from './tools/lead';
+import { questionAfterPostcode, scopingQuestionsIn, RE_MEDIA_ASK } from './tools/lead';
 import { runawayIn } from './turn/runaway';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
-import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { GATE_TAXONOMY, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import { communicationBlocks, communicationThreshold } from './router/communication';
-import { detectOptOut } from '@handy-os/comms';
+import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
 /**
  * The desk: one pipeline per customer turn, with one exit.
  *
@@ -80,6 +80,9 @@ import {
   askedAgain,
   askedPart,
   asksForCall,
+  sentencesOf,
+  isQuestion,
+  isUnsureStopReply,
   asksProposed,
   bookedLineText,
   callOfferLine,
@@ -367,11 +370,6 @@ export interface DeskDeps extends CaseFileDeps {
   ) => Promise<void>;
   /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
   scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
-  /**
-   * The quote on this file's job, by id, when the file carries no reference to one: a quote the desk
-   * did not draft itself. Unset, only the file's own reference counts. A scope review is opened only
-   * against a quote; before one exists an amendment is scoping input.
-   */
   quoteOf?: (file: CaseFile) => Promise<string | null>;
   /** Persist the price exception before telling the customer Ben has it. */
   recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
@@ -391,6 +389,8 @@ export interface DeskDeps extends CaseFileDeps {
     threshold: number;
     scopeAmendment?: boolean;
     scopeReadPending?: boolean;
+    /** The reading was a stop put off or made conditional ("for now", "until I've decided"): never a sure one (ruling 277). */
+    unsure?: boolean;
   } | null>;
   commitCommunication?: (
     file: CaseFile,
@@ -424,6 +424,43 @@ const OPT_OUT_HELD =
 /** The lanes this desk runs before a drafter is handed in. Quoting joins them when one is and the job is ready. */
 const BUILT_LANES: ReadonlySet<string> = new Set(['scoping']);
 
+/**
+ * A question about what comes next that names a call as one way it might go ("Should I expect a
+ * quote link or will someone ring me first?"): it asks how we work, never for a call (sweep s006).
+ */
+const RE_NEXT_STEP_CALL =
+  /\b(?:expect|get|receive|send)\b.*\bor\b.*\b(?:ring|call|phone)|\b(?:ring|call|phone)\b.*\bor\b.*\b(?:link|text|message|email|quote)\b|\b(?:will|would|does|do)\s+(?:someone|somebody|anyone|you|ben|the handyman|he)\s+(?:ring|call|phone)(?:\s+me)?\s+(?:first|next|before)\b/i;
+
+/** The words with any question about what comes next that names a call taken out (`RE_NEXT_STEP_CALL`). */
+function withoutNextStepCallQuestions(text: string): string {
+  return sentencesOf(text)
+    .filter((sentence) => !(sentence.trimEnd().endsWith('?') && RE_NEXT_STEP_CALL.test(sentence)))
+    .join(' ');
+}
+
+function reserveStopQuestion(text: string): string {
+  return text
+    .split(/\n\s*\n/)
+    .map((paragraph) =>
+      sentencesOf(paragraph)
+        .filter(
+          (sentence) =>
+            sentence.trim() === UNSURE_STOP_QUESTION ||
+            (!isQuestion(sentence) && !RE_MEDIA_ASK.test(sentence)),
+        )
+        .join(' '),
+    )
+    .filter((paragraph) => paragraph.trim())
+    .join('\n\n');
+}
+
+/** Whether the desk's last message before the turn asked its one question about an unsure stop. */
+function answersStopCheck(file: CaseFile, turn: Turn): boolean {
+  const at = file.turns.findIndex((t) => t.id === turn.id);
+  const before = at < 0 ? file.turns : file.turns.slice(0, at);
+  return isUnsureStopReply(before.findLast((t) => t.direction === 'outbound')?.body ?? '');
+}
+
 /** Turn kinds that ask the desk nothing: a thanks, a pause, a promise of more, not ready yet. */
 const ASKS_NOTHING: ReadonlySet<string> = new Set([
   'acknowledgement',
@@ -445,6 +482,8 @@ interface RunContext {
   voiceNoteLine?: FixedLine;
   /** Ben's gas line, to go once after the lead's reply to the work asked for beside gas (ruling 254). */
   gasLine?: FixedLine;
+  /** The one question on a message that may be a stop (ruling 277), to go after the lead's reply to the rest. */
+  stopCheckLine?: FixedLine;
   /** The job the intake already opened for this conversation. Null, and the quoting lane looks it up. */
   jobId: string | null;
   /** The turn is the assigned handyman's unless the date picker answers it: no other lane runs. */
@@ -595,6 +634,9 @@ export class Desk implements DeskLike {
   ): Promise<{ answer: OfferAnswer; line: FixedLine; note: string | null } | null> {
     if (turn.channel !== 'whatsapp' && turn.channel !== 'sms') return null;
     if (party.prefersText || party.role === 'internal') return null;
+    // A question about whether a call or a link comes next asks for neither: the lead answers it.
+    const asked = withoutNextStepCallQuestions(turn.body);
+    if (asked !== sentencesOf(turn.body).join(' ') && !asksForCall(asked)) return null;
     if (!asksForCall(turn.body) && !route?.exceptions.includes('callback')) return null;
     const reply = await this.callReply(file, turn, client, calls, ctx, 'none');
     if (!reply || reply.kind === 'declined' || reply.kind === 'not_an_answer') return null;
@@ -1215,6 +1257,9 @@ export class Desk implements DeskLike {
     if (ctx.offerAnswerLine) return this.offerLineAlone(file, party, turn, ctx, ctx.offerAnswerLine, r);
     if (ctx.priceStatus && !r.delivered && !r.joined?.length)
       return this.offerLineAlone(file, party, turn, ctx, ctx.priceStatus, r);
+    // The one question about an unsure stop goes alone where no reply carried it: never a silent turn.
+    const stopCheck = ctx.stopCheckLine;
+    if (stopCheck && !r.joined?.length) return this.offerLineAlone(file, party, turn, ctx, stopCheck, r);
     return r;
   }
 
@@ -1244,13 +1289,8 @@ export class Desk implements DeskLike {
         this.log(`lead agent: the nudge schedule was not cancelled (${messageOf(error)})`),
       );
     let scopeHoldId: string | null = null;
-    // A scope review weighs a change against a quote. Before a quote exists there is nothing to
-    // amend: a correction ("two shelves not three") is scoping input, answered like any other turn.
     let standingQuote: Promise<string | null> | undefined;
-    const quoteToAmend = () =>
-      (standingQuote ??= file.job.quoteRef
-        ? Promise.resolve(file.job.quoteRef)
-        : (this.deps.quoteOf?.(file) ?? Promise.resolve(null)));
+    const quoteToAmend = () => (standingQuote ??= this.deps.quoteOf?.(file) ?? Promise.resolve(null));
     const reviewAmendment = async (quoteRef: string, pendingOnly = false, clarify = false) => {
       scopeHoldId = (await this.deps.holdScopeAmendment?.(file, turn)) ?? null;
       if (scopeHoldId) {
@@ -1287,7 +1327,13 @@ export class Desk implements DeskLike {
       return item;
     };
     const detectedOptOut = detectOptOut(turn.body);
-    let optOut = detectedOptOut;
+    const priorCommunication = !detectedOptOut ? await this.deps.readCommunication?.(file, turn) : null;
+    // A yes to the desk's one question about an unsure stop is the stop (ruling 277).
+    let optOut =
+      detectedOptOut ??
+      (!priorCommunication && isBareYes(turn.body) && answersStopCheck(file, turn)
+        ? { scope: 'all' as const, keyword: turn.body, rule: 'phrase' as const }
+        : null);
     const controlled = controlOn(file);
     const optedOut = optOutItem(file);
     const sourceScopeEvidence = async () =>
@@ -1296,7 +1342,6 @@ export class Desk implements DeskLike {
         ? restrictedScopeReview(turn.body, await this.deps.scopeReviewLineTitles(file))
         : null);
     let classifiedRoute: Route | null = null;
-    const priorCommunication = !optOut ? await this.deps.readCommunication?.(file, turn) : null;
     const threadHeld = await this.deps.threadHold?.(file, party.personId);
     if (!optOut) {
       try {
@@ -1317,7 +1362,12 @@ export class Desk implements DeskLike {
       const verdict = priorCommunication?.verdict ?? classifiedRoute?.communication;
       let preferenceCurrent = true;
       const threshold = priorCommunication?.threshold ?? this.deps.communicationThreshold ?? 0.9;
-      const confident = verdict && Number.isFinite(verdict.confidence) && verdict.confidence >= threshold;
+      // A stop put off or made conditional is never a sure one, however sure the model (ruling 277).
+      const unsureStop =
+        verdict?.kind === 'all_contact' &&
+        (priorCommunication ? priorCommunication.unsure === true : qualifiedStop(turn.body));
+      const confident =
+        verdict && Number.isFinite(verdict.confidence) && verdict.confidence >= threshold && !unsureStop;
       if (!priorCommunication) {
         const current = await this.deps.commitCommunication?.(
           file,
@@ -1338,18 +1388,23 @@ export class Desk implements DeskLike {
             ? await quoteToAmend()
             : null;
         if (quoteRef) await reviewAmendment(quoteRef, evidence !== 'explicit', evidence === 'clarify');
-        // An unsure reading holds only the opt-out for Ben and the rest of the message is answered
-        // (the captain, 23 Oct 2026, Q16: "(b) Reply to the rest of the message, hold only the
-        // opt-out"); its item is not a stop, so later turns and sends carry on. A failed reading
-        // holds the whole turn, as before.
-        const item = this.holdFor(
-          file,
-          'opt_out',
-          verdict
-            ? `confirm_opt_out:${turn.id}: perhaps a request to stop, held for Ben to confirm; no consent change recorded; the rest of the message is answered`
-            : `confirm_opt_out:${turn.id}: ${OPT_OUT_HOLD}; confirm opt-out with Ben; no consent change recorded`,
-          { turn, asked: turn.body, ownCard: `confirm_opt_out:${turn.id}`, onTop: true },
-        );
+        // A message that may be a stop and may not: the rest of it is answered and the desk asks
+        // the one question about the stop after the reply, with no stop recorded and nothing for Ben
+        // (ruling 277, the captain's Q16 b as aligned 26 Oct 2026). A yes to it is the stop.
+        if (verdict?.kind === 'all_contact' || verdict?.kind === 'none')
+          ctx.stopCheckLine = { kind: 'communication_preference', text: UNSURE_STOP_QUESTION, kbId: null };
+        // Any other unsure reading of how they want to be contacted is put to Ben, the rest answered,
+        // and is not a stop, so later turns and sends carry on. A failed reading holds the whole turn.
+        const item = ctx.stopCheckLine
+          ? null
+          : this.holdFor(
+              file,
+              'opt_out',
+              verdict
+                ? `confirm_opt_out:${turn.id}: perhaps a request to stop, held for Ben to confirm; no consent change recorded; the rest of the message is answered`
+                : `confirm_opt_out:${turn.id}: ${OPT_OUT_HOLD}; confirm opt-out with Ben; no consent change recorded`,
+              { turn, asked: turn.body, ownCard: `confirm_opt_out:${turn.id}`, onTop: true },
+            );
         if (item)
           item.optOutReview = {
             sourceTurnIds: messagesOf(turn),
@@ -1367,7 +1422,7 @@ export class Desk implements DeskLike {
             'hold',
           );
       }
-      // Only a sure reading changes anything: an unsure one was held for Ben above (Q16).
+      // Only a sure reading changes anything: an unsure one was asked about or put to Ben above.
       if (
         confident &&
         preferenceCurrent &&
@@ -1619,8 +1674,10 @@ export class Desk implements DeskLike {
     if (gasBeside) ctx.gasLine = await this.line('gas');
     // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
     if (this.deps.lead && (!gasSafety || gasBeside)) {
-      if (turn.unopened?.includes('voice note'))
-        ctx.voiceNoteLine = await this.line('voice_note_unavailable');
+      if (turn.unopened?.length || ((turn.mediaFailed ?? 0) > 0 && !turn.media.some((media) => media.path)))
+        ctx.voiceNoteLine = await this.line(
+          turn.unopened?.includes('voice note') ? 'voice_note_unavailable' : 'customer_media_unavailable',
+        );
       const withVoiceFallback = async (result: DeskResult): Promise<DeskResult> =>
         ctx.voiceNoteLine && !result.delivered
           ? this.offerLineAlone(file, party, turn, ctx, ctx.voiceNoteLine, result)
@@ -2039,7 +2096,7 @@ export class Desk implements DeskLike {
         ? await this.line(
             turn.unopened?.includes('voice note') ? 'voice_note_unavailable' : 'customer_media_unavailable',
           )
-        : null;
+        : (ctx.stopCheckLine ?? null);
     if (attachmentLine && !turn.body.trim())
       return this.offerLineAlone(
         file,
@@ -2224,7 +2281,10 @@ export class Desk implements DeskLike {
       ]
         .filter(Boolean)
         .join('\n\n');
-      return signedOff && !afterLine && !askLine && !attachmentLine ? `${joined}\n${SIGN_OFF_LINES}` : joined;
+      const checked = joined.includes(UNSURE_STOP_QUESTION) ? reserveStopQuestion(joined) : joined;
+      return signedOff && !afterLine && !askLine && !attachmentLine
+        ? `${checked}\n${SIGN_OFF_LINES}`
+        : checked;
     };
     const sentLines = (own: string | null) => [
       ...fixedLines,
@@ -3009,11 +3069,12 @@ export class Desk implements DeskLike {
     if (fixedLineOnly && attachmentLine) {
       for (const line of fixedLines) line.text = writtenWords(line.text);
       reply = `${writtenWords(reply!)}\n\n${attachmentLine.text}`;
+      if (reply.includes(UNSURE_STOP_QUESTION)) reply = reserveStopQuestion(reply);
     }
 
     const summary = summarise(route, specialists);
     // 5. Guards, the repeat check and the length, with one retry to the composer.
-    const proposal = scopingProposal(specialists);
+    const proposal = attachmentLine?.text === UNSURE_STOP_QUESTION ? null : scopingProposal(specialists);
     const proposedSubject = proposal?.nextQuestion?.subject ?? null;
     const proposedUnknowns = proposal?.nextQuestion?.subject === 'job' ? proposal.nextQuestion.unknowns : [];
     const lookedUp = specialists.flatMap((s) => s.factIds);
@@ -3465,20 +3526,25 @@ export class Desk implements DeskLike {
         composerCalls,
         summary,
       };
-    const sent = await this.send(file, party, {
-      channel: choice.channel,
-      window,
-      bubbles: rendered.bubbles,
-      runId,
-      key: `${ctx.turnId}:reply`,
-      lines: sentLines(composed).map((l) =>
-        l.kind === 'call_offer' && pendingOffer ? { ...l, offer: pendingOffer } : l,
-      ),
-      factIds,
-      kbIds: Array.from(new Set(kbIds)),
-      calls,
-      answers: messagesOf(turn),
-    });
+    const sent = await this.send(
+      file,
+      party,
+      {
+        channel: choice.channel,
+        window,
+        bubbles: rendered.bubbles,
+        runId,
+        key: `${ctx.turnId}:reply`,
+        lines: sentLines(composed).map((l) =>
+          l.kind === 'call_offer' && pendingOffer ? { ...l, offer: pendingOffer } : l,
+        ),
+        factIds,
+        kbIds: Array.from(new Set(kbIds)),
+        calls,
+        answers: messagesOf(turn),
+      },
+      ctx,
+    );
     if (!sent.ok)
       return this.heldSilently(
         file,
@@ -3735,20 +3801,25 @@ export class Desk implements DeskLike {
       const rendered = render(choice.channel, text, { name: party.name });
       if (!rendered.ok)
         return this.nothing(file, party.personId, runId, calls, 'date picker could not be rendered', 'hold');
-      const sent = await this.send(file, party, {
-        channel: choice.channel,
-        window,
-        bubbles: rendered.bubbles,
-        runId,
-        key: `${ctx.turnId}:date-change`,
-        attachmentLine: ctx.voiceNoteLine,
-        datePicker: true,
-        lines: [],
-        factIds,
-        kbIds: [],
-        calls,
-        answers: messagesOf(turn),
-      });
+      const sent = await this.send(
+        file,
+        party,
+        {
+          channel: choice.channel,
+          window,
+          bubbles: rendered.bubbles,
+          runId,
+          key: `${ctx.turnId}:date-change`,
+          attachmentLine: ctx.voiceNoteLine,
+          datePicker: true,
+          lines: [],
+          factIds,
+          kbIds: [],
+          calls,
+          answers: messagesOf(turn),
+        },
+        ctx,
+      );
       if (sent.ok) {
         for (const request of requests.filter(
           (request) => request.intent === 'changing_booked_date' || request.intent === 'booking',
@@ -3942,18 +4013,28 @@ export class Desk implements DeskLike {
         send: (input) =>
           nudge?.workingHoursOnly && !isWithinClock(this.now(), OFFICE_HOURS)
             ? Promise.resolve({ ok: false as const, reason: 'outside working hours' })
-            : this.send(file, party, {
-                ...input,
-                runId: ctx.runId,
-                attachmentLine: ctx.voiceNoteLine ?? ctx.gasLine,
-                lines: [],
-                factIds: [],
-                kbIds: [],
-                calls,
-                answers: messagesOf(turn),
-              }).then((sent) => {
-                // Ben's gas line goes once, after the first reply that went.
-                if (sent.ok && !ctx.voiceNoteLine) ctx.gasLine = undefined;
+            : this.send(
+                file,
+                party,
+                {
+                  ...input,
+                  runId: ctx.runId,
+                  attachmentLine: ctx.voiceNoteLine ?? ctx.stopCheckLine ?? ctx.gasLine,
+                  lines: [],
+                  factIds: [],
+                  kbIds: [],
+                  calls,
+                  answers: messagesOf(turn),
+                },
+                ctx,
+              ).then((sent) => {
+                // Ben's gas line goes once, after the first reply that went; the stop's question before it.
+                if (
+                  sent.ok &&
+                  !ctx.voiceNoteLine &&
+                  sent.lines.some((line) => line.kind === ctx.gasLine?.kind)
+                )
+                  ctx.gasLine = undefined;
                 return sent;
               }),
         hold: (kind, why, onTop, proposal) => {
@@ -4074,6 +4155,7 @@ export class Desk implements DeskLike {
       /** An approved template in place of free words, when the window is shut (the lead agent's). */
       template?: { id: string; variables: Record<string, string> } | null;
     },
+    ctx?: RunContext,
   ): Promise<
     | {
         ok: true;
@@ -4086,15 +4168,24 @@ export class Desk implements DeskLike {
       }
     | { ok: false; reason: string }
   > {
-    const attachment = input.attachmentLine;
-    // A reply that already says the line as signed carries it: it is not said twice.
-    if (attachment && !input.lines.some((line) => line.kind === attachment.kind))
+    for (const attachment of [input.attachmentLine, ctx?.stopCheckLine]) {
+      if (!attachment) continue;
+      if (!input.bubbles.some((bubble) => bubble.text.includes(attachment.text)))
+        input = { ...input, bubbles: [...input.bubbles, { text: attachment.text, gapMs: 0 }] };
+      if (!input.lines.some((line) => line.kind === attachment.kind && line.text === attachment.text))
+        input = { ...input, lines: [...input.lines, attachment] };
+    }
+    if (input.bubbles.some((bubble) => bubble.text.includes(UNSURE_STOP_QUESTION)))
       input = {
         ...input,
-        bubbles: input.bubbles.some((bubble) => bubble.text.includes(attachment.text))
-          ? input.bubbles
-          : [...input.bubbles, { text: attachment.text, gapMs: 0 }],
-        lines: [...input.lines, attachment],
+        bubbles: input.bubbles
+          .map((bubble) => ({ ...bubble, text: reserveStopQuestion(bubble.text) }))
+          .filter((bubble) => bubble.text.trim()),
+        lines: input.lines.filter(
+          (line) =>
+            line.text === UNSURE_STOP_QUESTION ||
+            (!sentencesOf(line.text).some(isQuestion) && !RE_MEDIA_ASK.test(line.text)),
+        ),
       };
     const receipt = this.receipts.get(input.runId);
     if (receipt?.timer) {
@@ -4107,6 +4198,10 @@ export class Desk implements DeskLike {
       'gate',
       async (s) => {
         const out = await this.sendOnce(file, party, input);
+        if (out.ok && ctx?.stopCheckLine) {
+          const question = ctx.stopCheckLine.text;
+          if (out.bubbles.some((bubble) => bubble.text.includes(question))) ctx.stopCheckLine = undefined;
+        }
         s.set({
           output: out.ok ? { delivered: true, turnId: out.turnId } : { delivered: false },
           error: out.ok ? null : `send refused: ${out.reason}`,
@@ -4655,19 +4750,24 @@ export class Desk implements DeskLike {
     });
     if (!rendered.ok) return { ok: false, reason: `no render for ${choice.channel}` };
     if (!guards.ok) return { ok: false, reason: guards.failures.join('; ') };
-    const sent = await this.send(file, party, {
-      channel: choice.channel,
-      window,
-      bubbles: rendered.bubbles,
-      runId: ctx.runId,
-      key: `${ctx.turnId}:${line.kind}`,
-      attachmentLine: ctx.voiceNoteLine,
-      lines: [line],
-      factIds: [],
-      kbIds,
-      calls,
-      answers: messagesOf(turn),
-    });
+    const sent = await this.send(
+      file,
+      party,
+      {
+        channel: choice.channel,
+        window,
+        bubbles: rendered.bubbles,
+        runId: ctx.runId,
+        key: `${ctx.turnId}:${line.kind}`,
+        attachmentLine: ctx.voiceNoteLine,
+        lines: [line],
+        factIds: [],
+        kbIds,
+        calls,
+        answers: messagesOf(turn),
+      },
+      ctx,
+    );
     if (!sent.ok) return { ok: false, reason: `refused: ${sent.reason}` };
     return { ok: true, turnId: sent.turnId, channel: sent.channel, bubbles: sent.bubbles };
   }

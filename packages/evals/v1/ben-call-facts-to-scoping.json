@@ -2,7 +2,7 @@
   "id": "ben-call-facts-to-scoping",
   "title": "Ben gets the call facts, the customer gets the approved follow-up, and the next message continues",
   "kind": "regression",
-  "note": "The customer's next message is on WhatsApp, where the approved follow-up opened the window: SMS is not a conversational channel (PRD.md requirement 4; WP1 revised the earlier SMS beat to WhatsApp).",
+  "note": "The customer's next message is on WhatsApp, where the approved follow-up opened the window: SMS is not a conversational channel (PRD.md requirement 4; WP1 revised the earlier SMS beat to WhatsApp). Rulings 265 and 282 (27 October 2026), decision R1: the first lead reply continues the call facts without a media ask; Ben already invited photos on the call.",
   "persona": {
     "name": "Alex Taylor",
     "about": "An invented homeowner ringing about a leaking kitchen tap.",

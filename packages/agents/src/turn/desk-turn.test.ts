@@ -1599,7 +1599,7 @@ describe('the lead agent on the desk', () => {
     expect(file.held.map((item) => item.reason)).toEqual([expect.stringMatching(/to ben, stress/)]);
   });
 
-  it('tells Ben when the diary has no day for a quoted job, beside the reply (golden conversation 143)', async () => {
+  it('does not infer an empty picker from a two-week diary search (golden conversation 143)', async () => {
     const { door } = leadDoor(
       [
         {
@@ -1637,11 +1637,68 @@ describe('the lead agent on the desk', () => {
       text: 'When could you come and do it?',
     });
     expect(result.delivered).toBe(true);
-    expect(file.held.map((item) => item.reason)).toEqual([expect.stringMatching(/to ben, no_dates/)]);
+    expect(file.held.map((item) => item.reason)).toEqual([]);
   });
 
+  it.each([
+    ['empty', 1],
+    ['available', 0],
+  ] as const)(
+    'tells Ben when read_quote finds no day on the picker, though no date was searched: %s (golden conversation 143)',
+    async (availability, cards) => {
+      const { door } = leadDoor(
+        [
+          {
+            tools: [
+              { name: 'read_quote', input: { quote_ref: null } },
+              {
+                name: 'send_message',
+                input: {
+                  text: "We haven't got a day showing on the link for you just yet, sorry. Leave it with us.",
+                  template: null,
+                },
+              },
+            ],
+          },
+          final(),
+        ],
+        {
+          ports: () => ({
+            knowledge: () => [],
+            readQuote: async (ref) => ({
+              ...(availability === 'empty' ? { picker: 'no_days' as const } : {}),
+              ref,
+              status: 'sent',
+              lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 14500, status: null }],
+              totalPence: 14500,
+              depositPence: 4350,
+              link: 'https://quotes.invalid/q/no-dates',
+            }),
+            proposeSlots: async () =>
+              availability === 'empty' ? [] : [{ date: '2026-10-28', reason: null }],
+            gate: () => ({ pass: true, missing: [] }),
+          }),
+        },
+      );
+      const { file: opened } = openConversation({
+        text: 'Please fix my tap',
+        personId: door.personOf(DRAMA_PHONE),
+        at: '2026-10-20T09:30:00Z',
+      });
+      opened.stage = 'quoted';
+      opened.job.quoteRef = 'quote-no-dates';
+      door.store.put(opened);
+      const { file, result } = await door.message({
+        from: DRAMA_PHONE,
+        text: 'When could you come and do it?',
+      });
+      expect(result.delivered).toBe(true);
+      expect(file.held.filter((item) => /to ben, no_dates/.test(item.reason))).toHaveLength(cards);
+    },
+  );
+
   it.each(['empty', 'available', 'partial'] as const)(
-    'checks the combined diary horizon before escalating: %s',
+    'does not infer an empty picker from partial diary searches: %s',
     async (availability) => {
       const { door } = leadDoor(
         [
@@ -1686,9 +1743,7 @@ describe('the lead agent on the desk', () => {
         text: 'When could you come and do it?',
       });
       expect(result.delivered).toBe(true);
-      expect(file.held.map((item) => item.reason)).toEqual(
-        availability === 'empty' ? [expect.stringMatching(/to ben, no_dates/)] : [],
-      );
+      expect(file.held.map((item) => item.reason)).toEqual([]);
     },
   );
 

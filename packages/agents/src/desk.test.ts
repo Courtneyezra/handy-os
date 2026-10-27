@@ -23,6 +23,7 @@ import {
   type CallSlot,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, DRAMA_SECOND_PHONE } from '@handy-os/desk/testing';
+import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import { DESK_APPROVER, DESK_SENDER, type GateResult } from './gate';
 import { REGULATED_NOTICE_FACT, type CallOfferActs } from './desk';
 import { StubDoor, callRepliesRead, composerWrites, routerReading, scopingReading } from './testing';
@@ -46,13 +47,38 @@ function tapDoor(replies: string[], opts: ConstructorParameters<typeof StubDoor>
 
 describe('communication at the desk boundary', () => {
   it.each([
+    'Could you send a video of the tap?',
+    'Thanks for explaining.\n\nCould you send a photo of the tap?',
+  ])('keeps the legacy stop question clear of media requests: %s', async (media) => {
+    const door = tapDoor(['What is the postcode?', media], {
+      models: {
+        router: ({ user }) =>
+          routerReading({
+            communication: user.includes('stop for now')
+              ? { kind: 'all_contact', confidence: 0.96 }
+              : { kind: 'none', confidence: 1 },
+          }),
+      },
+    });
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips.' });
+    const told = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Please stop for now. The kitchen tap still drips.',
+    });
+    expect(told.received).toEqual(
+      media.startsWith('Thanks') ? ['Thanks for explaining.', UNSURE_STOP_QUESTION] : [UNSURE_STOP_QUESTION],
+    );
+    expect(told.file.held).toEqual([]);
+  });
+
+  it.each([
     "Please don't send me any more messages",
     'no more messages',
     "don't message me again",
     'stop texting me',
     'take me off your list',
   ])(
-    'holds only the opt-out of an unsure withdrawal for Ben and answers through either classification path: %s',
+    'asks about an unsure withdrawal once, with nothing for Ben, through either classification path: %s',
     async (text) => {
       for (const intake of [false, true]) {
         const verdict = { kind: 'none' as const, confidence: 0.6 };
@@ -69,8 +95,10 @@ describe('communication at the desk boundary', () => {
           models: { router: () => routerReading({ communication: verdict }) },
         });
         const { result, file } = await door.message({ from: DRAMA_PHONE, text });
-        // The captain, 23 Oct 2026, Q16: "(b) Reply to the rest of the message, hold only the opt-out".
-        expect(file.held.some((item) => item.reason.startsWith('confirm_opt_out:'))).toBe(true);
+        // Ruling 277 (Q16 b as aligned 26 Oct 2026): the rest is answered and the desk asks about the
+        // stop once itself, with no Ben card and no stop recorded.
+        expect(file.held.some((item) => item.reason.startsWith('confirm_opt_out:'))).toBe(false);
+        expect(door.gate.sent.map((send) => send.body).join('\n')).toContain(UNSURE_STOP_QUESTION);
         // The held opt-out is not a stop: nothing silences the conversation or bars a send.
         expect(file.held.some((item) => item.reason.includes(OPT_OUT_HOLD))).toBe(false);
         // The turn goes on past the held opt-out to an answer (this door's scripted words then meet its guards).

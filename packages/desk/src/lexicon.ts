@@ -4,6 +4,8 @@
  * the old desk is being replaced and these must outlive it.
  */
 
+import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
+
 /**
  * Only gas and asbestos are out of scope (answer 169, "Remove artex; only gas and asbestos"; the page's
  * `§mcp` Scoping "Regulated check" row). Plumbing, roofing, structural, electrical and artex are ours.
@@ -16,12 +18,12 @@ export const RE_REGULATED =
 
 /**
  * What a clause says just before a regulated word when it denies it: "it's not a gas or boiler
- * problem", "nothing to do with the boiler", "no gas". Such a mention is not a statement of gas work,
+ * problem", "nothing to do with the boiler". Such a mention is not a statement of gas work,
  * so the match leaves it to the model's reading (the sweep's s030); "I can't get the boiler to light"
  * still states it.
  */
 const RE_REGULATED_DENIED =
-  /\b(?:no|not|never|without|nothing to do with|\w+n['’]t)\s+(?:(?:an?|any|the|my|our|really|actually|even)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+|the\s+)?)*$/i;
+  /(?:^\s*not|\bnothing to do with|\b(?:it|this|that)(?:['’]s not| is not| isn['’]?t)|\b(?:the|this|that|my|our) (?:job|work|problem|issue) (?:is not|isn['’]?t))\s+(?:(?:an?|any|anything|the|my|our|really|actually|even)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+|anything\s+|the\s+)?)*$/i;
 
 /** The first regulated word the text states, a denied mention aside. */
 export function regulatedMatch(text: string): string | null {
@@ -30,9 +32,21 @@ export function regulatedMatch(text: string): string | null {
       .slice(0, m.index)
       .split(/[.!?;,\n]|\b(?:but|and|however|just)\b/i)
       .at(-1)!;
-    if (!RE_REGULATED_DENIED.test(clause)) return m[0];
+    const after = text.slice(m.index + m[0].length);
+    const denialEnds = /^(?:\s*(?:$|[.!?;,\n])|\s+(?:or|nor|work|problem|issue)\b)/i.test(after);
+    if (!RE_REGULATED_DENIED.test(clause) || !denialEnds) return m[0];
   }
   return null;
+}
+
+/**
+ * The customer says in so many words that it is not gas ("not the boiler or anything gas", "it's not
+ * a gas problem"): every regulated word in the text is denied and none is stated. The router's own
+ * reading of regulated work then gives way too, so the desk never tells them twice that we don't do
+ * gas work on a radiator valve (the sweep's s030).
+ */
+export function regulatedDenied(text: string): boolean {
+  return regulatedMatch(text) === null && new RegExp(RE_REGULATED.source, 'i').test(text);
 }
 
 /**
@@ -231,8 +245,23 @@ export const RE_STRESS = new RegExp(
   'i',
 );
 
+/**
+ * Phone calls the customer finds stressful ("I find phone calls a bit stressful", "calls stress me
+ * out", "I get anxious on the phone"): a wish to keep to text, never stress about the job (ruling 238;
+ * sweep s007 was held for Ben on it). Taken out before the stress words are read.
+ */
+const RE_CALL_STRESS = new RegExp(
+  [
+    String.raw`\b(?:(?:phone|telephone|video)\s+)?(?:calls?|calling|ringing|phoning|talking on the phone|speaking on the phone|the phone)\s+(?:(?:is|are|can be|gets?|always|really|just|honestly)\s+)*(?:(?:make|makes|get|gets|stress(?:es)?|give|gives)\s+me\s+)?(?:(?:a\s+)?(?:bit|little|tad|lot|so|very|really|quite|super|too)\s+)*(?:stress(?:ed|es|ful|ing)?(?: me)?(?: out)?|anxious|anxiety|panic(?:ky|ked)?|overwhelm(?:ed|ing)?)\b`,
+    String.raw`\b(?:find|found|finding)\s+(?:(?:phone|telephone)\s+)?(?:calls?|calling|ringing|phoning|the phone|talking on the phone)\s+(?:(?:a\s+)?(?:bit|little|tad|lot|so|very|really|quite|super|too)\s+)*(?:stress(?:ful|ing)|anxious|overwhelming)\b`,
+    String.raw`\b(?:stress(?:ed|ful)?|anxious|anxiety|panic(?:ky)?)\s+(?:(?:on|by|about|with|over|when (?:i'?m |i am )?on)\s+)(?:the\s+)?(?:phone|calls?|ringing)\b`,
+    String.raw`\b(?:phone|call)\s+anxiety\b`,
+  ].join('|'),
+  'gi',
+);
+
 export function stressMatch(text: string): string | null {
-  const m = RE_STRESS.exec(text);
+  const m = RE_STRESS.exec(text.replace(RE_CALL_STRESS, ' '));
   return m ? m[0] : null;
 }
 
@@ -542,6 +571,13 @@ const RE_QUESTION_START = new RegExp(`^${QUESTION_START}`, 'i');
 export function isQuestion(clause: string): boolean {
   return clause.includes('?') || RE_QUESTION_START.test(clause.trim());
 }
+export function isUnsureStopReply(text: string): boolean {
+  return (
+    text.includes(UNSURE_STOP_QUESTION) &&
+    !sentencesOf(text.replace(UNSURE_STOP_QUESTION, '')).some(isQuestion)
+  );
+}
+
 /**
  * A second question joined on by a dash, or by a comma, "and" or "but" where a question starts:
  * "can you fix my tap and do you work weekends?". "When you get a chance, could you..." stays one ask.

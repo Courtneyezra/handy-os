@@ -106,6 +106,9 @@ import {
   regulatedLineFor,
   regulatedWithoutLine,
   saveCaseFile,
+  setStage,
+  reopenCaseGate,
+  turnsAsRead,
   type CaseFile,
   type DeskLike,
   type DeskResult,
@@ -116,7 +119,7 @@ import {
   type TurnMedia,
   type TurnWait,
 } from '@handy-os/desk';
-import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles } from '@handy-os/quoting';
+import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
 import { and, asc, desc, eq, exists, inArray, not, sql } from 'drizzle-orm';
 import { plainAcknowledgement, emergencyIn, type Emergency, type OpenCase } from '@handy-os/agents';
@@ -457,6 +460,8 @@ async function readInboundTurn(
         await deps.claim?.assertCurrent(scope);
         await assertBurstCurrent(scope, held.file.id, holder, now());
         const reviewed = file.scopeReviewTurnId;
+        const stage = file.stage;
+        const gateReopen = file.gateReopen;
         for (const id of turnIds) {
           const [row] = await scope.tx
             .select()
@@ -464,7 +469,7 @@ async function readInboundTurn(
             .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, id)));
           if (row) await reviewHandoff(scope, row, held.jobId!, file, now());
         }
-        if (file.scopeReviewTurnId !== reviewed)
+        if (file.scopeReviewTurnId !== reviewed || file.stage !== stage || file.gateReopen !== gateReopen)
           Object.assign(held, await saveCaseFile(scope, held, { by: DESK_INTAKE, now: now() }));
       });
     // A message on a live job is his, a booked job's date change included (rulings 274, 275); the
@@ -1194,6 +1199,43 @@ async function reviewHandoff(
       ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, quote.quoteId))
       : null) ??
     ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
+  if (evidence && quote && !(await lastSentQuote(scope, quote.quoteId))) {
+    const [version] = await scope.tx
+      .select({ id: schema.quoteVersions.id, status: schema.quoteVersions.status })
+      .from(schema.quoteVersions)
+      .where(
+        and(
+          eq(schema.quoteVersions.businessId, scope.businessId),
+          eq(schema.quoteVersions.quoteId, quote.quoteId),
+          inArray(schema.quoteVersions.status, ['draft', 'approved', 'held']),
+        ),
+      )
+      .orderBy(desc(schema.quoteVersions.versionNo))
+      .limit(1);
+    if (version?.status === 'draft') {
+      if (!file.gateReopen) {
+        const reopened = reopenCaseGate(
+          file,
+          {
+            versionId: version.id,
+            fields: [
+              {
+                key: 'job_type',
+                label: 'The corrected work to quote',
+                evidence: 'answer',
+                minConfidence: 0.8,
+              },
+            ],
+          },
+          { now: () => now },
+        );
+        if (!reopened.ok) throw new Error(reopened.reason);
+        reopened.value.atMessage = turnsAsRead(file).findIndex((turn) => turn.id === row.id);
+      } else if (file.stage === 'ready')
+        setStage(file, 'scoping', 'the customer corrected the undelivered scope', { now: () => now });
+      return;
+    }
+  }
   if (evidence && quote && file.scopeReviewTurnId !== row.id) {
     await recordScopeAmendment(scope, [row.id]);
     if (await holdForWhichJob(scope, { turnIds: [row.id], by: DESK_INTAKE })) return;
@@ -1723,6 +1765,8 @@ export async function reviewCommunicationScope(
   if (!jobId) return;
   if (standing?.jobId === jobId) {
     const previous = standing.file.scopeReviewTurnId;
+    const stage = standing.file.stage;
+    const gateReopen = standing.file.gateReopen;
     if (!standing.file.turns.some((turn) => turn.id === row.id)) land(standing.file, from.partyId, row, []);
     await reviewHandoff(scope, row, jobId, standing.file, at);
     if (standing.file.scopeReviewTurnId === turnId)
@@ -1730,7 +1774,11 @@ export async function reviewCommunicationScope(
         standing.file,
         standing.file.turns.find((turn) => turn.id === turnId)!,
       );
-    if (standing.file.scopeReviewTurnId !== previous)
+    if (
+      standing.file.scopeReviewTurnId !== previous ||
+      standing.file.stage !== stage ||
+      standing.file.gateReopen !== gateReopen
+    )
       await saveCaseFile(scope, standing, { by: DESK_INTAKE, now: at });
   } else {
     const evidence =

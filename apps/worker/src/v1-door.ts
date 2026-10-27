@@ -320,13 +320,11 @@ const scriptComposer = (text: string): string => {
   if (/a few jobs to quote/.test(text)) return 'What jobs need doing?';
   if (/metal support bar.*partially snapped/.test(text))
     return 'Sorry to hear about the dip, that sounds annoying!';
-  if (/Something is wrong with my kitchen tap/.test(text))
-    return 'A photo or short video would help if easy. What happens when the tap is shut?';
-  if (/Something needs fixing/.test(text))
-    return 'A photo or short video would help if easy. What needs fixing?';
+  if (/Something is wrong with my kitchen tap/.test(text)) return 'What happens when the tap is shut?';
+  if (/Something needs fixing/.test(text)) return 'What needs fixing?';
   if (/single kitchen mixer tap/.test(text)) return 'Thanks for the photo and the details.';
-  if (/It keeps dripping when shut/.test(text)) return 'Thanks, that clarifies the work.';
-  if (/It drips when closed/.test(text)) return 'Thanks, that detail helps. A photo would help if easy.';
+  if (/It keeps dripping when shut/.test(text)) return 'A photo or short video would help if easy.';
+  if (/It drips when closed/.test(text)) return 'Thanks, that detail helps.';
   if (/It is the kitchen mixer|Now please/.test(text)) return 'Thanks for that.';
   if (/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(text)) return 'Thanks, that gives us the job location.';
   if (/fence/i.test(text)) return "Yes, we do fence repairs. What's the postcode for the job?";
@@ -766,9 +764,11 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       ...(ready ? [settle, { name: 'transition', input: { to_stage: 'ready' } }] : []),
       leadSend(
         ready
-          ? 'Thanks, that gives us the details for your quote.'
+          ? /It keeps dripping when shut/.test(text)
+            ? 'A photo or short video would help if easy.'
+            : 'Thanks, that gives us the details for your quote.'
           : /It drips when closed/i.test(text)
-            ? 'Thanks, that detail helps. A photo would help if easy.'
+            ? 'Thanks, that detail helps.'
             : /^(?:hi|hello)$/i.test(text)
               ? 'Hi, what work do you need doing?'
               : "Thanks. What's the postcode for the job?",

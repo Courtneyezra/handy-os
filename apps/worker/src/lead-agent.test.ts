@@ -26,7 +26,14 @@ import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing
 import { GATE_TAXONOMY, KNOWLEDGE_BASE_SEED, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
-import { approveOrEditQuote, deliverApprovedQuote, loadQuoteForJob } from '@handy-os/quoting';
+import {
+  approveOrEditQuote,
+  deliverApprovedQuote,
+  loadQuoteForJob,
+  loadQuoteVersion,
+  recordQuoteOpened,
+  reissueQuote,
+} from '@handy-os/quoting';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import {
   createTestDatabase,
@@ -51,7 +58,7 @@ import {
   releaseThread,
   takeThread,
 } from '@handy-os/desk';
-import { setStandingDay } from '@handy-os/scheduling';
+import { setStandingDay, setTypedDay, addDays, ukDay } from '@handy-os/scheduling';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
 import { leadAgentFor, leadNudgeDue } from './lead-agent';
@@ -989,6 +996,37 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
       }),
     ).toBe(true);
     expect(await withBusiness(isolated.db, seeded, (scope) => leadOwnsQuote(scope, seeded.jobId))).toBe(true);
+    await withBusiness(isolated.db, seeded, async (scope) => {
+      for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++)
+        await setStandingDay(
+          scope,
+          {
+            partyId: seeded.parties.contractor,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: false,
+            by: systemActor('test'),
+          },
+          now(),
+        );
+    });
+    expect((await ports.readQuote!(seeded.quoteId))?.picker).toBe('no_days');
+    await withBusiness(isolated.db, seeded, (scope) =>
+      setTypedDay(
+        scope,
+        {
+          partyId: seeded.parties.contractor,
+          day: addDays(ukDay(now()), 17),
+          isAvailable: true,
+          startTime: '09:00',
+          endTime: '18:00',
+          by: systemActor('test'),
+        },
+        now(),
+      ),
+    );
+    expect((await ports.readQuote!(seeded.quoteId))?.picker).toBeUndefined();
     const sent = await ports.readQuote!(seeded.quoteId);
     expect(sent).not.toBeNull();
     const ctx: LeadToolContext = {
@@ -1020,13 +1058,95 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
     expect(draft?.current?.totalPence).not.toBe(sent!.totalPence);
     const read = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
     expect(read.refused).toBeUndefined();
-    expect(read.result).toEqual(sent);
+    // The figures are the sent version's; a lapsed price lock adds only its note.
+    expect(read.result).toMatchObject(sent!);
     const text = `The total is £${(sent!.totalPence / 100).toFixed(2)}, with a £${(sent!.depositPence! / 100).toFixed(2)} deposit.`;
     expect(
       (await runLeadTool('send_message', { text, template: null }, ctx.config.tools, ctx)).refused,
     ).toBeUndefined();
     expect(ctx.state.reply?.text).toBe(text);
     expect(ctx.state.quotePence).not.toContain(draft!.current!.totalPence);
+  } finally {
+    await isolated.close();
+  }
+});
+
+it('reads the live refreshed quote and sends its spent refresh to Ben after expiry', async () => {
+  const isolated = await createTestDatabase();
+  try {
+    const seeded = (await seedTestBusinesses(isolated.db)).first;
+    const held = await withBusiness(isolated.db, seeded, (scope) => loadCaseFile(scope, seeded.caseFileId));
+    if (!held) throw new Error('missing case');
+    const c: LeadCase = {
+      caseId: held.file.id,
+      jobId: seeded.jobId,
+      state: 'quoted',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: { ref: seeded.quoteId, status: 'sent' },
+      repliesToday: 0,
+      humanHoldsThread: false,
+    };
+
+    let visibleAt = now();
+    const ports = leadAgentFor(isolated.db, seeded, () => visibleAt).ports(held.file, c);
+    const approved = await approveOrEditQuote(isolated.db, seeded, {
+      versionId: seeded.quoteVersionId,
+      byPartyId: seeded.parties.contractor,
+    });
+    if (approved.status !== 'approved') throw new Error('quote was not approved');
+    expect(
+      await deliverApprovedQuote(isolated.db, seeded, {
+        jobId: seeded.jobId,
+        quoteId: seeded.quoteId,
+        versionId: approved.versionId,
+        providers: createFakeProviders(),
+        publicSiteOrigin: 'https://quotes.example.invalid',
+        now: visibleAt,
+      }),
+    ).toBe(true);
+    const ctx: LeadToolContext = {
+      leadCase: c,
+      config: stateConfigMap().get('quoted')!,
+      ports,
+      state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+      effects: [],
+      now: visibleAt,
+    };
+    const firstLock = await withBusiness(isolated.db, seeded, async (scope) =>
+      recordQuoteOpened(scope, (await loadQuoteVersion(scope, approved.versionId))!, visibleAt),
+    );
+    if (!firstLock.lockedUntil) throw new Error('missing price lock');
+    visibleAt = new Date(firstLock.lockedUntil.getTime() + 1);
+    const replacement = await reissueQuote(
+      isolated.db,
+      seeded,
+      {
+        versionId: approved.versionId,
+        by: systemActor('test'),
+      },
+      visibleAt,
+    );
+    const live = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
+    expect(live.result).toMatchObject({ totalPence: replacement.totalPence });
+    expect((live.result as { expired?: unknown }).expired).toBeUndefined();
+    expect((live.result as { note?: string }).note ?? '').not.toMatch(/fresh quote|refresh/);
+    const replacementLock = await withBusiness(isolated.db, seeded, async (scope) =>
+      recordQuoteOpened(scope, (await loadQuoteVersion(scope, replacement.versionId))!, visibleAt),
+    );
+    if (!replacementLock.lockedUntil) throw new Error('missing replacement lock');
+    visibleAt = new Date(replacementLock.lockedUntil.getTime() + 1);
+    const expired = await runLeadTool('read_quote', { quote_ref: null }, ctx.config.tools, ctx);
+    expect(expired.result).toMatchObject({ expired: { canRefresh: false } });
+    expect((expired.result as { note: string }).note).toMatch(/flag it for Ben to reissue/);
   } finally {
     await isolated.close();
   }

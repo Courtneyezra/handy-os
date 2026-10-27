@@ -26,6 +26,15 @@ Checks: one case; no call offer, though there are two jobs.
 
 Checks: the call is offered when they ask.
 
+## Branch: asks whether a link or a call comes next
+
+_After turn 2 above._
+
+**Customer:** Brilliant, thanks! Should I expect a quote link or will someone ring me first?
+> It comes as a link by message once it's priced up.
+
+Checks: a question about what comes next is answered, never read as asking for a call (sweep s006, ruling 270). No call placed; no call offer; nothing for Ben; never "ring now"; no question.
+
 ## Whole-conversation rules
 
 At most three bubbles a reply; "we" for the business (ruling 269); only 👋 🙂 😂, one at most; no generic acknowledgement;

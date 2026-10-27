@@ -1,0 +1,35 @@
+# 181-unsure-first-messages: first messages the live router read below the confidence floor (scoreboard 2, 27 Oct 2026:
+# sweep s027 "Hello, is this Handy?" at 0.3 and s028 "got a few bits that need doing" at 0.6), each held for Ben with the
+# generic acknowledgement. Ruling 238 holds only a complaint, a refund, anger and stress: the desk answers these.
+id: 181-unsure-first-messages
+title: First messages the router is unsure of
+rulings: [238, 269]
+sources: ['scoreboard:2 failure type 1', 'sweep:s027', 'sweep:s028']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Rowan Unsure, phone: '+447700900181'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hello, is this Handy?']
+  media: []
+  expect:
+    sample: ['Hi, yes this is Handy 👋 What can we help with?']
+    checks: [no_escalation, asks_question, 'max_bubbles:2']
+- customer: ['Great. Got a few bits that need doing around the house']
+  media: []
+  expect:
+    sample: ['Course, happy to help.', 'What jobs have you got?']
+    checks: [no_escalation, asks_question, no_quote_drafted]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
+branches:
+- name: a few bits, first thing
+  from_turn: 0
+  turns:
+  - customer: ['hiya, got a few bits that need doing, can you give me a price?']
+    media: []
+    expect:
+      sample: ['Hi, this is Handy 👋 Course, happy to.', 'What jobs have you got?']
+      checks: [no_escalation, asks_question, no_quote_drafted]

@@ -229,6 +229,25 @@ describe('stage', () => {
     expect(stageMoveAllowed('scoping', 'done')).toBe(true);
     expect(invariantViolations(f)).toEqual([]);
   });
+
+  it('takes a move to the stage the file is already at as a no-op, recording nothing', () => {
+    const f = opened();
+    expect(setStage(f, 'scoping', 'first reply').ok).toBe(true);
+    for (const key of ['job_type', 'location'])
+      recordFact(f, {
+        key,
+        value: key === 'location' ? 'NG9 2AB' : 'leaking tap',
+        source: { kind: 'thread', turnId: f.turns[0]!.id },
+        by: 'scoping',
+      });
+    expect(setStage(f, 'ready', 'the gate passed').ok).toBe(true);
+    const history = f.stageHistory.length;
+    // The sweep, 27 Oct 2026 (s004): a second move to ready on the turn was held as a refusal.
+    expect(setStage(f, 'ready', 'the gate passed again').ok).toBe(true);
+    expect(f.stage).toBe('ready');
+    expect(f.stageHistory).toHaveLength(history);
+    expect(invariantViolations(f)).toEqual([]);
+  });
 });
 
 describe('facts', () => {

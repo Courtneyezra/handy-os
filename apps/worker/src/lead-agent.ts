@@ -57,9 +57,16 @@ import {
   transitionJobStage,
 } from '@handy-os/desk';
 import { matchJob } from '@handy-os/orchestration';
-import { loadQuoteForJob, loadQuoteVersion, quoteLinkWasSent, quoteLink } from '@handy-os/quoting';
-import { capacityOverDays, ukDay, addDays, weekdayOf } from '@handy-os/scheduling';
-import { and, eq, gt, gte, isNull, isNotNull, inArray, count, desc, or, sql } from 'drizzle-orm';
+import { onSiteMinutes, loadPriceLock, loadQuoteForJob, lastSentQuote, quoteLink } from '@handy-os/quoting';
+import {
+  quoteDiary,
+  loadJobBooking,
+  capacityOverDays,
+  ukDay,
+  addDays,
+  weekdayOf,
+} from '@handy-os/scheduling';
+import { and, eq, gt, gte, isNull, inArray, count, desc, or, sql } from 'drizzle-orm';
 import {
   workingHoursDelayMs,
   type LeadNudgeDue,
@@ -94,30 +101,12 @@ function syncOnce(db: Database, context: BusinessContext): Promise<void> {
   return done;
 }
 
-async function lastSentQuote(scope: BusinessScope, quoteId: string) {
-  const versions = await scope.tx
-    .select({ id: schema.quoteVersions.id })
-    .from(schema.quoteVersions)
-    .where(
-      and(
-        eq(schema.quoteVersions.businessId, scope.businessId),
-        eq(schema.quoteVersions.quoteId, quoteId),
-        isNotNull(schema.quoteVersions.approvedAt),
-        isNotNull(schema.quoteVersions.approvedBy),
-        inArray(schema.quoteVersions.status, ['approved', 'superseded']),
-      ),
-    )
-    .orderBy(desc(schema.quoteVersions.versionNo));
-  for (const version of versions)
-    if (await quoteLinkWasSent(scope, version.id)) return loadQuoteVersion(scope, version.id);
-  return null;
-}
-
 /** The case's quote, read back as the agent may say it: lines, total and deposit; figures are read, never written. */
 async function readQuote(
   db: Database,
   context: BusinessContext,
   quoteId: string,
+  now: Date,
 ): Promise<QuoteSummary | null> {
   return withBusiness(db, context, async (scope) => {
     const [quote] = await scope.tx
@@ -126,8 +115,24 @@ async function readQuote(
       .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.id, quoteId)));
     if (!quote) return null;
     const job = await loadQuoteForJob(scope, quote.jobId);
-    const version = job ? await lastSentQuote(scope, job.quoteId) : null;
-    if (!version) return null;
+    const sent = job ? await lastSentQuote(scope, job.quoteId) : null;
+    if (!sent) return null;
+    const version = job?.current?.status === 'approved' ? job.current : sent;
+    // A lapsed price lock is the quote page's "This quote has expired": its refresh button gives a fresh
+    // quote once (ruling 274), and after that the business reissues it.
+    const lock = await loadPriceLock(scope, version.id, now);
+    const [reissued] =
+      lock.state === 'lapsed'
+        ? await scope.tx
+            .select({ kind: schema.quoteVersions.reissueKind })
+            .from(schema.quoteVersions)
+            .where(
+              and(
+                eq(schema.quoteVersions.businessId, scope.businessId),
+                eq(schema.quoteVersions.id, version.id),
+              ),
+            )
+        : [];
     const [link] = await scope.tx
       .select({ token: schema.quoteLinks.token })
       .from(schema.quoteLinks)
@@ -138,7 +143,29 @@ async function readQuote(
       .where(
         and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'app.public_origin')),
       );
+    const [assigned] = await scope.tx
+      .select({ contractorPartyId: schema.assignments.contractorPartyId })
+      .from(schema.assignments)
+      .where(
+        and(
+          eq(schema.assignments.businessId, scope.businessId),
+          eq(schema.assignments.jobId, quote.jobId),
+          isNull(schema.assignments.releasedAt),
+        ),
+      );
+    const booking = await loadJobBooking(scope, quote.jobId);
+    const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
+    const diary = assigned
+      ? await quoteDiary(
+          scope,
+          assigned.contractorPartyId,
+          onSiteMinutes(version.lines.filter((line) => line.status !== 'declined')),
+          now,
+          own,
+        )
+      : { dates: [] };
     return {
+      ...(!diary.dates.length ? { picker: 'no_days' as const } : {}),
       ref: quoteId,
       status: 'sent',
       lines: version.lines.map((l) => ({
@@ -150,6 +177,7 @@ async function readQuote(
       totalPence: version.totalPence,
       depositPence: version.depositPence,
       link: link && typeof origin?.value === 'string' ? quoteLink(link.token, origin.value) : null,
+      ...(reissued ? { expired: { canRefresh: reissued.kind === null } } : {}),
     };
   });
 }
@@ -387,7 +415,7 @@ export function leadAgentFor(
             recordKnowledgeGap(scope, { question }, systemActor('lead'), now()).then(() => undefined),
           ),
         readProductLink: readLink,
-        readQuote: (ref) => readQuote(db, context, ref),
+        readQuote: (ref) => readQuote(db, context, ref, now()),
         readCaseNotes: async (caseId) => {
           if (caseId !== file.id) return [];
           return withBusiness(db, context, async (scope) => {

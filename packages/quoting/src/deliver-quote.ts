@@ -23,7 +23,7 @@ import {
 } from '@handy-os/contracts';
 import { sendMessage, sendStatuses, customerInputSequence, type Providers } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { createQuoteLink } from './quote-links';
 
 const { jobs } = schema;
@@ -192,4 +192,23 @@ export async function quoteLinkWasSent(scope: BusinessScope, versionId: string):
     `quote.link:${versionId}:email`,
   ]);
   return statuses.some((status) => status === 'sent' || status === 'delivered');
+}
+
+export async function lastSentQuote(scope: BusinessScope, quoteId: string) {
+  const versions = await scope.tx
+    .select({ id: schema.quoteVersions.id })
+    .from(schema.quoteVersions)
+    .where(
+      and(
+        eq(schema.quoteVersions.businessId, scope.businessId),
+        eq(schema.quoteVersions.quoteId, quoteId),
+        isNotNull(schema.quoteVersions.approvedAt),
+        isNotNull(schema.quoteVersions.approvedBy),
+        inArray(schema.quoteVersions.status, ['approved', 'superseded']),
+      ),
+    )
+    .orderBy(desc(schema.quoteVersions.versionNo));
+  for (const version of versions)
+    if (await quoteLinkWasSent(scope, version.id)) return loadQuoteVersion(scope, version.id);
+  return null;
 }

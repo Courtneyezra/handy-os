@@ -199,7 +199,10 @@ export async function hasPendingQuoteInput(
   if (
     records.some((record) => {
       const file = upgradeCaseFile(record.record as unknown as CaseFile);
-      return file.held.some((item) => item.reason.startsWith('scope_changed:'));
+      return (
+        file.gateReopen?.versionId === versionId ||
+        file.held.some((item) => item.reason.startsWith('scope_changed:'))
+      );
     })
   )
     return true;

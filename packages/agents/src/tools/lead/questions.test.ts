@@ -532,12 +532,12 @@ describe('the guards over open questions', () => {
     expect(unansweredQuestions(ctx.leadCase)).toEqual([]);
   });
 
-  it('lets a question go once its reminder is answered past, and only then takes "not known"', async () => {
+  it('accepts the lead’s not-known reading after a question and lets an answered-past reminder go', async () => {
     const c = leadCase({
       thread: thread(
         ['customer', 'Can you put up some shelves for me?'],
         ['agent', 'Will you be supplying the shelves?'],
-        ['customer', 'They are going in the alcove'],
+        ['customer', 'I do not know yet. They are going in the alcove'],
         ['agent', 'Just checking, have you already bought the shelves?'],
       ),
       brief: {
@@ -552,12 +552,12 @@ describe('the guards over open questions', () => {
       confidence: 0.9,
       evidence_message: 3,
     };
-    // Reminded but not yet answered past: still open, and not known is refused.
+    // Still open, but the lead may record its reading of an inability to answer after a question.
     expect(unansweredQuestions(c)).toHaveLength(1);
     expect(
       (await runLeadTool('update_brief', { category: null, fields: [notKnown] }, ALL, toolContext(c)))
         .refused,
-    ).toMatch(/recorded only for a detail you asked and reminded/);
+    ).toBeUndefined();
     c.thread.push({ n: 5, from: 'customer', text: 'Not sure yet, sorry', at: null, media: [] });
     expect(unansweredQuestions(c)).toEqual([]);
     expect(letGoQuestions(c).map((q) => q.id)).toEqual(['q2.1']);

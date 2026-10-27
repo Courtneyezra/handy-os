@@ -42,5 +42,13 @@ export const PREFERENCE_CONFIRMATIONS = {
 export const STOP_RESUME_QUESTION =
   'No problem. Do you want to keep hearing from us about your job? Reply YES if so.';
 
+/**
+ * The one question on a message that may be a stop and may not ("Can you stop with the messages for
+ * now, I'll be in touch"): the desk asks it once beside its reply to the rest, records no stop and
+ * raises nothing for Ben (ruling 277, the captain's Q16 b as aligned 26 Oct 2026). A yes to it is a
+ * stop like any other; anything else and the conversation carries on.
+ */
+export const UNSURE_STOP_QUESTION = 'Just to check, did you mean to stop all messages from us?';
+
 /** The only words a stop lets through: its one line and its one question (rulings 214 and 277). */
 export const STOP_LINES: readonly string[] = [PREFERENCE_CONFIRMATIONS.all_contact, STOP_RESUME_QUESTION];

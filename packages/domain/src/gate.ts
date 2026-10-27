@@ -386,9 +386,17 @@ export function isOpenGateField(
 }
 
 /**
+ * The brief's own notes, which a quoter's question never reopens under their name: the free-form
+ * detail is every note the lead writes, so a reopened `detail` refused each later note as older than
+ * the reopen and the case never reached ready (the sweep, 27 Oct 2026: s036 went to Ben).
+ */
+const RESERVED_BRIEF_KEYS: readonly string[] = ['detail', 'service_address', 'customer_timeframe'];
+
+/**
  * The key a quoter's question reopens: the category's field when it names one, else what it names
  * as a slug (the quote agent may name a line, "Fit three internal doors", where it means a field),
- * else `open_question_<id>`. Never free text: the key is a brief field and a decision-log argument.
+ * else `open_question_<id>` (also for a name the brief's own notes hold). Never free text: the key is a
+ * brief field and a decision-log argument.
  */
 function reopenKey(fields: readonly GateFieldRule[], q: QuoterOpenQuestion): string {
   const named = gateFieldSlug(q.field ?? '');
@@ -397,7 +405,9 @@ function reopenKey(fields: readonly GateFieldRule[], q: QuoterOpenQuestion): str
     fields.map((field) => field.key),
   );
   if (own) return own;
-  return /^[a-z]/.test(named) ? named : gateFieldSlug(`open_question_${q.id}`);
+  return /^[a-z]/.test(named) && !RESERVED_BRIEF_KEYS.includes(named)
+    ? named
+    : gateFieldSlug(`open_question_${q.id}`);
 }
 
 /**

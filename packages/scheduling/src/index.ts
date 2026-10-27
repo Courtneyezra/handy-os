@@ -126,3 +126,5 @@ export {
   confirmDateChange,
   DateChangeFeeChangedError,
 } from './date-change';
+
+export { quoteDiary, QUOTE_DATES_AHEAD } from './quote-diary';

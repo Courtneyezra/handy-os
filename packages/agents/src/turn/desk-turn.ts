@@ -644,21 +644,21 @@ export async function leadDeskTurn(
   // A sent quote whose diary has no day to give is Ben's to fill (golden conversation 143), whether or
   // not the agent escalated it: an item beside the reply, once a conversation. Before the quote the
   // day is chosen when it is accepted, so nothing is his.
-  const dateSearches = result.toolCalls.filter(
+  // read_quote says when the picker on the quote's link has no day (golden 143 read only the quote).
+  const pickerEmpty = result.toolCalls.some(
     (call) =>
-      call.name === 'propose_slots' &&
+      call.name === 'read_quote' &&
       !call.refused &&
-      Array.isArray((call.result as { slots?: unknown } | null)?.slots),
+      (call.result as { picker?: unknown } | null)?.picker === 'no_days',
   );
-  const noDays =
-    leadCase.state === 'quoted' &&
-    (dateSearches.some((call) => call.args.within === 'two_weeks') ||
-      (dateSearches.some((call) => call.args.within === 'this_week') &&
-        dateSearches.some((call) => call.args.within === 'next_week'))) &&
-    dateSearches.every((call) => !(call.result as { slots: unknown[] }).slots.length);
+  const noDays = leadCase.state === 'quoted' && pickerEmpty;
   if (
     noDays &&
-    !result.effects.some((e) => e.kind === 'escalate' && e.target === 'ben') &&
+    !result.effects.some(
+      (e) =>
+        (e.kind === 'escalate' && e.target === 'ben') ||
+        (e.kind === 'flag_human' && e.reason !== 'new_job' && e.reason !== 'fact_not_approved'),
+    ) &&
     !file.held.some((item) => item.reason.includes('to ben, no_dates:'))
   ) {
     hooks.hold('lead_escalation', 'to ben, no_dates: the diary has no day to offer this job');

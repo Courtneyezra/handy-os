@@ -95,6 +95,103 @@ describe('case attachment: contact plus recency plus content', () => {
     ).toEqual({ caseId: 'case:tap', attachment: 'by_content' });
   });
 
+  it('words about the only quoted case’s quote or its link carry on with it, read as new work or not (golden 145)', () => {
+    const expired = 'Hi, I meant to book the gutters but the link says expired. Can I still book?';
+    expect(
+      attachCase({ intent: 'new_enquiry', readCaseId: null, text: expired, openCases: [tap], at: AT }),
+    ).toEqual({ caseId: 'case:tap', attachment: 'by_content' });
+    // A new job in other words is still a new case; with two quoted cases the words do not say which.
+    expect(
+      attachCase({
+        intent: 'new_enquiry',
+        readCaseId: null,
+        text: 'Can I get a quote for a fence?',
+        openCases: [tap],
+        at: AT,
+      }),
+    ).toEqual({ caseId: null, attachment: 'new' });
+    const shelves = open('case:shelves', 'shelves', 'quoted', 100);
+    expect(
+      attachCase({
+        intent: 'new_enquiry',
+        readCaseId: null,
+        text: expired,
+        openCases: [tap, shelves],
+        at: AT,
+      }),
+    ).toEqual({ caseId: null, attachment: 'new' });
+    expect(
+      attachCase({ intent: 'new_enquiry', readCaseId: null, text: expired, openCases: [fence], at: AT }),
+    ).toEqual({ caseId: null, attachment: 'new' });
+  });
+
+  it.each(['fit garden fence', 'fit kitchen tap'])(
+    'never infers job ownership from shared words: %s',
+    (readJob) => {
+      expect(
+        attachCase({
+          intent: 'new_enquiry',
+          readCaseId: null,
+          readJob,
+          text: 'Please resend my quote for fitting work',
+          openCases: [{ ...tap, label: 'fit kitchen tap' }],
+          at: AT,
+        }),
+      ).toEqual({ caseId: null, attachment: 'new' });
+    },
+  );
+
+  it.each([
+    'Please send my quote for fitting a new garden fence',
+    'Please resend my quote for fitting a new garden fence',
+    'My quote expired. Please quote for fitting a new garden fence',
+    'Please send the link for a quote for fitting a new garden fence',
+    'The warranty expired on my fence. Please send my quote for a replacement fence',
+  ])('preserves a confident new enquiry despite generic quote words: %s', async (text) => {
+    expect(
+      attachCase({
+        intent: 'new_enquiry',
+        readCaseId: null,
+        readJob: 'fitting a new garden fence',
+        text,
+        openCases: [tap],
+        at: AT,
+      }),
+    ).toEqual({
+      caseId: null,
+      attachment: 'new',
+    });
+    expect(
+      await routeCase(
+        input(text, { openCases: [tap] }),
+        new FakeModelClient({
+          router: () =>
+            reading({
+              confidence: 0.99,
+              entities: { job: 'fitting a new garden fence', location: null, when: null },
+            }),
+        }),
+      ),
+    ).toMatchObject({ caseId: null, attachment: 'new', intent: 'new_enquiry' });
+  });
+
+  it.each([
+    'My quote has expired. Can I still book?',
+    "The link won't open. Can you help?",
+    'Could you resend my quote?',
+  ])('attaches an explicit existing quote or link request: %s', async (text) => {
+    expect(attachCase({ intent: 'new_enquiry', readCaseId: null, text, openCases: [tap], at: AT })).toEqual({
+      caseId: tap.ref,
+      attachment: 'by_content',
+    });
+    expect(
+      await routeCase(
+        input(text, { openCases: [tap] }),
+        new FakeModelClient({ router: () => reading({ confidence: 0.99 }) }),
+      ),
+    ).toMatchObject({ caseId: tap.ref, attachment: 'by_content' });
+  });
+
   it('several open cases: the one the reading named, never a case that is not the sender’s', () => {
     expect(
       attachCase({
@@ -579,15 +676,92 @@ describe('routeCase', () => {
     },
   );
 
-  it('below the confidence floor goes to a person; the floor is the business’s to set', async () => {
+  it('below the confidence floor goes to a person off WhatsApp; the floor is the business’s to set', async () => {
     const client = new FakeModelClient({ router: () => reading({ confidence: 0.6 }) });
-    expect(await routeCase(input('need a man'), client)).toMatchObject({
+    expect(await routeCase(input('need a man', { channel: 'email' }), client)).toMatchObject({
       toHuman: true,
       escalations: ['low_confidence'],
     });
-    expect(await routeCase(input('need a man'), client, { lowConfidence: 0.5 })).toMatchObject({
-      toHuman: false,
-      escalations: [],
+    expect(
+      await routeCase(input('need a man', { channel: 'email' }), client, { lowConfidence: 0.5 }),
+    ).toMatchObject({ toHuman: false, escalations: [], unsure: false });
+  });
+
+  // Ruling 238: only a complaint, a refund, anger and stress are held for Ben. The sweep's s027, s028
+  // and goldens 111 and 131 (scoreboard 2, 27 Oct 2026) were held with the generic acknowledgement on a
+  // low reading alone.
+  it.each([
+    ['Hello, is this Handy?', 'unclear', 0.3],
+    ['hiya, got a few bits that need doing, can you give me a price?', 'new_enquiry', 0.6],
+    ['Can I speak to Ben please?', 'unclear', 0.4],
+    ["Something needs fixing at NG1 1AA but I don't know what it's called", 'new_enquiry', 0.6],
+  ] as const)(
+    'a customer on WhatsApp read below the floor goes to the lead on a new case, the reading noted and nothing held: %s',
+    async (text, intent, confidence) => {
+      const client = new FakeModelClient({ router: () => reading({ intent, confidence }) });
+      expect(await routeCase(input(text), client)).toMatchObject({
+        intent,
+        caseId: null,
+        attachment: 'new',
+        toHuman: false,
+        escalations: [],
+        unsure: true,
+        confidence,
+      });
+      // With exactly one open case, at any stage, it goes to that case.
+      const booked = open('case:door', 'ease door', 'booked', 400);
+      expect(await routeCase(input(text, { openCases: [booked] }), client)).toMatchObject({
+        caseId: 'case:door',
+        attachment: 'only_open',
+        toHuman: false,
+        escalations: [],
+      });
+    },
+  );
+
+  it.each([
+    ['a complaint', 'Your handyman was rude to me and left a mess everywhere', 'complaint'],
+    ['a refund', 'I want a refund for the shelves please', 'complaint'],
+    ['safety', 'I can smell gas in the kitchen', 'safety'],
+    ['legal', "I'll be taking you to the small claims court", 'legal'],
+    ['an emergency', 'Water is pouring through the ceiling', 'urgent'],
+  ] as const)('the low-reading belt never takes %s from Ben', async (_, text, escalation) => {
+    const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.3 }) });
+    for (const openCases of [[], [open('case:door', 'ease door', 'booked', 400)]]) {
+      const r = await routeCase(input(text, { openCases }), client);
+      expect(r.escalations, text).toContain(escalation);
+      expect(r.unsure).toBe(false);
+    }
+  });
+
+  it.each([
+    "I'm furious, this is a joke",
+    "I'm so stressed, the tenants move in Friday",
+    'Are you even a real company?',
+  ])(
+    'anger, stress and a doubt about who we are stay below the floor and go to a person: %s',
+    async (text) => {
+      const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.3 }) });
+      expect(await routeCase(input(text), client)).toMatchObject({
+        toHuman: true,
+        escalations: ['low_confidence'],
+        unsure: false,
+      });
+    },
+  );
+
+  it('a complaint read by the model below the floor, or a failed reading, still goes to Ben', async () => {
+    const complaint = new FakeModelClient({
+      router: () => reading({ intent: 'complaint', confidence: 0.4 }),
+    });
+    expect(await routeCase(input('About the shelves you put up'), complaint)).toMatchObject({
+      toHuman: true,
+      escalations: ['low_confidence', 'complaint'],
+    });
+    const failed = new FakeModelClient({ router: () => ({ error: 'overloaded' }) });
+    expect(await routeCase(input('Hello, is this Handy?'), failed)).toMatchObject({
+      toHuman: true,
+      escalations: ['low_confidence'],
     });
   });
 
@@ -713,8 +887,9 @@ describe('routeCase', () => {
       expect((await routeCase(input(text), client)).greeting, text).toBe(false);
     expect((await routeCase(input('Hi', { mediaCount: 1 }), client)).greeting).toBe(false);
     expect((await routeCase(input('Hi', { channel: 'form' }), client)).greeting).toBe(false);
+    // On their only open case it is that case's (ruling 238), never a greeting.
     const onCase = await routeCase(input('Hi', { openCases: [open('case:tap', 'tap')] }), client);
-    expect(onCase).toMatchObject({ greeting: false, toHuman: true, escalations: ['low_confidence'] });
+    expect(onCase).toMatchObject({ greeting: false, toHuman: false, caseId: 'case:tap', escalations: [] });
     expect(contentFreeGreeting('Hello there!', 0)).toBe('Hello there!');
     expect(contentFreeGreeting('Hello there, my boiler is broken', 0)).toBeNull();
   });
@@ -768,12 +943,16 @@ describe('routeCase', () => {
       toHuman: false,
       escalations: [],
     });
-    // Words or a form keep the rules as they stand. (The only quoted case is carried on: ruling 277's bench.)
-    for (const over of [{ text: 'hmm' }, { channel: 'form' as const }])
-      expect(await routeCase({ ...input('', { mediaCount: 1 }), ...over }, client)).toMatchObject({
-        toHuman: true,
-        escalations: ['low_confidence'],
-      });
+    // A form keeps the rules as they stand; words with it are the low-reading belt's (ruling 238).
+    expect(await routeCase({ ...input('', { mediaCount: 1 }), channel: 'form' }, client)).toMatchObject({
+      toHuman: true,
+      escalations: ['low_confidence'],
+    });
+    expect(await routeCase({ ...input('', { mediaCount: 1 }), text: 'hmm' }, client)).toMatchObject({
+      toHuman: false,
+      unsure: true,
+      escalations: [],
+    });
   });
 
   it('a last message stamped a moment after the reading is still a recent one: the reply it carries on from', async () => {
@@ -1014,11 +1193,23 @@ describe('routeCase', () => {
       expect(r).toMatchObject({ continuation: false, toHuman: true, escalations: ['low_confidence'] });
     };
     await lowOn({ openCases: [shelves, open('case:tap', 'kitchen tap', 'first_contact', 1)] });
-    // A quoted or booked case is carried on (firstmate, 26 Oct 2026); a stage before scoping is not.
-    await lowOn({ openCases: [{ ...shelves, stage: 'enquiry' }] });
-    await lowOn({ openCases: [open('case:shelves', 'fit floating shelves', 'scoping', 49)] });
-    await lowOn({ openCases: [open('case:shelves', 'fit floating shelves', 'scoping')] });
     await lowOn({ openCases: [shelves], channel: 'form' });
+    // A quoted or booked case is carried on (firstmate, 26 Oct 2026); a stage before scoping, or a case
+    // gone quiet, is not a continuation, but as the only open case it still gets the message, the
+    // low reading noted for Ben and nothing held (ruling 238).
+    for (const only of [
+      { ...shelves, stage: 'enquiry' },
+      open('case:shelves', 'fit floating shelves', 'scoping', 49),
+      open('case:shelves', 'fit floating shelves', 'scoping'),
+    ])
+      expect(await routeCase(input(CORRECTION, { openCases: [only] }), unsure)).toMatchObject({
+        continuation: false,
+        unsure: true,
+        caseId: 'case:shelves',
+        attachment: 'only_open',
+        toHuman: false,
+        escalations: [],
+      });
     const failed = new FakeModelClient({ router: () => ({ error: 'overloaded' }) });
     expect(await routeCase(input(CORRECTION, { openCases: [shelves] }), failed)).toMatchObject({
       continuation: false,

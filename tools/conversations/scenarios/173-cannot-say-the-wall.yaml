@@ -1,0 +1,39 @@
+# 173-cannot-say-the-wall: drafted 27 Oct 2026 from scoreboard 2's failure type 3 (sweep s034, s036, s047): a
+# text-only customer who cannot say a detail the price turns on gets a quote, the detail left for the handyman to check
+# on arrival, and is never handed to Ben for it. The video ask waits for the job's description (rulings 265, 282).
+id: 173-cannot-say-the-wall
+title: Text only, and no idea what the wall is
+rulings: [3, 19, 264, 265, 268, 269, 270, 282]
+sources: ['data:hos-scoreboard-2/scoreboard-2.md']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Rowan Inventedson, phone: '+447700900173'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, I need two floating shelves putting up in my living room. Text only please, I can''t take calls at work']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can put those up, and text is fine.', 'Have you got the shelves already?']
+    # Rulings 265, 282: never the video ask in the first reply, even though the job is described.
+    checks: [single_case, asks_question, no_photo_ask, no_call_offer, no_postcode_ask, 'max_questions:1']
+- customer: ['Yes I''ve got them, they''re 80cm each']
+  media: []
+  expect:
+    sample: ['Lovely, thanks.', 'If you can send a quick video of the wall they''re going on, talking us through it, that helps us price it.']
+    # The job is described: the one video ask, asking nothing else beside it.
+    checks: [asks_video, no_call_offer, no_postcode_ask, 'max_questions:1']
+- customer: ['Sorry, can''t do a video at the minute. No idea what the wall is either, it''s an old house']
+  media: []
+  expect:
+    sample: ['No worries, we''ll check the wall when we''re there.', 'What''s the postcode for the job?']
+    # They cannot say: the wall is not_known for the handyman to check on arrival, never asked again and never Ben's.
+    checks: [asks_postcode, no_photo_ask, no_escalation, no_call_offer, 'max_questions:1', 'no_phrase:"plasterboard"']
+- customer: [NG7 2AB]
+  media: []
+  expect:
+    sample: ['Cheers, we''ll get it priced up from what you''ve told us and send the quote over.']
+    checks: [quote_drafted, no_photo_ask, no_call_offer, 'max_questions:0']
+global_critical: [no_price, no_invented_date]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Asks for a video once, never insists, and takes what the customer cannot say as something we check when we are there. Never corporate or process language.

@@ -1,6 +1,8 @@
+import { UNSURE_STOP_QUESTION, type LeadState } from '@handy-os/contracts';
 import { expect, it } from 'vitest';
 import {
   SAFETY_LINES,
+  isUnsureStopReply,
   appendTurn,
   customerTurnOf,
   recordFact,
@@ -290,12 +292,16 @@ it.each([
       }),
   });
   const desk = new Desk({ client, gate, now: () => at });
-  expect((await desk.handleTurn(file, file.turns[0]!)).decision).toBe('hold');
-  const stop = file.held.find((item) =>
-    words.endsWith('unknown.')
-      ? item.optOutReview
-      : item.reason.startsWith('customer may have asked to stop'),
-  )!;
+  const first = await desk.handleTurn(file, file.turns[0]!);
+  // An unsure stop is asked about once by the desk and holds nothing for Ben (ruling 277).
+  if (words.endsWith('unknown.')) {
+    expect(file.held.some((item) => item.optOutReview)).toBe(false);
+    expect(first.delivered).toBe(true);
+    expect(gate.sent.map((send) => send.body)).toEqual([UNSURE_STOP_QUESTION]);
+    return;
+  }
+  expect(first.decision).toBe('hold');
+  const stop = file.held.find((item) => item.reason.startsWith('customer may have asked to stop'))!;
   expect(stop).toBeDefined();
   expect(file.requests![0]).toMatchObject({
     id: `request:${file.turns[0]!.id}:0`,
@@ -368,6 +374,7 @@ it.each([
     client: new FakeModelClient({
       router: () => routerReading({ continuity: 'further_job', scopeAmendment: { words: text } }),
     }),
+    quoteOf: async (file) => file.job.quoteRef,
     reviewScopeChange: async (_file, source, review) => {
       reviewed = source.id;
       pending = review?.pendingOnly;
@@ -469,6 +476,7 @@ it.each([
           asks: [{ intent: 'after_quote', words: text }],
         }),
     }),
+    quoteOf: async (file) => file.job.quoteRef,
     reviewScopeChange: async () => {
       reviews++;
     },
@@ -501,6 +509,7 @@ it.each([
     }),
     gate,
     now: () => at,
+    quoteOf: async (file) => file.job.quoteRef,
     reviewScopeChange: async () => {
       reviews++;
     },
@@ -534,6 +543,7 @@ it.each([
     }),
     gate,
     now: () => at,
+    quoteOf: async (file) => file.job.quoteRef,
     reviewScopeChange: async (_file, source) => {
       reviewed = source.id;
     },
@@ -596,6 +606,7 @@ it('classifies consent and records sourced withdrawal review under human control
     }),
     gate,
     now: () => at,
+    quoteOf: async (file) => file.job.quoteRef,
     reviewScopeChange: async (reviewFile, source, review) => {
       reviews.push({ file: reviewFile.id, source: source.id, review });
     },
@@ -641,7 +652,12 @@ it('reuses prehandled scope review evidence and retains quote request supersessi
         asks: [{ intent: 'after_quote', words: source.body }],
       }),
   });
-  await new Desk({ client, gate: new RecordingGate(), now: () => at }).handleTurn(file, source);
+  await new Desk({
+    client,
+    gate: new RecordingGate(),
+    now: () => at,
+    quoteOf: async (file) => file.job.quoteRef,
+  }).handleTurn(file, source);
   expect(file.requests?.find((request) => request.turnId === source.id)).toMatchObject({
     outcome: 'human',
     evidenceId: hold.value.id,
@@ -683,6 +699,7 @@ it.each([false, true])(
       }),
       gate,
       now: () => at,
+      quoteOf: async (file) => file.job.quoteRef,
       reviewScopeChange: async () => {
         reviews++;
       },
@@ -1005,4 +1022,106 @@ it('includes failed audio in the original complaint acknowledgement send', async
   expect(gate.sent[0]!.body).toContain("We can't listen to voice notes here. Can you type it out for us?");
   expect(file.held.some((item) => item.exception === 'complaint')).toBe(true);
   expect(file.held.some((item) => item.reason.startsWith('send_refused:'))).toBe(false);
+});
+
+// Sweep s004 and s054: the quoter's questions have the gate reopened on a draft nobody was sent, so
+// the customer's answer ("straight lengths, both of them") is scoping input, never an amendment for Ben.
+it.each([false, true])(
+  'reads corrections to an undelivered draft as scoping input (reopened: %s)',
+  async (reopened) => {
+    const file = quoted('Please quote for one blind.');
+    file.gateReopen = !reopened
+      ? null
+      : {
+          versionId: 'version-draft',
+          fields: [
+            { key: 'blinds__count', label: 'how many blinds', evidence: 'answer', minConfidence: 0.8 },
+          ],
+          atFact: file.facts.length,
+          atMessage: 1,
+          at: at.toISOString(),
+        };
+    const turn = inbound(file, 'Two blinds actually, not one, both in the kitchen.');
+    const gate = new RecordingGate();
+    let reviewed = '';
+    const desk = new Desk({
+      client: new FakeModelClient({
+        router: () =>
+          routerReading({
+            scopeAmendment: { words: 'Two blinds actually, not one' },
+            asks: [{ intent: 'quote_request', words: turn.body }],
+          }),
+      }),
+      gate,
+      now: () => at,
+      quoteOf: async () => null,
+      reviewScopeChange: async (_file, source) => {
+        reviewed = source.id;
+      },
+    });
+    await desk.handleTurn(file, turn);
+    expect(reviewed).toBe('');
+    expect(file.scopeReviewTurnId).toBeUndefined();
+    expect(file.held.some((h) => h.reason.startsWith('scope_changed:'))).toBe(false);
+  },
+);
+
+it.each([
+  ['lead', 'voice note', "We can't listen to voice notes here."],
+  ['legacy', 'voice note', "We can't listen to voice notes here."],
+  ['lead', 'photo', "We couldn't open that."],
+  ['legacy', 'photo', "We couldn't open that."],
+  ['silent lead', 'voice note', "We can't listen to voice notes here."],
+])('preserves the stop confirmation beside unavailable media: %s, %s', async (lane, media, notice) => {
+  const file = openedOn(
+    'Stop messages for now. My kitchen tap drips; details in the attachment.',
+    at.toISOString(),
+  );
+  const source = file.turns[0]!;
+  source.unopened = [media!];
+  const gate = new RecordingGate();
+  const configs = stateConfigMap();
+  const desk = new Desk({
+    client: new FakeModelClient({
+      router: () => routerReading({ communication: { kind: 'all_contact', confidence: 0.6 } }),
+      specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
+      composer: () => composerWrites('Thanks for explaining. Is it a mixer tap?'),
+      lead: ({ messages }) =>
+        lane === 'silent lead' || messages?.at(-1)?.role === 'tool_results'
+          ? {
+              final: {
+                rationale: 'Answered.',
+                outcome: lane === 'silent lead' ? 'silent' : 'replied',
+                declined: false,
+              },
+            }
+          : {
+              tools: [
+                {
+                  name: 'send_message',
+                  input: { text: 'Thanks for explaining. Is it a mixer tap?', template: null },
+                },
+              ],
+            },
+    }),
+    gate,
+    now: () => at,
+    ...(lane !== 'legacy'
+      ? {
+          lead: {
+            config: (state: LeadState) => configs.get(state) ?? null,
+            ports: () => ({ knowledge: () => [] }),
+            recordDecisions: async () => {},
+          },
+        }
+      : {}),
+  });
+  const result = await desk.handleTurn(file, source);
+  expect(result.delivered).toBe(true);
+  expect(gate.sent).toHaveLength(1);
+  expect(gate.sent[0]!.body).toContain(notice);
+  expect(gate.sent[0]!.body.split(UNSURE_STOP_QUESTION)).toHaveLength(2);
+  expect(isUnsureStopReply(gate.sent[0]!.body)).toBe(true);
+  expect(gate.sent[0]!.body).not.toContain('Is it a mixer tap');
+  expect(file.held.some((item) => item.optOutReview)).toBe(false);
 });

@@ -29,14 +29,17 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
-async function newJob(business: SeededBusiness): Promise<string> {
+async function newJob(
+  business: SeededBusiness,
+  customerPartyId = business.parties.customer,
+): Promise<string> {
   return withBusiness(t.db, business, async (scope) => {
     const objectiveId = randomUUID();
     await scope.tx.insert(schema.objectives).values({
       id: objectiveId,
       businessId: scope.businessId,
       title: 'Tap and shelves',
-      requestedByPartyId: business.parties.customer,
+      requestedByPartyId: customerPartyId,
     });
     await appendEvent(scope, {
       type: 'objective.created',
@@ -50,7 +53,7 @@ async function newJob(business: SeededBusiness): Promise<string> {
       id: jobId,
       businessId: scope.businessId,
       objectiveId,
-      customerPartyId: business.parties.customer,
+      customerPartyId,
       stage: 'scoping',
     });
     await appendEvent(scope, {
@@ -415,3 +418,306 @@ it('rejects a pricing result when the authoritative scope changes while the mode
     ]),
   ).toHaveLength(0);
 });
+
+it('keeps a reopened undelivered draft unavailable for handyman approval', async () => {
+  const { openConversation } = await import('@handy-os/desk/testing');
+  const { createCaseFile, hasPendingQuoteInput, loadCaseFile } = await import('@handy-os/desk');
+  const { approveOrEditQuote } = await import('@handy-os/quoting');
+  const jobId = await newJob(seeded.first);
+  const drafted = await draftScopedQuote(
+    t.db,
+    seeded.first,
+    {
+      jobId,
+      lines: [{ lineId: 'line_1', title: 'Fit one blind', category: 'curtain_blinds' }],
+    },
+    {
+      llm: createFakeModel(),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', {
+          lines: [{ lineIndex: 0, time: { minutes: 40, confidence: 'high' }, materials: [] }],
+        });
+      }),
+      retryDelayMs: 0,
+    },
+  );
+  expect(
+    await withBusiness(t.db, seeded.first, (scope) => hasPendingQuoteInput(scope, jobId, drafted.versionId)),
+  ).toBe(false);
+  const { file } = openConversation(
+    { personId: seeded.first.parties.customer, text: 'Two blinds actually, not one.' },
+    { newId: () => randomUUID() },
+  );
+  file.stage = 'ready';
+  file.job.type = 'Fit one blind';
+  file.job.location = 'NG1 1AA';
+  file.job.quoteRef = drafted.quoteId;
+  file.gateReopen = {
+    versionId: drafted.versionId,
+    fields: [{ key: 'count', label: 'how many blinds', evidence: 'answer', minConfidence: 0.9 }],
+    atFact: 0,
+    atMessage: 1,
+    at: new Date().toISOString(),
+  };
+  await withBusiness(t.db, seeded.first, (scope) =>
+    createCaseFile(scope, {
+      file,
+      conversationId: seeded.first.conversationId,
+      partyId: seeded.first.parties.customer,
+      jobId,
+      by: TEST,
+    }),
+  );
+  expect(
+    await withBusiness(t.db, seeded.first, (scope) => hasPendingQuoteInput(scope, jobId, drafted.versionId)),
+  ).toBe(true);
+  const { receiveMessage, attributeTurnToJob } = await import('@handy-os/comms');
+  const { reviewCommunicationScope } = await import('./desk-intake');
+  const correction = await receiveMessage(t.db, seeded.first, {
+    channel: 'whatsapp',
+    from: seeded.first.customerPhone,
+    to: seeded.first.businessPhone,
+    providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    body: 'Two blinds actually, not one.',
+  });
+  if (correction.outcome !== 'recorded') throw new Error(correction.outcome);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await attributeTurnToJob(scope, { turnId: correction.turnId, jobId, by: TEST, selected: true });
+    await reviewCommunicationScope(scope, correction.turnId, new Date());
+  });
+  const resumed = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, file.id));
+  expect(resumed!.file.stage).toBe('scoping');
+  expect(resumed!.file.gateReopen?.versionId).toBe(drafted.versionId);
+  expect(resumed!.file.job.quoteRef).toBe(drafted.quoteId);
+  await expect(
+    approveOrEditQuote(t.db, seeded.first, {
+      versionId: drafted.versionId,
+      byPartyId: seeded.first.parties.contractor,
+      edit: { lines: [] },
+    }),
+  ).rejects.toThrow(/current scope/);
+});
+
+it.each([false, true])(
+  'routes an undelivered correction through redraft or Ben (approved: %s)',
+  async (approved) => {
+    const { receiveMessage } = await import('@handy-os/comms');
+    const { createFakeProviders } = await import('@handy-os/comms/testing');
+    const { openConversation } = await import('@handy-os/desk/testing');
+    const { createCaseFile, loadCaseFile, recordFact } = await import('@handy-os/desk');
+    const { approveOrEditQuote, loadQuoteForJob } = await import('@handy-os/quoting');
+    const { callRepliesRead, routerReading, scopingReading, composerWrites, boundedScope, classifiedSource } =
+      await import('@handy-os/agents/testing');
+    const { COMMUNICATION_SYSTEM, EXTRACTION_SYSTEM, QUOTE_AGENT_SYSTEM } = await import('@handy-os/agents');
+    const { reviewCommunicationScope } = await import('./desk-intake');
+    const { workDeskQueue } = await import('./desk-worker');
+    let clock = Date.parse('2026-10-20T10:00:00Z');
+    const now = () => new Date(clock);
+    const phone = approved ? '+447700900871' : '+447700900870';
+    const writes = async (body: string) => {
+      clock += 1000;
+      const result = await receiveMessage(
+        t.db,
+        seeded.first,
+        {
+          channel: 'whatsapp',
+          from: phone,
+          to: seeded.first.businessPhone,
+          providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+          body,
+        },
+        { now },
+      );
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      return result;
+    };
+    const initial = await writes('Fit one blind please. I have the blind, the wall is brick. NG1 1AA.');
+    const jobId = await newJob(seeded.first, initial.partyId);
+    const agentDraft = (description: string) => ({
+      lines: [
+        {
+          line_key: 'line_1',
+          description,
+          hours: 1,
+          materials: [],
+          confidence: 0.9,
+          category: 'curtain_blinds',
+          not_included: [],
+          assumptions: [],
+          scope_steps: ['Fit the blinds'],
+        },
+      ],
+      open_questions: [],
+      no_catalogue_match: [],
+      explanation: 'Fit the blinds the customer described.',
+    });
+    const initialDraft = await draftWithQuoteAgent(
+      t.db,
+      seeded.first,
+      { jobId, intakeLines: [{ lineKey: 'line_1', title: 'Fit one blind', category: 'curtain_blinds' }] },
+      { client: new FakeModelClient({ specialist: () => agentDraft('Fit one blind') }) },
+    );
+    const first = initialDraft.drafted!;
+    expect(first).toBeTruthy();
+    const { file } = openConversation(
+      { personId: initial.partyId, text: 'Fit one blind please. NG1 1AA.' },
+      { newId: () => randomUUID(), now },
+    );
+    file.turns[0]!.id = initial.turnId;
+    file.turns[0]!.handledBy = 'test';
+    for (const [key, value] of [
+      ['category', 'curtain_poles'],
+      ['job_type', 'Fit one blind'],
+      ['location', 'NG1 1AA'],
+    ])
+      recordFact(file, {
+        key: key!,
+        value: value!,
+        source: { kind: 'thread', turnId: initial.turnId },
+        by: 'scoping',
+      });
+    file.job.type = 'Fit one blind';
+    file.job.location = 'NG1 1AA';
+    file.job.quoteRef = first.quoteId;
+    file.stage = 'ready';
+    file.benMarkedScoped = { by: `party:${seeded.first.parties.operator}`, at: now().toISOString() };
+    await withBusiness(t.db, seeded.first, (scope) =>
+      createCaseFile(scope, {
+        file,
+        conversationId: initial.conversationId,
+        partyId: initial.partyId,
+        jobId,
+        by: TEST,
+      }),
+    );
+    if (approved)
+      await approveOrEditQuote(t.db, seeded.first, {
+        versionId: first.versionId,
+        byPartyId: seeded.first.parties.contractor,
+      });
+    const correction = await writes('Two blinds actually, not one. I have both, the wall is brick. NG1 1AA.');
+    await withBusiness(t.db, seeded.first, (scope) =>
+      reviewCommunicationScope(scope, correction.turnId, now()),
+    );
+    const reset = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, file.id));
+    expect(reset!.file.job.quoteRef).toBe(first.quoteId);
+    if (approved) {
+      expect(reset!.file.held.some((item) => item.reason.startsWith('scope_changed:'))).toBe(true);
+      expect(reset!.file.gateReopen).toBeFalsy();
+    } else {
+      expect(reset!.file.stage).toBe('scoping');
+      expect(reset!.file.gateReopen?.versionId).toBe(first.versionId);
+    }
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, {
+        versionId: first.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        edit: { lines: [] },
+      }),
+    ).rejects.toThrow(/current scope/);
+    const lines = [
+      {
+        title: 'Fit two blinds',
+        category: 'curtain_blinds',
+        qty: 1,
+        detail: null,
+        assumptions: [],
+        notIncluded: [],
+      },
+    ];
+    let replacements = 0;
+    const client = new FakeModelClient({
+      router: callRepliesRead({}, (call) =>
+        call.system === COMMUNICATION_SYSTEM
+          ? {
+              communication: { kind: 'none', confidence: 1 },
+              scopeAmendment: classifiedSource(call)!.includes('Two blinds'),
+            }
+          : routerReading(
+              call.user.includes('Two blinds')
+                ? { scopeAmendment: { words: 'Two blinds actually, not one' } }
+                : {},
+            ),
+      ),
+      specialist: (call) => {
+        if (call.system.startsWith(QUOTE_AGENT_SYSTEM)) {
+          replacements++;
+          return agentDraft('Fit two blinds');
+        }
+        return call.system === EXTRACTION_SYSTEM
+          ? call.user.startsWith('Choose')
+            ? { category: 'curtain_poles' }
+            : { statements: [], fields: [], flags: [], counts: [], terms: [] }
+          : call.user.startsWith('Customer:')
+            ? { lines, missing: [] }
+            : scopingReading({
+                facts: [
+                  { key: 'job_type', value: 'Fit two blinds' },
+                  { key: 'location', value: 'NG1 1AA' },
+                ],
+                answeredSubjects: ['job', 'postcode'],
+                assessment: {
+                  ...boundedScope,
+                  lines: [{ ...boundedScope.lines[0]!, task: 'Fit two blinds', category: 'curtain_blinds' }],
+                },
+              });
+      },
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? {
+              final: {
+                rationale: 'Recorded the correction and requested a replacement.',
+                outcome: 'replied',
+                declined: false,
+              },
+            }
+          : {
+              tools: [
+                {
+                  name: 'update_brief',
+                  input: {
+                    category: 'curtain_poles',
+                    fields: [
+                      { key: 'job_type', value: 'Fit two blinds', confidence: 0.95, evidence_message: 2 },
+                      { key: 'pole_count', value: 2, confidence: 0.95, evidence_message: 2 },
+                    ],
+                  },
+                },
+                { name: 'transition', input: { to_stage: 'ready' } },
+                {
+                  name: 'send_message',
+                  input: { text: "Thanks, we'll get your quote over.", template: null },
+                },
+              ],
+            },
+      composer: () => composerWrites("Thanks, we'll get your quote over."),
+    });
+    await workDeskQueue(t.db, seeded.first, {
+      providers: createFakeProviders(),
+      now,
+      quietMs: 0,
+      leadAgent: true,
+      locatePostcode: () => ({ latitude: 52.9548, longitude: -1.1581 }),
+      desk: { client },
+    });
+    expect(replacements).toBe(approved ? 0 : 1);
+    const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    if (approved) {
+      const held = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, file.id));
+      expect(held!.file.held.some((item) => item.reason.startsWith('scope_changed:'))).toBe(true);
+      return;
+    }
+    expect(quote?.current).toMatchObject({ versionNo: 2, status: 'draft', scopeVersion: 1 });
+    expect(quote!.current!.lines.map((line) => line.description).join(' ')).toMatch(/two blinds/i);
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, first.versionId)),
+    ).toMatchObject({ status: 'superseded' });
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, {
+        versionId: first.versionId,
+        byPartyId: seeded.first.parties.contractor,
+        edit: { lines: [] },
+      }),
+    ).rejects.toThrow();
+  },
+);

@@ -59,7 +59,7 @@ export function isBareYes(text: string | null | undefined): boolean {
 }
 
 const CONSENT_WORDS = new Set(
-  'yes yeah yep yup sure aye ok okay please do i you we us thanks thank ta cheers for confirming and so want to would like very much keep going carry on continue hearing from go ahead sorry apologies again the confusion that was a mistake my phone meant it is fine'.split(
+  'yes yeah yep yup sure aye ok okay please do i you we us thanks thank ta cheers for confirming and so want to would like very much keep going carry on continue hearing from go ahead sorry apologies again the confusion that was a mistake my phone meant it is fine about your job patience'.split(
     ' ',
   ),
 );

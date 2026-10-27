@@ -62,6 +62,8 @@ describe("the stop's question", () => {
     'Keep hearing from you please',
     'Go ahead',
     'Thank you for confirming, and I do want to keep going, so yes please.',
+    // The sweep's s011 in batch 3's live re-play: the yes was refused on "about the job" and "patience".
+    'Yes, please, I would very much like to continue hearing about the job. Thank you very much for your patience.',
   ])('reads %s as a clear yes', (body) => expect(isClearYes(body)).toBe(true));
   it.each([
     'no thanks',

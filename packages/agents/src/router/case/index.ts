@@ -15,8 +15,11 @@
  *                   enquiry; a message from someone with an open case is never dropped as no one's
  *                   (`./belts.ts`)
  *   4. attach       contact, recency and content put the message on a case, or ask (`./attach.ts`)
- *   5. escalate     low confidence, a complaint, safety, legal and urgency go to Ben's queue before
- *                   any reply beyond an acknowledgement (`./escalate.ts`)
+ *                   A customer's WhatsApp message read below the confidence floor with nothing in
+ *                   it a person must see first goes to the lead, or to their only open case, with
+ *                   the low reading noted for Ben (ruling 238)
+ *   5. escalate     low confidence no belt decided, a complaint, safety, legal and urgency go to
+ *                   Ben's queue before any reply beyond an acknowledgement (`./escalate.ts`)
  *
  * A reading that fails is a reading with no confidence: the message goes to Ben, never to an
  * ordinary reply on a guess. The rules each cite their proof in the package README.
@@ -29,7 +32,13 @@ import {
   type RouterIntent,
   type UrgencyLevel,
 } from '@handy-os/contracts';
-import { emergencyCallNeeded, type ModelCallRecord } from '@handy-os/desk';
+import {
+  angerMatch,
+  emergencyCallNeeded,
+  stressMatch,
+  trustDoubtMatch,
+  type ModelCallRecord,
+} from '@handy-os/desk';
 import { span, tracing } from '@handy-os/telemetry';
 import type { ModelClient } from '../../models/clients';
 import { attachCase, NO_CASE_INTENTS } from './attach';
@@ -95,8 +104,9 @@ export interface CaseRoute {
   /** What the message names, in the sender's words. Never put on an event. */
   entities: Partial<Record<keyof CaseReading['entities'], string>>;
   /**
-   * Below the confidence floor with no belt deciding it, or read as no customer's from someone with
-   * an open case and not carried on with it: a person reads it, not the desk.
+   * Below the confidence floor with no belt deciding it (a failed reading, a form, email or SMS, or
+   * several open cases), or read as no customer's from someone with an open case and not carried on
+   * with it: a person reads it, not the desk.
    */
   toHuman: boolean;
   /** Why it goes to Ben's queue before any reply beyond an acknowledgement; empty when it does not. */
@@ -116,6 +126,12 @@ export interface CaseRoute {
    * intent or confidence, and the desk answers it there.
    */
   continuation: boolean;
+  /**
+   * Read below the floor, from a customer on WhatsApp with nothing in it a person must see first: it
+   * went to the lead (no open case) or to the only open case all the same (ruling 238), and the
+   * routing record carries the low reading as a note for Ben that holds nothing.
+   */
+  unsure: boolean;
   /** The pre-filter stopped it before the model; null when it reached the model. */
   prefiltered: Prefiltered | null;
   belts: CaseBelts;
@@ -190,6 +206,7 @@ async function readRoute(
       ask: false,
       greeting: false,
       continuation: false,
+      unsure: false,
       prefiltered: stopped,
       belts: NO_BELTS,
       call: null,
@@ -261,7 +278,29 @@ async function readRoute(
     urgency !== 'emergency'
       ? ownCaseContinuation(input.openCases, input.at)
       : null;
-  const continuing =
+  // Ruling 238 narrows what is held for Ben to a complaint, a refund, anger and stress; a low reading
+  // is none of them. A customer's message on WhatsApp read below the floor, with no complaint, refund,
+  // safety, legal, emergency, anger, stress or doubt about who we are in it and no failed reading,
+  // goes to the lead, opening a case, when they have no open case (the reading kept as read, so the
+  // record says what the model made of it), and to the case when they have
+  // exactly one (sweep s027 "Hello, is this Handy?", s028, golden 111 and 131 were held with the
+  // generic acknowledgement). Several open cases and nothing saying which still go to a person. An
+  // emergency in words the belts miss ("water's pouring out from under the sink") is the desk's
+  // emergency turn either way: the safety line first and Ben's card on top (ruling 279), as on a
+  // sure reading.
+  const unsure =
+    customer &&
+    !!reading &&
+    confidence < floor &&
+    input.channel === 'whatsapp' &&
+    !forBen &&
+    intent !== 'complaint' &&
+    urgency !== 'emergency' &&
+    !angerMatch(input.text) &&
+    !stressMatch(input.text) &&
+    !trustDoubtMatch(input.text) &&
+    input.openCases.length <= 1;
+  const carried =
     ownCase && (confidence < floor || !customer)
       ? ownCase
       : customer &&
@@ -274,6 +313,7 @@ async function readRoute(
           plainAcknowledgement(input.text, input.mediaCount)
         ? acknowledgementContinuation(input.openCases)
         : null;
+  const continuing = carried ?? (unsure ? (input.openCases[0] ?? null) : null);
   // A photo or video with no words, from someone with no open case: a first enquiry shown rather than
   // told (golden conversation 109), which the desk looks at and asks about, never Ben's to read first.
   const shown =
@@ -284,8 +324,11 @@ async function readRoute(
     !input.text.trim() &&
     !forBen &&
     urgency === 'none';
+  // Only the low-reading belt above carried it: what the routing record notes for Ben.
+  const unsureOnly = unsure && !carried && !greeting && !acknowledgement && !shown;
   // A belt decided it in code: the intent or the urgency stands on the words, whatever the confidence.
-  const beltDecided = !!continuing || (customer && (forBen || greeting || acknowledgement || shown));
+  const beltDecided =
+    !!continuing || unsure || (customer && (forBen || greeting || acknowledgement || shown));
   // A message from someone with an open case is never dropped as no one's: read as a supplier's, a
   // handyman's or a recruit's and not carried on above, a person reads it (the bench, 26 Oct 2026:
   // an answer read as spam at 0.8 got no reply and nothing on Ben's desk).
@@ -315,6 +358,7 @@ async function readRoute(
     : attachCase({
         intent: toHuman ? 'unclear' : routed,
         readCaseId: reading?.case_id ?? null,
+        readJob: reading?.entities.job,
         text: input.text,
         openCases: input.openCases,
         at: input.at,
@@ -344,7 +388,8 @@ async function readRoute(
     escalations,
     ask: !acknowledgement && attached.attachment === 'ambiguous' && !escalations.length,
     greeting,
-    continuation: !!continuing,
+    continuation: !!carried,
+    unsure: unsureOnly,
     prefiltered: null,
     belts,
     call,

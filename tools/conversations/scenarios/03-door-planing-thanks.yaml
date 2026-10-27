@@ -22,7 +22,8 @@ turns:
   media: []
   expect:
     sample: ["Hi, no problem, we can sort planing a door after new carpets.", "Is it just the one door, and is it an internal door?"]
-    checks: [one_reply, single_case, asks_question, no_quote_promise, no_postcode_ask, no_call_offer]
+    # Rulings 265, 282: the video ask comes once the job is described, never in the first reply.
+    checks: [one_reply, single_case, asks_question, no_quote_promise, no_postcode_ask, no_call_offer, no_photo_ask]
 - customer: [yes just one door please. How much?]
   media: []
   expect:

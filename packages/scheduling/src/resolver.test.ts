@@ -16,6 +16,7 @@ import {
 } from '@handy-os/db/testing';
 import { assignRole, revokeRole } from '@handy-os/identity';
 import { blockDate, setStandingDay, setTypedDay, unblockDate } from './availability';
+import { quoteDiary } from './quote-diary';
 import { capacityOverDays, dayCapacity, isEngaged, standingWeek } from './resolver';
 
 let t: TestDatabase;
@@ -69,6 +70,41 @@ const on = (partyId: string, day: string, now: Date = NOW) =>
   inFirst((scope) => dayCapacity(scope, { contractorPartyId: partyId, day }, now));
 
 describe('a handyman’s diary', () => {
+  it('uses tomorrow and four weeks of duration-aware picker availability', async () => {
+    const handyman = await newHandyman();
+    const read = (minutes: number) => inFirst((scope) => quoteDiary(scope, handyman, minutes, NOW));
+    expect((await read(120)).dates).toEqual([]);
+    await inFirst((scope) =>
+      setTypedDay(
+        scope,
+        {
+          partyId: handyman,
+          day: '2026-10-23',
+          isAvailable: true,
+          startTime: '09:00',
+          endTime: '18:00',
+          by,
+        },
+        NOW,
+      ),
+    );
+    expect((await read(120)).dates.map((day) => day.day)).toEqual(['2026-10-23']);
+    await inFirst(async (scope) => {
+      await setTypedDay(
+        scope,
+        { partyId: handyman, day: '2026-10-23', isAvailable: false, by },
+        new Date(NOW.getTime() + 1),
+      );
+      await setTypedDay(
+        scope,
+        { partyId: handyman, day: '2026-10-07', isAvailable: true, startTime: '09:00', endTime: '10:00', by },
+        NOW,
+      );
+    });
+    expect((await read(120)).dates).toEqual([]);
+    expect((await read(30)).dates).toHaveLength(1);
+  });
+
   it('offers nothing until somebody says when he works, then the days of his standing week', async () => {
     const handyman = await newHandyman();
     expect(await on(handyman, '2026-10-08')).toMatchObject({ offered: false, basis: 'nothing' });

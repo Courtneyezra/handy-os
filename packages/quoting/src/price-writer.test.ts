@@ -20,7 +20,7 @@ import {
 import { assignRole, PermissionDeniedError } from '@handy-os/identity';
 import { and, eq, sql } from 'drizzle-orm';
 import type { IntakeLine } from './estimator';
-import { deliverApprovedQuote, quoteLink } from './deliver-quote';
+import { deliverApprovedQuote, quoteLink, lastSentQuote } from './deliver-quote';
 import {
   acceptOfferedQuote,
   approveOrEditQuote,
@@ -1506,10 +1506,12 @@ describe('a receipt', () => {
 describe('sending the approved quote', () => {
   it('preserves free-text quote delivery within an open WhatsApp session', async () => {
     const { jobId, quoteId, versionId: draftId } = await draftedJob();
+    expect(await withBusiness(t.db, seeded.first, (scope) => lastSentQuote(scope, quoteId))).toBeNull();
     const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
       versionId: draftId,
       byPartyId: seeded.first.parties.contractor,
     });
+    expect(await withBusiness(t.db, seeded.first, (scope) => lastSentQuote(scope, quoteId))).toBeNull();
     const providers = createFakeProviders('session-quote-');
     expect(
       await deliverApprovedQuote(t.db, seeded.first, {
@@ -1521,6 +1523,10 @@ describe('sending the approved quote', () => {
         now: new Date(),
       }),
     ).toBe(true);
+    expect(await withBusiness(t.db, seeded.first, (scope) => lastSentQuote(scope, quoteId))).toMatchObject({
+      id: versionId,
+    });
+    expect(await withBusiness(t.db, seeded.second, (scope) => lastSentQuote(scope, quoteId))).toBeNull();
     const wire = providers.messaging.sent[0];
     expect(wire).toMatchObject({
       channel: 'whatsapp',

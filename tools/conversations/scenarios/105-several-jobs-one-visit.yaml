@@ -28,7 +28,7 @@ turns:
 - customer: [I want them doing together please]
   media: []
   expect:
-    sample: ["Yep, both together in the one visit.", "Have you got the new seat, or would you like us to bring one?", "And if you can send a quick video of the wall the picture's going on, talking us through it, that helps us price it."]
+    sample: ["Yep, both together in the one visit.", "And if you can send a quick video of the wall the picture's going on, talking us through it, that helps us price it."]
     # Rulings 266 and 270: the call offer got no answer, so it is not offered again and the scoping goes on to
     # photos, asked once (265). Ruling 278: no "we won't call" text.
     # judgement call: "I want them doing together" is read as no answer to the call offer, not a yes.

@@ -117,7 +117,7 @@ describe('the lead turn loop', () => {
             : { final: { rationale: 'Asked for a photo.', outcome: 'replied', declined: false } },
         specialist: () => ({
           statements: [],
-          fields: [{ key: 'postcode', value: 'DE1 2AB', basis: 'said', message: 1 }],
+          fields: [{ key: 'postcode', value: 'DE1 2AB', basis: 'said', message: 3 }],
           flags: [],
           counts: [],
           terms: [],
@@ -126,7 +126,12 @@ describe('the lead turn loop', () => {
       const result = await turn(client, {
         leadCase: leadCase({
           brief: { category: 'tap_replacement', fields: {}, questions: [] },
-          thread: thread(['customer', 'My tap drips. DE1 2AB. Can you ring me?']),
+          // Under way: a photo ask never comes in the first reply (rulings 265, 282).
+          thread: thread(
+            ['customer', 'Hi'],
+            ['agent', 'Hello 👋'],
+            ['customer', 'My tap drips. DE1 2AB. Can you ring me?'],
+          ),
         }),
         ports: {
           knowledge: () => [

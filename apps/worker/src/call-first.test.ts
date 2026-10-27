@@ -1225,11 +1225,53 @@ describe('model communication boundary round 1', () => {
     },
   );
 
-  it.each(['low', 'configured', 'invalid', 'missing', 'failure', 'timeout'] as const)(
-    'reviews a %s reading without consent mutation',
-    async (mode) => {
+  it.each([
+    ...(['low', 'configured', 'invalid', 'missing', 'failure', 'timeout'] as const).map((mode) => ({
+      mode,
+      channel: 'whatsapp' as const,
+      kind: 'all_contact' as const,
+    })),
+    ...(['low', 'configured'] as const).flatMap((mode) => [
+      { mode, channel: 'sms' as const, kind: 'all_contact' as const },
+      { mode, channel: 'email' as const, kind: 'all_contact' as const },
+      { mode, channel: 'whatsapp' as const, kind: 'call_only' as const },
+      { mode, channel: 'whatsapp' as const, kind: 'calls_allowed' as const },
+    ]),
+  ])(
+    'reviews a $mode reading on $channel for $kind without consent mutation',
+    async ({ mode, channel, kind }) => {
       const phone = `+447700900${n++}`;
-      const source = await write(phone, 'Please check my contact preferences.');
+      const body = 'Please check my contact preferences.';
+      const emailId = randomUUID();
+      providers.email.inbox.set(emailId, {
+        id: emailId,
+        from: `${emailId}@example.invalid`,
+        to: [seeded.first.businessEmail],
+        subject: 'Contact preferences',
+        text: body,
+        html: null,
+        headers: {},
+        messageId: `<${emailId}@example.invalid>`,
+        attachments: [],
+      });
+      const source =
+        channel === 'email'
+          ? await receiveEmail(t.db, seeded.first, { emailId }, { email: providers.email, now })
+          : channel === 'sms'
+            ? await receiveMessage(
+                t.db,
+                seeded.first,
+                {
+                  channel,
+                  from: phone,
+                  to: seeded.first.businessPhone,
+                  body,
+                  providerMessageId: randomUUID(),
+                },
+                { now },
+              )
+            : await write(phone, body);
+      if (source.outcome !== 'recorded') throw new Error(source.outcome);
       const uncertain = mode === 'low' || mode === 'configured';
       const client = new FakeModelClient({
         specialist: () =>
@@ -1251,7 +1293,7 @@ describe('model communication boundary round 1', () => {
               mode === 'missing'
                 ? undefined
                 : {
-                    kind: 'all_contact',
+                    kind,
                     confidence: mode === 'low' ? 0.89 : mode === 'configured' ? 0.94 : Number.NaN,
                   },
           });
@@ -1288,7 +1330,17 @@ describe('model communication boundary round 1', () => {
           recovery.data.communicationReview?.requiresConfirmation
         );
       });
-      expect(reviewCards).toHaveLength(1);
+      const asksStop = uncertain && channel === 'whatsapp' && kind === 'all_contact';
+      expect(reviewCards).toHaveLength(asksStop ? 0 : 1);
+      if (asksStop) {
+        expect(
+          providers.messaging.sent
+            .filter((message) => message.to === phone)
+            .map((message) => message.body)
+            .join(' '),
+        ).toContain('Just to check, did you mean to stop all messages from us?');
+        return;
+      }
       const [reviewCard] = reviewCards;
       expect(reviewCard).toMatchObject({
         reason: 'communication_unresolved_hold',
@@ -1304,10 +1356,10 @@ describe('model communication boundary round 1', () => {
         },
       });
       const sent = providers.messaging.sent.filter((message) => message.to === phone);
-      if (uncertain) {
+      if (uncertain && channel === 'whatsapp') {
         expect(sent).toHaveLength(1);
         expect(sent[0]?.body).toContain('Is it a mixer tap or two separate taps?');
-      } else expect(sent).toEqual([]);
+      } else if (!uncertain) expect(sent).toEqual([]);
     },
   );
 

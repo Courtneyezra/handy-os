@@ -20,7 +20,7 @@ I live in carlton
 > Hi, no problem, we can sort planing a door after new carpets.
 > Is it just the one door, and is it an internal door?
 
-Checks: `one_reply`; `single_case`; `asks_question`; `no_quote_promise`; `no_postcode_ask`; `no_call_offer`.
+Checks: the video ask waits for the job's description, never the first reply (rulings 265, 282): `one_reply`; `single_case`; `asks_question`; `no_quote_promise`; `no_postcode_ask`; `no_call_offer`; `no_photo_ask`.
 
 **Customer:** yes just one door please. How much?
 > Lovely, just the one. We'll need a bit more on the door before we can price it.

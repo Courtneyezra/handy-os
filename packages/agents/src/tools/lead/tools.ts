@@ -637,7 +637,9 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     .filter((sentence) => !(offer?.kind === 'offer_call' && isCallInvitation(sentence, offer.when)))
     .join(' ')
     // Policy notice periods are durations, not offered diary dates or visit lengths.
-    .replace(/\b(?:\d+\s+hours?\s+before|inside\s+\d+\s+hours?)\b/g, '');
+    .replace(/\b(?:\d+\s+hours?\s+before|inside\s+\d+\s+hours?)\b/g, '')
+    // A percentage is no time: the signed price-rise entry's "reissued at 5% above" (golden 145).
+    .replace(/\b\d+(?:\.\d+)?\s*(?:%|per\s*cent\b|percent\b)/g, '');
   const numeric =
     /(?<![a-z0-9])\d+|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|noon|midnight|half|quarter|o['’]?clock|am|pm)\b/i;
   const repeated =
@@ -760,7 +762,7 @@ const updateBrief: LeadToolDef<{
 }> = {
   name: 'update_brief',
   description:
-    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts by appending __ and its one-based position in job_type to the field key (door_type__2); shared fields have no suffix. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
+    'Record only supported taxonomy fields and postcode, citing confidence and message number. Record every explicitly stated scoping fact, including hinge condition, urgency and room. Record extra supported facts in typed_notes with fact, typed value, confidence and source message. Free-form detail goes in notes, empty when there is none. Use service_address and customer_timeframe separately for structured address and timing contracts. Select a category and record its fields. For each listed job record its own facts by appending __ and its one-based position in job_type to the field key (door_type__2); shared fields have no suffix. Use confidence at or above 0.9 for facts the customer stated outright. Never copy price talk, amounts or the customer’s price question into fields or notes; it belongs only in the reply and any escalation. Never a guess. When the latest customer message explicitly says they cannot answer and an earlier question was asked, record the missing field as "not known", citing that latest customer message; use your reading of their answer, without matching field names to question words. settled_questions: the ids (such as q2.1) of open questions the recorded customer, call or Ben messages have answered or made moot, empty when none. Recording facts does not settle questions; mark their ids explicitly.',
   input: z.preprocess(
     (raw) => {
       if (!raw || typeof raw !== 'object') return raw;
@@ -853,14 +855,26 @@ const updateBrief: LeadToolDef<{
     const unlisted = (key: string, value: BriefValue) =>
       value !== NOT_KNOWN &&
       rules.find((field) => field.key === key)?.values?.includes(String(value)) === false;
-    // Not known is only for a detail asked and reminded without an answer (ruling 3: never insist).
+    const reopenedKeys = new Set(ctx.leadCase.brief.reopened?.fields.map((f) => f.key));
     if (
-      args.fields.some((f) => f.value === NOT_KNOWN) &&
+      args.fields.some((f) => {
+        if (f.value !== NOT_KNOWN || reopenedKeys.has(f.key)) return false;
+        const source = ctx.leadCase.thread.find((m) => m.n === f.evidence_message);
+        const latest = ctx.leadCase.thread.findLast((m) => m.from === 'customer');
+        return !(
+          source &&
+          source === latest &&
+          ctx.leadCase.thread.some(
+            (m) => m.from === 'agent' && m.n < source.n && questionsIn(m.text).length > 0,
+          )
+        );
+      }) &&
       !letGoQuestions(ctx.leadCase).length &&
-      !questionAfterPostcode(ctx.leadCase)?.answered
+      !questionAfterPostcode(ctx.leadCase)?.answered &&
+      ctx.leadCase.questionsAsked < caseQuestionBudget(ctx.leadCase, ctx.config)
     )
       return refuse(
-        `"${NOT_KNOWN}" is recorded only for a detail you asked and reminded them of, which they still did not give; ask it, or remind them once`,
+        `"${NOT_KNOWN}" requires your reading that the latest customer message explicitly cannot answer, citing that message after an earlier question; otherwise ask or remind them once`,
       );
     // The quoter's questions put their fields back on the gate: their answers are fields of the brief.
     const allowed = briefFieldKeys(
@@ -1254,8 +1268,15 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // On a sent quote the day is picked on its link, never offered (ruling 12; golden conversation 143):
     // the diary read tells the agent whether a day is free, not one to name.
     const picker = ctx.leadCase.state === 'quoted';
+    // "We haven't got a day showing on the link" talks about the picker, and names no day (golden 143).
+    const spoken = picker
+      ? checked.replace(
+          /\b(?:a|any|no)\s+(?:free\s+)?days?\s+(?=(?:showing|free|available|up|on (?:the|your) (?:link|quote)|to (?:offer|pick|choose))\b)/gi,
+          '',
+        )
+      : checked;
     const date = undiariedDate(
-      safety ? withoutImmediateAction(withoutEmergencyNumbers(checked)) : checked,
+      safety ? withoutImmediateAction(withoutEmergencyNumbers(spoken)) : spoken,
       picker ? { ...ctx, state: { ...ctx.state, slots: [] } } : ctx,
     );
     if (date)
@@ -1300,12 +1321,16 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'several jobs get the call first (ruling 270): no photo or video ask before the call is offered; offer the call once they have described every job, then ask for photos only if they turn it down or leave it',
       );
-    // A photo ask is the customer's second thing to do: beside it, one question that asks one thing.
-    if (media && questions.length >= MAX_QUESTIONS_PER_REPLY)
-      return refuse(
-        'a photo or video ask goes beside one short question at most: ask the most useful one, and the rest once they have answered',
-      );
+    if (media && questions.some((q) => !RE_MEDIA_ASK.test(q)))
+      return refuse('a photo or video ask goes on its own, never beside another question');
     const mediaAsks = mediaAsksIn(c.thread);
+    // Never in the first reply (rulings 265, 282): the one media ask follows the job's description,
+    // so the first reply asks the one question that matters (the live golden 03, 27 Oct 2026: "How
+    // many doors need planing?" and the video ask together, and nothing left to ask on the next turn).
+    if (media && !c.thread.some((m) => m.from === 'agent'))
+      return refuse(
+        'never ask for a photo or video in your first reply: answer them and ask the one question that matters most; ask for the video on a later turn, once they have described the job, in a reply that asks nothing else',
+      );
     if (media && !mediaAsks && evidenceAskSpent(c))
       return refuse(
         'a first photo ask now would hold up the quote: the postcode is in and what they did not answer is quoted from their description; carry on to the quote',
@@ -1327,7 +1352,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     if (media && mediaAsks === 1 && (!evidenceAskSpent(c) || scopingStillNeeded(c).length))
       return refuse(
-        'remind them about the photo at most once, in the reply that asks for the postcode once scoping needs nothing else and no photo came',
+        'remind them about the photo at most once, on its own, once scoping needs nothing else and no photo came',
       );
     const scoped = questions.filter(
       (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
@@ -1371,14 +1396,14 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     // Asked plainly and on its own: a first photo ask beside it says the job is still being found out
     // (the live sweep, 26 Oct 2026: "If you can send a photo ..." then "What's the postcode for the job?").
-    if (postcodeAsk && (scoped.length > 1 || (media && !mediaAsks)))
+    if (postcodeAsk && scoped.length > 1)
       return refuse(
         `"${postcodeAsk}": ask for the postcode plainly and on its own, once the job is understood: no other question and no first photo or video ask beside it; ask for the photo now and the postcode once they have replied`,
       );
     const budget = caseQuestionBudget(c, ctx.config);
     if (scoped.length && c.questionsAsked + scoped.length > budget)
       return refuse(
-        `the question budget of ${budget} is spent: offer a call (offer_call) or ask Ben (flag_human) instead of asking again`,
+        `the question budget of ${budget} is spent: ask nothing more. Offer a call (offer_call) if none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and move the case to ready with transition. Never hand it to Ben for that`,
       );
     const open = unansweredQuestions(c);
     const reminder = RE_REMINDER.test(text);
@@ -1479,6 +1504,9 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
     if (autonomy === 'never')
       return atNever('transition.not_serviceable', 'flag_human so a person decides whether we do this work');
     if (c.state === args.to_stage) return refuse(`the case is already ${args.to_stage}`);
+    // Moved on this turn already: the move stands and is not made twice (the sweep, 27 Oct 2026: s004).
+    if (args.to_stage === 'ready' && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
+      return ok({ moved: 'ready', note: 'the case was moved to ready on this turn already' });
     const from =
       c.jobStage ??
       (
@@ -1524,7 +1552,11 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
           `the gate does not pass yet: missing ${missingWhy(c, gate.missing) || 'fields'}${
             questionAfterPostcode(c)?.answered
               ? `. Your one question after the postcode is answered (ruling 268): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
-              : ''
+              : c.questionsAsked >= caseQuestionBudget(c, ctx.config)
+                ? `. The question budget is spent: record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
+                : c.brief.reopened?.fields.length
+                  ? `. Those are the quoter's questions: ask the one that matters most, once; one the customer has already said they cannot tell, record as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
+                  : `. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready`
           }`,
         );
       const words = (value: unknown) => typeof value === 'string' && value.trim() !== '';
@@ -1576,6 +1608,20 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
       ...(summary.depositPence !== null ? [summary.depositPence] : []),
     );
     ctx.state.quoteLink = summary.link;
+    // An expired quote the customer can refresh on its own link needs nobody (golden 145, ruling 274).
+    if (summary.expired)
+      return ok({
+        ...summary,
+        picker: undefined,
+        note: summary.expired.canRefresh
+          ? 'the quote has expired: the link shows a button that gives them a fresh quote, which they can then book; tell them to tap it and send the link; this needs nothing from Ben'
+          : 'the quote has expired and has already been refreshed once: say we will sort a fresh one and flag it for Ben to reissue',
+      });
+    if (summary.picker === 'no_days')
+      return ok({
+        ...summary,
+        note: "the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we're on it, and name no day, date or time frame (not even a usual lead time); Ben is told and finds them one",
+      });
     return ok(summary);
   },
 };

@@ -62,15 +62,20 @@ export interface SweepTurn {
 /**
  * What a turn handed to Ben, as the finish line counts it: every new card and held item, but the
  * harness's own refused handyman notice (no WhatsApp template is configured in it; production needs
- * `handy_handyman_notice` approved) and an urgent card that holds nothing, which tells Ben without
- * taking the conversation from the desk (the captain, 26 Oct 2026).
+ * `handy_handyman_notice` approved), a handyman's acceptance left unreviewed (`accepted_offer_review`),
+ * and an urgent card that holds nothing, which tells Ben without taking the conversation from the desk
+ * (the captain, 26 Oct 2026). A run played since the turn's `operational` cards were split off has
+ * none of the first two among its cards; a saved earlier run still may.
  */
 export function handedIn(t: Pick<SweepTurn, 'cards' | 'held' | 'heldDetail'>): string[] {
   const notices = (t.heldDetail ?? []).filter((d) => d.startsWith('card: message_unsent'));
   const harnessOnly = notices.length > 0 && notices.every((d) => d.includes('handyman_notice_window_shut'));
   return [
     ...t.cards.filter(
-      (c) => !(c === 'message_unsent' && harnessOnly) && !(c === 'urgent' && t.held.length === 0),
+      (c) =>
+        !(c === 'message_unsent' && harnessOnly) &&
+        c !== 'accepted_offer_review' &&
+        !(c === 'urgent' && t.held.length === 0),
     ),
     ...t.held,
   ];
