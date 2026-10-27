@@ -41,6 +41,8 @@ const dashboard = await seedDashboardFixtures(database.db, business, now(), (job
 );
 const handyman = await seedFixtureHandyman(database.db, business, 'Sam Sample', now());
 const quote = await seedQuoteFixture(database.db, business, { handyman });
+const productionHandyman = await seedFixtureHandyman(database.db, business, 'Robin Example', now());
+const productionQuote = await seedQuoteFixture(database.db, business, { handyman: productionHandyman });
 const availabilityHandyman = await seedFixtureHandyman(database.db, business, 'Diary Example', now());
 const availabilityQuote = await seedQuoteFixture(database.db, business, { handyman: availabilityHandyman });
 // WP7: a three-line quote, drafted as the quote agent drafts it with its explanation and date
@@ -194,6 +196,7 @@ const server = serve({
         businessId: business.businessId,
         availabilityQuote,
         quote,
+        productionQuote,
         draft,
         dashboard,
         choice,

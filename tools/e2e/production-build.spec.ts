@@ -8,9 +8,9 @@ test.use({ baseURL: productionOrigin });
 
 test('production build renders a customer quote link', async ({ page, request }) => {
   const fixture = (await request.get(`${apiOrigin}/__e2e/fixture`).then((response) => response.json())) as {
-    quote: { token: string };
+    productionQuote: { token: string };
   };
-  await page.goto(`/quote/${fixture.quote.token}`);
+  await page.goto(`/quote/${fixture.productionQuote.token}`);
   await expect(page.getByRole('list', { name: 'Dates on offer' }).getByRole('button').first()).toBeVisible();
 });
 
