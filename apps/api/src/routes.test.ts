@@ -2286,6 +2286,63 @@ describe('the handyman’s quote', () => {
     ]);
   });
 
+  it('puts a job he must see first on Ben’s queue with why and the line, and his quote waits for Ben', async () => {
+    const { jobId, versionId } = await freshDraft();
+    const key = `visit_needed:${jobId}`;
+    try {
+      const refused = await ask(pathOf('handymanQuoteVisit', jobId), {
+        as: 'handyman',
+        method: 'POST',
+        body: { versionId, why: 'cheaper' },
+      });
+      expect(refused.status).toBe(400);
+      const notHis = await ask(pathOf('handymanQuoteVisit', jobId), {
+        as: 'other',
+        method: 'POST',
+        body: { versionId, why: 'other' },
+      });
+      expect([403, 404]).toContain(notHis.status);
+      expect(
+        await command(
+          'handymanQuoteVisit',
+          { versionId, why: 'needs_measuring', lineKey: 'line_2' },
+          { as: 'handyman', jobId },
+        ),
+      ).toEqual({ status: 'with_ben' });
+      expect(await read('handymanQuote', { as: 'handyman', jobId })).toMatchObject({
+        versionId,
+        editable: true,
+        visitFlagged: true,
+      });
+      const { items } = await read('deskExceptions', { as: 'operator' });
+      expect(items.find((item) => item.id === key)).toMatchObject({
+        kind: 'held',
+        reason: 'visit_needed',
+        job: { jobId },
+        visit: { why: 'needs_measuring', lineDescription: 'Put up three shelves' },
+      });
+      const waiting = await ask(pathOf('handymanQuoteDecision', jobId), {
+        as: 'handyman',
+        method: 'POST',
+        body: { versionId },
+      });
+      expect(waiting.status).toBe(400);
+    } finally {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        resolveException(scope, {
+          key,
+          resolution: 'cleared',
+          by: systemActor('test'),
+          note: 'Quote it as it is.',
+        }),
+      );
+    }
+    expect((await read('handymanQuote', { as: 'handyman', jobId })).visitFlagged).toBeUndefined();
+    expect((await command('handymanQuoteDecision', { versionId }, { as: 'handyman', jobId })).status).toBe(
+      'approved',
+    );
+  });
+
   it('sends a draft back with his note for the quote agent to redraft, once, and only his own', async () => {
     const { jobId, versionId } = await freshDraft();
     const sent = await command(

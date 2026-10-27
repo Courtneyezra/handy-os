@@ -222,6 +222,7 @@ This package prices them and stores them; no model is in the price.
 draftAgentQuote           the agent's lines -> Handy's price card and the price factors -> a draft version, or a redraft that supersedes
 recordQuoteClarification  the handyman answers the draft's questions; a redraft is queued (quote.redraft)
 sendQuoteBack             his reason, the line (or the whole quote) and his note, as that answer (POST /quote/send-back)
+flagVisitNeeded           he must see the job first: a held visit_needed card for Ben; his decision waits until Ben closes it
 ```
 
 - **Priced at Handy's price card, through the price factors.** The customer's price is the same

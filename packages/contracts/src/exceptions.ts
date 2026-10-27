@@ -80,6 +80,19 @@ export const EXCEPTION_URGENCY: Record<ExceptionKind, number> = {
   receipt_to_check: 10,
 };
 
+/**
+ * Why the handyman must see a job before he can quote it. He flags it and Ben decides per job; a paid
+ * visit is a later outcome with its threshold still to set (ruling 280).
+ */
+export const VISIT_REASONS = [
+  'extent_unknown',
+  'access_unknown',
+  'needs_measuring',
+  'safety_or_structure',
+  'other',
+] as const;
+export type VisitReason = (typeof VISIT_REASONS)[number];
+
 /** Who the exception is with. `founder` is above Ben's limit; he sees it and does not decide it. */
 export const EXCEPTION_ASSIGNEES = ['desk', 'founder'] as const;
 export type ExceptionAssignee = (typeof EXCEPTION_ASSIGNEES)[number];
@@ -291,6 +304,17 @@ export const EXCEPTION_CONTEXT = {
   }),
   held: z.strictObject({
     recovery: CommunicationRecovery.optional(),
+    /**
+     * The handyman needs to see the job before he can quote it (`visit_needed`): the draft on his
+     * screen, the line it is about when it is one line, and why, as a word.
+     */
+    visit: z
+      .strictObject({
+        quoteVersionId: id,
+        lineKey: z.string().min(1).max(80).optional(),
+        why: z.enum(VISIT_REASONS),
+      })
+      .optional(),
     reviewDueAt: z.iso.datetime().optional(),
     completionId: id.optional(),
     failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)).optional(),
@@ -359,6 +383,8 @@ export const exceptionKey = {
   payoutFailed: (payoutId: string) => `payout_failed:${payoutId}`,
   /** Ben's call to a new lead (PRD requirement 5): one open task per conversation. */
   callTask: (conversationId: string) => `call_task:${conversationId}`,
+  /** The handyman needs to see a job before he quotes it: one card per job. */
+  visitNeeded: (jobId: string) => `visit_needed:${jobId}`,
   /** One card per hold item (or per turn, before a case holds it). */
   escalation: (subjectId: string) => `escalation:${subjectId}`,
   /** One card per job and payment stage: a later failure of the same stage is the same card. */

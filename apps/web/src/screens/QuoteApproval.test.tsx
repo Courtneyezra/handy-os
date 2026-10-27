@@ -607,6 +607,49 @@ describe('checking a quote', () => {
     expect(screen.getByText('Changed in the redraft')).toBeInTheDocument();
   });
 
+  it('tells Ben he must see the job first, why and on which line, and nothing else', async () => {
+    const quote = handymanQuote(JOB);
+    const { calls } = renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', quote, { jobId: JOB }),
+        ...answer('handymanQuoteVisit', { status: 'with_ben' }, { jobId: JOB }),
+      },
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Not sure: send back Replace the tap cartridge' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'I need to see it first' }));
+    const sheet = screen.getByRole('dialog', { name: 'Need to see it first?' });
+    expect(within(sheet).getByLabelText('Which line')).toHaveValue('line_1');
+    const tell = within(sheet).getByRole('button', { name: 'Tell Ben' });
+    expect(tell).toBeDisabled();
+    await userEvent.click(within(sheet).getByRole('button', { name: "Can't tell how big the job is" }));
+    await userEvent.click(tell);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Need to see it first?' })).not.toBeInTheDocument(),
+    );
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.path).toBe(`/v1/jobs/${JOB}/quote/visit`);
+    expect(posts[0]!.body).toEqual({ versionId: quote.versionId, why: 'extent_unknown', lineKey: 'line_1' });
+  });
+
+  it('holds the quote while Ben decides on a visit', async () => {
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', { ...handymanQuote(JOB), visitFlagged: true }, { jobId: JOB }),
+      },
+    });
+    expect(await screen.findByText(/Ben is deciding whether this job needs a visit/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Looks right: Replace the tap cartridge' })).toBeDisabled();
+    await review();
+    expect(screen.getByRole('button', { name: 'Send quote' })).toBeDisabled();
+  });
+
   it('caps long assumptions and shows every note on request without inventing photo evidence', async () => {
     const quote = handymanQuote(JOB);
     quote.lines[0]!.assumptions = ['First check', 'Second check', 'Third check', 'Fourth check'];

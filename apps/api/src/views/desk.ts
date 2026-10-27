@@ -179,6 +179,25 @@ export const storedExceptions: ExceptionSource = async (scope) => {
       .limit(1);
     if (call?.body.trim()) callWords.set(row.key, call.body);
   }
+  // A visit card's why, and the wording of the line the handyman could not price unseen.
+  const visits = new Map<string, NonNullable<Extract<ExceptionItem, { kind: 'held' }>['visit']>>();
+  for (const row of open) {
+    if (row.kind !== 'held' || !row.context.visit) continue;
+    const { quoteVersionId, lineKey, why } = row.context.visit;
+    const [line] = lineKey
+      ? await scope.tx
+          .select({ description: schema.quoteLines.description })
+          .from(schema.quoteLines)
+          .where(
+            and(
+              eq(schema.quoteLines.businessId, scope.businessId),
+              eq(schema.quoteLines.quoteVersionId, quoteVersionId),
+              eq(schema.quoteLines.lineKey, lineKey),
+            ),
+          )
+      : [];
+    visits.set(row.key, { why, ...(line ? { lineDescription: line.description } : {}) });
+  }
   const jobIds = open.flatMap((row) => (row.jobId ? [row.jobId] : []));
   const records = await loadJobs(scope, jobIds);
   const completionJobIds = open.flatMap((row) =>
@@ -269,6 +288,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
             ...(recoveries.get(item.id) ? { recovery: recoveries.get(item.id) } : {}),
             ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
+            ...(visits.get(item.id) ? { visit: visits.get(item.id) } : {}),
           }
         : item,
     );

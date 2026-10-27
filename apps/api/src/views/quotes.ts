@@ -7,7 +7,13 @@
  * It says when the customer has sent no photo or video, so he knows he is quoting from her words.
  * A quote that leaves the steps is raised on the exceptions table, which is the one queue.
  */
-import { OPEN_QUESTION_IMPACTS, type HandymanQuoteView, type QuoteVersionStatus } from '@handy-os/contracts';
+import {
+  OPEN_QUESTION_IMPACTS,
+  exceptionKey,
+  type HandymanQuoteView,
+  type QuoteVersionStatus,
+} from '@handy-os/contracts';
+import { openException } from '@handy-os/desk';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { allowedMinutes, stepMinutesFor } from '@handy-os/domain';
 import {
@@ -137,6 +143,7 @@ export async function quoteForHandyman(
     maxSteps: settings.handymanMaxSteps,
     ...(openQuestions.length ? { openQuestions } : {}),
     ...(draft && current.clarification != null ? { sentBack: true } : {}),
+    ...(draft && (await openException(scope, exceptionKey.visitNeeded(jobId))) ? { visitFlagged: true } : {}),
     ...(redraft ? { redraftOf: { versionNo: redraft.versionNo } } : {}),
     lines: current.lines.map((line) => {
       const step = line.aiMinutes == null ? null : stepMinutesFor(line.aiMinutes, settings.timeSteps);

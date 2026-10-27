@@ -97,6 +97,7 @@ import {
   loadQuoteVersion,
   previewQuoteEdit,
   sendQuoteBack,
+  flagVisitNeeded,
   QuoteEditRejectedError,
   QuoteVersionNotFoundError,
   StaleQuoteVersionError,
@@ -944,6 +945,36 @@ export function createApp(options: AppOptions): Hono<Env> {
         note: body.data.note,
       });
       return c.json(sendBack.response.parse({ status: 'redrafting' }));
+    } catch (error) {
+      const refused = refusalOf(error);
+      if (refused) return refused;
+      throw error;
+    }
+  });
+
+  /** He must see the job before he quotes it: a card goes to Ben, who decides, and the draft waits. */
+  const visit = API_ROUTES.handymanQuoteVisit;
+  app.post(visit.path, async (c) => {
+    const principal = c.get('principal');
+    if (!visit.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const { jobId } = c.req.param();
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    const body = visit.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'rejected');
+    try {
+      const gate = await withBusiness(auth.db, principal, (scope) =>
+        standingForLead(scope, principal.partyId, jobId, body.data.versionId),
+      );
+      if (gate.state === 'missing') throw new RouteRefusal(404, 'not_found');
+      if (gate.state === 'stale')
+        throw new StaleQuoteVersionError(body.data.versionId, gate.status, 'the version that stands');
+      await flagVisitNeeded(auth.db, principal, {
+        versionId: body.data.versionId,
+        byPartyId: principal.partyId,
+        why: body.data.why,
+        ...(body.data.lineKey ? { lineKey: body.data.lineKey } : {}),
+      });
+      return c.json(visit.response.parse({ status: 'with_ben' }));
     } catch (error) {
       const refused = refusalOf(error);
       if (refused) return refused;

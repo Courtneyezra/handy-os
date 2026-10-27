@@ -239,6 +239,7 @@ export {
   QUOTE_AGENT,
   recordQuoteClarification,
   sendQuoteBack,
+  flagVisitNeeded,
   type ClarificationInput,
   type AgentDraftInput,
   type AgentDraftLine,

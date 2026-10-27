@@ -9,6 +9,7 @@ import {
   FAILED_PAYMENT_STAGES,
   REFUND_REASONS,
   UNASSIGNED_REASONS,
+  VISIT_REASONS,
 } from './exceptions';
 import { ROUTER_ESCALATIONS } from './router';
 import {
@@ -737,6 +738,8 @@ export const HeldException = z.object({
       media: z.array(z.object({ documentId: id, url: z.string().nullable() })),
     })
     .optional(),
+  /** The handyman needs to see the job before he quotes it (`visit_needed`): why, and the line it is about. */
+  visit: z.object({ why: z.enum(VISIT_REASONS), lineDescription: z.string().optional() }).optional(),
   /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed. */
   callWords: z.string().optional(),
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
@@ -2277,6 +2280,8 @@ export const HandymanQuoteView = z.object({
    * decided until the redraft stands (PRD requirement 14).
    */
   sentBack: z.boolean().optional(),
+  /** He flagged that he must see the job before he quotes it: Ben decides, and the draft waits. */
+  visitFlagged: z.boolean().optional(),
   /** This draft is the quote agent's redraft of the version he sent back. */
   redraftOf: z.object({ versionNo: z.number().int().min(1) }).optional(),
   /** Price-list materials he may add, by name. No costs. */
@@ -2434,6 +2439,14 @@ export const HandymanQuoteSendBackRequest = z.strictObject({
 });
 export type HandymanQuoteSendBackRequest = z.infer<typeof HandymanQuoteSendBackRequest>;
 export const HandymanQuoteSendBackResult = z.object({ status: z.literal('redrafting') });
+
+/** He must see the job before he can quote it: why, and the line when it is one line. Ben decides. */
+export const HandymanQuoteVisitRequest = z.strictObject({
+  versionId: id,
+  why: z.enum(VISIT_REASONS),
+  lineKey: z.string().trim().min(1).max(80).optional(),
+});
+export const HandymanQuoteVisitResult = z.object({ status: z.literal('with_ben') });
 
 /**
  * What his edit would pay him, priced by the same engine as the decision and written nowhere.
@@ -2652,6 +2665,14 @@ export const API_ROUTES = {
     anyOf: ['quotes.approve_within_guardrails'],
     body: HandymanQuoteSendBackRequest,
     response: HandymanQuoteSendBackResult,
+  },
+  /** He flags that he must see the job before he quotes it; a card goes to Ben, who decides. */
+  handymanQuoteVisit: {
+    path: '/v1/jobs/:jobId/quote/visit',
+    method: 'POST',
+    anyOf: ['quotes.approve_within_guardrails'],
+    body: HandymanQuoteVisitRequest,
+    response: HandymanQuoteVisitResult,
   },
   /** What an edit would pay him, before he decides it. Reads and writes nothing else. */
   handymanQuotePreview: {
