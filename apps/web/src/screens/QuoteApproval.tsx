@@ -15,13 +15,19 @@
  * requirement 14). The draft's own doubts, its open questions and how sure it was of each line, are
  * shown so he can answer them.
  */
-import type { HandymanQuoteLine, HandymanQuoteView, QuoteSendBackReason } from '@handy-os/contracts';
+import {
+  VISIT_REASONS,
+  type HandymanQuoteLine,
+  type HandymanQuoteView,
+  type QuoteSendBackReason,
+  type VisitReason,
+} from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Avatar, Button, OutlineIcon, RoundButton, Sheet, Wordmark } from '@handy-os/ui';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { z } from 'zod';
-import { useJobFileUpload, usePost, useRoute } from '../api/hooks';
+import { LIVE_REFRESH_MS, useJobFileUpload, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, workWords } from '../lib/format';
 import { Empty, Failed, Loading } from '../ui/states';
 import { JobMessages } from './JobMessages';
@@ -30,6 +36,7 @@ import { materialRequest, ReceiptForm } from './ReceiptForm';
 import { QuoteTime } from './QuoteTime';
 import { QuotePhotos } from './QuotePhotos';
 import { QuoteSent, useQuoteSendNotice } from './QuoteSent';
+import { VISIT_WHY_WORDS } from './handymanWords';
 import './quote-review.css';
 
 /** How often a quote that was sent back is read again, until its redraft stands. */
@@ -199,12 +206,15 @@ function SendBackSheet({
   lines,
   ask,
   onClose,
+  onVisit,
 }: {
   jobId: string;
   versionId: string;
   lines: readonly DraftLine[];
   ask: SendBackAsk;
   onClose: () => void;
+  /** He cannot say what is wrong without seeing the job: tell Ben instead. */
+  onVisit: (lineKey?: string) => void;
 }) {
   const [reason, setReason] = useState<QuoteSendBackReason | undefined>(ask.reason);
   const [lineKey, setLineKey] = useState(ask.lineKey ?? '');
@@ -263,6 +273,67 @@ function SendBackSheet({
         }
       >
         Send back for a redraft
+      </Button>
+      <Button variant="ghost" onClick={() => onVisit(lineKey || undefined)}>
+        I need to see it first
+      </Button>
+    </Sheet>
+  );
+}
+
+/**
+ * He cannot price it without seeing the job: why, and the line. A card goes to Ben, who decides per
+ * job; the draft waits until he does. Nothing goes to the customer, and no visit is booked here.
+ */
+function VisitSheet({
+  jobId,
+  versionId,
+  lines,
+  lineKey: initialLine,
+  onClose,
+}: {
+  jobId: string;
+  versionId: string;
+  lines: readonly DraftLine[];
+  lineKey?: string;
+  onClose: () => void;
+}) {
+  const [why, setWhy] = useState<VisitReason | undefined>(undefined);
+  const [lineKey, setLineKey] = useState(initialLine ?? '');
+  const flag = usePost('handymanQuoteVisit', { jobId }, ['handymanQuote', 'handymanWork']);
+  return (
+    <Sheet title="Need to see it first?" onClose={onClose}>
+      <div className="hq-reasons" role="group" aria-label="Why you need to see it">
+        {VISIT_REASONS.map((reason) => (
+          <button key={reason} type="button" aria-pressed={why === reason} onClick={() => setWhy(reason)}>
+            {VISIT_WHY_WORDS[reason]}
+          </button>
+        ))}
+      </div>
+      <label className="hs-stack">
+        Which line
+        <select className="hs-field" value={lineKey} onChange={(event) => setLineKey(event.target.value)}>
+          {lines.map((line) => (
+            <option key={line.lineKey} value={line.lineKey}>
+              {line.description}
+            </option>
+          ))}
+          <option value="">The whole job</option>
+        </select>
+      </label>
+      <p className="hs-tiny">
+        Ben decides whether it needs a visit. Your quote waits until he does, and nothing goes to the
+        customer.
+      </p>
+      {flag.isError && <p role="alert">That did not go. Ben has not been told. Try again.</p>}
+      <Button
+        disabled={why === undefined}
+        busy={flag.isPending}
+        onClick={() =>
+          flag.mutate({ versionId, why, ...(lineKey ? { lineKey } : {}) }, { onSuccess: onClose })
+        }
+      >
+        Tell Ben
       </Button>
     </Sheet>
   );
@@ -795,6 +866,7 @@ function PersistedQuoteCheck({
   const [conversationOpen, setConversationOpen] = useState(false);
   const [sendBack, setSendBack] = useState<SendBackAsk | null>(null);
   const [questionsOpen, setQuestionsOpen] = useState(false);
+  const [visitFor, setVisitFor] = useState<{ lineKey?: string } | null>(null);
   const [previewAttempt, setPreviewAttempt] = useState(0);
   const sheet = useRoute('jobSheet', { jobId });
   const customerName = sheet.data?.visit?.customerName ?? thread.data?.customerName;
@@ -820,6 +892,7 @@ function PersistedQuoteCheck({
     setUpdating(false);
     setSendBack(null);
     setQuestionsOpen(false);
+    setVisitFor(null);
     setConversationOpen(false);
     setConfirmed(new Set());
     setDrafts(restored?.drafts ?? view.lines.map(toDraft));
@@ -841,7 +914,12 @@ function PersistedQuoteCheck({
   }, [page, view.versionId, drafts.length]);
 
   const locked =
-    !view.editable || view.sentBack === true || checking || decide.isPending || decide.data != null;
+    !view.editable ||
+    view.sentBack === true ||
+    view.visitFlagged === true ||
+    checking ||
+    decide.isPending ||
+    decide.data != null;
   const questions = view.openQuestions ?? [];
   const body = useMemo(() => decisionBody(view, drafts), [view, drafts]);
   const changed = 'lines' in body;
@@ -998,6 +1076,11 @@ function PersistedQuoteCheck({
       {view.sentBack && (
         <p className="hq-banner" role="status">
           Sent back. The AI is redrafting from your note, and the new quote comes back here.
+        </p>
+      )}
+      {view.visitFlagged && view.editable && (
+        <p className="hq-banner" role="status">
+          Ben is deciding whether this job needs a visit. Your quote waits until he does.
         </p>
       )}
       {view.redraftOf && view.editable && !view.sentBack && (
@@ -1313,6 +1396,19 @@ function PersistedQuoteCheck({
           lines={drafts}
           ask={sendBack}
           onClose={() => setSendBack(null)}
+          onVisit={(lineKey) => {
+            setSendBack(null);
+            setVisitFor(lineKey ? { lineKey } : {});
+          }}
+        />
+      )}
+      {visitFor && (
+        <VisitSheet
+          jobId={jobId}
+          versionId={view.versionId}
+          lines={drafts}
+          {...(visitFor.lineKey ? { lineKey: visitFor.lineKey } : {})}
+          onClose={() => setVisitFor(null)}
         />
       )}
       {questionsOpen && (
@@ -1369,10 +1465,11 @@ export function QuoteCheck(props: {
  */
 export function QuoteApproval({ jobId, fallback }: { jobId: string; fallback?: ReactNode }) {
   // While the draft is being redrafted, look for the redraft until it stands.
-  const [watching, setWatching] = useState(false);
-  const quote = useRoute('handymanQuote', { jobId }, watching ? { refetchInterval: REDRAFT_POLL_MS } : {});
-  const sentBack = quote.data?.sentBack === true;
-  if (sentBack !== watching) setWatching(sentBack);
+  // While Ben decides on a visit, look for his decision as the rest of the app looks for news.
+  const [watching, setWatching] = useState<number | null>(null);
+  const quote = useRoute('handymanQuote', { jobId }, watching ? { refetchInterval: watching } : {});
+  const interval = quote.data?.sentBack ? REDRAFT_POLL_MS : quote.data?.visitFlagged ? LIVE_REFRESH_MS : null;
+  if (interval !== watching) setWatching(interval);
   const [shown, setShown] = useState(false);
   const editable = quote.data?.editable === true;
   if (editable && !shown) setShown(true);

@@ -17,6 +17,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
+import { openException, resolveException } from '@handy-os/desk';
 import { setTypedDay } from '@handy-os/scheduling';
 import { materialsCatalogue, priorAttempt, similarPastQuotes } from './agent-reads';
 import { deliverApprovedQuote } from './deliver-quote';
@@ -32,6 +33,7 @@ import {
   QuoteEditRejectedError,
   recordQuoteClarification,
   sendQuoteBack,
+  flagVisitNeeded,
   StaleQuoteVersionError,
   type AgentDraftInput,
 } from './price-writer';
@@ -283,6 +285,80 @@ describe('the quote agent’s draft', () => {
       [onLine.versionId]: `Work is missing. Line "${line.description}": The waste needs resealing too.`,
       [whole.versionId]: 'An assumption is wrong. The whole quote: The wall is plasterboard.',
     });
+  });
+
+  it('puts a job he must see first on Ben’s queue, and his own decision waits for Ben', async () => {
+    const jobId = await newJob(seeded.first);
+    const draft = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
+    const lineKey = draftInput(jobId).lines[0]!.lineKey;
+    const handyman = seeded.first.parties.contractor;
+    await expect(
+      flagVisitNeeded(t.db, seeded.first, {
+        versionId: draft.versionId,
+        byPartyId: handyman,
+        why: 'needs_measuring',
+        lineKey: 'not_a_line',
+      }),
+    ).rejects.toThrow(QuoteEditRejectedError);
+    const flagged = await flagVisitNeeded(t.db, seeded.first, {
+      versionId: draft.versionId,
+      byPartyId: handyman,
+      why: 'extent_unknown',
+      lineKey,
+    });
+    expect(flagged).toEqual({ jobId, key: `visit_needed:${jobId}` });
+    // The same job flagged again is the same card.
+    await flagVisitNeeded(t.db, seeded.first, {
+      versionId: draft.versionId,
+      byPartyId: handyman,
+      why: 'other',
+    });
+    const card = await withBusiness(t.db, seeded.first, (scope) => openException(scope, flagged.key));
+    expect(card).toMatchObject({
+      kind: 'held',
+      reason: 'visit_needed',
+      jobId,
+      context: { visit: { quoteVersionId: draft.versionId, lineKey, why: 'extent_unknown' } },
+    });
+    const cards = await t.admin<{ n: number }>(
+      'select count(*)::int as n from exceptions where business_id = $1 and public_key = $2',
+      [seeded.first.businessId, flagged.key],
+    );
+    expect(cards[0]!.n).toBe(1);
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, { versionId: draft.versionId, byPartyId: handyman }),
+    ).rejects.toThrow(/visit/);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      resolveException(scope, {
+        key: flagged.key,
+        resolution: 'cleared',
+        by: partyActor(seeded.first.parties.operator),
+        note: 'Rang the customer: quote it as it is.',
+      }),
+    );
+    const approved = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: draft.versionId,
+      byPartyId: handyman,
+    });
+    expect(approved.status).toBe('approved');
+    await expect(
+      flagVisitNeeded(t.db, seeded.first, { versionId: draft.versionId, byPartyId: handyman, why: 'other' }),
+    ).rejects.toThrow(StaleQuoteVersionError);
+  });
+
+  it('lets Ben decide a draft the handyman flagged for a visit', async () => {
+    const jobId = await newJob(seeded.first);
+    const draft = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
+    await flagVisitNeeded(t.db, seeded.first, {
+      versionId: draft.versionId,
+      byPartyId: seeded.first.parties.contractor,
+      why: 'access_unknown',
+    });
+    const approved = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: draft.versionId,
+      byPartyId: seeded.first.parties.operator,
+    });
+    expect(approved.status).toBe('approved');
   });
 
   it('redrafts after his clarification as a new version carrying a diff against the first', async () => {

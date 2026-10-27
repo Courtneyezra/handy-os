@@ -41,6 +41,7 @@ import {
   type JobStage,
   type QuoteReissueKind,
   type QuoteSendBackReason,
+  type VisitReason,
   type QuoteVersionStatus,
   type ServiceOption,
 } from '@handy-os/contracts';
@@ -56,6 +57,8 @@ import {
 } from '@handy-os/db';
 import {
   hasPendingQuoteInput,
+  openException,
+  raiseException,
   raiseOutsideGuardrails,
   raiseReceiptToCheck,
   resolveException,
@@ -1637,6 +1640,52 @@ export async function sendQuoteBack(
   });
 }
 
+export interface VisitNeededInput {
+  versionId: string;
+  byPartyId: string;
+  why: VisitReason;
+  /** The line he cannot price unseen. Absent when it is the whole job. */
+  lineKey?: string;
+}
+
+/**
+ * The handyman cannot price the draft on his screen without seeing the job: a card goes on Ben's
+ * queue (`held`, `visit_needed`) with why, as a word, and the line. Ben decides per job; until he
+ * closes the card the handyman's own decision on the draft waits. A second flag on the same job is
+ * the same card. No visit is booked and nothing is sent to the customer here.
+ */
+export async function flagVisitNeeded(
+  db: Database,
+  context: BusinessContext,
+  input: VisitNeededInput,
+): Promise<{ jobId: string; key: string }> {
+  return withBusiness(db, context, async (scope) => {
+    const version = await loadDecisionVersion(scope, input.versionId);
+    await authorise(scope, input.byPartyId, version.jobId);
+    if (version.status !== 'draft') throw new StaleQuoteVersionError(version.id, version.status, 'the draft');
+    if (version.clarification != null)
+      throw new QuoteEditRejectedError(['This draft is waiting for a redraft.']);
+    if (input.lineKey !== undefined && !version.lines.some((line) => line.lineKey === input.lineKey))
+      throw new QuoteEditRejectedError([`Line ${input.lineKey} is not on this quote.`]);
+    const key = exceptionKey.visitNeeded(version.jobId);
+    await raiseException(scope, {
+      jobId: version.jobId,
+      kind: 'held',
+      reason: 'visit_needed',
+      context: {
+        visit: {
+          quoteVersionId: version.id,
+          why: input.why,
+          ...(input.lineKey !== undefined ? { lineKey: input.lineKey } : {}),
+        },
+      },
+      key,
+      by: partyActor(input.byPartyId),
+    });
+    return { jobId: version.jobId, key };
+  });
+}
+
 // ---------------------------------------------------------------- Ben's manual draft
 
 export class ManualQuoteConflictError extends Error {
@@ -2086,6 +2135,12 @@ async function priceEdit(
   await assertQuoteScopeCurrent(scope, base);
   if (base.status === 'draft' && base.clarification != null)
     throw new QuoteEditRejectedError(['This draft is waiting for a redraft.']);
+  if (
+    base.status === 'draft' &&
+    editor !== 'operator' &&
+    (await openException(scope, exceptionKey.visitNeeded(base.jobId)))
+  )
+    throw new QuoteEditRejectedError(['Ben is deciding whether this job needs a visit.']);
   if (
     base.status !== 'draft' &&
     base.status !== 'approved' &&

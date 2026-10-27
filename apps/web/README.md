@@ -60,6 +60,13 @@ tracker and the web form:
   The draft's open questions, with how much each could move the quote, are one tap from a banner and
   listed on the review page; a line the draft was unsure or only fairly sure of says so on its card.
   On a short phone the line scrolls rather than clip the card, so every assumption can be read.
+  From **What's wrong?**, **I need to see it first** asks why (how big the job is, how to get at it,
+  measuring, possibly structural or unsafe, something else) and the line or the whole job, and
+  **Tell Ben** puts a `visit_needed` card on Ben's queue. The draft shows a waiting banner and locks
+  the handyman's review controls, refreshing until the hold clears. Ben's card shows the reason and
+  affected line (or the whole job), suggests arranging a visit or asking for a quote or photos, and
+  asks him to mark it done with his decision. The
+  [quoting guide](../../packages/quoting/README.md#the-quote-agents-draft-wp5) owns the visit hold rules.
   Send locks controls while pending and animates only after a successful decision. Held, sent,
   approved-but-unsent and unconfirmed outcomes have distinct messages; an unconfirmed outcome can
   reload actual quote status. Confirmed send returns to Work. Reduced motion skips the animation.

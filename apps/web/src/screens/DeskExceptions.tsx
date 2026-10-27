@@ -38,6 +38,7 @@ import { SettingProposalCard } from './SettingProposal';
 import { jobHref } from './HandymanWork';
 import { JobFacts } from './JobFacts';
 import { MarkScoped } from './MarkScoped';
+import { VISIT_WHY_WORDS } from './handymanWords';
 import { ThreadControl } from './ThreadControl';
 import { OfferChain } from './JobSheet';
 import { RefundReasonPicker, ReversePayout } from './PayoutReversal';
@@ -470,6 +471,26 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           options: [
             'Read the conversation in case you want to refer someone',
             'Mark it done once you have seen it',
+          ],
+        };
+      if (item.reason === 'visit_needed')
+        return {
+          happened: (
+            <div>
+              <p>The handyman cannot quote this without seeing the job.</p>
+              {item.visit && (
+                <p>
+                  {VISIT_WHY_WORDS[item.visit.why]}
+                  {item.visit.lineDescription ? ` · ${item.visit.lineDescription}` : ' · the whole job'}
+                </p>
+              )}
+            </div>
+          ),
+          stopped: 'His quote waits until you decide. The customer has not been told.',
+          options: [
+            'Arrange a visit with the customer and the handyman',
+            'Or ask him to quote it as it is, or to ask the customer for photos',
+            'Mark it done with what you decided',
           ],
         };
       if (item.reason === 'no_bookable_dates')

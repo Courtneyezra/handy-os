@@ -1,5 +1,5 @@
 /** A handyman's record as Ben reads it: his trades, his base, his sign-in. */
-import type { DeskHandyman, HandymanInviteChannel } from '@handy-os/contracts';
+import type { DeskHandyman, HandymanInviteChannel, VisitReason } from '@handy-os/contracts';
 
 /** The trades Handy matches on (`HANDYMAN_SKILLS`), in Ben's words. */
 const TRADE_WORDS: Readonly<Record<string, string>> = {
@@ -90,3 +90,12 @@ const NOT_SENT_WORDS: Readonly<Record<string, string>> = {
 
 export const notSentWords = (reason: string | null): string =>
   (reason && NOT_SENT_WORDS[reason]) ?? 'the message could not go';
+
+/** Why a handyman must see a job before he quotes it, as he picks it and as Ben reads it. */
+export const VISIT_WHY_WORDS: Readonly<Record<VisitReason, string>> = {
+  extent_unknown: "Can't tell how big the job is",
+  access_unknown: "Can't tell how to get at it",
+  needs_measuring: 'It needs measuring',
+  safety_or_structure: 'It could be structural or unsafe',
+  other: 'Something else',
+};

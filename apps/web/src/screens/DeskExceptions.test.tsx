@@ -152,6 +152,22 @@ describe('the exceptions queue', () => {
     expect(screen.queryByText('The customer has not had it.')).toBeNull();
   });
 
+  it('tells Ben a handyman must see a job before he quotes it, why, and on which line', async () => {
+    const item = {
+      ...held,
+      id: 'visit_needed:job-8',
+      reason: 'visit_needed',
+      visit: { why: 'needs_measuring' as const, lineDescription: 'Put up three shelves' },
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    expect(await screen.findByText('The handyman cannot quote this without seeing the job.')).toBeVisible();
+    expect(screen.getByText('It needs measuring · Put up three shelves')).toBeVisible();
+    expect(
+      screen.getByText('His quote waits until you decide. The customer has not been told.'),
+    ).toBeVisible();
+    expect(screen.getByText('Arrange a visit with the customer and the handyman')).toBeVisible();
+  });
+
   it('lets Ben select and assign a handyman for an accepted job held for review', async () => {
     const candidates = unassigned(6, 90, []);
     if (candidates.kind !== 'unassigned') throw new Error('expected candidates');
