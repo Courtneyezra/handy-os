@@ -665,6 +665,18 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts)
   and the golden conversation
   [03-door-planing-thanks](../../tools/conversations/scenarios/03-door-planing-thanks.yaml).
+  Ruling 238 holds only a complaint, a refund, anger and stress, and a low reading is none of them:
+  any other customer message on WhatsApp read below the floor, with no complaint, refund, safety,
+  legal or emergency belt or reading, no anger, stress or doubt about who we are in its words
+  (the desk's lexicon), and a reading that did not fail, goes to the lead on a new case when
+  the sender has no open case, and to the case when they have exactly one (`only_open`). The route
+  carries `unsure`, is not escalated, and the routing record notes the low reading for Ben, holding
+  nothing. Several open cases, a form, email or SMS keep the escalation below. Proved by
+  [`case-router.test.ts`](src/router/case/case-router.test.ts), the worker's
+  [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and the golden conversations
+  [181-unsure-first-messages](../../tools/conversations/scenarios/181-unsure-first-messages.yaml),
+  [111-vague-job-stalls](../../tools/conversations/scenarios/111-vague-job-stalls.yaml) and
+  [131-asks-for-ben-or-a-person](../../tools/conversations/scenarios/131-asks-for-ben-or-a-person.yaml).
 
   **Known limitation:** the belts over-escalate by design; an over-trigger costs one acknowledgement
   and a card on Ben's desk. Precision per intent is tracked by the live router eval
@@ -690,7 +702,7 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts) and the journey
   [fresh-enquiry-attaches-and-opens-a-case](../evals/v1/fresh-enquiry-attaches-and-opens-a-case.json).
 
-- **Escalation.** Low confidence outside the greeting, own-case-continuation and acknowledgement exceptions above,
+- **Escalation.** Low confidence outside the greeting, own-case-continuation, acknowledgement and low-reading exceptions above,
   a complaint, safety or legal content, and emergencies go to Ben's queue before any reply beyond an
   acknowledgement (`escalate.ts`). An urgent job without an emergency gets a card for Ben without
   holding the normal reply; an urgent reading with emergency words still holds. A failed reading counts as no

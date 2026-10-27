@@ -396,6 +396,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           verdict,
           sourceTurnIds: calls,
           threshold: reads.at(-1)!.threshold,
+          unsure: !preference && reads.at(-1)!.unsure,
           scopeAmendment: reads.some((read) => read?.scopeAmendment),
           scopeReadPending: (await Promise.all(ids.map((id) => scopeReadPending(scope, id)))).some(Boolean),
         };

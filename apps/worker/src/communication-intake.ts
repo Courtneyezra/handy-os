@@ -1,6 +1,6 @@
 import { isBareYes, qualifiedStop } from '@handy-os/comms';
 import { newerCallPreference } from '@handy-os/identity';
-import { and, asc, eq, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, lte, or } from 'drizzle-orm';
 import {
   classifyCommunication,
   communicationBlocks,
@@ -15,7 +15,12 @@ import {
   setConversationControl,
 } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { CommunicationRecovery, DESK_INBOUND_TOPIC, systemActor } from '@handy-os/contracts';
+import {
+  CommunicationRecovery,
+  DESK_INBOUND_TOPIC,
+  UNSURE_STOP_QUESTION,
+  systemActor,
+} from '@handy-os/contracts';
 import {
   applyCommunicationPreference,
   openCaseFilesOf,
@@ -84,6 +89,7 @@ export async function communicationOf(scope: BusinessScope, turnId: string) {
         verdict: { kind: 'none' as const, confidence: 1 },
         threshold: args.threshold as number,
         blocked: false,
+        unsure: false,
       };
     if (
       decision === 'confirm_opt_out' &&
@@ -94,6 +100,7 @@ export async function communicationOf(scope: BusinessScope, turnId: string) {
         verdict: { kind: obsolete ? ('none' as const) : kind, confidence: 1 },
         threshold: args.threshold as number,
         blocked: kind === 'all_contact',
+        unsure: false,
       };
   }
   const parsed = communicationSchema.safeParse({
@@ -105,6 +112,8 @@ export async function communicationOf(scope: BusinessScope, turnId: string) {
     verdict: parsed.success ? parsed.data : null,
     threshold: args.threshold as number,
     blocked: args.blocked === true,
+    // A stop read and not held is an unsure one (a sure stop always holds): the desk asks about it.
+    unsure: args.kind === 'all_contact' && args.blocked === false,
   };
 }
 
@@ -160,7 +169,21 @@ async function classifySingleCommunication(
     const files = await openCaseFilesOf(scope, from.partyId, true);
     const jobIds = files.flatMap((file) => (file.jobId ? [file.jobId] : []));
     const cases = files.map((file) => ({ id: file.file.id, revision: file.revision }));
-    return { row, partyId: from.partyId, contact, turns, jobIds, cases };
+    const [ours] = await scope.tx
+      .select({ body: schema.turns.body })
+      .from(schema.turns)
+      .where(
+        and(
+          eq(schema.turns.businessId, scope.businessId),
+          eq(schema.turns.conversationId, row.conversationId),
+          eq(schema.turns.direction, 'outbound'),
+          lte(schema.turns.occurredAt, row.occurredAt),
+        ),
+      )
+      .orderBy(desc(schema.turns.occurredAt))
+      .limit(1);
+    const stopChecked = !!ours?.body?.includes(UNSURE_STOP_QUESTION);
+    return { row, partyId: from.partyId, contact, turns, jobIds, cases, stopChecked };
   });
   if (!input) return false;
   if (input.prior) return input.prior.blocked;
@@ -178,7 +201,10 @@ async function classifySingleCommunication(
     true,
   );
   await withBusiness(db, context, guard);
-  const exact = detectOptOut(turnWords(input.row));
+  // A yes to the desk's one question about an unsure stop is the stop (ruling 277).
+  const exact =
+    detectOptOut(turnWords(input.row)) ??
+    (input.stopChecked && isBareYes(turnWords(input.row)) ? { scope: 'all' as const } : null);
   // The messages before this one, so a preference stated there is context, never read again as new.
   const at = input.turns.findIndex((t) => t.id === turnId);
   const earlier = input.turns.slice(0, at === -1 ? input.turns.length : at);
@@ -202,15 +228,22 @@ async function classifySingleCommunication(
   // A stop put off or made conditional is never a sure one: it is asked about once (ruling 277).
   const qualified = !exact && read.verdict?.kind === 'all_contact' && qualifiedStop(turnWords(input.row));
   const confident = read.verdict && read.verdict.confidence >= deps.threshold && !qualified;
-  // A failed reading or a sure stop holds the conversation; an unsure withdrawal or preference only
-  // puts it to Ben, and the desk answers the rest of the message (the captain, 23 Oct 2026, Q16).
+  // A failed reading or a sure stop holds the conversation. An unsure stop on WhatsApp holds nothing
+  // and raises nothing: the desk answers the rest of the message and asks about the stop once (ruling
+  // 277, the captain's Q16 b as aligned 26 Oct 2026). Any other unsure reading is put to Ben.
   const flagged = communicationBlocks(read.verdict, deps.threshold, turnWords(input.row));
   const blocked =
     flagged &&
     (!read.verdict ||
       !Number.isFinite(read.verdict.confidence) ||
       (read.verdict.kind === 'all_contact' && !!confident));
-  const review = flagged && !blocked;
+  // Only where the desk converses: an SMS or an email is Ben's anyway (PRD.md requirement 4).
+  const unsureStop =
+    flagged &&
+    !blocked &&
+    input.row.channel === 'whatsapp' &&
+    (read.verdict?.kind === 'all_contact' || read.verdict?.kind === 'none');
+  const review = flagged && !blocked && !unsureStop;
   return withBusiness(db, context, async (scope) => {
     await guard(scope);
     const prior = await communicationOf(scope, turnId);
@@ -318,7 +351,9 @@ async function classifySingleCommunication(
         ? 'communication requires human review or all-contact suppression'
         : review
           ? 'an unsure withdrawal or preference is put to Ben; the rest of the message is answered'
-          : 'communication classification accepted',
+          : unsureStop
+            ? 'an unsure stop: the desk asks about it once and answers the rest of the message'
+            : 'communication classification accepted',
       idempotencyKey: `communication:${turnId}`,
       at: deps.now(),
     });

@@ -49,6 +49,12 @@ const callAsked = (over: Partial<Parameters<typeof leadCase>[0]> = {}) =>
 
 const ALL = LEAD_TOOLS;
 
+/** A conversation already under way: we have replied once, so a photo or video ask may come (ruling 265). */
+const underway = (text = 'My kitchen tap drips all the time. NG9 2AB') =>
+  leadCase({
+    thread: thread(['customer', 'Hi'], ['agent', 'Hello 👋'], ['customer', text]),
+  });
+
 describe('the lead tools as the provider sees them', () => {
   it('renders every tool strict, closed and with every property required', () => {
     const defs = leadToolDefinitions(ALL);
@@ -167,6 +173,46 @@ describe('the guards', () => {
       expect(ctx.effects).toEqual([]);
     }
   });
+
+  it.each([
+    [[], 'no_days'],
+    [[{ date: '2026-10-22', reason: null }], undefined],
+  ])(
+    'says when the picker on a sent quote has no day: %j (golden conversation 143)',
+    async (days, picker) => {
+      const quoted = leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } });
+      const ctx = toolContext(quoted, {
+        ports: {
+          knowledge: () => [],
+          readQuote: async () => ({
+            ref: 'q1',
+            status: 'sent',
+            lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 9500, status: 'approved_by_handyman' }],
+            totalPence: 9500,
+            depositPence: 2500,
+            link: 'https://quotes.invalid/q1',
+          }),
+          proposeSlots: async () => days,
+        },
+      });
+      const read = await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
+      expect(read.refused).toBeUndefined();
+      const result = read.result as { picker?: string; note?: string; link: string };
+      expect(result.link).toBe('https://quotes.invalid/q1');
+      expect(result.picker).toBe(picker);
+      if (picker) expect(result.note).toMatch(/name no day, date or time frame/);
+      // The read never offers the diary's days: on a sent quote they are picked on the link (ruling 12).
+      expect(ctx.state.slots).toEqual([]);
+      // Saying the picker has no day names none; a time frame is still refused.
+      const say = (text: string) =>
+        runLeadTool('send_message', { text, template: null }, configFor('quoted').tools, ctx);
+      expect(
+        (await say("We haven't got a day showing on the link for you just yet, sorry. Leave it with us."))
+          .refused,
+      ).toBeUndefined();
+      expect((await say("We're usually with you within a few days.")).refused).toMatch(/names a day/);
+    },
+  );
 
   it('lets a figure through only when read_quote read it on the turn, and never names a day on a sent quote', async () => {
     const quoted = leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } });
@@ -308,7 +354,7 @@ describe('the guards', () => {
   it.each(['Please send 2 photos.', 'The postcode is NG9 2AB.'])(
     'allows non-temporal numbers: %s',
     async (text) => {
-      const ctx = toolContext();
+      const ctx = toolContext(underway());
       expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
       expect(ctx.state.reply?.text).toBe(text);
     },
@@ -510,7 +556,7 @@ describe('the guards', () => {
   // The live sweep, 26 Oct 2026: two questions in one reply, a photo ask beside two more, and the
   // postcode asked beside a first photo ask.
   it('asks one question a reply, a photo ask beside one at most, and the postcode on its own', async () => {
-    const ask = async (text: string, c: LeadCase = leadCase()) =>
+    const ask = async (text: string, c: LeadCase = underway()) =>
       (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c))).refused;
     expect(
       await ask('Which edges need doing, just along the wall tiles?\n\nRoughly how long a run is it?'),
@@ -524,9 +570,7 @@ describe('the guards', () => {
     expect(
       await ask('If you can send a photo of the tap, that helps us price it.\n\nIs it a mixer tap?'),
     ).toBeUndefined();
-    const scoped = leadCase({
-      thread: thread(['customer', 'The kitchen tap drips, it is a mixer and I have the new one']),
-    });
+    const scoped = underway('The kitchen tap drips, it is a mixer and I have the new one');
     expect(
       await ask(
         "Lovely. If you can send a photo of the tap, that helps us price it.\n\nWhat's the postcode for the job?",
@@ -977,7 +1021,7 @@ describe('the guards', () => {
       ['The handyman will bring the parts.', 'The handyman'],
     ] as const)
       expect(
-        (await runLeadTool('send_message', { text, template: null }, ALL, toolContext())).refused,
+        (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(underway()))).refused,
         text,
       ).toContain(`"${said}"`);
     expect(
@@ -1132,21 +1176,15 @@ describe('the guards', () => {
   // The captain's bench, 23 Oct 2026: the agent sent its reply as two calls and the second, the only
   // question, was refused, so the customer who said "a few things" was asked nothing.
   it('joins a reply sent as separate calls into one reply of up to three bubbles, in order', async () => {
-    const ctx = toolContext(
-      leadCase({
-        thread: thread(['customer', 'Can I get a quote for a few things? Do you do door fitting?']),
-      }),
-    );
+    const ctx = toolContext(underway('Can I get a quote for a few things? Do you do door fitting?'));
     const send = (text: string) => runLeadTool('send_message', { text, template: null }, ALL, ctx);
-    const first = await send(
-      'Hello, yes we can get a quote together for you. Door fitting is something we do.',
-    );
+    const first = await send('Yes, we can get a quote together for you. Door fitting is something we do.');
     expect(first.result).toEqual({ staged: 'reply', bubbles: 1, questions: 0 });
     const second = await send('What are the few things you need doing?');
     expect(second.refused).toBeUndefined();
     expect(second.result).toEqual({ staged: 'reply', bubbles: 2, questions: 1 });
     expect(ctx.state.reply?.text).toBe(
-      'Hello, yes we can get a quote together for you. Door fitting is something we do.\n\nWhat are the few things you need doing?',
+      'Yes, we can get a quote together for you. Door fitting is something we do.\n\nWhat are the few things you need doing?',
     );
     // One reply effect, holding both bubbles: the desk sends them as one reply.
     expect(ctx.effects.filter((e) => e.kind === 'reply')).toEqual([
@@ -2570,4 +2608,123 @@ it('names a field recorded too unsure to price on, and what to record when the c
   const run = await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx);
   expect(run.refused).toMatch(/wall_type \(recorded "plasterboard" at 0\.75, too unsure to price on/);
   expect(run.refused).toMatch(/record not_known/);
+});
+
+// Scoreboard 2 (27 Oct 2026), failure type 3: a spent question budget, or a detail the customer
+// cannot give, is not_known for the handyman to check on arrival and the case goes to ready; never Ben's.
+describe('a spent question budget', () => {
+  const shelves = (over: Partial<LeadCase> = {}) =>
+    leadCase({
+      brief: {
+        category: 'shelving',
+        fields: {
+          job_type: { value: 'put up floating shelves', confidence: 0.95, evidence: 1 },
+          postcode: { value: 'NG8 3BE', confidence: 0.95, evidence: 1 },
+        },
+        questions: [],
+      },
+      prefersText: true,
+      ...over,
+    });
+  const notKnown = (key: string) => ({
+    category: 'shelving',
+    fields: [{ key, value: 'not known', confidence: 0.9, evidence_message: 1 }],
+    notes: '',
+    settled_questions: [],
+  });
+
+  it('says to record not_known and move to ready, never to ask Ben', async () => {
+    const run = await runLeadTool(
+      'send_message',
+      { text: 'Is the wall plasterboard or brick?', template: null },
+      ALL,
+      toolContext(shelves({ questionsAsked: 5 })),
+    );
+    expect(run.refused).toMatch(/question budget of 5 is spent/);
+    expect(run.refused).toMatch(/"not known"/);
+    expect(run.refused).toMatch(/transition/);
+    expect(run.refused).not.toMatch(/flag_human/);
+  });
+
+  it('takes not_known once the budget is spent, and not before the detail was asked', async () => {
+    const early = toolContext(shelves());
+    expect((await runLeadTool('update_brief', notKnown('wall_type'), ALL, early)).refused).toMatch(
+      /recorded only for a detail you asked/,
+    );
+    const spent = toolContext(shelves({ questionsAsked: 5 }));
+    expect((await runLeadTool('update_brief', notKnown('wall_type'), ALL, spent)).refused).toBeUndefined();
+    expect(spent.effects.some((e) => e.kind === 'brief')).toBe(true);
+  });
+
+  it("takes not_known on a field the quoter's questions put back", async () => {
+    const c = shelves({
+      brief: {
+        ...shelves().brief,
+        reopened: {
+          fields: [
+            {
+              key: 'open_question_q1',
+              label: 'Any pipes or cables behind the wall?',
+              evidence: 'answer',
+              minConfidence: 0.7,
+            },
+          ],
+          atRevision: 1,
+          atMessage: 0,
+        },
+      },
+    });
+    const ctx = toolContext(c);
+    expect(
+      (await runLeadTool('update_brief', notKnown('open_question_q1'), ALL, ctx)).refused,
+    ).toBeUndefined();
+  });
+
+  it('tells the agent at the gate to record what is missing as not_known when the budget is spent', async () => {
+    const ctx = toolContext(shelves({ questionsAsked: 5 }), {
+      ports: { knowledge: () => [], gate: () => ({ pass: false, missing: ['wall_type'] }) },
+    });
+    const run = await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx);
+    expect(run.refused).toMatch(/question budget is spent: record each of those/);
+    expect(run.refused).toMatch(/never hand it to Ben/);
+  });
+});
+
+// Scoreboard 2, failure type 7 (s004): the lead moved to ready twice in one turn.
+it('takes a second move to ready on the same turn as the move already made', async () => {
+  const c = leadCase({
+    brief: {
+      category: 'tap_replacement',
+      fields: {
+        job_type: { value: 'replace tap', confidence: 0.95, evidence: 1 },
+        postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 },
+      },
+      questions: [],
+    },
+  });
+  const ctx = toolContext(c, { ports: { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) } });
+  expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+  expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+  expect(ctx.effects.filter((e) => e.kind === 'transition')).toHaveLength(1);
+});
+
+// Scoreboard 2, failure type 5 (rulings 265, 282): the video ask follows the job's description.
+it('never asks for a video in the first reply, and does once the job is being described', async () => {
+  const ask = "If you can send a quick video talking us through it, that's best for pricing it.";
+  const first = toolContext(leadCase({ thread: thread(['customer', 'My door catches on the carpet']) }));
+  expect((await runLeadTool('send_message', { text: ask, template: null }, ALL, first)).refused).toMatch(
+    /never ask for a photo or video in your first reply/,
+  );
+  const later = toolContext(
+    leadCase({
+      thread: thread(
+        ['customer', 'My door catches on the carpet'],
+        ['agent', 'How many doors need planing?'],
+        ['customer', 'Just the one'],
+      ),
+    }),
+  );
+  expect((await runLeadTool('send_message', { text: ask, template: null }, ALL, later)).refused).not.toMatch(
+    /first reply/,
+  );
 });

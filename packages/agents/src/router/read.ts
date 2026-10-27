@@ -72,6 +72,7 @@ import {
   moneyQuestionMatch,
   personContextFacts,
   refundMatch,
+  regulatedDenied,
   regulatedMatch,
   SEND_NOTHING,
   stressMatch,
@@ -251,13 +252,18 @@ async function readRoute(
     if (belts.regulated) raised.add('regulated');
     if (money.moneyRaised && !money.moneyToQuoting && !money.moneyToService) raised.add('money');
     const stressUnsaid = stressUnsaidNet(ctx, out.exception);
-    if (out.exception && out.exception !== 'money' && !stressUnsaid) raised.add(out.exception);
+    // The customer said in so many words that it is not gas ("not the boiler or anything gas"): the
+    // model's reading of regulated work gives way to it (the sweep's s030, told twice we don't do gas).
+    const gasDenied = regulatedDenied(turn.body);
+    const kept = (e: Exception) => !(e === 'regulated' && gasDenied);
+    if (out.exception && out.exception !== 'money' && !stressUnsaid && kept(out.exception))
+      raised.add(out.exception);
     raiseFeelings(ctx, families, raised);
     // A complaint-family reading or belt already names which of the three it is; the intent alone says only "one of them".
     const familyNamed = !!families.modelFamily || !!families.beltFamily;
     for (const a of asks) {
       const e = FIXED_LINE_OF_INTENT[a.intent];
-      if (e && !(e === 'complaint' && familyNamed)) raised.add(e);
+      if (e && !(e === 'complaint' && familyNamed) && kept(e)) raised.add(e);
     }
   }
   const exceptions = sendNothing

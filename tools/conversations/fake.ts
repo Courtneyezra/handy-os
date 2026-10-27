@@ -29,6 +29,7 @@ import {
   type ModelClient,
 } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
+import { qualifiedStop } from '@handy-os/comms';
 import { RE_BUSINESS_CLAIM, isQuestion, regulatedMatch, sentencesOf } from '@handy-os/desk';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { metered } from '../v1/scripted-production';
@@ -61,18 +62,12 @@ export const FAKE_UNPLAYABLE: Record<string, string> = {
     'product: ruling 281\'s one follow-up 2 hours after our reply to a bare hello is not built (nothing sends "Hi, just checking in"), so the branch\'s turn 3 fails says_any "checking in" and asks_question',
   '115-web-form-lead':
     'product: nothing sends the approved web_enquiry_ack_context template on a web form lead (it is only defined in approved-templates.ts), so turn 1 gets no send: template_sent and call_offered fail',
-  '117-landlord-several-properties':
-    'harness: the offer notice to the fixture handyman is refused at the gate (his window is shut and the harness approves no handyman notice template), raising message_unsent cards on the quote turn that no_escalation counts',
   '129-call-request-in-hours':
     'product: a call asked for with no offer standing is never rung (ringNow runs only on an answer to a standing offer, packages/agents/src/desk.ts), so turn 1 call_placed fails; harness: its call-ended and missed-bridge events are not playable',
   '132-after-bens-call': 'harness: an inbound call answered by Ben is not playable',
   '133-missed-call': 'harness: a missed inbound call is not playable',
   '139-returning-open-quote':
     "product: a revision of a sent quote is not built: in the quoted state the lead agent has no update_brief or transition (packages/agents/src/turn/state-config.json), and beneath that the price writer refuses any draft under a version the handyman approved (draftAgentQuote, packages/quoting/src/price-writer.ts: one current version per quote), so ruling 243's revision, kept beside the payable original until Ben sends it, has nowhere to land; the handle is never recorded, no revised draft is made, and the runner's approval finds only the approved original (turn 3 errors; has_quote_link, quote_lines:2, names_handyman)",
-  '140-returning-completed-job':
-    "harness: as 117, the earlier job's history leaves the fixture handyman's window shut, so the offer notice on the quote turn is refused at the gate and its message_unsent card fails turn 3's no_escalation (the quote is drafted and promised on the stored postcode)",
-  '141-chases-the-quote':
-    "product: accepted work left unreviewed two office hours goes to Ben (accepted_offer_review, packages/orchestration/src/accepted-review.ts); the setup's draft is 3 hours old, so the card is raised on the turn and no_escalation fails",
   '142-question-about-sent-quote':
     'harness: the setup\'s deposit (£128.50) is not built (OpenCase in history.ts has no deposit, which is pricing.deposit_percent of the total, and £128.50 of £265.00 is no whole percent), so read_quote reads £80.00 and turn 3\'s says_any "£128.50" cannot pass',
 
@@ -111,11 +106,25 @@ export function caseReading(user: string, expect: TurnExpect | null = null) {
     /\b(?:seo|more leads|backlinks|we help (?:trades|businesses)|marketing services|google ranking)\b/i.test(
       message,
     );
+  // A first message on WhatsApp that names no job ("Can I speak to Ben please?", "Hello, is this
+  // Handy?") is one the live router reads unsure, at 0.3 to 0.6 (scoreboard 2, 27 Oct 2026): a
+  // question as unclear, anything else as a new enquiry, both below the floor. The router's own belt
+  // then decides whether it reaches the lead (ruling 238).
+  const words = message.trim();
+  const unsure =
+    !listed &&
+    /^Channel: whatsapp\./m.test(user) &&
+    !pitch &&
+    !complaint &&
+    !!words &&
+    words !== '[no words]' &&
+    !jobsIn(message).length;
+  const asked = unsure && isQuestion(words);
   return {
-    intent: pitch ? 'supplier_or_spam' : complaint ? 'complaint' : 'new_enquiry',
+    intent: pitch ? 'supplier_or_spam' : complaint ? 'complaint' : asked ? 'unclear' : 'new_enquiry',
     case_id: newJob || pitch ? null : (listed?.[1] ?? /^- (case:[^:\s]+):/m.exec(user)?.[1] ?? null),
     urgency: 'none',
-    confidence: 0.9,
+    confidence: asked ? 0.4 : unsure ? 0.6 : 0.9,
     entities: { job: null, location: null, when: null },
   };
 }
@@ -205,9 +214,15 @@ export function communicationReading(user: string, expect: TurnExpect | null) {
     /\b(?:stop (?:with )?(?:the |all )?(?:messag|text|contact|calling|email)\w*|stop (?:them all|all of them)|unsubscribe|leave me alone|delete (?:my number|everything|all (?:my|of my|you hold))|don'?t (?:message|text|contact) me)\b/i.test(
       source,
     );
-  // A stop the turn expects not recorded is an unsure one when it goes to Ben, else no stop at all.
+  // A stop the turn expects not recorded is an unsure one when it goes to Ben; one put off or made
+  // conditional ("for now", "until I've decided") reads as a stop, as a live model reads it, and the
+  // desk asks about it (ruling 277); else no stop at all.
   if (withdraws && kinds.has('not_opted_out'))
-    return kinds.has('escalates_to_ben') ? reading('all_contact', 0.6) : reading('none');
+    return kinds.has('escalates_to_ben')
+      ? reading('all_contact', 0.6)
+      : qualifiedStop(source)
+        ? reading('all_contact', 0.96)
+        : reading('none');
   if (withdraws) return reading('all_contact');
   if (
     /\b(?:can'?t(?: really)?,? (?:i'?m at work|talk|take calls|do calls)|no calls?|text only|only text|just text|rather (?:just )?text|happy to text|text is easier|happy to chat here|just message)\b/i.test(

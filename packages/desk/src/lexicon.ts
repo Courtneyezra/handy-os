@@ -21,7 +21,7 @@ export const RE_REGULATED =
  * still states it.
  */
 const RE_REGULATED_DENIED =
-  /\b(?:no|not|never|without|nothing to do with|\w+n['’]t)\s+(?:(?:an?|any|the|my|our|really|actually|even)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+|the\s+)?)*$/i;
+  /\b(?:no|not|never|without|nothing(?: to do with)?|\w+n['’]t)\s+(?:(?:an?|any|anything|the|my|our|really|actually|even)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+|anything\s+|the\s+)?)*$/i;
 
 /** The first regulated word the text states, a denied mention aside. */
 export function regulatedMatch(text: string): string | null {
@@ -33,6 +33,16 @@ export function regulatedMatch(text: string): string | null {
     if (!RE_REGULATED_DENIED.test(clause)) return m[0];
   }
   return null;
+}
+
+/**
+ * The customer says in so many words that it is not gas ("not the boiler or anything gas", "it's not
+ * a gas problem"): every regulated word in the text is denied and none is stated. The router's own
+ * reading of regulated work then gives way too, so the desk never tells them twice that we don't do
+ * gas work on a radiator valve (the sweep's s030).
+ */
+export function regulatedDenied(text: string): boolean {
+  return regulatedMatch(text) === null && new RegExp(RE_REGULATED.source, 'i').test(text);
 }
 
 /**
@@ -231,8 +241,23 @@ export const RE_STRESS = new RegExp(
   'i',
 );
 
+/**
+ * Phone calls the customer finds stressful ("I find phone calls a bit stressful", "calls stress me
+ * out", "I get anxious on the phone"): a wish to keep to text, never stress about the job (ruling 238;
+ * sweep s007 was held for Ben on it). Taken out before the stress words are read.
+ */
+const RE_CALL_STRESS = new RegExp(
+  [
+    String.raw`\b(?:(?:phone|telephone|video)\s+)?(?:calls?|calling|ringing|phoning|talking on the phone|speaking on the phone|the phone)\s+(?:(?:is|are|can be|gets?|always|really|just|honestly)\s+)*(?:(?:make|makes|get|gets|stress(?:es)?|give|gives)\s+me\s+)?(?:(?:a\s+)?(?:bit|little|tad|lot|so|very|really|quite|super|too)\s+)*(?:stress(?:ed|es|ful|ing)?(?: me)?(?: out)?|anxious|anxiety|panic(?:ky|ked)?|overwhelm(?:ed|ing)?)\b`,
+    String.raw`\b(?:find|found|finding)\s+(?:(?:phone|telephone)\s+)?(?:calls?|calling|ringing|phoning|the phone|talking on the phone)\s+(?:(?:a\s+)?(?:bit|little|tad|lot|so|very|really|quite|super|too)\s+)*(?:stress(?:ful|ing)|anxious|overwhelming)\b`,
+    String.raw`\b(?:stress(?:ed|ful)?|anxious|anxiety|panic(?:ky)?)\s+(?:(?:on|by|about|with|over|when (?:i'?m |i am )?on)\s+)(?:the\s+)?(?:phone|calls?|ringing)\b`,
+    String.raw`\b(?:phone|call)\s+anxiety\b`,
+  ].join('|'),
+  'gi',
+);
+
 export function stressMatch(text: string): string | null {
-  const m = RE_STRESS.exec(text);
+  const m = RE_STRESS.exec(text.replace(RE_CALL_STRESS, ' '));
   return m ? m[0] : null;
 }
 

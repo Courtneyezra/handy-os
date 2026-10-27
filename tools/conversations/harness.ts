@@ -71,7 +71,7 @@ import {
   type DeskWorkerDeps,
   type Worker,
 } from '@handy-os/worker';
-import type { Reply, TurnObservation } from './checks';
+import { operationalCard, type Reply, type TurnObservation } from './checks';
 import { historyStart, seedClient, seedHistory, WebForm, type SeedStep } from './history';
 import { PAGES_DIR, type Scenario, type Turn } from './scenario';
 
@@ -706,14 +706,15 @@ async function preparePlay(
   async function handedToBen(): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     if (!partyId) return out;
-    const rows = await database.admin<{ id: string; reason: string }>(
-      `select e.id, e.reason from exceptions e
+    const rows = await database.admin<{ id: string; reason: string; refusal: string | null }>(
+      `select e.id, e.reason, e.context->>'refusal' as refusal from exceptions e
         where e.business_id=$1 and e.reason <> 'call_task' and (
           e.conversation_id in (select id from conversations where business_id=$1 and party_id=$2)
           or e.job_id in (select id from jobs where business_id=$1 and customer_party_id=$2))`,
       [business.businessId, partyId],
     );
-    for (const r of rows) out.set(`card:${r.id}`, r.reason);
+    for (const r of rows)
+      out.set(`${operationalCard(r.reason, r.refusal) ? 'op' : 'card'}:${r.id}`, r.reason);
     const files = await database.admin<{
       record: {
         held?: { id: string; exception?: { kind?: string } | null }[];
@@ -744,6 +745,7 @@ async function preparePlay(
     const handed = [...(await handedToBen())].filter(([key]) => !before.has(key));
     const cards = handed.filter(([key]) => key.startsWith('card:')).map(([, label]) => label);
     const held = handed.filter(([key]) => key.startsWith('held:')).map(([, label]) => label);
+    const operational = handed.filter(([key]) => key.startsWith('op:')).map(([, label]) => label);
     // The call back booked on the turn (its reservation is a `callback_booked` card), by day.
     const [callback] = cards.includes('callback_booked')
       ? await database.admin<{ starts: string }>(
@@ -774,6 +776,7 @@ async function preparePlay(
         deskRuns,
         routedToHandyman: routedOn,
         cards,
+        operational,
         held,
         callsPlaced,
         linksRead: links,
@@ -912,6 +915,7 @@ async function preparePlay(
       deskRuns,
       routedToHandyman: routedOn,
       cards,
+      operational,
       held: [...held, ...heldForJob.map(() => 'turn.held_for_job'), ...joined.map(() => 'escalation.joined')],
       callsPlaced,
       linksRead: links,

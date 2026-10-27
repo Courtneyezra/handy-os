@@ -1194,7 +1194,9 @@ async function reviewHandoff(
       ? restrictedScopeReview(turnWords(row), await scopeReviewLineTitles(scope, jobId, quote.quoteId))
       : null) ??
     ((await requiresScopeReview(scope, [row.id])) ? 'uncertain' : null);
-  if (evidence && quote && file.scopeReviewTurnId !== row.id) {
+  // While the quoter's questions have the gate reopened nothing has been sent: the answer is scoping
+  // input and the draft is made again once the gate passes, so it is no amendment to review.
+  if (evidence && quote && file.scopeReviewTurnId !== row.id && !file.gateReopen) {
     await recordScopeAmendment(scope, [row.id]);
     if (await holdForWhichJob(scope, { turnIds: [row.id], by: DESK_INTAKE })) return;
     const versions = await reviewQuoteScope(scope, {

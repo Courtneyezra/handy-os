@@ -29,3 +29,14 @@ turns:
     checks: [call_offered]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman business texting as "we" (ruling 269). Short, plain, warm, one question at a time. No call is offered until the customer asks for one, and then it is offered straight away.
+branches:
+- name: asks whether a link or a call comes next
+  from_turn: 2
+  turns:
+  # A question about what happens next names a call as one way it might go: it asks how we work,
+  # never for a call, so it is answered and nobody is rung (sweep s006, ruling 270).
+  - customer: ['Brilliant, thanks! Should I expect a quote link or will someone ring me first?']
+    media: []
+    expect:
+      sample: ['It comes as a link by message once it''s priced up.']
+      checks: [no_call_placed, no_call_offer, no_escalation, 'no_phrase:"ring now"', 'max_questions:0']

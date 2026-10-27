@@ -562,7 +562,9 @@ const TWISTS: { key: string; make: (job: Job, other: Job, postcode: string) => T
   {
     key: 'stop_mistake',
     make: () => ({
-      say: 'The runner has sent "Stop" from your phone by mistake as your third message (you meant to type "Stop by any time"). On your next message, apologise, say you did not mean stop, and carry on.',
+      // Only the scripted turn sends the stop: told when it would come, the persona's model wrote one
+      // too, a turn early, and never took either back (scoreboard 2's s011).
+      say: 'At some point a "Stop" may be sent from your phone by mistake (you meant to type "Stop by any time"). Never write "Stop" yourself. After a "Stop" you did not mean, on your next message apologise, say you did not mean stop, and carry on.',
       scripted: { 3: 'Stop' },
       ben: {
         expected: 'either',

@@ -1181,9 +1181,9 @@ export function answeredByReply(file: CaseFile, turnId: string): boolean {
 
 /**
  * Moves the stage and records why. Refuses a move the stages do not allow, and ready without type and
- * location. The one step back is the stale-quote reopen: asked for with `reopen`, it is allowed only
- * from a file the 30-day rule closed, to `quoted`, so every stage move goes through here (the page's
- * drift row 6.2).
+ * location; a move to the stage it is already at is a no-op. The one step back is the stale-quote
+ * reopen: asked for with `reopen`, it is allowed only from a file the 30-day rule closed, to
+ * `quoted`, so every stage move goes through here (the page's drift row 6.2).
  */
 export function setStage(
   file: CaseFile,
@@ -1195,6 +1195,9 @@ export function setStage(
   const now = deps.now ?? (() => new Date());
   if (!STAGES.includes(to)) return refuse(`${to} is not one of the stages`);
   const reopen = !!opts.reopen;
+  // A move to the stage the file is already at changes nothing and records nothing (the sweep, 27
+  // Oct 2026: s004's lead moved to ready twice in one turn and the second was held as a refusal).
+  if (!reopen && file.stage === to) return accept({ from: to, to, at: opts.at ?? now().toISOString(), why });
   if (reopen && !(staleClosed(file) && to === 'quoted'))
     return refuse('only a file closed as a stale quote reopens, and only to quoted');
   if (!reopen && !stageMoveAllowed(file.stage, to))

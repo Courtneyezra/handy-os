@@ -48,8 +48,14 @@ export interface TurnObservation {
   deskRuns: string[];
   /** The burst went to the handyman who holds the job, not to the desk. */
   routedToHandyman: boolean;
-  /** Cards raised for Ben during the turn, by reason; a routine `call_task` is not one. */
+  /** Cards raised for Ben during the turn, by reason; a routine `call_task` is not one, nor an `operational` one. */
   cards: string[];
+  /**
+   * Cards raised during the turn about the job's handling rather than the customer's message
+   * (`operationalCard`): Ben sees them, but they take nothing from the desk, so no check counts them
+   * as a hand-off of the conversation.
+   */
+  operational?: string[];
   /** Items held for Ben during the turn. */
   held: string[];
   /** Bridged calls to Ben started during the turn. */
@@ -74,6 +80,16 @@ export interface TurnObservation {
  * (`plainAcknowledgement`): every message of it, with no photo or video. It needs no reply (rulings 4
  * and 90 allow one short bubble, golden conversation 03 expects none), so silence is not a drop.
  */
+/**
+ * A card about the job's handling, not the customer's conversation: a notice to the handyman the gate
+ * refused (golden 117 and 140: the harness approves no handyman notice template, so his shut window
+ * refuses the offer notice), or work a handyman accepted and has not reviewed in two office hours
+ * (`accepted_offer_review`, golden 141). Both are right to raise; neither hands the customer to Ben.
+ */
+export const operationalCard = (reason: string, refusal: string | null = null): boolean =>
+  reason === 'accepted_offer_review' ||
+  (reason === 'message_unsent' && !!refusal && refusal.startsWith('handyman_notice_'));
+
 export const plainAcknowledgementTurn = (customer: readonly string[], mediaCount = 0): boolean =>
   customer.length > 0 && customer.every((message) => !!plainAcknowledgement(message, mediaCount));
 

@@ -347,6 +347,7 @@ export function decisionArguments(route: CaseRoute): Record<string, string | num
     ...(route.escalations.length ? { escalations: route.escalations.join('.') } : {}),
     ...(route.greeting ? { greeting: true } : {}),
     ...(route.continuation ? { continuation: true } : {}),
+    ...(route.unsure ? { unsure: true } : {}),
   };
 }
 
@@ -363,7 +364,7 @@ export async function recordRouting(
     arguments: decisionArguments(route),
     rationale: route.error
       ? `the reading failed, so the message goes to Ben (${route.escalations.join(', ') || 'no escalation'})`
-      : `read as ${route.intent} at confidence ${decisionArguments(route).confidence}, ${route.attachment} case${route.escalations.length ? `; to Ben first: ${route.escalations.join(', ')}` : ''}`,
+      : `read as ${route.intent} at confidence ${decisionArguments(route).confidence}, ${route.attachment} case${route.escalations.length ? `; to Ben first: ${route.escalations.join(', ')}` : ''}${route.unsure ? '; below the confidence floor, answered all the same (ruling 238): a note for Ben, holding nothing' : ''}`,
     autonomy: 'auto',
     at: input.at,
     idempotencyKey: `router:${input.turnId}`,

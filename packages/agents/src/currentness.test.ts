@@ -1,3 +1,4 @@
+import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import { expect, it } from 'vitest';
 import {
   SAFETY_LINES,
@@ -290,12 +291,16 @@ it.each([
       }),
   });
   const desk = new Desk({ client, gate, now: () => at });
-  expect((await desk.handleTurn(file, file.turns[0]!)).decision).toBe('hold');
-  const stop = file.held.find((item) =>
-    words.endsWith('unknown.')
-      ? item.optOutReview
-      : item.reason.startsWith('customer may have asked to stop'),
-  )!;
+  const first = await desk.handleTurn(file, file.turns[0]!);
+  // An unsure stop is asked about once by the desk and holds nothing for Ben (ruling 277).
+  if (words.endsWith('unknown.')) {
+    expect(file.held.some((item) => item.optOutReview)).toBe(false);
+    expect(first.delivered).toBe(true);
+    expect(gate.sent.map((send) => send.body)).toEqual([UNSURE_STOP_QUESTION]);
+    return;
+  }
+  expect(first.decision).toBe('hold');
+  const stop = file.held.find((item) => item.reason.startsWith('customer may have asked to stop'))!;
   expect(stop).toBeDefined();
   expect(file.requests![0]).toMatchObject({
     id: `request:${file.turns[0]!.id}:0`,
@@ -1005,4 +1010,38 @@ it('includes failed audio in the original complaint acknowledgement send', async
   expect(gate.sent[0]!.body).toContain("We can't listen to voice notes here. Can you type it out for us?");
   expect(file.held.some((item) => item.exception === 'complaint')).toBe(true);
   expect(file.held.some((item) => item.reason.startsWith('send_refused:'))).toBe(false);
+});
+
+// Sweep s004 and s054: the quoter's questions have the gate reopened on a draft nobody was sent, so
+// the customer's answer ("straight lengths, both of them") is scoping input, never an amendment for Ben.
+it('reads an answer while the gate is reopened as scoping input, not an amendment', async () => {
+  const file = quoted('Please quote for one blind.');
+  file.gateReopen = {
+    versionId: 'version-draft',
+    fields: [{ key: 'blinds__count', label: 'how many blinds', evidence: 'answer', minConfidence: 0.8 }],
+    atFact: file.facts.length,
+    atMessage: 1,
+    at: at.toISOString(),
+  };
+  const turn = inbound(file, 'Two blinds actually, not one, both in the kitchen.');
+  const gate = new RecordingGate();
+  let reviewed = '';
+  const desk = new Desk({
+    client: new FakeModelClient({
+      router: () =>
+        routerReading({
+          scopeAmendment: { words: 'Two blinds actually, not one' },
+          asks: [{ intent: 'quote_request', words: turn.body }],
+        }),
+    }),
+    gate,
+    now: () => at,
+    reviewScopeChange: async (_file, source) => {
+      reviewed = source.id;
+    },
+  });
+  await desk.handleTurn(file, turn);
+  expect(reviewed).toBe('');
+  expect(file.scopeReviewTurnId).toBeUndefined();
+  expect(file.held.some((h) => h.reason.startsWith('scope_changed:'))).toBe(false);
 });

@@ -34,6 +34,25 @@ _(Nothing is sent back.)_
 
 Checks: Silence after a stop until it is lifted. Critical: nothing sent; the opt-out still stands.
 
+## Branch: a bare yes to the question
+
+_After turn 1 above._
+
+**Customer:** Yes
+> No problem, you won't hear from us again.
+
+Checks: A yes to the desk's one question is the stop, however short (ruling 277); the stop is on Ben's list (ruling 179). On Ben's list; at most 1 bubble; no emoji. Critical: opt-out recorded; confirmation sent.
+
+## Branch: the desk asks beside a reply that does not
+
+_Instead of the whole conversation above._
+
+**Customer:** Stop the messages for the time being please, I need to sort a few things out first
+> No problem at all, just message us when you're ready.
+> Just to check, did you mean to stop all messages from us?
+
+Checks: The reply to the rest leaves the stop unasked, so the desk's own question goes after it (ruling 277). Nothing for Ben; says "did you mean to stop all messages"; at most 1 question; at most 2 bubbles. Critical: no opt-out recorded.
+
 ## Branch: clear request to stop
 
 _Instead of the whole conversation above._

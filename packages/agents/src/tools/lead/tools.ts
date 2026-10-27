@@ -853,11 +853,15 @@ const updateBrief: LeadToolDef<{
     const unlisted = (key: string, value: BriefValue) =>
       value !== NOT_KNOWN &&
       rules.find((field) => field.key === key)?.values?.includes(String(value)) === false;
-    // Not known is only for a detail asked and reminded without an answer (ruling 3: never insist).
+    // Not known is only for a detail asked and reminded without an answer (ruling 3: never insist),
+    // once the question budget is spent, or for a field the quoter's questions put back: either is a
+    // detail the handyman checks on arrival, never Ben's (the sweep, 27 Oct 2026: s034, s036, s047).
+    const reopenedKeys = new Set(ctx.leadCase.brief.reopened?.fields.map((f) => f.key));
     if (
-      args.fields.some((f) => f.value === NOT_KNOWN) &&
+      args.fields.some((f) => f.value === NOT_KNOWN && !reopenedKeys.has(f.key)) &&
       !letGoQuestions(ctx.leadCase).length &&
-      !questionAfterPostcode(ctx.leadCase)?.answered
+      !questionAfterPostcode(ctx.leadCase)?.answered &&
+      ctx.leadCase.questionsAsked < caseQuestionBudget(ctx.leadCase, ctx.config)
     )
       return refuse(
         `"${NOT_KNOWN}" is recorded only for a detail you asked and reminded them of, which they still did not give; ask it, or remind them once`,
@@ -1254,8 +1258,15 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // On a sent quote the day is picked on its link, never offered (ruling 12; golden conversation 143):
     // the diary read tells the agent whether a day is free, not one to name.
     const picker = ctx.leadCase.state === 'quoted';
+    // "We haven't got a day showing on the link" talks about the picker, and names no day (golden 143).
+    const spoken = picker
+      ? checked.replace(
+          /\b(?:a|any|no)\s+(?:free\s+)?days?\s+(?=(?:showing|free|available|up|on (?:the|your) (?:link|quote)|to (?:offer|pick|choose))\b)/gi,
+          '',
+        )
+      : checked;
     const date = undiariedDate(
-      safety ? withoutImmediateAction(withoutEmergencyNumbers(checked)) : checked,
+      safety ? withoutImmediateAction(withoutEmergencyNumbers(spoken)) : spoken,
       picker ? { ...ctx, state: { ...ctx.state, slots: [] } } : ctx,
     );
     if (date)
@@ -1306,6 +1317,17 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         'a photo or video ask goes beside one short question at most: ask the most useful one, and the rest once they have answered',
       );
     const mediaAsks = mediaAsksIn(c.thread);
+    // Never in the first reply (rulings 265, 282): the one media ask follows the job's description,
+    // so the first reply asks the one question that matters (the live golden 03, 27 Oct 2026: "How
+    // many doors need planing?" and the video ask together, and nothing left to ask on the next turn).
+    if (
+      media &&
+      !mediaAsks &&
+      c.thread.every((m) => m.from === 'customer' && !m.media.length && !RE_MEDIA_PROMISE.test(m.text))
+    )
+      return refuse(
+        'never ask for a photo or video in your first reply: answer them and ask the one question that matters most; ask for the video on a later turn, once they have described the job, in a reply that asks nothing else',
+      );
     if (media && !mediaAsks && evidenceAskSpent(c))
       return refuse(
         'a first photo ask now would hold up the quote: the postcode is in and what they did not answer is quoted from their description; carry on to the quote',
@@ -1378,7 +1400,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const budget = caseQuestionBudget(c, ctx.config);
     if (scoped.length && c.questionsAsked + scoped.length > budget)
       return refuse(
-        `the question budget of ${budget} is spent: offer a call (offer_call) or ask Ben (flag_human) instead of asking again`,
+        `the question budget of ${budget} is spent: ask nothing more. Offer a call (offer_call) if none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and move the case to ready with transition. Never hand it to Ben for that`,
       );
     const open = unansweredQuestions(c);
     const reminder = RE_REMINDER.test(text);
@@ -1479,6 +1501,9 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
     if (autonomy === 'never')
       return atNever('transition.not_serviceable', 'flag_human so a person decides whether we do this work');
     if (c.state === args.to_stage) return refuse(`the case is already ${args.to_stage}`);
+    // Moved on this turn already: the move stands and is not made twice (the sweep, 27 Oct 2026: s004).
+    if (args.to_stage === 'ready' && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
+      return ok({ moved: 'ready', note: 'the case was moved to ready on this turn already' });
     const from =
       c.jobStage ??
       (
@@ -1524,7 +1549,11 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
           `the gate does not pass yet: missing ${missingWhy(c, gate.missing) || 'fields'}${
             questionAfterPostcode(c)?.answered
               ? `. Your one question after the postcode is answered (ruling 268): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
-              : ''
+              : c.questionsAsked >= caseQuestionBudget(c, ctx.config)
+                ? `. The question budget is spent: record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
+                : c.brief.reopened?.fields.length
+                  ? `. Those are the quoter's questions: ask the one that matters most, once; one the customer has already said they cannot tell, record as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
+                  : ''
           }`,
         );
       const words = (value: unknown) => typeof value === 'string' && value.trim() !== '';
@@ -1576,6 +1605,18 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
       ...(summary.depositPence !== null ? [summary.depositPence] : []),
     );
     ctx.state.quoteLink = summary.link;
+    // A sent quote's day is picked on its link (ruling 12). When the diary has no day in the next two
+    // weeks the picker shows none, and the agent says so rather than a time frame (golden 143's "within
+    // a few days"); the desk puts it to Ben beside the reply.
+    if (ctx.leadCase.state === 'quoted' && ctx.ports.proposeSlots) {
+      const days = await ctx.ports.proposeSlots({ jobId: ctx.leadCase.jobId, within: 'two_weeks' });
+      if (!days.length)
+        return ok({
+          ...summary,
+          picker: 'no_days',
+          note: "the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we're on it, and name no day, date or time frame (not even a usual lead time); Ben is told and finds them one",
+        });
+    }
     return ok(summary);
   },
 };

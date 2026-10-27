@@ -550,17 +550,29 @@ describe('routing a message to a case', () => {
     ]);
   });
 
-  it("a reading below the business's confidence floor goes to Ben; the floor is the business's setting", async () => {
+  // Ruling 238: a low reading is not one of the four things held for Ben. A customer's WhatsApp
+  // message below the floor goes to the desk all the same, the reading noted on the routing record.
+  it("a reading below the business's confidence floor is answered and noted for Ben, never held; the floor is the business's setting", async () => {
     const client = models(() => reading({ confidence: 0.75 }));
     const unsure = await writesIn(mobile(), 'need a man for a thing');
     await workDeskQueue(t.db, business, worker(client));
     const held = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, unsure.partyId)))!;
     expect(held.file.held.map((item) => item.reason)).toEqual([]);
+    expect((await routingOf(unsure.turnId))[0]!.payload.arguments).not.toHaveProperty('unsure');
     await setting(ROUTER_LOW_CONFIDENCE_SETTING, 0.8);
-    const below = await writesIn(mobile(), 'need a man for a thing');
+    const phone = mobile();
+    const below = await writesIn(phone, 'need a man for a thing');
     await workDeskQueue(t.db, business, worker(client));
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, below.partyId)))!;
-    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: low_confidence']);
+    expect(stored.file.held.map((item) => item.reason)).toEqual([]);
+    expect(sentTo(phone).map((m) => m.body)).not.toContain(DEFAULT_FIXED_LINES.escalation_ack);
+    const [decided] = await routingOf(below.turnId);
+    expect(decided!.payload.arguments).toMatchObject({ toHuman: false, escalated: false, unsure: true });
+    expect(decided!.rationale).toMatch(/below the confidence floor, answered all the same \(ruling 238\)/);
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(cards.filter((e) => e.conversationId === below.conversationId && e.kind === 'escalation')).toEqual(
+      [],
+    );
   });
 
   // The live reading the local messaging bench recorded (22 Oct 2026): a bare "Hi" read as unclear

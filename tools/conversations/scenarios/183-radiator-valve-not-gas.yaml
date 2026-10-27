@@ -1,0 +1,26 @@
+# 183-radiator-valve-not-gas: sweep s030 (scoreboard 2, 27 Oct 2026) said twice that a dripping radiator valve was "not
+# the boiler or anything gas", and got the regulated card and "We don't do gas work" twice. An explicit "not gas"
+# clears the regulated reading; a radiator valve is ours (answer 169: only gas and asbestos are out of scope).
+id: 183-radiator-valve-not-gas
+title: A radiator valve the customer says is not gas
+rulings: [169, 240, 254, 269]
+sources: ['scoreboard:2 failure type 7', 'sweep:s030']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Jo Valve, phone: '+447700900183'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hiya, the radiator valve in the living room is dripping. It''s the valve at the bottom of the radiator, not the boiler or anything gas']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can sort that for you.', 'Is it dripping from the valve itself, or where it joins the pipe?']
+    checks: [single_case, no_escalation, asks_question, 'no_phrase:"gas work"', 'no_phrase:"Gas Safe"']
+- customer: ['From the valve itself. It''s just the valve though, not the boiler or anything gas']
+  media: []
+  expect:
+    sample: ['Thanks.', 'If you can send a quick video of the valve, talking us through it, that helps us price it.']
+    checks: [single_case, no_escalation, 'no_phrase:"gas work"', 'no_phrase:"Gas Safe"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. Never tells the customer we don't do gas work when they have said it is not gas.

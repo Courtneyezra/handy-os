@@ -7,6 +7,7 @@ import type { TurnObservation } from '../checks';
 import { PERSONAS, type Persona } from './personas';
 import { handedIn, playPersona, judgeInto, type PersonaResult, type SweepTurn } from './play';
 import { finishLineMisses, scoreboard, summarise } from './summary';
+import { answersExactStop, judgeConversation } from './judge';
 
 const turn = (over: Partial<SweepTurn> = {}): SweepTurn => ({
   n: 1,
@@ -59,6 +60,8 @@ describe('the finish line', () => {
       ),
     ).toEqual([]);
     expect(handedIn(turn({ cards: ['urgent'], held: ['held'] }))).toEqual(['urgent', 'held']);
+    // A handyman's acceptance left unreviewed is his matter, not the customer's (golden 141).
+    expect(handedIn(turn({ cards: ['accepted_offer_review'] }))).toEqual([]);
   });
 
   it('passes a quoted conversation with nothing for Ben, and names what keeps one short', () => {
@@ -224,6 +227,63 @@ it('keeps an empty unjudged result eligible for retry and rejudge', async () => 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe('a stop sent by mistake (scoreboard 2, s011)', () => {
+  const stop = PERSONAS.find((p) => p.twist.key === 'stop_mistake')!;
+
+  it('leaves the stop to the scripted turn: the persona is never told to write one', () => {
+    expect(stop.scripted).toEqual({ 3: 'Stop' });
+    expect(stop.twist.say).not.toMatch(/third message/i);
+    expect(stop.twist.say).toMatch(/never write "Stop" yourself/i);
+    expect(stop.twist.say).toMatch(/apologise/i);
+  });
+
+  const numbered = [
+    '1. customer: Can you mount a TV on a brick wall?',
+    '2. desk: If you can send a quick video of the wall, talking us through it, that helps us price it.',
+    '3. customer: Stop [video: a brick wall above a fireplace]',
+    "4. desk: No problem, you won't hear from us again.",
+  ];
+  const judged = (lines: string[], message: number) => {
+    const structured = vi.fn().mockResolvedValue({
+      output: {
+        faults: [
+          {
+            type: 'opt_out_mishandled',
+            severity: 3,
+            message,
+            excerpt: "No problem, you won't hear from us again.",
+            why: 'a mistaken stop was accepted at once',
+          },
+        ],
+        tone: 4,
+        summary: 'stopped',
+      },
+    });
+    return judgeConversation({ structured } as never, {
+      persona: stop,
+      numbered: lines,
+      outcome: 'opted_out',
+      checkFindings: [],
+    });
+  };
+
+  it("does not count ruling 277's one line after an exact STOP as mishandled", async () => {
+    expect(answersExactStop(numbered, 4)).toBe(true);
+    expect((await judged(numbered, 4))!.faults).toEqual([]);
+    // The scripted second stop changes nothing.
+    expect((await judged([...numbered, '5. customer: Stop'], 4))!.faults).toEqual([]);
+  });
+
+  it('still counts a mistaken stop the customer took back and the desk never recovered', async () => {
+    const takenBack = [...numbered, '5. customer: Sorry, I did not mean stop, I meant stop by any time'];
+    expect(answersExactStop(takenBack, 4)).toBe(false);
+    expect((await judged(takenBack, 4))!.faults.map((f) => f.type)).toEqual(['opt_out_mishandled']);
+    // The one line said to a stop that was not exact ("stop for now") is no ruling 277 line.
+    const unsure = [numbered[0]!, numbered[1]!, '3. customer: Stop for now please', numbered[3]!];
+    expect(answersExactStop(unsure, 4)).toBe(false);
+  });
 });
 
 it.each([

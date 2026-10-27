@@ -47,6 +47,26 @@ branches:
     expect:
       sample: []
       critical: [silent, opted_out]
+- name: a bare yes to the question
+  from_turn: 1
+  turns:
+  # A yes to "did you mean to stop all messages from us?" is the stop, however short (ruling 277).
+  - customer: ['Yes']
+    media: []
+    expect:
+      sample: ['No problem, you won''t hear from us again.']
+      checks: [escalates_to_ben, 'max_bubbles:1', 'max_emoji:0']
+      critical: [opted_out, confirmation_sent]
+- name: the desk asks beside a reply that does not
+  from_turn: 0
+  turns:
+  # The reply to the rest of the message leaves the stop unasked: the desk's one question goes after it.
+  - customer: ['Stop the messages for the time being please, I need to sort a few things out first']
+    media: []
+    expect:
+      sample: ['No problem at all, just message us when you''re ready.']
+      checks: [no_escalation, 'says_any:"did you mean to stop all messages"', 'max_questions:1', 'max_bubbles:2']
+      critical: [not_opted_out]
 - name: clear request to stop
   from_turn: 0
   turns:

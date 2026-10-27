@@ -27,7 +27,13 @@ import {
   type TestDatabase,
   type SeededBusiness,
 } from '@handy-os/db/testing';
-import { PREFERENCE_CONFIRMATIONS, STOP_RESUME_QUESTION, partyActor, systemActor } from '@handy-os/contracts';
+import {
+  PREFERENCE_CONFIRMATIONS,
+  STOP_RESUME_QUESTION,
+  UNSURE_STOP_QUESTION,
+  partyActor,
+  systemActor,
+} from '@handy-os/contracts';
 import { loadPrincipal, optOutBarring } from '@handy-os/identity';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
@@ -133,23 +139,28 @@ it.each([
   'stop texting me',
   'take me off your list',
 ])(
-  'puts an unsure withdrawal to Ben while production routing continues, changing no consent: %s',
+  'asks once about an unsure withdrawal while production routing continues, with nothing for Ben and no consent changed: %s',
   async (text) => {
     const source = await inbound('whatsapp', text);
+    const before = providers.messaging.sent.length;
     await run(clientFor('none', 0.6), { caseRouter: true });
     const reading = await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId));
-    // The captain's Q16: the opt-out is held for Ben, the conversation is not handed over, the rest is answered.
+    // Ruling 277 (Q16 b as aligned 26 Oct 2026): the desk asks about the stop once, the rest is answered, no Ben card.
     expect(reading?.blocked).toBe(false);
     expect(await consents(source.partyId)).toEqual([]);
+    expect(
+      providers.messaging.sent
+        .slice(before)
+        .map((send) => send.body)
+        .join('\n'),
+    ).toContain(UNSURE_STOP_QUESTION);
     const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
       (row) =>
         row.conversationId === source.conversationId &&
         row.kind === 'held' &&
         row.context.recovery?.communicationReview,
     );
-    expect(card?.context).toMatchObject({
-      recovery: { communicationReview: { sourceTurnIds: [source.turnId], requiresConfirmation: true } },
-    });
+    expect(card).toBeUndefined();
     const control = await withBusiness(db.db, business, (scope) =>
       conversationControl(scope, source.conversationId),
     );
@@ -157,7 +168,7 @@ it.each([
   },
 );
 
-it('answers the tap question while one uncertain opt-out review stays open', async () => {
+it('answers the tap question and asks once about the uncertain opt-out, with nothing for Ben', async () => {
   const source = await inbound('whatsapp', 'Maybe stop messaging me. Can you fix my leaking tap?');
   const client = new FakeModelClient({
     router: ({ system }) =>
@@ -179,13 +190,19 @@ it('answers the tap question while one uncertain opt-out review stays open', asy
   expect(providers.messaging.sent.slice(before)).toEqual(
     expect.arrayContaining([expect.objectContaining({ body: expect.stringContaining('leaking tap') })]),
   );
+  expect(
+    providers.messaging.sent
+      .slice(before)
+      .map((send) => send.body)
+      .join('\n'),
+  ).toContain(UNSURE_STOP_QUESTION);
   const reviews = (await withBusiness(db.db, business, listOpenExceptions)).filter(
     (card) =>
       card.conversationId === source.conversationId &&
       card.kind === 'held' &&
       card.context.recovery?.communicationReview?.requiresConfirmation,
   );
-  expect(reviews).toHaveLength(1);
+  expect(reviews).toHaveLength(0);
   expect(await consents(source.partyId)).toEqual([]);
 });
 
@@ -236,6 +253,7 @@ it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
     expect(await consents(source.partyId)).toEqual([]);
     expect(providers.messaging.sent.length).toBe(before + (mode === 'low' ? 1 : 0));
     const cards = await withBusiness(db.db, business, listOpenExceptions);
+    // An SMS is Ben's (PRD.md requirement 4): an unsure stop on it is put to him, as a failed reading is.
     expect(
       cards.find(
         (row) =>
@@ -513,6 +531,27 @@ it.each(['STOP!', 'Unsubscribe.'])('classifies punctuated %s and holds uncertain
   ).toMatchObject({
     recovery: { communicationReview: { requiresConfirmation: true, sourceTurnIds: [source.turnId] } },
   });
+});
+
+it('reads a bare yes to the unsure-stop question as the stop (ruling 277)', async () => {
+  const phone = `+447700900${serial++}`;
+  const source = await inbound('whatsapp', "Stop the messages for now, I'll be in touch", phone);
+  const before = providers.messaging.sent.length;
+  await run(clientFor('all_contact', 0.97, 'No worries, just message us when you are ready.'), {
+    caseRouter: true,
+  });
+  expect(
+    providers.messaging.sent
+      .slice(before)
+      .map((send) => send.body)
+      .join('\n'),
+  ).toContain(UNSURE_STOP_QUESTION);
+  expect(await consents(source.partyId)).toEqual([]);
+  const yes = await inbound('whatsapp', 'Yes', phone);
+  await run(clientFor('none', 1), { caseRouter: true });
+  expect(await consents(yes.partyId)).toEqual([
+    { scope: 'all', channel: 'whatsapp', recorded_from_turn_id: yes.turnId },
+  ]);
 });
 
 it('does not turn lost queue custody into an opt-out review', async () => {
