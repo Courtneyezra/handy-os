@@ -381,7 +381,8 @@ fake webhook; they add no checkout writer. The payment door sends the approved q
 outbound gate, reports `quote: sent` only once that link reached the customer, reads `accepted` and
 `booked` from the customer's quote page, and refuses a checkpoint it cannot observe, such as `forBen`
 or `recordedOnJob`. `quote-to-booking` covers the quote link, the deposit and the booking; its date
-change is covered by `date-change`, including the free move, the £15 invoice fee inside 24 hours (rulings 136, 230), and the assigned handyman notice (252).
+change is covered by `date-change`: the request reaches the assigned handyman, the desk stays
+silent, nothing goes to Ben, and the booking stands (rulings 274, 275).
 The offer-chain journey lets the first offer time out on the door's clock before the next handyman
 declines, so both the timed path and the refusal are played.
 

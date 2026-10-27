@@ -665,7 +665,9 @@ and is counted ("1 of 2"). It does not appear beside the first.
   Contact returns to the desk unless another live job or Ben still holds it.
   Stale AI replies and released handymen's messages cannot leave after transfer, including delayed
   SMS fallback. Pending call callbacks recheck ownership before disclosure or connection.
-  The desk may still send the deterministic diary picker for a booked job's date change.
+  A booked job’s date-change request goes quietly to the assigned handyman; the desk sends no picker reply.
+  An unconditional cancellation also raises a non-blocking refund card for Ben; a conditional
+  cancellation or cancellation with rescheduling raises a booking-change card instead.
 - **Shown.** Her name and the job. A banner that says which number she sees and that the thread is kept
   on the job. The thread, including messages the desk sent. Presets: On my way, Running late, Arrived,
   Need access. A composer. Call.
@@ -1014,8 +1016,10 @@ including its variables, retain their punctuation.
 - A stop gets one line, "No problem, you won't hear from us again.", once, and then silence (journey
   `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026), but for one question: when the customer
   writes again after it (a bare "Thanks" or "Ok" is not writing again), they are asked once per stop,
-  "No problem. Do you want to keep hearing from us about your job? Reply YES if so." A clear yes in
-  their next message, read in code, lifts the stop, recorded on the contact with the reason
+  unless that stop already confirmed an unsure-stop question,
+  "No problem. Do you want to keep hearing from us about your job? Reply YES if so." An affirmative
+  answer containing only the closed consent vocabulary, with no question or deferred permission,
+  lifts the stop ([the reader](packages/comms/src/opt-out-detect.ts)), recorded on the contact with the reason
   `customer_asked_to_resume`, and that message is answered as normal; anything else leaves the stop,
   and nothing more is sent (ruling 277). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
@@ -1055,7 +1059,8 @@ including its variables, retain their punctuation.
 - By default, a call only where it helps (ruling 270, superseding 266's offer on every enquiry): the lead agent
   offers a call for several jobs, a job hard to judge from a description and photos, work likely
   over the configured threshold, or a customer struggling to explain; a small, clear single job gets no offer and
-  goes straight to the photo ask. Several jobs on the brief make the offer due; for one job it is
+  goes straight to the media ask described in the
+  [lead-agent guide](packages/agents/README.md#the-quote-agent-wp5). Several jobs on the brief make the offer due; for one job it is
   the agent's judgement. When offered, it comes once the customer has described every job they want
   done and is not still listing more, never on the first reply to an enquiry (rulings 250, 258). A
   customer request uses the existing call-offer and callback path; it does not bypass the
@@ -1072,7 +1077,8 @@ including its variables, retain their punctuation.
   customer to type it out, with no call offer.
   Callback replies are clock times, never menu positions: “3” and “3pm” request 3pm.
   Times must match one availability-resolver candidate; an unavailable time reaches the human
-  callback queue. A time without a day can match only today; a future callback needs a customer-selected day.
+  callback queue. A time answering the next-working-morning offer is matched against that morning.
+  Otherwise, a time without a day can match only today; a future callback needs a customer-selected day.
   A confirmed booking can name its time.
   Call offers and their nudge ask only about a call, without a photos alternative.
   The reply is read as ring now, later, at a stated time, declined, or not an answer. An agreement

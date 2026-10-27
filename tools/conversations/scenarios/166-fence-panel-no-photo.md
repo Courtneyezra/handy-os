@@ -23,7 +23,7 @@ Checks: asks a question; no call offer; no postcode ask.
 > Lovely, thanks.
 > If you can send a quick video of the posts either side of the gap, talking us through it, that helps us price it.
 
-Checks: One small clear job gets no call offer (ruling 270), so the photo ask comes now; no postcode
+Checks: One small clear job gets no call offer (ruling 270), so the video ask comes now; no postcode
 ask.
 
 **Customer:** no id just like a price if possible?

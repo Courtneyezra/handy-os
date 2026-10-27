@@ -18,7 +18,7 @@ set the captain reviewed on 23 Oct 2026, numbered 100 on from their drafts (draf
 whose expected words wait on an open captain question carry `pending_captain` and are reported but
 not played. 159 and 160 are a customer sending a product link, served from an invented page in
 `fixtures/pages/` (`setup.pages`); 161 names a product with no link. `166-fence-panel-no-photo` is the bench's fence panel
-whose one photo ask went unanswered: the posts are taken from the description and the quote says so.
+whose one media ask went unanswered: the posts are taken from the description and the quote says so.
 `166-two-live-jobs-which-job` covers ruling 277 but is not playable yet: the harness builds only one
 prior case. Use the full id to select one of these scenarios; `--only 166` selects both.
 `--only` takes ids or their number prefixes, comma separated.
@@ -101,8 +101,9 @@ written. Product web searches use that live model layer; only page fetches are f
 
 - Every call, each round of the lead agent's tool loop included, is booked on `beginGuard` before
   the next can start, under a hard cap per run (`--max-run-gbp`, default £1.50) and the machine's
-  run lock, with the remaining messaging budget as the daily allowance. A spent cap, an unpriced call or a missing meter stops the run. An
-  unusable model answer does not: it is product behaviour a scenario may need to see.
+  run lock, with the remaining messaging budget as the daily allowance. A spent cap, an unpriced call that ran or a missing meter stops the run.
+  An HTTP refusal from the gateway stops only that conversation, records an error for retry, and
+  lets the remaining scenarios run. An unusable model answer does not: it is product behaviour a scenario may need to see.
 - The run is refused before anything is driven when the messaging budget the captain approved
   ([`MESSAGING_BUDGET` in `spend.ts`](spend.ts)) has less left than the run's cap. That constant owns
   the budget, its start date and the run kinds counted on the machine's guard ledger.

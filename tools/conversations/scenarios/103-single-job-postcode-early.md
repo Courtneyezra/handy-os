@@ -17,7 +17,7 @@ Checks: Postcode already given, so never asked; one question. one case; asks a q
 > Lovely.
 > If you can send a quick video of the pipes under the sink, talking us through it, that helps us price it.
 
-Checks: One small clear job gets no call offer (ruling 270), so the photo is asked for once the job is described. attached to the open case; not the generic acknowledgement; asks for a photo; no call offer; no postcode ask.
+Checks: One small clear job gets no call offer (ruling 270), so the video is asked for once the job is described. attached to the open case; not the generic acknowledgement; asks for a video; no call offer; no postcode ask.
 
 **Customer:** [photo: under-sink cupboard, two isolation valves on the tap pipes]
 > Cheers, we can see isolation valves on both pipes there.
