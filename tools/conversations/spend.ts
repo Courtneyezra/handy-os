@@ -29,10 +29,11 @@ export const CONVERSATIONS_KIND = 'golden-conversations';
  * these conversations and the local messaging bench, from 23 Oct 2026. £25 on 23 Oct 2026 (replacing
  * the £10 left of the earlier one), raised to £35, then topped up by £20 on 26 Oct 2026 ("yes i
  * topped up by 20 pounds"): £55; raised to £100 in all later on 26 Oct 2026 ("we can bump budget up
- * to 100 as we are focusing on speed"). Messaging runs use the remaining budget as their daily allowance.
+ * to 100 as we are focusing on speed"); raised by £20 to £120 in all on 27 Oct 2026 ("add more budgert"),
+ * for a confirmation scoreboard run. Messaging runs use the remaining budget as their daily allowance.
  */
 export const MESSAGING_BUDGET = {
-  pence: 10000,
+  pence: 12000,
   since: '2026-10-23T00:00:00Z',
   // The evaluation harness's live runs (tools/harness, `pnpm evals --tier live`) draw on it too.
   kinds: [CONVERSATIONS_KIND, 'local-messaging-bench', 'messaging-sweep', 'eval-harness'],

@@ -869,10 +869,10 @@ describe('the messaging budget', () => {
       ].join('\n') + '\n',
     );
     expect(messagingSpentPence(dir)).toBe(20);
-    expect(MESSAGING_BUDGET.pence).toBe(10000);
+    expect(MESSAGING_BUDGET.pence).toBe(12000);
     const flags = { maxRunGbp: 1, maxDayGbp: null, allowParallel: false };
-    expect(messagingSpendFlags(flags, dir, new Date('2026-10-23T03:00:00Z')).maxDayGbp).toBe(109.5);
-    expect(messagingSpendFlags(flags, dir, new Date('2026-10-25T03:00:00Z')).maxDayGbp).toBe(99.8);
+    expect(messagingSpendFlags(flags, dir, new Date('2026-10-23T03:00:00Z')).maxDayGbp).toBe(129.5);
+    expect(messagingSpendFlags(flags, dir, new Date('2026-10-25T03:00:00Z')).maxDayGbp).toBe(119.8);
     expect(messagingSpendFlags({ ...flags, maxDayGbp: 2 }, dir).maxDayGbp).toBe(2);
   });
 });
