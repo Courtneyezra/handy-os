@@ -44,7 +44,10 @@ tracker and the web form:
   **Ask Ben** is active. The ticks are not saved. Proved by `QuoteApproval.test.tsx` and the iPhone
   journey.
   On quote check, returned receipt costs appear wherever materials
-  are shown; catalogue costs are unavailable. Changes outside his steps go to Ben first. If an edited
+  are shown; catalogue costs are unavailable. **Not on the list? Add it with a price photo** takes the
+  material, how many, a photo of the shelf price or the web page (uploaded as `price_photo`, before
+  the job is booked) and the price it shows; the line reads "price photo · receipt owed", and Ben's
+  receipt card says the receipt is still owed. The receipt bought on the day still goes on the job sheet. Changes outside his steps go to Ben first. If an edited
   draft's pay preview fails, current
   pay is shown as unavailable and not final. Unfinished edits, verdicts and
   review position persist in local storage on this device, scoped to business, authenticated contractor,

@@ -53,6 +53,8 @@ interface DraftMaterial {
   receipt: boolean;
   receiptDocumentId?: string;
   receiptUnitPence?: number;
+  /** Priced from a shelf or web price photo: the receipt is owed once he buys it. */
+  pricePhoto?: boolean;
 }
 
 interface DraftLine {
@@ -93,6 +95,7 @@ const savedReviewSchema = z.object({
           receipt: z.boolean(),
           receiptDocumentId: z.string().optional(),
           receiptUnitPence: z.number().optional(),
+          pricePhoto: z.boolean().optional(),
         }),
       ),
     }),
@@ -135,7 +138,7 @@ const materialLabel = (material: DraftMaterial): string =>
     material.receiptUnitPence != null
       ? ` · ${formatPence(material.receiptUnitPence)} each · ${formatPence(material.receiptUnitPence * material.quantity)}`
       : ''
-  }${material.receipt ? ' receipt photo' : ''}`;
+  }${material.receipt ? (material.pricePhoto ? ' price photo · receipt owed' : ' receipt photo') : ''}`;
 
 const materialKey = (material: DraftMaterial): string =>
   material.receipt
@@ -163,6 +166,7 @@ function toDraft(line: HandymanQuoteLine): DraftLine {
       receipt: material.receipt,
       ...(material.receiptDocumentId ? { receiptDocumentId: material.receiptDocumentId } : {}),
       ...(material.receiptUnitPence ? { receiptUnitPence: material.receiptUnitPence } : {}),
+      ...(material.pricePhoto ? { pricePhoto: true } : {}),
     })),
     confidence: line.confidence ?? null,
     changedInRedraft: line.changedInRedraft === true,
@@ -812,9 +816,10 @@ function LineEditor({
                   ))}
               </div>
               <details className="hs-disc">
-                <summary>Not on the list? Add with a receipt</summary>
+                <summary>Not on the list? Add it with a price photo</summary>
                 <ReceiptForm
                   intro={false}
+                  proof="price_photo"
                   onAdd={async (receipt) => {
                     const stored = await onUpload(receipt.file);
                     onChange({
@@ -829,6 +834,7 @@ function LineEditor({
                           receipt: true,
                           receiptUnitPence: receipt.receiptUnitPence,
                           receiptDocumentId: stored.documentId,
+                          pricePhoto: true,
                         },
                       ],
                     });
@@ -1176,7 +1182,7 @@ function PersistedQuoteCheck({
                 setDrafts((current) => current.map((item) => (item.lineKey === next.lineKey ? next : item)))
               }
               rate={rateOf(view, line.lineKey)}
-              onUpload={(file) => upload(file, 'receipt')}
+              onUpload={(file) => upload(file, 'price_photo')}
             />
           </div>
         ))}

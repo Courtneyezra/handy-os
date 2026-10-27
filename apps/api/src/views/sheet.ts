@@ -22,11 +22,11 @@ const { assignments, bookings, documents, events, jobs, offers, parties, tasks }
 const DOOR_STAGES = new Set<JobStage>(['scheduled', 'in_progress', 'verifying']);
 
 /**
- * Media on the sheet. Counts elsewhere stay on PHOTO_KINDS; receipts and signatures are files
+ * Media on the sheet. Counts elsewhere stay on PHOTO_KINDS; receipts, price photos and signatures are files
  * too, for the desk and the job's handyman. Open offers expose photos and customer videos only.
  */
 const MEDIA_KINDS = [...PHOTO_KINDS, 'customer_video'] as const;
-const SHEET_KINDS = [...MEDIA_KINDS, 'receipt', 'signature'] as const;
+const SHEET_KINDS = [...MEDIA_KINDS, 'receipt', 'price_photo', 'signature'] as const;
 
 /** The most events a sheet's timeline carries: the newest are kept. */
 const TIMELINE_LIMIT = 200;

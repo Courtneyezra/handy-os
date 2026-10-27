@@ -575,10 +575,15 @@ export async function withReceiptPhotos(
     const id = item.id.slice(RECEIPT_PREFIX.length);
     return isUuid(id) ? [id] : [];
   });
-  const keys = new Map<string, { storageKey: string; durability: string }>();
+  const keys = new Map<string, { storageKey: string; durability: string; kind: string }>();
   if (ids.length) {
     const rows = await scope.tx
-      .select({ id: documents.id, storageKey: documents.storageKey, durability: documents.durability })
+      .select({
+        id: documents.id,
+        storageKey: documents.storageKey,
+        durability: documents.durability,
+        kind: documents.kind,
+      })
       .from(documents)
       .where(and(eq(documents.businessId, scope.businessId), inArray(documents.id, ids)));
     for (const row of rows) keys.set(row.id, row);
@@ -603,7 +608,11 @@ export async function withReceiptPhotos(
       const id = item.id.startsWith(RECEIPT_PREFIX) ? item.id.slice(RECEIPT_PREFIX.length) : '';
       const document = isUuid(id) ? keys.get(id) : undefined;
       const signed = document ? await signDocumentRead(store, document) : null;
-      return { ...item, photoUrl: signed ? absoluteObjectUrl(requestUrl, signed) : null };
+      return {
+        ...item,
+        photoUrl: signed ? absoluteObjectUrl(requestUrl, signed) : null,
+        ...(document?.kind === 'price_photo' ? { pricePhoto: true as const } : {}),
+      };
     }),
   );
   return { ...view, items };

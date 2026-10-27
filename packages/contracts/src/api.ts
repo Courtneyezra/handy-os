@@ -637,6 +637,8 @@ export const ReceiptToCheckException = z.object({
    * hold the object. Omitted by a client that has not learnt the field.
    */
   photoUrl: z.string().nullable().optional(),
+  /** The photo is of a shelf price or a web page, taken at quote time: the receipt is still owed. */
+  pricePhoto: z.literal(true).optional(),
 });
 export type ReceiptToCheckException = z.infer<typeof ReceiptToCheckException>;
 
@@ -2216,12 +2218,14 @@ export const HandymanMaterial = z.object({
   skuCode: z.string().nullable(),
   name: z.string(),
   quantity: z.number().int().positive(),
-  /** True when he added it from a receipt. The price list has no such row. */
+  /** True when he added it from a receipt or price photo. The price list has no such row. */
   receipt: z.boolean(),
-  /** Set for a receipt already filed. He does not type it again. */
+  /** Set for a receipt or price photo already filed. He does not type it again. */
   receiptDocumentId: id.optional(),
-  /** What the receipt cost him. Not shown as a field he can edit, and not the customer's price. */
+  /** Unit cost backed by the receipt or price photo. Returned read-only, never the customer's price. */
   receiptUnitPence: z.number().int().positive().optional(),
+  /** Priced from a shelf or web price photo at quote time: the receipt is owed after purchase. */
+  pricePhoto: z.literal(true).optional(),
 });
 export type HandymanMaterial = z.infer<typeof HandymanMaterial>;
 
@@ -2491,8 +2495,11 @@ export const JobProgressRequest = z.strictObject({
 });
 export type JobProgressRequest = z.infer<typeof JobProgressRequest>;
 
-/** A file the assignee will PUT to a signed URL. Photos and a signature are images; so is a receipt. */
-const JOB_FILE_KINDS = ['before', 'after', 'receipt', 'signature'] as const;
+/**
+ * A file the assignee will PUT to a signed URL. Photos and a signature are images; so is a receipt,
+ * and a shelf or web price photo taken at quote time.
+ */
+const JOB_FILE_KINDS = ['before', 'after', 'receipt', 'signature', 'price_photo'] as const;
 
 export const JobFileUploadRequest = z.strictObject({
   kind: z.enum(JOB_FILE_KINDS),

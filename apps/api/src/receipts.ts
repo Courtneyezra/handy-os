@@ -72,7 +72,7 @@ async function receiptsOnJob(
     .where(and(eq(documents.businessId, scope.businessId), inArray(documents.id, [...ids])));
   const found = new Map<string, { storageKey: string; contentHash: string | null; durability: string }>();
   for (const row of rows) {
-    if (row.kind !== 'receipt' || row.jobId !== jobId) continue;
+    if ((row.kind !== 'receipt' && row.kind !== 'price_photo') || row.jobId !== jobId) continue;
     found.set(row.id, {
       storageKey: row.storageKey,
       contentHash: row.contentHash,

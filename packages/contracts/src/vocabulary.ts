@@ -146,6 +146,12 @@ export const DOCUMENT_KINDS = [
   'voice_note_transcript',
   /** A photo of a receipt for a material that is not on the price list. */
   'receipt',
+  /**
+   * A photo of a shelf price or a web page for a material not on the price list, taken at quote time
+   * before it is bought: the price he keys is the one it shows, Ben checks it, and the receipt is owed
+   * after purchase.
+   */
+  'price_photo',
 ] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 

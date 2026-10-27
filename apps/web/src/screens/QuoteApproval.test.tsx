@@ -352,22 +352,29 @@ describe('checking a quote', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Browse the list' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add PTFE tape' }));
     expect(screen.getByRole('button', { name: 'Fewer PTFE tape' })).toBeInTheDocument();
-    await userEvent.click(screen.getByText('Not on the list? Add with a receipt'));
+    // Not bought yet: a photo of the shelf price, and the price it shows. The receipt is owed later.
+    await userEvent.click(screen.getByText('Not on the list? Add it with a price photo'));
     await userEvent.type(screen.getByRole('textbox', { name: 'Material name' }), 'Shop tape');
     await userEvent.clear(screen.getByRole('textbox', { name: 'Quantity' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Quantity' }), '2');
-    await userEvent.type(screen.getByRole('textbox', { name: 'What you paid for each, in pounds' }), '4.50');
-    const file = new File([Uint8Array.from([1, 2, 3, 4])], 'receipt.jpg', { type: 'image/jpeg' });
-    await userEvent.upload(screen.getByLabelText('Receipt photo'), file);
-    await userEvent.click(screen.getByRole('button', { name: 'Add the receipt' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Price each, as the photo shows, in pounds' }),
+      '4.50',
+    );
+    const file = new File([Uint8Array.from([1, 2, 3, 4])], 'shelf.jpg', { type: 'image/jpeg' });
+    await userEvent.upload(screen.getByLabelText('Shelf price or web page photo'), file);
+    await userEvent.click(screen.getByRole('button', { name: 'Add it' }));
     expect(
       await within(screen.getByRole('dialog', { name: 'Materials' })).findByText(
-        'Shop tape × 2 · £4.50 each · £9.00 receipt photo',
+        'Shop tape × 2 · £4.50 each · £9.00 price photo · receipt owed',
       ),
     ).toBeInTheDocument();
+    expect(calls.find((call) => call.method === 'POST' && call.path.endsWith('/files'))?.body).toMatchObject({
+      kind: 'price_photo',
+    });
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(
-      screen.getByRole('button', { name: 'Shop tape × 2 · £4.50 each · £9.00 receipt photo' }),
+      screen.getByRole('button', { name: 'Shop tape × 2 · £4.50 each · £9.00 price photo · receipt owed' }),
     ).toBeInTheDocument();
     await review();
     expect(screen.getByLabelText('Your quote')).toHaveTextContent('£4.50 each · £9.00');
@@ -485,12 +492,13 @@ describe('checking a quote', () => {
       answers: { ...ME, ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }) },
     });
     await materials();
-    const summary = screen.getByText('Not on the list? Add with a receipt');
+    const summary = screen.getByText('Not on the list? Add it with a price photo');
     const disclosure = summary.closest('details')!;
     expect(disclosure).not.toHaveAttribute('open');
     await userEvent.click(summary);
     expect(disclosure).toHaveAttribute('open');
-    expect(screen.getByLabelText('What you paid for each, in pounds')).toBeInTheDocument();
+    expect(screen.getByLabelText('Price each, as the photo shows, in pounds')).toBeInTheDocument();
+    expect(screen.getByLabelText('Shelf price or web page photo')).toBeInTheDocument();
   });
   it('sends the draft back with his note when the fix is wrong, and nothing else', async () => {
     const quote = handymanQuote(JOB);

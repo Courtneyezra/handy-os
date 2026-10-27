@@ -542,6 +542,29 @@ describe('the exceptions queue', () => {
     expect(img).toHaveAttribute('src', 'https://files.example.invalid/receipt.jpg');
   });
 
+  it('says a quote material was priced from a shelf or web price photo, and the receipt is still owed', async () => {
+    const receipt: ExceptionItem = {
+      id: 'receipt_to_check:doc-4',
+      kind: 'receipt_to_check',
+      job: job(9, { title: 'Fix the leaking kitchen tap' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(10),
+      urgency: 10,
+      assignee: 'desk',
+      material: null,
+      photoUrl: 'https://files.example.invalid/shelf.jpg',
+      pricePhoto: true,
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [receipt] }) } });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(within(card!).getByRole('img', { name: 'Price photo' })).toHaveAttribute(
+      'src',
+      'https://files.example.invalid/shelf.jpg',
+    );
+    expect(card).toHaveTextContent('priced from a photo of the shelf price or the web page');
+    expect(card).toHaveTextContent('The receipt is owed once he buys it.');
+  });
+
   it('opens the job from its card, with the whole record one step away', async () => {
     const item = unassigned(6, 90, [trail(1)]);
     const job = item.job!;
