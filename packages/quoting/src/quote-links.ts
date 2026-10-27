@@ -161,3 +161,19 @@ export async function recordQuoteOpened(
   });
   return { state: 'live', openedAt: now, lockedUntil };
 }
+
+/** The link a job's quote is opened at, in this business. Null while the job has no quote link. */
+export async function findQuoteLinkForJob(scope: BusinessScope, jobId: string): Promise<QuoteLink | null> {
+  if (!isUuid(jobId)) return null;
+  const [row] = await scope.tx
+    .select({
+      linkId: quoteLinks.id,
+      quoteId: quoteLinks.quoteId,
+      jobId: quotes.jobId,
+      token: quoteLinks.token,
+    })
+    .from(quoteLinks)
+    .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
+    .where(and(eq(quoteLinks.businessId, scope.businessId), eq(quotes.jobId, jobId)));
+  return row ?? null;
+}

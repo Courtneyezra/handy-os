@@ -13,7 +13,7 @@ import {
   type GateDeps,
   type Providers,
 } from '@handy-os/comms';
-import { systemActor } from '@handy-os/contracts';
+import { quotePagePath, systemActor } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import {
   completeJob as presentBalance,
@@ -37,6 +37,7 @@ import { startApprovedReplyNudges } from './lead-agent';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
   assertQuoteScopeCurrent,
+  findQuoteLinkForJob,
   loadQuoteVersion,
   StaleQuoteScopeError,
   type ScrewfixApify,
@@ -70,6 +71,8 @@ export interface HandlerDependencies {
   /** Channel providers for the balance invoice and its reminders. Absent, a reminder is tried again. */
   comms?: GateDeps;
   invoicePdf?: InvoicePdfDelivery;
+  /** The customer's web origin: a balance payment comes back to her quote page there. Absent, the provider's own. */
+  webBaseUrl?: string;
   completionEvidence?: DocumentStore;
   /** How the offer chain chooses the next handyman, when it is not the plain matcher. */
   offerChain?: OfferChainOptions;
@@ -99,6 +102,7 @@ export function queueHandlers({
   bridge,
   recordings,
   invoicePdf,
+  webBaseUrl,
   completionEvidence,
   quoteAgent,
   leadNudges,
@@ -247,6 +251,9 @@ export function queueHandlers({
         completionEvidence ?? invoicePdf.documents,
       );
       if (validated?.status !== 'passed') return { outcome: 'completion_held' };
+      const link = webBaseUrl
+        ? await withBusiness(db, context, (scope) => findQuoteLinkForJob(scope, work.payload.jobId))
+        : null;
       return presentBalance(
         db,
         context,
@@ -256,6 +263,9 @@ export function queueHandlers({
           pdf: invoicePdf,
           at: now,
           deliver: (notices) => sendBalanceNotices(db, context, notices, { ...comms, now: () => now }),
+          ...(link && webBaseUrl
+            ? { returnUrl: `${webBaseUrl.replace(/\/+$/, '')}${quotePagePath(link.token)}?paid=1` }
+            : {}),
         },
       );
     },

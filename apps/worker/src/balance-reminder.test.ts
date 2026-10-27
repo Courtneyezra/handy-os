@@ -34,6 +34,8 @@ import {
   TEST,
 } from '@handy-os/money/testing';
 import { createFakeNotifier } from '@handy-os/orchestration/testing';
+import { createQuoteLink } from '@handy-os/quoting';
+import { priceTestJob } from '@handy-os/quoting/testing';
 import { sendBalanceNotices } from './balance-notice';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
@@ -127,6 +129,69 @@ describe('the balance reminder on the queue', () => {
     );
     expect(invoices).toHaveLength(1);
     expect(invoices[0]?.balance_provider_reference).toBeTruthy();
+  });
+
+  it('asks for the balance with her quote page as the way back, once she has a quote link', async () => {
+    const at = new Date(Date.now() + 101 * DAY);
+    const business = seeded.first;
+    const { jobId, token } = await withBusiness(t.db, business, async (scope) => {
+      await liftOptOut(scope, { consentId: business.consentId, by: TEST });
+      const jobId = await newJob(scope, business);
+      await priceTestJob(scope, jobId);
+      const [quote] = await scope.tx
+        .select({ id: schema.quotes.id })
+        .from(schema.quotes)
+        .where(and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)));
+      const { token } = await createQuoteLink(scope, { quoteId: quote!.id, by: TEST });
+      const invoice = await issueInvoice(scope, {
+        jobId,
+        lines: REPAIR_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: TEST,
+      });
+      await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
+      await addCompletionPhoto(scope, jobId);
+      await addValidatedCompletion(scope, jobId);
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done', progressStep: 'complete' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.progress_reported',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { step: 'complete' },
+        idempotencyKey: `test:job.progress_reported:${jobId}:complete`,
+        jobId,
+      });
+      return { jobId, token };
+    });
+    const payments = createFakePaymentProvider();
+    const returnUrls: Array<string | undefined> = [];
+    const requestPayment = payments.requestPayment;
+    payments.requestPayment = (request) => {
+      returnUrls.push(request.returnUrl);
+      return requestPayment(request);
+    };
+    const handler = queueHandlers({
+      db: t.db,
+      notifier: createFakeNotifier(),
+      payments,
+      comms: { providers: createFakeProviders('-return') },
+      invoicePdf: pdf,
+      webBaseUrl: 'https://app.example.invalid/',
+    })['invoice.present'];
+    await handler(
+      {
+        id: randomUUID(),
+        businessId: business.businessId,
+        type: 'invoice.present',
+        payload: { jobId },
+        attempt: 1,
+      },
+      at,
+    );
+    expect(returnUrls).toEqual([`https://app.example.invalid/quote/${token}?paid=1`]);
   });
 
   it('sends the invoice and the three reminders, and uses SMS when WhatsApp is shut', async () => {

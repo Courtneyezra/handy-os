@@ -21,6 +21,7 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
 });
 
 const dayLabel = (day: string): string => DAY.format(new Date(`${day}T12:00:00Z`));
+const ukToday = (now: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
 
 export function SuggestedDay() {
   const day = useRoute('handymanDay', undefined, { refetchInterval: LIVE_REFRESH_MS });
@@ -71,7 +72,8 @@ export function SuggestedDay() {
   return (
     <div className="hs-stack">
       <PageTitle
-        title="Today"
+        // The route shows his next packed day, which is not always today: say which it is.
+        title={view.day === ukToday(now) ? 'Today' : 'Your next day'}
         about={`${dayLabel(view.day)}. ${formatPence(view.totalPayPence)} towards ${formatPence(view.aimPence)}.`}
       />
       <Meter
@@ -84,6 +86,10 @@ export function SuggestedDay() {
           The day is clear.{' '}
           <Link href="/work">
             <b>My work</b>
+          </Link>{' '}
+          ·{' '}
+          <Link href="/days">
+            <b>My working days</b>
           </Link>
         </Empty>
       ) : (

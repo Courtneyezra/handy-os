@@ -186,6 +186,7 @@ export function workerComposition(
       payouts,
       comms: { providers },
       invoicePdf: { documents, publicBaseUrl: config.publicBaseUrl },
+      webBaseUrl: config.webBaseUrl,
       completionEvidence: objects,
       bridge,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },

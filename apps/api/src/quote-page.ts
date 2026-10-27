@@ -1771,6 +1771,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             pdf: { documents: deps.documents, publicBaseUrl: apiBase },
             at: clock(),
             deliver: (notices) => sendBalanceNotices(deps.db, { businessId }, notices, deps.notices!),
+            // Back to her quote page once she has paid, as the deposit's checkout comes back.
+            returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
           },
         );
       }

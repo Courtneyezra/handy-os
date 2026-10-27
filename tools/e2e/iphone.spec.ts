@@ -93,7 +93,7 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '03-customer-deposit-booked');
   await person(page, 'visit');
   await page.goto('/day');
-  await expect(page.getByRole('heading', { name: /today/i }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^(Today|Your next day)$/ }).first()).toBeVisible();
   await shot(page, info, '04-handyman-day');
   await page.goto(`/jobs/${fixture.quote.jobId}`);
   const message = page.getByRole('link', { name: 'Message', exact: true });
@@ -141,8 +141,10 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await expect(page.getByLabel('Material name')).toHaveValue('');
   await shot(page, info, '09-handyman-receipt');
   const before = page.getByLabel(/^Before photo for/);
+  await expect(before.first()).toBeVisible();
   for (let index = 0; index < (await before.count()); index++) await before.nth(index).setInputFiles(photo);
   const after = page.getByLabel(/^After photo for/);
+  await expect(after.first()).toBeVisible();
   for (let index = 0; index < (await after.count()); index++) await after.nth(index).setInputFiles(photo);
   const confirmation = page.getByLabel('I confirm the work is complete');
   const confirmationLabel = confirmation.locator('..');

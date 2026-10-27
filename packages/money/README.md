@@ -265,7 +265,10 @@ invoice collection and its stricter opt-out rules are owned by
   `signOffJob`, contractor paperwork and contractor payouts are not gates for customer invoicing or pay.
 - It falls due 14 days after presentation (`BALANCE_DUE_DAYS`). The unpaid balance stays payable
   after that date; the provider is not given an expiry. Stripe uses a Payment Link limited to one
-  completed payment, opening a fresh Checkout session when the customer returns.
+  completed payment, opening a fresh Checkout session when the customer returns. The customer
+  quote route returns her to that quote page after payment. Worker presentation does the same
+  when a quote link and web origin are available; otherwise the provider uses its default return.
+  Service callers supply this destination through `completeJob`'s optional `returnUrl`.
 - Reminders go on days 7, 14 and 21. A reminder's opening words come from the UK date it is sent
   on (`reminderLead`): before the due date it is friendly, on it the balance is due today, and only
   after it is the balance overdue. Day 30 tells the operator and sends the customer nothing

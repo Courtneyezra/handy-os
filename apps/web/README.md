@@ -97,7 +97,10 @@ tracker and the web form:
   Manual payments appear separately from runs, in the week ending on the first run day on or after
   payment, even after an earlier failed run. Reversed payments are neither upcoming nor owed. See
   [the money guide](../../packages/money/README.md#the-rules) for issuance and corrected versions.
-- **The handyman's Today view** (`/day`): his jobs in visit order, the drive between them, and his
+- **The handyman's working days** (`/days`), opened from his avatar account sheet: he keeps his own
+  diary using the same [working-days panel](#working-days-panel) as Ben.
+- **The handyman's Today view** (`/day`): his next packed day, headed **Your next day** when it is
+  not today in UK time; his jobs in visit order, the drive between them, and his
   pay against the aim, with stops labelled Held while the customer pays and Booked once confirmed.
   It expands the job under way from returned job-sheet progress, including
   multi-day visits, otherwise the next unfinished accepted stop whose scheduled end is still ahead.
@@ -142,6 +145,7 @@ tracker and the web form:
   (`/desk/handymen`) lists who can be offered work, their latest HMRC verification and recorded bank
   payees. It also lets Ben give, change or take back a masked number from the spare-number list;
   number lifecycle rules belong to the [comms guide](../../packages/comms/README.md#masked-numbers-wp6).
+  <a id="working-days-panel"></a>
   **Working days and days off** opens `/desk/handymen/:partyId/availability`:
   Ben ticks working weekdays, enters hours and chooses **Confirm working week** to vouch for them
   in his name. **Add a day** records a day off or a one-off working day with its own hours;
@@ -150,8 +154,8 @@ tracker and the web form:
   the jobs before saving. **Keep the Handy job** saves the diary change with the work still in place;
   **Ask Ben to move it** also raises a date clash. **Change nothing** cancels the change.
   The panel shows who confirmed the week, flags an old confirmation and previews
-  the next two weeks after bookings and payment holds. The handyman's own availability screen is
-  not built yet. The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity)
+  the next two weeks after bookings and payment holds. On **My working days** (`/days`), the
+  handyman uses this same panel and vouches in his own name. The [scheduling guide](../../packages/scheduling/README.md#working-days-and-capacity)
   owns how those hours become customer slots.
   **Record HMRC verification** records HMRC’s answer after verification outside Handy;
   legal name and address must already be on the tax profile. **Record bank payee** takes the bank’s

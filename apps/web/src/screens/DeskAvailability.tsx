@@ -1,7 +1,8 @@
 /**
- * One handyman's working days, as Ben keeps them: the standing week, the days off and one-off days,
- * and the fortnight ahead as customers are offered it. Saving vouches for what is saved in Ben's
- * name; a day nobody has vouched for is never offered. The route is the one his own screen will use.
+ * One handyman's working days, as Ben keeps them or as he keeps his own: the standing week, the days
+ * off and one-off days, and the fortnight ahead as customers are offered it. Saving vouches for what
+ * is saved in the name of whoever saves it; a day nobody has vouched for is never offered. Ben's
+ * screen and the handyman's (`HandymanDays`) are the one panel on the one route.
  */
 import type {
   AvailabilityChangeRequest,
@@ -52,12 +53,17 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
 const dayWords = (day: string) => DAY.format(new Date(`${day}T12:00:00Z`));
 const ukToday = (now: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
 
-/** What a refusal means to Ben. */
+/** Who the panel is for: Ben, keeping a handyman's diary, or the handyman keeping his own. */
+type Keeper = 'desk' | 'self';
+/** The main button on each keeper's surface: the desk is light, the handyman's app dark. */
+const PRIMARY = { desk: 'dark', self: 'amber' } as const;
+
+/** What a refusal means to whoever saved. */
 function refusedWords(error: unknown): string {
   const code = refusalOf(error);
   if (code === 'past_day') return 'A day already gone cannot be changed.';
   if (code === 'invalid') return 'That was not saved: check each day’s hours end after they start.';
-  if (code === 'not_found') return 'This handyman’s diary is not one you can change.';
+  if (code === 'not_found') return 'This diary is not one you can change.';
   return 'That was not saved. Try again.';
 }
 
@@ -79,7 +85,7 @@ interface Pending {
  * work is named, and Ben keeps it on the day or asks for it to be moved (captain, 25 Oct 2026: never
  * silent). `choice` is that question, while it is open.
  */
-function useDiaryChange(partyId: string, refused: (words: string) => void) {
+function useDiaryChange(partyId: string, keeper: Keeper, refused: (words: string) => void) {
   const save = usePost('setHandymanAvailability', { partyId }, ['handymanAvailability']);
   const [pending, setPending] = useState<Pending | null>(null);
   const send = (body: AvailabilityChangeRequest, done: () => void) =>
@@ -108,7 +114,7 @@ function useDiaryChange(partyId: string, refused: (words: string) => void) {
       </ul>
       <div className="hs-row">
         <Button
-          variant="dark"
+          variant={PRIMARY[keeper]}
           disabled={save.isPending}
           onClick={() => send({ ...pending.body, clashes: 'keep' }, pending.done)}
         >
@@ -131,9 +137,19 @@ function useDiaryChange(partyId: string, refused: (words: string) => void) {
 
 type WeekRow = { dayOfWeek: number; isActive: boolean; startTime: string; endTime: string };
 
-function StandingWeekForm({ diary }: { diary: HandymanAvailabilityView }) {
-  const [said, setSaid] = useState<string | null>(null);
-  const save = useDiaryChange(diary.partyId, setSaid);
+function StandingWeekForm({
+  diary,
+  keeper,
+  said,
+  setSaid,
+}: {
+  diary: HandymanAvailabilityView;
+  keeper: Keeper;
+  /** Held by the panel: a save re-keys this form on the stored week, and what was said must outlive it. */
+  said: string | null;
+  setSaid: (words: string | null) => void;
+}) {
+  const save = useDiaryChange(diary.partyId, keeper, setSaid);
   const [rows, setRows] = useState<WeekRow[]>(() =>
     WEEK_ORDER.map((dayOfWeek) => {
       const held = diary.week.find((row) => row.dayOfWeek === dayOfWeek);
@@ -156,15 +172,16 @@ function StandingWeekForm({ diary }: { diary: HandymanAvailabilityView }) {
     <form
       className="hs-stack"
       noValidate
-      aria-label={`Working week for ${diary.name}`}
+      aria-label={keeper === 'self' ? 'My working week' : `Working week for ${diary.name}`}
       onSubmit={(event) => {
         event.preventDefault();
         if (!save.busy) submit();
       }}
     >
       <Muted>
-        Tick the days he works and give his hours. His hours are split into a morning and an afternoon, so an
-        08:00 to 17:00 day takes a morning, an afternoon or a full day&apos;s job.
+        {keeper === 'self'
+          ? 'Tick the days you work and give your hours. Your hours are split into a morning and an afternoon, so an 08:00 to 17:00 day takes a morning, an afternoon or a full day’s job.'
+          : 'Tick the days he works and give his hours. His hours are split into a morning and an afternoon, so an 08:00 to 17:00 day takes a morning, an afternoon or a full day’s job.'}
       </Muted>
       <ul className="hs-stack" aria-label="Weekdays">
         {rows.map((row) => {
@@ -222,7 +239,7 @@ function StandingWeekForm({ diary }: { diary: HandymanAvailabilityView }) {
           );
         })}
       </ul>
-      <Button variant="dark" type="submit" disabled={save.busy}>
+      <Button variant={PRIMARY[keeper]} type="submit" disabled={save.busy}>
         Confirm working week
       </Button>
       {save.choice}
@@ -231,9 +248,17 @@ function StandingWeekForm({ diary }: { diary: HandymanAvailabilityView }) {
   );
 }
 
-function TypedDayForm({ diary, today }: { diary: HandymanAvailabilityView; today: string }) {
+function TypedDayForm({
+  diary,
+  today,
+  keeper,
+}: {
+  diary: HandymanAvailabilityView;
+  today: string;
+  keeper: Keeper;
+}) {
   const [said, setSaid] = useState<string | null>(null);
-  const save = useDiaryChange(diary.partyId, setSaid);
+  const save = useDiaryChange(diary.partyId, keeper, setSaid);
   const [day, setDay] = useState('');
   const [kind, setKind] = useState<'off' | 'working'>('off');
   const [hours, setHours] = useState(DEFAULT_HOURS);
@@ -252,7 +277,7 @@ function TypedDayForm({ diary, today }: { diary: HandymanAvailabilityView; today
     <form
       className="hs-stack"
       noValidate
-      aria-label={`Add a day for ${diary.name}`}
+      aria-label={keeper === 'self' ? 'Add a day' : `Add a day for ${diary.name}`}
       onSubmit={(event) => {
         event.preventDefault();
         if (!save.busy) submit();
@@ -301,7 +326,7 @@ function TypedDayForm({ diary, today }: { diary: HandymanAvailabilityView; today
           </label>
         </div>
       )}
-      <Button variant="dark" type="submit" disabled={save.busy}>
+      <Button variant={PRIMARY[keeper]} type="submit" disabled={save.busy}>
         Save day
       </Button>
       {save.choice}
@@ -310,9 +335,9 @@ function TypedDayForm({ diary, today }: { diary: HandymanAvailabilityView; today
   );
 }
 
-function TypedDays({ diary }: { diary: HandymanAvailabilityView }) {
+function TypedDays({ diary, keeper }: { diary: HandymanAvailabilityView; keeper: Keeper }) {
   const [said, setSaid] = useState<string | null>(null);
-  const save = useDiaryChange(diary.partyId, setSaid);
+  const save = useDiaryChange(diary.partyId, keeper, setSaid);
   if (!diary.typedDays.length) return <Muted>No days typed in from today.</Muted>;
   return (
     <>
@@ -329,7 +354,9 @@ function TypedDays({ diary }: { diary: HandymanAvailabilityView }) {
               disabled={save.busy}
               onClick={() =>
                 save.send({ clearDays: [typed.day] }, () =>
-                  setSaid(`${dayWords(typed.day)} follows his working week again.`),
+                  setSaid(
+                    `${dayWords(typed.day)} follows ${keeper === 'self' ? 'your' : 'his'} working week again.`,
+                  ),
                 )
               }
             >
@@ -353,43 +380,61 @@ function halvesWords(day: HandymanAvailabilityView['diary'][number]): string {
   return `${day.startTime} to ${day.endTime}: ${parts.join(', ')}`;
 }
 
-export function DeskAvailability({ partyId }: { partyId: string }) {
+/** The panel itself, for whichever keeper. */
+function AvailabilityPanel({ partyId, keeper }: { partyId: string; keeper: Keeper }) {
   const now = useNow();
   const diary = useRoute('handymanAvailability', { partyId });
+  const whose = keeper === 'self' ? 'your' : 'his';
+  const [weekSaid, setWeekSaid] = useState<string | null>(null);
 
-  if (diary.isPending) return <Loading label="Loading his working days" />;
+  if (diary.isPending) return <Loading label={`Loading ${whose} working days`} />;
   if (diary.isError)
     return refusalOf(diary.error) === 'not_found' ? (
-      <Failed what="this handyman’s working days" />
+      <Failed what={keeper === 'self' ? 'your working days' : 'this handyman’s working days'} />
     ) : (
-      <Failed what="his working days" onRetry={() => void diary.refetch()} />
+      <Failed what={`${whose} working days`} onRetry={() => void diary.refetch()} />
     );
   const view = diary.data;
   const state = STATE_WORDS[view.state];
 
   return (
     <div className="hs-stack hs-span">
-      <DeskTabs />
-      <Link href="/desk/handymen" className="hs-tiny">
-        ← Handymen
-      </Link>
-      <PageTitle
-        title={`${view.name}: working days`}
-        about="What customers are offered from his diary. Saving confirms it in your name."
-      />
+      {keeper === 'desk' ? (
+        <>
+          <DeskTabs />
+          <Link href="/desk/handymen" className="hs-tiny">
+            ← Handymen
+          </Link>
+          <PageTitle
+            title={`${view.name}: working days`}
+            about="What customers are offered from his diary. Saving confirms it in your name."
+          />
+        </>
+      ) : (
+        <PageTitle
+          title="My working days"
+          about="What customers are offered from your diary. Saving confirms it in your name."
+        />
+      )}
       <div className="hs-row">
         <Chip tone={state.tone}>{state.words}</Chip>
         {view.isStale && <Chip tone="a">Not confirmed for over three months</Chip>}
       </div>
       <Section title="Working week">
         {/* Keyed on the week as read, so a save shows what was stored. */}
-        <StandingWeekForm key={JSON.stringify(view.week)} diary={view} />
+        <StandingWeekForm
+          key={JSON.stringify(view.week)}
+          diary={view}
+          keeper={keeper}
+          said={weekSaid}
+          setSaid={setWeekSaid}
+        />
       </Section>
       <Section title="Days off and one-off days">
-        <TypedDays diary={view} />
+        <TypedDays diary={view} keeper={keeper} />
         <details>
           <summary>Add a day</summary>
-          <TypedDayForm diary={view} today={ukToday(now)} />
+          <TypedDayForm diary={view} today={ukToday(now)} keeper={keeper} />
         </details>
       </Section>
       <Section title="Next two weeks" about="As customers are offered them, after bookings and holds.">
@@ -404,4 +449,14 @@ export function DeskAvailability({ partyId }: { partyId: string }) {
       </Section>
     </div>
   );
+}
+
+/** Ben keeping one handyman's working days, from the desk. */
+export function DeskAvailability({ partyId }: { partyId: string }) {
+  return <AvailabilityPanel partyId={partyId} keeper="desk" />;
+}
+
+/** The handyman keeping his own working days. */
+export function HandymanDays({ partyId }: { partyId: string }) {
+  return <AvailabilityPanel partyId={partyId} keeper="self" />;
 }

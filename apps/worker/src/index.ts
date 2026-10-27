@@ -49,6 +49,7 @@ export {
 export { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 
 export { leadScopedTurn } from './lead-agent';
+export { refreshQuoteFlex } from './quote-agent-lane';
 export {
   NO_REPLY_ALLOWED,
   STALL_WATCH_INTERVAL_MS,

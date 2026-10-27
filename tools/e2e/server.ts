@@ -2,6 +2,7 @@
 import { seedOfferQuote, seedQuoteReviewFixtures } from './quote-review-fixtures';
 import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
+import { seedHandymanJourney } from './handyman-journey-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -15,9 +16,9 @@ import {
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
-import { schema, withBusiness } from '@handy-os/db';
+import { queueSchema, schema, withBusiness } from '@handy-os/db';
 import { createTestDatabase, seedTestBusinesses } from '@handy-os/db/testing';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import {
   completeJob as presentBalance,
@@ -26,6 +27,7 @@ import {
   createFakePaymentProvider,
   memoryObjectStore,
 } from '@handy-os/money';
+import { refreshQuoteFlex } from '@handy-os/worker';
 
 // Distinct instants for diary writes, including repeated saves in one browser journey.
 let clockTick = 0;
@@ -96,7 +98,10 @@ const scoping = {
 // the seeded handyman's approved payout.
 const erasable = await seedErasableCustomer(database.db, business);
 await seedWeeklyRun(database.db, business);
+// One handyman's job from the offer to the paid balance, on a job the real matcher offers him.
+const journey = await seedHandymanJourney(database.db, business, now());
 const people = {
+  journey: journey.partyId,
   handyman: business.parties.contractor,
   operator: business.parties.operator,
   owner: business.parties.owner,
@@ -190,7 +195,117 @@ const server = serve({
         scoping,
         erasable,
         welcome,
+        journey,
       });
+    // The journey's quote link as the customer was sent it, and what is queued for his job.
+    if (url.pathname === '/__e2e/journey') {
+      const state = await withBusiness(database.db, business, async (scope) => {
+        const [link] = await scope.tx
+          .select({ token: schema.quoteLinks.token })
+          .from(schema.quoteLinks)
+          .innerJoin(
+            schema.quotes,
+            and(
+              eq(schema.quotes.businessId, schema.quoteLinks.businessId),
+              eq(schema.quotes.id, schema.quoteLinks.quoteId),
+            ),
+          )
+          .where(
+            and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quotes.jobId, journey.jobId)),
+          );
+        const queued = await scope.tx
+          .select({ type: queueSchema.queueJobs.type, payload: queueSchema.queueJobs.payload })
+          .from(queueSchema.queueJobs)
+          .where(eq(queueSchema.queueJobs.businessId, scope.businessId));
+        return { token: link?.token ?? null, queued };
+      });
+      const versions = new Set(
+        (
+          await withBusiness(database.db, business, (scope) =>
+            scope.tx
+              .select({ id: schema.quoteVersions.id })
+              .from(schema.quoteVersions)
+              .innerJoin(
+                schema.quotes,
+                and(
+                  eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+                  eq(schema.quotes.id, schema.quoteVersions.quoteId),
+                ),
+              )
+              .where(
+                and(eq(schema.quotes.businessId, scope.businessId), eq(schema.quotes.jobId, journey.jobId)),
+              ),
+          )
+        ).map((row) => row.id),
+      );
+      const mine = state.queued.filter((row) => {
+        const payload = row.payload as { jobId?: string; versionId?: string };
+        return payload.jobId === journey.jobId || (payload.versionId && versions.has(payload.versionId));
+      });
+      return Response.json({
+        token: state.token,
+        // Sent through the fake channel, by the real delivery: the customer has the link.
+        linkSent:
+          !!state.token && providers.messaging.sent.some((message) => message.body.includes(state.token!)),
+        queued: mine,
+      });
+    }
+    // Test-only door for the unhosted worker: the Flex refreshes queued for the journey's quote, run as the
+    // worker runs them. The rows stay pending: nothing else consumes this queue.
+    if (url.pathname === '/__e2e/journey/refresh-flex' && request.method === 'POST') {
+      const runs = await withBusiness(database.db, business, (scope) =>
+        scope.tx
+          .select({ type: queueSchema.queueJobs.type, payload: queueSchema.queueJobs.payload })
+          .from(queueSchema.queueJobs)
+          .where(
+            and(
+              eq(queueSchema.queueJobs.businessId, scope.businessId),
+              eq(queueSchema.queueJobs.status, 'pending'),
+              inArray(queueSchema.queueJobs.type, [
+                'quote.refresh_flex',
+                'quote.flex_refresh',
+                'quote.flex_renew',
+              ]),
+            ),
+          ),
+      );
+      let refreshed = 0;
+      const tried: Array<{ type: string; versionId: string; refreshed: boolean }> = [];
+      for (const run of runs) {
+        const { versionId } = run.payload as { versionId: string };
+        const version = await withBusiness(database.db, business, (scope) =>
+          scope.tx
+            .select({ jobId: schema.quotes.jobId })
+            .from(schema.quoteVersions)
+            .innerJoin(
+              schema.quotes,
+              and(
+                eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+                eq(schema.quotes.id, schema.quoteVersions.quoteId),
+              ),
+            )
+            .where(
+              and(
+                eq(schema.quoteVersions.businessId, scope.businessId),
+                eq(schema.quoteVersions.id, versionId),
+              ),
+            ),
+        );
+        if (version[0]?.jobId !== journey.jobId) continue;
+        const done = await refreshQuoteFlex(
+          database.db,
+          business,
+          versionId,
+          {},
+          now(),
+          // As the worker's handlers run each kind.
+          run.type === 'quote.flex_refresh' ? 'retain' : run.type === 'quote.flex_renew' ? 'renew' : 'set',
+        );
+        tried.push({ type: run.type, versionId, refreshed: done });
+        if (done) refreshed++;
+      }
+      return Response.json({ refreshed, tried });
+    }
     // Test-only door for the currently unhosted balance worker. Calls the real money service.
     if (url.pathname === '/__e2e/present-balance' && request.method === 'POST') {
       balance = await presentBalance(

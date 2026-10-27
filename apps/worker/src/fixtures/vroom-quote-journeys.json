@@ -1,6 +1,6 @@
 {
   "provenance": "recorded",
-  "recorded_on": "2026-10-22",
+  "recorded_on": "2026-10-27",
   "engine": {
     "vroom": "v1.15.0 (VROOM-Project/vroom 43dd7d0b8b560431eb555bf335cf4797eb7343c4), built from source without Docker",
     "vroom_express": "v0.12.0 (VROOM-Project/vroom-express 5475901e60ec13ed9eec6cc87c811206a779eb03)",
@@ -8,10 +8,10 @@
     "sidecar": "vroom-express on 127.0.0.1:3000; build and run steps in deploy/vroom/README.md"
   },
   "capture": "node tools/vroom-record.mjs http://127.0.0.1:3000 apps/worker/src/fixtures/vroom-quote-journeys.json (sidecar built and run as deploy/vroom/README.md says), then prettier --write on this file",
-  "note": "Real vroom-express answers to the problems the WP5 journeys (quote-agent-journeys.test.ts) send. The inputs are invented: one made-up handyman who works Mondays and Wednesdays, a job 480 seconds' drive from his base each way (the estimate matrix), and no other work in his diary, sent as matrix indices and seconds, never a place or a person. A window is one problem, two vehicles a day (vroomIds in packages/orchestration/src/suggest-slots.ts): his day as it stands, which has no jobs and so no route, and his day with the new job. Flex's seven days hold two working days (4 vehicles); the fourteen days of Pick a Day and Relax hold four (8). 5400 seconds is the first draft's 1.5 hours, 8100 the redraft's 2.25. The tests answer only a request that is exactly one of these.",
+  "note": "Real vroom-express answers to the problems the WP5 journeys (quote-agent-journeys.test.ts) send. The inputs are invented: one made-up handyman who works Mondays and Wednesdays, a job 480 seconds' drive from his base each way (the estimate matrix), and no other work in his diary, sent as matrix indices and seconds, never a place or a person. A window is one problem, two vehicles a day (vroomIds in packages/orchestration/src/suggest-slots.ts): his day as it stands, which has no jobs and so no route, and his day with the new job. Relax's fourteen days from tomorrow hold four working days (8 vehicles). Pick a Day and Flex start after Priority's reach, which runs to his next working day, Monday: Pick a Day's remaining nine days hold three (6) and Flex's remaining two days hold one (2). 5400 seconds is the first draft's 1.5 hours, 8100 the redraft's 2.25. The tests answer only a request that is exactly one of these.",
   "exchanges": [
     {
-      "name": "pick-a-day-and-relax-fourteen-days-5400s",
+      "name": "relax-fourteen-days-5400s",
       "request": {
         "vehicles": [
           {
@@ -115,8 +115,8 @@
           "priority": 0,
           "violations": [],
           "computing_times": {
-            "loading": 0,
-            "solving": 6,
+            "loading": 4,
+            "solving": 7,
             "routing": 0
           }
         },
@@ -302,7 +302,7 @@
       }
     },
     {
-      "name": "flex-seven-days-5400s",
+      "name": "pick-a-day-after-priority-5400s",
       "request": {
         "vehicles": [
           {
@@ -328,6 +328,18 @@
             "start_index": 0,
             "end_index": 0,
             "skills": [3]
+          },
+          {
+            "id": 4,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [4]
+          },
+          {
+            "id": 5,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [5]
           }
         ],
         "jobs": [
@@ -344,6 +356,13 @@
             "service": 5400,
             "skills": [3],
             "time_windows": [[32400, 41400]]
+          },
+          {
+            "id": 5000,
+            "location_index": 1,
+            "service": 5400,
+            "skills": [5],
+            "time_windows": [[32400, 41400]]
           }
         ],
         "matrices": {
@@ -358,18 +377,18 @@
       "response": {
         "code": 0,
         "summary": {
-          "cost": 1920,
-          "routes": 2,
+          "cost": 2880,
+          "routes": 3,
           "unassigned": 0,
           "setup": 0,
-          "service": 10800,
-          "duration": 1920,
+          "service": 16200,
+          "duration": 2880,
           "waiting_time": 0,
           "priority": 0,
           "violations": [],
           "computing_times": {
             "loading": 0,
-            "solving": 4,
+            "solving": 5,
             "routing": 0
           }
         },
@@ -462,12 +481,158 @@
               }
             ],
             "violations": []
+          },
+          {
+            "vehicle": 5,
+            "cost": 960,
+            "setup": 0,
+            "service": 5400,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
+            "steps": [
+              {
+                "type": "start",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
+              },
+              {
+                "type": "job",
+                "location_index": 1,
+                "id": 5000,
+                "setup": 0,
+                "service": 5400,
+                "waiting_time": 0,
+                "job": 5000,
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
+              },
+              {
+                "type": "end",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 38280,
+                "duration": 960,
+                "violations": []
+              }
+            ],
+            "violations": []
           }
         ]
       }
     },
     {
-      "name": "pick-a-day-and-relax-fourteen-days-8100s",
+      "name": "flex-after-priority-5400s",
+      "request": {
+        "vehicles": [
+          {
+            "id": 0,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [0]
+          },
+          {
+            "id": 1,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [1]
+          }
+        ],
+        "jobs": [
+          {
+            "id": 1000,
+            "location_index": 1,
+            "service": 5400,
+            "skills": [1],
+            "time_windows": [[32400, 41400]]
+          }
+        ],
+        "matrices": {
+          "car": {
+            "durations": [
+              [0, 480],
+              [480, 0]
+            ]
+          }
+        }
+      },
+      "response": {
+        "code": 0,
+        "summary": {
+          "cost": 960,
+          "routes": 1,
+          "unassigned": 0,
+          "setup": 0,
+          "service": 5400,
+          "duration": 960,
+          "waiting_time": 0,
+          "priority": 0,
+          "violations": [],
+          "computing_times": {
+            "loading": 0,
+            "solving": 2,
+            "routing": 0
+          }
+        },
+        "unassigned": [],
+        "routes": [
+          {
+            "vehicle": 1,
+            "cost": 960,
+            "setup": 0,
+            "service": 5400,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
+            "steps": [
+              {
+                "type": "start",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
+              },
+              {
+                "type": "job",
+                "location_index": 1,
+                "id": 1000,
+                "setup": 0,
+                "service": 5400,
+                "waiting_time": 0,
+                "job": 1000,
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
+              },
+              {
+                "type": "end",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 38280,
+                "duration": 960,
+                "violations": []
+              }
+            ],
+            "violations": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "relax-fourteen-days-8100s",
       "request": {
         "vehicles": [
           {
@@ -572,7 +737,7 @@
           "violations": [],
           "computing_times": {
             "loading": 0,
-            "solving": 6,
+            "solving": 3,
             "routing": 0
           }
         },
@@ -758,7 +923,7 @@
       }
     },
     {
-      "name": "flex-seven-days-8100s",
+      "name": "pick-a-day-after-priority-8100s",
       "request": {
         "vehicles": [
           {
@@ -784,6 +949,18 @@
             "start_index": 0,
             "end_index": 0,
             "skills": [3]
+          },
+          {
+            "id": 4,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [4]
+          },
+          {
+            "id": 5,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [5]
           }
         ],
         "jobs": [
@@ -800,6 +977,13 @@
             "service": 8100,
             "skills": [3],
             "time_windows": [[32400, 38700]]
+          },
+          {
+            "id": 5000,
+            "location_index": 1,
+            "service": 8100,
+            "skills": [5],
+            "time_windows": [[32400, 38700]]
           }
         ],
         "matrices": {
@@ -814,12 +998,12 @@
       "response": {
         "code": 0,
         "summary": {
-          "cost": 1920,
-          "routes": 2,
+          "cost": 2880,
+          "routes": 3,
           "unassigned": 0,
           "setup": 0,
-          "service": 16200,
-          "duration": 1920,
+          "service": 24300,
+          "duration": 2880,
           "waiting_time": 0,
           "priority": 0,
           "violations": [],
@@ -902,6 +1086,152 @@
                 "service": 8100,
                 "waiting_time": 0,
                 "job": 3000,
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
+              },
+              {
+                "type": "end",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 40980,
+                "duration": 960,
+                "violations": []
+              }
+            ],
+            "violations": []
+          },
+          {
+            "vehicle": 5,
+            "cost": 960,
+            "setup": 0,
+            "service": 8100,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
+            "steps": [
+              {
+                "type": "start",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
+              },
+              {
+                "type": "job",
+                "location_index": 1,
+                "id": 5000,
+                "setup": 0,
+                "service": 8100,
+                "waiting_time": 0,
+                "job": 5000,
+                "arrival": 32400,
+                "duration": 480,
+                "violations": []
+              },
+              {
+                "type": "end",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 40980,
+                "duration": 960,
+                "violations": []
+              }
+            ],
+            "violations": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "flex-after-priority-8100s",
+      "request": {
+        "vehicles": [
+          {
+            "id": 0,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [0]
+          },
+          {
+            "id": 1,
+            "start_index": 0,
+            "end_index": 0,
+            "skills": [1]
+          }
+        ],
+        "jobs": [
+          {
+            "id": 1000,
+            "location_index": 1,
+            "service": 8100,
+            "skills": [1],
+            "time_windows": [[32400, 38700]]
+          }
+        ],
+        "matrices": {
+          "car": {
+            "durations": [
+              [0, 480],
+              [480, 0]
+            ]
+          }
+        }
+      },
+      "response": {
+        "code": 0,
+        "summary": {
+          "cost": 960,
+          "routes": 1,
+          "unassigned": 0,
+          "setup": 0,
+          "service": 8100,
+          "duration": 960,
+          "waiting_time": 0,
+          "priority": 0,
+          "violations": [],
+          "computing_times": {
+            "loading": 0,
+            "solving": 2,
+            "routing": 0
+          }
+        },
+        "unassigned": [],
+        "routes": [
+          {
+            "vehicle": 1,
+            "cost": 960,
+            "setup": 0,
+            "service": 8100,
+            "duration": 960,
+            "waiting_time": 0,
+            "priority": 0,
+            "steps": [
+              {
+                "type": "start",
+                "location_index": 0,
+                "setup": 0,
+                "service": 0,
+                "waiting_time": 0,
+                "arrival": 31920,
+                "duration": 0,
+                "violations": []
+              },
+              {
+                "type": "job",
+                "location_index": 1,
+                "id": 1000,
+                "setup": 0,
+                "service": 8100,
+                "waiting_time": 0,
+                "job": 1000,
                 "arrival": 32400,
                 "duration": 480,
                 "violations": []
