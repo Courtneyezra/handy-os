@@ -31,6 +31,10 @@ import {
   capacityOverDays,
   dayFits,
   dayHalves,
+  HALF_DAYS,
+  halfCapacity,
+  SAME_DAY_AM_CUTOFF_HOUR,
+  SAME_DAY_PM_CUTOFF_HOUR,
   ukDay,
   ukParts,
   type DayCapacity,
@@ -452,22 +456,28 @@ async function diaryOf(scope: BusinessScope, partyId: string, now: Date): Promis
 export const FORWARD_UTILISATION_DAYS = 14;
 
 /**
- * How full his next fortnight is, 0 to 1: the minutes booked or held on his open days, with his
- * accepted work that is not booked yet, over the minutes those days open. Null when no day in the
- * fortnight opens at all. Offers he has not answered are not work.
+ * How full his next fortnight is, 0 to 1: the minutes booked or held on the days he works, with his
+ * accepted work that is not booked yet, over the minutes those days hold. A day booked solid counts
+ * as full; a day he does not work, and a half of today already past its cut-off, count as nothing.
+ * Null when he works no day in the fortnight. Offers he has not answered are not work.
  */
-function forwardUtilisation(diary: readonly DayCapacity[], others: readonly OpenJob[]): number | null {
+export function forwardUtilisation(
+  diary: readonly DayCapacity[],
+  others: readonly Pick<OpenJob, 'state' | 'bookedDays' | 'durationMinutes'>[],
+  now: Date,
+): number | null {
+  const today = ukDay(now);
+  const hour = ukParts(now).hour;
+  const cutoff: Record<HalfDay, number> = { am: SAME_DAY_AM_CUTOFF_HOUR, pm: SAME_DAY_PM_CUTOFF_HOUR };
   let open = 0;
   let taken = 0;
   for (const day of diary.slice(0, FORWARD_UTILISATION_DAYS)) {
-    if (!day.offered) continue;
-    const halves = dayHalves(day.window);
-    for (const half of ['am', 'pm'] as const) {
-      const period = halves[half];
-      if (!period) continue;
-      const length = period.end - period.start;
-      open += length;
-      taken += Math.max(0, length - Math.min(length, day.freeMinutes[half]));
+    if (!day.window) continue;
+    const room = halfCapacity(day.window);
+    for (const half of HALF_DAYS) {
+      if (day.day === today && hour >= cutoff[half]) continue;
+      open += room[half];
+      taken += room[half] - Math.min(room[half], day.freeMinutes[half]);
     }
   }
   if (open <= 0) return null;
@@ -488,7 +498,7 @@ async function bestFit(
 ): Promise<{ aimGapPence: number; addedDriveMinutes: number; utilisation: number | null }> {
   const others = await loadOpenWork(scope, partyId, now, settings.dayAimPence, candidate.jobId);
   const diary = await diaryOf(scope, partyId, now);
-  const utilisation = forwardUtilisation(diary, others);
+  const utilisation = forwardUtilisation(diary, others, now);
   const none = { aimGapPence: Number.MAX_SAFE_INTEGER, addedDriveMinutes: 0, utilisation };
   if (!diary.some((day) => canTake(day, candidate.durationMinutes, 0))) return none;
   const drive = await driveMinutes(scope, placesOf([...others, candidate]), {

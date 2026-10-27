@@ -14,8 +14,8 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { confirmBooking, holdSlot, setTypedDay } from '@handy-os/scheduling';
-import { routedDayMatch, suggestedDates, suggestedDay, ukWallToUtc } from './day';
+import { addDays, confirmBooking, holdSlot, resolveDay, setTypedDay, weekdayOf } from '@handy-os/scheduling';
+import { forwardUtilisation, routedDayMatch, suggestedDates, suggestedDay, ukWallToUtc } from './day';
 import { startOfferChain } from './offers';
 import { readDayPlanSettings } from './settings';
 import {
@@ -394,6 +394,62 @@ describe('who the job is offered to', () => {
     await inFirst((scope) => priceTestJob(scope, jobId));
     const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
     expect(step).toMatchObject({ outcome: 'offered', contractorPartyId: near });
+  });
+});
+
+describe('how full his fortnight is', () => {
+  /** Monday 12 October 2026, 08:00 in the UK: ten weekdays in the fortnight, no bank holiday. */
+  const MONDAY = new Date('2026-10-12T07:00:00Z');
+  const WEEK = { startTime: '09:00', endTime: '18:00' };
+  const fortnight = (booked: (day: string) => boolean, now = MONDAY) =>
+    Array.from({ length: 14 }, (_, i) => {
+      const day = addDays('2026-10-12', i);
+      const weekend = weekdayOf(day) === 0 || weekdayOf(day) === 6;
+      return resolveDay(
+        {
+          day,
+          engaged: true,
+          blocked: false,
+          typed: null,
+          standing: weekend ? null : WEEK,
+          taken: booked(day) ? { am: 240, pm: 240 } : null,
+        },
+        now,
+      );
+    });
+
+  it('counts a day booked solid as full, and the days he does not work as nothing', () => {
+    const diary = fortnight((day) => day !== '2026-10-23');
+    expect(diary.filter((day) => day.offered)).toHaveLength(1);
+    expect(forwardUtilisation(diary, [], MONDAY)).toBeCloseTo(0.9);
+  });
+
+  it('is empty when nothing is booked, and full when every working day is', () => {
+    expect(
+      forwardUtilisation(
+        fortnight(() => false),
+        [],
+        MONDAY,
+      ),
+    ).toBe(0);
+    expect(
+      forwardUtilisation(
+        fortnight(() => true),
+        [],
+        MONDAY,
+      ),
+    ).toBe(1);
+  });
+
+  it('does not count a half of today past its cut-off as taken', () => {
+    const afternoon = new Date('2026-10-12T15:00:00Z');
+    expect(
+      forwardUtilisation(
+        fortnight(() => false, afternoon),
+        [],
+        afternoon,
+      ),
+    ).toBe(0);
   });
 });
 
