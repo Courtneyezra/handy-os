@@ -1010,11 +1010,12 @@ async function startCheckout(
     // and the service options chosen become lines of it, as charged.
     await recordAnswers(scope, choices, { version, declined: choice.declined, by });
     await recordOptions(scope, version, choice.options, by);
-    // Pick a Day's route band, as the version stored it for the day held, is recorded for his pay;
-    // any other choice clears one an earlier checkout recorded.
+    // Pick a Day's route band, as the version stored it for the day held and the checkout charged it,
+    // is recorded for his pay; any other choice, or a charge with no band, clears one recorded before.
     await recordDateRouteChoice(scope, {
       versionId: version.id,
       day: choice.tier === 'pick_a_day' ? (choice.places[0]?.day ?? null) : null,
+      chargedPence: choice.charged.routeBandPence,
       checkoutKey: opened.checkout.id,
       by,
     });

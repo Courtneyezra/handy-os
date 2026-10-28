@@ -295,13 +295,19 @@ describe("the price writer and Pick a Day's route bands", () => {
       decideQuoteLines(scope, { versionId, declined: [], by: customer }),
     );
     const before = await load(versionId);
-    const record = (pickedDay: string | null, checkoutKey: string) =>
+    const record = (pickedDay: string | null, checkoutKey: string, chargedPence = 0) =>
       withBusiness(t.db, business, (scope) =>
-        recordDateRouteChoice(scope, { versionId, day: pickedDay, checkoutKey, by: customer }),
+        recordDateRouteChoice(scope, {
+          versionId,
+          day: pickedDay,
+          chargedPence,
+          checkoutKey,
+          by: customer,
+        }),
       );
 
     // The test business is VAT registered: £3.33 of the £20 is VAT, which is Handy's as the seller.
-    expect(await record(DAYS[2]!, 'c1')).toEqual({
+    expect(await record(DAYS[2]!, 'c1', 2000)).toEqual({
       day: DAYS[2],
       band: 'new_day',
       bandPence: 2000,
@@ -312,13 +318,19 @@ describe("the price writer and Pick a Day's route bands", () => {
     // He keeps the band: his pay is his card on the time, and the £20 the day opened, net of its VAT.
     expect(payOf(booked, 50)).toBe(payOf(before, 50) + 1667);
     // The same checkout again changes nothing; a nearby day records a band of nothing.
-    expect(await record(DAYS[2]!, 'c1')).toMatchObject({ bandPence: 2000 });
+    expect(await record(DAYS[2]!, 'c1', 2000)).toMatchObject({ bandPence: 2000 });
     expect(await record(DAYS[0]!, 'c2')).toMatchObject({ band: 'nearby', bandPence: 0 });
     expect(payOf(await load(versionId), 50)).toBe(payOf(before, 50));
     // Another tier clears it; a day the version holds no band for is refused.
     expect(await record(null, 'c3')).toBeNull();
     expect(dateRouteChosenOf((await load(versionId)).pricing)).toBeNull();
     await expect(record(DAYS[3]!, 'c4')).rejects.toBeInstanceOf(QuoteLinesFixedError);
+    // A charge that applied no band (an emergency-rate version) records none, so pays none; a charge
+    // that is not the day's band is refused.
+    expect(await record(DAYS[2]!, 'c5', 0)).toBeNull();
+    expect(payOf(await load(versionId), 50)).toBe(payOf(before, 50));
+    await expect(record(DAYS[2]!, 'c6', 1000)).rejects.toBeInstanceOf(QuoteLinesFixedError);
+    await expect(record(null, 'c7', 2000)).rejects.toBeInstanceOf(QuoteLinesFixedError);
 
     const events = await withBusiness(t.db, business, (scope) =>
       scope.tx

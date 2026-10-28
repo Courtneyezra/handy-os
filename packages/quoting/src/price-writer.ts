@@ -3370,14 +3370,16 @@ export async function addServiceOptionLines(
 
 /**
  * Record on the version what Pick a Day's route band a checkout charges (hos-day-packer-strategy; the
- * captain's Q1, "handyman keeps premium"): the band stored for `day`, or none (`day` null) when the
- * choice has no band, so a later choice replaces an earlier one. The band is the version's own, never
- * the page's figure; refused as `QuoteLinesFixedError` when the version has no band for that day.
+ * captain's Q1, "handyman keeps premium"): the band stored for `day` when the checkout charged it
+ * (`chargedPence`), or none when the choice has no band or the charge applied none (an emergency-rate
+ * version), so a later choice replaces an earlier one and his pay never holds a band the customer was
+ * not charged. The band is the version's own, never the page's figure; refused as
+ * `QuoteLinesFixedError` when the version has no band for that day, or the charge is not its band.
  * Returns what is recorded.
  */
 export async function recordDateRouteChoice(
   scope: BusinessScope,
-  input: { versionId: string; day: string | null; checkoutKey: string; by: Actor },
+  input: { versionId: string; day: string | null; chargedPence: number; checkoutKey: string; by: Actor },
 ): Promise<DateRouteChosen | null> {
   const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
   if (!version) throw new QuoteVersionNotFoundError(input.versionId);
@@ -3388,7 +3390,7 @@ export async function recordDateRouteChoice(
     const band = option ? routeBandFor(option, input.day) : null;
     if (band === 'unpriced')
       throw new QuoteLinesFixedError(version.id, `Pick a Day has no band for ${input.day}`);
-    if (band) {
+    if (band && band.pence === input.chargedPence) {
       const kept = version.lines.filter((line) => line.status !== 'declined');
       const vatRateBps = Math.max(0, ...kept.map((line) => line.vatRateBps));
       chosen = {
@@ -3399,6 +3401,11 @@ export async function recordDateRouteChoice(
       };
     }
   }
+  if (input.chargedPence !== (chosen?.bandPence ?? 0))
+    throw new QuoteLinesFixedError(
+      version.id,
+      `the checkout charged ${input.chargedPence}p, not Pick a Day's band for ${input.day ?? 'no day'}`,
+    );
   const pricing = version.pricing as Record<string, unknown>;
   const was = dateRouteChosenOf(pricing);
   if (JSON.stringify(was) === JSON.stringify(chosen)) return chosen;
