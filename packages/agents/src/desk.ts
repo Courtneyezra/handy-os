@@ -350,6 +350,11 @@ export interface DeskDeps extends CaseFileDeps {
    * instead, so he is told whatever.
    */
   emergencyCard?: (file: CaseFile, turn: Turn, emergency: Emergency) => Promise<void>;
+  /**
+   * Puts the lead agent's flag on Ben's desk as a card that holds nothing, beside a reply that went
+   * (the `lead_flag` reason). Unset, or when it fails, the flag is held for him instead.
+   */
+  leadFlagCard?: (file: CaseFile, turn: Turn) => Promise<void>;
   /** The Quoting lane's part in a route, once that lane exists. */
   quotingRoute?: QuotingRouteHook;
   /**
@@ -370,6 +375,10 @@ export interface DeskDeps extends CaseFileDeps {
   ) => Promise<void>;
   /** Current quoted scope titles for quantity comparison only; never exposed as a model tool. */
   scopeReviewLineTitles?: (file: CaseFile) => Promise<readonly string[]>;
+  /**
+   * The approved or sent quote a change on this case would amend; null when there is none or its job
+   * is done, since new work after a finished job is a new case, not an amendment Ben reviews.
+   */
   quoteOf?: (file: CaseFile) => Promise<string | null>;
   /** Persist the price exception before telling the customer Ben has it. */
   recordPriceReview?: (file: CaseFile, item: HeldItem) => Promise<void>;
@@ -417,6 +426,9 @@ export interface DeskDeps extends CaseFileDeps {
 
 /** The fact that records a person was told of regulated work on this conversation. */
 export const REGULATED_NOTICE_FACT = 'ben_notified:regulated_work';
+
+/** The fact that records what the lead agent put on Ben's desk beside a reply, the card itself holding no words. */
+export const LEAD_FLAG_FACT = 'ben_notified:lead_flag';
 
 const OPT_OUT_HELD =
   'the opt-out hold stands: no specialist read this turn, no reply was composed and nothing was sent, until a person releases it';
@@ -4047,6 +4059,28 @@ export class Desk implements DeskLike {
             if (requests.length === 1) item.requestId = requests[0]!.id;
             holds.push(item);
           }
+        },
+        card: async (why) => {
+          if (!this.deps.leadFlagCard) return false;
+          try {
+            await this.deps.leadFlagCard(file, turn);
+          } catch (error) {
+            rethrowObsoleteWork(error);
+            this.log(`lead flag: no card for conversation ${file.id} (${messageOf(error)}); held instead`);
+            return false;
+          }
+          const fact = recordFact(
+            file,
+            {
+              key: LEAD_FLAG_FACT,
+              value: why,
+              source: { kind: 'thread', turnId: turn.id },
+              by: DESK_APPROVER,
+            },
+            this.fileDeps(),
+          );
+          if (!fact.ok) this.log(`lead flag: the note was not kept on the case file (${fact.reason})`);
+          return true;
         },
         log: (line) => this.log(line),
       },

@@ -101,6 +101,9 @@ describe('text arithmetic', () => {
     for (const t of ['about £120', 'say 120 pounds', '80 quid', 'GBP 45', 'it has a £ sign'])
       expect(priceIn(t), t).not.toBeNull();
     for (const t of ['two panels', 'around 10am', 'NG9 2AB', '15 minutes']) expect(priceIn(t), t).toBeNull();
+    for (const t of ['https://handy.invalid/q/26gbp-x9', 'see www.handy.invalid/q/80quid-x'])
+      expect(priceIn(t), t).toBeNull();
+    expect(priceIn('£150: https://handy.invalid/q/150-abc')).toBe('£150');
   });
 
   it('measures description similarity', () => {

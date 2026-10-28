@@ -7,8 +7,9 @@
  * ones included, call for (`scripted-desk.ts`): it records a brief the gate passes for the jobs the
  * customer named and moves the case to ready when the turn expects a quote, offers the call when
  * the sample does (in the approved wording offer_call gives), hands over to Ben when the turn
- * expects it, records an address the sample turns away and says the out-of-area line the tools
- * give, reads the quote when the reply names a figure or the link, and sends the turn's sample reply
+ * expects it, names work it turned down beside work we do to Ben on a card that holds nothing,
+ * records an address the sample turns away and says the out-of-area line the tools give, reads
+ * the quote when the reply names a figure or the link, and sends the turn's sample reply
  * (citing a knowledge-base entry when it states a business fact, in the entry's own words when the
  * guard asks for them). The quote agent and the job list answer one line per job, so the draft has a
  * line for each. The judge gives every reply 4/5.

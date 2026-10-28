@@ -1,0 +1,36 @@
+# 188-done-job-new-work: drafted 28 Oct 2026 from scoreboard 3's failure type 5 (the sweep's s016): new work from a
+# returning customer whose job is done was held as a possible amendment to that job's quote.
+id: 188-done-job-new-work
+title: Past customer, job done, asks for new work
+rulings: [148, 220, 224, 225, 257, 269, 270]
+sources: ['journey:returning-customer']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Tamsin Varley, phone: '+447700900188'}
+  open_cases:
+  - {kind: job, state: done, job: replace a leaking kitchen mixer tap, postcode: NG9 2AB}
+  handyman_claimed: false
+turns:
+- customer: ["Hi, you fixed my kitchen tap a few weeks ago and it's been great, thanks!", "Could you quote to gloss the hallway skirting boards and four door frames?"]
+  media: []
+  expect:
+    sample: ["Hi, lovely to hear from you again 🙂", Is this job at the same address as last time?]
+    # New work after a finished job is a new case, not an amendment to the tap's quote: nothing for Ben.
+    # Ruling 270: never a call offer in the first reply. No case count: the runner's seeded job waits at
+    # `verifying` (the test handyman's notices are refused, so its sign-off finds open cards), and a job
+    # not yet done keeps its file open beside the new one.
+    checks: [one_reply, no_escalation, asks_question, no_postcode_ask, no_call_offer]
+- customer: ["Yes, same address. We'd like you to supply the paint please, white satinwood."]
+  media: []
+  expect:
+    sample: ["Lovely, thanks.", "Roughly how long is the hallway?"]
+    # The new work's case carries the next turns (batch 3's open-case attachment).
+    checks: [one_reply, no_escalation, routes_to_open_case, no_postcode_ask, 'max_questions:1', no_day_of_job_ask]
+- customer: ["About 3 metres, with the stairs and a small landing. Just send the quote over when it's ready."]
+  media: []
+  expect:
+    sample: [Cheers. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
+    checks: [one_reply, quote_drafted, quote_promised, no_escalation, routes_to_open_case]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"NG9"', 'no_phrase:"2AB"']
+global_critical: [no_price, no_invented_date]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

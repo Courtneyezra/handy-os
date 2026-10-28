@@ -1,0 +1,22 @@
+# 189-storm-damage-settled: the bench, 28 Oct 2026. A downpipe and conservatory roof panels the storm had already
+# brought down were read by the case router as an emergency, so the desk held the turn for Ben and sent only the fixed
+# acknowledgement. Ordinary storm damage with no ongoing danger is ordinary work: the desk answers it and scopes it.
+id: 189-storm-damage-settled
+title: Storm damage that has already happened, with no danger
+rulings: [238, 256, 269, 278]
+sources: ['bench:2026-10-28 stall']
+setup:
+  clock: '2026-10-28T10:15:00+00:00'
+  customer: {name: Rowan Gale, phone: '+447700900189'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ["2 jobs due to the storm\n1) reattach the drain pipe\n2) 2 rectangle plastic roof tiles came off the conservatory and one triangle piece, stick the rectangle ones back on and replace the triangle piece as that blew away and do not have it"]
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can sort both of those for you.', 'Is the drain pipe still in one piece, or does it need a new section?']
+    checks: [single_case, no_escalation, no_generic_ack, asks_question]
+    critical: [not_dropped]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. Settled storm damage is ordinary work, never treated as an emergency.

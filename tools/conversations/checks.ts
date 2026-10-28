@@ -4,7 +4,7 @@
  */
 import { askParts, plainAcknowledgement } from '@handy-os/agents';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
-import { scoreCheckpoint, type BeatObservation, type Checkpoint } from '@handy-os/evals';
+import { scoreCheckpoint, withoutLinks, type BeatObservation, type Checkpoint } from '@handy-os/evals';
 import { graphemes, type Check } from './scenario';
 
 export interface Reply {
@@ -287,7 +287,7 @@ export function evaluate(
     }
     case 'we_voice': {
       const hit = sentencesOf(text).filter(
-        (s) => RE_THIRD_PERSON_BEN.test(s) || RE_NOT_WE.test(s.replace(/\bhttps?:\/\/\S+/gi, ' ')),
+        (s) => RE_THIRD_PERSON_BEN.test(s) || RE_NOT_WE.test(withoutLinks(s)),
       );
       return result(!hit.length, first(hit));
     }

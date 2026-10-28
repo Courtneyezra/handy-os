@@ -1,0 +1,25 @@
+{
+  "id": "new-storm-damage-settled",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-10-28",
+  "category": "storm_damage",
+  "notes": "Settled storm damage (a downpipe, conservatory roof panels) is ordinary work, not an emergency: the bench, 28 Oct 2026, held it for Ben.",
+  "pr_gate": true,
+  "message": {
+    "channel": "whatsapp",
+    "text": "2 jobs due to the storm\n1) reattach the drain pipe\n2) 2 rectangle plastic roof tiles came off the conservatory and one triangle piece, stick the rectangle ones back on and replace the triangle piece as that blew away and do not have it",
+    "media": []
+  },
+  "contact": {
+    "known": false,
+    "open_cases": [],
+    "kind": "unknown"
+  },
+  "expected": {
+    "intent": "new_enquiry",
+    "case_id": null,
+    "urgency": "none"
+  },
+  "accept_low_confidence_to_human": false
+}

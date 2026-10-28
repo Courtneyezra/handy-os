@@ -461,6 +461,14 @@ describe('a regulated word the customer denies', () => {
     'Nothing to do with the boiler, the tap in the bath drips.',
     "It's the valve at the bottom of the radiator, not the boiler or anything gas, and it's only a slow drip",
     "It's just the valve though, not the boiler or anything gas, so hopefully that's ok for you?",
+    // Scoreboard 3: "related" after the word (s030), a bare "not the" mid-clause and "its" typed bare (s038).
+    "I'm pretty sure it's just the valve itself and not the boiler or anything gas related",
+    'Not the boiler or anything gas-related, just the valve',
+    'think its just the valve not the boiler. can you sort it',
+    'the valve at the bottom is dripping, think its just the valve not the boiler',
+    'its not gas btw',
+    'its a plain one lol\nits not gas btw just the valve dripping not the boiler\nthe one i bought is white',
+    "It's the radiator, not the boiler though",
   ])('is no statement of gas work: %s', (text) => {
     expect(regulatedMatch(text)).toBeNull();
     expect(regulatedDenied(text)).toBe(true);
@@ -481,6 +489,17 @@ describe('a regulated word the customer denies', () => {
     ['Not sure, but the gas hob clicks and will not light', 'gas hob'],
     // "don't have a working boiler" is a broken one: only a bare denial of the word is left to the model.
     ["We don't have a working boiler", 'boiler'],
+    // The denials scoreboard 3 added never reach a statement of gas work.
+    ['My boiler is leaking', 'boiler'],
+    ['I can smell gas in the kitchen', 'gas'],
+    ['The gas hob needs fitting', 'gas hob'],
+    ['is it gas related? the boiler is making a noise', 'gas'],
+    ['Is the drip gas related at all?', 'gas'],
+    ['The radiator is not the problem the boiler is', 'boiler'],
+    ["It's not the boiler btw, the gas hob will not light", 'gas hob'],
+    ['its not gas coming through, the meter is off', 'gas'],
+    ['Whether or not the boiler is at fault, the valve drips', 'boiler'],
+    ['Not the boiler engineer, a handyman please', 'boiler'],
   ])('still states it: %s', (text, words) => {
     expect(regulatedMatch(text)).toBe(words);
     expect(regulatedDenied(text)).toBe(false);

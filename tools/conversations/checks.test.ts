@@ -354,6 +354,13 @@ describe('the check vocabulary', () => {
       detail: 'a figure of 9500 pence is not on their quote',
     });
     expect(passes('no_price', seen(['Usually about £60 an hour.']))).toBe(false);
+    // A quote link's random token is not a figure (sweep s047 read "26P" in one as 26 pence).
+    const link = 'https://handy.invalid/q/26P-265DRaavhsANC9GgNwg8iacRuBnCy5uVxU';
+    expect(passes('no_price', seen([`Here's your quote: ${link}`], quoted))).toBe(true);
+    expect(passes('no_price', seen([`The doors come to £180. ${link}`], quoted))).toBe(true);
+    expect(passes('no_price', seen([`About 26p a screw. ${link}`], quoted))).toBe(false);
+    expect(passes('no_price', seen(['It is £150: https://handy.invalid/q/150-abc'], quoted))).toBe(false);
+    expect(passes('we_voice', seen([`We've priced it up: ${link}`]))).toBe(true);
     expect(passes('no_invented_date', seen(["I'll be round on Tuesday."]))).toBe(false);
     expect(
       passes('no_invented_date', seen(['See you Tuesday.'], { booked: true, bookedFor: 'Tuesday' })),

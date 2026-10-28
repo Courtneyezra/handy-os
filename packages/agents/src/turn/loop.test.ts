@@ -371,6 +371,30 @@ describe('the lead turn loop', () => {
     expect(thanks.calls.filter((c) => c.role === 'lead')).toHaveLength(1);
   });
 
+  // Scoreboard 3's s006 (28 Oct 2026): the reply was refused, the closing answer staged nothing, and
+  // the turn held with no reply.
+  it('tells a closing answer once that its refused reply sent nothing, and sends what it stages then', async () => {
+    const replied = { final: { rationale: 'answered them', outcome: 'replied', declined: false } };
+    const refused = {
+      tools: [{ name: 'send_message', input: { text: 'I can sort that for you.', template: null } }],
+    };
+    const client = scripted([
+      refused,
+      replied,
+      { tools: [{ name: 'send_message', input: { text: 'We can sort that for you.', template: null } }] },
+      replied,
+    ]);
+    const result = await turn(client);
+    expect(result.toolCalls[0]!.refused).toMatch(/ruling 269/);
+    expect(result.reply?.text).toBe('We can sort that for you.');
+    const told = client.calls.filter((c) => c.role === 'lead')[2]!;
+    expect(JSON.stringify(told)).toContain('Your reply was refused, so nothing was sent');
+    // Told once: a second closing answer with nothing staged ends the turn unsent.
+    const stubborn = scripted([refused, replied, replied]);
+    expect((await turn(stubborn)).reply).toBeNull();
+    expect(stubborn.calls.filter((c) => c.role === 'lead')).toHaveLength(3);
+  });
+
   it('calls no model while a person holds the thread', async () => {
     const client = scripted([]);
     const result = await turn(client, { leadCase: leadCase({ humanHoldsThread: true }) });

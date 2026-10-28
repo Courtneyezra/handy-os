@@ -962,6 +962,26 @@ export const raiseRegulatedWork = (
   });
 
 /**
+ * The lead agent put a question for Ben on his list beside a reply that went: the conversation
+ * carries on (the `lead_flag` reason, "without stopping the conversation"; ruling 254 for gas beside
+ * other work). A card that holds nothing, one per turn; the note is on the case file, not the card.
+ */
+export const raiseLeadFlag = (
+  scope: BusinessScope,
+  input: { turnId: string; conversationId: string; jobId: string | null; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    conversationId: input.conversationId,
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'lead_flag',
+    context: {},
+    key: exceptionKey.leadFlag(input.turnId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
  * A booked customer called the job off: the message is the handyman's, as every message on a booked
  * job is (rulings 274, 275), and Ben is told on a card that holds nothing, since a cancellation with a
  * deposit paid is a refund and his (ruling 139). One per job.

@@ -480,6 +480,15 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             'Mark it done once you have seen it',
           ],
         };
+      if (item.reason === 'lead_flag')
+        return {
+          happened: <p>The desk put a question on your list beside its reply to the customer.</p>,
+          stopped: 'Nothing is held: the desk carries on with the conversation.',
+          options: [
+            'Read the conversation for what the customer asked that needs you',
+            'Mark it done once you have dealt with it',
+          ],
+        };
       if (item.reason === 'visit_needed')
         return {
           happened: (

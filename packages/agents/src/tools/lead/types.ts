@@ -207,6 +207,12 @@ export interface LeadPorts {
   /** Whether the matcher finds an eligible handyman for the drafted job. */
   coverage?(): Promise<boolean>;
   /**
+   * A postcode the brief has just recorded inside the service area: where the postcode directory
+   * does not place it, nobody can be offered the job, so Ben has the directory-gap card now rather
+   * than at quoting (the same card, raised once).
+   */
+  postcodeLanded?(postcode: string): Promise<void>;
+  /**
    * A business question the knowledge base cannot answer yet, put on Ben's knowledge-gaps list as a
    * draft entry for him to write (ruling 277): nothing is held and the conversation carries on.
    * Absent, `flag_human` with `fact_not_approved` holds the question for Ben as before.

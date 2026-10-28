@@ -574,6 +574,20 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
       escalated = true;
     }
   }
+  // Work turned down beside work we do is named to Ben for him to approve dropping it (ruling 271),
+  // on a card beside the reply: Ben is told and nothing is held (ruling 254; golden 120).
+  if (
+    expects(e, 'notifies_ben') &&
+    e.sample.some((b) => /\bwe don't do\b/i.test(b)) &&
+    e.sample.some((b) => /\bwe can do\b/i.test(b))
+  )
+    tools.push({
+      name: 'flag_human',
+      input: {
+        reason: 'question_for_ben',
+        note: 'Turned down work we do not do beside work we do; approve dropping it.',
+      },
+    });
   // Keep the media request without claiming an unapproved pricing policy.
   const sample = e.sample
     .map((bubble) =>

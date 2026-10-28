@@ -396,6 +396,8 @@ export const exceptionKey = {
   noBookableDates: (versionId: string) => `no_bookable_dates:${versionId}`,
   /** Gas or other regulated work asked about on a conversation: Ben is told once per conversation. */
   regulatedWork: (conversationId: string) => `regulated_work:${conversationId}`,
+  /** Something the lead agent put on Ben's list beside a reply that went: one card per turn. */
+  leadFlag: (turnId: string) => `lead_flag:${turnId}`,
   /** A booked customer calling the job off: one card per job, his to settle the deposit (ruling 139). */
   bookingChange: (jobId: string) => `booking_change:${jobId}`,
   bookingCancelled: (jobId: string) => `booking_cancelled:${jobId}`,

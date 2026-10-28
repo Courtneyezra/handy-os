@@ -20,10 +20,11 @@ export const RE_REGULATED =
  * What a clause says just before a regulated word when it denies it: "it's not a gas or boiler
  * problem", "nothing to do with the boiler". Such a mention is not a statement of gas work,
  * so the match leaves it to the model's reading (the sweep's s030); "I can't get the boiler to light"
- * still states it.
+ * still states it. A bare "not the" mid-clause denies too ("just the valve not the boiler", "its not
+ * gas btw": the sweep's s038, typed without an apostrophe).
  */
 const RE_REGULATED_DENIED =
-  /(?:^\s*not|\bnothing to do with|\b(?:it|this|that)(?:['’]s not| is not| isn['’]?t)|\b(?:the|this|that|my|our) (?:job|work|problem|issue) (?:is not|isn['’]?t))\s+(?:(?:an?|any|anything|the|my|our|really|actually|even)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+|anything\s+|the\s+)?)*$/i;
+  /(?:^\s*not|\bnot(?=\s+(?:the|an?|any|anything|my|our)\s)|\bnothing to do with|\b(?:it|this|that)(?:['’]?s not| is not| isn['’]?t)|\b(?:the|this|that|my|our) (?:job|work|problem|issue) (?:is not|isn['’]?t))\s+(?:(?:an?|any|anything|the|my|our|really|actually|even)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+|anything\s+|the\s+)?)*$/i;
 
 /** The first regulated word the text states, a denied mention aside. */
 export function regulatedMatch(text: string): string | null {
@@ -33,7 +34,11 @@ export function regulatedMatch(text: string): string | null {
       .split(/[.!?;,\n]|\b(?:but|and|however|just)\b/i)
       .at(-1)!;
     const after = text.slice(m.index + m[0].length);
-    const denialEnds = /^(?:\s*(?:$|[.!?;,\n])|\s+(?:or|nor|work|problem|issue)\b)/i.test(after);
+    // "not the boiler or anything gas related", "its not gas btw just the valve": the denial ends there.
+    const denialEnds =
+      /^(?:\s*(?:$|[.!?;,\n])|(?:\s+|-)related\b|\s+(?:or|nor|work|problem|issue|btw|just|though)\b)/i.test(
+        after,
+      );
     if (!RE_REGULATED_DENIED.test(clause) || !denialEnds) return m[0];
   }
   return null;

@@ -26,6 +26,7 @@ import {
   morningCallInvitation,
   photoAskSpent,
   questionsIn,
+  jobDetailAsks,
   scopingStillNeeded,
 } from './tools';
 import { listedJobs } from '@handy-os/domain';
@@ -1154,13 +1155,38 @@ describe('the guards', () => {
     expect(done.effects).toEqual([{ kind: 'flag_human', reason: 'new_job', note }]);
   });
 
-  it.each(['noop', 'n/a', 'None', '-'])('refuses a flag whose note is a placeholder: %s', async (note) => {
+  it.each([
+    ['other', 'Postcode not yet given; ask on next turn after video ask.'],
+    ['question_for_ben', 'We will ask for a video of the valve next'],
+    ['other', 'Ask for the postcode once the job is described'],
+  ] as const)('refuses a %s flag that is our own next step (sweep s038): %s', async (reason, note) => {
     const ctx = toolContext();
-    expect((await runLeadTool('flag_human', { reason: 'other', note }, ALL, ctx)).refused).toMatch(
-      /flag nothing/,
+    expect((await runLeadTool('flag_human', { reason, note }, ALL, ctx)).refused).toMatch(
+      /flag only what Ben must answer or decide/,
     );
     expect(ctx.effects).toEqual([]);
   });
+
+  it('keeps a flag that asks Ben to answer or decide', async () => {
+    const ctx = toolContext();
+    const note =
+      'Customer asked for a gas boiler service; turned down as gas work. Please approve dropping it.';
+    expect((await runLeadTool('flag_human', { reason: 'question_for_ben', note }, ALL, ctx)).result).toEqual({
+      flagged: 'question_for_ben',
+    });
+    expect(ctx.effects).toEqual([{ kind: 'flag_human', reason: 'question_for_ben', note }]);
+  });
+
+  it.each(['noop', 'n/a', 'None', '-', 'placeholder'])(
+    'refuses a flag whose note is a placeholder: %s',
+    async (note) => {
+      const ctx = toolContext();
+      expect((await runLeadTool('flag_human', { reason: 'other', note }, ALL, ctx)).refused).toMatch(
+        /flag nothing/,
+      );
+      expect(ctx.effects).toEqual([]);
+    },
+  );
 
   it('never puts off to Ben whether we do everyday work (the bench, 22 Oct 2026)', async () => {
     const ctx = toolContext();
@@ -2352,6 +2378,91 @@ it('counts both asks in a compound question at the postcode limit', async () => 
   );
   expect(sent.refused).toMatch(/one more question at most/);
   expect(ctx.state.reply).toBeNull();
+});
+
+// Scoreboard 3's s006 (28 Oct 2026): once scoping was done and the postcode in, the customer asked how
+// the quote comes; the answer was counted as two questions by ruling 268, refused, and the turn held
+// with no reply. Only a question for detail of the job counts.
+describe('the questions ruling 268 counts after the postcode', () => {
+  const asked = 'Will I get a quote link or will someone ring me to talk it through?';
+  const done = (customer = asked) =>
+    leadCase({
+      location: 'NG9 2AB',
+      thread: thread(
+        ['customer', 'One internal door sticking on the carpet, NG9 2AB'],
+        ['agent', "Lovely, that's everything we need."],
+        ['customer', customer],
+      ),
+      brief: {
+        category: 'door_repair',
+        fields: {
+          job_type: { value: 'plane one internal door', confidence: 1, evidence: 1 },
+          door_type: { value: 'internal wooden door', confidence: 1, evidence: 1 },
+          fault: { value: 'sticking', confidence: 1, evidence: 1 },
+          postcode: { value: 'NG9 2AB', confidence: 1, evidence: 1 },
+        },
+        questions: [],
+      },
+    });
+  const ports = { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) };
+  const send = async (c: LeadCase, text: string) =>
+    (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c, { ports }))).refused;
+
+  it('never counts a statement, a closing line or their own question put back to them', () => {
+    const c = done('Do I get a link, and do you ring me first?');
+    expect(
+      jobDetailAsks(
+        "What happens next is we price it up, and when it's ready you'll get the link on here.",
+        c,
+      ),
+    ).toEqual([]);
+    expect(jobDetailAsks('It comes as a link on here. Does that sound ok, and is that alright?', c)).toEqual(
+      [],
+    );
+    expect(jobDetailAsks('Any questions, just ask?', c)).toEqual([]);
+    expect(jobDetailAsks("Do you get a link, and do you ring us first? It's a link on here.", c)).toEqual([]);
+    expect(jobDetailAsks('Is it a fire door, and is the frame sound?', c)).toEqual([
+      'Is it a fire door?',
+      'Is the frame sound?',
+    ]);
+  });
+
+  it('lets an answer to their question go, and still refuses two questions about the job', async () => {
+    const c = done();
+    expect(
+      await send(c, "What happens next is we price it up, and when it's ready we'll send it over on here."),
+    ).toBeUndefined();
+    expect(
+      await send(c, 'It comes as a link on here. Does that sound ok, and is that alright?'),
+    ).toBeUndefined();
+    expect(await send(c, 'Is it a fire door, and is the frame sound?')).toMatch(
+      /one more question at most before the quote \(ruling 268\)/,
+    );
+  });
+
+  it('moves the case to ready and sends the answer, as the refusal invites', async () => {
+    const ctx = toolContext(done(), { ports });
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          {
+            text: "We'll price it up and send it over on here. Does that sound ok?",
+            template: null,
+          },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
+    expect(ctx.effects.map((e) => e.kind)).toEqual(['transition', 'reply']);
+    const after = toolContext(done(), { ports });
+    await runLeadTool('transition', { to_stage: 'ready' }, ALL, after);
+    expect(
+      (await runLeadTool('send_message', { text: 'Is it a fire door?', template: null }, ALL, after)).refused,
+    ).toMatch(/moved to ready this turn/);
+  });
 });
 
 it.each(['empty', 'disabled'] as const)(

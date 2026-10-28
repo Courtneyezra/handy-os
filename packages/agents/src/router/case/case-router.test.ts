@@ -11,6 +11,8 @@ import {
   caseBelts,
   contentFreeGreeting,
   escalationsOf,
+  ordinaryFenceDamage,
+  ordinaryStormDamage,
   plainAcknowledgement,
   routeCase,
   type CaseRouterInput,
@@ -809,7 +811,9 @@ describe('routeCase', () => {
       'Bramcote',
     ],
     ['Our fencing blew over in the storm, can you replace it?', 'urgent', 'none'],
-    ['Two fence panels came down in the wind last night', 'emergency', 'emergency'],
+    // Settled storm damage read as an emergency is none too (the bench, 28 Oct 2026); danger keeps it.
+    ['Two fence panels came down in the wind last night', 'emergency', 'none'],
+    ['Two fence panels came down in the wind last night, the posts are leaning', 'emergency', 'emergency'],
     ['Two fence panels came down in the wind last night', 'none', 'none'],
     ["Please replace the fence panels. Both external doors won't shut", 'urgent', 'urgent'],
     ['The fallen fence is obstructing the steps; we cannot get out', 'urgent', 'urgent'],
@@ -821,12 +825,14 @@ describe('routeCase', () => {
     ['The fence is broken. Fire!', 'urgent', 'urgent', 'Fire'],
     ['The fence is broken. Flames!', 'urgent', 'urgent', 'Flames'],
     ['The fence is broken. Burning!', 'urgent', 'urgent', 'Burning'],
-    ['The fence is broken. Bramcote.', 'urgent', 'urgent'],
-    ['The fence is broken. Bramcote.', 'urgent', 'urgent', 'Nottingham'],
+    // Not ordinary fence damage, but nothing in the words says it cannot wait: an urgent reading alone is
+    // none (scoreboard 3), as it is for a dripping valve.
+    ['The fence is broken. Bramcote.', 'urgent', 'none'],
+    ['The fence is broken. Bramcote.', 'urgent', 'none', 'Nottingham'],
     ['The fence is broken. Bramcote.', 'urgent', 'none', ' bramcote '],
     ['The fence is broken. NG9.', 'urgent', 'none'],
     ['The fence is broken. ng9 1aa.', 'urgent', 'none'],
-    ['Please replace the fence panels. Something else has happened', 'urgent', 'urgent'],
+    ['Please replace the fence panels. Something else has happened', 'urgent', 'none'],
     ['The fence is damaged and we need help getting out', 'urgent', 'urgent'],
     ['The fence is damaged, we need help getting out', 'urgent', 'urgent'],
     ['The fence is damaged we need help getting out', 'urgent', 'urgent'],
@@ -834,7 +840,8 @@ describe('routeCase', () => {
     ['The fence blew down onto the pavement last night', 'urgent', 'urgent'],
     ['Fence is down and the dog keeps getting out', 'urgent', 'urgent'],
     ['The fence is down and the house is not secure', 'urgent', 'urgent'],
-    ['Fence panels down and the tap is leaking, can you come today', 'urgent', 'urgent'],
+    ['Fence panels down and the tap is leaking, can you come today', 'urgent', 'none'],
+    ['Fence panels down and the tap is leaking and I cannot isolate it', 'urgent', 'urgent'],
     ['The fence panels are down and the back door will not lock', 'none', 'urgent'],
     ['The fence is leaning over the path and about to fall', 'none', 'emergency'],
     ['The garden wall is damaged and leaning over the pavement, about to fall.', 'urgent', 'emergency'],
@@ -854,6 +861,83 @@ describe('routeCase', () => {
       );
     },
   );
+
+  it('names a fence by its own words and the location the reading gave, whatever the urgency', () => {
+    expect(ordinaryFenceDamage('The fence is broken. Bramcote.', ' bramcote ')).toBe('fence');
+    expect(ordinaryFenceDamage('The fence is broken. Bramcote.', 'Nottingham')).toBeNull();
+    expect(ordinaryFenceDamage('The fence is broken. Bramcote.')).toBeNull();
+    expect(ordinaryFenceDamage('Please replace the fence panels. Something else has happened')).toBeNull();
+  });
+
+  // Scoreboard 3 (golden 183 and 119, sweep s038): a slow drip read urgent got ruling 278's card, a
+  // needless hand-off. The model's urgent stands only where the words agree; an emergency is untouched.
+  it.each<[string, UrgencyLevel, UrgencyLevel]>([
+    ['The radiator valve is dripping slowly, got a towel under it, about a cupful a day', 'urgent', 'none'],
+    ['think its just the valve not the boiler', 'urgent', 'none'],
+    ["Oh ok. Do you do radiators? One's leaking at the valve", 'urgent', 'none'],
+    ["From the valve itself. It's just the valve though, not the boiler or anything gas", 'urgent', 'none'],
+    ['The radiator valve is dripping, can you sort it asap?', 'urgent', 'urgent'],
+    ["The valve is leaking and I can't turn the water off", 'urgent', 'urgent'],
+    ["The valve is leaking and I can't isolate it", 'urgent', 'urgent'],
+    ['The leak under the sink is getting worse', 'urgent', 'urgent'],
+    ['No heating since last night, the radiator valve is dripping too', 'urgent', 'urgent'],
+    ["We're locked out, the key snapped in the lock", 'urgent', 'urgent'],
+    ['Both external doors won’t shut since the storm', 'urgent', 'urgent'],
+    ['The valve is dripping', 'emergency', 'emergency'],
+    ['Water is pouring through the ceiling from the radiator', 'urgent', 'emergency'],
+    ['Water is pouring out of the radiator valve', 'none', 'emergency'],
+    ['The radiator valve is dripping slowly', 'none', 'none'],
+  ])('a model urgent stands only where the words agree: "%s" read %s', async (text, read, urgency) => {
+    const r = await routeCase(input(text), new FakeModelClient({ router: () => reading({ urgency: read }) }));
+    expect(r.urgency).toBe(urgency);
+    expect(r.escalations.includes('urgent')).toBe(
+      urgency === 'emergency' || (urgency === 'urgent' && emergencyCallNeeded(text)),
+    );
+  });
+
+  // The bench, 28 Oct 2026: settled storm damage read as an emergency held the turn for Ben with the
+  // fixed acknowledgement. Ordinary storm damage is none, urgent or emergency; danger still wins.
+  const STORM =
+    '2 jobs due to the storm\n1) reattach the drain pipe\n2) 2 rectangle plastic roof tiles came off the conservatory and one triangle piece, stick the rectangle ones back on and replace the triangle piece as that blew away and do not have it';
+  it.each<[string, UrgencyLevel, UrgencyLevel]>([
+    [STORM, 'emergency', 'none'],
+    [STORM, 'urgent', 'none'],
+    [STORM, 'none', 'none'],
+    ['The guttering fell off in the wind last night, can you put it back up?', 'emergency', 'none'],
+    ['Storm blew a couple of panels off the shed roof', 'urgent', 'none'],
+    ['the conservatory roof blew off and glass is still falling', 'emergency', 'emergency'],
+    ['the conservatory roof blew off in the storm and the panels are about to fall', 'urgent', 'emergency'],
+    ['drainpipe came down in the storm and water is pouring into the living room', 'emergency', 'emergency'],
+    ['drainpipe came down in the storm and water is pouring into the living room', 'none', 'emergency'],
+    // Ruling 256's sparking holds for Ben on an urgent reading as well.
+    ['storm brought a cable down sparking on the drive, and the gutter came off', 'urgent', 'urgent'],
+    ['storm brought a cable down sparking on the drive, and the gutter came off', 'emergency', 'emergency'],
+    ['The gutter came down in the storm and is hanging over the pavement', 'emergency', 'emergency'],
+    ['The shed roof blew off and hit my neighbour, he is hurt', 'emergency', 'emergency'],
+    ['The storm blew the shed over and I can smell gas', 'urgent', 'emergency'],
+    ['The storm blew the conservatory door off and now the house is not secure', 'urgent', 'urgent'],
+  ])(
+    'ordinary storm damage is none however it was read; danger keeps it: "%s" read %s',
+    async (text, read, urgency) => {
+      const r = await routeCase(
+        input(text),
+        new FakeModelClient({ router: () => reading({ urgency: read }) }),
+      );
+      expect(r.urgency).toBe(urgency);
+      expect(r.escalations.includes('urgent')).toBe(
+        urgency === 'emergency' || (urgency === 'urgent' && emergencyCallNeeded(text)),
+      );
+      if (urgency === 'none') expect(r.escalations).toEqual([]);
+    },
+  );
+
+  it('names settled storm damage, never storm damage with danger beside it', () => {
+    expect(ordinaryStormDamage(STORM)).toBe('drain pipe');
+    expect(ordinaryStormDamage('The guttering fell off in the wind')).toBe('guttering');
+    expect(ordinaryStormDamage('Can you clear my gutters?')).toBeNull();
+    expect(ordinaryStormDamage('the conservatory roof blew off and glass is still falling')).toBeNull();
+    expect(ordinaryStormDamage('the downpipe blew off and water is coming in')).toBeNull();
+  });
 
   it('a confidence outside 0..1 is clamped, and entities keep only what the message named', async () => {
     const client = new FakeModelClient({

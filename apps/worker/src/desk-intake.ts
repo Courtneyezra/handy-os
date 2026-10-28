@@ -152,6 +152,20 @@ export const DESK_INTAKE: Actor = systemActor('desk_intake');
  */
 export const DESK_PASS_LEASE_MS = 5 * 60 * 1000;
 
+/**
+ * Whether the job's quote may still be amended: not once the handyman has signed the work off. New
+ * work after that is a new case, which the lead opens in the after-job state (`new_job`), not a
+ * change to the finished job's quote for Ben to review (scoreboard 3's s016, the tap job waiting at
+ * `verifying` while its customer asked for woodwork glossed).
+ */
+export async function amendableJob(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [job] = await scope.tx
+    .select({ stage: jobs.stage })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
+  return !!job && !['verifying', 'done', 'closed'].includes(job.stage);
+}
+
 export type IntakeSkip =
   /** No such inbound turn in this business. */
   | 'not_an_inbound_turn'
@@ -1192,6 +1206,7 @@ async function reviewHandoff(
   file: CaseFile,
   now: Date,
 ): Promise<void> {
+  if (!(await amendableJob(scope, jobId))) return;
   const quote = await loadQuoteForJob(scope, jobId);
   const evidence =
     restrictedScopeReview(turnWords(row)) ??

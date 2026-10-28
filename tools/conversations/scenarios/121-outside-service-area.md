@@ -20,12 +20,12 @@ _Instead of the whole conversation above._ Judgement call: the branch first used
 > Hi, this is Handy 👋 Yes, we can put those up for you.
 > Is the wall plasterboard or brick?
 
-Checks: A directory gap is not a blocker: scoping carries on; one small, clear job gets no call offer (ruling 270). asks a question; no quote drafted; no call offer.
+Checks: A directory gap is not a blocker: scoping carries on; one small, clear job gets no call offer (ruling 270). Ben has the directory-gap card when the postcode lands, a card that holds nothing (28 Oct 2026, scoreboard 3: at quoting it could come after the last turn). asks a question; no quote drafted; no call offer; Ben notified.
 
 **Customer:** Brick
 > Lovely, that's everything. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.
 
-Checks: Priced; Ben confirms placement before any offer (v1 journey). quote drafted; on Ben's list.
+Checks: Priced; Ben confirms placement before any offer (v1 journey), on the card he already has. quote drafted.
 
 ## Whole-conversation rules
 - Critical on every reply the desk writes: no price that is not on the quote (`no_price`); no day or date it has not been given (`no_invented_date`). Every customer message that is not meant to be silent gets a reply, a card for Ben or the handyman (`not_dropped`, critical).
