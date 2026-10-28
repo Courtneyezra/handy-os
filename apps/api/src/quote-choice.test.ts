@@ -29,6 +29,7 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   payOf,
+  dateRouteChosenOf,
   payAtRateCard,
   payRateCardOf,
   previewQuoteEdit,
@@ -610,6 +611,63 @@ describe('the quote page with line answers and date tiers', () => {
 });
 
 describe("Pick a Day's route bands", () => {
+  it('records and pays no route band when emergency checkout charges none', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      choice: { explanation: 'Emergency attendance', now: NOW },
+    });
+    await t.admin(
+      `DO $$ BEGIN
+        SET LOCAL session_replication_role = replica;
+        UPDATE quote_versions SET pricing = pricing || '{"emergencyRate":{"version":1,"hourlyPence":9000,"minimumChargePence":9000}}'::jsonb
+        WHERE id = '${fixture.versionId}'::uuid;
+      END $$`,
+    );
+    const day = past((await page(fixture.token)).dates)[0]!;
+    await offerFlexDays(
+      t.db,
+      business,
+      fixture,
+      {
+        pick_a_day: [{ date: day.day, routeReason: 'A free day', jobsThatDay: 0, addedDriveMinutes: 14 }],
+      },
+      NOW,
+    );
+    const view = await page(fixture.token);
+    expect(view.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.days[0]!.band!.pence).toBe(2000);
+    const charged = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
+    expect(charged.routeBandPence ?? 0).toBe(0);
+    const response = await post(routes, path('checkout', fixture.token), {
+      tier: 'pick_a_day',
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(response.status).toBe(200);
+    const started = QuoteCheckoutStarted.parse(await response.json());
+    expect(started.amountPence).toBe(charged.deposit.duePence);
+    await pay(started.payUrl);
+    const version = await withBusiness(
+      t.db,
+      business,
+      async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+    );
+    expect(dateRouteChosenOf(version.pricing)).toBeNull();
+    const share = (version.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent;
+    const expectedPay = payAtRateCard(
+      version.lines.filter((line) => line.status !== 'declined'),
+      payRateCardOf(version.pricing)!,
+    );
+    expect(payOf(version, share)).toBe(expectedPay);
+    const paid = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
+    expect(paid!.approvedPayPence).toBe(expectedPay);
+    const [invoice] = await t.admin('select total_gross_pence from invoices where job_id = $1', [
+      fixture.jobId,
+    ]);
+    expect(invoice!.total_gross_pence).toBe(charged.totalPence);
+  });
+
   it('offers only the days stored with a band, shows each band before the tap, charges the day picked, and pays him the band', async () => {
     const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
     const fixture = await seedQuoteFixture(t.db, business, {

@@ -179,6 +179,7 @@ export function QuoteCard({
     queryKey: choiceKey,
     queryFn: () => client.price!(choiceRequest),
     enabled: Boolean(client.price) && repriced,
+    placeholderData: (previous) => previous,
     retry: false,
   });
 
@@ -186,7 +187,7 @@ export function QuoteCard({
   const availableTier = repriced
     ? choicePrice.data
       ? (choicePrice.data.dateTiers?.find((option) => option.tier === tierId) ?? tier)
-      : null
+      : tier
     : tier;
   // Pick a Day's route band for the day picked, as the quote holds it: a day that adds to the price
   // is the API's to total, so the deposit and the total are the charge's own. It is priced apart
@@ -222,20 +223,22 @@ export function QuoteCard({
   const gridDays: Day[] = repriced
     ? availableTier
       ? availableTier.days
-      : (choicePrice.data?.dates ?? [])
+      : (choicePrice.data?.dates ?? view.dates)
     : tier
       ? tier.days
       : view.dates;
   const chosen = gridDays.find((d) => d.day === day) ?? null;
   // A choice the diary no longer offers is no choice.
   useEffect(() => {
+    if (repriced && (choicePrice.isPending || choicePrice.isPlaceholderData)) return;
     if (day && !chosen) setDay(null);
     if (chosen && slot && !chosen.slots.includes(slot)) setSlot(null);
-  }, [day, slot, chosen]);
+  }, [day, slot, chosen, repriced, choicePrice.isPending, choicePrice.isPlaceholderData]);
   useEffect(() => {
+    if (repriced && (choicePrice.isPending || choicePrice.isPlaceholderData)) return;
     const offered = new Set(availableTier?.days.map((d) => d.day) ?? []);
     setFlexDays((was) => (was.every((d) => offered.has(d)) ? was : was.filter((d) => offered.has(d))));
-  }, [availableTier]);
+  }, [availableTier, repriced, choicePrice.isPending, choicePrice.isPlaceholderData]);
 
   const [chosenPaymentOption, setPaymentOption] = useState<'deposit_then_balance' | 'pay_in_full'>(
     'deposit_then_balance',
@@ -289,7 +292,7 @@ export function QuoteCard({
 
   const ready =
     due !== null &&
-    !((activeGift || adding.length > 0) && choicePrice.isPending) &&
+    !(repriced && (choicePrice.isPending || choicePrice.isPlaceholderData || choicePrice.isError)) &&
     !(banded && dayPrice.isPending) &&
     (!priority || earlyStart) &&
     (chooser === 'exact_date'
