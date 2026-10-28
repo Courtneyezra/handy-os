@@ -101,6 +101,11 @@ export const QUEUE_REGISTRY = {
   'offer.notify': { payload: z.strictObject({ offerId: id }) },
   /** The offer's clock has run out: if he has not answered, it goes to the next handyman. */
   'offer.expire': { payload: z.strictObject({ offerId: id }) },
+  /**
+   * The next morning after a job went to Ben with offers that ran out unanswered: put it once more to
+   * the handymen who did not answer. Skipped if Ben has moved it since (`escalatedAt` no longer matches).
+   */
+  'offer.retry': { payload: z.strictObject({ jobId: id, escalatedAt: z.iso.datetime() }) },
   /** Accepted work still awaits the handyman's quote review: tell Ben after two office hours. */
   'assignment.review': { payload: z.strictObject({ assignmentId: id }) },
   /**

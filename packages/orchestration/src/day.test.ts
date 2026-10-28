@@ -14,8 +14,8 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { confirmBooking, holdSlot, setTypedDay } from '@handy-os/scheduling';
-import { routedDayMatch, suggestedDates, suggestedDay, ukWallToUtc } from './day';
+import { addDays, confirmBooking, holdSlot, resolveDay, setTypedDay, weekdayOf } from '@handy-os/scheduling';
+import { forwardUtilisation, routedDayMatch, suggestedDates, suggestedDay, ukWallToUtc } from './day';
 import { startOfferChain } from './offers';
 import { readDayPlanSettings } from './settings';
 import {
@@ -75,6 +75,42 @@ async function lead(
       payload: { jobId, contractorPartyId, role: 'lead' },
       idempotencyKey: `test:assignment.made:${id}`,
       occurredAt: NOW,
+      jobId,
+      partyId: contractorPartyId,
+    });
+  });
+}
+
+/** Set the fill-first threshold: fairness weighs nothing while diaries are less full than this. */
+const fillFirstBelow = (percent: number) =>
+  inFirst((scope) =>
+    writeSetting(scope, { key: 'matching.fill_first_below_percent', value: percent, by: FIXTURE }),
+  );
+
+/** He was offered a job, on a job of its own, so many days ago, and declined it. */
+async function offeredBefore(contractorPartyId: string, daysAgo: number): Promise<void> {
+  const jobId = await job({ skills: ['day_floor_past'], minutes: 60, priced: true });
+  await inFirst(async (scope) => {
+    const id = randomUUID();
+    const offeredAt = new Date(NOW.getTime() - daysAgo * 86_400_000);
+    await scope.tx.insert(schema.offers).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      contractorPartyId,
+      rank: 1,
+      offeredAt,
+      expiresAt: new Date(offeredAt.getTime() + 30 * 60_000),
+      response: 'declined',
+      respondedAt: offeredAt,
+    });
+    await appendEvent(scope, {
+      type: 'offer.responded',
+      actor: FIXTURE,
+      subjectId: id,
+      payload: { response: 'declined' },
+      idempotencyKey: `test:offer.responded:${id}`,
+      occurredAt: offeredAt,
       jobId,
       partyId: contractorPartyId,
     });
@@ -236,7 +272,57 @@ describe('who the job is offered to', () => {
     expect(step).not.toMatchObject({ contractorPartyId: near });
   });
 
-  it('fairness: of two whose days take it equally, the one given a job longest ago is asked first (PRD 15)', async () => {
+  it('fairness: once diaries are full enough, of two whose days take it equally, the one given a job longest ago is asked first (PRD 15)', async () => {
+    // Fairness weighs in only at or above the fill-first threshold; at 0 it always does.
+    await fillFirstBelow(0);
+    try {
+      await fairnessDecides();
+    } finally {
+      await fillFirstBelow(60);
+    }
+  });
+
+  it('fill first: while diaries are thin, the handyman whose day the job fills is asked before one who waited longer', async () => {
+    const skill = newSkill();
+    const busy = await handyman({ skills: [skill], base: milesNorth(1) });
+    const idle = await handyman({ skills: [skill], base: milesNorth(1) });
+    // He was given a job beside it today; the other has never had one.
+    const held = await job({ skills: [skill], minutes: 90, location: milesNorth(0.1) });
+    await lead(held, busy);
+    const jobId = await job({ skills: [skill], minutes: 60 });
+    const order = async () =>
+      (await inFirst((scope) => routedDayMatch(scope, { jobId }, NOW))).map((c) => c.contractorPartyId);
+    expect(await order()).toEqual([busy, idle]);
+    // Shared weights, as when diaries are full: the wait outweighs this modest difference in fit.
+    await fillFirstBelow(0);
+    try {
+      expect(await order()).toEqual([idle, busy]);
+    } finally {
+      await fillFirstBelow(60);
+    }
+  });
+
+  it('the floor: a handyman offered nothing for a week is asked first, though another day fits better', async () => {
+    for (const [farDays, nearDays, expected] of [
+      // Both were offered work within the week: the day decides, as before.
+      [2, 3, 'far'],
+      // Near's last offer was eight days ago: the floor puts him first.
+      [2, 8, 'near'],
+    ] as const) {
+      const skill = newSkill();
+      const far = await handyman({ skills: [skill], base: milesNorth(8), radiusMiles: 20 });
+      const near = await handyman({ skills: [skill], base: milesNorth(1), radiusMiles: 15 });
+      const held = await job({ skills: [skill], minutes: 300, location: milesNorth(0.2) });
+      await lead(held, far);
+      await offeredBefore(far, farDays);
+      await offeredBefore(near, nearDays);
+      const jobId = await job({ skills: [skill], minutes: 60 });
+      const ranked = await inFirst((scope) => routedDayMatch(scope, { jobId }, NOW));
+      expect(ranked.map((c) => c.contractorPartyId)).toEqual(expected === 'far' ? [far, near] : [near, far]);
+    }
+  });
+
+  async function fairnessDecides(): Promise<void> {
     for (const [first, second] of [
       [1, 10],
       [10, 1],
@@ -253,7 +339,7 @@ describe('who the job is offered to', () => {
       expect(ranked.map((c) => c.contractorPartyId)[0]).toBe(waitedLonger);
       expect(ranked.find((c) => c.contractorPartyId === waitedLonger)?.daysSinceLastJob).toBe(10);
     }
-  });
+  }
 
   it('fairness never overturns a day the job clearly fits better', async () => {
     const skill = newSkill();
@@ -308,6 +394,62 @@ describe('who the job is offered to', () => {
     await inFirst((scope) => priceTestJob(scope, jobId));
     const step = await inFirst((scope) => startOfferChain(scope, { jobId, by: DESK }, NOW));
     expect(step).toMatchObject({ outcome: 'offered', contractorPartyId: near });
+  });
+});
+
+describe('how full his fortnight is', () => {
+  /** Monday 12 October 2026, 08:00 in the UK: ten weekdays in the fortnight, no bank holiday. */
+  const MONDAY = new Date('2026-10-12T07:00:00Z');
+  const WEEK = { startTime: '09:00', endTime: '18:00' };
+  const fortnight = (booked: (day: string) => boolean, now = MONDAY) =>
+    Array.from({ length: 14 }, (_, i) => {
+      const day = addDays('2026-10-12', i);
+      const weekend = weekdayOf(day) === 0 || weekdayOf(day) === 6;
+      return resolveDay(
+        {
+          day,
+          engaged: true,
+          blocked: false,
+          typed: null,
+          standing: weekend ? null : WEEK,
+          taken: booked(day) ? { am: 240, pm: 240 } : null,
+        },
+        now,
+      );
+    });
+
+  it('counts a day booked solid as full, and the days he does not work as nothing', () => {
+    const diary = fortnight((day) => day !== '2026-10-23');
+    expect(diary.filter((day) => day.offered)).toHaveLength(1);
+    expect(forwardUtilisation(diary, [], MONDAY)).toBeCloseTo(0.9);
+  });
+
+  it('is empty when nothing is booked, and full when every working day is', () => {
+    expect(
+      forwardUtilisation(
+        fortnight(() => false),
+        [],
+        MONDAY,
+      ),
+    ).toBe(0);
+    expect(
+      forwardUtilisation(
+        fortnight(() => true),
+        [],
+        MONDAY,
+      ),
+    ).toBe(1);
+  });
+
+  it('does not count a half of today past its cut-off as taken', () => {
+    const afternoon = new Date('2026-10-12T15:00:00Z');
+    expect(
+      forwardUtilisation(
+        fortnight(() => false, afternoon),
+        [],
+        afternoon,
+      ),
+    ).toBe(0);
   });
 });
 
@@ -565,6 +707,7 @@ describe('day settings that cannot be read', () => {
       maxDriveMinutes: 25,
       groupedDaysFirst: true,
       outsideProvider: 'none',
+      newDayCostMinutes: 40,
     });
   });
 });

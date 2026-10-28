@@ -108,6 +108,10 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'routing.grouped_days_first': flag('orchestration'),
   'routing.outside_provider': value('orchestration'),
   'matching.offer_timeout_minutes': value('orchestration'),
+  'matching.fill_first_below_percent': value('orchestration'),
+  'matching.offer_floor_days': value('orchestration'),
+  'matching.soft_radius_miles': value('orchestration'),
+  'routing.new_day_cost_minutes': value('orchestration'),
 
   'policy.refund_limit_pence': value('desk'),
   'policy.cancellation': value('desk'),

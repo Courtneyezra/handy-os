@@ -485,14 +485,14 @@ and is counted ("1 of 2"). It does not appear beside the first.
 
 - **Purpose.** Get a yes or a no on one job before the clock runs out.
 - **Who.** The handyman.
-- **Shown.** The clock and the words for how long is left, and that it then goes to the next handyman.
-  The job title. The area and the distance, not the street address. Photos. Time, what he earns, and
-  when it could be done. Materials he would buy, shown as paid back with the job. How the job sits in
-  his day against the £200 aim. Decline and Accept.
-- **Actions.** Accept. Decline. Accept opens S5. Decline frees him, with no penalty, and the job moves on.
+- **Shown.** Current offer layout, pay and time figures, route hints and material costs are described
+  in [the web app guide](apps/web/README.md).
+- **Actions.** Accept opens S5. Decline frees him, with no penalty, and the job moves on; the
+  optional reason choices are described in [the web app guide](apps/web/README.md).
 - **Empty.** No offer is waiting. Home shows the next booked job, or a single line that nothing is
   waiting and a way into My day (S7).
-- **Loading.** The card is not ready. The clock does not start until the offer is on screen.
+- **Loading.** The card is not ready. The clock follows the recorded offer time; see the
+  [offer-clock rules](packages/orchestration/README.md#the-rules-and-what-proves-each).
 - **Error.** Accept or decline did not go through. The offer is still his, the clock is unchanged, and he can try again.
   Notice delivery and Ben's queue when a notice cannot send are described in
   [deployment guidance](docs/deploy.md#what-is-ready-and-what-is-not).
@@ -502,7 +502,7 @@ and is counted ("1 of 2"). It does not appear beside the first.
 - **Rules.** Offer timeout from the V1 definition. Area only until the job is booked. See the
   [settled pay and materials decision](#handyman-pay-and-materials).
   Free to decline.
-- **Chosen variant.** One offer fills the screen, with the 30-minute clock. A list of offers was the variant not chosen.
+- **Current screen.** See [the web app guide](apps/web/README.md) for the implemented layout.
 
 #### S5 — Check the quote
 
@@ -862,7 +862,9 @@ it Done with a note; quote review or release clears the reminder.
 - **Error.** The assignment did not save. The previous assignment state remains.
 - **Expired.** The customer's wait keeps growing. The card stays.
 - **Waiting.** He has offered it again and the new clock is running. The card shows that clock.
-- **Rules.** Ben is the end of the chain. The customer is not told the names of the handymen who declined.
+- **Rules.** Re-offers and automatic retries follow the
+  [offer-chain rules](packages/orchestration/README.md#the-rules-and-what-proves-each).
+  The customer is not told the names of the handymen who declined.
 - **Chosen variant.** Not drawn. Keep it on one screen, reached from the queue card.
 
 ### Founder view

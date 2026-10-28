@@ -1,17 +1,30 @@
 /**
- * The offer, as the first state of the one job page. His pay is the largest thing on it. Then what
- * the job is: where (an area, never a street), the customer's timeframe, how long, what the customer
- * sent, and what is to be done; then the rest of the offer pack (PRD requirement 16): what Ben heard
- * on the call, the draft quote's time and materials, and the days that suit his route, each with why.
- * Accept is the big button; decline is a small link and never the main one.
+ * The offer, as the first state of the one job page: the glance card (hos-offer-screen-matcher,
+ * variant A). What he decides on fits the first screen: his pay, the one time figure it is for and
+ * what that is an hour, the clock, where (an area, never a street, and how far past his usual area
+ * when it is), the best day for his route and the customer's timeframe. Then what the customer sent
+ * and what is to be done; then the rest of the offer pack (PRD requirement 16): what Ben heard on the
+ * call, the draft quote's time and materials, and the days that suit his route, each with why.
+ *
+ * One time figure: the priced quote's on-site minutes, which is what the pay is for. The task rows
+ * carry no time of their own, so the screen never shows two different lengths for one job.
+ * Accept is the big button, docked; decline is a small link and never the main one. Declining asks
+ * why, optionally: the reason is kept for Ben and never counts against him.
  */
-import type { JobSheet, OfferCard, OfferPackView, OfferRefusalReason } from '@handy-os/contracts';
+import { useState } from 'react';
+import type {
+  JobSheet,
+  OfferCard,
+  OfferDeclineReason,
+  OfferPackView,
+  OfferRefusalReason,
+} from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, Card, HandymanChip, OfferClock } from '@handy-os/ui';
 import { Link } from 'wouter';
 import { ApiFailure } from '../api/client';
 import { offerClosed, useOfferAnswer, useRoute } from '../api/hooks';
-import { minutesLabel, plural, sizeWords, workWords } from '../lib/format';
+import { minutesLabel, onSiteWords, perHourLabel, plural } from '../lib/format';
 import { MediaStrip, type MediaItem } from '../ui/MediaStrip';
 import { Failed, Loading } from '../ui/states';
 
@@ -53,6 +66,17 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
 });
 const dayLabel = (day: string) => DAY.format(new Date(`${day}T12:00:00Z`));
+
+/** The reasons he may give for declining, in his words. */
+export const DECLINE_REASONS: ReadonlyArray<{ reason: OfferDeclineReason; label: string }> = [
+  { reason: 'too_far', label: 'Too far' },
+  { reason: 'busy', label: 'Busy that day' },
+  { reason: 'not_my_trade', label: 'Not my trade' },
+  { reason: 'pay_too_low', label: 'Pay too low' },
+];
+
+/** Miles to one decimal place, dropping a trailing ".0": "2", "2.5". */
+const milesWords = (miles: number) => plural(Math.round(miles * 10) / 10, 'mile');
 
 /** The offer pack beyond the job sheet: no customer name, door, number or price is in it. */
 function OfferPackDetails({ pack }: { pack: OfferPackView }) {
@@ -119,6 +143,7 @@ export function JobOffer({
     if (result.response === 'accepted') onAccepted();
     else onDeclined();
   });
+  const [declining, setDeclining] = useState(false);
   const media = sheet.data ? mediaOf(sheet.data) : [];
   const tasks = sheet.data?.tasks ?? [];
   const points = sheet.data && !tasks.length ? scopePoints(sheet.data) : [];
@@ -126,13 +151,16 @@ export function JobOffer({
     rows.map((task) => (
       <li key={task.taskId}>
         <span title={task.title}>{task.title}</span>
-        {task.estimatedMinutes !== null && <em>{sizeWords(task.estimatedMinutes)}</em>}
       </li>
     ));
+  // The one time figure: what the pay is for. The job's own estimate only when nothing is priced.
+  const minutes = offer.payMinutes ?? job.estimatedMinutes;
+  const rate = perHourLabel(offer.payPence, minutes);
+  const [bestDay] = pack.data?.suggestedDays ?? [];
 
-  const respond = (response: 'accepted' | 'declined') => {
+  const respond = (response: 'accepted' | 'declined', declineReason?: OfferDeclineReason) => {
     if (answer.isPending) return;
-    answer.mutate({ offerId: offer.offerId, response });
+    answer.mutate({ offerId: offer.offerId, response, ...(declineReason ? { declineReason } : {}) });
   };
 
   return (
@@ -158,8 +186,16 @@ export function JobOffer({
               <span className="hs-pay-lab">About</span>{' '}
               <span className="hs-pay-amt">{formatPence(offer.payPence).replace(/\.00$/, '')}</span>
             </h1>
-            {job.estimatedMinutes !== null && (
-              <p className="hs-work-words">for {workWords(job.estimatedMinutes)}</p>
+            {minutes !== null && (
+              <p className="hs-work-words">
+                for {onSiteWords(minutes)} on site
+                {rate && (
+                  <>
+                    {' · '}
+                    <b className="hs-offer-rate">{rate}</b>
+                  </>
+                )}
+              </p>
             )}
           </div>
           {offer.paused ? (
@@ -173,14 +209,23 @@ export function JobOffer({
           )}
         </div>
         <p className="hs-offer-where">
-          {[
-            job.area,
-            distanceMiles !== null ? `about ${plural(distanceMiles, 'mile')} away` : null,
-            job.customerTimeframe?.label,
-          ]
+          {[job.area, distanceMiles !== null ? `about ${plural(distanceMiles, 'mile')} away` : null]
             .filter(Boolean)
             .join(' · ')}
         </p>
+        <ul className="hs-offer-chips" aria-label="When and where">
+          {offer.outsideRadiusMiles !== null && (
+            <li className="hs-offer-chip">{milesWords(offer.outsideRadiusMiles)} past your usual area</li>
+          )}
+          {bestDay && (
+            <li className="hs-offer-chip hs-offer-chip-day">
+              <b>Best day: {dayLabel(bestDay.day)}</b> <span>{bestDay.reason}</span>
+            </li>
+          )}
+          {job.customerTimeframe?.label && (
+            <li className="hs-offer-chip">Customer: {job.customerTimeframe.label}</li>
+          )}
+        </ul>
         <Card className="hs-offer-summary">
           <h2 title={job.title}>{job.title}</h2>
           {sheet.isPending && <Loading label="Loading the job details" />}
@@ -241,19 +286,53 @@ export function JobOffer({
         {answer.isError && !offerClosed(answer.error) && (
           <p role="alert">Accept or decline did not go through. The offer is still yours. Try again.</p>
         )}
-        <div className="hs-offer-actions">
-          <Button variant="amber" size="lg" onClick={() => respond('accepted')} busy={answer.isPending}>
-            Accept job
-          </Button>
-          <button
-            type="button"
-            className="hs-linkbtn"
-            onClick={() => respond('declined')}
-            disabled={answer.isPending}
-          >
-            Decline
-          </button>
-        </div>
+        {declining ? (
+          <div role="group" aria-label="Why not?" className="hs-offer-decline">
+            <p>
+              Why not? <span>Optional. It never counts against you.</span>
+            </p>
+            <div className="hs-offer-reasons">
+              {DECLINE_REASONS.map(({ reason, label }) => (
+                <button
+                  key={reason}
+                  type="button"
+                  className="hs-offer-reason"
+                  onClick={() => respond('declined', reason)}
+                  disabled={answer.isPending}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="hs-offer-actions">
+              <Button variant="slate" onClick={() => respond('declined')} busy={answer.isPending}>
+                Decline without a reason
+              </Button>
+              <button
+                type="button"
+                className="hs-linkbtn"
+                onClick={() => setDeclining(false)}
+                disabled={answer.isPending}
+              >
+                Keep the offer
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="hs-offer-actions">
+            <Button variant="amber" size="lg" onClick={() => respond('accepted')} busy={answer.isPending}>
+              Accept job
+            </Button>
+            <button
+              type="button"
+              className="hs-linkbtn"
+              onClick={() => setDeclining(true)}
+              disabled={answer.isPending}
+            >
+              Decline
+            </button>
+          </div>
+        )}
       </footer>
     </section>
   );

@@ -93,15 +93,20 @@ export {
 } from './guardrails';
 export { materialsAtMargin, materialsCostPence, type MaterialQuantity } from './materials';
 export {
+  DEFAULT_FILL_FIRST_BELOW_PERCENT,
   FAIRNESS_HORIZON_DAYS,
+  FILL_FIRST_RANK_WEIGHTS,
   MAX_RATING,
   MIN_RATING,
   offerRankScore,
   rankForOffer,
+  rankingWeights,
   ROUTE_AIM_SHARE,
   routeFit,
+  SHARED_RANK_WEIGHTS,
   type OfferRankInput,
   type OfferRankScore,
+  type OfferRankWeights,
 } from './offer-rank';
 export { formatPence, roundToWholePounds } from './money';
 export { handymanPayPence, welcomeGiftPayPence } from './pay';

@@ -57,6 +57,7 @@ import {
   FLEX_TIERS,
   JOB_CATEGORIES,
   JOB_STAGES,
+  OFFER_DECLINE_REASONS,
   OFFER_RESPONSES,
   OPEN_QUESTION_IMPACTS,
   PROGRESS_STEPS,
@@ -164,6 +165,13 @@ export const OfferCard = z.object({
   /** Why him, as the matcher recorded it. */
   skills: z.array(z.string()),
   distanceMiles: z.number().nonnegative().nullable(),
+  /** How far past his usual area (his radius) the job is, in miles; null when it is inside it. */
+  outsideRadiusMiles: z.number().nonnegative().nullable(),
+  /**
+   * The on-site time his pay is for: the priced quote's minutes, allowances included. The one time
+   * figure the offer shows, and what his pay per hour is worked out on.
+   */
+  payMinutes: minutes.nullable(),
   /**
    * His pay for the priced quote on this job, the same figure as his quote check.
    */
@@ -2090,6 +2098,8 @@ export type HandymanInboxView = z.infer<typeof HandymanInboxView>;
 /** His answer to one offer. Decline is free: the job moves on and nothing is held against him. */
 export const OfferRespondRequest = z.object({
   response: z.enum(['accepted', 'declined']),
+  /** Why he declined, if he chose to say. Never read by matching. Refused on an accept. */
+  declineReason: z.enum(OFFER_DECLINE_REASONS).optional(),
 });
 export type OfferRespondRequest = z.infer<typeof OfferRespondRequest>;
 

@@ -26,7 +26,7 @@ const FULL_POSTCODE = /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i;
 const PRICE = /£|\bprice\b/i;
 
 const LEADS = {
-  // The offer clock is thirty working minutes (`DEFAULT_OFFER_TIMEOUT_MINUTES`, @handy-os/orchestration).
+  // The business's offer clock (`matching.offer_timeout_minutes`, thirty by default) replaces the 30.
   offer: 'A job has been offered to you. Please answer within 30 minutes.',
   quote_to_approve: 'A quote is ready for you to approve.',
   job_change: 'A job of yours has changed.',
@@ -56,11 +56,23 @@ function bookingWords(days: readonly string[], slot: keyof typeof SLOT_WORDS): s
 
 export type HandymanNoticeKind = keyof typeof LEADS;
 
+/** "45 minutes", "1 hour", "1 hour 30 minutes": how long he has, as he would say it. */
+export function answerWords(minutes: number): string {
+  const whole = Math.max(1, Math.round(minutes));
+  const hours = Math.floor(whole / 60);
+  const rest = whole % 60;
+  const part = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  if (!hours) return part(rest, 'minute');
+  return rest ? `${part(hours, 'hour')} ${part(rest, 'minute')}` : part(hours, 'hour');
+}
+
 export interface HandymanNotice {
   quoteVersionId?: string;
   jobId: string;
   contractorPartyId: string;
   kind: HandymanNoticeKind;
+  /** For an offer: the business's offer timeout in working minutes. Thirty when not given. */
+  answerWithinMinutes?: number;
   /** The same for the same notice however often it is retried. */
   idempotencyKey: string;
 }
@@ -163,6 +175,8 @@ export async function notifyHandyman(
       notice.kind === 'customer_message' ? `/jobs/${notice.jobId}/messages` : `/jobs/${notice.jobId}`;
     const link = `${origin ?? ''}${page}`;
     let lead: string = LEADS[notice.kind];
+    if (notice.kind === 'offer' && notice.answerWithinMinutes)
+      lead = `A job has been offered to you. Please answer within ${answerWords(notice.answerWithinMinutes)}.`;
     if (notice.kind === 'date_change' || notice.kind === 'booked') {
       const [booking] = await scope.tx
         .select({ days: schema.bookings.days, slot: schema.bookings.slot })

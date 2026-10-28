@@ -389,6 +389,8 @@ describe('GET /v1/handyman/work', () => {
       workingSecondsTotal: 1800,
       clockAt: NOW.toISOString(),
       payPence: expect.any(Number),
+      payMinutes: expect.any(Number),
+      outsideRadiusMiles: null,
       materialsBackPence: null,
     });
     expect(work.quoted[0]).toMatchObject({ customerName: 'Test Customer', estimatedMinutes: 210 });
@@ -3451,6 +3453,29 @@ describe('POST /v1/offers/:offerId/respond', () => {
 
     const work = await read('handymanWork', { as: 'handyman' });
     expect(work.offers.some((offer) => offer.offerId === fixtures.first.openOfferId)).toBe(true);
+  });
+
+  it('keeps the reason he gives for a decline, and refuses a reason on an accept', async () => {
+    const declined = await offeredJob();
+    const no = await command(
+      'offerRespond',
+      { response: 'declined', declineReason: 'busy' },
+      { as: 'handyman', offerId: declined.offerId },
+    );
+    expect(no).toMatchObject({ response: 'declined', changed: true, jobId: declined.jobId });
+    const [event] = await t.admin<{ payload: unknown }>(
+      `select payload from events where subject_id = $1 and type = 'offer.responded'`,
+      [declined.offerId],
+    );
+    expect(event?.payload).toEqual({ response: 'declined', declineReason: 'busy' });
+
+    const accepted = await offeredJob();
+    const refused = await ask(API_ROUTES.offerRespond.path.replace(':offerId', accepted.offerId), {
+      as: 'handyman',
+      method: 'POST',
+      body: { response: 'accepted', declineReason: 'busy' },
+    });
+    expect(refused.status).toBe(400);
   });
 
   it('refuses an accept once the offer’s clock has run out, and leaves it unanswered', async () => {

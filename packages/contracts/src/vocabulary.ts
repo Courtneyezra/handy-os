@@ -94,6 +94,13 @@ export type TaskCapability = (typeof TASK_CAPABILITIES)[number];
 export const OFFER_RESPONSES = ['accepted', 'declined', 'timed_out'] as const;
 export type OfferResponse = (typeof OFFER_RESPONSES)[number];
 
+/**
+ * Why he declined, when he chooses to say. Optional, and never read by matching: declining costs
+ * nothing. It is kept on the decline's event so Ben can see a radius or a skill that no longer fits.
+ */
+export const OFFER_DECLINE_REASONS = ['too_far', 'busy', 'not_my_trade', 'pay_too_low'] as const;
+export type OfferDeclineReason = (typeof OFFER_DECLINE_REASONS)[number];
+
 export const ASSIGNMENT_ROLES = ['lead', 'specialist'] as const;
 export type AssignmentRole = (typeof ASSIGNMENT_ROLES)[number];
 

@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { plural, workWords } from '../lib/format';
+import { onSiteWords, plural } from '../lib/format';
 import { Muted, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { ukDayOf } from '../quote/format';
@@ -39,8 +39,8 @@ function OfferRow({ offer, now }: { offer: OfferCard; now: Date }) {
             <div className="hs-work-pay">
               <small>About</small>
               <b>{formatPence(offer.payPence)}</b>
-              {job.estimatedMinutes !== null && (
-                <span>· {workWords(job.estimatedMinutes).replace("'s work", '').replace("' work", '')}</span>
+              {(offer.payMinutes ?? job.estimatedMinutes) !== null && (
+                <span>· {onSiteWords(offer.payMinutes ?? job.estimatedMinutes ?? 0)}</span>
               )}
             </div>
             {job.customerTimeframe && <p className="hs-tiny hs-mut">{job.customerTimeframe.label}</p>}

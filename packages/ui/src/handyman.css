@@ -1084,9 +1084,84 @@
   flex-wrap: wrap;
   font-size: 13px;
 }
+/* Glance card (hos-offer-screen-matcher, variant A): the decision facts as chips, Accept docked. */
+.hs-offer-rate {
+  color: var(--amber-400);
+  font-weight: 800;
+}
+.hs-offer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-offer-chip {
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--slate-700);
+  border-radius: 999px;
+  background: var(--slate-800);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--slate-100);
+}
+.hs-offer-chip-day {
+  border-color: var(--amber-400);
+  background: rgba(251, 191, 36, 0.12);
+  border-radius: 16px;
+}
+.hs-offer-chip-day b {
+  color: var(--amber-400);
+}
+.hs-offer-chip-day span {
+  font-weight: 500;
+  color: var(--slate-300);
+}
 .hs-offer-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   margin-top: auto;
-  padding: 12px 18px max(16px, env(safe-area-inset-bottom));
+  padding: 18px 18px max(16px, env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--slate-900) 78%, transparent);
+}
+/* Asking why is a sheet over the offer: solid, so the card under it never shows through. */
+.hs-offer-foot:has(.hs-offer-decline) {
+  border-top: 1px solid var(--slate-700);
+  border-radius: 20px 20px 0 0;
+  background: var(--slate-900);
+  box-shadow: 0 -12px 24px rgba(2, 6, 23, 0.6);
+}
+.hs-offer-decline > p {
+  margin: 0 0 10px;
+  font-weight: 700;
+}
+.hs-offer-decline > p span {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--slate-300);
+}
+.hs-offer-reasons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.hs-offer-reason {
+  min-height: 48px;
+  border: 1px solid var(--slate-600);
+  border-radius: 14px;
+  background: var(--slate-800);
+  color: var(--white);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.hs-offer-reason:disabled {
+  opacity: 0.6;
 }
 .hs-offer-foot [role='alert'] {
   margin-bottom: 12px;

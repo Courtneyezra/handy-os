@@ -11,10 +11,10 @@ import {
   type Delivery,
   type MatchingNotifier,
 } from './notifications';
-import { expireOffer, type ChainStep, type OfferChainOptions } from './offers';
+import { expireOffer, retryOfferChain, type ChainStep, type OfferChainOptions } from './offers';
 
 /** A queue job as the worker hands it over. */
-export interface QueuedWork<T extends 'offer.notify' | 'offer.expire' | 'escalation.notify'> {
+export interface QueuedWork<T extends 'offer.notify' | 'offer.expire' | 'offer.retry' | 'escalation.notify'> {
   /** The queue's own id for this piece of work: the same on every attempt. */
   id: string;
   businessId: string;
@@ -27,6 +27,7 @@ export interface OfferChainWork {
     work: QueuedWork<'offer.expire'>,
     now: Date,
   ): Promise<{ expired: boolean; next: ChainStep | null }>;
+  'offer.retry'(work: QueuedWork<'offer.retry'>, now: Date): Promise<ChainStep>;
   'escalation.notify'(work: QueuedWork<'escalation.notify'>): Promise<Delivery>;
 }
 
@@ -41,6 +42,8 @@ export function offerChainWork(
       deliverOfferNotice(db, notifier, { businessId: work.businessId, offerId: work.payload.offerId }, now),
     'offer.expire': (work, now) =>
       withBusiness(db, work, (scope) => expireOffer(scope, { offerId: work.payload.offerId }, now, options)),
+    'offer.retry': (work, now) =>
+      withBusiness(db, work, (scope) => retryOfferChain(scope, work.payload, now, options)),
     'escalation.notify': (work) =>
       deliverEscalationNotice(db, notifier, {
         businessId: work.businessId,

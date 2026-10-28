@@ -12,7 +12,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeProviders, type FakeProviders } from './providers/fakes';
-import { isSafeHandymanNotice, notifyHandyman } from './handyman-notice';
+import { answerWords, isSafeHandymanNotice, notifyHandyman } from './handyman-notice';
 import { receiveMessage } from './inbound';
 
 const now = () => new Date('2026-10-08T12:00:00Z');
@@ -120,6 +120,31 @@ describe('notifyHandyman', () => {
     );
     expect(again).toMatchObject({ outcome: 'sent', duplicate: true });
     expect(providers.messaging.sent).toHaveLength(before + 1);
+  });
+
+  it('says how long he has from the business’s own offer clock, not a fixed thirty minutes', async () => {
+    const { jobId, parties } = seeded.first;
+    for (const [minutes, words] of [
+      [45, 'Please answer within 45 minutes.'],
+      [60, 'Please answer within 1 hour.'],
+      [90, 'Please answer within 1 hour 30 minutes.'],
+    ] as const) {
+      await notifyHandyman(
+        t.db,
+        seeded.first,
+        {
+          jobId,
+          contractorPartyId: parties.contractor,
+          kind: 'offer',
+          answerWithinMinutes: minutes,
+          idempotencyKey: `test:handyman.offer-clock:${jobId}:${minutes}`,
+        },
+        { providers, now },
+      );
+      expect(providers.messaging.sent.at(-1)?.body).toContain(`A job has been offered to you. ${words}`);
+    }
+    expect(answerWords(1)).toBe('1 minute');
+    expect(answerWords(120)).toBe('2 hours');
   });
 
   it('uses the public origin when the business has set one', async () => {

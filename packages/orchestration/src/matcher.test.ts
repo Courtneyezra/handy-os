@@ -11,7 +11,7 @@ import { openEnquiryJob } from '@handy-os/desk';
 import { draftQuoteFromIntake, loadQuoteVersion, onSiteMinutes } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { partyActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -216,11 +216,39 @@ it.each([false, true])(
 );
 
 describe('area', () => {
-  it('offers a job inside his radius and not one outside it', async () => {
+  it('offers a job inside his radius, or up to three miles past it, and not one further out', async () => {
     const skill = newSkill();
     const who = await handyman({ skills: [skill], radiusMiles: 5 });
     expect(await ids(await job({ skills: [skill], location: milesNorth(4.9) }))).toEqual([who]);
-    expect(await ids(await job({ skills: [skill], location: milesNorth(5.2) }))).toEqual([]);
+    expect(await ids(await job({ skills: [skill], location: milesNorth(7.9) }))).toEqual([who]);
+    expect(await ids(await job({ skills: [skill], location: milesNorth(8.2) }))).toEqual([]);
+  });
+
+  it('asks a handyman past his radius only after everyone inside theirs, and says how far past it is', async () => {
+    const skill = newSkill();
+    // Nearer, but the job is two miles past his three-mile area; further, but inside his own.
+    const stretched = await handyman({ skills: [skill], base: milesNorth(0), radiusMiles: 3 });
+    const inside = await handyman({ skills: [skill], base: milesNorth(9), radiusMiles: 6 });
+    const jobId = await job({ skills: [skill], location: milesNorth(5) });
+    const ranked = await inFirst((scope) => matchJob(scope, { jobId }, NOW));
+    expect(ranked.map((c) => c.contractorPartyId)).toEqual([inside, stretched]);
+    expect(ranked[0]?.outsideRadiusMiles).toBeNull();
+    expect(ranked[1]?.outsideRadiusMiles).toBeCloseTo(2, 1);
+  });
+
+  it('keeps to the radius exactly when the business sets no soft radius', async () => {
+    const skill = newSkill();
+    await handyman({ skills: [skill], radiusMiles: 5 });
+    await inFirst((scope) =>
+      writeSetting(scope, { key: 'matching.soft_radius_miles', value: 0, by: systemActor('test') }),
+    );
+    try {
+      expect(await ids(await job({ skills: [skill], location: milesNorth(5.2) }))).toEqual([]);
+    } finally {
+      await inFirst((scope) =>
+        writeSetting(scope, { key: 'matching.soft_radius_miles', value: 3, by: systemActor('test') }),
+      );
+    }
   });
 
   it('puts the nearest first, and offers nothing to a handyman nobody has placed on the map', async () => {

@@ -23,6 +23,7 @@ export function createHandymanNotifier(
           jobId: notice.jobId,
           contractorPartyId: notice.contractorPartyId,
           kind: 'offer',
+          answerWithinMinutes: notice.answerWithinMinutes,
           idempotencyKey: notice.idempotencyKey,
         },
         { providers, now },

@@ -14,7 +14,8 @@ tracker and the web form:
   of a multi-day booking without treating gaps as booked days. Booked cards are ordered by first booked
   day and show a date badge, arrival slot and area; missing booking times say they are to be confirmed.
   Other cards show a customer-photo thumbnail when readable.
-  Offer cards show his pay, estimated time, the customer's timeframe when known,
+  Offer cards show his pay and the priced quote's on-site time (including allowances, falling back
+  to the job estimate when no priced time is available), the customer's timeframe when known,
   and the time left in words (or when the paused clock resumes). Assigned cards identify returned
   material costs separately; customer-waiting and booked cards show approved pay when available,
   and booked, verifying and finished cards show owed and paid amounts. No customer price or drive-time
@@ -22,9 +23,15 @@ tracker and the web form:
   (`/jobs/:jobId`): an open offer shows accept or decline; acceptance or an editable draft shows the
   quote check; otherwise it shows the job sheet. The separate `/jobs/:jobId/quote` route remains
   available. Acceptance succeeds before the success animation and transition to quote check.
-  The offer uses variant C: full-width media, guide pay and a compact summary of two task sizes,
-  with further tasks behind a count disclosure. Ben’s call summary, draft time and materials,
-  and suggested days with route reasons follow when available; these days do not book the job.
+  The offer leads with a glance card: guide pay, the same on-site time used on the Work card,
+  pay per hour on site rounded to the nearest pound, the clock, area and distance, the best suggested
+  day with its route reason, and the customer’s timeframe when known. An offer beyond his usual
+  radius says how far past it the job is. Customer media and task titles follow; task rows show no
+  separate time estimates. Ben’s call summary, draft time and materials, and suggested days with route
+  reasons follow when available; these days do not book the job. Accept stays docked at the bottom.
+  Decline opens an optional reason choice (Too far, Busy that day, Not my trade, Pay too low),
+  with actions to decline without a reason or keep the offer. For how reasons are recorded and used,
+  see [the offer-chain rules](../../packages/orchestration/README.md#the-rules-and-what-proves-each).
   A refused answer explains whether the job was taken, the offer expired or it closed. Accept plays the
   2.6-second confirmation before the existing quote check on the same job route.
   On the offer (under Material costs) and the assigned handyman's job sheet, returned material costs appear as a

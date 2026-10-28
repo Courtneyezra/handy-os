@@ -2,7 +2,9 @@
  * Matching: who a job is put to, and in what order. Eligibility reads:
  *
  *   skills        he covers every skill and accreditation returned by `jobNeeds`;
- *   area          the property is inside the radius he works from his base (no base, no area);
+ *   area          the property is inside the radius he works from his base (no base, no area), or
+ *                 at most `matching.soft_radius_miles` (3) past it: such a handyman is asked only
+ *                 after everyone inside theirs, and the offer says how far past his area it is;
  *   availability  his diary, read through the one resolver, can take the job in the weeks ahead.
  *
  * The base order is nearest first, then soonest free. Timeframe preferences adjust ordering
@@ -32,6 +34,7 @@ import { capacityOverDays, isEngaged, startDays, ukDay } from '@handy-os/schedul
 import { and, desc, eq, max, ne } from 'drizzle-orm';
 import { distanceMiles, type LatLng } from './distance';
 import { normaliseSkill } from './profiles';
+import { readMatchingSettings } from './settings';
 
 const { assignments, contractorProfiles, jobs, properties, quoteLines, quoteVersions, quotes, tasks } =
   schema;
@@ -53,6 +56,8 @@ export interface MatchCandidate {
   rating?: number | null;
   /** Days since he was last given a job (a lead assignment); null when he never has been. */
   daysSinceLastJob?: number | null;
+  /** How far past his own radius the property is, in miles; null or absent when it is inside it. */
+  outsideRadiusMiles?: number | null;
 }
 
 export interface MatchQuery {
@@ -177,6 +182,14 @@ export function rankCandidates(candidates: readonly MatchCandidate[]): MatchCand
   });
 }
 
+/** Everyone inside his own radius before anyone asked past it; each group keeps its order. */
+export function insideRadiusFirst<T extends Pick<MatchCandidate, 'outsideRadiusMiles'>>(
+  candidates: readonly T[],
+): T[] {
+  const inside = candidates.filter((candidate) => !candidate.outsideRadiusMiles);
+  return [...inside, ...candidates.filter((candidate) => !!candidate.outsideRadiusMiles)];
+}
+
 /**
  * The handymen a job could go to, best first. Empty when nobody fits or `jobNeeds` yields no skill:
  * a job nobody has scoped or placed cannot be matched to anybody. An unknown service location goes to the operator.
@@ -192,6 +205,7 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     .from(contractorProfiles)
     .where(eq(contractorProfiles.businessId, scope.businessId));
   const lastJobs = await lastJobOf(scope);
+  const { softRadiusMiles } = await readMatchingSettings(scope);
   const candidates: MatchCandidate[] = [];
   for (const profile of profiles) {
     if (exclude.has(profile.partyId)) continue;
@@ -199,14 +213,15 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
     if (!needs.skills.every((skill) => profile.skills.includes(skill))) continue;
     if (!needs.accreditations.every((held) => profile.accreditations.includes(held))) continue;
 
-    // Area: inside his radius from his base. A handyman nobody has placed on the map has no area,
-    // so he is offered nothing until Ben gives him a base.
+    // Area: inside his radius from his base, or a little past it (asked last). A handyman nobody
+    // has placed on the map has no area, so he is offered nothing until Ben gives him a base.
     if (profile.baseLatitude === null || profile.baseLongitude === null) continue;
     const distance = distanceMiles(needs.location, {
       latitude: profile.baseLatitude,
       longitude: profile.baseLongitude,
     });
-    if (distance > profile.radiusMiles) continue;
+    if (distance > profile.radiusMiles + softRadiusMiles) continue;
+    const outsideRadiusMiles = distance > profile.radiusMiles ? distance - profile.radiusMiles : null;
 
     // Availability: through the one resolver. It also answers for whether he still works here.
     if (!(await isEngaged(scope, profile.partyId))) continue;
@@ -228,9 +243,10 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
       freeDays: starts.length,
       rating: profile.rating,
       daysSinceLastJob: lastJob ? Math.max(0, (now.getTime() - lastJob.getTime()) / DAY_MS) : null,
+      outsideRadiusMiles,
     });
   }
-  const ranked = rankCandidates(candidates);
+  const ranked = insideRadiusFirst(rankCandidates(candidates));
   return ranked.sort((a, b) => compareTimeframeDays(needs.customerTimeframe, a.firstFreeDay, b.firstFreeDay));
 };
 

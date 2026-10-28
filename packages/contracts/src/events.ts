@@ -35,6 +35,7 @@ import {
   LOGIN_PROVIDERS,
   MEMBERSHIP_ROLES,
   MESSAGE_CHANNELS,
+  OFFER_DECLINE_REASONS,
   OFFER_RESPONSES,
   OUTBOUND_PURPOSES,
   PARTY_KINDS,
@@ -391,10 +392,14 @@ export const EVENT_REGISTRY = {
       quoteVersionId: id.optional(),
     }),
   },
+  /** Version 2 adds the reason he gave for declining, when he chose to give one. */
   'offer.responded': {
     subject: 'offers',
-    version: 1,
-    payload: z.strictObject({ response: z.enum(OFFER_RESPONSES) }),
+    version: 2,
+    payload: z.strictObject({
+      response: z.enum(OFFER_RESPONSES),
+      declineReason: z.enum(OFFER_DECLINE_REASONS).optional(),
+    }),
   },
   'assignment.made': {
     subject: 'assignments',
