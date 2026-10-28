@@ -191,16 +191,17 @@ describe('the quote agent’s draft', () => {
       // diary's when the customer looks, not the route's.
       ['priority', 9892, 0, 0],
       ['pick_a_day', 7892, 0, 1],
-      // The discount is on the £67.50 of labour only: Flex £6.75 off, Relax £10.13 off, to the pound.
-      ['flex', 7200, 692, 1],
-      ['relax', 6900, 992, 1],
+      // The discount is on the £67.50 of labour only. His diary is empty, under 60% full, so the
+      // tier-capacity hook takes Flex to 15% and Relax to 20%: £10.13 and £13.50 off, to the pound.
+      ['flex', 6900, 992, 1],
+      ['relax', 6500, 1392, 1],
     ]);
     expect(flex.tiers[0]).toMatchObject({ premiumPence: 2000, premiumLabel: '+20% on labour' });
     expect(flex.tiers[2]).toMatchObject({
       label: 'Flex',
       chooser: 'up_to_dates',
       maxDates: 3,
-      windowDays: 7,
+      windowDays: 14,
     });
     expect(flex.tiers[2]!.days[0]!.routeReason).toMatch(/adds about 6 minutes' drive/);
     // He holds the job, so the draft goes to him to approve.
@@ -771,7 +772,8 @@ describe('the quote agent’s draft', () => {
       legacy.options.tiers.map(({ days: _days, ...tier }) => tier),
     );
     expect(options.baseTotalPence).toBe(106000);
-    expect(options.tiers.find((tier) => tier.tier === 'flex')!.totalPence).toBe(95400);
+    // The legacy price at the stored discount: 15% of the whole £1,060 while the diary is thin.
+    expect(options.tiers.find((tier) => tier.tier === 'flex')!.totalPence).toBe(90100);
     expect(options.tiers.find((tier) => tier.tier === 'flex')!.days).toEqual([
       { ...days.flex[0]!, slot: 'pm' },
     ]);
@@ -791,9 +793,10 @@ describe('the quote agent’s draft', () => {
     const assertWholePrice = (version: typeof successor) => {
       const flex = (version.flexOptions as FlexOptions).tiers.find((tier) => tier.tier === 'flex')!;
       expect(flex.discountBasis).toBe('total');
-      expect(flex.discountLabel).toBe('−10%');
+      // On the whole price, at the 15% the tier-capacity hook gives a thin diary.
+      expect(flex.discountLabel).toBe('−15%');
       expect(flex.totalPence).toBe(
-        Math.round((version.totalPence - Math.round(version.totalPence * 0.1)) / 100) * 100,
+        Math.round((version.totalPence - Math.round(version.totalPence * 0.15)) / 100) * 100,
       );
     };
     assertWholePrice(successor);
@@ -912,10 +915,10 @@ describe('the quote agent’s draft', () => {
         kind === 'uplift' ? [offered[0], offered[2], offered[3], offered[4]] : [offered[0], offered[2]];
       expect(options.tiers.map((o) => o.days)).toEqual([[], surviving, surviving, surviving]);
       expect(options.tiers.find((o) => o.tier === 'pick_a_day')!.totalPence).toBe(version.totalPence);
-      // Flex is 10% off the labour only: the total less the materials.
+      // Flex is 15% off the labour only while his diary is thin: the total less the materials.
       expect(options.tiers.find((o) => o.tier === 'flex')!.totalPence).toBe(
         Math.round(
-          (version.totalPence - Math.round((version.totalPence - version.materialsPence) * 0.1)) / 100,
+          (version.totalPence - Math.round((version.totalPence - version.materialsPence) * 0.15)) / 100,
         ) * 100,
       );
       expect(version.lines.reduce((sum, l) => sum + l.linePence, 0)).toBe(version.totalPence);
@@ -1110,6 +1113,10 @@ describe('the rate card, the tiers and the agent’s reads', () => {
 
   it('takes the tiers from the business setting over the repository file, and refuses a tier list without Pick a Day at full price', async () => {
     const jobId = await newJob(seeded.second);
+    // The tier-capacity hook off, so the business's own Flex discount stands whatever the diary.
+    await withBusiness(t.db, seeded.second, (scope) =>
+      setQuotingSetting(scope, 'quoting.price_factors', { tier_capacity: { enabled: false } }, TEST),
+    );
     await withBusiness(t.db, seeded.second, (scope) =>
       setQuotingSetting(
         scope,

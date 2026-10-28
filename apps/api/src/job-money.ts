@@ -50,6 +50,7 @@ import {
   waitingPayouts,
 } from '@handy-os/money';
 import {
+  dateRoutePayPence,
   loadCurrentQuoteVersions,
   loadQuoteForJob,
   payAtRateCard,
@@ -87,7 +88,9 @@ function payAmounts(
     : null;
   // A version at Handy's price card pays him at his own card on the time kept (call C5a).
   const payCard = version ? payRateCardOf(version.pricing) : null;
-  const approvedLabour =
+  // Pick a Day's route band the booking charged is his, net of its VAT (the captain's Q1, 27 Oct 2026).
+  const band = version?.status === 'approved' ? dateRoutePayPence(version.pricing) : 0;
+  const workLabour =
     version?.status === 'approved' && payCard
       ? payAtRateCard(
           kept.map((line) => ({
@@ -121,6 +124,7 @@ function payAmounts(
               })
             : 0)
         : null;
+  const approvedLabour = workLabour === null ? null : workLabour + band;
   const receiptCosts = new Map<string, number>();
   for (const line of kept)
     for (const material of line.materials) {

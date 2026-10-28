@@ -1496,6 +1496,14 @@ export const DATE_TIER_CHOOSERS = ['exact_date', 'up_to_dates', 'business_picks'
 export type DateTierChooser = (typeof DATE_TIER_CHOOSERS)[number];
 
 /**
+ * Pick a Day's route bands (hos-day-packer-strategy): a day he already works near the job
+ * (`nearby`, no extra), one he works further away (`worked`), one the job opens (`new_day`), and one
+ * it opens with a long round trip (`new_day_far`). Published, the same for everyone.
+ */
+export const ROUTE_BAND_KINDS = ['nearby', 'worked', 'new_day', 'new_day_far'] as const;
+export type RouteBandKind = (typeof ROUTE_BAND_KINDS)[number];
+
+/**
  * One date tier as the page offers it (PRD requirement 21): its rule from config and its price for
  * the whole quote, worked out by the price writer, never on the page. The tier's id is one of
  * `FLEX_TIERS` (`pick_a_day`, `flex`, `relax`, `priority`); the page names it back and decides
@@ -1529,8 +1537,18 @@ export const QuoteDateTier = z.object({
   payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   /** The deposit at this tier with every line in it. */
   depositPence: pence,
-  /** The days on offer, soonest first, with their parts and the reason the day suits the handyman's route. */
-  days: z.array(z.object({ day, slots: z.array(slot).min(1), reason: z.string().nullable() })),
+  /**
+   * The days on offer, soonest first, with their parts and the reason the day suits the handyman's
+   * route. On Pick a Day with route bands, each day's band: what choosing it adds, shown on the day.
+   */
+  days: z.array(
+    z.object({
+      day,
+      slots: z.array(slot).min(1),
+      reason: z.string().nullable(),
+      band: z.object({ kind: z.enum(ROUTE_BAND_KINDS), pence, label: z.string() }).optional(),
+    }),
+  ),
 });
 export type QuoteDateTier = z.infer<typeof QuoteDateTier>;
 
@@ -1809,6 +1827,8 @@ export const QuoteChoicePriceRequest = z.strictObject({
   gift: z.uuid().optional(),
   /** The service options added: their prices go into the total, and their minutes into the days. */
   options: serviceOptionChoice.default([]),
+  /** The day picked on Pick a Day: its route band goes into the total. */
+  day: day.optional(),
 });
 export type QuoteChoicePriceRequest = z.input<typeof QuoteChoicePriceRequest>;
 
@@ -1827,6 +1847,8 @@ export const QuoteChoicePrice = z.object({
   discountPence: pence,
   /** What Priority's premium adds to the lines kept; absent on other tiers. */
   premiumPence: pence.optional(),
+  /** What the day picked on Pick a Day adds by its route band; absent otherwise. */
+  routeBandPence: pence.optional(),
   vatPence: pence,
   deposit: z.object({ duePence: pence, balancePence: pence }),
 });

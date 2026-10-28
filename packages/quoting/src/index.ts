@@ -230,7 +230,14 @@ export {
   type SkuLookup,
 } from './sku';
 
-export { payAtRateCard, payOf, payRateCardOf } from './pay';
+export {
+  dateRouteChosenOf,
+  dateRoutePayPence,
+  payAtRateCard,
+  payOf,
+  payRateCardOf,
+  type DateRouteChosen,
+} from './pay';
 export {
   draftAgentQuote,
   storedAgentDraft,
@@ -238,6 +245,7 @@ export {
   QuoteLinesFixedError,
   type QuoteLinesDecision,
   addServiceOptionLines,
+  recordDateRouteChoice,
   type ServiceOptionsChoice,
   setQuoteFlexDays,
   renewQuoteFlexDays,
@@ -262,6 +270,8 @@ export {
   type PriorAttemptRead,
 } from './agent-reads';
 export {
+  bandedDays,
+  dateRouteEntry,
   dateTierEntry,
   flexConfigForPricing,
   flexDaysOf,
@@ -269,6 +279,8 @@ export {
   flexOptionsOf,
   keptTierPrice,
   priorityTierEntry,
+  routeBanded,
+  routeBandFor,
   type FlexDay,
   type FlexDays,
   type FlexOption,

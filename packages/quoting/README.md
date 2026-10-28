@@ -242,10 +242,12 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   fixed order, and the job is topped up to the card's minimum charge.
   - The card is the `quoting.price_card` setting (`DEFAULT_PRICE_CARD` when unset): versioned, a
     rate per category where it differs, and a per-area hook that is off.
-  - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor and the
-    time block (4 hours on site 5% off labour, 8 hours 10%) are on; the minimum margin, the
-    structural costs, the returning-customer cap, whole pounds, the account-terms hook and the
-    tier-capacity hook are off. No rule reads who the customer is, and none is a surge.
+  - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
+    time block (4 hours on site 5% off labour, 8 hours 10%) and the tier-capacity hook are on; the
+    minimum margin, the structural costs, the returning-customer cap, whole pounds and the
+    account-terms hook are off. The tier-capacity hook is Flex while thin (hos-day-packer-strategy):
+    under 60% forward utilisation Flex is 15% off labour and Relax 20%, from there the published 10%
+    and 15%. No rule reads who the customer is, and none is a surge.
   - The arithmetic is `priceWithFactors` in `@handy-os/domain`. No model sees a figure.
   - The version keeps every rule as an entry of `pricing.factors` (name, version, stage, what it
     applies to, its inputs, its effect, its effect on each line, the version of the settings it ran
@@ -303,7 +305,24 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     (a tier that takes nothing off keeps the full total), and the deposit on that total;
   - on a version priced with the tier-capacity hook on, the Flex and Relax discounts moved within
     their published bounds by the diary as the draft read it (Pick a Day never moves);
-  - the days `suggest_slots` gave, with their route reason and whether VROOM measured them;
+  - the days `suggest_slots` gave, with their route reason, whether VROOM measured them, and what
+    the route measured (`addedDriveMinutes`, `jobsThatDay`). Pick a Day gets every day of its reach;
+  - for Pick a Day, its published `routeBands` and each day's `band` (hos-day-packer-strategy; the
+    captain's Q1 of 27 Oct 2026, "handyman keeps premium"). The published amounts and route
+    thresholds belong to [`flex-tiers.json`](flex-tiers.json). Set by route cost only, the same for
+    everyone, never moved by demand. The band is priced when the day is stored and held from then:
+    set, retain and renewal writes merge every priced date into the version's `pricedBands`
+    history, never replacing an existing band. A date that leaves the suggestions and returns
+    keeps its original price (`bandedDays`). Once banded, the version stays banded even with no
+    current suggestions, offering no Pick a Day date until suggestions return. The version records
+    the bands as `pricing.factors` entry
+    `date_route@v1`, moving nothing until a day is picked. A version whose days the route never
+    measured offers Pick a Day as before (`routeBanded`). At checkout `recordDateRouteChoice` keeps
+    the held day's band the booking charged on `pricing.dateRouteChosen` (event
+    `quote.date_route_chosen`), refusing a nonzero charge that differs from the stored band.
+    A choice charged no band, including emergency-rate work, clears any previous band record.
+    The handyman keeps the charged band net of its VAT (`dateRoutePayPence`, `src/pay.ts`). Proved
+    by `src/route-bands.test.ts` and `apps/api/src/quote-choice.test.ts`;
   - for Priority (call C3a, 22 Oct 2026): its published `premium` on labour (20% of it, at least £20
     and at most £60, rounded to the pound when configured), the total with it (`premiumPence`,
     "+20% on labour"), and no days, since its days are the diary's when the customer looks. The
@@ -329,8 +348,8 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   status, including after a newer held edit is declined. Pending refreshes, including those queued
   on approval, follow successor versions created before they run.
 
-  On the customer's first quote-link open, or when a Flex or Relax tier has no suggested day
-  still available, `quote.flex_renew` asks the worker for fresh suggestions. Only in-flight work
+  On the customer's first quote-link open, or when a Flex or Relax tier (or a banded Pick a Day) has
+  no suggested day still available, `quote.flex_renew` asks the worker for fresh suggestions. Only in-flight work
   is deduplicated; renewal can recur on the same day. `renewQuoteFlexDays` writes only to the
   standing version and preserves prices. The page indicates that dates are refreshing; when no
   bookable dates remain it raises a no-bookable-dates card for Ben, cleared when dates return.
@@ -338,7 +357,8 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
 
   An assignee change clears the old days and queues `quote.refresh_flex` to regenerate suggestions
   for the new handyman. Both paths record `quote.flex_options_set` through the price writer.
-  A tier list without Pick a Day at full price, or with a premium on any tier but Priority, is refused. This is what the customer's date choice
+  A tier list without Pick a Day at full price, with a premium on any tier but Priority, or with
+  route bands on any tier but Pick a Day, is refused. This is what the customer's date choice
   (WP7) reads. Proved by `src/agent-quote.test.ts`, `packages/domain/src/flex.test.ts` and
   `apps/worker/src/quote-agent-journeys.test.ts`, including the journey
   `draft-quote-flex-dates-reach-handyman`.
@@ -371,7 +391,7 @@ Contract account rate cards for landlords and agencies remain future work.
   (`DEFAULT_SERVICE_OPTIONS` until a business sets its own; a row names only the options it
   changes, and an option switched off is not offered). An option's price is its fixed amount plus
   its percentage of what the work the customer keeps comes to at their date tier, including VAT
-  and Priority's premium
+  and any Priority premium or charged Pick a Day route band
   (`serviceOptionPence` in `@handy-os/domain`). Nothing reads who the customer is: no segment, no
   account type, no history. Proved by `apps/api/src/service-options.test.ts`, which prices the same
   work and options for a returning and a new customer.

@@ -14,7 +14,7 @@ import {
   type QuotePageView as View,
 } from '@handy-os/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ClockProvider } from '../lib/clock';
@@ -122,6 +122,34 @@ const CHOOSING = QuotePageView.parse({
   booking: null,
   extraWork: null,
 });
+
+const BANDED = {
+  ...CHOOSING,
+  quote: {
+    ...CHOOSING.quote!,
+    dateTiers: CHOOSING.quote!.dateTiers.map((tier) =>
+      tier.tier === 'pick_a_day'
+        ? {
+            ...tier,
+            days: [
+              {
+                day: '2026-10-07',
+                slots: ['am', 'pm'] as Array<'am' | 'pm'>,
+                reason: null,
+                band: { kind: 'nearby' as const, pence: 0, label: 'We’re nearby' },
+              },
+              {
+                day: '2026-10-08',
+                slots: ['am'] as Array<'am'>,
+                reason: null,
+                band: { kind: 'new_day' as const, pence: 2_000, label: '+£20' },
+              },
+            ],
+          }
+        : tier,
+    ),
+  },
+};
 
 /** The old card's cross on a job: it saves the job for another visit. */
 const cross = (job: string) =>
@@ -316,6 +344,128 @@ describe('the quote page with lines to answer and date tiers', () => {
     ]);
   });
 
+  it("shows Pick a Day's route band on each day before the tap, and totals the day picked from the API", async () => {
+    const user = userEvent.setup();
+    const asked = renderPage(BANDED, {
+      client: {
+        price: async (request) => {
+          asked.prices.push(request);
+          return {
+            totalPence: 28_400,
+            discountPence: 0,
+            routeBandPence: 2_000,
+            vatPence: 0,
+            deposit: { duePence: 9_400, balancePence: 19_000 },
+          };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('radio', { name: /Pick a Day/ }));
+    // The band is on each day before the customer picks it, and the grid says what it means.
+    expect(screen.getByRole('button', { name: 'Wed 7 Oct, We’re nearby' })).toHaveTextContent('We’re nearby');
+    expect(screen.getByRole('button', { name: 'Thu 8 Oct, +£20' })).toHaveTextContent('+£20');
+    expect(screen.getByText(/A set day costs more when it means a separate trip out/)).toBeInTheDocument();
+    // A nearby day is the full price, with nothing to ask.
+    await user.click(screen.getByRole('button', { name: 'Wed 7 Oct, We’re nearby' }));
+    await user.click(screen.getByRole('button', { name: /Afternoon/ }));
+    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('£264');
+    expect(asked.prices).toEqual([]);
+    // A day the job opens for him is priced by the API: the band is in the total and the deposit.
+    await user.click(screen.getByRole('button', { name: 'Thu 8 Oct, +£20' }));
+    expect(await screen.findByText('Your day adds £20')).toBeInTheDocument();
+    expect(asked.prices).toEqual([{ declined: [], tier: 'pick_a_day', day: '2026-10-08' }]);
+    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('£284');
+    await user.click(screen.getByRole('button', { name: 'Book Thu 8 Oct · pay £94 deposit' }));
+    expect(asked.checkouts).toEqual([
+      { paymentOption: 'deposit_then_balance', tier: 'pick_a_day', day: '2026-10-08', slot: 'am' },
+    ]);
+  });
+
+  it('keeps a banded day picked after a line is declined while the day is priced, and books it', async () => {
+    const user = userEvent.setup();
+    const asked = renderPage(BANDED, {
+      client: {
+        price: async (request) => {
+          asked.prices.push(request);
+          return request.day
+            ? {
+                totalPence: 22_400,
+                discountPence: 0,
+                routeBandPence: 2_000,
+                vatPence: 0,
+                deposit: { duePence: 7_500, balancePence: 14_900 },
+              }
+            : {
+                totalPence: 20_400,
+                discountPence: 0,
+                vatPence: 0,
+                deposit: { duePence: 6_900, balancePence: 13_500 },
+              };
+        },
+      },
+    });
+    await user.click(await cross('Ease the sticking back door'));
+    await user.click(await screen.findByRole('radio', { name: /Pick a Day/ }));
+    await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct, +£20' }));
+    expect(await screen.findByText('Your day adds £20')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Thu 8 Oct, +£20' })).toHaveAttribute('aria-pressed', 'true');
+    expect(asked.prices).toContainEqual({ declined: ['line_3'], tier: 'pick_a_day', day: '2026-10-08' });
+    await user.click(screen.getByRole('button', { name: 'Book Thu 8 Oct · pay £75 deposit' }));
+    expect(asked.checkouts).toEqual([
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'pick_a_day',
+        declined: ['line_3'],
+        day: '2026-10-08',
+        slot: 'am',
+      },
+    ]);
+  });
+
+  it('keeps a picked banded day while a subsequent decline reloads pricing, and books it', async () => {
+    const user = userEvent.setup();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const asked = renderPage(BANDED, {
+      client: {
+        price: async (request) => {
+          asked.prices.push(request);
+          if (request.declined?.length) await pending;
+          return {
+            totalPence: 22_400,
+            discountPence: 0,
+            routeBandPence: request.day ? 2_000 : 0,
+            vatPence: 0,
+            deposit: { duePence: 7_500, balancePence: 14_900 },
+          };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('radio', { name: /Pick a Day/ }));
+    await user.click(screen.getByRole('button', { name: 'Thu 8 Oct, +£20' }));
+    await screen.findByText('Your day adds £20');
+    await user.click(await cross('Ease the sticking back door'));
+    expect(screen.getByRole('button', { name: 'Thu 8 Oct, +£20' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: /Book Thu 8 Oct/ })).not.toBeInTheDocument();
+    await act(async () => {
+      release();
+      await pending;
+    });
+    const book = await screen.findByRole('button', { name: 'Book Thu 8 Oct · pay £75 deposit' });
+    await user.click(book);
+    expect(asked.checkouts).toEqual([
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'pick_a_day',
+        declined: ['line_3'],
+        day: '2026-10-08',
+        slot: 'am',
+      },
+    ]);
+  });
+
   it('leaves the day to the business for Relax: no date to pick, the place is held and paid for', async () => {
     const user = userEvent.setup();
     const asked = renderPage(CHOOSING);
@@ -374,7 +524,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     await user.click(screen.getByRole('button', { name: /Thu 8 Oct/ }));
     await user.click(screen.getByRole('button', { name: /Hold my dates · pay £60 deposit/ }));
     expect((await screen.findAllByText('£210')).length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('button', { name: /Thu 8 Oct/ }));
+    expect(screen.getByRole('button', { name: /Thu 8 Oct/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: /Hold my dates · pay £70 deposit/ })).toBeEnabled();
     expect(priceCalls).toBeGreaterThanOrEqual(2);
   });
@@ -478,8 +628,8 @@ describe('the quote page with lines to answer and date tiers', () => {
     expect(prices.at(-1)).toEqual({ tier: 'flex', declined: ['line_2'] });
     expect(screen.queryByRole('button', { name: /Ease the sticking back door/ })).not.toBeInTheDocument();
     expect(crossed('Put up three shelves')).toHaveAttribute('aria-pressed', 'true');
-    await user.click(screen.getByRole('button', { name: /Fri 9 Oct/ }));
-    await user.click(screen.getByRole('button', { name: /Hold my dates/ }));
+    expect(screen.getByRole('button', { name: /Fri 9 Oct/ })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(await screen.findByRole('button', { name: /Hold my dates/ }));
     expect(checkouts.at(-1)).toEqual({
       paymentOption: 'deposit_then_balance',
       tier: 'flex',

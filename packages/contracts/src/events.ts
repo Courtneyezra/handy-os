@@ -1277,6 +1277,22 @@ export const EVENT_REGISTRY = {
       optionsPence: pence,
     }),
   },
+  /**
+   * The customer booked Pick a Day on a banded day, or another choice replaced it (`day` null): the
+   * day's route band, as the version stored it, is recorded on the version's price record for the
+   * handyman's pay (hos-day-packer-strategy; the captain's Q1, "handyman keeps premium").
+   */
+  'quote.date_route_chosen': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      versionNo,
+      day: z.iso.date().nullable(),
+      band: z.enum(['nearby', 'worked', 'new_day', 'new_day_far']).nullable(),
+      bandPence: pence,
+    }),
+  },
   'quote.line_material_priced': {
     subject: 'quote_line_materials',
     version: 2,

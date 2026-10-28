@@ -29,6 +29,7 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   payOf,
+  dateRouteChosenOf,
   payAtRateCard,
   payRateCardOf,
   previewQuoteEdit,
@@ -178,9 +179,10 @@ describe('the quote page with line answers and date tiers', () => {
     expect(quote.dateTiers.map((tier) => tier.tier)).toEqual(['priority', 'pick_a_day', 'flex', 'relax']);
     const [priority, pickADay, flex, relax] = quote.dateTiers;
     expect(pickADay!.discountLabel).toBe('');
-    expect(flex!.discountLabel).toBe('−10% on labour');
-    expect(relax!.discountLabel).toBe('−15% on labour');
-    // Pick a Day is the quote's own price; Flex and Relax are 10% and 15% off the labour, to the pound.
+    // His diary is clear, under 60% full: the tier-capacity hook gives Flex 15% and Relax 20%.
+    expect(flex!.discountLabel).toBe('−15% on labour');
+    expect(relax!.discountLabel).toBe('−20% on labour');
+    // Pick a Day is the quote's own price; Flex and Relax are 15% and 20% off the labour, to the pound.
     const version = await withBusiness(
       t.db,
       business,
@@ -188,10 +190,10 @@ describe('the quote page with line answers and date tiers', () => {
     );
     const labour = quote.totalPence - version.materialsPence;
     expect(pickADay).toMatchObject({ totalPence: quote.totalPence, discountPence: 0, popular: false });
-    expect(flex!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.1)) / 100) * 100);
+    expect(flex!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.15)) / 100) * 100);
     expect(flex!.discountPence).toBe(quote.totalPence - flex!.totalPence);
     expect(flex!.popular).toBe(true);
-    expect(relax!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.15)) / 100) * 100);
+    expect(relax!.totalPence).toBe(Math.round((quote.totalPence - Math.round(labour * 0.2)) / 100) * 100);
     expect(flex!.depositPence).toBeLessThan(pickADay!.depositPence);
     // Priority: 20% of the labour, at least £20 and at most £60, on the next working day or within 48 hours.
     const premium = Math.min(6_000, Math.max(2_000, Math.round((labour * 0.2) / 100) * 100));
@@ -224,6 +226,8 @@ describe('the quote page with line answers and date tiers', () => {
           baseTotalPence: 106_000,
           tiers: stored.tiers.map(({ discountBasis: _basis, discountLabel: _label, ...option }) => ({
             ...option,
+            // A legacy Flex at 10% of the whole price.
+            discountBps: option.tier === 'flex' ? 1_000 : option.discountBps,
             totalPence: option.tier === 'flex' ? 95_400 : 106_000,
             discountPence: option.tier === 'flex' ? 10_600 : 0,
           })),
@@ -603,6 +607,144 @@ describe('the quote page with line answers and date tiers', () => {
       status: 'held',
       firstDay: past(first.dates)[4]!.day,
     });
+  });
+});
+
+describe("Pick a Day's route bands", () => {
+  it('records and pays no route band when emergency checkout charges none', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      choice: { explanation: 'Emergency attendance', now: NOW },
+    });
+    await t.admin(
+      `DO $$ BEGIN
+        SET LOCAL session_replication_role = replica;
+        UPDATE quote_versions SET pricing = pricing || '{"emergencyRate":{"version":1,"hourlyPence":9000,"minimumChargePence":9000}}'::jsonb
+        WHERE id = '${fixture.versionId}'::uuid;
+      END $$`,
+    );
+    const day = past((await page(fixture.token)).dates)[0]!;
+    await offerFlexDays(
+      t.db,
+      business,
+      fixture,
+      {
+        pick_a_day: [{ date: day.day, routeReason: 'A free day', jobsThatDay: 0, addedDriveMinutes: 14 }],
+      },
+      NOW,
+    );
+    const view = await page(fixture.token);
+    expect(view.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.days[0]!.band!.pence).toBe(2000);
+    const charged = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
+    expect(charged.routeBandPence ?? 0).toBe(0);
+    const response = await post(routes, path('checkout', fixture.token), {
+      tier: 'pick_a_day',
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(response.status).toBe(200);
+    const started = QuoteCheckoutStarted.parse(await response.json());
+    expect(started.amountPence).toBe(charged.deposit.duePence);
+    await pay(started.payUrl);
+    const version = await withBusiness(
+      t.db,
+      business,
+      async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+    );
+    expect(dateRouteChosenOf(version.pricing)).toBeNull();
+    const share = (version.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent;
+    const expectedPay = payAtRateCard(
+      version.lines.filter((line) => line.status !== 'declined'),
+      payRateCardOf(version.pricing)!,
+    );
+    expect(payOf(version, share)).toBe(expectedPay);
+    const paid = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
+    expect(paid!.approvedPayPence).toBe(expectedPay);
+    const [invoice] = await t.admin('select total_gross_pence from invoices where job_id = $1', [
+      fixture.jobId,
+    ]);
+    expect(invoice!.total_gross_pence).toBe(charged.totalPence);
+  });
+
+  it('offers only the days stored with a band, shows each band before the tap, charges the day picked, and pays him the band', async () => {
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      threeLines: true,
+      choice: { explanation: 'Three small jobs', now: NOW },
+    });
+    const first = await page(fixture.token);
+    const [near, opens, unpriced] = past(first.dates);
+    // The route measured two days: one he already works close by, one the job would open for him.
+    await offerFlexDays(
+      t.db,
+      business,
+      fixture,
+      {
+        pick_a_day: [
+          { date: near!.day, routeReason: 'Already nearby', jobsThatDay: 2, addedDriveMinutes: 4 },
+          { date: opens!.day, routeReason: 'A free day', jobsThatDay: 0, addedDriveMinutes: 14 },
+        ],
+      },
+      NOW,
+    );
+    const view = await page(fixture.token);
+    const pick = view.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!;
+    expect(pick.days.map((d) => [d.day, d.band])).toEqual([
+      [near!.day, { kind: 'nearby', pence: 0, label: 'We’re nearby' }],
+      [opens!.day, { kind: 'new_day', pence: 2000, label: '+£20' }],
+    ]);
+    // Pick a Day is at full price; the day picked adds its band, the same for anyone.
+    expect(pick.totalPence).toBe(view.quote!.totalPence);
+    const nearby = await price(fixture.token, { tier: 'pick_a_day', day: near!.day });
+    expect(nearby.totalPence).toBe(pick.totalPence);
+    expect(nearby.routeBandPence).toBeUndefined();
+    const opening = await price(fixture.token, { tier: 'pick_a_day', day: opens!.day });
+    expect(opening).toMatchObject({ totalPence: pick.totalPence + 2000, routeBandPence: 2000 });
+    expect(opening.deposit.duePence).toBeGreaterThan(nearby.deposit.duePence);
+
+    // A diary day the version holds no band for is not on offer.
+    const refused = await post(routes, path('checkout', fixture.token), {
+      tier: 'pick_a_day',
+      day: unpriced!.day,
+      slot: unpriced!.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
+
+    const response = await post(routes, path('checkout', fixture.token), {
+      tier: 'pick_a_day',
+      day: opens!.day,
+      slot: opens!.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(response.status).toBe(200);
+    const started = QuoteCheckoutStarted.parse(await response.json());
+    expect(started.amountPence).toBe(opening.deposit.duePence);
+    await pay(started.payUrl);
+    expect(await bookingOf(fixture.jobId)).toMatchObject({ status: 'confirmed', firstDay: opens!.day });
+    const [invoice] = await t.admin('select total_gross_pence from invoices where job_id = $1', [
+      fixture.jobId,
+    ]);
+    expect(invoice!.total_gross_pence).toBe(opening.totalPence);
+
+    // He keeps the band: his pay is his card on the time kept, and the £20 net of its VAT.
+    const version = await withBusiness(
+      t.db,
+      business,
+      async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+    );
+    const share = (version.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent;
+    const card = payRateCardOf(version.pricing)!;
+    const kept = version.lines.filter((line) => line.status !== 'declined');
+    expect(version.pricing).toMatchObject({ dateRouteChosen: { day: opens!.day, bandPence: 2000 } });
+    const band =
+      2000 - (version.pricing as { dateRouteChosen: { vatPence: number } }).dateRouteChosen.vatPence;
+    expect(payOf(version, share)).toBe(payAtRateCard(kept, card) + band);
+    const paid = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
+    expect(paid!.approvedPayPence).toBe(payOf(version, share));
   });
 });
 

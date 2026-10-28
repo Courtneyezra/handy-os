@@ -1263,7 +1263,8 @@ describe('the WP5 journeys on the quote agent door', () => {
     expect(version.pricedFor).toBe(partyActor(assigned));
     const days = (version.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!.days;
     // Monday 9th is his next working day, which the page keeps for Priority.
-    expect(days.map((d) => d.date)).toEqual(['2026-11-11']);
+    // Flex's 14 days reach his Wednesday and the next week's Monday and Wednesday.
+    expect(days.map((d) => d.date)).toEqual(['2026-11-11', '2026-11-16', '2026-11-18']);
     expect(
       days.every(
         (d) =>

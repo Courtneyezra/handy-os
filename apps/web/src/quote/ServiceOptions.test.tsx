@@ -214,8 +214,8 @@ describe('the service options on the quote', () => {
     await user.click(within(extras).getByRole('checkbox', { name: /Photo report/ }));
     await user.click(within(extras).getByRole('checkbox', { name: /arrival window/ }));
     await waitFor(() => expect(asked.prices.at(-1)).toEqual({ declined: [], options: ['photo_report'] }));
-    // A new choice is priced, and its days read, again: the day is picked from them.
-    await user.click(await screen.findByRole('button', { name: 'Fri 9 Oct' }));
+    // Repricing the extras keeps the selected day when it is still available.
+    expect(screen.getByRole('button', { name: 'Fri 9 Oct' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(await screen.findByRole('button', { name: /Book Fri 9 Oct · pay £76.50 deposit/ }));
     expect(asked.checkouts).toEqual([
       { paymentOption: 'deposit_then_balance', day: '2026-10-09', slot: 'pm', options: ['photo_report'] },

@@ -4,7 +4,15 @@
  * `packages/quoting/flex-tiers.json` carries them.
  */
 import { describe, expect, it } from 'vitest';
-import { flexTierPrices, tierDiscountLabel, tierPremiumPence, type FlexConfig } from './flex';
+import {
+  flexTierPrices,
+  routeBandLabel,
+  routeBandOf,
+  tierDiscountLabel,
+  tierPremiumPence,
+  type FlexConfig,
+  type RouteBands,
+} from './flex';
 
 const CONFIG: FlexConfig = {
   roundToWholePounds: true,
@@ -128,5 +136,53 @@ describe('Priority', () => {
       ['priority', 16_110, 0, 2_000],
     ]);
     expect(prices.at(-1)!).toMatchObject({ discountLabel: '', premiumLabel: '+20% on labour' });
+  });
+});
+
+describe("Pick a Day's route bands (hos-day-packer-strategy)", () => {
+  const BANDS: RouteBands = {
+    nearbyMaxAddedMinutes: 10,
+    nearbyPence: 0,
+    workedPence: 1000,
+    newDayPence: 2000,
+    farRoundTripMinutes: 40,
+    farNewDayPence: 3000,
+  };
+
+  it('price a date by what it costs his route: nothing nearby, more further on a day he works, most to open a day', () => {
+    expect(routeBandOf(BANDS, { jobsThatDay: 2, addedDriveMinutes: 4 })).toEqual({
+      kind: 'nearby',
+      pence: 0,
+    });
+    expect(routeBandOf(BANDS, { jobsThatDay: 1, addedDriveMinutes: 10 })).toEqual({
+      kind: 'nearby',
+      pence: 0,
+    });
+    expect(routeBandOf(BANDS, { jobsThatDay: 1, addedDriveMinutes: 11 })).toEqual({
+      kind: 'worked',
+      pence: 1000,
+    });
+    // A day he has no work on: the drive the job adds is the round trip from his base.
+    expect(routeBandOf(BANDS, { jobsThatDay: 0, addedDriveMinutes: 4 })).toEqual({
+      kind: 'new_day',
+      pence: 2000,
+    });
+    expect(routeBandOf(BANDS, { jobsThatDay: 0, addedDriveMinutes: 40 })).toEqual({
+      kind: 'new_day',
+      pence: 2000,
+    });
+    expect(routeBandOf(BANDS, { jobsThatDay: 0, addedDriveMinutes: 41 })).toEqual({
+      kind: 'new_day_far',
+      pence: 3000,
+    });
+  });
+
+  it('read on the day as the customer sees it, before they pick', () => {
+    expect(routeBandLabel({ kind: 'nearby', pence: 0 })).toBe('We\u2019re nearby');
+    expect(routeBandLabel({ kind: 'worked', pence: 1000 })).toBe('+\u00a310');
+    expect(routeBandLabel({ kind: 'new_day', pence: 2000 })).toBe('+\u00a320');
+    expect(routeBandLabel({ kind: 'new_day', pence: 1250 })).toBe('+\u00a312.50');
+    // A band set to nothing on a day that is not nearby says nothing.
+    expect(routeBandLabel({ kind: 'worked', pence: 0 })).toBe('');
   });
 });

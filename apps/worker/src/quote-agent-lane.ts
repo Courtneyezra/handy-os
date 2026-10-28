@@ -317,7 +317,8 @@ export function quoteAgentTools(
             ...reach,
             jobMinutes: minutes,
             excludeJobId: job.jobId,
-            limit: deps.slotLimit,
+            // Pick a Day offers every day of its reach, each priced by its route band.
+            limit: tier === 'pick_a_day' ? Number.POSITIVE_INFINITY : deps.slotLimit,
           },
           deps.now,
           { vroom: deps.vroom ?? null, ...(deps.travel ? { provider: deps.travel } : {}) },
@@ -329,6 +330,8 @@ export function quoteAgentTools(
             slot: d.slot,
             routeReason: d.routeReason,
             source: slots.source,
+            addedDriveMinutes: d.addedDriveMinutes,
+            jobsThatDay: d.jobsThatDay,
           })),
         };
       }),

@@ -57,7 +57,8 @@ import { optionPriceWords } from './ServiceOptions';
 type Quote = NonNullable<QuotePageView['quote']>;
 type Tier = Quote['dateTiers'][number];
 type GiftOption = NonNullable<QuotePageView['welcomeGift']>['options'][number];
-type Day = { day: string; slots: DiarySlot[]; reason?: string | null };
+type Day =
+  Tier['days'][number] | { day: string; slots: DiarySlot[]; reason?: string | null; band?: undefined };
 
 const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
   service_address_required: 'Please message us with the full service address before booking and paying.',
@@ -160,26 +161,49 @@ export function QuoteCard({
   // API's to price. A gift's minutes change the days the diary can take, so its days are the API's too.
   const partial = quote.answerable && declined.length > 0;
   const repriced = partial || adding.length > 0 || (activeGift !== null && Boolean(client.price));
+  const choiceKey = [
+    'quote-price',
+    quote.versionId ?? quote,
+    tierId,
+    [...declined].sort().join(','),
+    activeGift,
+    options.join(','),
+  ];
+  const choiceRequest = {
+    declined,
+    ...(tierId ? { tier: tierId } : {}),
+    ...(activeGift ? { gift: activeGift } : {}),
+    ...(options.length ? { options } : {}),
+  };
   const choicePrice = useQuery({
-    queryKey: [
-      'quote-price',
-      quote.versionId ?? quote,
-      tierId,
-      [...declined].sort().join(','),
-      activeGift,
-      options.join(','),
-    ],
-    queryFn: () =>
-      client.price!({
-        declined,
-        ...(tierId ? { tier: tierId } : {}),
-        ...(activeGift ? { gift: activeGift } : {}),
-        ...(options.length ? { options } : {}),
-      }),
+    queryKey: choiceKey,
+    queryFn: () => client.price!(choiceRequest),
     enabled: Boolean(client.price) && repriced,
+    placeholderData: (previous) => previous,
     retry: false,
   });
-  const refusedCode = choicePrice.error instanceof QuoteFailure ? choicePrice.error.code : null;
+
+  const chooser = tier?.chooser ?? 'exact_date';
+  const availableTier = repriced
+    ? choicePrice.data
+      ? (choicePrice.data.dateTiers?.find((option) => option.tier === tierId) ?? tier)
+      : tier
+    : tier;
+  // Pick a Day's route band for the day picked, as the quote holds it: a day that adds to the price
+  // is the API's to total, so the deposit and the total are the charge's own. It is priced apart
+  // from the choice, so the days offered stay while it is.
+  const dayBand =
+    tierId === 'pick_a_day' ? (availableTier?.days.find((d) => d.day === day)?.band ?? null) : null;
+  const banded = Boolean(client.price) && (dayBand?.pence ?? 0) > 0;
+  const dayPrice = useQuery({
+    queryKey: [...choiceKey, banded ? day : null],
+    queryFn: () => client.price!({ ...choiceRequest, ...(day ? { day } : {}) }),
+    enabled: banded,
+    retry: false,
+  });
+  const priced = banded ? dayPrice.data : choicePrice.data;
+  const priceError = choicePrice.error ?? (banded ? dayPrice.error : null);
+  const refusedCode = priceError instanceof QuoteFailure ? priceError.code : null;
   const giftRefused = refusedCode === 'gift_unavailable';
   const optionRefused = refusedCode === 'option_unavailable';
   useEffect(() => {
@@ -195,45 +219,40 @@ export function QuoteCard({
     }
   }, [optionRefused, setPicked]);
 
-  const chooser = tier?.chooser ?? 'exact_date';
-  const availableTier = repriced
-    ? choicePrice.data
-      ? (choicePrice.data.dateTiers?.find((option) => option.tier === tierId) ?? tier)
-      : null
-    : tier;
   // The grid is the chosen tier's days; a quote with no tiers offers the diary's days at its one price.
   const gridDays: Day[] = repriced
     ? availableTier
       ? availableTier.days
-      : (choicePrice.data?.dates ?? [])
+      : (choicePrice.data?.dates ?? view.dates)
     : tier
       ? tier.days
       : view.dates;
   const chosen = gridDays.find((d) => d.day === day) ?? null;
   // A choice the diary no longer offers is no choice.
   useEffect(() => {
+    if (repriced && (choicePrice.isPending || choicePrice.isPlaceholderData)) return;
     if (day && !chosen) setDay(null);
     if (chosen && slot && !chosen.slots.includes(slot)) setSlot(null);
-  }, [day, slot, chosen]);
+  }, [day, slot, chosen, repriced, choicePrice.isPending, choicePrice.isPlaceholderData]);
   useEffect(() => {
+    if (repriced && (choicePrice.isPending || choicePrice.isPlaceholderData)) return;
     const offered = new Set(availableTier?.days.map((d) => d.day) ?? []);
     setFlexDays((was) => (was.every((d) => offered.has(d)) ? was : was.filter((d) => offered.has(d))));
-  }, [availableTier]);
+  }, [availableTier, repriced, choicePrice.isPending, choicePrice.isPlaceholderData]);
 
   const [chosenPaymentOption, setPaymentOption] = useState<'deposit_then_balance' | 'pay_in_full'>(
     'deposit_then_balance',
   );
   const paymentOption = view.checkout?.paymentOption ?? chosenPaymentOption;
-  const fullPrice =
-    !partial && adding.length === 0 ? (tier ? tier.payInFull : quote.payInFull) : choicePrice.data?.payInFull;
-  const exact = !partial && adding.length === 0;
+  const exact = !partial && adding.length === 0 && !banded;
+  const fullPrice = exact ? (tier ? tier.payInFull : quote.payInFull) : priced?.payInFull;
   const depositDue = exact
     ? {
         totalPence: tier?.totalPence ?? quote.totalPence,
         depositPence: tier?.depositPence ?? quote.deposit.duePence,
       }
-    : choicePrice.data
-      ? { totalPence: choicePrice.data.totalPence, depositPence: choicePrice.data.deposit.duePence }
+    : priced
+      ? { totalPence: priced.totalPence, depositPence: priced.deposit.duePence }
       : null;
   const due = view.checkout
     ? {
@@ -246,9 +265,10 @@ export function QuoteCard({
         ? { totalPence: fullPrice.duePence, depositPence: fullPrice.duePence }
         : null
       : depositDue;
-  const discount = exact ? (tier?.discountPence ?? 0) : (choicePrice.data?.discountPence ?? 0);
+  const discount = exact ? (tier?.discountPence ?? 0) : (priced?.discountPence ?? 0);
   const priority = tier?.premiumPence !== undefined;
-  const premium = exact ? (tier?.premiumPence ?? 0) : (choicePrice.data?.premiumPence ?? 0);
+  const premium = exact ? (tier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
+  const routeBand = banded ? (dayPrice.data?.routeBandPence ?? dayBand?.pence ?? 0) : 0;
 
   const pay = useMutation({
     mutationFn: (request: QuoteCheckoutRequest) => client.checkout(request),
@@ -264,6 +284,7 @@ export function QuoteCard({
             : COULD_NOT_START),
       );
       if (repriced && client.price) void choicePrice.refetch();
+      if (banded) void dayPrice.refetch();
       // Whatever changed under the customer, the page shows it as it stands now.
       onChanged();
     },
@@ -271,7 +292,8 @@ export function QuoteCard({
 
   const ready =
     due !== null &&
-    !((activeGift || adding.length > 0) && choicePrice.isPending) &&
+    !(repriced && (choicePrice.isPending || choicePrice.isPlaceholderData || choicePrice.isError)) &&
+    !(banded && dayPrice.isPending) &&
     (!priority || earlyStart) &&
     (chooser === 'exact_date'
       ? Boolean(day && slot)
@@ -438,6 +460,8 @@ export function QuoteCard({
         <p className="text-xs mt-1 font-semibold text-amber-400">
           {tier.label} adds {pounds(premium)}
         </p>
+      ) : routeBand > 0 ? (
+        <p className="text-xs mt-1 font-semibold text-amber-400">Your day adds {pounds(routeBand)}</p>
       ) : null}
       <CoverBadge trust={view.trust} />
       <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
@@ -542,6 +566,12 @@ export function QuoteCard({
                       onPart={confirmPart}
                     />
                   )}
+                  {tierId === 'pick_a_day' && gridDays.some((d) => d.band) && (
+                    <p className="mt-2 text-[11px] text-center text-gray-400">
+                      A set day costs more when it means a separate trip out. Days marked “We’re nearby” are
+                      the standard price.
+                    </p>
+                  )}
                   {chooser === 'up_to_dates' && tier && (
                     <p className="mt-2 text-[11px] text-center text-gray-400">
                       {flexDays.length === 0
@@ -603,7 +633,9 @@ export function QuoteCard({
 
                 <div ref={bookSectionRef} className="scroll-mt-24 space-y-3">
                   {problem && <Alert>{problem}</Alert>}
-                  {choicePrice.isError && !giftRefused && !optionRefused && <Alert>{COULD_NOT_PRICE}</Alert>}
+                  {(choicePrice.isError || (banded && dayPrice.isError)) &&
+                    !giftRefused &&
+                    !optionRefused && <Alert>{COULD_NOT_PRICE}</Alert>}
                   {ready && due ? (
                     <motion.div
                       initial={{ opacity: 0 }}
@@ -926,7 +958,7 @@ function DateGrid({
               <button
                 type="button"
                 aria-pressed={isSelected}
-                aria-label={`${shortDay(d.day)}${isPriority ? ', Priority' : ''}`}
+                aria-label={`${shortDay(d.day)}${isPriority ? ', Priority' : d.band?.label ? `, ${d.band.label}` : ''}`}
                 onClick={() => onTap(d)}
                 className={`w-full p-3 rounded-xl text-center transition-all relative min-h-[97px] flex flex-col items-center justify-center ${
                   isSelected
@@ -953,6 +985,12 @@ function DateGrid({
                   <div className="text-[9px] font-bold mt-0.5 text-slate-900">{SLOT_LABELS[slot].name}</div>
                 ) : isPriority && premiumPence ? (
                   <div className="text-[10px] mt-0.5 text-amber-400">+{pounds(premiumPence)}</div>
+                ) : d.band?.label && !isSelected ? (
+                  <div
+                    className={`text-[10px] mt-0.5 font-semibold leading-tight ${d.band.pence > 0 ? 'text-amber-400' : 'text-[#a3d65f]'}`}
+                  >
+                    {d.band.label}
+                  </div>
                 ) : d.reason && !isSelected ? (
                   <div className="text-[9px] mt-0.5 text-[#a3d65f] leading-tight">{d.reason}</div>
                 ) : null}

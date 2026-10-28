@@ -73,7 +73,10 @@ export type PriceFactorStage =
 
 /** The version of each rule this code implements. A record of another is not replayed. */
 export const PRICE_FACTOR_VERSIONS: Readonly<
-  Record<PriceFactorEntryName | 'tier_capacity' | 'date_tier' | 'priority_tier' | 'service_option', number>
+  Record<
+    PriceFactorEntryName | 'tier_capacity' | 'date_tier' | 'priority_tier' | 'date_route' | 'service_option',
+    number
+  >
 > = {
   rate_card_labour: 1,
   area_rate: 1,
@@ -89,6 +92,7 @@ export const PRICE_FACTOR_VERSIONS: Readonly<
   tier_capacity: 1,
   date_tier: 1,
   priority_tier: 1,
+  date_route: 1,
   service_option: 1,
   carried_forward: 1,
   reissue_uplift: 1,
@@ -170,7 +174,8 @@ export interface PriceFactorsConfig {
 /**
  * The launch set (the pricing-strategy calls of 22 Oct 2026, all answered (a)): the category floor
  * and the time-block discount on, everything else off at the figures it runs at once switched on.
- * The account hook and the tier-capacity hook have empty rules until the business publishes them.
+ * The account hook has empty rules until the business publishes them. The tier-capacity hook is on
+ * (hos-day-packer-strategy, 27 Oct 2026): the Flex and Relax discounts deepen while diaries are thin.
  */
 export const DEFAULT_PRICE_FACTORS: PriceFactorsConfig = {
   category_floor: { enabled: true, version: 1 },
@@ -199,14 +204,16 @@ export const DEFAULT_PRICE_FACTORS: PriceFactorsConfig = {
   },
   returning_cap: { enabled: false, version: 1, percentAbovePrevious: 15 },
   whole_pounds: { enabled: false, version: 1 },
+  // Flex while thin (hos-day-packer-strategy): under 60% forward utilisation Flex is -15% and Relax
+  // -20%; from there the published -10% and -15%, which the bounds' least keeps once diaries fill.
   tier_capacity: {
-    enabled: false,
+    enabled: true,
     version: 1,
     lowUtilisationBps: 6_000,
     highUtilisationBps: 8_500,
     bounds: [
-      { tier: 'flex', minDiscountBps: 500, maxDiscountBps: 1_000 },
-      { tier: 'relax', minDiscountBps: 0, maxDiscountBps: 2_000 },
+      { tier: 'flex', minDiscountBps: 1_000, maxDiscountBps: 1_500 },
+      { tier: 'relax', minDiscountBps: 1_500, maxDiscountBps: 2_000 },
     ],
   },
 };

@@ -117,9 +117,9 @@ describe('the price factors', () => {
     }
   });
 
-  it('switch the launch set on by default: the category floor and the time block, nothing else', () => {
+  it('switch the launch set on by default: the category floor, the time block and the tier-capacity hook, nothing else', () => {
     const switchedOn = PRICE_FACTOR_NAMES.filter((name) => DEFAULT_PRICE_FACTORS[name].enabled);
-    expect(switchedOn).toEqual(['category_floor', 'time_block']);
+    expect(switchedOn).toEqual(['category_floor', 'time_block', 'tier_capacity']);
     const price = priceWithFactors([FENCE, SHELF], CARD, DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS);
     expect(price.entries.map((e) => [e.name, e.stage, e.appliesTo])).toEqual([
       ['rate_card_labour', 'base', 'labour'],
@@ -301,14 +301,29 @@ describe('the price factors', () => {
     const hook = { ...DEFAULT_PRICE_FACTORS.tier_capacity, enabled: true };
     const at = (bps: number | null, h = hook) =>
       tierCapacityDiscounts(tiers, h, bps).tiers.map((t) => t.discountBps);
-    expect(DEFAULT_PRICE_FACTORS.tier_capacity.enabled).toBe(false);
-    expect(at(2000, DEFAULT_PRICE_FACTORS.tier_capacity)).toEqual([0, 1000, 1500]);
+    // Switched off, the published discounts stand whatever the diary.
+    expect(at(2000, { ...hook, enabled: false })).toEqual([0, 1000, 1500]);
     expect(at(null)).toEqual([0, 1000, 1500]);
-    // A quiet diary deepens them; a full one makes them shallow; in between the published discount stands.
-    expect(at(4000)).toEqual([0, 1000, 2000]);
-    expect(at(9000)).toEqual([0, 500, 0]);
+    // Flex while thin (hos-day-packer-strategy): on by default, a quiet diary deepens them to -15% and
+    // -20%; from 60% the published -10% and -15% stand, and a full diary keeps them there.
+    expect(DEFAULT_PRICE_FACTORS.tier_capacity.enabled).toBe(true);
+    expect(at(4000)).toEqual([0, 1500, 2000]);
+    expect(at(5999)).toEqual([0, 1500, 2000]);
+    expect(at(6000)).toEqual([0, 1000, 1500]);
     expect(at(7000)).toEqual([0, 1000, 1500]);
-    expect(tierCapacityDiscounts(tiers, hook, 9000).moved).toBe(true);
+    expect(at(9000)).toEqual([0, 1000, 1500]);
+    expect(tierCapacityDiscounts(tiers, hook, 4000).moved).toBe(true);
+    expect(tierCapacityDiscounts(tiers, hook, 9000).moved).toBe(false);
+    // Wider bounds still make a full diary's discounts shallow.
+    const wide = {
+      ...hook,
+      bounds: [
+        { tier: 'flex' as const, minDiscountBps: 500, maxDiscountBps: 1_000 },
+        { tier: 'relax' as const, minDiscountBps: 0, maxDiscountBps: 2_000 },
+      ],
+    };
+    expect(at(9000, wide)).toEqual([0, 500, 0]);
+    expect(tierCapacityDiscounts(tiers, wide, 9000).moved).toBe(true);
   });
 
   it('have a closed list of rules, none of them keyed on who the customer is', () => {

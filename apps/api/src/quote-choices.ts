@@ -24,7 +24,7 @@ import {
   type QuoteLineAnswer,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
-import type { TierPremium } from '@handy-os/domain';
+import { routeBandLabel, type RouteBand, type RouteBands, type TierPremium } from '@handy-os/domain';
 import { allocate, pricedLinesOfQuote, sumPence } from '@handy-os/money';
 import {
   decideQuoteLines,
@@ -33,6 +33,8 @@ import {
   isServiceOptionLine,
   keptTierPrice,
   loadFlexConfig,
+  routeBanded,
+  routeBandFor,
   QuoteLinesFixedError,
   type QuoteVersionView,
 } from '@handy-os/quoting';
@@ -57,8 +59,18 @@ export interface DateTierRule {
   /** Priority's published premium on labour; absent on every other tier. */
   premium?: TierPremium;
   premiumLabel: string;
-  /** The days the route suggests, best first, each with its reason and, where it gave one, its part of the day. */
-  days: Array<{ date: string; slot?: DiarySlot; routeReason: string }>;
+  /** Pick a Day's published route bands: each day is offered only with its band. Absent otherwise. */
+  routeBands?: RouteBands;
+  /**
+   * The days the route suggests, best first, each with its reason and, where it gave one, its part
+   * of the day; on a tier with route bands, each day's band and how it reads.
+   */
+  days: Array<{
+    date: string;
+    slot?: DiarySlot;
+    routeReason: string;
+    band?: RouteBand & { label: string };
+  }>;
 }
 
 /** What a choice is charged as: priced lines that add up to what the customer pays, and what the tier took off or added. */
@@ -67,6 +79,8 @@ export interface ChargedChoice {
   discountPence: number;
   /** Priority's premium, on the labour lines; 0 at any other tier. */
   premiumPence: number;
+  /** Pick a Day's route band for the day picked, on the labour lines; 0 otherwise. */
+  routeBandPence: number;
 }
 
 /** The tier is not one the quote offers. */
@@ -74,6 +88,14 @@ export class TierUnavailableError extends Error {
   constructor(readonly tier: FlexTier) {
     super(`the quote offers no ${tier} tier`);
     this.name = 'TierUnavailableError';
+  }
+}
+
+/** Pick a Day has route bands, and none for the day picked: the version does not offer that day. */
+export class DayUnpricedError extends Error {
+  constructor(readonly day: string | null) {
+    super(`Pick a Day offers no band for ${day ?? 'no day'}`);
+    this.name = 'DayUnpricedError';
   }
 }
 
@@ -101,13 +123,15 @@ export interface QuoteChoices {
   tiersOf(scope: BusinessScope, version: QuoteVersionView): Promise<DateTierRule[]>;
   /**
    * The lines a choice is charged as: the `accepted` lines, at the tier's discount (none for a null
-   * tier), then the service options among them at their own price: the tier is on the work only.
-   * Throws `TierUnavailableError` for a tier the quote does not offer.
+   * tier), with Pick a Day's route band for the `day` picked where the tier has bands, then the
+   * service options among them at their own price: the tier is on the work only. Throws
+   * `TierUnavailableError` for a tier the quote does not offer, and `DayUnpricedError` for a banded
+   * Pick a Day with no band stored for the day.
    */
   charge(
     scope: BusinessScope,
     version: QuoteVersionView,
-    choice: { accepted: readonly string[]; tier: FlexTier | null },
+    choice: { accepted: readonly string[]; tier: FlexTier | null; day?: string | null },
   ): Promise<ChargedChoice>;
 }
 
@@ -160,32 +184,60 @@ export const recordedQuoteChoices: QuoteChoices = {
       popular: option.popular,
       ...(option.premium ? { premium: option.premium } : {}),
       premiumLabel: option.premiumLabel,
-      days: option.days.map((day) => ({ date: day.date, routeReason: day.routeReason, ...slotOf(day.slot) })),
+      ...(routeBanded(option) ? { routeBands: option.routeBands } : {}),
+      days: option.days.map((day) => ({
+        date: day.date,
+        routeReason: day.routeReason,
+        ...slotOf(day.slot),
+        ...(routeBanded(option) && day.band
+          ? { band: { ...day.band, label: routeBandLabel(day.band) } }
+          : {}),
+      })),
     })),
-  charge: async (scope, version, { accepted, tier }) => {
+  charge: async (scope, version, { accepted, tier, day }) => {
     const kept = keptLines(version, accepted);
     const added = pricedLinesOfQuote(kept.filter(isServiceOptionLine));
     const work = kept.filter((line) => !isServiceOptionLine(line));
     const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);
     const lines = pricedLinesOfQuote(emergency ?? work);
-    const charged = await chargeWork(scope, version, lines, tier, emergency !== null);
+    const charged = await chargeWork(scope, version, lines, tier, emergency !== null, day ?? null);
     return { ...charged, lines: [...charged.lines, ...added] };
   },
 };
 
-/** The work's lines at the tier's discount or published premium. */
+/** A sum added to the labour: shared over the labour lines, or every line where none is labour. */
+function onLabour(lines: PricedLine[], addPence: number): PricedLine[] {
+  const weights = lines.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
+  const on = allocate(
+    addPence,
+    weights.some((w) => w > 0) ? weights : lines.map((line) => line.grossPence || 1),
+  );
+  return lines.map((line, i) => ({ ...line, grossPence: line.grossPence + on[i]! }));
+}
+
+/** The work's lines at the tier's discount or published premium, and Pick a Day's route band for the day. */
 async function chargeWork(
   scope: BusinessScope,
   version: QuoteVersionView,
   lines: PricedLine[],
   tier: FlexTier | null,
   emergency: boolean,
+  day: string | null,
 ): Promise<ChargedChoice> {
-  if (tier === null) return { lines, discountPence: 0, premiumPence: 0 };
+  const none = { discountPence: 0, premiumPence: 0, routeBandPence: 0 };
+  if (tier === null) return { lines, ...none };
   const options = flexOptionsOf(version.flexOptions);
   const option = options?.tiers.find((o) => o.tier === tier);
   if (!options || !option) throw new TierUnavailableError(tier);
-  if (emergency) return { lines, discountPence: 0, premiumPence: 0 };
+  if (emergency) return { lines, ...none };
+  if (tier === 'pick_a_day' && routeBanded(option)) {
+    // Pick a Day is at full price; the day's band, as the version stored it, is what it adds. With
+    // no day picked yet (the page's price before the tap) it adds nothing.
+    const band = day ? routeBandFor(option, day) : null;
+    if (band === 'unpriced') throw new DayUnpricedError(day);
+    const routeBandPence = band?.pence ?? 0;
+    return { lines: routeBandPence > 0 ? onLabour(lines, routeBandPence) : lines, ...none, routeBandPence };
+  }
   const base = sumPence(lines.map((line) => line.grossPence));
   const labourPence = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
   const { roundToWholePounds } = await loadFlexConfig(scope);
@@ -196,27 +248,16 @@ async function chargeWork(
     labourPence,
     roundToWholePounds,
   );
-  if (premiumPence > 0) {
-    // The premium is on labour: shared over the labour lines, or every line where none is labour.
-    const weights = lines.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
-    const on = allocate(
-      premiumPence,
-      weights.some((w) => w > 0) ? weights : lines.map((line) => line.grossPence || 1),
-    );
-    return {
-      lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence + on[i]! })),
-      discountPence: 0,
-      premiumPence,
-    };
-  }
-  if (discountPence === 0) return { lines, discountPence: 0, premiumPence: 0 };
+  // The premium is on labour.
+  if (premiumPence > 0) return { lines: onLabour(lines, premiumPence), ...none, premiumPence };
+  if (discountPence === 0) return { lines, ...none };
   const off = allocate(
     discountPence,
     lines.map((line) => (option.discountBasis !== 'labour' || line.kind === 'labour' ? line.grossPence : 0)),
   );
   return {
     lines: lines.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),
+    ...none,
     discountPence,
-    premiumPence: 0,
   };
 }

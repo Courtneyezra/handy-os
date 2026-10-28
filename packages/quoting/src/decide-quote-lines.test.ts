@@ -250,10 +250,10 @@ describe('what the lines kept cost at a tier', () => {
       discountPence: flex.discountPence,
       premiumPence: 0,
     });
-    // £123.45 kept, £100 of it labour, 10% off the labour: £113.45, to the pound £113.
+    // £123.45 kept, £100 of it labour, 15% off the labour while his diary is thin: £108.45, to the pound £108.
     expect(keptTierPrice(options, flex, 12_345, 10_000, true)).toEqual({
-      totalPence: 11_300,
-      discountPence: 1_045,
+      totalPence: 10_800,
+      discountPence: 1_545,
       premiumPence: 0,
     });
     // Nothing off materials: kept lines that are all materials keep their price.

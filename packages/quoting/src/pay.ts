@@ -5,13 +5,46 @@
  * A version priced at Handy's price card keeps the handyman's own rate card (`pricing.payRateCard`):
  * his pay is his hourly rate on the time the customer kept, in whole pounds (call C5a, 22 Oct 2026).
  * The customer's price, its discounts and its VAT never move it. Any other version pays his share of
- * the labour net of VAT, as before.
+ * the labour net of VAT, as before. Either way he keeps Pick a Day's route band the booking charged,
+ * net of its VAT (`pricing.dateRouteChosen`; the captain's Q1 of 27 Oct 2026, "handyman keeps premium").
  */
 import { handymanPayPence, labourAtRate, roundToWholePounds, vatWithin } from '@handy-os/domain';
 import { z } from 'zod';
 import type { QuoteVersionView } from './quotes';
 
 const PayRateCard = z.object({ hourlyPence: z.number().int().positive() });
+
+/** Pick a Day's route band a booking charged, as the version's price record keeps it for his pay. */
+export interface DateRouteChosen {
+  day: string;
+  band: 'nearby' | 'worked' | 'new_day' | 'new_day_far';
+  bandPence: number;
+  /** The VAT inside the band, at the work's own rate: Handy's as the seller, never his pay. */
+  vatPence: number;
+}
+
+const DateRouteChosenSchema = z
+  .object({
+    day: z.iso.date(),
+    band: z.enum(['nearby', 'worked', 'new_day', 'new_day_far']),
+    bandPence: z.number().int().min(0),
+    vatPence: z.number().int().min(0),
+  })
+  .refine((c) => c.vatPence <= c.bandPence);
+
+/** The route band a version's booking charged, from its price record; null when none was. */
+export function dateRouteChosenOf(pricing: unknown): DateRouteChosen | null {
+  const parsed = DateRouteChosenSchema.safeParse(
+    (pricing as { dateRouteChosen?: unknown } | null)?.dateRouteChosen,
+  );
+  return parsed.success ? parsed.data : null;
+}
+
+/** What the route band a booking charged adds to his pay: all of it, net of its VAT. */
+export function dateRoutePayPence(pricing: unknown): number {
+  const chosen = dateRouteChosenOf(pricing);
+  return chosen ? chosen.bandPence - chosen.vatPence : 0;
+}
 
 /** The handyman's rate card a version pays him at; null when it pays a share of the labour. */
 export function payRateCardOf(pricing: unknown): { hourlyPence: number } | null {
@@ -64,12 +97,13 @@ export function handymanPayOf(lines: readonly PayLine[], sharePercent: number): 
   return handymanPayPence({ labourPence, vatPence, sharePercent, receiptCostPence: receiptCostOf(lines) });
 }
 
-/** His pay for a stored quote version: the lines the customer did not decline (WP7, PRD requirement 20). */
+/** His pay for a stored quote version: the lines the customer did not decline (WP7, PRD requirement 20), and the route band the booking charged. */
 export function payOf(version: QuoteVersionView, sharePercent: number): number {
   const kept = version.lines.filter((line) => line.status !== 'declined');
   const card = payRateCardOf(version.pricing);
-  if (card) return payAtRateCard(kept, card);
-  return handymanPayOf(kept, labourShareOf(version, sharePercent));
+  const band = dateRoutePayPence(version.pricing);
+  if (card) return payAtRateCard(kept, card) + band;
+  return handymanPayOf(kept, labourShareOf(version, sharePercent)) + band;
 }
 
 export function labourShareOf(
