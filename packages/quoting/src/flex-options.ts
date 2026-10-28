@@ -58,6 +58,8 @@ export interface FlexOption {
   premium?: TierPremium;
   /** Pick a Day's published route bands; absent on every other tier, and on versions stored before them. */
   routeBands?: RouteBands;
+  /** Every band Pick a Day has priced on this version, by date: kept when a day leaves the offer, never dropped. */
+  pricedBands?: Record<string, RouteBand>;
   totalPence: number;
   discountPence: number;
   /** What the premium adds; 0 without one. */
@@ -95,6 +97,7 @@ export function flexOptionsFor(
     baseTotalPence: totals.finalPricePence,
     tiers: config.tiers.map((rule) => {
       const price = prices.get(rule.tier)!;
+      const tierDays = bandedDays(rule.routeBands, days[rule.tier] ?? []);
       return {
         ...rule,
         totalPence: price.totalPence,
@@ -105,7 +108,8 @@ export function flexOptionsFor(
           discountBasis === 'labour' ? price.discountLabel : price.discountLabel.replace(' on labour', ''),
         discountBasis,
         depositPence: depositFor(price.totalPence, totals.totalMaterialsWithMarginPence, depositPercent),
-        days: bandedDays(rule.routeBands, days[rule.tier] ?? []),
+        days: tierDays,
+        ...(rule.routeBands ? { pricedBands: pricedBands({}, tierDays) } : {}),
       };
     }),
   };
@@ -179,11 +183,15 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
     const read = { ...(o as FlexOption) };
     delete read.premium;
     delete read.routeBands;
+    delete read.pricedBands;
+    const tierDays = days[o.tier as FlexTier] ?? [];
     return [
       {
         ...read,
         ...(premium ? { premium } : {}),
-        ...(routeBands ? { routeBands } : {}),
+        ...(routeBands
+          ? { routeBands, pricedBands: pricedBands(pricedBandsOf(o.pricedBands), tierDays) }
+          : {}),
         premiumPence: premium && Number.isInteger(o.premiumPence) ? o.premiumPence! : 0,
         premiumLabel: tierPremiumLabel(premium),
         popular: o.popular === true,
@@ -191,7 +199,7 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
           o.discountBasis === 'labour'
             ? tierDiscountLabel(o.discountBps!)
             : tierDiscountLabel(o.discountBps!).replace(' on labour', ''),
-        days: days[o.tier as FlexTier] ?? [],
+        days: tierDays,
       },
     ];
   });
@@ -221,6 +229,14 @@ function bandOf(stored: unknown): RouteBand | undefined {
     : undefined;
 }
 
+/** A stored record of priced bands, keeping each date whose band is one. */
+function pricedBandsOf(stored: unknown): Record<string, RouteBand> {
+  if (!stored || typeof stored !== 'object') return {};
+  return Object.fromEntries(
+    Object.entries(stored).flatMap(([date, band]) => (bandOf(band) ? [[date, bandOf(band)!]] : [])),
+  );
+}
+
 /** Stored route bands, when every figure is whole. */
 function routeBandsOf(stored: unknown): RouteBands | undefined {
   if (!stored || typeof stored !== 'object') return undefined;
@@ -246,19 +262,20 @@ function routeBandsOf(stored: unknown): RouteBands | undefined {
 }
 
 /**
- * Pick a Day's days with their route bands: a day keeps the band it was stored with, so a date the
- * customer has seen holds its price (the price lock); `held` are the days stored before, by date. A
- * new day is priced from what the route measured; one the route did not measure has no band, and a
- * banded tier does not offer it. A tier without bands keeps its days as they are.
+ * Pick a Day's days with their route bands: a date the version has priced keeps that band, so a date
+ * the customer has seen holds its price (the price lock) even after it left the offer and came back;
+ * `priced` is the version's record of them. A new day is priced from what the route measured; one
+ * the route did not measure has no band, and a banded tier does not offer it. A tier without bands
+ * keeps its days as they are.
  */
 export function bandedDays(
   bands: RouteBands | undefined,
   days: readonly FlexDay[],
-  held: readonly FlexDay[] = [],
+  priced: Readonly<Record<string, RouteBand>> = {},
 ): FlexDay[] {
   if (!bands) return days.map((d) => ({ ...d }));
   return days.map((d) => {
-    const kept = held.find((h) => h.date === d.date)?.band ?? d.band;
+    const kept = priced[d.date] ?? d.band;
     if (kept) return { ...d, band: { ...kept } };
     if (d.addedDriveMinutes === undefined || d.jobsThatDay === undefined) return { ...d };
     return {
@@ -268,13 +285,24 @@ export function bandedDays(
   });
 }
 
+/** The version's record of priced bands with `days`' bands added: a date already recorded keeps its band. */
+export function pricedBands(
+  priced: Readonly<Record<string, RouteBand>> | undefined,
+  days: readonly FlexDay[],
+): Record<string, RouteBand> {
+  const record: Record<string, RouteBand> = { ...priced };
+  for (const d of days) if (d.band && !record[d.date]) record[d.date] = { ...d.band };
+  return record;
+}
+
 /**
- * Whether a tier's days are priced by route bands: it has the bands and the route measured its days.
- * A version whose days were never measured (one written before the bands, or without the route)
- * offers Pick a Day as before, every day the diary takes at full price.
+ * Whether a tier's days are priced by route bands: it has the bands and has ever priced a day by
+ * them, so it stays banded with no day left on offer. A version that never priced one (written
+ * before the bands, or without the route) offers Pick a Day as before, every day the diary takes at
+ * full price.
  */
-export const routeBanded = (option: Pick<FlexOption, 'routeBands' | 'days'>): boolean =>
-  !!option.routeBands && option.days.some((d) => d.band);
+export const routeBanded = (option: Pick<FlexOption, 'routeBands' | 'pricedBands'>): boolean =>
+  !!option.routeBands && Object.keys(option.pricedBands ?? {}).length > 0;
 
 /**
  * The band a version charges for Pick a Day on `date`: null when its days are not banded, and

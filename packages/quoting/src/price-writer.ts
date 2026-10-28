@@ -142,6 +142,7 @@ import {
   flexOptionsFor,
   priorityTierEntry,
   routeBandFor,
+  pricedBands,
   type FlexDays,
   type FlexOptions,
 } from './flex-options';
@@ -466,15 +467,16 @@ async function writeQuoteFlexDays(
     const options = stored
       ? {
           ...stored,
-          tiers: stored.tiers.map((option) => ({
-            ...option,
-            // Pick a Day's bands: a day stored before keeps its band, a new one is priced by its route.
-            days: bandedDays(
-              held?.tiers.find((t) => t.tier === option.tier)?.routeBands,
-              days[option.tier] ?? [],
-              held?.tiers.find((t) => t.tier === option.tier)?.days ?? [],
-            ),
-          })),
+          tiers: stored.tiers.map((option) => {
+            const was = held?.tiers.find((t) => t.tier === option.tier);
+            // Pick a Day's bands: a date priced before keeps its band, a new one is priced by its route.
+            const tierDays = bandedDays(was?.routeBands, days[option.tier] ?? [], was?.pricedBands);
+            return {
+              ...option,
+              days: tierDays,
+              ...(was?.routeBands ? { pricedBands: pricedBands(was.pricedBands, tierDays) } : {}),
+            };
+          }),
         }
       : flexOptionsFor(
           tiers.config,

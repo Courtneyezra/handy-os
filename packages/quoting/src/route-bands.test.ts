@@ -19,6 +19,8 @@ import { and, eq } from 'drizzle-orm';
 import {
   bandedDays,
   flexOptionsOf,
+  pricedBands,
+  routeBanded,
   routeBandFor,
   type FlexDay,
   type FlexDays,
@@ -73,7 +75,7 @@ describe("Pick a Day's days with their bands", () => {
       null,
     ]);
     // Measured again with more of his work nearby, a day already stored holds the band it was shown at.
-    const held = bandedDays(BANDS, [day(DAYS[1]!, 3, 2)], banded);
+    const held = bandedDays(BANDS, [day(DAYS[1]!, 3, 2)], pricedBands({}, banded));
     expect(held[0]!.band).toEqual({ kind: 'new_day', pence: 2000 });
     // A tier without bands keeps its days as they are.
     expect(bandedDays(undefined, [day(DAYS[0]!, 2, 3)])[0]).not.toHaveProperty('band');
@@ -189,6 +191,20 @@ const load = (versionId: string) =>
   withBusiness(t.db, business, async (scope) => (await loadQuoteVersion(scope, versionId))!);
 const pickDays = (options: unknown) =>
   (options as FlexOptions).tiers.find((o) => o.tier === 'pick_a_day')!.days.map((d) => [d.date, d.band]);
+const pickADay = async (versionId: string) =>
+  flexOptionsOf((await load(versionId)).flexOptions)!.tiers.find((o) => o.tier === 'pick_a_day')!;
+const renew = (versionId: string, pick: FlexDay[]) =>
+  renewQuoteFlexDays(
+    t.db,
+    business,
+    {
+      versionId,
+      pricedFor: partyActor(business.parties.contractor),
+      minutes: 60,
+      days: { pick_a_day: pick },
+    },
+    NOW,
+  );
 
 describe("the price writer and Pick a Day's route bands", () => {
   it('stores each day with its band and records the bands, and a renewal holds a band already shown', async () => {
@@ -231,6 +247,37 @@ describe("the price writer and Pick a Day's route bands", () => {
       [DAYS[2], { kind: 'new_day', pence: 2000 }],
       [DAYS[3], { kind: 'new_day_far', pence: 3000 }],
     ]);
+  });
+
+  it('keeps the band a date was first priced at when a renewal drops it and the next returns it', async () => {
+    const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 2, 4), day(DAYS[1]!, 1, 18)] });
+    expect(await renew(versionId, [day(DAYS[0]!, 2, 4)])).toBe(true);
+    expect(pickDays((await load(versionId)).flexOptions)).toEqual([[DAYS[0], { kind: 'nearby', pence: 0 }]]);
+    // The 11th is back, now measured as a new day: it keeps the +£10 it was first shown at.
+    expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[1]!, 0, 14)])).toBe(true);
+    expect(pickDays((await load(versionId)).flexOptions)).toEqual([
+      [DAYS[0], { kind: 'nearby', pence: 0 }],
+      [DAYS[1], { kind: 'worked', pence: 1000 }],
+    ]);
+  });
+
+  it('stays banded with no Pick a Day day offered when a renewal leaves it none', async () => {
+    const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 1, 18)] });
+    expect(await renew(versionId, [])).toBe(true);
+    const pick = await pickADay(versionId);
+    expect(pick.days).toEqual([]);
+    expect(routeBanded(pick)).toBe(true);
+    expect(routeBandFor(pick, DAYS[0]!)).toBe('unpriced');
+    expect(routeBandFor(pick, DAYS[2]!)).toBe('unpriced');
+  });
+
+  it('offers an unmeasured version every day at full price', async () => {
+    const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!)] });
+    const pick = await pickADay(versionId);
+    expect(pick.routeBands).toEqual(BANDS);
+    expect(routeBanded(pick)).toBe(false);
+    expect(routeBandFor(pick, DAYS[0]!)).toBeNull();
+    expect(routeBandFor(pick, DAYS[3]!)).toBeNull();
   });
 
   it('records the band a booking charges for his pay, clears it for another choice, and refuses a day with none', async () => {
