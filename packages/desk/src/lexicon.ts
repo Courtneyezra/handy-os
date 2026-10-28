@@ -8,13 +8,15 @@ import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 
 /**
  * Only gas and asbestos are out of scope (answer 169, "Remove artex; only gas and asbestos"; the page's
- * `§mcp` Scoping "Regulated check" row). Plumbing, roofing, structural, electrical and artex are ours.
+ * `§mcp` Scoping "Regulated check" row). Plumbing, everyday electrics and artex are ours; roofing at height and
+ * structural alteration are not (ruling 286), but have no fixed line, so the lead turns them down in its own words.
  * A combi and a pilot light are gas appliances in everyday words ("my combi keeps losing pressure"), but not a combi oven,
- * microwave or drill; a boiler's or combi's cupboard, casing or box is joinery. A flue is gas only beside a gas word, which is matched on its
- * own, so a wood burner's or a chimney's flue is ours.
+ * microwave or drill; a boiler's or combi's cupboard, casing or box is joinery, and so is a gas fire's surround,
+ * mantel or hearth. A flue is gas only beside a gas word, which is matched on its own, so a wood burner's or a
+ * chimney's flue is ours.
  */
 export const RE_REGULATED =
-  /\b(?:gas(?:\s|-)?(?:boiler|hob|cooker|fire|meter|pipe|leak|safe|engineer|supply|work|appliance|heater)|boilers?\b(?![^.?!]*\b(?:cupboard|casing|box)\b)|(?<!\b(?:cupboard|casing|box)\s+(?:\w+\s+){0,3})combis?\b(?!\s+(?:ovens?|microwaves?|drills?))(?![^.?!]*\b(?:cupboard|casing|box)\b)|pilot\s+lights?|gas\b|asbestos|corgi)\b/i;
+  /\b(?!gas[\s-]?fire[\s-]+(?:surround|mantel\w*|hearth)\b)(?:gas(?:\s|-)?(?:boiler|hob|cooker|fire|meter|pipe|leak|safe|engineer|supply|work|appliance|heater)|boilers?\b(?![^.?!]*\b(?:cupboard|casing|box)\b)|(?<!\b(?:cupboard|casing|box)\s+(?:\w+\s+){0,3})combis?\b(?!\s+(?:ovens?|microwaves?|drills?))(?![^.?!]*\b(?:cupboard|casing|box)\b)|pilot\s+lights?|gas\b|asbestos|corgi)\b/i;
 
 /**
  * What a clause says just before a regulated word when it denies it: "it's not a gas or boiler
@@ -185,7 +187,8 @@ export const RE_REFUND = new RegExp(
   [
     NOT_BEFORE +
       String.raw`\brefund(?:s|ed|ing)?\b(?!\s*(?:able|policy|\?))(?!\s+(?:if|when|should|in case))`,
-    String.raw`(?<=\b(?:want|get|give|getting|like|need|expect|demand|return|refund)\s+(?:(?:me|us)\s+)?)(?:my |our |the |some |all (?:of )?(?:my |our |the ))?money back\b(?!\s+guarantee)|(?:^|[.?!]\s*)(?:(?:my|our|the) )?money back\b(?!\s+guarantee)|\bcharge ?back\b|\bdispute (?:the|this|that|my) (?:payment|charge|invoice|card payment)\b|\breverse (?:the|this|that) (?:payment|charge)\b`,
+    // "my deposit back" and "I paid a deposit … I'd like it back" too (golden 152; the hold audit, 28 Oct 2026).
+    String.raw`(?<=\b(?:want|get|give|getting|like|need|expect|demand|return|refund)\s+(?:(?:me|us)\s+)?)(?:my |our |the |some |all (?:of )?(?:my |our |the ))?(?:money|deposit|payment) back\b(?!\s+guarantee)(?!\s+(?:if|when|should|in case))|\b(?:deposit|payment|money)\b[^.?!\n]{0,40}\b(?:like|want|need|have|get)\s+it\s+back\b(?!\s+(?:if|when|should|in case))|(?:^|[.?!]\s*)(?:(?:my|our|the) )?money back\b(?!\s+guarantee)|\bcharge ?back\b|\bdispute (?:the|this|that|my) (?:payment|charge|invoice|card payment)\b|\breverse (?:the|this|that) (?:payment|charge)\b`,
   ].join('|'),
   'im',
 );

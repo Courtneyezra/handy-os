@@ -33,6 +33,19 @@ describe('a safety emergency in the customer’s words', () => {
     ['The kitchen is flooding, the pipe under the sink burst', 'water'],
     ['The bedroom ceiling is coming down after the leak', 'structural'],
     ['The garden wall is leaning over the path and about to fall', 'structural'],
+    // The hold audit (28 Oct 2026): danger in words the belts used to leave to the model.
+    ['smells like gas in the hallway', 'gas'],
+    ['There was a whiff of gas when I came in', 'gas'],
+    ['The plug socket is smoking', 'electrical'],
+    ['My daughter got a shock off the light switch', 'electrical'],
+    ['Part of the bathroom ceiling has fallen down', 'structural'],
+    ['The garden wall is bulging and I think it might collapse onto the path', 'structural'],
+    ['The tree has fallen on the shed and is leaning on the house', 'structural'],
+    ['A pipe has burst in the loft', 'water'],
+    ["I can't turn the stopcock and the water won't stop coming out of the pipe", 'water'],
+    // Ruling 285: someone hurt.
+    ['My son cut his hand on the broken glass in the back door, it needs boarding up', 'injury'],
+    ['My husband fell off the ladder and hurt his back', 'injury'],
   ])('%s: %s', (text, kind) => {
     expect(safetyEmergencyIn(text)?.kind).toBe(kind);
   });
@@ -44,6 +57,11 @@ describe('a safety emergency in the customer’s words', () => {
     'Two fence panels came down in the wind last night',
     'The back door will not lock properly',
     'We have no hot water since this morning',
+    'The bathroom tap water will not stop dripping',
+    'The toilet keeps running and the water will not stop running',
+    'The stopcock will not turn, can you replace it?',
+    'The radiators need bleeding, the top is cold',
+    'The fence blew over last night but no one got hurt',
   ])('none in an ordinary or merely urgent job: %s', (text) => {
     expect(safetyEmergencyIn(text)).toBeNull();
   });

@@ -305,33 +305,27 @@ describe('routing a message to a case', () => {
     expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
   });
 
-  it("a lock-out is pushed to ring us, with Ben's card that holds nothing, before any model reply (ruling 279)", async () => {
+  // Ruling 283 (the captain, 28 Oct 2026): only danger now stops scoping, and a lock-out is urgent work.
+  it('a lock-out is answered and scoped, with no push to ring us and no card (rulings 283, 284)', async () => {
     const phone = mobile();
     const client = models();
     const arrived = await writesIn(phone, "I'm locked out, the front door latch has jammed and I'm outside");
     await workDeskQueue(t.db, business, worker(client));
-    expect(sentTo(phone).map((m) => m.body)).toEqual([ringUsLineText(business.businessPhone)]);
-    expect(client.calls.some((c) => c.role === 'composer')).toBe(false);
+    expect(sentTo(phone).map((m) => m.body)).not.toContain(ringUsLineText(business.businessPhone));
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
     expect(stored.file.held).toEqual([]);
-    // WP9: an escalation card on Ben's queue, ranked by what is at stake.
     const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     expect(
-      cards
-        .filter((e) => e.conversationId === arrived.conversationId)
-        .map((e) => ({ kind: e.kind, reason: e.reason, urgency: e.urgency })),
-    ).toEqual([{ kind: 'escalation', reason: 'urgent', urgency: 95 }]);
+      cards.filter((e) => e.conversationId === arrived.conversationId && e.reason !== 'call_task'),
+    ).toEqual([]);
     const [decision] = await decisionsOn(stored.file.id);
-    expect(decision!.payload.arguments).toMatchObject({
-      urgency: 'urgent',
-      escalated: true,
-      escalations: 'urgent',
-    });
+    expect(decision!.payload.arguments).toMatchObject({ urgency: 'urgent', escalated: false });
   });
 
-  // The captain, 26 Oct 2026: an urgent job that is no emergency is answered as any other, and Ben
-  // is told on a card that holds nothing (the sweep's s008, s035 and s065 were held).
-  it('an urgent job that is no emergency is answered, and Ben gets a card that holds nothing', async () => {
+  // Ruling 284 (the captain, 28 Oct 2026): an urgent job is answered as any other, and its job carries
+  // the Priority marker on Ben's jobs list in place of ruling 278's card (the sweep's s008, s035, s065).
+  it('an urgent job that is no emergency is answered, and its job carries the Priority marker with no card', async () => {
     const phone = mobile();
     const client = models(() => reading({ urgency: 'urgent' }));
     const arrived = await writesIn(phone, 'Our only toilet keeps running, can you fix it?');
@@ -343,10 +337,37 @@ describe('routing a message to a case', () => {
     const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     // Beside the call task call-first raises on every new enquiry.
     expect(
+      cards.filter((e) => e.conversationId === arrived.conversationId && e.reason !== 'call_task'),
+    ).toEqual([]);
+    expect(
+      await t.admin<{ urgency: string | null }>(
+        "select customer_timeframe->>'urgency' as urgency from jobs where customer_party_id = $1",
+        [arrived.partyId],
+      ),
+    ).toEqual([{ urgency: 'urgent' }]);
+  });
+
+  // The hold audit (28 Oct 2026): an emergency the model alone read, in no words of danger, held the
+  // turn with the generic acknowledgement every time (the bench's storm damage and pipe leak). Ruling
+  // 283: it is answered and scoped, and Ben gets the urgent card on top that holds nothing.
+  it('an emergency read in no words of danger is answered, with the urgent card for Ben (ruling 283)', async () => {
+    const phone = mobile();
+    const client = models(() => reading({ urgency: 'emergency' }));
+    const arrived = await writesIn(
+      phone,
+      '2 jobs due to the storm, reattach the drain pipe and stick 2 plastic roof panels back on the conservatory',
+    );
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).not.toContain(DEFAULT_FIXED_LINES.escalation_ack);
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    expect(stored.file.held).toEqual([]);
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(
       cards
         .filter((e) => e.conversationId === arrived.conversationId && e.reason !== 'call_task')
-        .map((e) => ({ kind: e.kind, reason: e.reason })),
-    ).toEqual([{ kind: 'escalation', reason: 'urgent' }]);
+        .map((e) => ({ kind: e.kind, reason: e.reason, urgency: e.urgency })),
+    ).toEqual([{ kind: 'escalation', reason: 'urgent', urgency: 95 }]);
   });
 
   it.each([
@@ -1348,13 +1369,14 @@ it('reuses a prior case-linked router decision without writing the idempotency k
   );
 });
 
+// Ruling 283: only danger now is an emergency; a lock-out, a door that will not lock and a leak are not.
 it.each([
-  ["The front door won't lock", false],
-  ["The front door won't lock", true],
-  ['I locked myself out of the house', false],
-  ['I locked myself out of the house', true],
-  ['Water is leaking in the hallway', false],
-  ['Water is leaking in the hallway', true],
+  ["The socket's sparking in the hall", false],
+  ["The socket's sparking in the hall", true],
+  ['The floor is flooding by the back door', false],
+  ['The floor is flooding by the back door', true],
+  ["Water's pouring out in the hallway", false],
+  ["Water's pouring out in the hallway", true],
 ] as const)('answers an ambiguous emergency %s with an existing escalation=%s', async (text, prior) => {
   const phone = mobile();
   await writesIn(phone, 'Please fix my tap');
@@ -1389,7 +1411,7 @@ it.each([
     .map((message) => message.body);
   expect(replies).toHaveLength(2);
   expect(replies[0]).toContain(ringUsLineText(business.businessPhone));
-  if (text.includes('front door')) expect(replies[0]).toContain(emergencyIn(text)!.advice);
+  if (text.includes('socket')) expect(replies[0]).toContain(emergencyIn(text)!.advice);
   expect(replies[0]).not.toContain('Which job is this about');
   expect(replies[1]).toContain('Which job is this about');
   const cards = () =>

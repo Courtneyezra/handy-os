@@ -343,8 +343,8 @@ below names the test or journey that proves it.
   (`SAFETY_LINES` in [`@handy-os/desk`](../desk/src/safety-lines.ts), ruling 256), through the same
   tools and guards, with no brief update. Before either lead or legacy intake,
   `Desk.emergencyTurn` answers an emergency written to us by WhatsApp, SMS or the web form
-  (`emergencyIn` in [`emergency.ts`](src/emergency.ts): a safety emergency, or ruling 256's,
-  including a lock-out) under the
+  (`emergencyIn` in [`emergency.ts`](src/emergency.ts): a safety emergency, or ruling 256's as
+  ruling 283 narrows it to danger now) under the
   [product emergency call rules](../../README.md#notification-and-message-tone): the safety line
   and the push to ring us on the business's own number (`DeskDeps.ringUs`, ruling 279), with a card
   for Ben that holds nothing (`DeskDeps.emergencyCard`), so the next message is scoped as any other.
@@ -731,8 +731,10 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
 
 - **Escalation.** Low confidence outside the greeting, own-case-continuation, acknowledgement and low-reading exceptions above,
   a complaint, safety or legal content, and emergencies go to Ben's queue before any reply beyond an
-  acknowledgement (`escalate.ts`). An urgent job without an emergency gets a card for Ben without
-  holding the normal reply; an urgent reading with emergency words still holds. A failed reading counts as no
+  acknowledgement (`escalate.ts`). Only an emergency the words show is escalated (ruling 283): an
+  emergency the model alone read is answered and scoped, with Ben's urgent card on top that holds
+  nothing, and an urgent job is answered with the Priority marker on its job in place of a card
+  (ruling 284, the worker's `classifyBurst`). A failed reading counts as no
   confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
   desk honours it through `TurnOptions.escalation`: an escalated complaint gets the existing
   reviewed `complaint` line; an emergency written to us is answered first by `Desk.emergencyTurn`

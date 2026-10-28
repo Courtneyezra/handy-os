@@ -553,6 +553,16 @@ describe('the belts', () => {
       'emergency',
     ],
     ['I will not sue you, but I hold you liable for the damage', false, false, true, null],
+    // The hold audit (28 Oct 2026): danger the belts used to leave to the model's reading.
+    ['It smells like gas in the hallway', false, true, false, 'emergency'],
+    ['The plug socket is smoking', false, true, false, 'emergency'],
+    ['My daughter got a shock off the light switch', false, true, false, 'urgent'],
+    ['Part of the bathroom ceiling has fallen down', false, true, false, 'emergency'],
+    ['A pipe has burst in the loft', false, false, false, 'emergency'],
+    ["I can't turn the stopcock and the water won't stop coming out", false, false, false, 'emergency'],
+    ['The bathroom tap water will not stop dripping', false, false, false, null],
+    ['My son cut his hand on the broken glass in the back door', false, true, false, 'emergency'],
+    ['The radiators need bleeding', false, false, false, null],
   ] as const)('belt outcomes for "%s"', async (text, complaint, safety, legal, urgency) => {
     const belts = caseBelts(text);
     expect({
@@ -857,10 +867,10 @@ describe('routeCase', () => {
       });
       const r = await routeCase(input(text), client);
       expect(r.urgency).toBe(urgency);
-      // Only an emergency holds for Ben, as do ruling 256's emergencies read urgent; any other urgent
-      // job is answered (the captain, 26 Oct 2026).
+      // Only an emergency the words show goes to Ben first, as do ruling 256's emergencies read urgent;
+      // any other urgent job, and an emergency in no words of danger, is answered (rulings 278, 283).
       expect(r.escalations.includes('urgent')).toBe(
-        urgency === 'emergency' || (urgency === 'urgent' && emergencyCallNeeded(text)),
+        urgency !== 'none' && (caseBelts(text).urgency?.level === 'emergency' || emergencyCallNeeded(text)),
       );
     },
   );
@@ -1579,5 +1589,7 @@ it('scopes isolated electrical damage after safety advice, preserving fresh dang
       (await routeCase(input(text + extra, { openCases: [electrical] }), client)).escalations.length,
     ).toBeGreaterThan(0);
   }
-  expect((await routeCase(input(text), client)).escalations).toContain('urgent');
+  // With no case to carry on, the model's emergency stays on the record, but no words show danger:
+  // it is answered, with Ben's card on top, not held (ruling 283).
+  expect(await routeCase(input(text), client)).toMatchObject({ urgency: 'emergency', escalations: [] });
 });

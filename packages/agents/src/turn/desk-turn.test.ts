@@ -3212,7 +3212,7 @@ describe('an emergency written to us (ruling 279)', () => {
     [
       'Customer: There is no leak under the kitchen sink.',
       'leak under kitchen sink',
-      'Water is leaking under the kitchen sink.',
+      'Water is pouring out under the kitchen sink now.',
     ],
     [
       'Customer: There is a leak under the kitchen sink.',

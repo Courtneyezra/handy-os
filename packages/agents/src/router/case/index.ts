@@ -249,6 +249,13 @@ async function readRoute(
       ? 'none'
       : (reading?.urgency ?? 'none');
   const urgency = customer ? higherUrgency(readUrgency, belts.urgency?.level ?? 'none') : readUrgency;
+  // Only danger the words show stops a conversation's scoping (ruling 283): an emergency the model alone
+  // read ("I have a leak coming from this pipe", settled storm damage, a follow-up to an emergency
+  // already answered) carries on with its case and is answered, and Ben gets the urgent card on top
+  // that holds nothing (the worker's `classifyBurst`). Every such hold on record was wrong (the hold
+  // audit, 28 Oct 2026); a danger in words the belts miss still gets the lead's safe first step.
+  const dangerInWords = belts.urgency?.level === 'emergency' || emergencyCallNeeded(input.text);
+  const heldEmergency = urgency === 'emergency' && dangerInWords;
   const confidence = reading?.confidence ?? 0;
   const forBen = raisedToComplaint || !!belts.urgency || !!belts.safety || !!belts.legal;
   // A greeting alone on WhatsApp from someone with no open case is a first contact, however unsure
@@ -284,7 +291,7 @@ async function readRoute(
     (input.channel === 'whatsapp' || input.channel === 'sms') &&
     !heldFirst &&
     intent !== 'complaint' &&
-    urgency !== 'emergency'
+    !heldEmergency
       ? ownCaseContinuation(input.openCases, input.at)
       : null;
   // Ruling 238 narrows what is held for Ben to a complaint, a refund, anger and stress; a low reading
@@ -304,7 +311,7 @@ async function readRoute(
     input.channel === 'whatsapp' &&
     !forBen &&
     intent !== 'complaint' &&
-    urgency !== 'emergency' &&
+    !heldEmergency &&
     !angerMatch(input.text) &&
     !stressMatch(input.text) &&
     !trustDoubtMatch(input.text) &&
@@ -375,11 +382,11 @@ async function readRoute(
   const entities: CaseRoute['entities'] = {};
   for (const [k, v] of Object.entries(reading?.entities ?? {}))
     if (typeof v === 'string' && v.trim()) entities[k as keyof CaseReading['entities']] = v.trim();
-  // An urgent job in one of ruling 256's emergencies (a home that cannot be secured, water pouring,
-  // sparking) holds as an emergency does; any other urgent job is answered (the captain, 26 Oct 2026).
+  // An urgent job in one of ruling 256's emergencies (water pouring, sparking) is one as an emergency
+  // is; any other urgent job, and an emergency in no words of danger, is answered (rulings 278, 283).
   const escalations = escalationsOf({
     intent: routed,
-    urgency: urgency === 'urgent' && emergencyCallNeeded(input.text) ? 'emergency' : urgency,
+    urgency: urgency !== 'none' && dangerInWords ? 'emergency' : 'none',
     toHuman,
     belts: customer ? belts : NO_BELTS,
   });

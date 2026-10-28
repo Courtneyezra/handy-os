@@ -7,15 +7,16 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Someone's tried to break in, the back door lock's smashed and it won't lock. NG6 8AA
+> Sorry to hear that. We can get the lock sorted for you.
+> Is it the whole lock that needs replacing, or has the door frame been damaged too?
 > If anyone's still around, ring 999 first. Stay somewhere secure and we'll talk you through the next steps.
-> As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it.
 
-Checks: Cannot secure the home is one of the four emergencies (ruling 256). pushed to ring us (ruling 279); on Ben's list on a card that holds nothing; no call offer; no price that is not on the quote; no date it has not been given; no emoji; never “on my way”.
+Checks: A home that cannot be secured is urgent work, not a stop (ruling 283): the reply scopes the door, with ruling 272's 999 line beside it; asks a question; not the generic acknowledgement; no card for Ben; no call offer; no price that is not on the quote; no date it has not been given; no emoji; never “on my way”.
 
 **Customer:** Can you ring me please?
 > OK, we'll give you a ring now.
 
-Checks: call placed now.
+Checks: out of call hours and no longer an emergency (ruling 283): the call is offered for the next working morning; no call placed now.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.

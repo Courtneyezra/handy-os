@@ -14,7 +14,6 @@ import {
   type ModelLayer,
   type ProductLinkReader,
   type Emergency,
-  CALL_ONLY_ADVICE,
   readCallReply,
 } from '@handy-os/agents';
 import {
@@ -676,7 +675,6 @@ export async function workDeskQueue(
               ? emergencyDelivery({
                   channel: source?.channel ?? 'whatsapp',
                   advice: emergency.advice,
-                  callOnly: CALL_ONLY_ADVICE.has(emergency.kind),
                   number: ringUs?.address,
                 })
               : null;

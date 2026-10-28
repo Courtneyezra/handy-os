@@ -20,6 +20,8 @@ import {
   benOnAJobLineText,
   emergencyCallNeeded,
   emergencySafetyAdvice,
+  breakInAdvice,
+  EMERGENCY_ADVICE,
   hasRung,
   notTheMoment,
   nudgeNeverDue,
@@ -149,10 +151,15 @@ const moment: OfferMoment = {
   busy: false,
 };
 
-it('keeps the signed 999 advice for a break-in emergency', () => {
-  expect(emergencySafetyAdvice("Someone's tried to break in and the back door won't lock")).toBe(
+it('keeps the signed 999 advice for a break-in, beside the reply rather than in place of it (ruling 283)', () => {
+  expect(breakInAdvice("Someone's tried to break in and the back door won't lock")).toBe(
     "If anyone's still around, ring 999 first. Stay somewhere secure and we'll talk you through the next steps.",
   );
+  expect(emergencySafetyAdvice("Someone's tried to break in and the back door won't lock")).toBeNull();
+  for (const body of ['We have been burgled', 'Our house was broken into'])
+    expect(breakInAdvice(body), body).toBe(EMERGENCY_ADVICE.security);
+  for (const body of ["The back door won't lock since the frame split", 'Can you fit a burglar alarm?'])
+    expect(breakInAdvice(body), body).toBeNull();
 });
 
 describe('the words', () => {
@@ -193,46 +200,55 @@ describe('who is offered, and when', () => {
     ['There is a water leak through my ceiling', 'stopcock'],
     ['Leaking water is coming through my ceiling', 'stopcock'],
     ['Water is gushing through my ceiling', 'stopcock'],
-    ["I can't secure my home because the front door is broken", 'secure'],
     ['The socket is sparking with exposed wires', 'electrician'],
-    ['We have no running water', 'phone'],
-    ['The only toilet is blocked', 'phone'],
-    ['The only toilet is not working', 'phone'],
     ['There is no sparking, but water is pouring from the sink', 'stopcock'],
     ['This is not an emergency, but the socket is sparking', 'electrician'],
     ['My home is flooding which I cannot stop', 'stopcock'],
     ['The flooding is not stopping', 'stopcock'],
     ["The flooding isn't stopping", 'stopcock'],
-    ['The water leak is not going away', 'stopcock'],
     ['The burning smell is not going away', 'electrician'],
     ['The sparking is not stopping', 'electrician'],
     ['The exposed wires are not getting repaired', 'electrician'],
-    ['I cannot lock my home which is not getting fixed', 'secure'],
-    ['We have no water which is not getting restored', 'phone'],
-    ['The only toilet is blocked which is not getting cleared', 'phone'],
-    ['This emergency is not going away', 'phone'],
     ['A burst pipe is leaking which I cannot stop', 'stopcock'],
     ['Water is pouring out which I cannot stop', 'stopcock'],
     ['The socket is sparking which I cannot stop', 'electrician'],
     ['There are exposed wires which I cannot make safe', 'electrician'],
     ['There is a burning smell which I cannot locate', 'electrician'],
-    ['I cannot lock my front door because I do not have a working key', 'secure'],
-    ['We have no running water which I cannot restore', 'phone'],
-    ['The only toilet is blocked which I cannot clear', 'phone'],
-    ['The only toilet is not working which I cannot fix', 'phone'],
-    ['This is an emergency which I cannot handle', 'phone'],
     ['I cannot stop it: my home is flooding', 'stopcock'],
     ['There is no flooding but the socket is sparking which I cannot stop', 'electrician'],
     ["Sorry it's so late, water's coming through the kitchen ceiling from the bathroom", 'stopcock'],
-    ["Someone's tried to break in, the back door lock's smashed and it won't lock. NG6 8AA", 'secure'],
-    ["The back door won't lock since the frame split", 'secure'],
-    ['We have been burgled', 'secure'],
-    ['Our house was broken into', 'secure'],
-    ["Our only toilet won't flush, the handle just spins. NG2 6AB, 3 kids in the house!", 'phone'],
-    ["I'm locked out, the front door latch has jammed and I'm stood outside with the kids.", 'phone'],
   ])('bridges an emergency early with safety advice: %s', (body, advice) => {
     expect(emergencyCallNeeded(body)).toBe(true);
     expect(emergencySafetyAdvice(body)).toContain(advice);
+  });
+
+  // Ruling 283 (the captain, 28 Oct 2026): only danger now stops scoping. A home that cannot be
+  // secured, a break-in, no water, the only toilet, a lock-out, a leak that is not pouring and the word
+  // "emergency" are urgent at most: answered and scoped, with the Priority tier on the quote.
+  it.each([
+    "I can't secure my home because the front door is broken",
+    'We have no running water',
+    'The only toilet is blocked',
+    'The only toilet is not working',
+    'The water leak is not going away',
+    'I cannot lock my home which is not getting fixed',
+    'We have no water which is not getting restored',
+    'The only toilet is blocked which is not getting cleared',
+    'This emergency is not going away',
+    'I cannot lock my front door because I do not have a working key',
+    'We have no running water which I cannot restore',
+    'The only toilet is blocked which I cannot clear',
+    'The only toilet is not working which I cannot fix',
+    'This is an emergency which I cannot handle',
+    "Someone's tried to break in, the back door lock's smashed and it won't lock. NG6 8AA",
+    "The back door won't lock since the frame split",
+    'We have been burgled',
+    'Our house was broken into',
+    "Our only toilet won't flush, the handle just spins. NG2 6AB, 3 kids in the house!",
+    "I'm locked out, the front door latch has jammed and I'm stood outside with the kids.",
+  ])('keeps urgent work that is no danger now in normal intake: %s', (body) => {
+    expect(emergencyCallNeeded(body)).toBe(false);
+    expect(emergencySafetyAdvice(body)).toBeNull();
   });
 
   it.each([

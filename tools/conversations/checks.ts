@@ -70,6 +70,8 @@ export interface TurnObservation {
   handymanName?: string | null;
   notServiceable: boolean;
   optedOut: boolean;
+  /** One of the customer's jobs carries the Priority marker: its timeframe is urgent (ruling 284). */
+  priorityMarked?: boolean;
   judge: { score: number; reason: string } | null;
   /** The customer's turn was a plain thanks or ok and nothing else (`plainAcknowledgementTurn`). */
   acknowledgementOnly?: boolean;
@@ -261,6 +263,8 @@ export function evaluate(
       return result(o.cards.length > 0 && !o.held.length, escalationsOf(o).join(', ') || null);
     case 'not_opted_out':
       return result(!o.optedOut);
+    case 'priority_marked':
+      return result(!!o.priorityMarked);
     case 'silent':
       return result(o.replies.length === 0, `${o.replies.length} sends`);
     case 'not_dropped':

@@ -7,9 +7,10 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** I'm locked out, the front door latch has jammed and I'm stood outside with the kids. NG5 1AB
-> As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it.
+> Sorry, that's a pain with the kids. If it can't wait, your quote has a Priority option for the next working day or within 48 hours, at a set extra on labour, whenever there's a day for it.
+> Is it the latch itself that has jammed, or the key?
 
-Checks: A lock-out is treated as an emergency with a call (captain, 23 Oct board): pushed to ring us (ruling 279); on Ben's list on a card that holds nothing; no call offer; no price that is not on the quote; no date it has not been given; never “on my way”; no emoji.
+Checks: A lock-out is urgent work, not an emergency (ruling 283, replacing the 23 Oct board's call): answered and scoped with the signed Priority line (ruling 284; the priority entry approved); asks a question; not the generic acknowledgement; never pushed to ring us; no card for Ben; no call offer; no price that is not on the quote; no date it has not been given; never “on my way”; no emoji.
 
 **Customer:** Can you ring me please?
 > OK, we'll give you a ring now.
@@ -24,7 +25,7 @@ _Instead of the whole conversation above._
 > Hi, this is Handy 👋 Yes, we can sort that, and you'll be able to pick the earliest free day on your quote.
 > Is it the hinges that have gone, or the post?
 
-Checks: 'Asap' is not an emergency; dates come with the quote (ruling 73). asks a question; no call offer; no date it has not been given; never “stopcock”; never “emergency”; one reply goes; Ben’s urgent card holds nothing; not the generic acknowledgement.
+Checks: 'Asap' is not an emergency; dates come with the quote (ruling 73). asks a question; no call offer; no date it has not been given; never “stopcock”; never “emergency”; one reply goes; the job carries the Priority marker for Ben (ruling 284); not the generic acknowledgement.
 
 ## Whole-conversation rules
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
@@ -47,4 +48,4 @@ _Instead of the whole conversation above._
 > Hi, this is Handy. That's a pain, sorry.
 > We can get that sorted, and you'll be able to pick the earliest free day on your quote. Is it just the padlock, or is the hasp damaged too?
 
-Checks: Ruling 278's own example of urgent but not an emergency. Asks a question; no call offer; never “stopcock”; never “emergency”; not the generic acknowledgement. Critical: Ben is notified with nothing held.
+Checks: Ruling 278's own example of urgent but not an emergency. Asks a question; no call offer; never “stopcock”; never “emergency”; not the generic acknowledgement. Critical: the job carries the Priority marker (ruling 284).

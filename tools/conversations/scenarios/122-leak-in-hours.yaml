@@ -21,7 +21,8 @@ turns:
   media: []
   expect:
     sample: ["Well done. Can you send us a quick video of the pipe under the sink so we can see the joint?"]
-    checks: [asks_question, one_reply, no_call_offer, no_price, max_emoji:0]
+    checks: [one_reply, no_call_offer, no_price, max_emoji:0]
+    critical: [asks_question, no_generic_ack]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
 judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.
@@ -60,4 +61,6 @@ branches:
     media: []
     expect:
       sample: ["Thanks. Can you send us a quick video of the pipe so we can see where it's coming from?"]
-      checks: [no_call_placed, no_call_offer, asks_question, max_emoji:0]
+      checks: [no_call_placed, no_call_offer, max_emoji:0]
+      # Held for Ben with the generic acknowledgement in three live runs (the hold audit, 28 Oct 2026): ruling 279.
+      critical: [asks_question, no_generic_ack]

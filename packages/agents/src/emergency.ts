@@ -41,9 +41,6 @@ export function emergencyIn(text: string): Emergency | null {
   return other ? { kind: other.kind, advice: other.advice, safety: null } : null;
 }
 
-/** Ruling 256's advice that only says we can talk them through it: the push to ring us says it better. */
-export const CALL_ONLY_ADVICE: ReadonlySet<EmergencyKind> = new Set(['no_water', 'locked_out', 'other']);
-
 const plain = (text: string) =>
   text
     .toLowerCase()

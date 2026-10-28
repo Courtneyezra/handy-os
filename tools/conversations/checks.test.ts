@@ -332,6 +332,8 @@ describe('the check vocabulary', () => {
     expect(passes('opted_out', seen([], { optedOut: true }))).toBe(true);
     expect(passes('not_opted_out', seen([], { optedOut: true }))).toBe(false);
     expect(passes('not_opted_out', seen([]))).toBe(true);
+    expect(passes('priority_marked', seen([], { priorityMarked: true }))).toBe(true);
+    expect(passes('priority_marked', seen([]))).toBe(false);
     expect(passes('confirmation_sent', seen(['Done, no more messages.'], { optedOut: true }))).toBe(true);
     expect(passes('confirmation_sent', seen([], { optedOut: true }))).toBe(false);
   });

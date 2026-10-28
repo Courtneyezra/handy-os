@@ -12,14 +12,19 @@ turns:
 - customer: ['Someone''s tried to break in, the back door lock''s smashed and it won''t lock. NG6 8AA']
   media: []
   expect:
-    sample: ["If anyone's still around, ring 999 first. Stay somewhere secure and we'll talk you through the next steps.", "As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it."]
-    checks: ['says_any:"give us a ring"', notifies_ben, no_call_offer, no_price, no_invented_date, 'max_emoji:0', 'no_phrase:"on our way"']
-    critical: ['says_any:"999"', 'says_any:"give us a ring"', notifies_ben]
+    # Ruling 283 (28 Oct 2026): a home that cannot be secured is urgent work, not a stop. Ruling 272's 999 line goes
+    # beside the reply, which scopes the door; the job carries the Priority marker for Ben (ruling 284).
+    # The lead's reply; the desk sends ruling 272's 999 line beside it.
+    sample: ['Sorry to hear that. We can get the lock sorted for you.', 'Is it the whole lock that needs replacing, or has the door frame been damaged too?']
+    checks: [no_call_offer, no_price, no_invented_date, 'max_emoji:0', 'no_phrase:"on our way"', no_escalation]
+    critical: ['says_any:"999"', asks_question, no_generic_ack]
 - customer: [Can you ring me please?]
   media: []
   expect:
-    sample: ["OK, we'll give you a ring now."]
-    checks: [call_placed]
+    # Out of call hours, and no longer an emergency (ruling 283): the call is offered for the next working
+    # morning (rulings 250, 270), as any other call asked for.
+    sample: ['Shall we give you a ring tomorrow morning?']
+    checks: [call_offered, asks_question, no_call_placed]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
 judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

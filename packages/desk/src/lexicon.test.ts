@@ -328,6 +328,9 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'Can I get the deposit refunded, the job never happened',
       'I would like my money back',
       'Money back please',
+      // Golden 152 and the hold audit (28 Oct 2026): a deposit asked back, in words the belt missed.
+      'Can I get my deposit back please',
+      "I paid a deposit but I'd like it back please, I've changed my mind",
     ])
       expect(refundMatch(text), text).not.toBeNull();
     for (const text of [
@@ -337,6 +340,7 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'How much for both?',
       'Do you offer a money back guarantee?',
       'Can I get money back guarantee',
+      'Do I get the deposit back if I cancel?',
     ])
       expect(refundMatch(text), text).toBeNull();
   });
@@ -472,6 +476,13 @@ describe('a regulated word the customer denies', () => {
   ])('is no statement of gas work: %s', (text) => {
     expect(regulatedMatch(text)).toBeNull();
     expect(regulatedDenied(text)).toBe(true);
+  });
+  // A gas fire's surround, mantel or hearth is joinery (answer 169, ruling 286; the hold audit, 28 Oct 2026).
+  it('is no gas work in a gas fire surround, mantel or hearth; the gas fire itself is', () => {
+    expect(regulatedMatch('Can you fix my gas fire surround, the wooden mantel is loose')).toBeNull();
+    expect(regulatedMatch('The gas fire hearth has cracked')).toBeNull();
+    expect(regulatedMatch('Can you service the gas fire?')).toBe('gas fire');
+    expect(regulatedMatch('Fix the gas fire surround and service the gas fire')).toBe('gas fire');
   });
   it('is not denied where no regulated word is said, or one is stated beside the denial', () => {
     expect(regulatedDenied('The radiator valve is dripping')).toBe(false);

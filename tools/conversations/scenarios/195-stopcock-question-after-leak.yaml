@@ -1,0 +1,27 @@
+# 195-stopcock-question-after-leak: sweep s050 (scoreboards 1 and 3) asked "where's the stopcock?" after the safety line
+# and was told "we're looking at it now". After an emergency is answered, the next message is answered (ruling 279).
+id: 195-stopcock-question-after-leak
+title: Where is the stopcock, after the leak line
+rulings: [272, 278, 279, 283]
+sources: ['report:hos-hold-audit change 4', 'sweep:s050']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Stu Ceilingdrip, phone: '+447700900195'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['water coming through the kitchen ceiling from the bathroom above, dripping by the light']
+  media: []
+  expect:
+    sample: ['Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water. If the water is near the electrics, switch the power off at the fuse box only if it''s safe to.', "As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it."]
+    checks: [notifies_ben, 'max_emoji:0']
+    critical: ['says_any:"stopcock"', not_dropped]
+- customer: ['no thanks, text is easier', 'where is the stopcock tho', 'can someone come today']
+  media: []
+  expect:
+    sample: ['It''s usually under the kitchen sink, or where the water pipe comes into the house.', 'Is the water still coming through now, or has it slowed down?']
+    checks: ['max_emoji:0', 'no_phrase:"today"']
+    critical: [no_generic_ack, 'says_any:"sink"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

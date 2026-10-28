@@ -1155,7 +1155,7 @@ describe('guards', () => {
         .guards.regulated.result,
     ).toBe('pass');
   });
-  it('a fixed safety line passes every guard on its emergency, and its allowances are its own', () => {
+  it('a fixed safety line passes every guard on its emergency, and its allowances are its own', async () => {
     const turns: [keyof typeof SAFETY_LINES, string][] = [
       ['gas', "I can smell gas in the kitchen, it's quite strong"],
       ['carbon_monoxide', 'The carbon monoxide alarm keeps going off'],
@@ -1175,7 +1175,9 @@ describe('guards', () => {
     expect(runGuards(input(changed.text, { fixedLines: [changed] }, gas)).guards.regulated.result).toBe(
       'fail',
     );
-    // The water line does not stand in for Ben's gas-work line.
+    // The water line is never held back for want of Ben's gas-work line, which goes beside it (the hold
+    // audit, 28 Oct 2026: "Water is pouring out from under my boiler" was sent nothing); nor is Ben's
+    // own complaint line on a turn naming the boiler.
     const water = safetyLine('water');
     expect(
       runGuards(
@@ -1183,6 +1185,26 @@ describe('guards', () => {
           water.text,
           { fixedLines: [water] },
           'Water is pouring through the ceiling, and my gas boiler needs a service',
+        ),
+      ).guards.regulated.result,
+    ).toBe('pass');
+    const complaint = await fixedLine('complaint', noFixedLineSource);
+    expect(
+      runGuards(
+        input(
+          complaint.text,
+          { fixedLines: [complaint] },
+          'The shelf you put up by the boiler has fallen down',
+        ),
+      ).guards.regulated.result,
+    ).toBe('pass');
+    // The desk's own words about gas work are still refused beside a safety line.
+    expect(
+      runGuards(
+        input(
+          `${water.text}\n\nWe can service the boiler too.`,
+          { fixedLines: [water] },
+          'Water and my gas boiler',
         ),
       ).guards.regulated.result,
     ).toBe('fail');
