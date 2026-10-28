@@ -123,6 +123,34 @@ const CHOOSING = QuotePageView.parse({
   extraWork: null,
 });
 
+const BANDED = {
+  ...CHOOSING,
+  quote: {
+    ...CHOOSING.quote!,
+    dateTiers: CHOOSING.quote!.dateTiers.map((tier) =>
+      tier.tier === 'pick_a_day'
+        ? {
+            ...tier,
+            days: [
+              {
+                day: '2026-10-07',
+                slots: ['am', 'pm'] as Array<'am' | 'pm'>,
+                reason: null,
+                band: { kind: 'nearby' as const, pence: 0, label: 'We’re nearby' },
+              },
+              {
+                day: '2026-10-08',
+                slots: ['am'] as Array<'am'>,
+                reason: null,
+                band: { kind: 'new_day' as const, pence: 2_000, label: '+£20' },
+              },
+            ],
+          }
+        : tier,
+    ),
+  },
+};
+
 /** The old card's cross on a job: it saves the job for another visit. */
 const cross = (job: string) =>
   screen.findByRole('button', { name: `Cross off ${job}: save it for another visit` });
@@ -318,35 +346,7 @@ describe('the quote page with lines to answer and date tiers', () => {
 
   it("shows Pick a Day's route band on each day before the tap, and totals the day picked from the API", async () => {
     const user = userEvent.setup();
-    const quote = CHOOSING.quote!;
-    const banded = {
-      ...CHOOSING,
-      quote: {
-        ...quote,
-        dateTiers: quote.dateTiers.map((tier) =>
-          tier.tier === 'pick_a_day'
-            ? {
-                ...tier,
-                days: [
-                  {
-                    day: '2026-10-07',
-                    slots: ['am', 'pm'] as Array<'am' | 'pm'>,
-                    reason: null,
-                    band: { kind: 'nearby' as const, pence: 0, label: 'We’re nearby' },
-                  },
-                  {
-                    day: '2026-10-08',
-                    slots: ['am'] as Array<'am'>,
-                    reason: null,
-                    band: { kind: 'new_day' as const, pence: 2_000, label: '+£20' },
-                  },
-                ],
-              }
-            : tier,
-        ),
-      },
-    };
-    const asked = renderPage(banded, {
+    const asked = renderPage(BANDED, {
       client: {
         price: async (request) => {
           asked.prices.push(request);
@@ -378,6 +378,47 @@ describe('the quote page with lines to answer and date tiers', () => {
     await user.click(screen.getByRole('button', { name: 'Book Thu 8 Oct · pay £94 deposit' }));
     expect(asked.checkouts).toEqual([
       { paymentOption: 'deposit_then_balance', tier: 'pick_a_day', day: '2026-10-08', slot: 'am' },
+    ]);
+  });
+
+  it('keeps a banded day picked after a line is declined while the day is priced, and books it', async () => {
+    const user = userEvent.setup();
+    const asked = renderPage(BANDED, {
+      client: {
+        price: async (request) => {
+          asked.prices.push(request);
+          return request.day
+            ? {
+                totalPence: 22_400,
+                discountPence: 0,
+                routeBandPence: 2_000,
+                vatPence: 0,
+                deposit: { duePence: 7_500, balancePence: 14_900 },
+              }
+            : {
+                totalPence: 20_400,
+                discountPence: 0,
+                vatPence: 0,
+                deposit: { duePence: 6_900, balancePence: 13_500 },
+              };
+        },
+      },
+    });
+    await user.click(await cross('Ease the sticking back door'));
+    await user.click(await screen.findByRole('radio', { name: /Pick a Day/ }));
+    await user.click(await screen.findByRole('button', { name: 'Thu 8 Oct, +£20' }));
+    expect(await screen.findByText('Your day adds £20')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Thu 8 Oct, +£20' })).toHaveAttribute('aria-pressed', 'true');
+    expect(asked.prices).toContainEqual({ declined: ['line_3'], tier: 'pick_a_day', day: '2026-10-08' });
+    await user.click(screen.getByRole('button', { name: 'Book Thu 8 Oct · pay £75 deposit' }));
+    expect(asked.checkouts).toEqual([
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'pick_a_day',
+        declined: ['line_3'],
+        day: '2026-10-08',
+        slot: 'am',
+      },
     ]);
   });
 

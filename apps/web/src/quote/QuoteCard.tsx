@@ -161,32 +161,48 @@ export function QuoteCard({
   // API's to price. A gift's minutes change the days the diary can take, so its days are the API's too.
   const partial = quote.answerable && declined.length > 0;
   const repriced = partial || adding.length > 0 || (activeGift !== null && Boolean(client.price));
-  // Pick a Day's route band for the day picked, as the quote holds it: a day that adds to the price
-  // is the API's to total, so the deposit and the total are the charge's own.
-  const dayBand = tierId === 'pick_a_day' ? (tier?.days.find((d) => d.day === day)?.band ?? null) : null;
-  const banded = Boolean(client.price) && (dayBand?.pence ?? 0) > 0;
+  const choiceKey = [
+    'quote-price',
+    quote.versionId ?? quote,
+    tierId,
+    [...declined].sort().join(','),
+    activeGift,
+    options.join(','),
+  ];
+  const choiceRequest = {
+    declined,
+    ...(tierId ? { tier: tierId } : {}),
+    ...(activeGift ? { gift: activeGift } : {}),
+    ...(options.length ? { options } : {}),
+  };
   const choicePrice = useQuery({
-    queryKey: [
-      'quote-price',
-      quote.versionId ?? quote,
-      tierId,
-      [...declined].sort().join(','),
-      activeGift,
-      options.join(','),
-      banded ? day : null,
-    ],
-    queryFn: () =>
-      client.price!({
-        declined,
-        ...(tierId ? { tier: tierId } : {}),
-        ...(activeGift ? { gift: activeGift } : {}),
-        ...(options.length ? { options } : {}),
-        ...(banded && day ? { day } : {}),
-      }),
-    enabled: Boolean(client.price) && (repriced || banded),
+    queryKey: choiceKey,
+    queryFn: () => client.price!(choiceRequest),
+    enabled: Boolean(client.price) && repriced,
     retry: false,
   });
-  const refusedCode = choicePrice.error instanceof QuoteFailure ? choicePrice.error.code : null;
+
+  const chooser = tier?.chooser ?? 'exact_date';
+  const availableTier = repriced
+    ? choicePrice.data
+      ? (choicePrice.data.dateTiers?.find((option) => option.tier === tierId) ?? tier)
+      : null
+    : tier;
+  // Pick a Day's route band for the day picked, as the quote holds it: a day that adds to the price
+  // is the API's to total, so the deposit and the total are the charge's own. It is priced apart
+  // from the choice, so the days offered stay while it is.
+  const dayBand =
+    tierId === 'pick_a_day' ? (availableTier?.days.find((d) => d.day === day)?.band ?? null) : null;
+  const banded = Boolean(client.price) && (dayBand?.pence ?? 0) > 0;
+  const dayPrice = useQuery({
+    queryKey: [...choiceKey, banded ? day : null],
+    queryFn: () => client.price!({ ...choiceRequest, ...(day ? { day } : {}) }),
+    enabled: banded,
+    retry: false,
+  });
+  const priced = banded ? dayPrice.data : choicePrice.data;
+  const priceError = choicePrice.error ?? (banded ? dayPrice.error : null);
+  const refusedCode = priceError instanceof QuoteFailure ? priceError.code : null;
   const giftRefused = refusedCode === 'gift_unavailable';
   const optionRefused = refusedCode === 'option_unavailable';
   useEffect(() => {
@@ -202,12 +218,6 @@ export function QuoteCard({
     }
   }, [optionRefused, setPicked]);
 
-  const chooser = tier?.chooser ?? 'exact_date';
-  const availableTier = repriced
-    ? choicePrice.data
-      ? (choicePrice.data.dateTiers?.find((option) => option.tier === tierId) ?? tier)
-      : null
-    : tier;
   // The grid is the chosen tier's days; a quote with no tiers offers the diary's days at its one price.
   const gridDays: Day[] = repriced
     ? availableTier
@@ -232,14 +242,14 @@ export function QuoteCard({
   );
   const paymentOption = view.checkout?.paymentOption ?? chosenPaymentOption;
   const exact = !partial && adding.length === 0 && !banded;
-  const fullPrice = exact ? (tier ? tier.payInFull : quote.payInFull) : choicePrice.data?.payInFull;
+  const fullPrice = exact ? (tier ? tier.payInFull : quote.payInFull) : priced?.payInFull;
   const depositDue = exact
     ? {
         totalPence: tier?.totalPence ?? quote.totalPence,
         depositPence: tier?.depositPence ?? quote.deposit.duePence,
       }
-    : choicePrice.data
-      ? { totalPence: choicePrice.data.totalPence, depositPence: choicePrice.data.deposit.duePence }
+    : priced
+      ? { totalPence: priced.totalPence, depositPence: priced.deposit.duePence }
       : null;
   const due = view.checkout
     ? {
@@ -252,10 +262,10 @@ export function QuoteCard({
         ? { totalPence: fullPrice.duePence, depositPence: fullPrice.duePence }
         : null
       : depositDue;
-  const discount = exact ? (tier?.discountPence ?? 0) : (choicePrice.data?.discountPence ?? 0);
+  const discount = exact ? (tier?.discountPence ?? 0) : (priced?.discountPence ?? 0);
   const priority = tier?.premiumPence !== undefined;
-  const premium = exact ? (tier?.premiumPence ?? 0) : (choicePrice.data?.premiumPence ?? 0);
-  const routeBand = banded ? (choicePrice.data?.routeBandPence ?? dayBand?.pence ?? 0) : 0;
+  const premium = exact ? (tier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
+  const routeBand = banded ? (dayPrice.data?.routeBandPence ?? dayBand?.pence ?? 0) : 0;
 
   const pay = useMutation({
     mutationFn: (request: QuoteCheckoutRequest) => client.checkout(request),
@@ -271,6 +281,7 @@ export function QuoteCard({
             : COULD_NOT_START),
       );
       if (repriced && client.price) void choicePrice.refetch();
+      if (banded) void dayPrice.refetch();
       // Whatever changed under the customer, the page shows it as it stands now.
       onChanged();
     },
@@ -278,7 +289,8 @@ export function QuoteCard({
 
   const ready =
     due !== null &&
-    !((activeGift || adding.length > 0 || banded) && choicePrice.isPending) &&
+    !((activeGift || adding.length > 0) && choicePrice.isPending) &&
+    !(banded && dayPrice.isPending) &&
     (!priority || earlyStart) &&
     (chooser === 'exact_date'
       ? Boolean(day && slot)
@@ -618,7 +630,9 @@ export function QuoteCard({
 
                 <div ref={bookSectionRef} className="scroll-mt-24 space-y-3">
                   {problem && <Alert>{problem}</Alert>}
-                  {choicePrice.isError && !giftRefused && !optionRefused && <Alert>{COULD_NOT_PRICE}</Alert>}
+                  {(choicePrice.isError || (banded && dayPrice.isError)) &&
+                    !giftRefused &&
+                    !optionRefused && <Alert>{COULD_NOT_PRICE}</Alert>}
                   {ready && due ? (
                     <motion.div
                       initial={{ opacity: 0 }}
