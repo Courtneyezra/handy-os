@@ -308,17 +308,21 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   - the days `suggest_slots` gave, with their route reason, whether VROOM measured them, and what
     the route measured (`addedDriveMinutes`, `jobsThatDay`). Pick a Day gets every day of its reach;
   - for Pick a Day, its published `routeBands` and each day's `band` (hos-day-packer-strategy; the
-    captain's Q1 of 27 Oct 2026, "handyman keeps premium"): nothing on a day he already works within
-    10 minutes' added drive of the job, +£10 on a day he works further away, +£20 for a day the job
-    opens, +£30 when that round trip is over 40 minutes. Set by route cost only, the same for
+    captain's Q1 of 27 Oct 2026, "handyman keeps premium"). The published amounts and route
+    thresholds belong to [`flex-tiers.json`](flex-tiers.json). Set by route cost only, the same for
     everyone, never moved by demand. The band is priced when the day is stored and held from then:
-    a refresh keeps a stored day's band (`bandedDays`), so a date the customer has seen keeps its
-    price, and prices only new days. The version records the bands as `pricing.factors` entry
+    set, retain and renewal writes merge every priced date into the version's `pricedBands`
+    history, never replacing an existing band. A date that leaves the suggestions and returns
+    keeps its original price (`bandedDays`). Once banded, the version stays banded even with no
+    current suggestions, offering no Pick a Day date until suggestions return. The version records
+    the bands as `pricing.factors` entry
     `date_route@v1`, moving nothing until a day is picked. A version whose days the route never
     measured offers Pick a Day as before (`routeBanded`). At checkout `recordDateRouteChoice` keeps
-    the band the booking charged on `pricing.dateRouteChosen` (event `quote.date_route_chosen`), and
-    the handyman's pay includes it net of its VAT (`dateRoutePayPence`, `src/pay.ts`). Proved by
-    `src/route-bands.test.ts`;
+    the held day's band the booking charged on `pricing.dateRouteChosen` (event
+    `quote.date_route_chosen`), refusing a nonzero charge that differs from the stored band.
+    A choice charged no band, including emergency-rate work, clears any previous band record.
+    The handyman keeps the charged band net of its VAT (`dateRoutePayPence`, `src/pay.ts`). Proved
+    by `src/route-bands.test.ts` and `apps/api/src/quote-choice.test.ts`;
   - for Priority (call C3a, 22 Oct 2026): its published `premium` on labour (20% of it, at least £20
     and at most £60, rounded to the pound when configured), the total with it (`premiumPence`,
     "+20% on labour"), and no days, since its days are the diary's when the customer looks. The
@@ -387,7 +391,7 @@ Contract account rate cards for landlords and agencies remain future work.
   (`DEFAULT_SERVICE_OPTIONS` until a business sets its own; a row names only the options it
   changes, and an option switched off is not offered). An option's price is its fixed amount plus
   its percentage of what the work the customer keeps comes to at their date tier, including VAT
-  and Priority's premium
+  and any Priority premium or charged Pick a Day route band
   (`serviceOptionPence` in `@handy-os/domain`). Nothing reads who the customer is: no segment, no
   account type, no history. Proved by `apps/api/src/service-options.test.ts`, which prices the same
   work and options for a returning and a new customer.

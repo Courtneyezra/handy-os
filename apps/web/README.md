@@ -256,7 +256,13 @@ tracker and the web form:
     has a day in its reach, at its premium). The date grid shows the chosen tier's days: one date and
     its part for Pick a Day and Priority, up to the tier's number of dates for Flex, none for Relax. Priority books only once the customer ticks the express request to start inside the
     14-day cancellation period (`EARLY_START_REQUEST`).
-  - Selection previews refresh dates for the kept work and cache prices by quote version. A refreshed
+  - Pick a Day's date tiles show the API's route-band labels before selection. A day with an added
+    band asks the API for its total, deposit and pay-in-full amount and shows "Your day adds".
+    The [quoting guide](../../packages/quoting/README.md#the-quote-agents-draft-wp5) owns band pricing.
+  - Selection previews refresh dates for the kept work and cache prices by quote version. While a
+    decline, option or gift reloads choice pricing, the previous grid and selection stay visible;
+    selections are reconciled when the response arrives. Day pricing updates amounts separately
+    from the grid. Payment stays disabled while either required price is loading. A refreshed
     quote drops selected keys that no longer exist; a refused checkout refreshes partial prices and
     availability. Proved by `QuoteChoice.test.tsx`.
   - The price shown is the API's for the lines kept at that tier. The customer chooses deposit then
