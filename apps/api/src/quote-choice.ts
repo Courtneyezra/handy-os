@@ -56,6 +56,7 @@ import {
 import { addDays } from '@handy-os/scheduling';
 import {
   acceptedKeys,
+  DayUnpricedError,
   keptLines,
   LinesFixedError,
   TierUnavailableError,
@@ -241,11 +242,14 @@ export async function chargeFor(
   version: QuoteVersionView,
   accepted: readonly string[],
   tier: FlexTier | null,
+  day: string | null = null,
 ): Promise<ChargedChoice> {
   try {
-    return await choices.charge(scope, version, { accepted, tier });
+    return await choices.charge(scope, version, { accepted, tier, day });
   } catch (error) {
     if (error instanceof TierUnavailableError) throw new ChoiceRefused('tier_unavailable');
+    // A banded Pick a Day day the version holds no band for: the day is no longer on offer.
+    if (error instanceof DayUnpricedError) throw new ChoiceRefused('slot_unavailable');
     throw error;
   }
 }
@@ -279,6 +283,14 @@ export function tierDays(
     !rule.premium && rule.chooser !== 'business_picks' && priorityEnds !== null && day <= priorityEnds;
   const inReach = dates.filter((date) => date.day >= firstDay && date.day <= lastDay && !reserved(date.day));
   const reasons = new Map(rule.days.map((d) => [d.date, d.routeReason]));
+  if (rule.chooser === 'exact_date' && rule.routeBands) {
+    // Pick a Day's route bands: a day is offered only with the band the version holds for it.
+    const bands = new Map(rule.days.flatMap((d) => (d.band ? [[d.date, d.band] as const] : [])));
+    return inReach.flatMap((date) => {
+      const band = bands.get(date.day);
+      return band ? [{ ...date, reason: reasons.get(date.day) ?? null, band }] : [];
+    });
+  }
   if (rule.chooser === 'exact_date')
     return inReach.map((date) => ({ ...date, reason: reasons.get(date.day) ?? null }));
   const diary = new Map(inReach.map((date) => [date.day, date.slots]));
@@ -382,7 +394,14 @@ export async function resolveChoice(
     : rules.find((r) => r.chooser === 'exact_date' && r.discountBps === 0 && !r.premium);
   if (request.tier && !rule) throw new ChoiceRefused('tier_unavailable');
   const tier = rule?.tier ?? null;
-  const work = await chargeFor(scope, choices, version, accepted, tier);
+  const work = await chargeFor(
+    scope,
+    choices,
+    version,
+    accepted,
+    tier,
+    tier === 'pick_a_day' ? (request.day ?? null) : null,
+  );
   const added = await chargeOptions(
     scope,
     version,

@@ -51,6 +51,59 @@ export interface FlexTierRule {
   popular: boolean;
   /** Priority's premium on labour. A tier with one takes no discount. */
   premium?: TierPremium;
+  /** Pick a Day's published route bands: what each date adds by what it costs his route. */
+  routeBands?: RouteBands;
+}
+
+/**
+ * Pick a Day's route bands (hos-day-packer-strategy; the captain's Q1 of 27 Oct 2026, "handyman keeps
+ * premium"): a chosen date costs nothing extra on a day he already works near the job, and a
+ * published sum more when it takes him further on a day he works, or opens a day he has no work on.
+ * Set by route cost alone: the same for everyone, never moved by demand or by who the customer is.
+ */
+export interface RouteBands {
+  /** A day he works where the job adds at most this much driving is nearby, at `nearbyPence`. */
+  nearbyMaxAddedMinutes: number;
+  nearbyPence: number;
+  /** A day he works where the job adds more driving than that. */
+  workedPence: number;
+  /** A day he has no work on: the job opens it. */
+  newDayPence: number;
+  /** Opening a day whose round trip from his base is longer than this costs `farNewDayPence`. */
+  farRoundTripMinutes: number;
+  farNewDayPence: number;
+}
+
+/** Which band a day is in. Mirrors `ROUTE_BAND_KINDS` in @handy-os/contracts, which this package may not import. */
+export type RouteBandKind = 'nearby' | 'worked' | 'new_day' | 'new_day_far';
+
+export interface RouteBand {
+  kind: RouteBandKind;
+  pence: number;
+}
+
+/**
+ * A day's band from what the route measured: how many of his jobs are on it already, and the
+ * driving the job adds to it (on a day he has no work on, the round trip from his base).
+ */
+export function routeBandOf(
+  bands: RouteBands,
+  route: { jobsThatDay: number; addedDriveMinutes: number },
+): RouteBand {
+  if (route.jobsThatDay > 0)
+    return route.addedDriveMinutes <= bands.nearbyMaxAddedMinutes
+      ? { kind: 'nearby', pence: bands.nearbyPence }
+      : { kind: 'worked', pence: bands.workedPence };
+  return route.addedDriveMinutes > bands.farRoundTripMinutes
+    ? { kind: 'new_day_far', pence: bands.farNewDayPence }
+    : { kind: 'new_day', pence: bands.newDayPence };
+}
+
+/** How a day's band reads on its tile: "We're nearby" at no extra cost, else what it adds. */
+export function routeBandLabel(band: RouteBand): string {
+  if (band.pence <= 0) return band.kind === 'nearby' ? 'We’re nearby' : '';
+  const pounds = band.pence / 100;
+  return `+£${Number.isInteger(pounds) ? pounds : pounds.toFixed(2)}`;
 }
 
 export interface FlexConfig {

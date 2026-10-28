@@ -77,6 +77,7 @@ import {
   nextReissue,
   reissuedTotalPence,
   stepMinutesFor,
+  vatWithin,
   type EnvelopeResult,
 } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
@@ -116,7 +117,7 @@ import {
   type QuoteLineView,
   type QuoteVersionView,
 } from './quotes';
-import { handymanPayOf, payAtRateCard, payRateCardOf } from './pay';
+import { dateRouteChosenOf, handymanPayOf, payAtRateCard, payRateCardOf, type DateRouteChosen } from './pay';
 import {
   isServiceOptionLine,
   priceServiceOptions,
@@ -131,13 +132,16 @@ import { loadPricingSettings, type PricingSettings } from './settings';
 import { loadSkuLookup } from './sku';
 import { skuCodeOf, skuRef } from './agent-reads';
 import {
+  dateRouteEntry,
   dateTierEntry,
   flexConfigForPricing,
   flexDaysOf,
+  bandedDays,
   flexOptionsOf,
   flexDiscountBasisOf,
   flexOptionsFor,
   priorityTierEntry,
+  routeBandFor,
   type FlexDays,
   type FlexOptions,
 } from './flex-options';
@@ -458,8 +462,20 @@ async function writeQuoteFlexDays(
       : await fittingFlexDays(scope, input.days, input.pricedFor, input.minutes, now);
     const tiers = flexConfigForPricing(await loadFlexConfig(scope), version.pricing);
     const stored = flexOptionsOf(version.flexOptions) ? (version.flexOptions as FlexOptions) : null;
+    const held = flexOptionsOf(stored);
     const options = stored
-      ? { ...stored, tiers: stored.tiers.map((option) => ({ ...option, days: days[option.tier] ?? [] })) }
+      ? {
+          ...stored,
+          tiers: stored.tiers.map((option) => ({
+            ...option,
+            // Pick a Day's bands: a day stored before keeps its band, a new one is priced by its route.
+            days: bandedDays(
+              held?.tiers.find((t) => t.tier === option.tier)?.routeBands,
+              days[option.tier] ?? [],
+              held?.tiers.find((t) => t.tier === option.tier)?.days ?? [],
+            ),
+          })),
+        }
       : flexOptionsFor(
           tiers.config,
           { finalPricePence: version.totalPence, totalMaterialsWithMarginPence: version.materialsPence },
@@ -531,15 +547,18 @@ function pricingWithDateTiers(
   const read = options ? flexOptionsOf(options)! : null;
   const settingsVersion = `date_tier:${settingsVersionOf(tiers.config)}`;
   const priority = read ? priorityTierEntry(read, settingsVersion) : null;
+  const route = read ? dateRouteEntry(read, settingsVersion) : null;
   const zeros = Array<number>(lineCount).fill(0);
   return {
     ...pricing,
     factors: [
       ...(pricing.factors as Array<{ name?: unknown }>).filter(
-        (factor) => factor.name !== 'date_tier' && factor.name !== 'priority_tier',
+        (factor) =>
+          factor.name !== 'date_tier' && factor.name !== 'priority_tier' && factor.name !== 'date_route',
       ),
       ...(read ? [{ ...dateTierEntry(read, tiers, settingsVersion), perLinePence: zeros }] : []),
       ...(priority ? [{ ...priority, perLinePence: zeros }] : []),
+      ...(route ? [{ ...route, perLinePence: zeros }] : []),
     ],
   };
 }
@@ -3343,6 +3362,63 @@ export async function addServiceOptionLines(
     jobId: version.jobId,
   });
   return priced;
+}
+
+// ---------------------------------------------------------------- Pick a Day's route band
+
+/**
+ * Record on the version what Pick a Day's route band a checkout charges (hos-day-packer-strategy; the
+ * captain's Q1, "handyman keeps premium"): the band stored for `day`, or none (`day` null) when the
+ * choice has no band, so a later choice replaces an earlier one. The band is the version's own, never
+ * the page's figure; refused as `QuoteLinesFixedError` when the version has no band for that day.
+ * Returns what is recorded.
+ */
+export async function recordDateRouteChoice(
+  scope: BusinessScope,
+  input: { versionId: string; day: string | null; checkoutKey: string; by: Actor },
+): Promise<DateRouteChosen | null> {
+  const version = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
+  if (!version) throw new QuoteVersionNotFoundError(input.versionId);
+  if (version.status !== 'approved') throw new StaleQuoteVersionError(version.id, version.status, 'approved');
+  const option = flexOptionsOf(version.flexOptions)?.tiers.find((t) => t.tier === 'pick_a_day');
+  let chosen: DateRouteChosen | null = null;
+  if (input.day !== null) {
+    const band = option ? routeBandFor(option, input.day) : null;
+    if (band === 'unpriced')
+      throw new QuoteLinesFixedError(version.id, `Pick a Day has no band for ${input.day}`);
+    if (band) {
+      const kept = version.lines.filter((line) => line.status !== 'declined');
+      const vatRateBps = Math.max(0, ...kept.map((line) => line.vatRateBps));
+      chosen = {
+        day: input.day,
+        band: band.kind,
+        bandPence: band.pence,
+        vatPence: vatWithin(band.pence, vatRateBps),
+      };
+    }
+  }
+  const pricing = version.pricing as Record<string, unknown>;
+  const was = dateRouteChosenOf(pricing);
+  if (JSON.stringify(was) === JSON.stringify(chosen)) return chosen;
+  await scope.tx
+    .update(quoteVersions)
+    .set({ pricing: { ...pricing, dateRouteChosen: chosen } })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await appendEvent(scope, {
+    type: 'quote.date_route_chosen',
+    actor: input.by,
+    subjectId: version.id,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      day: chosen?.day ?? null,
+      band: chosen?.band ?? null,
+      bandPence: chosen?.bandPence ?? 0,
+    },
+    idempotencyKey: `quote.date_route_chosen:${version.id}:${input.checkoutKey}`,
+    jobId: version.jobId,
+  });
+  return chosen;
 }
 
 // ---------------------------------------------------------------- reissuing a lapsed quote

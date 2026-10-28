@@ -167,13 +167,16 @@ const version = (business: SeededBusiness, id: string) =>
   withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, id)).then((v) => v!);
 const recordOf = (v: { pricing: unknown }) =>
   v.pricing as {
-    factors: Array<RecordedPriceFactor | { name: 'date_tier' | 'priority_tier'; options: unknown[] }>;
+    factors: Array<
+      RecordedPriceFactor | { name: 'date_tier' | 'priority_tier' | 'date_route'; options: unknown[] }
+    >;
     factorBasis: PriceFactorBasis;
   };
 /** The rules that made the price: the customer's choices of tier move nothing until made. */
 const priced = (v: { pricing: unknown }) =>
   recordOf(v).factors.filter(
-    (f): f is RecordedPriceFactor => f.name !== 'date_tier' && f.name !== 'priority_tier',
+    (f): f is RecordedPriceFactor =>
+      f.name !== 'date_tier' && f.name !== 'priority_tier' && f.name !== 'date_route',
   );
 
 describe('the price factors on a quote agent draft', () => {
@@ -212,9 +215,25 @@ describe('the price factors on a quote agent draft', () => {
     const tier = recordOf(v).factors.find((f) => f.name === 'date_tier')!;
     expect(tier).toMatchObject({ stage: 'customer_choice', appliesTo: 'labour', effectPence: 0 });
     const flex = (v.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!;
-    expect(flex.discountLabel).toBe('\u221210% on labour');
-    // £122.50 of labour, 10% off it: £12.25; materials as quoted.
-    expect(flex.totalPence).toBe(Math.round((v.totalPence - 1225) / 100) * 100);
+    // His diary is empty, under 60% full: the tier-capacity hook takes Flex to 15%.
+    expect(flex.discountLabel).toBe('\u221215% on labour');
+    // £122.50 of labour, 15% off it: £18.38; materials as quoted.
+    expect(flex.totalPence).toBe(Math.round((v.totalPence - 1838) / 100) * 100);
+    // Pick a Day's route bands are their own entry: published, moving nothing until a day is picked.
+    expect(recordOf(v).factors.find((f) => f.name === 'date_route')).toMatchObject({
+      version: 1,
+      stage: 'customer_choice',
+      appliesTo: 'labour',
+      effectPence: 0,
+      inputs: {
+        nearbyMaxAddedMinutes: 10,
+        nearbyPence: 0,
+        workedPence: 1000,
+        newDayPence: 2000,
+        farRoundTripMinutes: 40,
+        farNewDayPence: 3000,
+      },
+    });
     // Priority is its own entry: the published premium, 20% of the labour, at least £20, at most £60.
     expect(recordOf(v).factors.find((f) => f.name === 'priority_tier')).toMatchObject({
       version: 1,
@@ -367,10 +386,10 @@ describe('the price factors on a quote agent draft', () => {
       await setQuotingSetting(scope, 'quoting.price_factors', { minimum_margin: { enabled: true } }, TEST);
       const config = await loadPriceFactors(scope);
       expect(config.minimum_margin).toEqual({ enabled: true, version: 1, pencePerHour: 6000 });
-      // The launch set stands where the row says nothing; the hooks stay off.
+      // The launch set stands where the row says nothing: the tier-capacity hook on, the account hook off.
       expect(config.category_floor.enabled).toBe(true);
       expect(config.time_block.enabled).toBe(true);
-      expect(config.tier_capacity.enabled).toBe(false);
+      expect(config.tier_capacity.enabled).toBe(true);
       expect(config.job_context.enabled).toBe(false);
       for (const card of [
         {

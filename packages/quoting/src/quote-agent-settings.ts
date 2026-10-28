@@ -61,6 +61,17 @@ const FlexTierRuleSchema = z.strictObject({
     })
     .refine((p) => p.minPence <= p.maxPence, { message: "the premium's least is under its most" })
     .optional(),
+  /** Pick a Day's published route bands (hos-day-packer-strategy): set by route cost, the same for everyone. */
+  routeBands: z
+    .strictObject({
+      nearbyMaxAddedMinutes: z.number().int().min(0).max(60),
+      nearbyPence: z.number().int().min(0).max(10_000),
+      workedPence: z.number().int().min(0).max(10_000),
+      newDayPence: z.number().int().min(0).max(10_000),
+      farRoundTripMinutes: z.number().int().min(0).max(240),
+      farNewDayPence: z.number().int().min(0).max(10_000),
+    })
+    .optional(),
 });
 
 export const FlexConfigSchema = z
@@ -84,6 +95,9 @@ export const FlexConfigSchema = z
       ),
     { message: 'only Priority carries a premium: on labour, with no discount, on a day the customer picks' },
   )
+  .refine((c) => c.tiers.every((t) => t.tier === 'pick_a_day' || t.routeBands === undefined), {
+    message: 'only Pick a Day carries route bands: the customer picks the day',
+  })
   .transform(({ note: _note, ...config }): FlexConfig => config);
 
 /** The tiers as the repository holds them. Parsed at load, so a bad file fails the tests, not a customer. */

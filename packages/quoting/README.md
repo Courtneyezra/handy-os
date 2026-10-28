@@ -242,10 +242,12 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   fixed order, and the job is topped up to the card's minimum charge.
   - The card is the `quoting.price_card` setting (`DEFAULT_PRICE_CARD` when unset): versioned, a
     rate per category where it differs, and a per-area hook that is off.
-  - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor and the
-    time block (4 hours on site 5% off labour, 8 hours 10%) are on; the minimum margin, the
-    structural costs, the returning-customer cap, whole pounds, the account-terms hook and the
-    tier-capacity hook are off. No rule reads who the customer is, and none is a surge.
+  - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
+    time block (4 hours on site 5% off labour, 8 hours 10%) and the tier-capacity hook are on; the
+    minimum margin, the structural costs, the returning-customer cap, whole pounds and the
+    account-terms hook are off. The tier-capacity hook is Flex while thin (hos-day-packer-strategy):
+    under 60% forward utilisation Flex is 15% off labour and Relax 20%, from there the published 10%
+    and 15%. No rule reads who the customer is, and none is a surge.
   - The arithmetic is `priceWithFactors` in `@handy-os/domain`. No model sees a figure.
   - The version keeps every rule as an entry of `pricing.factors` (name, version, stage, what it
     applies to, its inputs, its effect, its effect on each line, the version of the settings it ran
@@ -303,7 +305,20 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     (a tier that takes nothing off keeps the full total), and the deposit on that total;
   - on a version priced with the tier-capacity hook on, the Flex and Relax discounts moved within
     their published bounds by the diary as the draft read it (Pick a Day never moves);
-  - the days `suggest_slots` gave, with their route reason and whether VROOM measured them;
+  - the days `suggest_slots` gave, with their route reason, whether VROOM measured them, and what
+    the route measured (`addedDriveMinutes`, `jobsThatDay`). Pick a Day gets every day of its reach;
+  - for Pick a Day, its published `routeBands` and each day's `band` (hos-day-packer-strategy; the
+    captain's Q1 of 27 Oct 2026, "handyman keeps premium"): nothing on a day he already works within
+    10 minutes' added drive of the job, +£10 on a day he works further away, +£20 for a day the job
+    opens, +£30 when that round trip is over 40 minutes. Set by route cost only, the same for
+    everyone, never moved by demand. The band is priced when the day is stored and held from then:
+    a refresh keeps a stored day's band (`bandedDays`), so a date the customer has seen keeps its
+    price, and prices only new days. The version records the bands as `pricing.factors` entry
+    `date_route@v1`, moving nothing until a day is picked. A version whose days the route never
+    measured offers Pick a Day as before (`routeBanded`). At checkout `recordDateRouteChoice` keeps
+    the band the booking charged on `pricing.dateRouteChosen` (event `quote.date_route_chosen`), and
+    the handyman's pay includes it net of its VAT (`dateRoutePayPence`, `src/pay.ts`). Proved by
+    `src/route-bands.test.ts`;
   - for Priority (call C3a, 22 Oct 2026): its published `premium` on labour (20% of it, at least £20
     and at most £60, rounded to the pound when configured), the total with it (`premiumPence`,
     "+20% on labour"), and no days, since its days are the diary's when the customer looks. The
@@ -329,8 +344,8 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   status, including after a newer held edit is declined. Pending refreshes, including those queued
   on approval, follow successor versions created before they run.
 
-  On the customer's first quote-link open, or when a Flex or Relax tier has no suggested day
-  still available, `quote.flex_renew` asks the worker for fresh suggestions. Only in-flight work
+  On the customer's first quote-link open, or when a Flex or Relax tier (or a banded Pick a Day) has
+  no suggested day still available, `quote.flex_renew` asks the worker for fresh suggestions. Only in-flight work
   is deduplicated; renewal can recur on the same day. `renewQuoteFlexDays` writes only to the
   standing version and preserves prices. The page indicates that dates are refreshing; when no
   bookable dates remain it raises a no-bookable-dates card for Ben, cleared when dates return.
@@ -338,7 +353,8 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
 
   An assignee change clears the old days and queues `quote.refresh_flex` to regenerate suggestions
   for the new handyman. Both paths record `quote.flex_options_set` through the price writer.
-  A tier list without Pick a Day at full price, or with a premium on any tier but Priority, is refused. This is what the customer's date choice
+  A tier list without Pick a Day at full price, with a premium on any tier but Priority, or with
+  route bands on any tier but Pick a Day, is refused. This is what the customer's date choice
   (WP7) reads. Proved by `src/agent-quote.test.ts`, `packages/domain/src/flex.test.ts` and
   `apps/worker/src/quote-agent-journeys.test.ts`, including the journey
   `draft-quote-flex-dates-reach-handyman`.

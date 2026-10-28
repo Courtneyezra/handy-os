@@ -152,6 +152,9 @@ import {
   StaleQuoteVersionError,
   StaleQuoteScopeError,
   grantWelcomeGift,
+  flexOptionsOf,
+  recordDateRouteChoice,
+  routeBanded,
   serviceOptionsOffered,
   welcomeGiftOffer,
   WelcomeGiftUnavailableError,
@@ -781,7 +784,9 @@ async function pageOf(
   if (payable && standing.handyman) await keepBen(scope, standing.jobId, version.id, dates.length > 0, now);
   const firstOpen = opening && lock.openedAt?.getTime() === now.getTime();
   const refreshing =
-    payable && standing.handyman ? await renewStaleFlexDays(scope, version.id, quote, firstOpen, now) : false;
+    payable && standing.handyman
+      ? await renewStaleFlexDays(scope, version.id, quote, firstOpen, now, bandedPickADay(version))
+      : false;
   return {
     ...base,
     state: 'open',
@@ -811,9 +816,14 @@ async function keepBen(scope: BusinessScope, jobId: string, versionId: string, h
     });
 }
 
+/** Whether the version's Pick a Day is priced by route bands: it then offers only the days stored with one. */
+const bandedPickADay = (version: QuoteVersionView): boolean =>
+  !!flexOptionsOf(version.flexOptions)?.tiers.some((t) => t.tier === 'pick_a_day' && routeBanded(t));
+
 /**
  * Flex and Relax offer the days suggested when the quote was drafted, kept to those his diary still
- * takes. On the customer's first open, or once one of them has no day left, fresh ones are suggested
+ * takes, and so does Pick a Day where its days are priced by route bands. On the customer's first
+ * open, or once one of them has no day left, fresh ones are suggested
  */
 async function renewStaleFlexDays(
   scope: BusinessScope,
@@ -821,9 +831,10 @@ async function renewStaleFlexDays(
   quote: QuotePageView['quote'],
   firstOpen: boolean,
   now: Date,
+  banded = false,
 ): Promise<boolean> {
   const routed = (quote?.dateTiers ?? []).filter(
-    (tier) => tier.chooser !== 'exact_date' && !tier.premiumPence,
+    (tier) => (tier.chooser !== 'exact_date' && !tier.premiumPence) || (banded && tier.tier === 'pick_a_day'),
   );
   if (!routed.length) return false;
   await scope.tx.execute(
@@ -999,6 +1010,14 @@ async function startCheckout(
     // and the service options chosen become lines of it, as charged.
     await recordAnswers(scope, choices, { version, declined: choice.declined, by });
     await recordOptions(scope, version, choice.options, by);
+    // Pick a Day's route band, as the version stored it for the day held, is recorded for his pay;
+    // any other choice clears one an earlier checkout recorded.
+    await recordDateRouteChoice(scope, {
+      versionId: version.id,
+      day: choice.tier === 'pick_a_day' ? (choice.places[0]?.day ?? null) : null,
+      checkoutKey: opened.checkout.id,
+      by,
+    });
     return { standing, checkout: opened.checkout, holdExpiresAt: held.holdExpiresAt, by };
   } catch (error) {
     if (error instanceof JobAlreadyBookedError || error instanceof InvoiceExistsError)
@@ -1511,7 +1530,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(400, { error: 'invalid' }, cors);
     }
     if (!parsed.success) return json(422, { error: 'invalid' }, cors);
-    const { tier, declined, gift: giftId, options } = parsed.data;
+    const { tier, declined, gift: giftId, options, day } = parsed.data;
     try {
       const priced = await inBusinessOf(token, async (scope) => {
         const standing = await standingOf(scope, token);
@@ -1520,7 +1539,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const version = standing.version;
         const answers = await choices.lineAnswersOf(scope, version);
         const accepted = keptFor(version, declined, answers);
-        const charged = await chargeFor(scope, choices, version, accepted, tier ?? null);
+        const charged = await chargeFor(
+          scope,
+          choices,
+          version,
+          accepted,
+          tier ?? null,
+          tier === 'pick_a_day' ? (day ?? null) : null,
+        );
         const adding = optionsToAdd(version, options);
         const added = await chargeOptions(scope, version, accepted, charged.lines, adding);
         // Every option on offer, priced on this work, for the page to show what each would add.
@@ -1562,6 +1588,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...totals,
           discountPence: charged.discountPence,
           ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
+          ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
           dates,
           dateTiers,
           ...(offered.priced.length

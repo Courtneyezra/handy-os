@@ -183,6 +183,17 @@ export const OpsConfigSection = z.object({
           premium: z
             .object({ labourBps: z.number().int(), minPence: z.number().int(), maxPence: z.number().int() })
             .optional(),
+          /** Pick a Day's published route bands: what a date adds by what it costs his route. */
+          routeBands: z
+            .object({
+              nearbyMaxAddedMinutes: z.number().int(),
+              nearbyPence: z.number().int(),
+              workedPence: z.number().int(),
+              newDayPence: z.number().int(),
+              farRoundTripMinutes: z.number().int(),
+              farNewDayPence: z.number().int(),
+            })
+            .optional(),
         }),
       ),
     })

@@ -235,6 +235,8 @@ export {
 } from './quote-diff';
 export {
   flexTierPrices,
+  routeBandLabel,
+  routeBandOf,
   tierDiscountLabel,
   tierPremiumLabel,
   tierPremiumPence,
@@ -242,6 +244,9 @@ export {
   type FlexConfig,
   type FlexTierPrice,
   type FlexTierRule,
+  type RouteBand,
+  type RouteBandKind,
+  type RouteBands,
   type TierPremium,
 } from './flex';
 export {

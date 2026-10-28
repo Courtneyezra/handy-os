@@ -316,6 +316,71 @@ describe('the quote page with lines to answer and date tiers', () => {
     ]);
   });
 
+  it("shows Pick a Day's route band on each day before the tap, and totals the day picked from the API", async () => {
+    const user = userEvent.setup();
+    const quote = CHOOSING.quote!;
+    const banded = {
+      ...CHOOSING,
+      quote: {
+        ...quote,
+        dateTiers: quote.dateTiers.map((tier) =>
+          tier.tier === 'pick_a_day'
+            ? {
+                ...tier,
+                days: [
+                  {
+                    day: '2026-10-07',
+                    slots: ['am', 'pm'] as Array<'am' | 'pm'>,
+                    reason: null,
+                    band: { kind: 'nearby' as const, pence: 0, label: 'We’re nearby' },
+                  },
+                  {
+                    day: '2026-10-08',
+                    slots: ['am'] as Array<'am'>,
+                    reason: null,
+                    band: { kind: 'new_day' as const, pence: 2_000, label: '+£20' },
+                  },
+                ],
+              }
+            : tier,
+        ),
+      },
+    };
+    const asked = renderPage(banded, {
+      client: {
+        price: async (request) => {
+          asked.prices.push(request);
+          return {
+            totalPence: 28_400,
+            discountPence: 0,
+            routeBandPence: 2_000,
+            vatPence: 0,
+            deposit: { duePence: 9_400, balancePence: 19_000 },
+          };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('radio', { name: /Pick a Day/ }));
+    // The band is on each day before the customer picks it, and the grid says what it means.
+    expect(screen.getByRole('button', { name: 'Wed 7 Oct, We’re nearby' })).toHaveTextContent('We’re nearby');
+    expect(screen.getByRole('button', { name: 'Thu 8 Oct, +£20' })).toHaveTextContent('+£20');
+    expect(screen.getByText(/A set day costs more when it means a separate trip out/)).toBeInTheDocument();
+    // A nearby day is the full price, with nothing to ask.
+    await user.click(screen.getByRole('button', { name: 'Wed 7 Oct, We’re nearby' }));
+    await user.click(screen.getByRole('button', { name: /Afternoon/ }));
+    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('£264');
+    expect(asked.prices).toEqual([]);
+    // A day the job opens for him is priced by the API: the band is in the total and the deposit.
+    await user.click(screen.getByRole('button', { name: 'Thu 8 Oct, +£20' }));
+    expect(await screen.findByText('Your day adds £20')).toBeInTheDocument();
+    expect(asked.prices).toEqual([{ declined: [], tier: 'pick_a_day', day: '2026-10-08' }]);
+    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('£284');
+    await user.click(screen.getByRole('button', { name: 'Book Thu 8 Oct · pay £94 deposit' }));
+    expect(asked.checkouts).toEqual([
+      { paymentOption: 'deposit_then_balance', tier: 'pick_a_day', day: '2026-10-08', slot: 'am' },
+    ]);
+  });
+
   it('leaves the day to the business for Relax: no date to pick, the place is held and paid for', async () => {
     const user = userEvent.setup();
     const asked = renderPage(CHOOSING);

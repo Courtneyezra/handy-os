@@ -111,6 +111,9 @@ export interface SuggestedDay {
   routeReason: string;
   /** Whether the routing sidecar or the estimate measured the drive. */
   source?: 'vroom' | 'estimate';
+  /** What the route measured: the driving the job adds to the day, and his jobs already on it. */
+  addedDriveMinutes?: number;
+  jobsThatDay?: number;
 }
 
 export interface SlotSuggestion {

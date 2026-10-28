@@ -14,11 +14,16 @@ import {
   flexTierPrices,
   formatPence,
   PRICE_FACTOR_VERSIONS,
+  routeBandLabel,
+  routeBandOf,
   tierCapacityDiscounts,
   tierDiscountLabel,
   tierPremiumLabel,
   type FlexChooser,
   type FlexConfig,
+  type RouteBand,
+  type RouteBandKind,
+  type RouteBands,
   type TierPremium,
 } from '@handy-os/domain';
 
@@ -28,6 +33,11 @@ export interface FlexDay {
   routeReason: string;
   /** Whether the routing sidecar or the estimate measured the drive. */
   source?: 'vroom' | 'estimate';
+  /** What the route measured: the driving the job adds to the day, and his jobs already on it. */
+  addedDriveMinutes?: number;
+  jobsThatDay?: number;
+  /** Pick a Day's route band for the day, priced when the day was stored and held from then. */
+  band?: RouteBand;
 }
 
 /** The days each tier offers, as `suggest_slots` gave them. */
@@ -46,6 +56,8 @@ export interface FlexOption {
   popular: boolean;
   /** Priority's published premium on labour; absent on every other tier. */
   premium?: TierPremium;
+  /** Pick a Day's published route bands; absent on every other tier, and on versions stored before them. */
+  routeBands?: RouteBands;
   totalPence: number;
   discountPence: number;
   /** What the premium adds; 0 without one. */
@@ -93,7 +105,7 @@ export function flexOptionsFor(
           discountBasis === 'labour' ? price.discountLabel : price.discountLabel.replace(' on labour', ''),
         discountBasis,
         depositPence: depositFor(price.totalPence, totals.totalMaterialsWithMarginPence, depositPercent),
-        days: (days[rule.tier] ?? []).map((d) => ({ ...d })),
+        days: bandedDays(rule.routeBands, days[rule.tier] ?? []),
       };
     }),
   };
@@ -118,6 +130,11 @@ export function flexDaysOf(stored: unknown): FlexDays | null {
                   routeReason: d.routeReason,
                   ...(typeof d.slot === 'string' ? { slot: d.slot } : {}),
                   ...(d.source === 'vroom' || d.source === 'estimate' ? { source: d.source } : {}),
+                  ...(wholeAtLeastZero(d.addedDriveMinutes)
+                    ? { addedDriveMinutes: d.addedDriveMinutes }
+                    : {}),
+                  ...(wholeAtLeastZero(d.jobsThatDay) ? { jobsThatDay: d.jobsThatDay } : {}),
+                  ...(bandOf(d.band) ? { band: bandOf(d.band)! } : {}),
                 },
               ]
             : [],
@@ -157,12 +174,16 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
     // Only Priority is priced by a premium, and Priority only by its own: one stored without it is not offered.
     const premium = o.tier === 'priority' ? premiumOf(o.premium) : undefined;
     if (o.tier === 'priority' && !premium) return [];
+    // Only Pick a Day is priced by route bands; one that is not whole is not trusted.
+    const routeBands = o.tier === 'pick_a_day' ? routeBandsOf(o.routeBands) : undefined;
     const read = { ...(o as FlexOption) };
     delete read.premium;
+    delete read.routeBands;
     return [
       {
         ...read,
         ...(premium ? { premium } : {}),
+        ...(routeBands ? { routeBands } : {}),
         premiumPence: premium && Number.isInteger(o.premiumPence) ? o.premiumPence! : 0,
         premiumLabel: tierPremiumLabel(premium),
         popular: o.popular === true,
@@ -185,6 +206,83 @@ function premiumOf(stored: unknown): TierPremium | undefined {
     minPence! <= maxPence!
     ? { labourBps: labourBps!, minPence: minPence!, maxPence: maxPence! }
     : undefined;
+}
+
+const wholeAtLeastZero = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
+
+const ROUTE_BAND_KINDS: readonly RouteBandKind[] = ['nearby', 'worked', 'new_day', 'new_day_far'];
+
+/** A stored day's band, when it is one. */
+function bandOf(stored: unknown): RouteBand | undefined {
+  if (!stored || typeof stored !== 'object') return undefined;
+  const { kind, pence } = stored as Partial<RouteBand>;
+  return ROUTE_BAND_KINDS.includes(kind as RouteBandKind) && wholeAtLeastZero(pence)
+    ? { kind: kind as RouteBandKind, pence }
+    : undefined;
+}
+
+/** Stored route bands, when every figure is whole. */
+function routeBandsOf(stored: unknown): RouteBands | undefined {
+  if (!stored || typeof stored !== 'object') return undefined;
+  const b = stored as Partial<RouteBands>;
+  const figures = [
+    b.nearbyMaxAddedMinutes,
+    b.nearbyPence,
+    b.workedPence,
+    b.newDayPence,
+    b.farRoundTripMinutes,
+    b.farNewDayPence,
+  ];
+  return figures.every(wholeAtLeastZero)
+    ? {
+        nearbyMaxAddedMinutes: b.nearbyMaxAddedMinutes!,
+        nearbyPence: b.nearbyPence!,
+        workedPence: b.workedPence!,
+        newDayPence: b.newDayPence!,
+        farRoundTripMinutes: b.farRoundTripMinutes!,
+        farNewDayPence: b.farNewDayPence!,
+      }
+    : undefined;
+}
+
+/**
+ * Pick a Day's days with their route bands: a day keeps the band it was stored with, so a date the
+ * customer has seen holds its price (the price lock); `held` are the days stored before, by date. A
+ * new day is priced from what the route measured; one the route did not measure has no band, and a
+ * banded tier does not offer it. A tier without bands keeps its days as they are.
+ */
+export function bandedDays(
+  bands: RouteBands | undefined,
+  days: readonly FlexDay[],
+  held: readonly FlexDay[] = [],
+): FlexDay[] {
+  if (!bands) return days.map((d) => ({ ...d }));
+  return days.map((d) => {
+    const kept = held.find((h) => h.date === d.date)?.band ?? d.band;
+    if (kept) return { ...d, band: { ...kept } };
+    if (d.addedDriveMinutes === undefined || d.jobsThatDay === undefined) return { ...d };
+    return {
+      ...d,
+      band: routeBandOf(bands, { jobsThatDay: d.jobsThatDay, addedDriveMinutes: d.addedDriveMinutes }),
+    };
+  });
+}
+
+/**
+ * Whether a tier's days are priced by route bands: it has the bands and the route measured its days.
+ * A version whose days were never measured (one written before the bands, or without the route)
+ * offers Pick a Day as before, every day the diary takes at full price.
+ */
+export const routeBanded = (option: Pick<FlexOption, 'routeBands' | 'days'>): boolean =>
+  !!option.routeBands && option.days.some((d) => d.band);
+
+/**
+ * The band a version charges for Pick a Day on `date`: null when its days are not banded, and
+ * `unpriced` for a day a banded tier holds no band for (it does not offer that day).
+ */
+export function routeBandFor(option: FlexOption, date: string): RouteBand | null | 'unpriced' {
+  if (!routeBanded(option)) return null;
+  return option.days.find((d) => d.date === date)?.band ?? 'unpriced';
 }
 
 export function flexDiscountBasisOf(stored: unknown): 'labour' | 'total' {
@@ -310,6 +408,35 @@ export function priorityTierEntry(options: FlexOptions, settingsVersion: string)
     perLinePence: [] as number[],
     options: [{ tier: option.tier, effectPence: option.premiumPence, label: option.premiumLabel }],
     label: `${option.label} ${option.premiumLabel}, at least ${formatPence(option.premium.minPence)} and at most ${formatPence(option.premium.maxPence)}`,
+    settingsVersion,
+  };
+}
+
+/**
+ * Pick a Day's route bands on a version's price record (`date_route@v1`, hos-day-packer-strategy):
+ * the published bands and each day's band as stored. It moves nothing until the customer picks a
+ * day, so its effect is 0; null when the version's Pick a Day has no bands.
+ */
+export function dateRouteEntry(options: FlexOptions, settingsVersion: string) {
+  const option = options.tiers.find((t) => t.tier === 'pick_a_day' && t.routeBands);
+  if (!option?.routeBands) return null;
+  const bands = option.routeBands;
+  return {
+    name: 'date_route' as const,
+    version: PRICE_FACTOR_VERSIONS.date_route,
+    stage: 'customer_choice' as const,
+    appliesTo: 'labour' as const,
+    inputs: { ...bands },
+    effectPence: 0,
+    perLinePence: [] as number[],
+    options: option.days.flatMap((d) =>
+      d.band ? [{ tier: option.tier, day: d.date, band: d.band.kind, effectPence: d.band.pence }] : [],
+    ),
+    label: [
+      `${option.label}: ${routeBandLabel({ kind: 'nearby', pence: bands.nearbyPence }) || formatPence(bands.nearbyPence)} within ${bands.nearbyMaxAddedMinutes} minutes of his work that day`,
+      `${formatPence(bands.workedPence)} further on a day he works`,
+      `${formatPence(bands.newDayPence)} to open a day (${formatPence(bands.farNewDayPence)} over a ${bands.farRoundTripMinutes}-minute round trip)`,
+    ].join('; '),
     settingsVersion,
   };
 }
