@@ -22,6 +22,7 @@ import {
   type QuoteSummary,
 } from '@handy-os/agents';
 import {
+  exceptionKey,
   GATE_TAXONOMY,
   KNOWLEDGE_BASE_SEED,
   outOfAreaWords,
@@ -49,12 +50,14 @@ import {
   open,
   openEnquiryJob,
   createCaseFile,
+  raiseUnassigned,
   recordAgentDecision,
   recordGateDecision,
   saveCaseFile,
   stateConfigFor,
   syncStateConfig,
   transitionJobStage,
+  type EnquiryLocation,
 } from '@handy-os/desk';
 import { matchJob } from '@handy-os/orchestration';
 import { onSiteMinutes, loadPriceLock, loadQuoteForJob, lastSentQuote, quoteLink } from '@handy-os/quoting';
@@ -229,6 +232,8 @@ export function leadAgentFor(
   nudges?: LeadNudges,
   assertCurrent?: (scope: BusinessScope) => Promise<void>,
   readLink: ProductLinkReader = (url) => readProductLink(url),
+  /** The postcode directory (`HANDY_POSTCODE_LOCATIONS`); unset, no postcode is judged unplaced. */
+  locatePostcode?: (postcode: string) => EnquiryLocation | null,
 ): LeadDeskDeps {
   return {
     ...(nudges
@@ -387,6 +392,34 @@ export function leadAgentFor(
             if (districts === null || (await isInServiceArea(scope, postcode))) return null;
             return outOfAreaWords(districtOf(postcode), districts);
           }),
+        // An in-area postcode the directory does not place: nobody can be offered the job, so Ben has
+        // the card the offer chain would raise at quoting (nobody to offer) when the postcode lands,
+        // once a job. The chain's card has the same key, so it stays one card (golden 121's branch).
+        postcodeLanded: async (postcode) => {
+          const jobId = c.jobId;
+          if (!jobId || !locatePostcode || locatePostcode(fullPostcodeIn(postcode) ?? '')) return;
+          await withBusiness(db, context, async (scope) => {
+            await assertCurrent?.(scope);
+            if (!(await isInServiceArea(scope, postcode))) return;
+            const [raised] = await scope.tx
+              .select({ id: schema.exceptions.id })
+              .from(schema.exceptions)
+              .where(
+                and(
+                  eq(schema.exceptions.businessId, scope.businessId),
+                  eq(schema.exceptions.publicKey, exceptionKey.unassigned(jobId)),
+                ),
+              )
+              .limit(1);
+            if (raised) return;
+            await raiseUnassigned(scope, {
+              jobId,
+              reason: 'nobody_to_offer',
+              by: systemActor('lead'),
+              at: now(),
+            });
+          });
+        },
         coverage: async () =>
           !!c.jobId &&
           (await withBusiness(db, context, (scope) => matchJob(scope, { jobId: c.jobId! }, now()))).length >

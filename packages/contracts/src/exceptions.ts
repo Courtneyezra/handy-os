@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import { ROUTER_ESCALATIONS } from './router';
+import { URGENCY_LEVELS } from './agent-tools';
 
 /**
  * What can need a person at the desk:
@@ -284,6 +285,7 @@ export const EXCEPTION_CONTEXT = {
   /** What the router flagged, and the held turn and case it is on. */
   escalation: z.strictObject({
     escalations: z.array(z.enum(ROUTER_ESCALATIONS)).min(1),
+    modelUrgency: z.enum(URGENCY_LEVELS).optional(),
     turnId: id.optional(),
     caseFileId: id.optional(),
     /** The case file's hold item, so releasing that hold closes the card. */
@@ -396,6 +398,8 @@ export const exceptionKey = {
   noBookableDates: (versionId: string) => `no_bookable_dates:${versionId}`,
   /** Gas or other regulated work asked about on a conversation: Ben is told once per conversation. */
   regulatedWork: (conversationId: string) => `regulated_work:${conversationId}`,
+  /** Something the lead agent put on Ben's list beside a reply that went: one card per turn. */
+  leadFlag: (turnId: string) => `lead_flag:${turnId}`,
   /** A booked customer calling the job off: one card per job, his to settle the deposit (ruling 139). */
   bookingChange: (jobId: string) => `booking_change:${jobId}`,
   bookingCancelled: (jobId: string) => `booking_cancelled:${jobId}`,

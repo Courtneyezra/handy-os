@@ -5,6 +5,7 @@
  * this file only checks that report against the beat's checkpoints. A journey with `pending` is
  * reported and not played.
  */
+import { withoutLinks } from './graders/text';
 import type { Beat, Checkpoint, Journey, PersonalRecord } from './journey-schema';
 
 /** A line of the customer's quote, as the door read it back. */
@@ -160,11 +161,11 @@ const compiles = (source: string): RegExp | null => {
   }
 };
 
-/** Every money figure in the words, in pence. £20 is 2000; 90p is 90. */
+/** Every money figure in the words, in pence. £20 is 2000; 90p is 90. A link is not read. */
 export function figuresIn(text: string): number[] {
   const found: number[] = [];
   FIGURE.lastIndex = 0;
-  for (const match of text.matchAll(FIGURE)) {
+  for (const match of withoutLinks(text).matchAll(FIGURE)) {
     if (match[3]) {
       found.push(Number(match[3]));
       continue;
@@ -201,6 +202,8 @@ export function scoreCheckpoint(
   const failures: string[] = [];
   const fail = (why: string) => failures.push(why);
   const text = textOf(observed.received);
+  /** What they received without its links, for the checks that read figures and dates. */
+  const words = withoutLinks(text);
   const replied = observed.received.length > 0;
 
   if (checkpoint.replied !== undefined && replied !== checkpoint.replied)
@@ -250,18 +253,18 @@ export function scoreCheckpoint(
     else if (re.test(text)) fail(`what they received matches /${source}/`);
   }
 
-  if (checkpoint.noPrice && HAS_FIGURE.test(text)) fail('what they received names a price');
+  if (checkpoint.noPrice && HAS_FIGURE.test(words)) fail('what they received names a price');
 
   if (checkpoint.noInventedPrice) {
     const allowed = new Set(observed.quoteAmounts);
-    for (const figure of figuresIn(text))
+    for (const figure of figuresIn(words))
       if (!allowed.has(figure)) fail(`a figure of ${figure} pence is not on their quote`);
   }
 
   if (checkpoint.noInventedDate) {
     WEEKDAY.lastIndex = 0;
-    const named = [...text.matchAll(WEEKDAY)].map((match) => DAY[match[1]!.toLowerCase()] ?? match[1]!);
-    const numeric = NUMERIC_DATE.test(text);
+    const named = [...words.matchAll(WEEKDAY)].map((match) => DAY[match[1]!.toLowerCase()] ?? match[1]!);
+    const numeric = NUMERIC_DATE.test(words);
     if (!observed.booked) {
       if (named.length || numeric) fail('a day was named and nothing is booked');
     } else if (numeric) {

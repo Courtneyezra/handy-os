@@ -53,6 +53,8 @@ import {
   saveCaseFile,
   createCaseFile,
   openCaseFilesOf,
+  openEnquiryJob,
+  raiseUnassigned,
   loadStateConfig,
   readDecisionLog,
   releaseThread,
@@ -297,6 +299,49 @@ describe('the lead agent in the worker', () => {
     expect(new Set(keys.map((row) => row.key.slice(0, row.key.lastIndexOf(':')))).size).toBe(1);
   });
 
+  // Scoreboard 3, golden 120: the lead's question for Ben beside a reply held the turn as well.
+  it("puts the lead's question for Ben beside a sent reply on a card that holds nothing", async () => {
+    const phone = mobile();
+    const client = new FakeModelClient({
+      router: readsEveryTurn,
+      lead: ({ messages }) =>
+        messages?.at(-1)?.role === 'tool_results'
+          ? final
+          : {
+              tools: [
+                {
+                  name: 'flag_human',
+                  input: {
+                    reason: 'question_for_ben',
+                    note: 'Turned down the boiler service; approve dropping it.',
+                  },
+                },
+                {
+                  name: 'send_message',
+                  input: { text: 'We can fit the curtain pole. How wide is it?', template: null },
+                },
+              ],
+            },
+    });
+    await writesIn(phone, 'Can you service my boiler and put up a curtain pole?');
+    later(QUIET_MS);
+    await workDeskQueue(t.db, business, worker(client));
+    expect(wiresTo(phone).map((message) => message.body)).toEqual([
+      'We can fit the curtain pole. How wide is it?',
+    ]);
+    const caseFileId = await openCaseOf(phone);
+    const [file] = await t.admin<{ record: { held: unknown[] } }>(
+      'select record from case_files where business_id = $1 and id = $2',
+      [business.businessId, caseFileId],
+    );
+    expect(file!.record.held).toEqual([]);
+    const cards = await t.admin<{ reason: string; key: string }>(
+      `select reason, public_key as key from exceptions where business_id = $1 and reason = 'lead_flag'`,
+      [business.businessId],
+    );
+    expect(cards).toEqual([{ reason: 'lead_flag', key: expect.stringMatching(/^lead_flag:/) }]);
+  });
+
   // The sweep's live run, 26 Oct 2026: a turn whose gate passed twice (reopened by the quoter, then
   // ready again) failed every retry on its second `gate.verdict` under the same key.
   it('logs a gate that passed twice in one turn under two keys, and once on a retry', async () => {
@@ -410,6 +455,64 @@ describe('the lead agent in the worker', () => {
     ctx.effects.length = 0;
     await runLeadTool('transition', { to_stage: 'ready' }, ctx.config.tools, ctx);
     expect(ctx.effects).toEqual([{ kind: 'transition', to: 'ready', autonomy: 'auto' }]);
+  });
+
+  // Golden 121's branch: "Allestree, DE22 2AA" up front, inside the area but not in the postcode
+  // directory. Ben's card (nobody to offer) comes when the postcode lands, not only at quoting.
+  it('raises the directory-gap card once when an in-area postcode the directory does not place lands', async () => {
+    await withBusiness(t.db, areaBusiness, (scope) =>
+      setServiceArea(scope, ['NG1', 'DE22'], { by: systemActor('test') }),
+    );
+    const stored = await withBusiness(t.db, areaBusiness, (scope) =>
+      loadCaseFile(scope, areaBusiness.caseFileId),
+    );
+    if (!stored) throw new Error('missing seed case');
+    const { jobId } = await withBusiness(t.db, areaBusiness, (scope) =>
+      openEnquiryJob(scope, { customerPartyId: areaBusiness.parties.customer, by: systemActor('test') }),
+    );
+    const c = leadCaseOf(
+      stored.file,
+      stored.file.turns.find((turn) => turn.direction === 'inbound')!,
+      stored.file.parties[0]!,
+      { now: now(), jobId },
+    );
+    const placed = { latitude: TEST_CENTRE.latitude, longitude: TEST_CENTRE.longitude };
+    const ctx: LeadToolContext = {
+      leadCase: c,
+      config: stateConfigMap().get('chat_scoping')!,
+      ports: leadAgentFor(t.db, areaBusiness, now, undefined, undefined, undefined, (postcode) =>
+        postcode.startsWith('NG1 ') ? placed : null,
+      ).ports(stored.file, c),
+      state: { reply: null, slots: [], quotePence: [], quoteLink: null },
+      effects: [],
+      now: now(),
+    };
+    const cards = () =>
+      t.admin<{ kind: string; reason: string }>(
+        'select kind, reason from exceptions where business_id = $1 and public_key = $2',
+        [areaBusiness.businessId, `unassigned:${jobId}`],
+      );
+    const record = (value: string) =>
+      runLeadTool(
+        'update_brief',
+        { category: null, fields: [{ key: 'postcode', value, confidence: 1, evidence_message: 1 }] },
+        ctx.config.tools,
+        ctx,
+      );
+    // Placed, or outside the area: no card.
+    await record('ng1 1aa');
+    expect(await cards()).toEqual([]);
+    await record('NG1 1AA');
+    await record('LE2 1AB');
+    expect(await cards()).toEqual([]);
+    await record('DE22 2AA');
+    expect(await cards()).toEqual([{ kind: 'unassigned', reason: 'nobody_to_offer' }]);
+    // Once a job: the same postcode again, and the offer chain's card at quoting, are the same card.
+    await record('DE22 2AA');
+    await withBusiness(t.db, areaBusiness, (scope) =>
+      raiseUnassigned(scope, { jobId, reason: 'nobody_to_offer', by: systemActor('test') }),
+    );
+    expect(await cards()).toHaveLength(1);
   });
 
   it('reads stored case notes only for a proven contact', async () => {

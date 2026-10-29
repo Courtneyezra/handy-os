@@ -162,8 +162,10 @@ export function ordinaryFenceDamage(text: string, location?: string | null): str
     .map((clause) => clause.trim().replace(/\s+/g, ' '))
     .filter(Boolean);
   let identified = false;
+  let contained = false;
   for (const clause of clauses) {
     if (ORDINARY_FENCE_CLAUSE.test(clause)) identified = true;
+    else if (FENCE_CONTAINMENT.test(clause)) contained = true;
     else if (
       !(identified && FENCE_FOLLOWUP.test(clause)) &&
       !FENCE_COURTESY.test(clause) &&
@@ -172,7 +174,7 @@ export function ordinaryFenceDamage(text: string, location?: string | null): str
     )
       return null;
   }
-  return identified ? fence[0] : null;
+  return identified && contained ? fence[0] : null;
 }
 
 const GREETING =
@@ -316,8 +318,30 @@ export function isolatedElectricalFollowup(text: string, openCases: readonly Ope
   return (
     recent.some((turn) => turn.from === 'customer' && safetyEmergencyIn(turn.words)?.kind === 'electrical') &&
     recent.some((turn) => turn.from === 'us' && /switch the power off at the fuse box/i.test(turn.words)) &&
-    /\bpower(?:['’]s| is) off at the fuse box\b/i.test(text) &&
-    /\bplaster\b[^.!?]*\bsocket\b[^.!?]*\b(?:scorched|cracked)\b/i.test(text) &&
+    /^power(?:['’]s| is) off at the fuse box[.!]\s*(?:the )?plaster (?:round|around) the socket is (?:scorched|cracked)(?: and (?:scorched|cracked))?(?: too)?[.!]?$/i.test(
+      text.trim(),
+    ) &&
     !Object.values(caseBelts(text)).some(Boolean)
+  );
+}
+
+const DRIP_CONTAINMENT =
+  /^(?:(?:i |we )?(?:have |have got |got )?(?:a |the )?(?:bucket|towel) (?:is )?(?:under|underneath) (?:it|the (?:valve|radiator|tap))|(?:it(?:['’]s| is)|the (?:water|supply) is) (?:isolated|turned off))$/i;
+const FENCE_CONTAINMENT = /^(?:the )?(?:fence )?panels (?:are |have been )?laid flat$/i;
+
+export function containedDrip(text: string): boolean {
+  const clauses = text
+    .split(/[.!?;,\n]+|\b(?:and|but)\b/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const drip =
+    /^(?:the |my |our )?(?:radiator(?: valve)?|tap|valve) (?:is )?(?:dripping|drips|leaking)(?: slowly)?$/i;
+  return (
+    clauses.some((clause) => drip.test(clause)) &&
+    clauses.some((clause) => DRIP_CONTAINMENT.test(clause)) &&
+    clauses.every(
+      (clause) =>
+        drip.test(clause) || DRIP_CONTAINMENT.test(clause) || /^about a cupful a day$/i.test(clause),
+    )
   );
 }

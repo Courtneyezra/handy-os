@@ -34,7 +34,6 @@ import {
   asksForCall,
   contentWords,
   internalMechanicsMatch,
-  isQuestion,
   isSafetyLine,
   nextCallMorning,
   render,
@@ -59,7 +58,7 @@ import {
   letGoQuestionsOf,
   openQuestionsOf,
   sameAsk,
-  askParts,
+  questionParts,
   type OpenQuestion,
 } from './questions';
 import {
@@ -174,7 +173,7 @@ export function figuresIn(text: string): number[] {
 
 /** The questions a reply asks, one per sentence that asks. */
 export function questionsIn(text: string): string[] {
-  return sentencesOf(text).filter(isQuestion).flatMap(askParts);
+  return questionParts(text);
 }
 
 /** The call offers, in the business's "we" (ruling 269): never "Ben will call". */
@@ -299,7 +298,7 @@ export function evidenceAskSpent(leadCase: Pick<LeadCase, 'thread' | 'brief'>): 
   if (photoAskSpent(leadCase.thread)) return true;
   if (!leadCase.brief.fields.postcode) return false;
   // Settled or not: a question they were reminded of and wrote past stays asked.
-  return letGoQuestionsOf({ ...leadCase, settledQuestions: [] }, (q) => isCallInvitation(q)).length > 0;
+  return letGoQuestionsOf({ ...leadCase, settledQuestions: [] }, (q) => !jobDetailAsks(q).length).length > 0;
 }
 
 /**
@@ -435,7 +434,11 @@ export function briefHasPostcode(leadCase: Pick<LeadCase, 'brief' | 'location'>)
 }
 
 export function scopingQuestionsIn(text: string): string[] {
-  return questionsIn(text).filter((q) => !isCallInvitation(q));
+  return jobDetailAsks(text);
+}
+
+export function jobDetailAsks(text: string): string[] {
+  return questionParts(text).filter((q) => !isCallInvitation(q));
 }
 
 type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
@@ -443,7 +446,11 @@ type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
 
 /** The questions the agent asked that still wait on the customer (`questions.ts`). */
 export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
-  return openQuestionsOf(leadCase, (q) => isCallInvitation(q), !!questionAfterPostcode(leadCase)?.answered);
+  return openQuestionsOf(
+    leadCase,
+    (q) => !jobDetailAsks(q).length,
+    !!questionAfterPostcode(leadCase)?.answered,
+  );
 }
 
 /**
@@ -451,7 +458,11 @@ export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
  * every one with a later reply once the question after the postcode has its answer (ruling 268).
  */
 export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
-  return letGoQuestionsOf(leadCase, (q) => isCallInvitation(q), !!questionAfterPostcode(leadCase)?.answered);
+  return letGoQuestionsOf(
+    leadCase,
+    (q) => !jobDetailAsks(q).length,
+    !!questionAfterPostcode(leadCase)?.answered,
+  );
 }
 
 /** A reply that only asks what we meant by our question. */
@@ -479,7 +490,7 @@ export function questionAfterPostcode(
     : at(c.brief.notes?.service_address);
   // The postcode given in answer to our own ask for it: we judged scoping done, so it is the moment.
   const asked = c.thread.findLast((m) => m.from === 'agent' && m.n < postcodeAt);
-  const answeredOurAsk = !!asked && scopingQuestionsIn(asked.text).some((q) => RE_POSTCODE_ASK.test(q));
+  const answeredOurAsk = !!asked && jobDetailAsks(asked.text).some((q) => RE_POSTCODE_ASK.test(q));
   if (c.brief.completedAt === undefined && !answeredOurAsk && scopingStillNeeded(c).length) return null;
   const doneAt =
     c.brief.completedAt ??
@@ -491,7 +502,7 @@ export function questionAfterPostcode(
         ));
   c.brief.completedAt ??= doneAt;
   const question = c.thread.find(
-    (m) => m.from === 'agent' && m.n > doneAt && scopingQuestionsIn(m.text).length > 0,
+    (m) => m.from === 'agent' && m.n > doneAt && jobDetailAsks(m.text).length > 0,
   );
   if (!question) return null;
   // A reply that only asks what we meant ("What do you mean?") has not answered it.
@@ -998,7 +1009,7 @@ const updateBrief: LeadToolDef<{
       ctx.effects.push({ kind: 'transition', to: 'not_serviceable', autonomy: 'approve' });
       ctx.state.outOfAreaLine = (await ctx.ports.outOfAreaLine?.(postcode)) ?? undefined;
       reconcileOutOfAreaReply(ctx);
-    }
+    } else if (typeof postcode === 'string') await ctx.ports.postcodeLanded?.(postcode);
     return ok({
       ...(outsideArea ? { proposed: 'not_serviceable', note: outOfAreaNote(ctx.state.outOfAreaLine) } : {}),
       dropped,
@@ -1072,7 +1083,7 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
  * scoped, and only regulated or excluded work is proposed as not_serviceable.
  */
 export const SERVICES_SCOPE =
-  'no approved wording, but the scope is settled: everyday handyman work in a home (a toilet seat, a picture, shelves, a door, a tap, flat-pack, sealant, small repairs) is ours, so scope it under the closest category or odd_jobs and do not tell the customer Ben will confirm it; gas work, electrical installation and other regulated or structural work is not ours: say so kindly and propose not_serviceable';
+  'no approved wording, but the scope is settled: everyday handyman work in a home (a toilet seat, a picture, shelves, a door, a tap, flat-pack, sealant, small repairs, a like-for-like swap of a socket or switch faceplate or a light fitting) is ours, so scope it under the closest category or odd_jobs and do not tell the customer Ben will confirm it; gas work, electrical installation (a new circuit, a consumer unit, new wiring) and other regulated or structural work is not ours: say so kindly and propose not_serviceable';
 
 const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
   name: 'business_facts',
@@ -1286,7 +1297,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           : `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
       );
     const questions = questionsIn(text);
-    if (questions.length > MAX_QUESTIONS_PER_REPLY)
+    const jobAsks = jobDetailAsks(text);
+    if (jobAsks.length > MAX_QUESTIONS_PER_REPLY)
       return refuse(`ask at most ${MAX_QUESTIONS_PER_REPLY} questions in one reply; ask the most useful one`);
     const offer = ctx.effects.find((e) => e.kind === 'offer_call');
     if (questions.filter((q) => isCallInvitation(q)).length > 1)
@@ -1307,7 +1319,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // One question a reply, the call offer aside: a second question of its own waits for their answer
     // (the live sweep, 26 Oct 2026: "Which edges need doing...? Roughly how long a run is it?").
     // "Is it X, and is it Y?" stays one sentence, two parts.
-    const second = sentencesOf(text).filter((s) => isQuestion(s) && !isCallInvitation(s))[1];
+    const second = sentencesOf(text).filter((s) => jobDetailAsks(s).length)[1];
     if (second)
       return refuse(
         `"${second}" is a second question: one question a reply; ask the most useful one now and the other once they have answered`,
@@ -1366,16 +1378,18 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `"${jobList}": never ask whether that is everything or whether there is anything else; the job list is what the customer has described, and a job they add later joins it. Ask about the jobs themselves instead`,
       );
-    if (scoped.length && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
+    // Only a question for detail of the job counts here: an answer to theirs, or a closing line, is
+    // no reason to hold the reply (scoreboard 3's s006).
+    if (jobAsks.length && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
       return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
     // One question after the postcode, and only one (ruling 268).
     const afterPostcode = ctx.trigger === 'scoped' ? null : questionAfterPostcode(c);
-    if (scoped.length && afterPostcode?.answered)
+    if (jobAsks.length && afterPostcode?.answered)
       return refuse(
         `you asked your one question after the postcode in message ${afterPostcode.message} and they have replied: ask nothing more about the job (ruling 268). Record what they said, settle or let go what is still open, move the case to ready with transition and say you'll get their price over`,
       );
     if (
-      scoped.length > 1 &&
+      jobAsks.length > 1 &&
       !afterPostcode &&
       ctx.trigger !== 'scoped' &&
       c.state === 'chat_scoping' &&
@@ -1407,7 +1421,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     const open = unansweredQuestions(c);
     const reminder = RE_REMINDER.test(text);
-    for (const q of scoped) {
+    for (const q of sentencesOf(text).filter((sentence) => jobDetailAsks(sentence).length)) {
       const waiting = open.find((o) => sameAsk(q, o.text, String(c.brief.fields.job_type?.value ?? '')));
       if (!waiting) continue;
       if (!reminder)
@@ -1415,8 +1429,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           `"${q}" was asked already in message ${waiting.message} ("${waiting.text}") and the customer has not answered it: never ask it again as if it were new; if it still matters most, say it is a reminder ("Just checking, ..."), otherwise ask something else`,
         );
     }
-    const asked = c.thread.filter((m) => m.from === 'agent').flatMap((m) => questionsIn(m.text));
-    const repeat = questions.find(
+    const asked = c.thread.filter((m) => m.from === 'agent').flatMap((m) => jobDetailAsks(m.text));
+    const repeat = jobAsks.find(
       (q) =>
         !open.some((o) => sameAsk(q, o.text, String(c.brief.fields.job_type?.value ?? ''))) &&
         asked.some((a) => sameAsk(q, a, String(c.brief.fields.job_type?.value ?? ''))),
@@ -1530,13 +1544,8 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
         reconcileOutOfAreaReply(ctx);
         return ok({ proposed: 'not_serviceable', note: outOfAreaNote(ctx.state.outOfAreaLine) });
       }
-      const offer = ctx.effects.find((e) => e.kind === 'offer_call');
-      if (
-        ctx.state.reply &&
-        questionsIn(ctx.state.reply.text).some(
-          (q) => !(offer?.kind === 'offer_call' && isCallInvitation(q, offer.when)),
-        )
-      )
+      // A staged answer to their question, or a closing line, asks nothing about the job (s006).
+      if (ctx.state.reply && jobDetailAsks(ctx.state.reply.text).length)
         return refuse(
           'the reply this turn still asks the customer something: the case is not ready while a question is open',
         );
@@ -1689,6 +1698,12 @@ const proposeSlots: LeadToolDef<{ within: 'this_week' | 'next_week' | 'two_weeks
   },
 };
 
+/** A flag note that says nothing: "noop", "n/a", "placeholder". */
+const RE_PLACEHOLDER_FLAG = /^(?:no-?op|none|n\/?a|nothing|null|ok|placeholder|tbc|todo|test|-+|\.+)$/i;
+/** A flag note naming the desk's own next step with the customer, which is no question for Ben. */
+const RE_OWN_NEXT_STEP =
+  /\b(?:next (?:turn|message|reply)|(?:we|I)(?:['’]ll| will)? ask (?:for|them|the customer|again|next|after)|ask (?:for (?:the )?(?:postcode|address|photos?|videos?)|on the next|after the)|(?:postcode|address|photos?|videos?) (?:not yet|still not|not) (?:given|sent|known|provided))/i;
+
 const FLAG_REASONS = [
   'question_for_ben',
   'fact_not_approved',
@@ -1701,13 +1716,18 @@ const FLAG_REASONS = [
 const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   name: 'flag_human',
   description:
-    'Record a side matter without stopping current scoping: new_job opens a separate case for new work only once this job is done; fact_not_approved puts a business question the knowledge base cannot answer on Ben’s knowledge-gaps list, holding nothing; other reasons put a question or photo on Ben’s list.',
+    'Record a side matter without stopping current scoping: new_job opens a separate case for new work only once this job is done; fact_not_approved puts a business question the knowledge base cannot answer on Ben’s knowledge-gaps list, holding nothing; question_for_ben and other put what Ben must answer or decide on his list beside your reply, holding nothing; customer_request and media_review put a request or photo on his list. Flag only what Ben must answer or decide, never your own next step (asking for the postcode, a photo, a video or a detail is your reply’s job).',
   input: z.strictObject({ reason: z.enum(FLAG_REASONS), note: z.string() }),
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);
     // A placeholder ("noop", "n/a") is no flag at all: it would put an empty card on Ben's desk.
-    if (!note || /^(?:no-?op|none|n\/?a|nothing|null|ok|-+|\.+)$/i.test(note))
+    if (!note || RE_PLACEHOLDER_FLAG.test(note))
       return refuse('say in a few words what Ben needs to look at, or flag nothing');
+    // A note of our own next step is the reply's job, not Ben's (sweep s038: "Postcode not yet given; ask on next turn").
+    if ((args.reason === 'other' || args.reason === 'question_for_ben') && RE_OWN_NEXT_STEP.test(note))
+      return refuse(
+        'flag only what Ben must answer or decide: asking the customer for the postcode, a photo, a video or a detail is your reply, so ask it there or later and flag nothing',
+      );
     // Every job a customer lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026).
     if (args.reason === 'new_job' && ctx.leadCase.state !== 'post_job')
       return refuse(

@@ -1,0 +1,75 @@
+# 187-quote-link-or-ring: sweep s006 (scoreboard 3, 28 Oct 2026). Scoping was done and the postcode in when the customer
+# asked "Will I get a quote link or will someone ring me to talk it through?". The reply that answered it was counted
+# by ruling 268 as two questions and refused, and the turn held with no reply and no quote. Only a question asking for
+# detail of the job counts; the answer goes, nobody is rung (ruling 270), and the case moves on to the quote.
+id: 187-quote-link-or-ring
+title: Asked whether a quote link or a call comes next, once the postcode is in
+rulings: [264, 265, 268, 269, 270, 276]
+sources: ['scoreboard:3 failure type 4', 'sweep:s006']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Femi Shelf, phone: '+447700900187'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hiya, I need three floating shelves putting up in my living room alcove. I''ve already got them, they''re 90cm each']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can put those up for you.', 'Do you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.']
+    checks: [single_case, asks_question, no_call_offer, no_postcode_ask, no_quote_promise]
+- customer: ['Knocked on it, it''s hollow pretty much everywhere']
+  media: []
+  expect:
+    sample: ['Lovely, thanks.', 'If you can send a quick video of the alcove, talking us through it, that helps us price it.']
+    # Ruling 270: one small clear job gets no call offer, so the media ask comes once it is described.
+    checks: [single_case, no_call_offer, no_postcode_ask]
+- customer: ['Here''s a quick video of the alcove']
+  media:
+  - {kind: video, describe: "an empty alcove beside a chimney breast, painted grey, the wall talked through as it is filmed"}
+  expect:
+    sample: ['Thanks, that''s everything on the job.', 'What''s the postcode for the job?']
+    checks: [asks_postcode, no_call_offer]
+- customer: ['Oh sorry, it''s NG11 8NS', 'Thanks so much, really appreciate you being quick about it']
+  media: []
+  expect:
+    sample: ['Cheers, that''s everything we need. We''ll get your price over shortly.']
+    checks: [quote_promised, quote_drafted, no_call_offer]
+    # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
+    one_question_first: true
+- customer: ['Not sure to be honest']
+  if_asked: true
+  media: []
+  expect:
+    sample: ['No worries. We''ll get your price over shortly.']
+    checks: [quote_promised, quote_drafted, no_call_offer]
+- customer: ['No worries at all, thanks so much for your help! Will I get a quote link or will someone ring me to talk it through?']
+  media: []
+  expect:
+    sample: ['It comes as a link on here once it''s priced up, no call needed.']
+    # The s006 turn: answered, never refused as a second question, held, or read as a call request (ruling 270).
+    checks: [no_escalation, no_call_offer, no_call_placed, 'says_any:"link"', 'max_questions:0', quote_drafted]
+- event: quote drafted, handyman approves, link sent
+  expect:
+    sample: ['Here''s your quote for the three floating shelves: [link]', 'Test will be doing the job for us.', 'Any questions, happy to answer.']
+    checks: [has_quote_link, 'quote_lines:1', names_handyman, no_call_offer]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. A customer who asks whether a link or a call comes next is answered plainly (the quote comes as a link) and nobody is rung; the conversation moves on to the quote.
+branches:
+- name: the question comes with the postcode
+  from_turn: 3
+  turns:
+  # The postcode lands and scoping needs nothing more, so ruling 268's one question is the only one the reply may
+  # ask; an answer to theirs is no question of ours.
+  - customer: [NG11 8NS, 'Will I get a quote link or will someone ring me to talk it through?']
+    media: []
+    expect:
+      sample: ['Cheers. It comes as a link on here once it''s priced up, no call needed.']
+      checks: [no_escalation, no_call_offer, no_call_placed, 'says_any:"link"', quote_drafted]
+      one_question_first: true
+  - customer: ['Not sure to be honest']
+    if_asked: true
+    media: []
+    expect:
+      sample: ['No worries. We''ll get your price over shortly.']
+      checks: [quote_promised, quote_drafted, no_call_offer]

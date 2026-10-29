@@ -710,6 +710,7 @@ describe('a price asked while scoping is open', () => {
     expect(askParts('Is it oak, and is it painted?')).toEqual(['Is it oak?', 'Is it painted?']);
     for (const one of [
       'Is it painted or varnished?',
+      'Is the door internal, or is it external?',
       'Is it a solid timber door, or hollow-core or fire-rated?',
       'Is it the front and back door?',
       'Is that everything; will you be supplying the new toilet seat?',

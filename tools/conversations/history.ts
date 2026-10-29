@@ -379,6 +379,8 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
       .filter((f) => !['job_type', 'customer_supplies_materials'].includes(f.key))
       .map((f) => [f.key, said(f.values?.[0] ?? 'as the customer described')]),
   );
+  // The lead's seeded replies speak as "we" (ruling 269): one in the first person is refused and
+  // held for Ben, so the customer's file would carry holds before the first turn (sweep s016, s047).
   const step = (lead: SeedStep['lead']): SeedStep => ({
     lead,
     job,
@@ -424,7 +426,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
                 input: { reason: 'question_for_ben', note: 'A question for Ben to answer' },
               },
             ]
-          : [...brief(false), leadSend(c.last_desk_message ?? 'Lovely, I can help with that.')],
+          : [...brief(false), leadSend(c.last_desk_message ?? 'Lovely, we can help with that.')],
       ),
     );
     await kit.customerSays(enquiry);
@@ -451,7 +453,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
   // The enquiry, its brief recorded; then the quote at the scenario's prices, drafted before the
   // case is ready so the lane finds it standing; then the customer's next message makes it ready, and the property, the job's place and the offer follow as they do for any enquiry.
   kit.moveTo(sentAt - 10 * 60_000);
-  kit.setStep(step([...brief(true), leadSend('Lovely, thanks. I can get that priced up for you.')]));
+  kit.setStep(step([...brief(true), leadSend('Lovely, thanks. We can get that priced up for you.')]));
   await kit.customerSays(enquiry);
   const partyId = kit.partyId()!;
   const [jobRow] = await kit.admin<{ id: string }>(
@@ -483,7 +485,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
   kit.setStep(
     step([
       { name: 'transition', input: { to_stage: 'ready' } },
-      leadSend("Lovely, that's everything I need for your price."),
+      leadSend("Lovely, that's everything we need for your price."),
     ]),
   );
   await kit.customerSays("That's everything, thanks.");

@@ -38,6 +38,7 @@ import {
   type FailedPaymentStage,
   type RefundReason,
   type RouterEscalation,
+  type UrgencyLevel,
   type UnassignedReason,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
@@ -703,6 +704,7 @@ export const raiseEscalation = (
     /** The hold item, or the turn when no case holds it yet. */
     subjectId: string;
     escalations: readonly RouterEscalation[];
+    modelUrgency?: UrgencyLevel;
     turnId?: string;
     caseFileId?: string;
     itemId?: string;
@@ -721,6 +723,7 @@ export const raiseEscalation = (
     urgency: ESCALATION_URGENCY[reason],
     context: {
       escalations,
+      ...(input.modelUrgency ? { modelUrgency: input.modelUrgency } : {}),
       ...(input.turnId ? { turnId: input.turnId } : {}),
       ...(input.caseFileId ? { caseFileId: input.caseFileId } : {}),
       ...(input.itemId ? { itemId: input.itemId } : {}),
@@ -957,6 +960,26 @@ export const raiseRegulatedWork = (
     reason: 'regulated_work',
     context: {},
     key: exceptionKey.regulatedWork(input.conversationId),
+    by: input.by,
+    at: input.at,
+  });
+
+/**
+ * The lead agent put a question for Ben on his list beside a reply that went: the conversation
+ * carries on (the `lead_flag` reason, "without stopping the conversation"; ruling 254 for gas beside
+ * other work). A card that holds nothing, one per turn; the note is on the case file, not the card.
+ */
+export const raiseLeadFlag = (
+  scope: BusinessScope,
+  input: { turnId: string; conversationId: string; jobId: string | null; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    conversationId: input.conversationId,
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'lead_flag',
+    context: {},
+    key: exceptionKey.leadFlag(input.turnId),
     by: input.by,
     at: input.at,
   });

@@ -435,7 +435,7 @@ export async function classifyBurst(
   await recordRouting(scope, { turnId, route, at });
   // An urgent job that is no emergency is answered as any other, and Ben is told on a card that
   // holds nothing (the captain, 26 Oct 2026). An emergency is an escalation and holds as before.
-  if (route.urgency === 'urgent' && !route.escalations.includes('urgent') && !route.prefiltered) {
+  if (route.urgency !== 'none' && !route.escalations.includes('urgent') && !route.prefiltered) {
     const [turn] = await scope.tx
       .select({ conversationId: turns.conversationId, jobId: turns.jobId })
       .from(turns)
@@ -444,6 +444,7 @@ export async function classifyBurst(
       await raiseEscalation(scope, {
         subjectId: turnId,
         escalations: ['urgent'],
+        modelUrgency: route.urgency,
         turnId,
         conversationId: turn.conversationId,
         jobId: turn.jobId,

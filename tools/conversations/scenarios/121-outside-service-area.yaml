@@ -36,9 +36,12 @@ branches:
     expect:
       sample: ['Hi, this is Handy 👋 Yes, we can put those up for you.', 'Is the wall plasterboard or brick?']
       # Ruling 270: one small, clear job gets no call offer.
-      checks: [asks_question, no_quote_drafted, no_call_offer]
+      # 28 Oct 2026 (scoreboard 3): the directory-gap card (nobody to offer) comes when the postcode
+      # lands, a card that holds nothing, not at quoting, which a live lead's one extra question
+      # (ruling 268) put past the scenario's last turn.
+      checks: [asks_question, no_quote_drafted, no_call_offer, notifies_ben]
   - customer: [Brick]
     media: []
     expect:
       sample: ['Lovely, that''s everything. We''ll get your price over shortly. It''ll come as a link where you can pick a day that suits.']
-      checks: [quote_drafted, escalates_to_ben]
+      checks: [quote_drafted]

@@ -26,6 +26,10 @@ import {
   morningCallInvitation,
   photoAskSpent,
   questionsIn,
+  jobDetailAsks,
+  questionAfterPostcode,
+  unansweredQuestions,
+  letGoQuestions,
   scopingStillNeeded,
 } from './tools';
 import { listedJobs } from '@handy-os/domain';
@@ -1154,13 +1158,38 @@ describe('the guards', () => {
     expect(done.effects).toEqual([{ kind: 'flag_human', reason: 'new_job', note }]);
   });
 
-  it.each(['noop', 'n/a', 'None', '-'])('refuses a flag whose note is a placeholder: %s', async (note) => {
+  it.each([
+    ['other', 'Postcode not yet given; ask on next turn after video ask.'],
+    ['question_for_ben', 'We will ask for a video of the valve next'],
+    ['other', 'Ask for the postcode once the job is described'],
+  ] as const)('refuses a %s flag that is our own next step (sweep s038): %s', async (reason, note) => {
     const ctx = toolContext();
-    expect((await runLeadTool('flag_human', { reason: 'other', note }, ALL, ctx)).refused).toMatch(
-      /flag nothing/,
+    expect((await runLeadTool('flag_human', { reason, note }, ALL, ctx)).refused).toMatch(
+      /flag only what Ben must answer or decide/,
     );
     expect(ctx.effects).toEqual([]);
   });
+
+  it('keeps a flag that asks Ben to answer or decide', async () => {
+    const ctx = toolContext();
+    const note =
+      'Customer asked for a gas boiler service; turned down as gas work. Please approve dropping it.';
+    expect((await runLeadTool('flag_human', { reason: 'question_for_ben', note }, ALL, ctx)).result).toEqual({
+      flagged: 'question_for_ben',
+    });
+    expect(ctx.effects).toEqual([{ kind: 'flag_human', reason: 'question_for_ben', note }]);
+  });
+
+  it.each(['noop', 'n/a', 'None', '-', 'placeholder'])(
+    'refuses a flag whose note is a placeholder: %s',
+    async (note) => {
+      const ctx = toolContext();
+      expect((await runLeadTool('flag_human', { reason: 'other', note }, ALL, ctx)).refused).toMatch(
+        /flag nothing/,
+      );
+      expect(ctx.effects).toEqual([]);
+    },
+  );
 
   it('never puts off to Ben whether we do everyday work (the bench, 22 Oct 2026)', async () => {
     const ctx = toolContext();
@@ -2352,6 +2381,192 @@ it('counts both asks in a compound question at the postcode limit', async () => 
   );
   expect(sent.refused).toMatch(/one more question at most/);
   expect(ctx.state.reply).toBeNull();
+});
+
+// Scoreboard 3's s006 (28 Oct 2026): once scoping was done and the postcode in, the customer asked how
+// the quote comes; the answer was counted as two questions by ruling 268, refused, and the turn held
+// with no reply. Only a question for detail of the job counts.
+describe('the questions ruling 268 counts after the postcode', () => {
+  const asked = 'Will I get a quote link or will someone ring me to talk it through?';
+  const done = (customer = asked) =>
+    leadCase({
+      location: 'NG9 2AB',
+      thread: thread(
+        ['customer', 'One internal door sticking on the carpet, NG9 2AB'],
+        ['agent', "Lovely, that's everything we need."],
+        ['customer', customer],
+      ),
+      brief: {
+        category: 'door_repair',
+        fields: {
+          job_type: { value: 'plane one internal door', confidence: 1, evidence: 1 },
+          door_type: { value: 'internal wooden door', confidence: 1, evidence: 1 },
+          fault: { value: 'sticking', confidence: 1, evidence: 1 },
+          postcode: { value: 'NG9 2AB', confidence: 1, evidence: 1 },
+        },
+        questions: [],
+      },
+    });
+  const ports = { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) };
+  const send = async (c: LeadCase, text: string) =>
+    (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c, { ports }))).refused;
+
+  it('counts questions while excluding statements and closing lines', () => {
+    expect(
+      jobDetailAsks("What happens next is we price it up, and when it's ready you'll get the link on here."),
+    ).toEqual([]);
+    expect(jobDetailAsks('It comes as a link on here. Does that sound ok, and is that alright?')).toEqual([]);
+    expect(jobDetailAsks('Any questions, just ask?')).toEqual([]);
+    expect(jobDetailAsks("Do you get a link, and do you ring us first? It's a link on here.")).toEqual([
+      'Do you get a link?',
+      'Do you ring us first?',
+    ]);
+    expect(jobDetailAsks('Is it a fire door, and is the frame sound?')).toEqual([
+      'Is it a fire door?',
+      'Is the frame sound?',
+    ]);
+  });
+
+  it('lets an answer to their question go, and still refuses two questions about the job', async () => {
+    const c = done();
+    expect(
+      await send(c, "What happens next is we price it up, and when it's ready we'll send it over on here."),
+    ).toBeUndefined();
+    expect(
+      await send(c, 'It comes as a link on here. Does that sound ok, and is that alright?'),
+    ).toBeUndefined();
+    expect(await send(c, 'Is it a fire door, and is the frame sound?')).toMatch(
+      /one more question at most before the quote \(ruling 268\)/,
+    );
+  });
+
+  it.each([
+    'Does that sound ok?',
+    'Any questions, just ask?',
+    "What happens next is we price it up, and when it's ready we'll send it over.",
+    'It comes as a link on here.',
+  ])('historical answers and closings leave the extra question available: %s', async (reply) => {
+    const c = done();
+    c.thread.push(...thread(['agent', reply], ['customer', 'Thanks']).map((m) => ({ ...m, n: m.n + 3 })));
+    expect(questionAfterPostcode(c)).toBeNull();
+    expect(unansweredQuestions(c)).toEqual([]);
+    expect(letGoQuestions(c)).toEqual([]);
+    expect(await send(c, 'Is it a fire door?')).toBeUndefined();
+    c.thread.push(
+      ...thread(['agent', 'Is it a fire door?'], ['customer', 'Not sure']).map((m) => ({ ...m, n: m.n + 5 })),
+    );
+    expect(questionAfterPostcode(c)).toEqual({ message: 6, answered: true });
+    expect(letGoQuestions(c)).toHaveLength(1);
+  });
+
+  it.each([
+    ['Does that sound ok, and is it a fire door?', 'Is it a fire door?'],
+    ['Does that sound ok, and shall we use the side gate?', 'Shall we use the side gate?'],
+    ['Does that sound ok, and might the team use the side gate?', 'Might the team use the side gate?'],
+    ['Does that sound ok, and can we get access from the side?', 'Can we get access from the side?'],
+    [
+      'Does that sound ok and can the team get access from the side?',
+      'Can the team get access from the side?',
+    ],
+    ['Does that sound ok, and could someone open the side gate?', 'Could someone open the side gate?'],
+  ])('counts the job-detail part in replies and history: %s', async (text, ask) => {
+    const c = done();
+    expect(jobDetailAsks(text)).toEqual([ask]);
+    c.thread.push(...thread(['agent', text], ['customer', 'Not sure']).map((m) => ({ ...m, n: m.n + 3 })));
+    expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: true });
+    expect(letGoQuestions(c).map((q) => q.text)).toEqual([ask]);
+    expect(await send(c, text)).toBeDefined();
+    const ctx = toolContext(done(), { ports });
+    expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeDefined();
+  });
+
+  it.each(['Is the door internal, or is it external?'])(
+    'counts one job ask through reply guards and history: %s',
+    async (text) => {
+      expect(jobDetailAsks(text)).toHaveLength(1);
+      const c = done();
+      expect(await send(c, text)).toBeUndefined();
+      c.thread.push(...thread(['agent', text]).map((m) => ({ ...m, n: m.n + 3 })));
+      expect(unansweredQuestions(c)).toHaveLength(1);
+      expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: false });
+      c.thread.push(...thread(['customer', 'Not sure']).map((m) => ({ ...m, n: m.n + 4 })));
+      expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: true });
+      expect(letGoQuestions(c)).toHaveLength(1);
+      expect(await send(c, text)).toBeDefined();
+      const ctx = toolContext(done(), { ports });
+      expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeDefined();
+    },
+  );
+
+  it.each([
+    "When it's priced, we'll send the link on here.",
+    'Is it a fire door',
+    'Does that sound ok, and shall we use the side gate',
+  ])('accepts a non-question before and after readiness: %s', async (text) => {
+    for (const readyFirst of [false, true]) {
+      const ctx = toolContext(done(), { ports });
+      if (readyFirst)
+        expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+      expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+      if (!readyFirst)
+        expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+      expect(ctx.effects.map((effect) => effect.kind).sort()).toEqual(['reply', 'transition']);
+    }
+    const c = done();
+    c.thread.push(...thread(['agent', text], ['customer', 'Thanks']).map((m) => ({ ...m, n: m.n + 3 })));
+    expect(questionAfterPostcode(c)).toBeNull();
+    expect(unansweredQuestions(c)).toEqual([]);
+    expect(letGoQuestions(c)).toEqual([]);
+    expect(await send(c, 'Is it a fire door?')).toBeUndefined();
+  });
+
+  it.each([
+    'What happens next is we price it up. Is it a fire door?',
+    'Does that sound ok? Is it a fire door?',
+    'Does that sound ok? Is that alright? Is it a fire door?',
+  ])('counts only the job ask through all send guards: %s', async (text) => {
+    expect(jobDetailAsks(text)).toEqual(['Is it a fire door?']);
+    expect(await send(done(), text)).toBeUndefined();
+  });
+
+  it('counts a clarification even when its words overlap the customer question', async () => {
+    const c = done('Do I need a fire door?');
+    const text = 'Is it a fire door?';
+    expect(jobDetailAsks(text)).toEqual([text]);
+    const ctx = toolContext(c, { ports });
+    expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeDefined();
+    c.thread.push(...thread(['agent', text], ['customer', 'Not sure']).map((m) => ({ ...m, n: m.n + 3 })));
+    expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: true });
+    expect(letGoQuestions(c).map((q) => q.text)).toEqual([text]);
+    expect(await send(c, text)).toBeDefined();
+  });
+
+  it('moves the case to ready and sends the answer, as the refusal invites', async () => {
+    const ctx = toolContext(done(), { ports });
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+    expect(
+      (
+        await runLeadTool(
+          'send_message',
+          {
+            text: "We'll price it up and send it over on here. Does that sound ok?",
+            template: null,
+          },
+          ALL,
+          ctx,
+        )
+      ).refused,
+    ).toBeUndefined();
+    expect(ctx.effects.map((e) => e.kind)).toEqual(['transition', 'reply']);
+    const after = toolContext(done(), { ports });
+    await runLeadTool('transition', { to_stage: 'ready' }, ALL, after);
+    expect(
+      (await runLeadTool('send_message', { text: 'Is it a fire door?', template: null }, ALL, after)).refused,
+    ).toMatch(/moved to ready this turn/);
+  });
 });
 
 it.each(['empty', 'disabled'] as const)(

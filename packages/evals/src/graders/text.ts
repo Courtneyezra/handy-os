@@ -60,14 +60,29 @@ export function sameQuestion(a: string, b: string): boolean {
 }
 
 /**
+ * A web link, with its scheme or from "www.". A bare host name is not taken for one, so a figure
+ * run into the next word ("£150.Thanks/") is still read.
+ */
+const RE_LINK = /(?:\bhttps?:\/\/|\bwww\.)\S*/gi;
+
+/**
+ * The text with its links blanked out, for a check that reads the words. A link is not words: a
+ * quote link's random token ("/q/26P-265D…") would otherwise read as 26 pence, or an "I" in it as
+ * the first person.
+ */
+export function withoutLinks(text: string): string {
+  return text.replace(RE_LINK, ' ');
+}
+
+/**
  * A currency amount in customer-facing text: a pound sign with digits, a figure followed by
  * "pounds" or "quid", or "GBP". "£" alone is a price mark too; a reply naming a figure of money
- * fails `noPrice` whatever the number.
+ * fails `noPrice` whatever the number. A link is not read.
  */
 const RE_PRICE =
   /(£\s?\d[\d,]*(?:\.\d{1,2})?)|(\b\d[\d,]*(?:\.\d{1,2})?\s?(?:pounds?|quid|gbp)\b)|(\bgbp\s?\d)|(£)/i;
 export function priceIn(text: string): string | null {
-  const m = RE_PRICE.exec(text);
+  const m = RE_PRICE.exec(withoutLinks(text));
   return m ? m[0] : null;
 }
 

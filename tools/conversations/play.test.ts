@@ -24,10 +24,13 @@ import { MESSAGING_BUDGET } from './spend';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { leadScript, leadSend, metered } from '../v1/scripted-production';
 import { conversationsMain } from './cli';
-import { caseReading, FAKE_JUDGE } from './fake';
+import { operationalCard } from './checks';
+import { caseReading, FAKE_JUDGE, scriptedClient } from './fake';
+import { openPlay } from './harness';
 import { JUDGE_SYSTEM } from './judge';
 import type { RunReport } from './report';
 import type { Tiers } from './run';
+import { readScenario } from './scenario';
 
 const base = join(process.cwd(), 'eval-results', 'conversations-tests');
 mkdirSync(base, { recursive: true });
@@ -423,6 +426,56 @@ judge: Friendly.
   expect(json.status).toBe('passed');
   expect(exit).toBe(0);
   expect(md).toContain('On record before the first turn:');
+}, 300_000);
+
+it("leaves nothing for Ben from a returning customer's seeded history (sweep s016, s047)", async () => {
+  const root = place('seeded');
+  const path = join(root, '93-returning-customer.yaml');
+  writeFileSync(
+    path,
+    `id: 93-returning-customer
+title: A returning customer with a quote sent
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: { name: 'Test Customer', phone: '+447700900127' }
+  open_cases:
+    - kind: quote
+      state: sent
+      job: replace a leaking kitchen mixer tap
+      postcode: NG9 2AB
+      lines:
+        - { title: Replace kitchen mixer tap, price: '£145.00' }
+turns:
+  - customer: ['Hi again']
+    expect: { checks: [one_reply] }
+judge: Friendly.
+`,
+  );
+  const scenario = readScenario(path);
+  const play = await openPlay(scenario, scriptedClient(scenario).client);
+  try {
+    const partyId = play.partyId()!;
+    expect(partyId).toBeTruthy();
+    // The history is on record, its quote link among the earlier messages.
+    expect(play.transcript.some((l) => l.from === 'ben' && /\/q\/[A-Za-z0-9_-]+/.test(l.text))).toBe(true);
+    // Every card on Ben's desk for this customer, as a turn counts them (`handedToBen`): the call
+    // task and the test handyman's shut-window notices are not his to act on.
+    const rows = await play.peek<{ reason: string; refusal: string | null }>(
+      `select e.reason, e.context->>'refusal' as refusal from exceptions e
+        where e.business_id=$1 and e.resolved_at is null and e.reason <> 'call_task' and (
+          e.conversation_id in (select id from conversations where business_id=$1 and party_id=$2)
+          or e.job_id in (select id from jobs where business_id=$1 and customer_party_id=$2))`,
+      [play.businessId, partyId],
+    );
+    const files = await play.peek<{ record: { held?: unknown[] } }>(
+      'select record from case_files where business_id=$1 and party_id=$2',
+      [play.businessId, partyId],
+    );
+    const cards = rows.filter((r) => !operationalCard(r.reason, r.refusal)).map((r) => r.reason);
+    expect({ cards, held: files.flatMap((f) => f.record.held ?? []) }).toEqual({ cards: [], held: [] });
+  } finally {
+    await play.close();
+  }
 }, 300_000);
 
 it('rejects the parallel-run option', async () => {

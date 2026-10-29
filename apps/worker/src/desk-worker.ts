@@ -50,6 +50,7 @@ import {
   offerAnswerOf,
   raiseException,
   raiseRegulatedWork,
+  raiseLeadFlag,
   DEFAULT_FIXED_LINES,
   whichJobLine,
   emergencyDelivery,
@@ -71,7 +72,7 @@ import type { LeadNudges } from './dbos/lead-nudges';
 import { leadAgentFor } from './lead-agent';
 import { quotingLane } from './quote-draft';
 import { communicationOf, classifyInboundCommunication } from './communication-intake';
-import { reviewCommunicationScope, routeOf, type RouterReplyKind } from './desk-intake';
+import { amendableJob, reviewCommunicationScope, routeOf, type RouterReplyKind } from './desk-intake';
 import { raiseEmergencyCard } from './case-routing';
 import { deskInputGuard, type DeskClaimGuard } from './desk-currentness';
 
@@ -163,6 +164,8 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       withBusiness(db, context, async (scope) => {
         const stored = await loadCaseFile(scope, file.id);
         if (!stored?.jobId) return null;
+        // A finished job's quote is never amended: new work after it is a new case.
+        if (!(await amendableJob(scope, stored.jobId))) return null;
         const [quote] = await scope.tx
           .select({ id: schema.quotes.id })
           .from(schema.quotes)
@@ -319,7 +322,15 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       ? {
           lead:
             deps.desk?.lead ??
-            leadAgentFor(db, context, deps.now, deps.leadNudges, deps.assertCurrent, deps.readProductLink),
+            leadAgentFor(
+              db,
+              context,
+              deps.now,
+              deps.leadNudges,
+              deps.assertCurrent,
+              deps.readProductLink,
+              deps.locatePostcode,
+            ),
         }
       : {}),
     // An emergency's reply pushes them to ring the business's own number for calls, and Ben's card
@@ -337,6 +348,26 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
             turnId: turn.id,
             emergency,
             by: systemActor('desk'),
+            at: (deps.now ?? (() => new Date()))(),
+          });
+        })),
+    // What the lead agent puts on Ben's list beside a reply that went is a card that holds nothing:
+    // the conversation carries on (the `lead_flag` reason).
+    leadFlagCard:
+      deps.desk?.leadFlagCard ??
+      ((_file, turn) =>
+        withBusiness(db, context, async (scope) => {
+          await deps.assertCurrent?.(scope);
+          const [row] = await scope.tx
+            .select({ conversationId: schema.turns.conversationId, jobId: schema.turns.jobId })
+            .from(schema.turns)
+            .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turn.id)));
+          if (!row) throw new Error(`the flagged turn ${turn.id} is not on record`);
+          await raiseLeadFlag(scope, {
+            turnId: turn.id,
+            conversationId: row.conversationId,
+            jobId: row.jobId,
+            by: systemActor('lead'),
             at: (deps.now ?? (() => new Date()))(),
           });
         })),

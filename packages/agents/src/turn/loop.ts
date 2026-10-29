@@ -549,6 +549,10 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   // nothing for a person is told so, once (golden conversation 144, 26 Oct 2026: "Fair enough,
   // I'll have a think" closed silent with no tool, and the customer heard nothing).
   let toldSilent = false;
+  // A reply the send refused leaves the customer with nothing, and the turn held for Ben (Contract 5):
+  // a closing answer with nothing staged after one is told so, once, while it can still call a tool
+  // (scoreboard 3's s006). What it stages then meets every rule the first one did.
+  let toldRefused = false;
   const owedAReply = () => {
     if (input.trigger !== 'inbound') return false;
     const last = leadCase.thread.findLastIndex((m) => m.from !== 'customer');
@@ -578,6 +582,24 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     if (res.error) return failed('the model failed', res.error);
     if (!res.toolUses.length) {
       if (!res.output) return failed('no answer', 'the model gave no closing answer');
+      const refusedSend = toolCalls.findLast((call) => call.name === 'send_message' && call.refused);
+      if (
+        refusedSend &&
+        !ctx.state.reply &&
+        !ctx.effects.some((e) => e.kind === 'flag_human' || e.kind === 'escalate') &&
+        !toldRefused &&
+        round < config.toolBudget &&
+        toolCalls.length < config.toolBudget &&
+        owedAReply()
+      ) {
+        toldRefused = true;
+        messages.push({ role: 'assistant', text: res.text ?? JSON.stringify(res.output), toolUses: [] });
+        messages.push({
+          role: 'user',
+          text: `Your reply was refused, so nothing was sent and the customer is still waiting: ${refusedSend.refused}. Stage a reply that meets that with send_message (where it says to move the case to ready, call transition first), or hand it to a person with flag_human if it is theirs.`,
+        });
+        continue;
+      }
       if (
         res.output.outcome === 'replied' &&
         !ctx.state.reply &&

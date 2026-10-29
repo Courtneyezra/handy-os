@@ -179,6 +179,12 @@ export interface DeskHooks {
   >;
   /** `proposal`: the send a `send_proposed` item holds for Ben to approve. */
   hold(kind: HeldKind, why: string, onTop?: boolean, proposal?: SendProposal): void;
+  /**
+   * Puts the lead's flag on Ben's desk as a card that holds nothing, beside a reply that went (the
+   * `lead_flag` reason: "without stopping the conversation"). Resolves false when no card could be
+   * raised, and the flag is held instead. Absent, every flag is held.
+   */
+  card?(why: string): Promise<boolean>;
   log(line: string): void;
 }
 
@@ -369,6 +375,23 @@ async function confirmedSameAddress(
   if (!rec.ok) hooks.log(`lead agent: the same-address confirmation was not written (${rec.reason})`);
 }
 
+/**
+ * A flag the lead raised beside its reply rather than in place of it: a question for Ben, or a
+ * business question with no knowledge-gaps list to put it on. A request the customer made of Ben or
+ * a photo to review is held as before.
+ */
+const flagBeside = (effect: LeadEffect): effect is Extract<LeadEffect, { kind: 'flag_human' }> =>
+  effect.kind === 'flag_human' &&
+  (effect.reason === 'question_for_ben' ||
+    effect.reason === 'other' ||
+    effect.reason === 'fact_not_approved');
+
+/**
+ * The lead's turn, with its flags settled once the reply's fate is known: beside a reply that went, a
+ * flag is a card on Ben's desk that holds nothing, so the conversation carries on (the `lead_flag`
+ * reason; ruling 254's "notify Ben, no hold" for gas beside other work, golden 120); with no reply
+ * gone, it is held, so the customer's turn waits with Ben.
+ */
 export async function leadDeskTurn(
   file: CaseFile,
   turn: Turn,
@@ -376,6 +399,26 @@ export async function leadDeskTurn(
   lead: LeadDeskDeps,
   hooks: DeskHooks,
   trigger: LeadTrigger = 'inbound',
+): Promise<LeadDeskOutcome> {
+  const flags: string[] = [];
+  const outcome = await leadTurn(file, turn, party, lead, hooks, trigger, flags);
+  let held = outcome.held;
+  for (const why of flags) {
+    if (outcome.sent && hooks.card && (await hooks.card(why))) continue;
+    hooks.hold('lead_flag', why);
+    held = true;
+  }
+  return { ...outcome, held };
+}
+
+async function leadTurn(
+  file: CaseFile,
+  turn: Turn,
+  party: Party,
+  lead: LeadDeskDeps,
+  hooks: DeskHooks,
+  trigger: LeadTrigger,
+  flags: string[],
 ): Promise<LeadDeskOutcome> {
   const scopedAt = file.benMarkedScoped?.at;
   const factsSince = file.facts.length;
@@ -580,6 +623,10 @@ export async function leadDeskTurn(
     let held = false;
     for (const effect of r.effects) {
       if (gaps.has(effect)) continue;
+      if (flagBeside(effect)) {
+        flags.push(`${effect.reason}: ${effect.note}`);
+        continue;
+      }
       if (effect.kind === 'transition' && effect.to === 'ready')
         await lead.ports(file, c).transitionStage?.('scoping');
       if (effect.kind === 'transition' && effect.to === 'not_serviceable' && effect.autonomy === 'auto') {

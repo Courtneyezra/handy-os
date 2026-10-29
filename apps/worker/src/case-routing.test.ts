@@ -349,6 +349,49 @@ describe('routing a message to a case', () => {
     ).toEqual([{ kind: 'escalation', reason: 'urgent' }]);
   });
 
+  it.each([
+    'The radiator valve is dripping slowly, got a towel under it',
+    'The fence panels are broken. The panels are laid flat',
+  ])('scopes positively contained work without an urgent card: %s', async (text) => {
+    const phone = mobile();
+    const arrived = await writesIn(phone, text);
+    await workDeskQueue(t.db, business, worker(models(() => reading({ urgency: 'urgent' }))));
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    const [decision] = await decisionsOn(stored.file.id);
+    expect(decision!.payload.arguments).toMatchObject({ urgency: 'none' });
+    expect(stored.file.held).toEqual([]);
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(cards.filter((e) => e.conversationId === arrived.conversationId && e.reason === 'urgent')).toEqual(
+      [],
+    );
+  });
+
+  it.each([
+    ["The tap is leaking heavily and I can't turn it off", 'urgent'],
+    ['The radiator drips nonstop and we are unable to turn it off', 'urgent'],
+    ['Two fence panels came down in the wind last night', 'emergency'],
+  ] as const)('preserves the hazard reading and Ben card: %s', async (text, urgency) => {
+    const phone = mobile();
+    const arrived = await writesIn(phone, text);
+    await workDeskQueue(t.db, business, worker(models(() => reading({ urgency }))));
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    const [decision] = await decisionsOn(stored.file.id);
+    expect(decision!.payload.arguments).toMatchObject({ urgency });
+    if (text.includes('unable to')) {
+      expect(stored.file.held).toEqual([]);
+      expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    }
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(cards.filter((e) => e.conversationId === arrived.conversationId)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: 'escalation', reason: 'urgent' })]),
+    );
+    if (text.includes('unable to'))
+      expect(
+        cards.find((e) => e.conversationId === arrived.conversationId && e.reason === 'urgent')?.context,
+      ).toMatchObject({ modelUrgency: urgency });
+  });
+
   it('a safety emergency gets the fixed safety line, with the gas emergency number, the push to ring us, and Ben’s card', async () => {
     const phone = mobile();
     const client = models();
@@ -388,7 +431,7 @@ describe('routing a message to a case', () => {
     expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
   });
 
-  it('scopes an isolated electrical damage update despite an emergency model reading, keeping the urgent card without a hold', async () => {
+  it('scopes a contained electrical damage update without a new urgent card', async () => {
     const phone = mobile();
     const client = models(() => reading({ urgency: 'emergency' }));
     const arrived = await writesIn(phone, 'There is a burning smell from the socket in the kitchen');

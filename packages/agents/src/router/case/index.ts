@@ -53,6 +53,7 @@ import {
   ownCaseContinuation,
   isolatedElectricalFollowup,
   scopingContinuation,
+  containedDrip,
   wantedSoon,
   type CaseBelts,
 } from './belts';
@@ -233,8 +234,16 @@ async function readRoute(
       ? 'unclear'
       : read;
   const customer = CUSTOMER_INTENTS.has(intent);
+  const urgentUnsaid =
+    reading?.urgency === 'urgent' &&
+    containedDrip(input.text) &&
+    !belts.urgency &&
+    !belts.safety &&
+    !wantedSoon(input.text) &&
+    !emergencyCallNeeded(input.text);
   // Lower only identified ordinary damage; fresh danger still raises through the belts below.
   const readUrgency =
+    urgentUnsaid ||
     isolatedElectricalFollowup(input.text, input.openCases) ||
     (reading?.urgency === 'urgent' && ordinaryFenceDamage(input.text, reading.entities.location))
       ? 'none'
@@ -376,7 +385,7 @@ async function readRoute(
   });
   // Work wanted asap is urgent on the record, so Ben gets the card that holds nothing (ruling 278),
   // and only there: it is attached, escalated and answered as the words would be without it.
-  const recorded = customer && urgency === 'none' && wantedSoon(input.text) ? 'urgent' : urgency;
+  const recorded = higherUrgency(urgency, customer && wantedSoon(input.text) ? 'urgent' : 'none');
   return {
     intent: routed,
     caseId: attached.caseId,

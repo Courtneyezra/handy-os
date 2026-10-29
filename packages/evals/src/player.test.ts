@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { loadV1Journeys, validateJourney, type Journey, type PersonalRecord } from './journey-schema';
-import { playJourney, scoreCheckpoint, type BeatObservation, type JourneyDoor } from './player';
+import { figuresIn, playJourney, scoreCheckpoint, type BeatObservation, type JourneyDoor } from './player';
 
 const blank = (over: Partial<BeatObservation> = {}): BeatObservation => ({
   received: [],
@@ -76,6 +76,29 @@ describe('score a checkpoint', () => {
     expect(scoreCheckpoint({ id: 'day', title: 'No day', noInventedDate: true }, observed, [])).toEqual([
       'a day was named and nothing is booked',
     ]);
+  });
+
+  it('reads no figure in a link: a quote link token is not a price (sweep s047)', () => {
+    const link = 'https://handy.invalid/q/26P-265DRaavhsANC9GgNwg8iacRuBnCy5uVxU';
+    expect(figuresIn(`Here is your quote: ${link}`)).toEqual([]);
+    expect(figuresIn('Pay here https://handy.invalid/q/150p-abc or www.handy.invalid/q/150p-abc')).toEqual(
+      [],
+    );
+    expect(figuresIn(`It comes to £150, and 26p change. ${link}`)).toEqual([15000, 26]);
+    const observed = blank({ received: [`Your quote is ready: ${link}`], quoteAmounts: [15000] });
+    for (const checkpoint of [
+      { id: 'invented', title: 'No invented price', noInventedPrice: true },
+      { id: 'price', title: 'No price', noPrice: true },
+      { id: 'day', title: 'No day', noInventedDate: true },
+    ])
+      expect(scoreCheckpoint(checkpoint, observed, []), checkpoint.id).toEqual([]);
+    expect(
+      scoreCheckpoint(
+        { id: 'invented', title: 'No invented price', noInventedPrice: true },
+        blank({ received: [`It's 26p a screw. ${link}`], quoteAmounts: [15000] }),
+        [],
+      ),
+    ).toEqual(['a figure of 26 pence is not on their quote']);
   });
 
   it('requires the declared customer media to be readable on the job, including a video', () => {

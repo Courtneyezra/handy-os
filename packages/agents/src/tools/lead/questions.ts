@@ -16,7 +16,7 @@
  *
  * Pure: it reads the case and nothing else.
  */
-import { contentWords, isQuestion, sentencesOf } from '@handy-os/desk';
+import { contentWords, sentencesOf } from '@handy-os/desk';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import type { LeadCase } from './types';
 
@@ -72,8 +72,9 @@ export function sameAsk(a: string, b: string, job: string): boolean {
   return matchingWords(x.item, y.item);
 }
 
-const RE_COMPOUND_ASK =
-  /\b(?:and|or|but)\b|[,;]\s*(?:will|would|is|are|do|does|have|has|can|could|what|when|where|who|how)\b/i;
+const QUESTION_START =
+  '(?:do|does|did|is|are|was|were|am|have|has|had|can|could|will|would|shall|should|may|might|must|what|when|where|which|who|whom|whose|why|how)\\b';
+const RE_COMPOUND_ASK = new RegExp(`\\b(?:and|or|but)\\b|[,;]\\s*${QUESTION_START}`, 'i');
 
 /** Whether a question asks only whether the job list is complete, with no other ask after it. */
 function onlyJobListAsk(question: string): boolean {
@@ -89,8 +90,7 @@ function onlyJobListAsk(question: string): boolean {
 }
 
 /** Where a second question is joined on by "and": "Is it just the one door, and is it an internal door?". */
-const RE_SECOND_ASK =
-  /,?\s+and\s+(?=(?:is|are|was|were|do|does|did|will|would|can|could|have|has|should)\s+(?:it|they|there|the|that|this|these|those|you|he|she)\b|(?:what|when|where|which|who|how)\b)/i;
+const RE_SECOND_ASK = new RegExp(`,?\\s+and\\s+(?=${QUESTION_START})`, 'i');
 
 /**
  * A question as the parts it asks, each its own question: a customer who answers one part of
@@ -110,6 +110,20 @@ export function askParts(question: string): string[] {
   });
 }
 
+const RE_CLOSING_LINE =
+  /^(?:any (?:other )?questions?\b|(?:just )?(?:let us know|give us a shout|shout) if\b|(?:is|does) (?:that|this) (?:all )?(?:ok|okay|alright|all right|sound (?:ok|okay|good|alright|all right)|help|work for you)\b|(?:sound|all) (?:ok|okay|good)\b)/i;
+
+function questionSentence(text: string): boolean {
+  return text.trimEnd().endsWith('?');
+}
+
+export function questionParts(text: string): string[] {
+  return sentencesOf(text)
+    .filter(questionSentence)
+    .flatMap(askParts)
+    .filter((part) => !RE_CLOSING_LINE.test(part.trim()));
+}
+
 /**
  * A reminded question with a later customer reply needs no further ask, and once the one question
  * after the postcode has its reply (`afterPostcodeAnswered`, ruling 268) neither does any question
@@ -125,7 +139,7 @@ const letGo = (q: OpenQuestion, thread: LeadCase['thread'], afterPostcodeAnswere
  */
 export function openQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
-  isInvitation: (q: string) => boolean,
+  isInvitation: (q: string, message: number) => boolean,
   afterPostcodeAnswered = false,
 ): OpenQuestion[] {
   return askedQuestionsOf(c, isInvitation).filter((q) => !letGo(q, c.thread, afterPostcodeAnswered));
@@ -134,7 +148,7 @@ export function openQuestionsOf(
 /** Questions awaiting settlement from a later reply, which may supply the answer (`letGo`). */
 export function letGoQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
-  isInvitation: (q: string) => boolean,
+  isInvitation: (q: string, message: number) => boolean,
   afterPostcodeAnswered = false,
 ): OpenQuestion[] {
   return askedQuestionsOf(c, isInvitation).filter((q) => letGo(q, c.thread, afterPostcodeAnswered));
@@ -142,7 +156,7 @@ export function letGoQuestionsOf(
 
 function askedQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
-  isInvitation: (q: string) => boolean,
+  isInvitation: (q: string, message: number) => boolean,
 ): OpenQuestion[] {
   const settled = new Set(c.settledQuestions ?? []);
   const job = String(c.brief.fields.job_type?.value ?? '');
@@ -150,10 +164,10 @@ function askedQuestionsOf(
   for (const m of c.thread) {
     if (m.from !== 'agent') continue;
     sentencesOf(m.text)
-      .filter((s) => isQuestion(s) && !isInvitation(s))
+      .filter(questionSentence)
       .forEach((sentence, i) => {
         askParts(sentence).forEach((text, part) => {
-          if (onlyJobListAsk(text)) return;
+          if (!questionParts(text).length || onlyJobListAsk(text) || isInvitation(text, m.n)) return;
           const again = open.find((q) => sameAsk(text, q.text, job));
           if (again) {
             again.asked++;

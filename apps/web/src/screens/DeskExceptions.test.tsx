@@ -46,6 +46,23 @@ const cards = () => {
 const part = (card: HTMLElement, term: string) => within(card).getByText(term).closest('div')!;
 
 describe('the exceptions queue', () => {
+  it('shows the lead flag notes on their card', async () => {
+    const notes = ['Approve dropping the boiler service', 'Decide whether we should refer the gas work'];
+    const item: ExceptionItem = {
+      ...held,
+      id: 'lead_flag:turn-1',
+      reason: 'lead_flag',
+      leadFlagNotes: notes,
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    expect(await screen.findByText(notes[0]!)).toBeVisible();
+    const [card] = cards();
+    expect(within(card!).getByText(notes[1]!)).toBeVisible();
+    expect(
+      within(card!).getByText('Nothing is held: the desk carries on with the conversation.'),
+    ).toBeVisible();
+  });
+
   it('shows a lead’s enquiry and places its call before a job exists', async () => {
     const conversationId = '10000000-0000-4000-8000-000000000001';
     const firstTurnId = '10000000-0000-4000-8000-000000000002';

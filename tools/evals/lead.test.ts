@@ -24,7 +24,8 @@ type Call = { name: string; input: Record<string, unknown> };
 /** A model that makes these calls on its first round, then closes. */
 const scripted = (calls: Call[], declined = false) =>
   new FakeModelClient({
-    lead: ({ messages }) => (messages?.at(-1)?.role === 'tool_results' ? final(declined) : { tools: calls }),
+    lead: ({ messages }) =>
+      messages?.some((m) => m.role === 'tool_results') ? final(declined) : { tools: calls },
   });
 
 function fixture<S extends SuiteName>(suite: S, id: string) {

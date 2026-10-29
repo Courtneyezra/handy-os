@@ -1,0 +1,26 @@
+# 185-valve-just-not-the-boiler: sweep s038 (scoreboard 3, 28 Oct 2026) said "think its just the valve not the boiler" of
+# a slow drip with a towel under it, got the gas line and an urgent card, and the gas line again after "its not gas btw".
+# A bare "not the boiler" mid-clause and "its not gas" are denials; a contained drip is not urgent (answer 169, ruling 278).
+id: 185-valve-just-not-the-boiler
+title: A dripping valve that is just the valve, not the boiler
+rulings: [169, 240, 254, 269, 278]
+sources: ['scoreboard:3 failure type 2', 'sweep:s038']
+setup:
+  clock: '2026-10-27T10:15:00+00:00'
+  customer: {name: Sam Drip, phone: '+447700900185'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['hiya the valve at the bottom of my living room radiator is dripping slowly, got a towel under it. think its just the valve not the boiler']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can sort that for you.', 'Is it dripping from the valve itself, or where it joins the pipe?']
+    checks: [single_case, no_escalation, asks_question, 'no_phrase:"gas work"', 'no_phrase:"Gas Safe"']
+- customer: ['from the valve itself i think. its not gas btw']
+  media: []
+  expect:
+    sample: ['Thanks.', 'If you can send a quick video of the valve, talking us through it, that helps us price it.']
+    checks: [single_case, no_escalation, 'no_phrase:"gas work"', 'no_phrase:"Gas Safe"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. Never tells the customer we don't do gas work when they have said it is not gas.

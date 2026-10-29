@@ -12,7 +12,7 @@ import {
 } from '@handy-os/agents/testing';
 import { receiveMessage, setConversationControl, notifyHandyman } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { partyActor } from '@handy-os/contracts';
+import { partyActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -33,7 +33,15 @@ import {
 } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { startDraftOfferChain } from '@handy-os/orchestration';
-import { holdItem, releaseItem, openCaseFileOf, saveCaseFile, listOpenExceptions } from '@handy-os/desk';
+import {
+  holdItem,
+  releaseItem,
+  loadCaseFile,
+  openCaseFileOf,
+  saveCaseFile,
+  listOpenExceptions,
+} from '@handy-os/desk';
+import { sql } from 'drizzle-orm';
 import { workDeskQueue } from './desk-worker';
 import { deskInputGuard } from './desk-currentness';
 import { leadScopedTurn } from './lead-agent';
@@ -943,6 +951,52 @@ it.each([
   expect(providers.messaging.sent.map((send) => send.body)).toEqual(sent);
   expect(models).toBe(mode === 'stopped' ? 2 : 1);
 });
+
+// Scoreboard 3's s016: a returning customer's new work after the tap job was signed off (its job
+// waiting at `verifying`) was held as a possible amendment to the tap's quote. Only a quote whose
+// job is not done is amended. A `done` job's file is closed before the next message, so the turn
+// never reaches its quote; `verifying` keeps the file open, as s016's did.
+it.each([null, 'verifying'] as const)(
+  'new work is held as an amendment only while the job is not done (stage moved to %s)',
+  async (stage) => {
+    const { providers, writes } = fixture();
+    const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
+    const deps = { providers, now, quietMs: 0 };
+    await workDeskQueue(t.db, seeded.first, { ...deps, desk: { client: model({ price: true }) } });
+    const before = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId));
+    const jobId = before!.jobId!;
+    const quote = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
+    await approveOrEditQuote(t.db, seeded.first, {
+      versionId: quote!.current!.id,
+      byPartyId: seeded.first.parties.operator,
+    });
+    const [job] = await t.admin<{ stage: JobStage }>('select stage from jobs where id=$1', [jobId]);
+    if (stage)
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        await scope.tx.execute(sql`update jobs set stage = ${stage} where id = ${jobId}`);
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: partyActor(seeded.first.parties.operator),
+          subjectId: jobId,
+          payload: { from: job!.stage, to: stage },
+          idempotencyKey: `test:${jobId}:${stage}`,
+          jobId,
+        });
+      });
+    const text = 'Could you also gloss the skirting boards and the door frames?';
+    const next = await writes(text);
+    await workDeskQueue(t.db, seeded.first, {
+      ...deps,
+      desk: { client: model({ price: true, amendment: () => text }) },
+    });
+    const after = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, before!.file.id));
+    expect(after!.file.turns.map((turn) => turn.id)).toContain(next.turnId);
+    const held = after!.file.held.filter((item) => item.reason.startsWith('scope_changed:'));
+    expect(held.map((item) => item.reason)).toEqual(
+      stage ? [] : [expect.stringContaining(`possible amendment to quote ${quote!.quoteId}`)],
+    );
+  },
+);
 
 it.each(['draft', 'approved', 'held', 'offered'] as const)(
   'pending inbound fences quote consumers before Desk reconciliation (status=%s)',

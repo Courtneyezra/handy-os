@@ -543,6 +543,20 @@ describe('route', () => {
     );
     expect(r4.belts.regulated).toBeNull();
     expect(r4.exceptions).not.toContain('regulated');
+    // Scoreboard 3's s038: a bare "not the boiler" mid-clause, and "its not gas btw" on a later turn.
+    for (const words of [
+      'think its just the valve not the boiler',
+      'its not gas btw just the valve dripping',
+    ]) {
+      const later = fixture(words);
+      const r = await route(
+        later,
+        later.turns[0]!,
+        new FakeModelClient({ router: () => reading({ ...asks('regulated_work'), exception: 'regulated' }) }),
+      );
+      expect(r.belts.regulated, words).toBeNull();
+      expect(r.exceptions, words).not.toContain('regulated');
+    }
     const stated = fixture('Not the boiler, but the gas hob will not light either');
     const r5 = await route(
       stated,

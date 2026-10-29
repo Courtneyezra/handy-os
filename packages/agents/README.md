@@ -157,7 +157,9 @@ uncertain communication reading needs review and whether the rest of the turn pr
 [production queue checks](../../apps/worker/src/desk-currentness.test.ts) retain mixed request sources,
 review ownership and approved quote records through a later turn. Existing opt-out holds require human
 review; a later channel preference never releases them automatically.
-Recognized full-source amendment evidence triggers review even when the router
+Once the handyman has signed off the work (`verifying`, `done` or `closed`), new work opens a new
+case rather than amending that job's quote. For an amendable job, recognized full-source amendment
+evidence triggers review even when the router
 omits its hint; uncertainty is read from the full source rather than the model's excerpt. A quantity
 contrast can also match the old quantity and noun phrase on a current quoted line. The worker supplies
 only those line titles for comparison, without exposing a quote-reading model tool.
@@ -304,6 +306,11 @@ below names the test or journey that proves it.
   ladder's launch level; every other move a person's or a payment's. A turn keeps the final value and evidence for each fact key, however many brief updates repeat it. Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts), [`questions.test.ts`](src/tools/lead/questions.test.ts)
   and the bench transcripts in [`desk-turn.test.ts`](src/turn/desk-turn.test.ts).
+  Question counting uses the shared `questionParts` helper: only sentences ending in `?` count.
+  Within one sentence, only “and” followed by an auxiliary, modal or wh-word splits asks; “or”
+  stays whole. Closing lines and call invitations do not consume the job-detail allowance or block
+  readiness. The same classification applies to sent history. Proved through the public tool paths
+  in [`tools.test.ts`](src/tools/lead/tools.test.ts).
   A quote promise requires a successful move to `ready` on that turn. After drafting, the
   worker's coverage port uses the existing matcher's eligibility (area, skill, engagement and
   capacity). If nobody is eligible, the draft is held for Ben and the reply says the desk will
@@ -354,6 +361,8 @@ below names the test or journey that proves it.
   a refusal it made (`declined`) is kept. A call the model already made on the turn, word for word,
   with nothing done since is refused before it runs, with what to do next. An empty
   `update_brief` is acknowledged without recording anything so the model can finish its reply.
+  A closing answer after a refused send, with no staged reply or human handoff, gets one reminder
+  to stage a compliant reply or flag Ben while tool budget remains.
   Proved by [`loop.test.ts`](src/turn/loop.test.ts).
 - **Side intents** inside a turn: a business question from the knowledge base (below), a price
   question with no figure, availability
@@ -389,6 +398,10 @@ below names the test or journey that proves it.
   Unanswered questions follow the [product message policy](../../README.md#notification-and-message-tone);
   `flag_human` with `fact_not_approved` records the draft through
   [`recordKnowledgeGap`](../desk/README.md#the-knowledge-base) without holding the conversation.
+  `question_for_ben` and `other` beside a reply that went are a `lead_flag` card on Ben's desk
+  that holds nothing (`leadFlagCard`); with no reply gone, or no card raised, they are held. A
+  placeholder note, or one naming the desk's own next step (asking for the postcode or a video), is
+  refused.
 
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;
@@ -603,15 +616,20 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Structural danger described as leaning over, about to fall or collapse, or going to come down
   raises both safety and emergency urgency in code; the outcome table covers a leaning wall,
   collapsing fence and falling chimney.
-  One rule lowers, by one step: an `urgent` reading of ordinary fence damage is held at `none` in
+  Three rules lower only when containment is stated positively and every clause describes the
+  ordinary job or its containment; an inability to stop it, a person at risk, or any unrecognized
+  clause preserves the model reading. A dripping valve with a towel or bucket under it can be
+  `none`, so it raises no ruling 278 card
+  (scoreboard 3). Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), "a model
+  urgent stands only where the words agree".
+  And an `urgent` reading of ordinary fence damage is held at `none` in
   code (`ordinaryFenceDamage`; ruling 256 limits "cannot secure the home" to a door, lock or
-  window). The matcher must recognize at least one fence damage or repair/replacement clause.
+  window). The matcher must recognize a fence damage or repair/replacement clause and explicit containment.
   Every other clause must match a recognized fence clause, a follow-up repair/replacement request
   after a fence clause, a greeting, thanks, a UK postcode (full or outward code), or the model
   reading's location entity, ignoring case and surrounding spaces. Any unrecognized clause preserves
   the model reading. A second guard excludes danger, blocked access, roads, vehicles, escaping
-  animals, break-ins and other urgent jobs; an emergency reading is never lowered and an urgency
-  belt on the same words still raises. Proved by
+  animals, break-ins and other urgent jobs; an urgency belt on the same words still raises. Proved by
   [`case-router.test.ts`](src/router/case/case-router.test.ts), "ordinary fence damage holds an
   urgent reading at none".
   A greeting and nothing else ("Hi", "Hello there!", "Good morning 👋", with no photo) on WhatsApp
@@ -778,8 +796,8 @@ singleton corrections do, including a return to an earlier value.
 Draft eligibility requires a confirmed job, its type and full postcode, and a current ready
 assessment with no material unknowns, nonempty task lines and bounded times at medium or high
 confidence. Postcode directory misses do not change the scope assessment: the worker checks
-placement for contractor matching, and unplaced priced work goes to Ben's unassigned queue
-([deployment guide](../../docs/deploy.md)).
+placement for contractor matching. The [deployment guide](../../docs/deploy.md) owns directory
+configuration and the timing of Ben's unassigned card.
 
 The assessment is an internal, erasable case-file fact, bound to the scope fact ids. Both a new
 turn and the quiet clock require a current assessment before invoking the existing quote drafter.
