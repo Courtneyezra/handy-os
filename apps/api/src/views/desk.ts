@@ -10,6 +10,7 @@ import { inboundDocumentIds, readHeldTurn, whichJobHolds } from '@handy-os/comms
 import {
   ENVELOPE_BREACH_KINDS,
   EXCEPTION_URGENCY,
+  exceptionKey,
   isUuid,
   ROLES,
   roleGrants,
@@ -32,6 +33,8 @@ import {
   readRefundLimit,
   refundedOnJob,
   WHICH_JOB_QUESTION_START,
+  upgradeCaseFile,
+  type CaseFile,
   type OpenException,
 } from '@handy-os/desk';
 import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -103,6 +106,34 @@ async function conversationCustomers(
 /** Open rows of the exceptions table, as the cards Ben's screen reads. */
 export const storedExceptions: ExceptionSource = async (scope) => {
   const open = await listOpenExceptions(scope);
+  const leadFlags = open.filter((row) => row.kind === 'held' && row.reason === 'lead_flag');
+  const flagConversations = leadFlags.flatMap((row) => (row.conversationId ? [row.conversationId] : []));
+  const flagFiles = flagConversations.length
+    ? await scope.tx
+        .select()
+        .from(schema.caseFiles)
+        .where(
+          and(
+            eq(schema.caseFiles.businessId, scope.businessId),
+            inArray(schema.caseFiles.conversationId, flagConversations),
+            isNull(schema.caseFiles.redactedAt),
+          ),
+        )
+    : [];
+  const leadFlagNotes = new Map<string, string[]>();
+  for (const row of leadFlags) {
+    const notes = flagFiles
+      .filter((file) => file.conversationId === row.conversationId)
+      .flatMap((file) => upgradeCaseFile(file.record as unknown as CaseFile).facts)
+      .filter(
+        (fact) =>
+          fact.key === 'ben_notified:lead_flag' &&
+          fact.source.kind === 'thread' &&
+          exceptionKey.leadFlag(fact.source.turnId) === row.key,
+      )
+      .map((fact) => fact.value);
+    if (notes.length) leadFlagNotes.set(row.key, notes);
+  }
   const recoveries = new Map<string, Awaited<ReturnType<typeof readCommunicationRecovery>>>();
   for (const row of open)
     if (row.kind === 'held' && row.context.recovery) {
@@ -289,6 +320,7 @@ export const storedExceptions: ExceptionSource = async (scope) => {
             ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
             ...(visits.get(item.id) ? { visit: visits.get(item.id) } : {}),
+            ...(leadFlagNotes.has(item.id) ? { leadFlagNotes: leadFlagNotes.get(item.id) } : {}),
           }
         : item,
     );

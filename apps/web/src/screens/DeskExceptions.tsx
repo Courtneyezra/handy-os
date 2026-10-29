@@ -482,7 +482,14 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         };
       if (item.reason === 'lead_flag')
         return {
-          happened: <p>The desk put a question on your list beside its reply to the customer.</p>,
+          happened: (
+            <div>
+              <p>The desk put a question on your list beside its reply to the customer.</p>
+              {item.leadFlagNotes?.map((note, index) => (
+                <p key={index}>{note}</p>
+              ))}
+            </div>
+          ),
           stopped: 'Nothing is held: the desk carries on with the conversation.',
           options: [
             'Read the conversation for what the customer asked that needs you',
