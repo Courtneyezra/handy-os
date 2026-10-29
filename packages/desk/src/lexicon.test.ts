@@ -9,6 +9,7 @@ import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import {
   isUnsureStopReply,
   angerMatch,
+  angerAtUsMatch,
   bannedWordMatch,
   bareQuoteRequest,
   comesBackMatch,
@@ -319,6 +320,30 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'Are you insured?',
     ])
       expect(complaintMatch(text), text).toBeNull();
+  });
+  it.each([
+    'you',
+    'your service',
+    'Handy',
+    'the handyman',
+    'Ben',
+    'our work',
+    'the quote',
+    'the price',
+    'the visit',
+    'the service',
+  ])('recognizes anger explicitly directed at %s', (target) => {
+    expect(angerAtUsMatch(`I'm furious with ${target}`)).not.toBeNull();
+  });
+  it.each([
+    "I'm furious with my landlord; can you fit a shelf?",
+    "I'm furious; can you fit a shelf?",
+    "I'm furious, can you fit a shelf?",
+    "I'm furious with my landlord, your shelf needs fitting",
+    "I'm furious but not at you",
+  ])('keeps unclear or external anger non-stopping: %s', (text) => {
+    expect(angerMatch(text)).not.toBeNull();
+    expect(angerAtUsMatch(text)).toBeNull();
   });
   it("a refund is money back asked for, not a deposit's terms", () => {
     for (const text of [

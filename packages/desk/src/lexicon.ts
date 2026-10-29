@@ -241,6 +241,26 @@ export function angerMatch(text: string): string | null {
   return m ? m[0] : null;
 }
 
+export function angerAtUsMatch(text: string): string | null {
+  const target = String.raw`(?:you|your|Handy|Ben|(?:the |our )?handyman|our work|(?:the|our|your) (?:quote|price|visit|service))\b`;
+  const after = new RegExp(String.raw`^[\s,:-]*(?:(?:with|at|about|over|by)\s+)?${target}`, 'i');
+  const before = new RegExp(
+    String.raw`\b${target}(?:\s+(?:work|man|handyman|quote|price|visit|service))?\s+(?:(?:is|are|was|were|makes? me|made me|has made me|is making me)\s+)?$`,
+    'i',
+  );
+  for (const clause of text.split(/[.!?;\n]+|\bbut\b/i)) {
+    for (const match of clause.matchAll(new RegExp(RE_ANGER, 'gi'))) {
+      if (
+        after.test(clause.slice(match.index + match[0].length)) ||
+        before.test(clause.slice(0, match.index)) ||
+        new RegExp(String.raw`^${target}`, 'i').test(match[0])
+      )
+        return match[0];
+    }
+  }
+  return null;
+}
+
 /**
  * Stress the customer says they are under (answer 238's "stress sentiment"): stressed, anxious,
  * panicking, desperate, at their wits' end, worried sick, can't cope, a nightmare they are living.

@@ -80,7 +80,7 @@ import {
   askedAgain,
   askedPart,
   asksForCall,
-  angerMatch,
+  angerAtUsMatch,
   breakInAdvice,
   sentencesOf,
   isQuestion,
@@ -1559,7 +1559,7 @@ export class Desk implements DeskLike {
 
     // Gas is answered, never held (rulings 240, 254): the router reads gas words as safety, but with
     // no emergency in them Ben's fixed gas line goes and he is told, as a notification.
-    const owned = angerMatch(turn.body)
+    const owned = angerAtUsMatch(turn.body)
       ? 'anger'
       : classifiedRoute?.exceptions.find((reason) => ['abuse', 'minor', 'identity'].includes(reason));
 
