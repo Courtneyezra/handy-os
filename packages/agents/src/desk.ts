@@ -163,6 +163,7 @@ import {
   regulatedWithoutLine,
   render,
   repeatedSentences,
+  turnsDownGasWork,
   replyAsksWhere,
   emergencyDelivery,
   runGuards,
@@ -4282,6 +4283,12 @@ export class Desk implements DeskLike {
       ctx?.gasLine,
     ]) {
       if (!attachment) continue;
+      // Ben's gas line says it once: a sentence of the lead's own turning the gas down goes (golden 120).
+      if (
+        attachment === ctx?.gasLine &&
+        !input.bubbles.some((bubble) => bubble.text.includes(attachment.text))
+      )
+        input = { ...input, bubbles: withoutOwnGasRefusal(input.bubbles) };
       if (!input.bubbles.some((bubble) => bubble.text.includes(attachment.text)))
         input = { ...input, bubbles: [...input.bubbles, { text: attachment.text, gapMs: 0 }] };
       if (!input.lines.some((line) => line.kind === attachment.kind && line.text === attachment.text))
@@ -5384,6 +5391,17 @@ function pricePressedOnUnknownJob(file: CaseFile, turn: Turn, route: Route | nul
     (t) => t.direction === 'outbound' && t.id !== turn.id && /\?/.test(t.body),
   ).length;
   return asked >= 2;
+}
+
+/** The reply's bubbles less the sentences of its own that turn the gas work down, before Ben's gas line goes after them. */
+function withoutOwnGasRefusal(bubbles: RenderedBubble[]): RenderedBubble[] {
+  return bubbles
+    .map((bubble) => {
+      const sentences = sentencesOf(bubble.text);
+      const kept = sentences.filter((sentence) => !turnsDownGasWork(sentence));
+      return kept.length === sentences.length ? bubble : { ...bubble, text: kept.join(' ') };
+    })
+    .filter((bubble) => bubble.text.trim());
 }
 
 /**

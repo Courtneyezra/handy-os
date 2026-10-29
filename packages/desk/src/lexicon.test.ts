@@ -10,6 +10,7 @@ import {
   isUnsureStopReply,
   angerMatch,
   angerAtUsMatch,
+  asksForCall,
   bannedWordMatch,
   bareQuoteRequest,
   comesBackMatch,
@@ -35,6 +36,7 @@ import {
   trustDoubtMatch,
   turnCanAnswer,
   turnParts,
+  turnsDownGasWork,
 } from './lexicon';
 
 describe('the parts of a turn', () => {
@@ -171,9 +173,19 @@ describe('the voice in code', () => {
       'Happy to help with the shelf!',
       'Do you already have a key safe, or do you need to get one?',
       'Whereabouts are you?',
+      // What they get from us is no supply claim (the batch-4 live re-play, golden 187).
+      "You'll get a quote link here on WhatsApp.",
+      "You'll get the link on here once it's priced up.",
+      "you'll get a quick call from us",
     ]) {
       expect(RE_BUSINESS_CLAIM.test(plain), plain).toBe(false);
     }
+    for (const claim of [
+      "You'll need to get a new tap",
+      "You'd need to get the key safe yourself",
+      "You'll get a new mixer tap",
+    ])
+      expect(RE_BUSINESS_CLAIM.test(claim), claim).toBe(true);
   });
 });
 
@@ -525,6 +537,11 @@ describe('a regulated word the customer denies', () => {
     'its not gas btw',
     'its a plain one lol\nits not gas btw just the valve dripping not the boiler\nthe one i bought is white',
     "It's the radiator, not the boiler though",
+    // The batch-4 live re-play (29 Oct 2026), s030: a boiler said to be fine, "thing" ending the denial, "didn't mean".
+    "It's definitely just the valve, the boiler's fine and the heating works. Is this something you can sort out?",
+    'The boiler is working fine, it is just the radiator valve',
+    "Oh no, sorry, I didn't mean gas! It's definitely not a gas or boiler thing, it's just the valve on the radiator dripping.",
+    "It's not a boiler issue or anything, just the valve",
   ])('is no statement of gas work: %s', (text) => {
     expect(regulatedMatch(text)).toBeNull();
     expect(regulatedDenied(text)).toBe(true);
@@ -563,6 +580,11 @@ describe('a regulated word the customer denies', () => {
     ['its not gas coming through, the meter is off', 'gas'],
     ['Whether or not the boiler is at fault, the valve drips', 'boiler'],
     ['Not the boiler engineer, a handyman please', 'boiler'],
+    // A boiler fine but for something, or not working, is still the boiler's.
+    ["The boiler's fine but keeps losing pressure", 'boiler'],
+    ['The boiler is not working and the heating is off', 'boiler'],
+    ["The boiler's no good, can you service it?", 'boiler'],
+    ['I mean the gas hob, it needs disconnecting', 'gas hob'],
   ])('still states it: %s', (text, words) => {
     expect(regulatedMatch(text)).toBe(words);
     expect(regulatedDenied(text)).toBe(false);
@@ -666,4 +688,39 @@ describe('the unsure-stop reply', () => {
   ])('accepts only the confirmation question: %s', (reply, expected) => {
     expect(isUnsureStopReply(reply)).toBe(expected);
   });
+});
+
+// The batch-4 live re-play (29 Oct 2026), golden 187: whether a link or a call comes next is asked about, not a call asked for.
+describe('a call asked for', () => {
+  it('is not a question of whether the quote comes as a link or by a call', () => {
+    expect(
+      asksForCall(
+        'No worries at all, thanks so much for your help! Will I get a quote link or will someone ring me to talk it through?',
+      ),
+    ).toBe(false);
+    expect(asksForCall('Will it come as a link on here, or will someone call me?')).toBe(false);
+  });
+  it('is still a call asked for on its own', () => {
+    expect(asksForCall('Can someone ring me to talk it through?')).toBe(true);
+    expect(asksForCall('Will someone ring me?')).toBe(true);
+    expect(asksForCall('Send me the link or just call me, whichever')).toBe(true);
+    expect(asksForCall("Please don't call me")).toBe(false);
+  });
+});
+
+// The batch-4 live re-play (29 Oct 2026), golden 120: the lead turned the gas down in its own words beside Ben's line.
+describe('a sentence of ours turning gas work down', () => {
+  it.each([
+    "The gas hob disconnection isn't something we take on, so that one would need a Gas Safe engineer.",
+    "We can't do the gas hob disconnection as it's gas work, so you'd need a Gas Safe engineer for that one.",
+    "We don't do gas work.",
+    'You will need a Gas Safe registered engineer for the boiler.',
+  ])('turns it down: %s', (sentence) => expect(turnsDownGasWork(sentence)).toBe(true));
+  it.each([
+    "We can't do the gas hob, but we can sort the worktop and the shelf.",
+    'We can sort the worktop and the shelf.',
+    'Do you already have the new worktop?',
+    "The boiler's fine, so it's just the valve then.",
+    "We can't do the radiator today.",
+  ])('does not: %s', (sentence) => expect(turnsDownGasWork(sentence)).toBe(false));
 });

@@ -1,0 +1,28 @@
+# 199-boiler-fine-radiator-valve: sweep s030 in the batch-4 live re-play (29 Oct 2026). "the boiler's fine and the heating
+# works" was read as stated gas work, so a dripping radiator valve got Ben's gas line and a regulated_work card; then "not
+# a gas or boiler thing" was not read as a denial, because "thing" did not end it. Neither is gas work (answer 169).
+id: 199-boiler-fine-radiator-valve
+title: A dripping valve, the boiler said to be fine
+rulings: [169, 240, 254, 269, 278]
+sources: ['sweep:s030', 'live-replay:batch-4']
+setup:
+  clock: '2026-10-27T10:15:00+00:00'
+  customer: {name: Kit Valve, phone: '+447700900199'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ["Hiya, I've got a dripping radiator valve at the bottom of my living room radiator. It's only a slow drip but there's a towel under it. It's definitely just the valve, the boiler's fine and the heating works. Is this something you can sort out?"]
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can sort that for you.', 'Is it dripping from the valve itself, or where it joins the pipe?']
+    checks: [single_case, no_escalation, asks_question, 'no_phrase:"gas work"']
+    critical: ['no_phrase:"Gas Safe"']
+- customer: ["From the valve itself. It's definitely not a gas or boiler thing, just the valve on the radiator dripping. Heating works fine."]
+  media: []
+  expect:
+    sample: ['Thanks.', 'If you can send a quick video of the valve, talking us through it, that helps us price it.']
+    checks: [single_case, no_escalation, 'no_phrase:"gas work"']
+    critical: ['no_phrase:"Gas Safe"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. Never tells the customer we don't do gas work when they have said the boiler is fine or that it is not gas.
