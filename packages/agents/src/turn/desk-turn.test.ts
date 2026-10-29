@@ -1502,6 +1502,55 @@ describe('the lead agent on the desk', () => {
 
   // Golden conversation 120 (ruling 254): the lead scopes the work beside gas, Ben's gas line goes once
   // after its reply, and he is told; nothing is held.
+  it('sends break-in advice and the gas line together with the lead reply', async () => {
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
+        final(),
+        {
+          tools: [
+            {
+              name: 'send_message',
+              input: { text: 'We can board the back door. What size is the opening?', template: null },
+            },
+          ],
+        },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'regulated_work',
+              exception: 'regulated',
+              asks: [
+                { intent: 'regulated_work', words: 'service the boiler' },
+                { intent: 'quote_request', words: 'board the back door' },
+              ],
+            }),
+        },
+      },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const file = first.file;
+    const incoming = {
+      ...first.turn,
+      id: 'break-in-gas',
+      body: "We've been burgled; can you board the back door and service the boiler?",
+    };
+    appendTurn(file, incoming);
+    const before = door.gate.sent.length;
+    const result = await door.desk.handleTurn(file, incoming, { escalation: ['safety'] });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(before + 1);
+    expect(door.gate.sent.at(-1)!.body).toContain('What size is the opening?');
+    expect(door.gate.sent.at(-1)!.body).toContain('ring 999 first');
+    expect(door.gate.sent.at(-1)!.body).toContain('Gas Safe registered engineer');
+    expect(file.held).toEqual([]);
+  });
+
   it('scopes ordinary work beside gas read as safety through the lead, the gas line after it', async () => {
     const { door } = leadDoor(
       [

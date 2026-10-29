@@ -1883,13 +1883,31 @@ export class Desk implements DeskLike {
         );
       // The lead's reply did not carry the break-in advice: it goes alone, so the customer still has it.
       const advised = ctx.breakInLine
-        ? await this.offerLineAlone(file, party, turn, ctx, ctx.breakInLine, led)
+        ? await this.offerLineAlone(
+            file,
+            party,
+            turn,
+            { ...ctx, runId: `${ctx.runId}:break_in` },
+            ctx.breakInLine,
+            led,
+            [],
+            'emergency_beside',
+          )
         : led;
       if (gasBeside) {
         const match = regulatedMatch(turn.body) ?? 'gas';
         // The lead's reply did not carry it: the gas line goes alone, so the customer still hears it.
         const answered = ctx.gasLine
-          ? await this.offerLineAlone(file, party, turn, ctx, ctx.gasLine, advised)
+          ? await this.offerLineAlone(
+              file,
+              party,
+              turn,
+              { ...ctx, runId: `${ctx.runId}:regulated` },
+              ctx.gasLine,
+              advised,
+              [],
+              'emergency_beside',
+            )
           : advised;
         await this.tellOfRegulatedWork(file, turn, match, !ctx.gasLine || answered.delivered);
         return withVoiceFallback(answered);
@@ -4060,7 +4078,7 @@ export class Desk implements DeskLike {
                 {
                   ...input,
                   runId: ctx.runId,
-                  attachmentLine: ctx.voiceNoteLine ?? ctx.stopCheckLine ?? ctx.breakInLine ?? ctx.gasLine,
+                  attachmentLine: ctx.voiceNoteLine,
                   lines: [],
                   factIds: [],
                   kbIds: [],
@@ -4068,18 +4086,7 @@ export class Desk implements DeskLike {
                   answers: messagesOf(turn),
                 },
                 ctx,
-              ).then((sent) => {
-                // Ben's gas line goes once, after the first reply that went; the stop's question before it.
-                if (
-                  sent.ok &&
-                  !ctx.voiceNoteLine &&
-                  sent.lines.some((line) => line.kind === ctx.gasLine?.kind)
-                )
-                  ctx.gasLine = undefined;
-                if (sent.ok && sent.lines.some((line) => line.text === ctx.breakInLine?.text))
-                  ctx.breakInLine = undefined;
-                return sent;
-              }),
+              ),
         hold: (kind, why, onTop, proposal) => {
           const item = this.holdFor(file, kind, why, {
             turn,
@@ -4236,7 +4243,13 @@ export class Desk implements DeskLike {
       }
     | { ok: false; reason: string }
   > {
-    for (const attachment of [input.attachmentLine, ctx?.stopCheckLine]) {
+    for (const attachment of [
+      input.attachmentLine,
+      ctx?.voiceNoteLine,
+      ctx?.stopCheckLine,
+      ctx?.breakInLine,
+      ctx?.gasLine,
+    ]) {
       if (!attachment) continue;
       if (!input.bubbles.some((bubble) => bubble.text.includes(attachment.text)))
         input = { ...input, bubbles: [...input.bubbles, { text: attachment.text, gapMs: 0 }] };
@@ -4266,9 +4279,11 @@ export class Desk implements DeskLike {
       'gate',
       async (s) => {
         const out = await this.sendOnce(file, party, input);
-        if (out.ok && ctx?.stopCheckLine) {
-          const question = ctx.stopCheckLine.text;
-          if (out.bubbles.some((bubble) => bubble.text.includes(question))) ctx.stopCheckLine = undefined;
+        if (out.ok && ctx) {
+          for (const key of ['voiceNoteLine', 'stopCheckLine', 'breakInLine', 'gasLine'] as const) {
+            const line = ctx[key];
+            if (line && out.bubbles.some((bubble) => bubble.text.includes(line.text))) ctx[key] = undefined;
+          }
         }
         s.set({
           output: out.ok ? { delivered: true, turnId: out.turnId } : { delivered: false },

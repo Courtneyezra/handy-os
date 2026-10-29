@@ -46,6 +46,15 @@ describe('a safety emergency in the customer’s words', () => {
     // Ruling 285: someone hurt.
     ['My son cut his hand on the broken glass in the back door, it needs boarding up', 'injury'],
     ['My husband fell off the ladder and hurt his back', 'injury'],
+    ["The fence isn't damaged but the tree could fall", 'structural'],
+    ["I don't know what to do, the tree is leaning on the house", 'structural'],
+    ["The fence isn't going to fall but the wall might collapse", 'structural'],
+    ['There is no burst pipe here but a pipe has burst upstairs', 'water'],
+    ["I haven't checked upstairs but the water won't stop", 'water'],
+    ['There is no water that cannot stop but I cannot stop the leak', 'water'],
+    ['I never got a shock from the switch but she got a shock off the socket', 'electrical'],
+    ['There is no whiff of gas', 'gas'],
+
     ["He hasn't moved since he fell off the ladder", 'injury'],
     ["I don't know what to do, my son cut his hand", 'injury'],
     ['The fence blew down but my son was badly hurt', 'injury'],
@@ -70,6 +79,12 @@ describe('a safety emergency in the customer’s words', () => {
     'The stopcock will not turn, can you replace it?',
     'The radiators need bleeding, the top is cold',
     'The fence blew over last night but no one got hurt',
+    "The fence isn't going to fall, it just needs a panel replacing",
+    'The tree is not leaning on the house',
+    'There is no burst pipe',
+    "There isn't water that won't stop",
+    'I never got a shock from the switch',
+
     'The fence blew down, but nobody has been hurt',
     'Nobody was seriously injured',
     'no one got hurt',

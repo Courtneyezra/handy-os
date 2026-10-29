@@ -39,7 +39,7 @@ const SAFETY = [
   /\b(?:socket|plug|outlet|switch|wiring|fuse ?box|consumer unit|appliance) (?:is |keeps |has started )?(?:sparking|smoking|smouldering|melting)\b|\b(?:sparks|smoke) (?:from|coming (?:from|out of)) (?:the |my |our )?(?:socket|plug|outlet|switch|wiring|fuse ?box|consumer unit|appliance)\b|\b(?:there is|there's|I can smell|we can smell) (?:a )?(?:burning smell|smell of burning)\b|\b(?:is|are) on fire\b/i,
   /\b(?:exposed|bare|live) wir(?:e|es|ing)\b|\belectric(?:al)? shock\b|\b(?:got|had|gets|getting) (?:a |an )?(?:electric(?:al)? )?shock (?:off|from)\b/i,
   /\bceiling (?:is |['’]s )?(?:coming|falling|caving) (?:down|in)\b|\bceiling (?:has |['’]s )(?:just )?(?:fallen|come|caved) (?:down|in)\b|\b(?:wall|ceiling|chimney) (?:has |['’]s )(?:just )?(?:collapsed|fallen down|come down)\b/i,
-  /\b(?:wall|fence|chimney|roof|tree|ceiling|shed|gate)\b[^.?!]{0,80}\b(?:leaning over|leaning (?:on|against) (?:the |our |my )?(?:house|home|roof|path|pavement|road)|about to (?:fall|collapse)|(?:might|could|is going to|going to) (?:fall|collapse|come down))\b/i,
+  /\b(?:wall|fence|chimney|roof|tree|ceiling|shed|gate)\b[^.?!;,]{0,80}?\b(leaning over|leaning (?:on|against) (?:the |our |my )?(?:house|home|roof|path|pavement|road)|about to (?:fall|collapse)|(?:might|could|is going to|going to) (?:fall|collapse|come down))\b/i,
 ];
 
 const INJURY =
@@ -65,7 +65,7 @@ const EMERGENCY = [
   /\bwater (?:is )?(?:(?:leaking|dripping|coming|pouring|gushing) )?through (?:the|my|our) (?:\w+ )?ceiling\b/i,
   // Water that cannot be stopped: a burst pipe, or water or a leak they cannot stop. A drip or a
   // running cistern that will not stop is ordinary work, and so is a seized stopcock on its own.
-  /\b(?:burst (?:water )?pipe|pipe (?:has |['’]s )?(?:just )?burst)\b|\b(?:can['’]?t|cannot|unable to) (?:stop|turn off) (?:the )?(?:water|leak)\b(?! (?:dripping|running|trickling))|\bwater\b[^.!?]{0,60}\b(?:won['’]?t|will not|can['’]?t|cannot) stop\b(?! (?:dripping|running|trickling))/i,
+  /\b(?:burst (?:water )?pipe|pipe (?:has |['’]s )?(?:just )?burst)\b|\b(?:can['’]?t|cannot|unable to) (?:stop|turn off) (?:the )?(?:water|leak)\b(?! (?:dripping|running|trickling))|\bwater\b[^.!?]{0,60}?\b(?:won['’]?t|will not|can['’]?t|cannot) stop\b(?! (?:dripping|running|trickling))/i,
   ...SAFETY.slice(0, 3),
   SAFETY[4]!,
   SAFETY[5]!,
@@ -78,6 +78,25 @@ const URGENT = [
   /\b(?:front |back )?(?:door|window) (?:won'?t|will not|will no longer|no longer|doesn'?t|does not) (?:lock|close|shut)\b/i,
   SAFETY[3]!,
 ];
+
+function dangerMatch(pattern: RegExp, text: string): string | null {
+  for (const match of text.matchAll(new RegExp(pattern, 'gi'))) {
+    const scoped =
+      pattern === SAFETY[5] ||
+      pattern === EMERGENCY[2] ||
+      pattern === URGENT[2] ||
+      (pattern === SAFETY[3] && /^(?:got|had|gets|getting)\b/i.test(match[0]));
+    const start = match.index + (pattern === SAFETY[5] ? match[0].lastIndexOf(match[1]!) : 0);
+    if (
+      !scoped ||
+      !/\b(?:no|not|never|\w+n['’]t)\s+(?:(?:a|an|has|have|had|is|are|was|were|been|be|being|just|really|actually)\s+)*$/i.test(
+        text.slice(0, start),
+      )
+    )
+      return match[0];
+  }
+  return null;
+}
 
 export interface CaseBelts {
   /** Words saying they are unhappy with us or our work, or want money back. */
@@ -100,8 +119,8 @@ export function complaintStated(text: string): boolean {
 export function caseBelts(text: string): CaseBelts {
   const firstMatch = (patterns: readonly RegExp[]): string | null => {
     for (const pattern of patterns) {
-      const match = pattern.exec(text);
-      if (match) return match[0];
+      const match = dangerMatch(pattern, text);
+      if (match) return match;
     }
     return null;
   };
@@ -145,8 +164,8 @@ const SAFETY_EMERGENCIES: readonly (readonly [SafetyEmergencyKind, RegExp])[] = 
  */
 export function safetyEmergencyIn(text: string): { kind: SafetyEmergencyKind; words: string } | null {
   for (const [kind, pattern] of SAFETY_EMERGENCIES) {
-    const match = pattern.exec(text);
-    if (match) return { kind, words: match[0] };
+    const match = dangerMatch(pattern, text);
+    if (match) return { kind, words: match };
   }
   const injury = injuryMatch(text);
   return injury ? { kind: 'injury', words: injury } : null;
