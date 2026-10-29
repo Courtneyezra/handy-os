@@ -77,8 +77,11 @@ export async function playGolden(
   const playOne = async (s: Scenario) => {
     const scripted = o.inner ? null : scriptedClient(s);
     let spent = 0;
+    // What the lead's tools were refused, for the turn that is playing (gap D of the batch 4 re-play).
+    const refused: string[] = [];
     const client = guardedClient(scripted?.client ?? o.inner!, o.guard, (record) => {
       spent += record.costPence ?? 0;
+      refused.push(...(record.trace?.refused ?? []));
       calls.push({ scenario: s.id, ...record });
     });
     let mine: Play | null = null;
@@ -86,6 +89,7 @@ export async function playGolden(
       client,
       spentPence: () => spent,
       beforeTurn: scripted?.beforeTurn,
+      refusals: () => refused.splice(0),
       onPlay: (play) => {
         if (mine) o.open.delete(mine);
         mine = play;

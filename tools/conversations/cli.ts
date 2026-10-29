@@ -182,7 +182,11 @@ export async function conversationsMain(
 
   enableSpendMeter();
   let scenario: string | null = null;
-  const client = guardedClient(inner, guard, (record) => calls.push({ scenario, ...record }));
+  const refused: string[] = [];
+  const client = guardedClient(inner, guard, (record) => {
+    refused.push(...(record.trace?.refused ?? []));
+    calls.push({ scenario, ...record });
+  });
   let open: Play | null = null;
   const interrupted = (signal: string) => {
     report.status = 'interrupted';
@@ -219,6 +223,7 @@ export async function conversationsMain(
         client,
         spentPence: () => guard.spentPence,
         beforeTurn: runtime.beforeTurn ?? scripted?.beforeTurn,
+        refusals: () => refused.splice(0),
         onPlay: (play) => (open = play),
         log,
       });

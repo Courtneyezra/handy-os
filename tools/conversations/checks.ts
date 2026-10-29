@@ -58,6 +58,8 @@ export interface TurnObservation {
   operational?: string[];
   /** Items held for Ben during the turn. */
   held: string[];
+  /** Each card and held item raised during the turn, with its reason, for reading the turn back: not a check. */
+  heldDetail?: string[];
   /** Bridged calls to Ben started during the turn. */
   callsPlaced: number;
   /** Ben's call to the lead (`call_task`) has been raised on the customer's conversation. */

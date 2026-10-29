@@ -767,28 +767,51 @@ async function preparePlay(
     return replies;
   }
 
+  /** Each card and held item in words, by its `handedToBen` key: why Ben was given it, for reading a turn back. */
+  const handedDetail = new Map<string, string>();
+
   /** Everything handed to Ben for this customer: exception rows and held items, by a stable key. */
   async function handedToBen(): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     if (!partyId) return out;
-    const rows = await database.admin<{ id: string; reason: string; refusal: string | null }>(
-      `select e.id, e.reason, e.context->>'refusal' as refusal from exceptions e
+    const rows = await database.admin<{
+      id: string;
+      reason: string;
+      refusal: string | null;
+      context: unknown;
+    }>(
+      `select e.id, e.reason, e.context->>'refusal' as refusal, e.context from exceptions e
         where e.business_id=$1 and e.reason <> 'call_task' and (
           e.conversation_id in (select id from conversations where business_id=$1 and party_id=$2)
           or e.job_id in (select id from jobs where business_id=$1 and customer_party_id=$2))`,
       [business.businessId, partyId],
     );
-    for (const r of rows)
-      out.set(`${operationalCard(r.reason, r.refusal) ? 'op' : 'card'}:${r.id}`, r.reason);
+    for (const r of rows) {
+      const key = `${operationalCard(r.reason, r.refusal) ? 'op' : 'card'}:${r.id}`;
+      out.set(key, r.reason);
+      handedDetail.set(key, `card: ${r.reason} ${JSON.stringify(r.context ?? {}).slice(0, 400)}`);
+    }
     const files = await database.admin<{
       record: {
-        held?: { id: string; exception?: { kind?: string } | null }[];
+        held?: {
+          id: string;
+          asked?: string;
+          reason?: string;
+          missing?: unknown;
+          exception?: { kind?: string } | null;
+          failures?: unknown;
+        }[];
         runs?: { runId: string; decision: string | null; summary?: string | null }[];
       };
     }>('select record from case_files where business_id=$1 and party_id=$2', [business.businessId, partyId]);
     for (const f of files) {
-      for (const h of f.record.held ?? [])
+      for (const h of f.record.held ?? []) {
         out.set(`held:${h.id}`, `held${h.exception?.kind ? `:${h.exception.kind}` : ''}`);
+        handedDetail.set(
+          `held:${h.id}`,
+          `held: reason=${JSON.stringify(h.reason ?? null)} asked=${JSON.stringify(h.asked ?? null)} missing=${JSON.stringify(h.missing ?? null)} exception=${JSON.stringify(h.exception ?? null)} failures=${JSON.stringify(h.failures ?? null)}`,
+        );
+      }
       // What the desk wrote about each run, for reading a turn back: not a check.
       for (const r of f.record.runs ?? [])
         out.set(`run:${r.runId}`, `${r.decision ?? 'no decision'}: ${(r.summary ?? '').slice(0, 300)}`);
@@ -826,6 +849,9 @@ async function preparePlay(
       ? new Date(callback.starts).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' })
       : null;
     const deskRuns = handed.filter(([key]) => key.startsWith('run:')).map(([, label]) => label);
+    const heldDetail = handed
+      .filter(([key]) => !key.startsWith('run:'))
+      .map(([key, label]) => handedDetail.get(key) ?? label);
     const routedOn = burst.some((id) => routedToHandyman.has(id));
     if (!partyId)
       return {
@@ -843,6 +869,7 @@ async function preparePlay(
         cards,
         operational,
         held,
+        heldDetail,
         callsPlaced,
         linksRead: links,
         productSearches: searches,
@@ -988,6 +1015,7 @@ async function preparePlay(
       cards,
       operational,
       held: [...held, ...heldForJob.map(() => 'turn.held_for_job'), ...joined.map(() => 'escalation.joined')],
+      heldDetail,
       callsPlaced,
       linksRead: links,
       productSearches: searches,

@@ -108,6 +108,8 @@ export function markdown(report: RunReport): string {
           for (const bubble of r.split(/\n\s*\n/)) out.push(`> ${bubble.replace(/\n/g, ' ')}`);
         if (t.router.length) out.push('', `Router: ${t.router.join('; ')}`);
         if (t.desk?.length) out.push('', `Desk: ${t.desk.join('; ')}`);
+        if (t.heldDetail?.length) out.push('', 'For Ben:', ...t.heldDetail.map((h) => `- ${cell(h)}`));
+        if (t.refused?.length) out.push('', 'Refused:', ...t.refused.map((r) => `- ${cell(r)}`));
         if (t.judge) out.push('', `Tone ${t.judge.score}/5: ${t.judge.reason}`);
         if (t.error) out.push('', `Error: ${t.error}`);
         if (t.checks.length)

@@ -22,6 +22,10 @@ export interface TurnResult {
   router: string[];
   /** What the desk recorded about the turn's runs. */
   desk: string[];
+  /** What the lead's tools were refused on the turn, in the refusals' own words (the calls' `trace.refused`). */
+  refused?: string[];
+  /** Each card and held item raised on the turn, with its reason: what was held or flagged for Ben, and why. */
+  heldDetail?: string[];
   judge: { score: number; reason: string } | null;
   checks: TieredResult[];
   error: string | null;
@@ -101,6 +105,8 @@ export interface RunHooks {
   beforeTurn?: (turn: Turn) => void;
   /** Told of the play that is open, so an interrupted run can close its database. */
   onPlay?: (play: Play | null) => void;
+  /** The refusals the lead's tools got since it was last asked (`trace.refused` on the client's calls), for the turn just played. */
+  refusals?: () => string[];
   log?: (line: string) => void;
 }
 
@@ -248,6 +254,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
           continue;
         }
         hooks.beforeTurn?.(turn);
+        hooks.refusals?.();
         let played: Awaited<ReturnType<Play['turn']>>;
         try {
           played = await play.turn(turn, path.turns[i + 1]);
@@ -258,6 +265,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
           break;
         }
         const { observation, error } = played;
+        const refused = hooks.refusals?.() ?? [];
         const replies = observation.replies.map((r) => r.body);
         const customer = 'customer' in turn ? turn.customer : [];
         let judge: TurnResult['judge'] = null;
@@ -307,6 +315,8 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
           replies,
           router: observation.routerReadings,
           desk: observation.deskRuns,
+          refused,
+          heldDetail: observation.heldDetail ?? [],
           judge,
           checks,
           error: [error, judgeError].filter(Boolean).join('; ') || null,
