@@ -67,10 +67,9 @@ completed results from the other lanes are retained, but a successful subset can
   description. `HANDY_MODELS_DIRECT` is refused, and gateway failures never fall back to a direct
   provider. `--credentials` reads the gateway key from a 0600 env file. One `beginGuard` run
   (kind `eval-harness`) covers the three sets, under its `--max-run-gbp` cap (£5 unless raised),
-  the machine's run lock and a 24-hour cap defaulting to the remaining messaging budget
-  (override with `--max-day-gbp`). It draws on the captain's messaging budget (`MESSAGING_BUDGET` in
-  `../conversations/spend.ts`); a run whose cap would pass what is left of it is refused before
-  anything is driven. Live, the sweep plays its first round (31 customers, every twist once) unless
+  the machine's run lock and the guard's 24-hour cap (`--max-day-gbp`). There is no total messaging
+  budget since 29 Oct 2026; what the messaging runs have spent (`MESSAGING_BUDGET` in
+  `../conversations/spend.ts`) is logged before the run. Live, the sweep plays its first round (31 customers, every twist once) unless
   `--sweep-limit` says otherwise. A full live run (the golden set, the first round and the fixtures)
   costs about £16.
 

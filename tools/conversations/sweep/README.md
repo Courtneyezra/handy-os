@@ -55,9 +55,9 @@ sweep to the finish line below; `FAKE_UNPLAYABLE` in `../fake.ts` names the pers
 to a pass, each with why.
 
 Each batch is its own `beginGuard` run (kind `messaging-sweep`), under its `--max-run-gbp` cap, the
-remaining messaging budget as its daily allowance and the machine's run lock. A batch is refused before anything is driven when its cap would
-pass the captain's messaging budget ([`MESSAGING_BUDGET`](../spend.ts)) or the sweeps' own cumulative cap
-(`SWEEP_BUDGET.sweepPence` in `cli.ts`: £30). Output in `--out`: one `personas/<id>.json` per persona (transcript, turns, faults, cost), `calls-<run>.json` per batch,
+guard's 24-hour cap and the machine's run lock. A batch is refused before anything is driven when its cap would
+pass the sweeps' own cumulative cap (`SWEEP_BUDGET.sweepPence` in `cli.ts`: £30); there is no total
+messaging budget since 29 Oct 2026, and what the messaging runs have spent ([`MESSAGING_BUDGET`](../spend.ts)) is logged. Output in `--out`: one `personas/<id>.json` per persona (transcript, turns, faults, cost), `calls-<run>.json` per batch,
 and `summary.md` / `summary.json` (rates, fault types ranked by total severity, by twist, per
 persona).
 

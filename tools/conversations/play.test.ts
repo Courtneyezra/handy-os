@@ -1,6 +1,5 @@
 /** The runner end to end on a private real PostgreSQL, with scripted models only: no live call. */
 import {
-  appendFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -19,7 +18,7 @@ import {
   resetSpendMeterForTests,
 } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
-import { beginGuard, EXIT_SPEND, noSpendFlags, readLedger } from '@handy-os/evals';
+import { EXIT_SPEND } from '@handy-os/evals';
 import { MESSAGING_BUDGET } from './spend';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { leadScript, leadSend, metered } from '../v1/scripted-production';
@@ -482,59 +481,34 @@ it('rejects the parallel-run option', async () => {
   await expect(conversationsMain(['--allow-parallel'])).rejects.toThrow('Unknown argument --allow-parallel');
 });
 
-it('rechecks the messaging balance under the lock and closes a refused guard', async () => {
+// The captain removed the total messaging budget on 29 Oct 2026 ("remove budget and proceed").
+it('does not refuse a run for what the messaging runs have spent in all', async () => {
   const root = place('budget');
   const guardDir = join(root, 'guard');
   const ledgerDir = join(root, 'ledger');
   mkdirSync(ledgerDir);
-  const ledger = join(ledgerDir, 'spend.jsonl');
   writeFileSync(
-    ledger,
-    JSON.stringify({
-      t: 'start',
-      runId: 'earlier',
-      kind: 'golden-conversations',
-      at: MESSAGING_BUDGET.since,
-    }) + '\n',
+    join(ledgerDir, 'spend.jsonl'),
+    [
+      { t: 'start', runId: 'earlier', kind: 'golden-conversations', at: MESSAGING_BUDGET.since },
+      { t: 'spend', runId: 'earlier', at: MESSAGING_BUDGET.since, pence: 50_000 },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join('\n') + '\n',
   );
-  const client = new FakeModelClient({});
+  const lines: string[] = [];
   const exit = await conversationsMain(['--only', '01'], {
-    client,
+    client: new FakeModelClient({}),
     guardDir,
     ledgerDir,
     outputRoot: root,
-    log: (line) => {
-      if (line.startsWith('spend: projected'))
-        appendFileSync(
-          ledger,
-          JSON.stringify({
-            t: 'spend',
-            runId: 'earlier',
-            at: MESSAGING_BUDGET.since,
-            pence: MESSAGING_BUDGET.pence - 100,
-          }) + '\n',
-        );
-    },
+    log: (line) => lines.push(line),
   });
-  expect(exit).toBe(EXIT_SPEND);
+  expect(exit).not.toBe(EXIT_SPEND);
+  expect(lines).toContain(`messaging runs: £500.00 spent since ${MESSAGING_BUDGET.since}`);
   const out = readdirSync(root).find((name) => name.startsWith('conversations-'))!;
   const report = JSON.parse(readFileSync(join(root, out, 'report.json'), 'utf8')) as RunReport;
-  expect(report.status).toBe('refused');
-  expect(report.scenarios).toEqual([]);
-  expect(report.error).toContain('less than this run');
-  expect(readLedger(guardDir)).toEqual(
-    expect.arrayContaining([expect.objectContaining({ t: 'end', outcome: 'refused' })]),
-  );
-  const next = beginGuard({
-    runId: 'next',
-    kind: 'test',
-    projectedPence: 0,
-    flags: noSpendFlags(),
-    dir: guardDir,
-    log: () => {},
-  });
-  expect(next).not.toBeNull();
-  next?.finish('finished');
+  expect(report.status).not.toBe('refused');
 });
 
 it('stops an unplayable action as incomplete before playing later turns', async () => {

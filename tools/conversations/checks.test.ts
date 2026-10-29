@@ -1,4 +1,4 @@
-/** The check vocabulary, the scenario format and the messaging budget, with no database and no model. */
+/** The check vocabulary, the scenario format and the messaging runs' spend, with no database and no model. */
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ import { evaluate, operationalCard, plainAcknowledgementTurn, type TurnObservati
 import { loadScenarios, parseCheck, readEvent, readScenario, SCENARIOS_DIR, type Turn } from './scenario';
 import { categoryOf, unbuildable } from './history';
 import { pathsOf } from './run';
-import { MESSAGING_BUDGET, messagingSpentPence, messagingSpendFlags } from './spend';
+import { MESSAGING_BUDGET, messagingSpentPence } from './spend';
 import { tierLines, type RunReport } from './report';
 import { checksFor, tally, type TurnResult } from './run';
 
@@ -879,13 +879,13 @@ it('reports a tone mean below four as missed even when its display rounds to fou
   expect(tierLines(report).at(-1)).toBe('tone: 4/5 mean over 201 replies (target 4/5, MISSED)');
 });
 
-describe('the messaging budget', () => {
+describe("the messaging runs' spend", () => {
   const dirs: string[] = [];
   afterEach(() => {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
 
-  it('counts only the messaging runs on the ledger since the budget began', () => {
+  it('counts only the messaging runs on the ledger since the count began', () => {
     const dir = mkdtempSync(join(tmpdir(), 'conversations-ledger-'));
     dirs.push(dir);
     const line = (o: object) => JSON.stringify(o);
@@ -914,11 +914,8 @@ describe('the messaging budget', () => {
       ].join('\n') + '\n',
     );
     expect(messagingSpentPence(dir)).toBe(20);
-    expect(MESSAGING_BUDGET.pence).toBe(14000);
-    const flags = { maxRunGbp: 1, maxDayGbp: null, allowParallel: false };
-    expect(messagingSpendFlags(flags, dir, new Date('2026-10-23T03:00:00Z')).maxDayGbp).toBe(149.5);
-    expect(messagingSpendFlags(flags, dir, new Date('2026-10-25T03:00:00Z')).maxDayGbp).toBe(139.8);
-    expect(messagingSpendFlags({ ...flags, maxDayGbp: 2 }, dir).maxDayGbp).toBe(2);
+    // No total since 29 Oct 2026: the spend is counted, never capped.
+    expect(MESSAGING_BUDGET).not.toHaveProperty('pence');
   });
 });
 

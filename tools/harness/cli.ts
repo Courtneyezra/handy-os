@@ -4,7 +4,7 @@
  * line. See ./README.md.
  *
  *   --tier gate            the scripted models: free, deterministic, no lock (the default; CI's gate)
- *   --tier live            the real models under one spend guard, the run lock and the messaging budget
+ *   --tier live            the real models under one spend guard and the run lock
  *   --sets golden,sweep,scoping   which sets to play (default all three)
  *   --only <ids>           ids or prefixes, across the sets (scenarios, personas, fixtures)
  *   --only-failed <scoreboard.json>  only what that run left failing
@@ -56,7 +56,7 @@ import type { Play } from '../conversations/harness';
 import { unbuildable } from '../conversations/history';
 import { pathsOf, type ScenarioResult } from '../conversations/run';
 import { notRunnable, type Scenario } from '../conversations/scenario';
-import { MESSAGING_BUDGET, messagingSpendFlags, messagingSpentPence } from '../conversations/spend';
+import { MESSAGING_BUDGET, messagingSpentPence } from '../conversations/spend';
 import { playBatch, PROJECTED_PENCE_PER_PERSONA } from '../conversations/sweep/batch';
 import { PERSONAS } from '../conversations/sweep/personas';
 import type { PersonaResult } from '../conversations/sweep/play';
@@ -66,7 +66,7 @@ import { exportHarnessToLangfuse } from './langfuse';
 import { scoreboardMarkdown, scoreRun, type BoardInput, type SetRun } from './scoreboard';
 import { playScoping, PROJECTED_PENCE_PER_FIXTURE, scopingFixtures } from './scoping';
 
-/** The guard ledger's kind for a harness run; it draws on the captain's messaging budget. */
+/** The guard ledger's kind for a harness run, counted among the messaging runs. */
 export const HARNESS_KIND = 'eval-harness';
 /** A golden turn's projected cost (scenario 01's live runs measured under 2p a turn, the judge's with it). */
 const PROJECTED_PENCE_PER_TURN = 3;
@@ -427,26 +427,18 @@ export async function harnessMain(
     : 0;
   const spend: SpendFlags = { ...flags.spend, maxRunGbp: flags.spend.maxRunGbp ?? (live ? 5 : null) };
   const capPence = Math.round((spend.maxRunGbp ?? 5) * 100);
-  if (live) {
-    const spent = messagingSpentPence(runtime.ledgerDir ?? spendDir());
+  // No total budget since 29 Oct 2026 (`MESSAGING_BUDGET`): what the messaging runs have spent is logged.
+  if (live)
     log(
-      `messaging budget: ${gbp(spent)} of ${gbp(MESSAGING_BUDGET.pence)} spent since ${MESSAGING_BUDGET.since}`,
+      `messaging runs: ${gbp(messagingSpentPence(runtime.ledgerDir ?? spendDir()))} spent since ${MESSAGING_BUDGET.since}`,
     );
-    if (spent + capPence > MESSAGING_BUDGET.pence) {
-      log(
-        `REFUSED: the messaging budget has ${gbp(MESSAGING_BUDGET.pence - spent)} left, less than this run's ${gbp(capPence)} cap. Nothing was driven.`,
-      );
-      return EXIT_SPEND;
-    }
-  }
   // The gate books nothing on the machine: its guard keeps a private ledger and lock.
   const privateDir = live || runtime.guardDir ? null : mkdtempSync(join(tmpdir(), 'harness-gate-'));
   const guard = beginGuard({
     runId,
     kind: HARNESS_KIND,
     projectedPence,
-    // Live, the 24-hour cap is what is left of the messaging budget unless --max-day-gbp says otherwise.
-    flags: live ? messagingSpendFlags(spend, runtime.ledgerDir ?? spendDir()) : spend,
+    flags: spend,
     dir: runtime.guardDir ?? privateDir ?? undefined,
     log,
   });

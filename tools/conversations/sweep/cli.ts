@@ -42,7 +42,7 @@ import {
   type SpendFlags,
 } from '@handy-os/evals';
 import type { Play } from '../harness';
-import { MESSAGING_BUDGET, messagingSpendFlags, type CallRecord } from '../spend';
+import { MESSAGING_BUDGET, type CallRecord } from '../spend';
 import { playBatch, PROJECTED_PENCE_PER_PERSONA, type BatchOutcome } from './batch';
 import { PERSONAS } from './personas';
 import type { PersonaResult } from './play';
@@ -50,14 +50,13 @@ import { finishLineMisses, summarise } from './summary';
 
 export const SWEEP_KIND = 'messaging-sweep';
 /**
- * The captain's messaging budget (owned by `MESSAGING_BUDGET` in ../spend.ts),
- * counted over every run that draws on it, the sweep included, and the sweeps' own cap across all
+ * The messaging runs' spend (`MESSAGING_BUDGET` in ../spend.ts, which has had no total since
+ * 29 Oct 2026), logged over every messaging run, the sweep included, and the sweeps' own cap across all
  * their batches: £11 for the first sweep, £17 for its rerun after the first batch of fixes
  * (firstmate, 26 Oct 2026: £11, raised to £17 when the fixes found mid-rerun needed re-plays), and
- * £2 for targeted re-plays of single customers within the messaging budget (firstmate, same day).
+ * £2 for targeted re-plays of single customers (firstmate, same day).
  */
 export const SWEEP_BUDGET = {
-  pence: MESSAGING_BUDGET.pence,
   since: '2026-10-23T00:00:00Z',
   kinds: MESSAGING_BUDGET.kinds,
   sweepPence: 3000,
@@ -197,10 +196,10 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
     const all = spentBy(ledger, SWEEP_BUDGET.kinds);
     const mine = spentBy(ledger, [SWEEP_KIND]);
     log(
-      `messaging budget: ${gbp(all)} of ${gbp(SWEEP_BUDGET.pence)} spent; this sweep so far ${gbp(mine)} of ${gbp(SWEEP_BUDGET.sweepPence)}`,
+      `messaging runs: ${gbp(all)} spent; this sweep so far ${gbp(mine)} of ${gbp(SWEEP_BUDGET.sweepPence)}`,
     );
-    if (all + capPence > SWEEP_BUDGET.pence || mine + capPence > SWEEP_BUDGET.sweepPence) {
-      log('REFUSED: this batch cap would pass the messaging budget or the sweep cap. Nothing was driven.');
+    if (mine + capPence > SWEEP_BUDGET.sweepPence) {
+      log('REFUSED: this batch cap would pass the sweep cap. Nothing was driven.');
       return EXIT_SPEND;
     }
   }
@@ -220,7 +219,7 @@ export async function sweepMain(args = process.argv.slice(2), log = console.log)
     runId,
     kind: SWEEP_KIND,
     projectedPence: fake ? 0 : Math.min(capPence, chosen.length * perPersona),
-    flags: fake ? flags : messagingSpendFlags(flags, ledger),
+    flags,
     dir: privateDir ?? undefined,
     log,
   });
