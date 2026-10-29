@@ -607,16 +607,15 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Structural danger described as leaning over, about to fall or collapse, or going to come down
   raises both safety and emergency urgency in code; the outcome table covers a leaning wall,
   collapsing fence and falling chimney.
-  Three rules lower. An `urgent` reading stands only where the words agree: an urgent,
-  emergency or safety belt, work wanted asap (`wantedSoon`), one of ruling 256's emergencies, or a job
-  that may not wait which the belts do not read in full (`urgentUnread`: a home that cannot be secured
-  or left, fire, electrics, danger to people or animals, water beyond a drip, the only toilet, no
-  heating); otherwise it is `none`, so a slow drip with a towel under it raises no ruling 278 card
+  Three rules lower only when containment is stated positively and every clause describes the
+  ordinary job or its containment; an inability to stop it, a person at risk, or any unrecognized
+  clause preserves the model reading. A dripping valve with a towel or bucket under it can be
+  `none`, so it raises no ruling 278 card
   (scoreboard 3). Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts), "a model
   urgent stands only where the words agree".
   And an `urgent` reading of ordinary fence damage is held at `none` in
   code (`ordinaryFenceDamage`; ruling 256 limits "cannot secure the home" to a door, lock or
-  window). The matcher must recognize at least one fence damage or repair/replacement clause.
+  window). The matcher must recognize a fence damage or repair/replacement clause and explicit containment.
   Every other clause must match a recognized fence clause, a follow-up repair/replacement request
   after a fence clause, a greeting, thanks, a UK postcode (full or outward code), or the model
   reading's location entity, ignoring case and surrounding spaces. Any unrecognized clause preserves
@@ -624,14 +623,6 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   animals, break-ins and other urgent jobs; an urgency belt on the same words still raises. Proved by
   [`case-router.test.ts`](src/router/case/case-router.test.ts), "ordinary fence damage holds an
   urgent reading at none".
-  And storm damage that has already happened, with no ongoing danger (`ordinaryStormDamage`: a fallen
-  downpipe or guttering, conservatory or shed panels blown off, fence panels down), is `none` whether
-  the model read it `urgent` or `emergency` (the bench, 28 Oct 2026, held such a turn for Ben). Danger
-  words beside it (something loose, falling or about to fall, glass, electrics, gas, water getting in,
-  a person, an animal, a way or a vehicle at risk, a home that cannot be secured) keep the reading, and
-  an urgency or safety belt and ruling 256's emergencies still win. Proved by
-  [`case-router.test.ts`](src/router/case/case-router.test.ts), "ordinary storm damage is none however
-  it was read", and the router fixtures `new-storm-damage-settled` and `new-storm-water-pouring-in`.
   A greeting and nothing else ("Hi", "Hello there!", "Good morning 👋", with no photo) on WhatsApp
   from someone with no open case is a first contact, decided in code (`contentFreeGreeting`): the model reads a
   greeting as `unclear` with little confidence, so it would otherwise go to Ben. The route carries

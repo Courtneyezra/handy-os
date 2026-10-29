@@ -2462,19 +2462,39 @@ describe('the questions ruling 268 counts after the postcode', () => {
   it.each([
     ['Does that sound ok, and is it a fire door?', 'Is it a fire door?'],
     ['Does that sound ok, and shall we use the side gate?', 'Shall we use the side gate?'],
-    ['Does that sound ok or might the team use the side gate?', 'Might the team use the side gate?'],
+    ['Does that sound ok, might the team use the side gate?', 'Might the team use the side gate?'],
     ['Does that sound ok, and can we get access from the side?', 'Can we get access from the side?'],
     [
       'Does that sound ok and can the team get access from the side?',
       'Can the team get access from the side?',
     ],
-    ['Does that sound ok or could someone open the side gate?', 'Could someone open the side gate?'],
+    ['Does that sound ok, could someone open the side gate?', 'Could someone open the side gate?'],
   ])('counts the job-detail part in replies and history: %s', async (text, ask) => {
     const c = done();
     expect(jobDetailAsks(text)).toEqual([ask]);
     c.thread.push(...thread(['agent', text], ['customer', 'Not sure']).map((m) => ({ ...m, n: m.n + 3 })));
     expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: true });
     expect(letGoQuestions(c).map((q) => q.text)).toEqual([ask]);
+    expect(await send(c, text)).toBeDefined();
+    const ctx = toolContext(done(), { ports });
+    expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeDefined();
+  });
+
+  it.each([
+    'Is it a fire door',
+    'Does that sound ok, and shall we use the side gate',
+    'Is the door internal, or is it external?',
+  ])('counts one job ask through reply guards and history: %s', async (text) => {
+    expect(jobDetailAsks(text)).toHaveLength(1);
+    const c = done();
+    expect(await send(c, text)).toBeUndefined();
+    c.thread.push(...thread(['agent', text]).map((m) => ({ ...m, n: m.n + 3 })));
+    expect(unansweredQuestions(c)).toHaveLength(1);
+    expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: false });
+    c.thread.push(...thread(['customer', 'Not sure']).map((m) => ({ ...m, n: m.n + 4 })));
+    expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: true });
+    expect(letGoQuestions(c)).toHaveLength(1);
     expect(await send(c, text)).toBeDefined();
     const ctx = toolContext(done(), { ports });
     expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();

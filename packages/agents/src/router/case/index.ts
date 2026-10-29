@@ -49,12 +49,10 @@ import {
   contentFreeGreeting,
   higherUrgency,
   ordinaryFenceDamage,
-  ordinaryStormDamage,
   plainAcknowledgement,
   ownCaseContinuation,
   isolatedElectricalFollowup,
   scopingContinuation,
-  urgentUnread,
   containedDrip,
   wantedSoon,
   type CaseBelts,
@@ -69,7 +67,6 @@ export {
   contentFreeGreeting,
   higherUrgency,
   ordinaryFenceDamage,
-  ordinaryStormDamage,
   plainAcknowledgement,
   ownCaseContinuation,
   safetyEmergencyIn,
@@ -243,21 +240,10 @@ async function readRoute(
     !belts.urgency &&
     !belts.safety &&
     !wantedSoon(input.text) &&
-    !emergencyCallNeeded(input.text) &&
-    !urgentUnread(input.text);
-  // Storm damage that has already happened, with no danger in the words and none a belt or ruling 256
-  // reads, is ordinary work however the model read it, an emergency too (the bench, 28 Oct 2026: a
-  // downpipe and conservatory panels read as an emergency held the turn for Ben).
-  const settledStorm =
-    (reading?.urgency === 'urgent' || reading?.urgency === 'emergency') &&
-    !belts.urgency &&
-    !belts.safety &&
-    !emergencyCallNeeded(input.text) &&
-    !!ordinaryStormDamage(input.text);
+    !emergencyCallNeeded(input.text);
   // Lower only identified ordinary damage; fresh danger still raises through the belts below.
   const readUrgency =
     urgentUnsaid ||
-    settledStorm ||
     isolatedElectricalFollowup(input.text, input.openCases) ||
     (reading?.urgency === 'urgent' && ordinaryFenceDamage(input.text, reading.entities.location))
       ? 'none'
@@ -399,10 +385,7 @@ async function readRoute(
   });
   // Work wanted asap is urgent on the record, so Ben gets the card that holds nothing (ruling 278),
   // and only there: it is attached, escalated and answered as the words would be without it.
-  const recorded = higherUrgency(
-    higherUrgency(urgency, reading?.urgency ?? 'none'),
-    customer && wantedSoon(input.text) ? 'urgent' : 'none',
-  );
+  const recorded = higherUrgency(urgency, customer && wantedSoon(input.text) ? 'urgent' : 'none');
   return {
     intent: routed,
     caseId: attached.caseId,

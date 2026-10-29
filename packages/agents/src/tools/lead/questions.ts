@@ -90,7 +90,7 @@ function onlyJobListAsk(question: string): boolean {
 }
 
 /** Where a second question is joined on by "and": "Is it just the one door, and is it an internal door?". */
-const RE_SECOND_ASK = new RegExp(`,?\\s+(?:and|or)\\s+(?=${QUESTION_START})`, 'i');
+const RE_SECOND_ASK = new RegExp(`(?:,?\\s+and\\s+|,\\s*)(?=${QUESTION_START})`, 'i');
 
 /**
  * A question as the parts it asks, each its own question: a customer who answers one part of
@@ -102,7 +102,8 @@ export function askParts(question: string): string[] {
   const parts = question
     .split(RE_SECOND_ASK)
     .map((part) => part.trim().replace(/[,;:]+$/, ''))
-    .filter(Boolean);
+    .filter(Boolean)
+    .filter(questionSentence);
   if (parts.length < 2) return [question];
   return parts.map((part) => {
     const asked = part.charAt(0).toUpperCase() + part.slice(1);
@@ -113,9 +114,17 @@ export function askParts(question: string): string[] {
 const RE_CLOSING_LINE =
   /^(?:any (?:other )?questions?\b|(?:just )?(?:let us know|give us a shout|shout) if\b|(?:is|does) (?:that|this) (?:all )?(?:ok|okay|alright|all right|sound (?:ok|okay|good|alright|all right)|help|work for you)\b|(?:sound|all) (?:ok|okay|good)\b)/i;
 
+const RE_QUESTION_START = new RegExp(`^${QUESTION_START}`, 'i');
+const RE_STATEMENT = /^what happens next is\b/i;
+
+function questionSentence(text: string): boolean {
+  const clause = text.replace(new RegExp(RE_REMINDER.source, 'gi'), '').replace(/^[\s,]+/, '');
+  return text.includes('?') || (!RE_STATEMENT.test(clause) && RE_QUESTION_START.test(clause));
+}
+
 export function questionParts(text: string): string[] {
   return sentencesOf(text)
-    .filter((sentence) => sentence.includes('?'))
+    .filter(questionSentence)
     .flatMap(askParts)
     .filter((part) => !RE_CLOSING_LINE.test(part.trim()));
 }
@@ -160,7 +169,7 @@ function askedQuestionsOf(
   for (const m of c.thread) {
     if (m.from !== 'agent') continue;
     sentencesOf(m.text)
-      .filter((s) => s.includes('?'))
+      .filter(questionSentence)
       .forEach((sentence, i) => {
         askParts(sentence).forEach((text, part) => {
           if (!questionParts(text).length || onlyJobListAsk(text) || isInvitation(text, m.n)) return;

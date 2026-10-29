@@ -162,8 +162,10 @@ export function ordinaryFenceDamage(text: string, location?: string | null): str
     .map((clause) => clause.trim().replace(/\s+/g, ' '))
     .filter(Boolean);
   let identified = false;
+  let contained = false;
   for (const clause of clauses) {
     if (ORDINARY_FENCE_CLAUSE.test(clause)) identified = true;
+    else if (FENCE_CONTAINMENT.test(clause)) contained = true;
     else if (
       !(identified && FENCE_FOLLOWUP.test(clause)) &&
       !FENCE_COURTESY.test(clause) &&
@@ -172,32 +174,7 @@ export function ordinaryFenceDamage(text: string, location?: string | null): str
     )
       return null;
   }
-  return identified ? fence[0] : null;
-}
-
-/** The outdoor fixtures weather breaks: guttering, a downpipe, a conservatory's or shed's roof, a fence. */
-const STORM_FIXTURE =
-  /\b(?:gutter(?:s|ing)?|down ?pipes?|drain ?pipes?|rain ?water pipes?|conservatory|shed|fenc(?:e|es|ing))\b/i;
-/** Damage that has already happened: the storm or the wind named, or a part come off, down or away. */
-const STORM_DONE = /\b(?:blew|blown|(?:came|come) (?:off|down|away)|fell|fallen)\b/i;
-/**
- * Danger that is still going on beside storm damage: something loose, falling or about to fall, glass,
- * live electrics, gas, fire, water getting into the home, a person, an animal, a way or a vehicle at
- * risk, a home that cannot be secured or left. Any of them leaves the model's reading as it is.
- */
-const STORM_DANGER =
-  /\b(?:lean(?:s|ing)?|tilt\w*|about to|going to (?:fall|collapse|come down|go)|(?:could|might|may) (?:fall|collapse|come down)|falling|collaps\w*|unstable|wobbl\w*|loose|hanging|dangling|swinging|flapping|block(?:s|ed|ing)?|obstruct\w*|road|street|pavement|footpath|path|lane|alley|drive(?:way)?|cars?|van|vehicle|entrance|access|steps|(?:cannot|can[’']?t) get (?:in|out)|getting out|stuck|trapped|pinned|under(?:neath)?|unconscious|husband|wife|partner|person|someone|anyone|moving|danger\w*|unsafe|smoke|spark\w*|fire|flames|burn\w*|hazard\w*|risk|injur\w*|hurt|bleeding|emergency|child(?:ren)?|kids?|people|pedestrians?|neighbou?rs?|school|dogs?|pets?|escap\w*|secur\w*|burglar\w*|intruders?|break[- ]?in|broken into|power|electric\w*|cables?|wir(?:e|es|ing)|exposed|gas|glass|smash\w*|shatter\w*|pour\w*|gush\w*|flood\w*|leak\w*|ceiling|inside|indoors|(?:in|into) the (?:house|home|room|living room|lounge|kitchen|bedroom|hall)|coming in|getting in|chimney|tree|wall|locks?|locked|doors?|windows?)\b|\bhelp\s*!/i;
-
-/**
- * Ordinary storm damage that has already happened and poses no ongoing danger (the bench, 28 Oct
- * 2026: "2 jobs due to the storm / 1) reattach the drain pipe / 2) 2 rectangle plastic roof tiles came
- * off the conservatory", read as an emergency and held for Ben): a fallen downpipe or guttering, a
- * conservatory's or shed's panels blown off, fence panels down. The fixture it names, or null.
- */
-export function ordinaryStormDamage(text: string): string | null {
-  const fixture = STORM_FIXTURE.exec(text);
-  if (!fixture || !STORM_DONE.test(text) || STORM_DANGER.test(text)) return null;
-  return fixture[0];
+  return identified && contained ? fence[0] : null;
 }
 
 const GREETING =
@@ -232,19 +209,6 @@ const WANTED_SOON =
  */
 export function wantedSoon(text: string): string | null {
   return WANTED_SOON.exec(text)?.[0] ?? null;
-}
-
-/**
- * Words of a job that may not wait which the urgent, emergency and safety belts do not read in full: a
- * home that cannot be secured or left, fire, electrics, danger to people or animals, water beyond a
- * drip ("can't isolate it", "getting worse"), the only toilet, no heating or hot water. A model's `urgent` with none of
- * these, and no belt and no "asap", is a job that can wait (`routeCase`).
- */
-const URGENT_UNREAD =
-  /\b(?:(?:doors?|windows?|locks?)\b[^.!?\n]{0,30}\b(?:won[’']?t|wont|will not|can[’']?t|cannot|doesn[’']?t|does not) (?:lock|shut|close|open)|secur\w*|locked|burglar\w*|intruders?|break[- ]?in|broken into|(?:cannot|can[’']?t) get (?:in|out)|getting out|stuck|trapped|escap\w*|smoke|spark\w*|fire|flames|burn\w*|electric\w*|wir(?:e|es|ing)|sockets?|danger\w*|unsafe|hazard\w*|emergency|collaps\w*|fall(?:s|en|ing)?|fell|pavement|road|path|child(?:ren)?|kids?|dogs?|pets?|ceiling|pour\w*|gush\w*|flood\w*|burst|stop ?cock|stop tap|isolat\w*|won[’']?t stop|(?:cannot|can[’']?t) (?:stop|turn\b[^.!?\n]{0,25}\boff)|worse|no (?:running )?water|only (?:toilet|loo|bathroom)|heating|hot water)\b|\bhelp\s*!/i;
-
-export function urgentUnread(text: string): string | null {
-  return URGENT_UNREAD.exec(text)?.[0] ?? null;
 }
 
 /** The higher of two urgencies. */
@@ -354,14 +318,30 @@ export function isolatedElectricalFollowup(text: string, openCases: readonly Ope
   return (
     recent.some((turn) => turn.from === 'customer' && safetyEmergencyIn(turn.words)?.kind === 'electrical') &&
     recent.some((turn) => turn.from === 'us' && /switch the power off at the fuse box/i.test(turn.words)) &&
-    /\bpower(?:['’]s| is) off at the fuse box\b/i.test(text) &&
-    /\bplaster\b[^.!?]*\bsocket\b[^.!?]*\b(?:scorched|cracked)\b/i.test(text) &&
+    /^power(?:['’]s| is) off at the fuse box[.!]\s*(?:the )?plaster (?:round|around) the socket is (?:scorched|cracked)(?: and (?:scorched|cracked))?(?: too)?[.!]?$/i.test(
+      text.trim(),
+    ) &&
     !Object.values(caseBelts(text)).some(Boolean)
   );
 }
 
+const DRIP_CONTAINMENT =
+  /^(?:(?:i |we )?(?:have |have got |got )?(?:a |the )?(?:bucket|towel) (?:is )?(?:under|underneath) (?:it|the (?:valve|radiator|tap))|(?:it(?:['’]s| is)|the (?:water|supply) is) (?:isolated|turned off))$/i;
+const FENCE_CONTAINMENT = /^(?:the )?(?:fence )?panels (?:are |have been )?laid flat$/i;
+
 export function containedDrip(text: string): boolean {
-  return /\b(?:drip\w*|only when|(?:bucket|towel) under|isolated|turned off|(?:at|from|just) the valve)\b/i.test(
-    text,
+  const clauses = text
+    .split(/[.!?;,\n]+|\b(?:and|but)\b/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const drip =
+    /^(?:the |my |our )?(?:radiator(?: valve)?|tap|valve) (?:is )?(?:dripping|drips|leaking)(?: slowly)?$/i;
+  return (
+    clauses.some((clause) => drip.test(clause)) &&
+    clauses.some((clause) => DRIP_CONTAINMENT.test(clause)) &&
+    clauses.every(
+      (clause) =>
+        drip.test(clause) || DRIP_CONTAINMENT.test(clause) || /^about a cupful a day$/i.test(clause),
+    )
   );
 }
