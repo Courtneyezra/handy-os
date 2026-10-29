@@ -1598,13 +1598,8 @@ export class Desk implements DeskLike {
 
     if (ctx.escalation.length || owned) {
       const why = ctx.escalation.join(', ') || owned!;
-      // Until Ben closes the case's escalation, a later message joins his card and gets the
-      // acknowledgement again: silence there left a customer writing "Hello?" into nothing (the
-      // sweep's s035, 26 Oct 2026). Nothing beyond it is said before Ben has it (PRD requirement 2).
-      // Two later messages join the card without it: once Ben has written to them himself the
-      // conversation is his, and on a case already acknowledged, a message the router only could not
-      // read is Ben's to answer (golden conversation 151: "Thursday morning's fine" after Ben's own
-      // reply, read at low confidence).
+      // Keep later messages on Ben's open item. His complaint, refund or owned-exception line is
+      // sent once while it is open; the suppression below must also apply under anger or distress.
       const lastOut = file.turns.findLast((t) => t.direction === 'outbound');
       const benWriting = !!lastOut?.approver?.startsWith('party:');
       this.holdFor(file, 'router_escalation', `router_escalation: ${why}`, { turn, onTop: true });

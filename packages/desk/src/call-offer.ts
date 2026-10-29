@@ -390,7 +390,7 @@ function affirmativeIn(text: string, pattern: RegExp): boolean {
  * stops a conversation's scoping (ruling 283, the captain, 28 Oct 2026): water that cannot be stopped
  * and dangerous electrics here, beside the safety emergencies of the case router's belts. A leak or a
  * drip, a lock-out, a door that will not lock, no water, the only toilet out of use, and the word
- * "emergency" are urgent at most: they are answered and scoped, with the Priority tier on the quote.
+ * "emergency" are urgent at most; see the product emergency and Priority policy in README.md.
  */
 export function emergencyOf(text: string): { kind: EmergencyAdviceKind; advice: string } | null {
   if (

@@ -159,7 +159,9 @@ tracker and the web form:
   Assign, Offer it round again and Done with a note; see the
   [product guide](../../README.md#assign-by-hand--not-drawn) for eligibility and timing. Above the queue, speed to lead: each lead of the last week,
   how long it waited for first human contact, flagged once overdue. Beside it, active and finished jobs
-  (`/desk/jobs`), with **Build a quote** for Ben. See
+  (`/desk/jobs`), with **Build a quote** for Ben. Jobs whose current
+  [customer timeframe](../../docs/customer-timeframe.md) is urgent show a **Priority** chip;
+  it marks urgency, not confirmed Priority capacity or a booked tier. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
   the review-and-send flow. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers,
   plus the next run, approved payouts waiting and past runs with their reconciliation status; see

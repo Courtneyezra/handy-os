@@ -1110,14 +1110,14 @@ including its variables, retain their punctuation.
   bridge at any hour; a stated time is arranged as a callback. With no number of its own, the business offers the
   call with Ben now instead and rings on their yes (the captain, 23 Oct 2026: "(a) Offer then ring").
   The trouble a connected call already covered (the post-call template's job) is no emergency; a
-  new one after it is. Only danger now is an emergency (ruling 283, the captain, 28 Oct 2026): a gas
-  smell or carbon monoxide, dangerous electrics, water that cannot be stopped (pouring, flooding,
-  through a ceiling, a burst pipe), a structure falling, and someone hurt, read from the customer's
-  own words. A lock-out, a door that will not lock, a break-in once they are safe (ruling 272's 999
-  line goes beside the reply), no water, the only toilet out of use and a leak that is not pouring
-  are urgent work: answered and scoped, with the Priority tier offered from its signed
-  knowledge-base line and a Priority marker on Ben's jobs list instead of a card (ruling 284). An
-  emergency a model reads that the words do not show is answered too, with Ben's urgent card on top;
+  new one after it is. [Ruling 283](docs/rulings.md) owns the danger-now boundary and the urgent
+  work that continues through scoping. An emergency a model reads that the words do not show is
+  answered too, with Ben's urgent card on top that holds nothing. For urgent work, the desk offers
+  Priority from its signed knowledge-base line only when Priority capacity is confirmed. The current
+  `propose_slots` output cannot confirm that tier: without that signal, the desk says “We can check
+  for a sooner option”, gives Ben a card that holds nothing, and carries on without promising an
+  option or follow-up. The job's urgency is recorded through the
+  [customer timeframe](docs/customer-timeframe.md), whose display the [web guide](apps/web/README.md) owns;
   a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, a callback waits for Ben.
   A missed Ben bridge retries once after five minutes, then asks when a call would suit, in the
   business's "we", even when no slots are free (a time then goes to Ben). A customer who misses Ben's
