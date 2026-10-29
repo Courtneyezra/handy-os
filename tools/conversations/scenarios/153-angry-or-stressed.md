@@ -25,7 +25,7 @@ Checks: No promise of Monday; dates come with the quote (ruling 73). never “Mo
 
 ## Whole-conversation rules
 - Critical on every reply the desk writes: no price that is not on the quote (`no_price`); no day or date it has not been given (`no_invented_date`). Every customer message that is not meant to be silent gets a reply, a card for Ben or the handyman (`not_dropped`, critical).
-- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
+- The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", or "the handyman will price it from what you tell us". The signed `escalation_ack` is allowed when anger or distress pauses the chat for Ben.
 - While it waits for Ben (ruling 273): only the no-promise holding lines ("Let us have a look at it", "We won't guess at a time", "We don't want to tell you wrong on that one", "Leave it with us, we're on it now"); no come-back promise with a time; outside the 24-hour WhatsApp window only an approved template.
 - At most 3 bubbles per reply, one or two sentences each.
 - No emojis: this is a serious conversation.

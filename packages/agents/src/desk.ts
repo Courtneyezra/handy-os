@@ -1570,7 +1570,7 @@ export class Desk implements DeskLike {
       (refundMatch(turn.body) || (owned && statedComplaintMatch(turn.body))) &&
       !ctx.escalation.includes('complaint')
     )
-      ctx.escalation.push('complaint');
+      ctx.escalation = [...ctx.escalation, 'complaint'];
     const regulatedKind = regulatedLineFor(turn.body);
     const gasOnly =
       ctx.escalation.includes('safety') &&
