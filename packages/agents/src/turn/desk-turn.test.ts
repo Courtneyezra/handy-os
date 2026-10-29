@@ -1147,6 +1147,110 @@ describe('the lead agent on the desk', () => {
     expect(file.held.map((item) => item.reason)).toEqual([]);
   });
 
+  // The batch-4 live re-play, 29 Oct 2026, golden 03 door planing, turn 6: the postcode came with
+  // the question budget spent and the quoter reopened the gate. Told to record the unknown "from the
+  // customer's latest message", and refused any evidence before the reopen, the lead was refused
+  // eight times and the turn was held with no quote. The unknown is let go for the handyman instead.
+  it("lets the quoter's reopened question go as not known when the question budget is spent", async () => {
+    const configs = stateConfigMap();
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const ready = { name: 'transition', input: { to_stage: 'ready' } };
+    const onReady = vi.fn<NonNullable<LeadDeskDeps['onReady']>>();
+    onReady
+      .mockResolvedValueOnce({
+        versionId: 'version-1',
+        awaitingAnswers: true,
+        openQuestions: [
+          {
+            question: 'Is there an isolation valve under the sink?',
+            impact: 'high',
+            field: 'isolation_valve',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ versionId: 'version-2', openQuestions: [] });
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [
+                  { key: 'job_type', value: 'replace kitchen tap', confidence: 0.9, evidence_message: 1 },
+                  { key: 'tap_type', value: 'mixer', confidence: 0.9, evidence_message: 1 },
+                  { key: 'under_sink_access', value: 'yes', confidence: 0.9, evidence_message: 1 },
+                ],
+              },
+            },
+            send("What's the postcode for the job?"),
+          ],
+        },
+        final(),
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [{ key: 'postcode', value: 'NG9 2AB', confidence: 0.95, evidence_message: 3 }],
+                settled_questions: ['q2.1'],
+              },
+            },
+            ready,
+            send("Cheers. We'll get your price over shortly."),
+          ],
+        },
+        final(),
+        // The pass on the reopened case, with no question left to ask.
+        {
+          tools: [
+            {
+              name: 'update_brief',
+              input: {
+                category: 'tap_replacement',
+                fields: [
+                  { key: 'isolation_valve', value: 'not known', confidence: 0.9, evidence_message: 3 },
+                ],
+              },
+            },
+            ready,
+            send("Cheers. We'll check the valves when we're there, and we'll get your price over shortly."),
+          ],
+        },
+        final(),
+      ],
+      {
+        onReady,
+        config: (state) => ({ ...configs.get(state)!, questionBudget: 1 }),
+        ports: () => ({
+          knowledge: () => [],
+          gate: (brief, c) => {
+            const result = gate(GATE_TAXONOMY, gateBriefOf({ ...c, brief }));
+            return { pass: result.verdict === 'pass', missing: result.missing.map((f) => f.key) };
+          },
+        }),
+      },
+    );
+    const asked = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Please swap my kitchen mixer tap. Plenty of room under the sink.',
+    });
+    expect(asked.received).toEqual(["What's the postcode for the job?"]);
+    const postcode = await door.message({ from: DRAMA_PHONE, text: 'NG9 2AB' });
+    expect(postcode.received).toEqual([
+      "Cheers. We'll check the valves when we're there, and we'll get your price over shortly.",
+    ]);
+    expect(onReady).toHaveBeenCalledTimes(2);
+    expect(postcode.file.stage).toBe('ready');
+    expect(postcode.file.gateReopen ?? null).toBeNull();
+    expect(postcode.file.held.map((item) => item.reason)).toEqual([]);
+    expect(customerVisibleFacts(postcode.file).findLast((f) => f.key === 'isolation_valve')?.value).toBe(
+      'not known',
+    );
+  });
+
   it.each([false, true])('reopens the gate and handles the answer (redraft fails: %s)', async (fails) => {
     const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
     const valve = (evidence: number) => ({
