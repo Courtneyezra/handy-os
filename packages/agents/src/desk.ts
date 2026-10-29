@@ -4092,7 +4092,7 @@ export class Desk implements DeskLike {
         dispositions.push({ requestId: requests[0]!.id, outcome: 'action' });
       else if (
         outcome.sent &&
-        scopingQuestionsIn(outcome.sent.bubbles.map((bubble) => bubble.text).join(' ')).length
+        scopingQuestionsIn(outcome.sent.bubbles.map((bubble) => bubble.text).join(' '), read).length
       )
         dispositions.push({ requestId: requests[0]!.id, outcome: 'clarification' });
     }

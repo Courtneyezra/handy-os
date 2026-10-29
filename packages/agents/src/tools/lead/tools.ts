@@ -299,7 +299,12 @@ export function evidenceAskSpent(leadCase: Pick<LeadCase, 'thread' | 'brief'>): 
   if (photoAskSpent(leadCase.thread)) return true;
   if (!leadCase.brief.fields.postcode) return false;
   // Settled or not: a question they were reminded of and wrote past stays asked.
-  return letGoQuestionsOf({ ...leadCase, settledQuestions: [] }, (q) => isCallInvitation(q)).length > 0;
+  return (
+    letGoQuestionsOf(
+      { ...leadCase, settledQuestions: [] },
+      (q, n) => !jobDetailAsks(q, { thread: leadCase.thread.filter((m) => m.n < n) }).length,
+    ).length > 0
+  );
 }
 
 /**
@@ -434,8 +439,8 @@ export function briefHasPostcode(leadCase: Pick<LeadCase, 'brief' | 'location'>)
   }
 }
 
-export function scopingQuestionsIn(text: string): string[] {
-  return questionsIn(text).filter((q) => !isCallInvitation(q));
+export function scopingQuestionsIn(text: string, c: Pick<LeadCase, 'thread'>): string[] {
+  return jobDetailAsks(text, c);
 }
 
 /**
@@ -475,7 +480,11 @@ type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
 
 /** The questions the agent asked that still wait on the customer (`questions.ts`). */
 export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
-  return openQuestionsOf(leadCase, (q) => isCallInvitation(q), !!questionAfterPostcode(leadCase)?.answered);
+  return openQuestionsOf(
+    leadCase,
+    (q, n) => !jobDetailAsks(q, { thread: leadCase.thread.filter((m) => m.n < n) }).length,
+    !!questionAfterPostcode(leadCase)?.answered,
+  );
 }
 
 /**
@@ -483,7 +492,11 @@ export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
  * every one with a later reply once the question after the postcode has its answer (ruling 268).
  */
 export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
-  return letGoQuestionsOf(leadCase, (q) => isCallInvitation(q), !!questionAfterPostcode(leadCase)?.answered);
+  return letGoQuestionsOf(
+    leadCase,
+    (q, n) => !jobDetailAsks(q, { thread: leadCase.thread.filter((m) => m.n < n) }).length,
+    !!questionAfterPostcode(leadCase)?.answered,
+  );
 }
 
 /** A reply that only asks what we meant by our question. */
@@ -511,7 +524,11 @@ export function questionAfterPostcode(
     : at(c.brief.notes?.service_address);
   // The postcode given in answer to our own ask for it: we judged scoping done, so it is the moment.
   const asked = c.thread.findLast((m) => m.from === 'agent' && m.n < postcodeAt);
-  const answeredOurAsk = !!asked && scopingQuestionsIn(asked.text).some((q) => RE_POSTCODE_ASK.test(q));
+  const answeredOurAsk =
+    !!asked &&
+    jobDetailAsks(asked.text, { thread: c.thread.filter((m) => m.n < asked.n) }).some((q) =>
+      RE_POSTCODE_ASK.test(q),
+    );
   if (c.brief.completedAt === undefined && !answeredOurAsk && scopingStillNeeded(c).length) return null;
   const doneAt =
     c.brief.completedAt ??
@@ -523,7 +540,10 @@ export function questionAfterPostcode(
         ));
   c.brief.completedAt ??= doneAt;
   const question = c.thread.find(
-    (m) => m.from === 'agent' && m.n > doneAt && scopingQuestionsIn(m.text).length > 0,
+    (m) =>
+      m.from === 'agent' &&
+      m.n > doneAt &&
+      jobDetailAsks(m.text, { thread: c.thread.filter((prior) => prior.n < m.n) }).length > 0,
   );
   if (!question) return null;
   // A reply that only asks what we meant ("What do you mean?") has not answered it.

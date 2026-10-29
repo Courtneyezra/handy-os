@@ -77,7 +77,10 @@ export function leadCaseOf(thread: LeadMessage[], state: string, setup: Partial<
     quote: setup.quote ? { ref: setup.quote.ref, status: setup.quote.status } : null,
     questionsAsked: thread
       .filter((m) => m.from === 'agent')
-      .reduce((n, m) => n + scopingQuestionsIn(m.text).length, 0),
+      .reduce(
+        (n, m) => n + scopingQuestionsIn(m.text, { thread: thread.filter((prior) => prior.n < m.n) }).length,
+        0,
+      ),
     brief: { category: null, fields: {}, questions: [] },
     repliesToday: 0,
     humanHoldsThread: setup.human_holds_thread ?? false,

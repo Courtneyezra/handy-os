@@ -55,6 +55,7 @@ import {
   isolatedElectricalFollowup,
   scopingContinuation,
   urgentUnread,
+  containedDrip,
   wantedSoon,
   type CaseBelts,
 } from './belts';
@@ -236,13 +237,9 @@ async function readRoute(
       ? 'unclear'
       : read;
   const customer = CUSTOMER_INTENTS.has(intent);
-  // A model's `urgent` stands only on words that agree: an urgent or safety belt, work wanted asap, one
-  // of ruling 256's emergencies, or a job that may not wait which the belts do not read in full
-  // (`urgentUnread`). A contained drip ("dripping slowly, towel under it") is not a leak they cannot
-  // isolate, and ruling 278's card for it was a needless hand-off (scoreboard 3: golden 183 and 119,
-  // sweep s038). An emergency reading is never lowered.
   const urgentUnsaid =
     reading?.urgency === 'urgent' &&
+    containedDrip(input.text) &&
     !belts.urgency &&
     !belts.safety &&
     !wantedSoon(input.text) &&

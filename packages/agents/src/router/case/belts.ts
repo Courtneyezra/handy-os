@@ -179,15 +179,14 @@ export function ordinaryFenceDamage(text: string, location?: string | null): str
 const STORM_FIXTURE =
   /\b(?:gutter(?:s|ing)?|down ?pipes?|drain ?pipes?|rain ?water pipes?|conservatory|shed|fenc(?:e|es|ing))\b/i;
 /** Damage that has already happened: the storm or the wind named, or a part come off, down or away. */
-const STORM_DONE =
-  /\b(?:storms?|wind(?:s|y)?|gales?|weather|blew|blown|(?:came|come) (?:off|down|away)|fell|fallen)\b/i;
+const STORM_DONE = /\b(?:blew|blown|(?:came|come) (?:off|down|away)|fell|fallen)\b/i;
 /**
  * Danger that is still going on beside storm damage: something loose, falling or about to fall, glass,
  * live electrics, gas, fire, water getting into the home, a person, an animal, a way or a vehicle at
  * risk, a home that cannot be secured or left. Any of them leaves the model's reading as it is.
  */
 const STORM_DANGER =
-  /\b(?:lean(?:s|ing)?|tilt\w*|about to|going to (?:fall|collapse|come down|go)|(?:could|might|may) (?:fall|collapse|come down)|falling|collaps\w*|unstable|wobbl\w*|loose|hanging|dangling|swinging|flapping|block(?:s|ed|ing)?|obstruct\w*|road|street|pavement|footpath|path|lane|alley|drive(?:way)?|cars?|van|vehicle|entrance|access|steps|(?:cannot|can[’']?t) get (?:in|out)|getting out|stuck|trapped|danger\w*|unsafe|smoke|spark\w*|fire|flames|burn\w*|hazard\w*|risk|injur\w*|hurt|bleeding|emergency|child(?:ren)?|kids?|people|pedestrians?|neighbou?rs?|school|dogs?|pets?|escap\w*|secur\w*|burglar\w*|intruders?|break[- ]?in|broken into|power|electric\w*|cables?|wir(?:e|es|ing)|exposed|gas|glass|smash\w*|shatter\w*|pour\w*|gush\w*|flood\w*|leak\w*|ceiling|inside|indoors|(?:in|into) the (?:house|home|room|living room|lounge|kitchen|bedroom|hall)|coming in|getting in|chimney|tree|wall|locks?|locked|doors?|windows?)\b|\bhelp\s*!/i;
+  /\b(?:lean(?:s|ing)?|tilt\w*|about to|going to (?:fall|collapse|come down|go)|(?:could|might|may) (?:fall|collapse|come down)|falling|collaps\w*|unstable|wobbl\w*|loose|hanging|dangling|swinging|flapping|block(?:s|ed|ing)?|obstruct\w*|road|street|pavement|footpath|path|lane|alley|drive(?:way)?|cars?|van|vehicle|entrance|access|steps|(?:cannot|can[’']?t) get (?:in|out)|getting out|stuck|trapped|pinned|under(?:neath)?|unconscious|husband|wife|partner|person|someone|anyone|moving|danger\w*|unsafe|smoke|spark\w*|fire|flames|burn\w*|hazard\w*|risk|injur\w*|hurt|bleeding|emergency|child(?:ren)?|kids?|people|pedestrians?|neighbou?rs?|school|dogs?|pets?|escap\w*|secur\w*|burglar\w*|intruders?|break[- ]?in|broken into|power|electric\w*|cables?|wir(?:e|es|ing)|exposed|gas|glass|smash\w*|shatter\w*|pour\w*|gush\w*|flood\w*|leak\w*|ceiling|inside|indoors|(?:in|into) the (?:house|home|room|living room|lounge|kitchen|bedroom|hall)|coming in|getting in|chimney|tree|wall|locks?|locked|doors?|windows?)\b|\bhelp\s*!/i;
 
 /**
  * Ordinary storm damage that has already happened and poses no ongoing danger (the bench, 28 Oct
@@ -242,7 +241,7 @@ export function wantedSoon(text: string): string | null {
  * these, and no belt and no "asap", is a job that can wait (`routeCase`).
  */
 const URGENT_UNREAD =
-  /\b(?:(?:doors?|windows?|locks?)\b[^.!?\n]{0,30}\b(?:won[’']?t|wont|will not|can[’']?t|cannot|doesn[’']?t|does not) (?:lock|shut|close|open)|secur\w*|locked|burglar\w*|intruders?|break[- ]?in|broken into|(?:cannot|can[’']?t) get (?:in|out)|getting out|stuck|trapped|escap\w*|smoke|spark\w*|fire|flames|burn\w*|electric\w*|wir(?:e|es|ing)|sockets?|danger\w*|unsafe|hazard\w*|emergency|collaps\w*|fall(?:s|en|ing)?|fell|pavement|road|path|child(?:ren)?|kids?|dogs?|pets?|ceiling|pour\w*|gush\w*|flood\w*|burst|stop ?cock|stop tap|isolat\w*|won[’']?t stop|(?:cannot|can[’']?t) stop|worse|no (?:running )?water|only (?:toilet|loo|bathroom)|heating|hot water)\b|\bhelp\s*!/i;
+  /\b(?:(?:doors?|windows?|locks?)\b[^.!?\n]{0,30}\b(?:won[’']?t|wont|will not|can[’']?t|cannot|doesn[’']?t|does not) (?:lock|shut|close|open)|secur\w*|locked|burglar\w*|intruders?|break[- ]?in|broken into|(?:cannot|can[’']?t) get (?:in|out)|getting out|stuck|trapped|escap\w*|smoke|spark\w*|fire|flames|burn\w*|electric\w*|wir(?:e|es|ing)|sockets?|danger\w*|unsafe|hazard\w*|emergency|collaps\w*|fall(?:s|en|ing)?|fell|pavement|road|path|child(?:ren)?|kids?|dogs?|pets?|ceiling|pour\w*|gush\w*|flood\w*|burst|stop ?cock|stop tap|isolat\w*|won[’']?t stop|(?:cannot|can[’']?t) (?:stop|turn\b[^.!?\n]{0,25}\boff)|worse|no (?:running )?water|only (?:toilet|loo|bathroom)|heating|hot water)\b|\bhelp\s*!/i;
 
 export function urgentUnread(text: string): string | null {
   return URGENT_UNREAD.exec(text)?.[0] ?? null;
@@ -358,5 +357,11 @@ export function isolatedElectricalFollowup(text: string, openCases: readonly Ope
     /\bpower(?:['’]s| is) off at the fuse box\b/i.test(text) &&
     /\bplaster\b[^.!?]*\bsocket\b[^.!?]*\b(?:scorched|cracked)\b/i.test(text) &&
     !Object.values(caseBelts(text)).some(Boolean)
+  );
+}
+
+export function containedDrip(text: string): boolean {
+  return /\b(?:drip\w*|only when|(?:bucket|towel) under|isolated|turned off|(?:at|from|just) the valve)\b/i.test(
+    text,
   );
 }

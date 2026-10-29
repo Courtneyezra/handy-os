@@ -306,7 +306,11 @@ export function leadCaseOf(
     brief: leadBriefOf(file, byTurn),
     questionsAsked: messages
       .filter((m) => m.from === 'agent')
-      .reduce((n, m) => n + scopingQuestionsIn(m.text).length, 0),
+      .reduce(
+        (n, m) =>
+          n + scopingQuestionsIn(m.text, { thread: messages.filter((prior) => prior.n < m.n) }).length,
+        0,
+      ),
     settledQuestions: file.ledger.flatMap((entry) => {
       const subject = QUESTION_SUBJECT.exec(entry.subject);
       const n = subject && entry.answeredAt ? byTurn.get(subject[1]!) : undefined;

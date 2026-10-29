@@ -27,6 +27,9 @@ import {
   photoAskSpent,
   questionsIn,
   jobDetailAsks,
+  questionAfterPostcode,
+  unansweredQuestions,
+  letGoQuestions,
   scopingStillNeeded,
 } from './tools';
 import { listedJobs } from '@handy-os/domain';
@@ -2438,6 +2441,25 @@ describe('the questions ruling 268 counts after the postcode', () => {
     expect(await send(c, 'Is it a fire door, and is the frame sound?')).toMatch(
       /one more question at most before the quote \(ruling 268\)/,
     );
+  });
+
+  it.each([
+    'Does that sound ok?',
+    'Any questions, just ask?',
+    "What happens next is we price it up, and when it's ready we'll send it over.",
+    'Will I get a quote link or will someone ring me to talk it through? It comes as a link.',
+  ])('historical answers and closings leave the extra question available: %s', async (reply) => {
+    const c = done();
+    c.thread.push(...thread(['agent', reply], ['customer', 'Thanks']).map((m) => ({ ...m, n: m.n + 3 })));
+    expect(questionAfterPostcode(c)).toBeNull();
+    expect(unansweredQuestions(c)).toEqual([]);
+    expect(letGoQuestions(c)).toEqual([]);
+    expect(await send(c, 'Is it a fire door?')).toBeUndefined();
+    c.thread.push(
+      ...thread(['agent', 'Is it a fire door?'], ['customer', 'Not sure']).map((m) => ({ ...m, n: m.n + 5 })),
+    );
+    expect(questionAfterPostcode(c)).toEqual({ message: 6, answered: true });
+    expect(letGoQuestions(c)).toHaveLength(1);
   });
 
   it('moves the case to ready and sends the answer, as the refusal invites', async () => {

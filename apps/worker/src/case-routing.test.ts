@@ -349,6 +349,22 @@ describe('routing a message to a case', () => {
     ).toEqual([{ kind: 'escalation', reason: 'urgent' }]);
   });
 
+  it.each([
+    ["The tap is leaking heavily and I can't turn it off", 'urgent'],
+    ['The shed blew over in the storm and my husband is pinned underneath', 'emergency'],
+  ] as const)('preserves the hazard reading and Ben card: %s', async (text, urgency) => {
+    const phone = mobile();
+    const arrived = await writesIn(phone, text);
+    await workDeskQueue(t.db, business, worker(models(() => reading({ urgency }))));
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    const [decision] = await decisionsOn(stored.file.id);
+    expect(decision!.payload.arguments).toMatchObject({ urgency });
+    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+    expect(cards.filter((e) => e.conversationId === arrived.conversationId)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: 'escalation', reason: 'urgent' })]),
+    );
+  });
+
   it('a safety emergency gets the fixed safety line, with the gas emergency number, the push to ring us, and Ben’s card', async () => {
     const phone = mobile();
     const client = models();

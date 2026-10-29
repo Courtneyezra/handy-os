@@ -125,7 +125,7 @@ const letGo = (q: OpenQuestion, thread: LeadCase['thread'], afterPostcodeAnswere
  */
 export function openQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
-  isInvitation: (q: string) => boolean,
+  isInvitation: (q: string, message: number) => boolean,
   afterPostcodeAnswered = false,
 ): OpenQuestion[] {
   return askedQuestionsOf(c, isInvitation).filter((q) => !letGo(q, c.thread, afterPostcodeAnswered));
@@ -134,7 +134,7 @@ export function openQuestionsOf(
 /** Questions awaiting settlement from a later reply, which may supply the answer (`letGo`). */
 export function letGoQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
-  isInvitation: (q: string) => boolean,
+  isInvitation: (q: string, message: number) => boolean,
   afterPostcodeAnswered = false,
 ): OpenQuestion[] {
   return askedQuestionsOf(c, isInvitation).filter((q) => letGo(q, c.thread, afterPostcodeAnswered));
@@ -142,7 +142,7 @@ export function letGoQuestionsOf(
 
 function askedQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
-  isInvitation: (q: string) => boolean,
+  isInvitation: (q: string, message: number) => boolean,
 ): OpenQuestion[] {
   const settled = new Set(c.settledQuestions ?? []);
   const job = String(c.brief.fields.job_type?.value ?? '');
@@ -150,10 +150,10 @@ function askedQuestionsOf(
   for (const m of c.thread) {
     if (m.from !== 'agent') continue;
     sentencesOf(m.text)
-      .filter((s) => isQuestion(s) && !isInvitation(s))
+      .filter((s) => isQuestion(s) && !isInvitation(s, m.n))
       .forEach((sentence, i) => {
         askParts(sentence).forEach((text, part) => {
-          if (onlyJobListAsk(text)) return;
+          if (onlyJobListAsk(text) || isInvitation(text, m.n)) return;
           const again = open.find((q) => sameAsk(text, q.text, job));
           if (again) {
             again.asked++;
