@@ -3947,6 +3947,10 @@ export class Desk implements DeskLike {
       [];
     const holds: HeldItem[] = [];
     const quoteBefore = file.job.quoteRef;
+    const read = leadCaseOf(file, turn, party, {
+      now: this.now(),
+      jobId: ctx.jobId ?? file.contactJobId ?? null,
+    });
     const outcome = await leadDeskTurn(
       file,
       turn,
@@ -4079,7 +4083,10 @@ export class Desk implements DeskLike {
             },
             this.fileDeps(),
           );
-          if (!fact.ok) this.log(`lead flag: the note was not kept on the case file (${fact.reason})`);
+          if (!fact.ok) {
+            this.log(`lead flag: the note was not kept on the case file (${fact.reason})`);
+            return false;
+          }
           return true;
         },
         log: (line) => this.log(line),

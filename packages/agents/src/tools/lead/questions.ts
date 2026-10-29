@@ -90,7 +90,7 @@ function onlyJobListAsk(question: string): boolean {
 
 /** Where a second question is joined on by "and": "Is it just the one door, and is it an internal door?". */
 const RE_SECOND_ASK =
-  /,?\s+and\s+(?=(?:is|are|was|were|do|does|did|will|would|can|could|have|has|should)\s+(?:it|they|there|the|that|this|these|those|you|he|she)\b|(?:what|when|where|which|who|how)\b)/i;
+  /,?\s+(?:and|or)\s+(?=(?:is|are|was|were|do|does|did|will|would|can|could|have|has|should|what|when|where|which|who|how)\b)/i;
 
 /**
  * A question as the parts it asks, each its own question: a customer who answers one part of

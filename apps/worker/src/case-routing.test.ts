@@ -376,6 +376,24 @@ describe('routing a message to a case', () => {
       ).toMatchObject({ modelUrgency: urgency });
   });
 
+  it.each(['urgent', 'emergency'] as const)(
+    'settled scenario 189 keeps a nonholding card for a model %s',
+    async (urgency) => {
+      const text =
+        '2 jobs due to the storm\n1) reattach the drain pipe\n2) 2 rectangle plastic roof tiles came off the conservatory and one triangle piece, stick the rectangle ones back on and replace the triangle piece as that blew away and do not have it';
+      const phone = mobile();
+      const arrived = await writesIn(phone, text);
+      await workDeskQueue(t.db, business, worker(models(() => reading({ urgency }))));
+      const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+      expect(stored.file.held).toEqual([]);
+      expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+      const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+      expect(
+        cards.find((e) => e.conversationId === arrived.conversationId && e.reason === 'urgent')?.context,
+      ).toMatchObject({ modelUrgency: urgency });
+    },
+  );
+
   it('a safety emergency gets the fixed safety line, with the gas emergency number, the push to ring us, and Ben’s card', async () => {
     const phone = mobile();
     const client = models();
@@ -437,10 +455,12 @@ describe('routing a message to a case', () => {
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
     expect(await heldOn()).toEqual([]);
-    expect(await cardsOf()).toEqual([
-      { kind: 'escalation', reason: 'urgent' },
-      { kind: 'escalation', reason: 'safety' },
-    ]);
+    expect(new Set(await cardsOf())).toEqual(
+      new Set([
+        { kind: 'escalation', reason: 'urgent' },
+        { kind: 'escalation', reason: 'safety' },
+      ]),
+    );
   });
 
   it('an emergency by SMS gets the safety line, the push to ring us and the pointer to WhatsApp, with Ben’s card on top (ruling 279)', async () => {

@@ -2462,13 +2462,20 @@ describe('the questions ruling 268 counts after the postcode', () => {
     expect(letGoQuestions(c)).toHaveLength(1);
   });
 
-  it('counts the job-detail part after a closing line in replies and history', async () => {
-    const text = 'Does that sound ok, and is it a fire door?';
+  it.each([
+    ['Does that sound ok, and is it a fire door?', 'Is it a fire door?'],
+    ['Does that sound ok, and can we get access from the side?', 'Can we get access from the side?'],
+    [
+      'Does that sound ok and can the team get access from the side?',
+      'Can the team get access from the side?',
+    ],
+    ['Does that sound ok or could someone open the side gate?', 'Could someone open the side gate?'],
+  ])('counts the job-detail part in replies and history: %s', async (text, ask) => {
     const c = done();
-    expect(jobDetailAsks(text, c)).toEqual(['Is it a fire door?']);
+    expect(jobDetailAsks(text, c)).toEqual([ask]);
     c.thread.push(...thread(['agent', text], ['customer', 'Not sure']).map((m) => ({ ...m, n: m.n + 3 })));
     expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: true });
-    expect(letGoQuestions(c).map((q) => q.text)).toEqual(['Is it a fire door?']);
+    expect(letGoQuestions(c).map((q) => q.text)).toEqual([ask]);
     expect(await send(c, text)).toBeDefined();
     const ctx = toolContext(done(), { ports });
     expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();

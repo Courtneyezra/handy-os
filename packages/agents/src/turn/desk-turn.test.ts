@@ -2373,7 +2373,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
   const PROMISE = PROMISE_BENCH;
   const ASKED = 'I have three internal pine doors to fit in existing frames and I have them already. NG7 4DU';
   const doorsQuestion = {
-    question: 'Are the doors pre-hung, or do they need hanging and trimming?',
+    question: 'Do the doors need hanging and trimming?',
     impact: 'high',
     field: 'Fit three internal doors',
   };
@@ -2412,14 +2412,14 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
       [
         { tools: [scoped, ready, send(PROMISE)] },
         final(),
-        { tools: [send('Are the doors pre-hung, or do they need hanging and trimming?')] },
+        { tools: [send('Do the doors need hanging and trimming?')] },
         final(),
       ],
       { onReady, recordGate: async (_file, _turn, decision) => void gates.push(decision) },
     );
     const { file, received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
 
-    expect(received).toEqual(['Are the doors pre-hung, or do they need hanging and trimming?']);
+    expect(received).toEqual(['Do the doors need hanging and trimming?']);
     expect(door.gate.sent).toHaveLength(1);
     expect(file.stage).toBe('scoping');
     expect(file.gateReopen).toMatchObject({
@@ -2739,6 +2739,34 @@ describe("the lead's flag beside a reply that went (the lead_flag reason; golden
       );
     },
   );
+
+  it('keeps a refused flag note on the held item', async () => {
+    const note = 'Review the customer statement about the previous £80 visit';
+    const { door } = leadDoor(
+      [
+        {
+          tools: [
+            { name: 'flag_human', input: { reason: 'other', note } },
+            {
+              name: 'send_message',
+              input: { text: 'We can fit the curtain pole. How wide is the window?', template: null },
+            },
+          ],
+        },
+        final(),
+      ],
+      {},
+      () => false,
+      { leadFlagCard: async () => {} },
+    );
+    const { file, received } = await door.message({
+      from: DRAMA_PHONE,
+      text: 'The previous visit was £80. Can you fit a curtain pole?',
+    });
+    expect(received).toEqual(['We can fit the curtain pole. How wide is the window?']);
+    expect(file.facts.some((f) => f.key === LEAD_FLAG_FACT)).toBe(false);
+    expect(file.held.map((item) => item.reason)).toEqual([expect.stringContaining(note)]);
+  });
 
   it('is held when no reply went, when the card fails, or when it is a request the customer made of Ben', async () => {
     const noReply = leadDoor(steps('question_for_ben', false), {}, () => false, {

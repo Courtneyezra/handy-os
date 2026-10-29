@@ -1463,7 +1463,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     const open = unansweredQuestions(c);
     const reminder = RE_REMINDER.test(text);
-    for (const q of scoped) {
+    for (const q of sentencesOf(text).filter((sentence) => jobDetailAsks(sentence, c).length)) {
       const waiting = open.find((o) => sameAsk(q, o.text, String(c.brief.fields.job_type?.value ?? '')));
       if (!waiting) continue;
       if (!reminder)
@@ -1471,8 +1471,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           `"${q}" was asked already in message ${waiting.message} ("${waiting.text}") and the customer has not answered it: never ask it again as if it were new; if it still matters most, say it is a reminder ("Just checking, ..."), otherwise ask something else`,
         );
     }
-    const asked = c.thread.filter((m) => m.from === 'agent').flatMap((m) => questionsIn(m.text));
-    const repeat = questions.find(
+    const asked = c.thread
+      .filter((m) => m.from === 'agent')
+      .flatMap((m) => jobDetailAsks(m.text, { thread: c.thread.filter((prior) => prior.n < m.n) }));
+    const repeat = jobAsks.find(
       (q) =>
         !open.some((o) => sameAsk(q, o.text, String(c.brief.fields.job_type?.value ?? ''))) &&
         asked.some((a) => sameAsk(q, a, String(c.brief.fields.job_type?.value ?? ''))),
