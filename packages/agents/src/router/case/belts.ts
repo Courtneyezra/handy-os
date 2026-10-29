@@ -46,12 +46,10 @@ const INJURY =
   /\b(?:got|been|badly|seriously) (?:badly |seriously )?(?:hurt|injured)\b|\b(?:someone|somebody|he|she|they|(?:my|our) (?:son|daughter|husband|wife|partner|dad|mum|mother|father|child|kid|baby|neighbour))(?:['’]s| is| was| are| were) (?:badly |seriously )?(?:hurt|injured|bleeding)\b|\b(?:hurt|injured|cut|gashed) (?:his|her|their|my|our) (?:back|head|hand|arm|leg|foot|face|finger|wrist|ankle|neck)\b|\b(?:fell|fallen) (?:off|from) (?:the |a )?(?:ladder|roof)\b|\b(?:unconscious|can['’]?t breathe|ambulance)\b/i;
 
 function injuryMatch(text: string): string | null {
-  for (const clause of text.split(/[.!?;,\n]+|\b(?:and|but|however)\b/i)) {
-    const match = INJURY.exec(clause);
+  for (const match of text.matchAll(new RegExp(INJURY, 'gi'))) {
     if (
-      match &&
-      !/\b(?:no ?one|no-one|nobody|not|never|no|isn['’]?t|wasn['’]?t|weren['’]?t|hasn['’]?t|haven['’]?t|didn['’]?t)\b/i.test(
-        clause.slice(0, match.index),
+      !/\b(?:no ?one|no-one|nobody|not|never|\w+n['’]t)\s+(?:(?:has|have|had|is|are|was|were|been|be|being|got|getting|badly|seriously)\s+)*$/i.test(
+        text.slice(0, match.index),
       )
     )
       return match[0];

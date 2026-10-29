@@ -46,6 +46,14 @@ describe('a safety emergency in the customer’s words', () => {
     // Ruling 285: someone hurt.
     ['My son cut his hand on the broken glass in the back door, it needs boarding up', 'injury'],
     ['My husband fell off the ladder and hurt his back', 'injury'],
+    ["He hasn't moved since he fell off the ladder", 'injury'],
+    ["I don't know what to do, my son cut his hand", 'injury'],
+    ['The fence blew down but my son was badly hurt', 'injury'],
+    ['My son cut his hand', 'injury'],
+    ['he is badly hurt', 'injury'],
+    ['Nobody was seriously injured but my son cut his hand', 'injury'],
+    ['Nobody has been hurt; he is badly hurt', 'injury'],
+    ["He wasn't badly hurt before he fell off the ladder", 'injury'],
   ])('%s: %s', (text, kind) => {
     expect(safetyEmergencyIn(text)?.kind).toBe(kind);
   });
@@ -62,6 +70,14 @@ describe('a safety emergency in the customer’s words', () => {
     'The stopcock will not turn, can you replace it?',
     'The radiators need bleeding, the top is cold',
     'The fence blew over last night but no one got hurt',
+    'The fence blew down, but nobody has been hurt',
+    'Nobody was seriously injured',
+    'no one got hurt',
+    "he isn't hurt",
+    'noone has been hurt',
+    "he wasn't badly hurt",
+    'he was not seriously injured',
+    'Nobody has been bleeding',
   ])('none in an ordinary or merely urgent job: %s', (text) => {
     expect(safetyEmergencyIn(text)).toBeNull();
   });
