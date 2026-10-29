@@ -42,6 +42,7 @@ import {
   redactExceptionNote,
   redactProperty,
   redactTurn,
+  redactJobTimeframe,
   type Redaction,
 } from './redact';
 
@@ -360,6 +361,7 @@ async function completeRequest(
     .from(jobs)
     .where(and(eq(jobs.businessId, businessId), inArray(jobs.customerPartyId, partyIds)));
   const theirJobs = ids(jobRows);
+  await count('jobs', theirJobs, (id) => redactJobTimeframe(scope, id, how));
   const servicePropertyIds = jobRows.flatMap((job) => (job.propertyId ? [job.propertyId] : []));
 
   const turnsOf = or(

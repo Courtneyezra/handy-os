@@ -183,12 +183,14 @@ export function complaintMatch(text: string): string | null {
 }
 
 /** A refund asked for: money back, a chargeback, a dispute of a payment. "Refundable" and "if refund" on a deposit question are the quote's terms, not a request. */
+const REFUND_ASSERTED = String.raw`(?<!\b(?:not|never|\w+n['’]t)\s+(?:(?:really|actually|ever|even|particularly)\s+)*)`;
+
 export const RE_REFUND = new RegExp(
   [
     NOT_BEFORE +
       String.raw`\brefund(?:s|ed|ing)?\b(?!\s*(?:able|policy|\?))(?!\s+(?:if|when|should|in case))`,
     // "my deposit back" and "I paid a deposit … I'd like it back" too (golden 152; the hold audit, 28 Oct 2026).
-    String.raw`(?<=\b(?:want|get|give|getting|like|need|expect|demand|return|refund)\s+(?:(?:me|us)\s+)?)(?:my |our |the |some |all (?:of )?(?:my |our |the ))?(?:money|deposit|payment) back\b(?!\s+guarantee)(?!\s+(?:if|when|should|in case))|\b(?:deposit|payment|money)\b[^.?!\n]{0,40}\b(?:like|want|need|have|get)\s+it\s+back\b(?!\s+(?:if|when|should|in case))|(?:^|[.?!]\s*)(?:(?:my|our|the) )?money back\b(?!\s+guarantee)|\bcharge ?back\b|\bdispute (?:the|this|that|my) (?:payment|charge|invoice|card payment)\b|\breverse (?:the|this|that) (?:payment|charge)\b`,
+    String.raw`(?<=\b${REFUND_ASSERTED}(?:want|get|give|getting|like|need|expect|demand|return|refund)\s+(?:(?:me|us)\s+)?)(?:my |our |the |some |all (?:of )?(?:my |our |the ))?(?:money|deposit|payment) back\b(?!\s+guarantee)(?!\s+(?:if|when|should|in case))|(?<=\b(?:deposit|payment|money)\b[^.?!\n]{0,40})\b${REFUND_ASSERTED}(?:like|want|need|have|get)\s+it\s+back\b(?!\s+(?:if|when|should|in case))|(?:^|[.?!]\s*)(?:(?:my|our|the) )?money back\b(?!\s+guarantee)|\bcharge ?back\b|\bdispute (?:the|this|that|my) (?:payment|charge|invoice|card payment)\b|\breverse (?:the|this|that) (?:payment|charge)\b`,
   ].join('|'),
   'im',
 );

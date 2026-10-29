@@ -607,6 +607,9 @@ describe('the belts', () => {
     ],
     ["The leak won't stop and it's spreading across the floor", false, false, false, 'emergency'],
     ["The leak can't stop and it's spreading across the floor", false, false, false, 'emergency'],
+    ["I paid a deposit and don't want it back, please finish the job", false, false, false, null],
+    ["I don't want my payment back", false, false, false, null],
+    ["I paid a deposit and don't want it back but I want it back", true, false, false, null],
     ['The door will no longer lock', false, false, false, 'urgent'],
     ['The radiators need bleeding', false, false, false, null],
   ] as const)('belt outcomes for "%s"', async (text, complaint, safety, legal, urgency) => {

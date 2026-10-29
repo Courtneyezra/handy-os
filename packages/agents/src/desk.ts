@@ -81,7 +81,6 @@ import {
   askedPart,
   asksForCall,
   angerMatch,
-  stressMatch,
   breakInAdvice,
   sentencesOf,
   isQuestion,
@@ -1560,14 +1559,12 @@ export class Desk implements DeskLike {
 
     // Gas is answered, never held (rulings 240, 254): the router reads gas words as safety, but with
     // no emergency in them Ben's fixed gas line goes and he is told, as a notification.
-    const owned = stressMatch(turn.body)
-      ? 'stress'
-      : angerMatch(turn.body)
-        ? 'anger'
-        : classifiedRoute?.exceptions.find((reason) => ['abuse', 'minor', 'identity'].includes(reason));
+    const owned = angerMatch(turn.body)
+      ? 'anger'
+      : classifiedRoute?.exceptions.find((reason) => ['abuse', 'minor', 'identity'].includes(reason));
 
     if (
-      (refundMatch(turn.body) || (owned && statedComplaintMatch(turn.body))) &&
+      (refundMatch(turn.body) || owned === 'anger' || (owned && statedComplaintMatch(turn.body))) &&
       !ctx.escalation.includes('complaint')
     )
       ctx.escalation = [...ctx.escalation, 'complaint'];

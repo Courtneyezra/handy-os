@@ -1734,7 +1734,7 @@ describe('the lead agent on the desk', () => {
         tools: [
           {
             name: 'send_message',
-            input: { text: 'Sorry, that sounds really stressful. Let us have a look at it.', template: null },
+            input: { text: 'Sorry, that sounds stressful. What needs fixing?', template: null },
           },
         ],
       },
@@ -1745,9 +1745,8 @@ describe('the lead agent on the desk', () => {
       text: "Please I really need this sorted, my landlord's inspecting Monday and I'm panicking",
     });
     expect(result.delivered).toBe(true);
-    expect(file.held.map((item) => item.reason)).toEqual([
-      expect.stringMatching(/router_escalation: stress/),
-    ]);
+    expect(file.held.map((item) => item.reason)).toEqual([expect.stringMatching(/to ben, stress/)]);
+    expect(door.gate.sent.at(-1)!.body).toContain('What needs fixing?');
   });
 
   it('does not infer an empty picker from a two-week diary search (golden conversation 143)', async () => {

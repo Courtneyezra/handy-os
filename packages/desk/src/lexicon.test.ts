@@ -330,10 +330,17 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'Money back please',
       // Golden 152 and the hold audit (28 Oct 2026): a deposit asked back, in words the belt missed.
       'Can I get my deposit back please',
+      "I paid a deposit and don't want it back but I want it back",
+      "I don't want my payment back, but I need my deposit back",
+      "I don't know what to do; I want my payment back",
       "I paid a deposit but I'd like it back please, I've changed my mind",
     ])
       expect(refundMatch(text), text).not.toBeNull();
     for (const text of [
+      "I paid a deposit and don't want it back, please finish the job",
+      "I don't want my deposit back",
+      'I do not need my payment back',
+      'I paid a payment and never want it back',
       'Is the deposit refundable?',
       'Do I get a refund if I cancel?',
       'What is your refund policy?',
