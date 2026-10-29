@@ -335,20 +335,32 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
   ])('recognizes anger explicitly directed at %s', (target) => {
     expect(angerAtUsMatch(`I'm furious with ${target}`)).not.toBeNull();
   });
-  it.each(["I'm fed up with you", "I'm disgusted with you", "I'm sick of you", "I've had enough of you"])(
-    'recognizes a target inside the anger phrase: %s',
-    (text) => {
-      expect(angerAtUsMatch(text)).not.toBeNull();
-    },
-  );
   it.each([
-    "I'm furious with my landlord; can you fit a shelf?",
-    "I'm fed up with my landlord",
-    'Fed up with the damp in the kitchen',
+    "I'm fed up with you",
+    "I'm disgusted with you",
+    "I'm sick of you",
+    "I've had enough of you",
+    "I'm fed up with chasing you",
+    "I'm fed up with waiting for you",
+    "I'm fed up with waiting",
+    "I'm fed up with chasing",
     "I'm furious; can you fit a shelf?",
     "I'm furious, can you fit a shelf?",
-    "I'm furious with my landlord, your shelf needs fitting",
     "I'm furious but not at you",
+    "You haven't replied. I'm furious",
+    "I'm furious with my landlord and your service",
+  ])('recognizes message-wide anger targets: %s', (text) => {
+    expect(angerAtUsMatch(text)).not.toBeNull();
+  });
+  it.each([
+    "I'm furious with my landlord; can you fit a shelf?",
+    'I AM FURIOUS WITH MY LANDLORD; CAN YOU FIT A SHELF?',
+    "I'm fed up with my landlord",
+    "I'm fed up with my neighbour; can you fit a shelf?",
+    "I'm furious with Alice; can you fit a shelf?",
+    "I'm furious",
+    'Fed up with the damp in the kitchen',
+    "I'm furious with my landlord, your shelf needs fitting",
   ])('keeps unclear or external anger non-stopping: %s', (text) => {
     expect(angerMatch(text)).not.toBeNull();
     expect(angerAtUsMatch(text)).toBeNull();

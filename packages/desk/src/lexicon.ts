@@ -242,19 +242,15 @@ export function angerMatch(text: string): string | null {
 }
 
 export function angerAtUsMatch(text: string): string | null {
-  const target = String.raw`(?:you|your|Handy|Ben|(?:the |our )?handyman|our work|(?:the|our|your) (?:quote|price|visit|service))\b`;
-  const after = new RegExp(String.raw`^[\s,:-]*(?:(?:with|at|about|over|by)\s+)?${target}`, 'i');
-  const before = new RegExp(
-    String.raw`\b${target}(?:\s+(?:work|man|handyman|quote|price|visit|service))?\s+(?:(?:is|are|was|were|makes? me|made me|has made me|is making me)\s+)?$`,
-    'i',
-  );
-  for (const match of text.matchAll(new RegExp(RE_ANGER, 'gi'))) {
-    if (
-      after.test(text.slice(match.index + match[0].length)) ||
-      before.test(text.slice(0, match.index)) ||
-      new RegExp(String.raw`\b${target}`, 'i').test(match[0])
-    )
-      return match[0];
+  const target =
+    /\b(?:you|your|Handy|Ben|the handyman|our work|the quote|the price|the visit|the service|waiting|chasing)\b/i;
+  if (!target.test(text)) return null;
+  const thirdParty = /\b(?:with|at|about|over|by|of)\s+(?:my|our|the|their|his|her|a|that)\s+\w+\b/i;
+  const namedThirdParty = /\b(?:with|at|about|over|by|of)\s+[A-Z][a-z]+\b/;
+  for (const clause of text.split(/[.!?;,\n]+|\bbut\b/i)) {
+    const match = angerMatch(clause);
+    if (match && !((thirdParty.test(clause) || namedThirdParty.test(clause)) && !target.test(clause)))
+      return match;
   }
   return null;
 }

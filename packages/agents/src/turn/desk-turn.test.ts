@@ -1730,8 +1730,8 @@ describe('the lead agent on the desk', () => {
 
   it.each([
     "I'm furious with my landlord; can you fit a shelf?",
-    "I'm furious; can you fit a shelf?",
     "I'm fed up with my landlord; can you fit a shelf?",
+    "I'm fed up with my neighbour; can you fit a shelf?",
   ])('continues scoping external or untargeted anger with a note for Ben: %s', async (text) => {
     const { door } = leadDoor([
       { tools: [{ name: 'send_message', input: { text: 'How long is the shelf?', template: null } }] },
@@ -1743,16 +1743,20 @@ describe('the lead agent on the desk', () => {
     expect(file.held.some((item) => item.reason.includes('to ben, anger:'))).toBe(true);
     expect(file.held.some((item) => item.reason.startsWith('router_escalation:'))).toBe(false);
   });
-  it.each(["I'm furious with your service", "I'm fed up with you", "I'm disgusted with you"])(
-    'pauses anger directed at Handy with the complaint line: %s',
-    async (text) => {
-      const { door } = leadDoor([]);
-      const { file, result } = await door.message({ from: DRAMA_PHONE, text });
-      expect(result.decision).toBe('hold');
-      expect(door.gate.sent.at(-1)!.body).toBe(DEFAULT_FIXED_LINES.complaint);
-      expect(file.held.some((item) => item.reason.startsWith('router_escalation: complaint'))).toBe(true);
-    },
-  );
+  it.each([
+    "I'm furious with your service",
+    "I'm fed up with you",
+    "I'm disgusted with you",
+    "I'm fed up with chasing you",
+    "I'm fed up with waiting for you",
+    "I'm furious; can you fit a shelf?",
+  ])('pauses anger directed at Handy with the complaint line: %s', async (text) => {
+    const { door } = leadDoor([]);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text });
+    expect(result.decision).toBe('hold');
+    expect(door.gate.sent.at(-1)!.body).toBe(DEFAULT_FIXED_LINES.complaint);
+    expect(file.held.some((item) => item.reason.startsWith('router_escalation: complaint'))).toBe(true);
+  });
 
   it('puts stress in the customer’s words on Ben’s list beside the reply, when the agent did not (ruling 238)', async () => {
     const { door } = leadDoor([
