@@ -500,6 +500,8 @@ describe('the lead agent in the worker', () => {
         ctx,
       );
     // Placed, or outside the area: no card.
+    await record('ng1 1aa');
+    expect(await cards()).toEqual([]);
     await record('NG1 1AA');
     await record('LE2 1AB');
     expect(await cards()).toEqual([]);

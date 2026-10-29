@@ -397,7 +397,7 @@ export function leadAgentFor(
         // once a job. The chain's card has the same key, so it stays one card (golden 121's branch).
         postcodeLanded: async (postcode) => {
           const jobId = c.jobId;
-          if (!jobId || !locatePostcode || locatePostcode(postcode)) return;
+          if (!jobId || !locatePostcode || locatePostcode(fullPostcodeIn(postcode) ?? '')) return;
           await withBusiness(db, context, async (scope) => {
             await assertCurrent?.(scope);
             if (!(await isInServiceArea(scope, postcode))) return;
