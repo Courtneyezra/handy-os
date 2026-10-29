@@ -1467,6 +1467,45 @@ describe('routeCase', () => {
     await newCase({ openCases: [vague], channel: 'form' });
   });
 
+  // The batch-4 live re-play (29 Oct 2026), the sweep's s016: a returning customer's tap job was done
+  // and its file still waited at `verifying`, so every answer about the new gloss work, read as a
+  // sure new enquiry, opened another case, and the lead asked what the job was three times.
+  it("keeps a returning customer's new work on its case beside a finished job's file", async () => {
+    const tap = open('case:tap', 'replace a leaking kitchen mixer tap', 'verifying');
+    const gloss = open('case:gloss', 'painting', 'scoping', 0);
+    const ANSWER =
+      "Repainting what's there, just the paint's gone yellow. Boards are fine, no damage or anything.";
+    const sure = new FakeModelClient({
+      router: () =>
+        reading({
+          intent: 'new_enquiry',
+          confidence: 0.85,
+          entities: { job: 'repainting skirting', location: null, when: null },
+        }),
+    });
+    for (const done of [tap, { ...tap, stage: 'done' }, { ...tap, stage: 'done', lastActivityAt: AT }])
+      expect(await routeCase(input(ANSWER, { openCases: [gloss, done] }), sure), done.stage).toMatchObject({
+        intent: 'new_enquiry',
+        caseId: 'case:gloss',
+        attachment: 'only_open',
+        escalations: [],
+      });
+    // The first message about the new work, with only the finished job open, is a new case.
+    expect(
+      await routeCase(input('Could you quote to gloss the hallway skirting?', { openCases: [tap] }), sure),
+    ).toMatchObject({
+      caseId: null,
+      attachment: 'new',
+    });
+    // A job still live beside it keeps the rule as it was: new work is a new case.
+    expect(
+      await routeCase(
+        input(ANSWER, { openCases: [gloss, open('case:tap', 'kitchen tap', 'scheduled')] }),
+        sure,
+      ),
+    ).toMatchObject({ caseId: null, attachment: 'new' });
+  });
+
   it('several open cases and nothing says which: the sender is asked', async () => {
     const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.8 }) });
     const r = await routeCase(

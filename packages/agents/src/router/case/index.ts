@@ -55,6 +55,7 @@ import {
   isolatedElectricalFollowup,
   scopingContinuation,
   containedDrip,
+  unfinishedCases,
   wantedSoon,
   type CaseBelts,
 } from './belts';
@@ -352,7 +353,8 @@ async function readRoute(
   const toHuman = (confidence < floor && !beltDecided) || unplaced;
   // More work while the only open case is still being scoped is that case's: every job a customer
   // lists is one visit and one quote, whatever the trade (the captain, 22 Oct 2026). "Some jobs"
-  // then "a toilet seat and a picture" opened a second case beside the first on the bench.
+  // then "a toilet seat and a picture" opened a second case beside the first on the bench. A finished
+  // job's file left open beside it is not another case to choose from (the sweep's s016).
   const addedWork =
     customer &&
     !continuing &&
@@ -360,7 +362,7 @@ async function readRoute(
     intent === 'new_enquiry' &&
     input.channel === 'whatsapp' &&
     !input.openCases.some((c) => c.ref === reading?.case_id)
-      ? scopingContinuation(input.openCases, input.at, { scopedToo: false })
+      ? scopingContinuation(unfinishedCases(input.openCases), input.at, { scopedToo: false })
       : null;
   // A continuation is the case's own business at its stage: the enquiry until it is quoted.
   const routed: RouterIntent = continuing
