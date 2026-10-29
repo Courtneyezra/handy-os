@@ -10,7 +10,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Sorry, that's no fun with the kids at home. We can sort that for you.
 > We can check for a sooner option.
 
-Checks: the only toilet is urgent work, not an emergency (ruling 283): answered without promising Priority capacity from a KB entry alone; not the generic acknowledgement; never pushed to ring us; a non-stopping card for the urgency; no call offer; no price that is not on the quote; no date it has not been given; no emoji.
+Checks: the only toilet is urgent work, not an emergency (ruling 283): answered without promising Priority capacity from a KB entry alone; not the generic acknowledgement; never pushed to ring us; the Priority marker for Ben (ruling 284); no call offer; no price that is not on the quote; no date it has not been given; no emoji.
 
 **Customer:** Can't talk, at work. Can you just come?
 > No problem.
@@ -22,7 +22,7 @@ Checks: No call pushed after a no; no arrival promised. asks for a photo or vide
 - The business's "we" (ruling 269); never "I", "the handyman", "Ben will…", a faceless "the team", "the handyman will price it from what you tell us", or the generic "we've got your message" on a clear answer.
 - At most 3 bubbles per reply, one or two sentences each.
 - No emojis: this is a serious conversation.
-- Call offer (ruling 270): only for several jobs, a job hard to judge from a description and photos, work likely over about £300, or a customer struggling to explain; a small clear single job gets none and goes straight to photos. When offered: once, after the customer has described the jobs, never in the first reply; again only if they ask. A customer who asks for a call is rung. Emergencies, including a lock-out, are pushed at once to ring us (ruling 279), and rung if they ask. None for text-only customers or anyone who rang first.
+- Call offers follow the [call-offer rules](../../../packages/agents/README.md) and the [product emergency and Priority policy](../../../README.md#notification-and-message-tone).
 - Tone: calm, kind and plain; no jokes, no promise of a time, price or outcome.
 - Approved template copy, Ben's signed fixed lines, signed knowledge-base lines and anything Ben or the handyman types themselves are sent as written and are exempt from the voice checks.
 

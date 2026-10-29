@@ -692,7 +692,7 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts)
   and the golden conversation
   [03-door-planing-thanks](../../tools/conversations/scenarios/03-door-planing-thanks.yaml).
-  Ruling 238 holds only a complaint, a refund, anger and stress, and a low reading is none of them:
+  A low reading alone does not meet the [stop boundary](../../README.md#notification-and-message-tone):
   any other customer message on WhatsApp read below the floor, with no complaint, refund, safety,
   legal or emergency belt or reading, no anger, stress or doubt about who we are in its words
   (the desk's lexicon), and a reading that did not fail, goes to the lead on a new case when
@@ -743,6 +743,13 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   `escalation_ack`. Complaint, refund and owned-exception acknowledgements are said once while
   the router hold is open, and later messages join the card. Ben writing himself suppresses a
   generic acknowledgement.
+  Stress keeps scoping with Ben's non-stopping note (ruling 238, firstmate's decision).
+  `angerAtUsMatch` pauses anger as complaint routing when the message mentions you, your, Handy,
+  Ben, the handyman, our work, the quote, the price, the visit, the service, waiting or chasing.
+  An explicit third-party object keeps talking when no target occurs in the anger clause, even
+  if another clause asks “can you fit”; otherwise ties pause. Untargeted anger keeps talking
+  with Ben's note. Complaint, legal and refund routing still apply independently.
+  [`lexicon.test.ts`](../desk/src/lexicon.test.ts) proves the target boundary.
   The worker's own router reply, for an escalated message that names no one case,
   uses `@handy-os/desk`'s `emergencyDelivery` for emergency channel and copy under the
   [product emergency policy](../../README.md#notification-and-message-tone), with a separate
