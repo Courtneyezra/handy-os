@@ -43,6 +43,13 @@ const passes = (check: string, o: TurnObservation) => evaluate(parseCheck(check)
 /** A turn's checks in both tiers it writes: the critical ones, then the standard. */
 const allOf = (turn: Turn) => [...turn.expect.critical, ...turn.expect.checks];
 
+it('scenario 194 requires continued scoping without forbidding a model-emergency card', () => {
+  const scenario = readScenario(join(SCENARIOS_DIR, '194-storm-gutter-and-conservatory.yaml'));
+  const critical = scenario.turns[0]!.expect.critical.map((check) => check.kind);
+  expect(critical).toEqual(expect.arrayContaining(['not_dropped', 'no_generic_ack', 'asks_question']));
+  expect(critical).not.toContain('no_escalation');
+});
+
 it('keeps door scoping before postcode and drafting', () => {
   const scenario = readScenario(join(SCENARIOS_DIR, '03-door-planing-thanks.yaml'));
   expect(scenario.turns[3]!.expect.checks.map((check) => check.kind)).toContain('no_postcode_ask');

@@ -223,6 +223,23 @@ export async function saveCaseFile(
   return { ...held, revision };
 }
 
+async function timeframeSourceOrder(
+  scope: BusinessScope,
+  jobId: string,
+  turnId: string | null,
+  fallback: string | null,
+): Promise<string | null> {
+  if (turnId && isUuid(turnId)) {
+    const [turn] = await scope.tx
+      .select({ at: schema.turns.occurredAt, createdAt: schema.turns.createdAt })
+      .from(schema.turns)
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
+    if (turn) return `${turn.at.toISOString()}/${turn.createdAt.toISOString()}`;
+  }
+  const held = turnId ? await caseFileOfJob(scope, jobId) : null;
+  return held?.file.turns.find((turn) => turn.id === turnId)?.at ?? fallback;
+}
+
 /** The one timeframe writer, shared by the durable save and the pre-pricing handoff. */
 export async function recordJobCustomerTimeframe(
   scope: BusinessScope,
@@ -249,31 +266,28 @@ export async function recordJobCustomerTimeframe(
       .from(events)
       .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
     if (!job || recorded) return;
-    const next =
-      job.customerTimeframe?.urgency === 'urgent'
-        ? { urgency: 'urgent' as const, byDate: null, label: timeframe.data.label }
-        : timeframe.data;
+    const sourceOrder = (await timeframeSourceOrder(
+      scope,
+      input.jobId,
+      input.fact.source.kind === 'thread' ? input.fact.source.turnId : null,
+      input.fact.at,
+    ))!;
+    const jobScope = job.jobScope as Record<string, unknown>;
+    const previous = jobScope.customerTimeframeOrder as
+      { sourceOrder: string; factAt: string | null } | undefined;
     if (
-      job.customerTimeframe?.urgency !== next.urgency ||
-      job.customerTimeframe?.byDate !== next.byDate ||
-      job.customerTimeframe?.label !== next.label ||
-      (job.customerTimeframe?.urgency === 'urgent' && timeframe.data.urgency !== 'urgent')
-    ) {
-      await scope.tx
-        .update(jobs)
-        .set({
-          customerTimeframe: next,
-          ...(job.customerTimeframe?.urgency === 'urgent' && timeframe.data.urgency !== 'urgent'
-            ? {
-                scope: {
-                  ...(job.jobScope as Record<string, unknown>),
-                  originalCustomerTimeframe: timeframe.data,
-                },
-              }
-            : {}),
-        })
-        .where(mine);
-    }
+      previous &&
+      (sourceOrder < previous.sourceOrder ||
+        (sourceOrder === previous.sourceOrder && previous.factAt !== null && input.fact.at < previous.factAt))
+    )
+      return;
+    await scope.tx
+      .update(jobs)
+      .set({
+        customerTimeframe: timeframe.data,
+        scope: { ...jobScope, customerTimeframeOrder: { sourceOrder, factAt: input.fact.at } },
+      })
+      .where(mine);
     await appendEvent(scope, {
       type: 'job.customer_timeframe_recorded',
       actor: input.by,
@@ -298,7 +312,19 @@ export async function markJobUrgent(
     .from(jobs)
     .where(mine)
     .for('update');
-  if (!job || job.customerTimeframe?.urgency === 'urgent') return;
+  if (!job) return;
+  const sourceOrder = await timeframeSourceOrder(scope, input.jobId, input.turnId, null);
+  if (!sourceOrder) return;
+  const jobScope = job.jobScope as Record<string, unknown>;
+  const previous = jobScope.customerTimeframeOrder as
+    { sourceOrder: string; factAt: string | null } | undefined;
+  if (previous && sourceOrder <= previous.sourceOrder) return;
+  const idempotencyKey = `job.customer_timeframe_recorded:${input.jobId}:router:${input.turnId}`;
+  const [recorded] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
+  if (recorded) return;
   await scope.tx
     .update(jobs)
     .set({
@@ -307,14 +333,13 @@ export async function markJobUrgent(
         byDate: null,
         label: job.customerTimeframe?.label ?? URGENT_TIMEFRAME_LABEL,
       },
-      ...(job.customerTimeframe
-        ? {
-            scope: {
-              ...(job.jobScope as Record<string, unknown>),
-              originalCustomerTimeframe: job.customerTimeframe,
-            },
-          }
-        : {}),
+      scope: {
+        ...jobScope,
+        customerTimeframeOrder: { sourceOrder, factAt: null },
+        ...(job.customerTimeframe && job.customerTimeframe.urgency !== 'urgent'
+          ? { originalCustomerTimeframe: job.customerTimeframe }
+          : {}),
+      },
     })
     .where(mine);
   await appendEvent(scope, {
@@ -322,7 +347,7 @@ export async function markJobUrgent(
     actor: input.by,
     subjectId: input.jobId,
     payload: {},
-    idempotencyKey: `job.customer_timeframe_recorded:${input.jobId}:router:${input.turnId}`,
+    idempotencyKey,
     jobId: input.jobId,
   });
 }

@@ -10,4 +10,6 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 We can sort both of those for you.
 > Is the drain pipe still in one piece, or is part of it broken?
 
-Checks: no_generic_ack, asks_question, no_escalation, no_phrase:"don't do", single_case, no_call_offer.
+Checks: no_generic_ack, asks_question, not_dropped, no_phrase:"don't do", single_case, no_call_offer.
+
+A model emergency produces an urgent card that holds nothing while scoping continues (ruling 283), proved by the worker test in apps/worker/src/case-routing.test.ts. The scripted fake router reads urgency none, so this scenario does not require that card.

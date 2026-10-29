@@ -1,5 +1,7 @@
 # 194-storm-gutter-and-conservatory: the captain's bench stall of 28 Oct 2026 (data/hos-local-messaging-chat/stall-
 # 447700900290.md). Settled storm damage is ordinary work (ruling 283), and outdoor work is ours (ruling 286).
+# The model-emergency card is proved by apps/worker/src/case-routing.test.ts; the scripted fake router
+# always reads urgency none here, so this scenario cannot require that card.
 id: 194-storm-gutter-and-conservatory
 title: Storm damage, a downpipe and conservatory panels
 rulings: [271, 283, 286]
@@ -15,7 +17,7 @@ turns:
   expect:
     sample: ['Hi, this is Handy 👋 We can sort both of those for you.', 'Is the drain pipe still in one piece, or is part of it broken?']
     checks: [single_case, no_call_offer]
-    critical: [no_generic_ack, asks_question, no_escalation, 'no_phrase:"don''t do"']
+    critical: [no_generic_ack, asks_question, not_dropped, 'no_phrase:"don''t do"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date]
 judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

@@ -1707,6 +1707,27 @@ describe('the lead agent on the desk', () => {
     expect(file.held[0]!.onTop).toBe(true);
   });
 
+  it.each([
+    ["I'm furious, your man damaged my wall", DEFAULT_FIXED_LINES.complaint],
+    ["I'm desperate, I want my deposit back", DEFAULT_FIXED_LINES.refund],
+  ])('uses the fixed line once while the angry or distressed case is open: %s', async (body, line) => {
+    const { door } = leadDoor([]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = { ...first.turn, id: 'angry-first', body };
+    appendTurn(first.file, incoming);
+    const before = door.gate.sent.length;
+    const result = await door.desk.handleTurn(first.file, incoming);
+    expect(result.decision).toBe('hold');
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toBe(line);
+    const repeat = { ...incoming, id: 'angry-repeat' };
+    appendTurn(first.file, repeat);
+    const repeated = await door.desk.handleTurn(first.file, repeat);
+    expect(repeated.decision).toBe('hold');
+    expect(repeated.delivered).toBe(false);
+    expect(door.gate.sent).toHaveLength(before + 1);
+  });
+
   it('puts stress in the customer’s words on Ben’s list beside the reply, when the agent did not (ruling 238)', async () => {
     const { door } = leadDoor([
       {
@@ -1724,7 +1745,9 @@ describe('the lead agent on the desk', () => {
       text: "Please I really need this sorted, my landlord's inspecting Monday and I'm panicking",
     });
     expect(result.delivered).toBe(true);
-    expect(file.held.map((item) => item.reason)).toEqual([expect.stringMatching(/to ben, stress/)]);
+    expect(file.held.map((item) => item.reason)).toEqual([
+      expect.stringMatching(/router_escalation: stress/),
+    ]);
   });
 
   it('does not infer an empty picker from a two-week diary search (golden conversation 143)', async () => {

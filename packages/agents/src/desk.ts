@@ -1565,21 +1565,12 @@ export class Desk implements DeskLike {
       : angerMatch(turn.body)
         ? 'anger'
         : classifiedRoute?.exceptions.find((reason) => ['abuse', 'minor', 'identity'].includes(reason));
-    if (owned) {
-      this.holdFor(file, 'lead_escalation', `to ben, ${owned}: the customer needs a person`, {
-        turn,
-        onTop: true,
-      });
-      return this.offerLineAlone(
-        file,
-        party,
-        turn,
-        ctx,
-        await this.line('escalation_ack'),
-        this.nothing(file, party.personId, runId, calls, `to Ben first: ${owned}`, 'hold'),
-      );
-    }
-    if (refundMatch(turn.body) && !ctx.escalation.includes('complaint')) ctx.escalation.push('complaint');
+
+    if (
+      (refundMatch(turn.body) || (owned && statedComplaintMatch(turn.body))) &&
+      !ctx.escalation.includes('complaint')
+    )
+      ctx.escalation.push('complaint');
     const regulatedKind = regulatedLineFor(turn.body);
     const gasOnly =
       ctx.escalation.includes('safety') &&
@@ -1605,8 +1596,8 @@ export class Desk implements DeskLike {
     const gasSafety =
       gasOnly && !file.turns.some((t) => t.direction === 'outbound' && !!gasLine && t.body.includes(gasLine));
 
-    if (ctx.escalation.length) {
-      const why = ctx.escalation.join(', ');
+    if (ctx.escalation.length || owned) {
+      const why = ctx.escalation.join(', ') || owned!;
       // Until Ben closes the case's escalation, a later message joins his card and gets the
       // acknowledgement again: silence there left a customer writing "Hello?" into nothing (the
       // sweep's s035, 26 Oct 2026). Nothing beyond it is said before Ben has it (PRD requirement 2).
@@ -1622,7 +1613,9 @@ export class Desk implements DeskLike {
       const emergency = safetyEmergencyIn(turn.body);
       const bensLine = ctx.escalation.includes('complaint')
         ? await this.line(refundMatch(turn.body) && !statedComplaintMatch(turn.body) ? 'refund' : 'complaint')
-        : null;
+        : owned
+          ? await this.line('escalation_ack')
+          : null;
       // His line is said once while his item is open (ruling 247): a later message on it joins his card.
       const openSince = file.held
         .filter((item) => item.reason.startsWith('router_escalation:'))

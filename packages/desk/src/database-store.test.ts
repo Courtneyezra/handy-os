@@ -26,6 +26,7 @@ import {
   openCaseFileOf,
   openEnquiryJob,
   recordJobCustomerTimeframe,
+  markJobUrgent,
   saveCaseFile,
 } from './database-store';
 import { openConversation } from './testing';
@@ -409,6 +410,61 @@ describe('V1 completed job to repeat enquiry', () => {
 });
 
 describe('job timeframe persistence', () => {
+  it('orders urgent readings and customer corrections by their source, preserving the earlier preference', async () => {
+    const held = await kept(seeded.first.parties.contractor);
+    const original = { urgency: 'by_date', byDate: '2026-11-30', label: 'Next month please' };
+    const correction = { urgency: 'by_date', byDate: '2026-11-30', label: 'No rush, before 30 November' };
+    held.file.turns[0]!.at = '2026-10-29T09:00:00.000Z';
+    const urgentTurn = { ...held.file.turns[0]!, id: 'urgent-timing', at: '2026-10-29T10:00:00.000Z' };
+    held.file.turns.push(urgentTurn);
+    await inBusiness((scope) => saveCaseFile(scope, held, { by: TEST }));
+    const fact = (id: string, at: string, value: unknown) => ({
+      id,
+      key: 'customer_timeframe',
+      value: JSON.stringify(value),
+      at,
+      by: 'scoping',
+      source: { kind: 'seed' as const, note: 'invented timing statement' },
+    });
+    const write = (input: Parameters<typeof recordJobCustomerTimeframe>[1]['fact']) =>
+      inBusiness((scope) => recordJobCustomerTimeframe(scope, { jobId: held.jobId!, fact: input, by: TEST }));
+    const read = async () =>
+      (
+        await t.admin<{ customer_timeframe: unknown; scope: Record<string, unknown> }>(
+          'select customer_timeframe, scope from jobs where id = $1',
+          [held.jobId],
+        )
+      )[0]!;
+    const before = fact('timing-before', '2026-10-29T09:00:00.000Z', original);
+    await write(before);
+    await inBusiness((scope) =>
+      markJobUrgent(scope, { jobId: held.jobId!, turnId: urgentTurn.id, by: TEST }),
+    );
+    expect((await read()).customer_timeframe).toEqual({
+      urgency: 'urgent',
+      byDate: null,
+      label: original.label,
+    });
+    expect((await read()).scope).toMatchObject({ originalCustomerTimeframe: original });
+    await write({ ...before, id: 'delayed-old-fact' });
+    expect((await read()).customer_timeframe).toMatchObject({ urgency: 'urgent' });
+    const after = fact('timing-after', '2026-10-29T11:00:00.000Z', correction);
+    await write(after);
+    expect((await read()).customer_timeframe).toEqual(correction);
+    await write(before);
+    await write({ ...before, id: 'another-delayed-old-fact' });
+    await write({
+      ...before,
+      id: 'old-source-read-late',
+      at: '2026-10-29T12:00:00.000Z',
+      source: { kind: 'thread', turnId: held.file.turns[0]!.id },
+    });
+    await inBusiness((scope) =>
+      markJobUrgent(scope, { jobId: held.jobId!, turnId: urgentTurn.id, by: TEST }),
+    );
+    expect((await read()).customer_timeframe).toEqual(correction);
+  });
+
   it('saves a recovered stale conversation without replaying an equal-value intermediate fact', async () => {
     const held = await kept(seeded.second.parties.owner, seeded.second);
     const original = { urgency: 'flexible', byDate: null, label: 'No rush' };
