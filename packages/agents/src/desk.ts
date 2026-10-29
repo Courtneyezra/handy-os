@@ -3947,10 +3947,6 @@ export class Desk implements DeskLike {
       [];
     const holds: HeldItem[] = [];
     const quoteBefore = file.job.quoteRef;
-    const read = leadCaseOf(file, turn, party, {
-      now: this.now(),
-      jobId: ctx.jobId ?? file.contactJobId ?? null,
-    });
     const outcome = await leadDeskTurn(
       file,
       turn,
@@ -4099,7 +4095,7 @@ export class Desk implements DeskLike {
         dispositions.push({ requestId: requests[0]!.id, outcome: 'action' });
       else if (
         outcome.sent &&
-        scopingQuestionsIn(outcome.sent.bubbles.map((bubble) => bubble.text).join(' '), read).length
+        scopingQuestionsIn(outcome.sent.bubbles.map((bubble) => bubble.text).join(' ')).length
       )
         dispositions.push({ requestId: requests[0]!.id, outcome: 'clarification' });
     }

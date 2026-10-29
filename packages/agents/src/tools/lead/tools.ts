@@ -34,7 +34,6 @@ import {
   asksForCall,
   contentWords,
   internalMechanicsMatch,
-  isQuestion,
   isSafetyLine,
   nextCallMorning,
   render,
@@ -59,7 +58,7 @@ import {
   letGoQuestionsOf,
   openQuestionsOf,
   sameAsk,
-  askParts,
+  questionParts,
   type OpenQuestion,
 } from './questions';
 import {
@@ -174,7 +173,7 @@ export function figuresIn(text: string): number[] {
 
 /** The questions a reply asks, one per sentence that asks. */
 export function questionsIn(text: string): string[] {
-  return sentencesOf(text).filter(isQuestion).flatMap(askParts);
+  return questionParts(text);
 }
 
 /** The call offers, in the business's "we" (ruling 269): never "Ben will call". */
@@ -299,12 +298,7 @@ export function evidenceAskSpent(leadCase: Pick<LeadCase, 'thread' | 'brief'>): 
   if (photoAskSpent(leadCase.thread)) return true;
   if (!leadCase.brief.fields.postcode) return false;
   // Settled or not: a question they were reminded of and wrote past stays asked.
-  return (
-    letGoQuestionsOf(
-      { ...leadCase, settledQuestions: [] },
-      (q, n) => !jobDetailAsks(q, { thread: leadCase.thread.filter((m) => m.n < n) }).length,
-    ).length > 0
-  );
+  return letGoQuestionsOf({ ...leadCase, settledQuestions: [] }, (q) => !jobDetailAsks(q).length).length > 0;
 }
 
 /**
@@ -439,41 +433,12 @@ export function briefHasPostcode(leadCase: Pick<LeadCase, 'brief' | 'location'>)
   }
 }
 
-export function scopingQuestionsIn(text: string, c: Pick<LeadCase, 'thread'>): string[] {
-  return jobDetailAsks(text, c);
+export function scopingQuestionsIn(text: string): string[] {
+  return jobDetailAsks(text);
 }
 
-/**
- * A closing line or a check-in, which asks the customer nothing about the job: "Any questions, just
- * ask", "Let us know if you need anything", "Does that sound ok?".
- */
-const RE_CLOSING_LINE =
-  /^(?:any (?:other )?questions?\b|(?:just )?(?:let us know|give us a shout|shout) if\b|(?:is|does) (?:that|this) (?:all )?(?:ok|okay|alright|all right|sound (?:ok|okay|good|alright|all right)|help|work for you)\b|(?:sound|all) (?:ok|okay|good)\b)/i;
-
-/**
- * The parts of a reply that ask the customer for detail of the job, which is what ruling 268's one
- * question after the postcode counts: a sentence carrying its question mark, never a statement that
- * only opens like a question ("What happens next is we price it up, and when it's ready..."), a
- * closing line, a call invitation, or the customer's own question of this turn put back to them as
- * we answer it. Scoreboard 3's s006 (28 Oct 2026): "Will I get a quote link or will someone ring me?"
- * was answered, the answer was counted as two questions, and the turn held with no reply.
- */
-export function jobDetailAsks(text: string, c: Pick<LeadCase, 'thread'>): string[] {
-  const last = c.thread.findLastIndex((m) => m.from !== 'customer');
-  const theirs = new Set(
-    c.thread
-      .slice(last + 1)
-      .flatMap((m) => sentencesOf(m.text).filter(isQuestion))
-      .flatMap((s) => [...contentWords(s)]),
-  );
-  return sentencesOf(text)
-    .filter((s) => s.includes('?'))
-    .flatMap(askParts)
-    .filter((q) => !RE_CLOSING_LINE.test(q.trim()) && !isCallInvitation(q))
-    .filter((q) => {
-      const words = contentWords(q);
-      return !words.size || ![...words].every((w) => theirs.has(w));
-    });
+export function jobDetailAsks(text: string): string[] {
+  return questionParts(text).filter((q) => !isCallInvitation(q));
 }
 
 type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
@@ -483,7 +448,7 @@ type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
 export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
   return openQuestionsOf(
     leadCase,
-    (q, n) => !jobDetailAsks(q, { thread: leadCase.thread.filter((m) => m.n < n) }).length,
+    (q) => !jobDetailAsks(q).length,
     !!questionAfterPostcode(leadCase)?.answered,
   );
 }
@@ -495,7 +460,7 @@ export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
 export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
   return letGoQuestionsOf(
     leadCase,
-    (q, n) => !jobDetailAsks(q, { thread: leadCase.thread.filter((m) => m.n < n) }).length,
+    (q) => !jobDetailAsks(q).length,
     !!questionAfterPostcode(leadCase)?.answered,
   );
 }
@@ -525,11 +490,7 @@ export function questionAfterPostcode(
     : at(c.brief.notes?.service_address);
   // The postcode given in answer to our own ask for it: we judged scoping done, so it is the moment.
   const asked = c.thread.findLast((m) => m.from === 'agent' && m.n < postcodeAt);
-  const answeredOurAsk =
-    !!asked &&
-    jobDetailAsks(asked.text, { thread: c.thread.filter((m) => m.n < asked.n) }).some((q) =>
-      RE_POSTCODE_ASK.test(q),
-    );
+  const answeredOurAsk = !!asked && jobDetailAsks(asked.text).some((q) => RE_POSTCODE_ASK.test(q));
   if (c.brief.completedAt === undefined && !answeredOurAsk && scopingStillNeeded(c).length) return null;
   const doneAt =
     c.brief.completedAt ??
@@ -541,10 +502,7 @@ export function questionAfterPostcode(
         ));
   c.brief.completedAt ??= doneAt;
   const question = c.thread.find(
-    (m) =>
-      m.from === 'agent' &&
-      m.n > doneAt &&
-      jobDetailAsks(m.text, { thread: c.thread.filter((prior) => prior.n < m.n) }).length > 0,
+    (m) => m.from === 'agent' && m.n > doneAt && jobDetailAsks(m.text).length > 0,
   );
   if (!question) return null;
   // A reply that only asks what we meant ("What do you mean?") has not answered it.
@@ -1339,7 +1297,8 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           : `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
       );
     const questions = questionsIn(text);
-    if (questions.length > MAX_QUESTIONS_PER_REPLY)
+    const jobAsks = jobDetailAsks(text);
+    if (jobAsks.length > MAX_QUESTIONS_PER_REPLY)
       return refuse(`ask at most ${MAX_QUESTIONS_PER_REPLY} questions in one reply; ask the most useful one`);
     const offer = ctx.effects.find((e) => e.kind === 'offer_call');
     if (questions.filter((q) => isCallInvitation(q)).length > 1)
@@ -1360,7 +1319,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // One question a reply, the call offer aside: a second question of its own waits for their answer
     // (the live sweep, 26 Oct 2026: "Which edges need doing...? Roughly how long a run is it?").
     // "Is it X, and is it Y?" stays one sentence, two parts.
-    const second = sentencesOf(text).filter((s) => isQuestion(s) && !isCallInvitation(s))[1];
+    const second = sentencesOf(text).filter((s) => jobDetailAsks(s).length)[1];
     if (second)
       return refuse(
         `"${second}" is a second question: one question a reply; ask the most useful one now and the other once they have answered`,
@@ -1421,7 +1380,6 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     // Only a question for detail of the job counts here: an answer to theirs, or a closing line, is
     // no reason to hold the reply (scoreboard 3's s006).
-    const jobAsks = jobDetailAsks(text, c);
     if (jobAsks.length && ctx.effects.some((e) => e.kind === 'transition' && e.to === 'ready'))
       return refuse('the case was moved to ready this turn, so the reply asks nothing more about the job');
     // One question after the postcode, and only one (ruling 268).
@@ -1463,7 +1421,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     const open = unansweredQuestions(c);
     const reminder = RE_REMINDER.test(text);
-    for (const q of sentencesOf(text).filter((sentence) => jobDetailAsks(sentence, c).length)) {
+    for (const q of sentencesOf(text).filter((sentence) => jobDetailAsks(sentence).length)) {
       const waiting = open.find((o) => sameAsk(q, o.text, String(c.brief.fields.job_type?.value ?? '')));
       if (!waiting) continue;
       if (!reminder)
@@ -1471,9 +1429,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
           `"${q}" was asked already in message ${waiting.message} ("${waiting.text}") and the customer has not answered it: never ask it again as if it were new; if it still matters most, say it is a reminder ("Just checking, ..."), otherwise ask something else`,
         );
     }
-    const asked = c.thread
-      .filter((m) => m.from === 'agent')
-      .flatMap((m) => jobDetailAsks(m.text, { thread: c.thread.filter((prior) => prior.n < m.n) }));
+    const asked = c.thread.filter((m) => m.from === 'agent').flatMap((m) => jobDetailAsks(m.text));
     const repeat = jobAsks.find(
       (q) =>
         !open.some((o) => sameAsk(q, o.text, String(c.brief.fields.job_type?.value ?? ''))) &&
@@ -1589,7 +1545,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
         return ok({ proposed: 'not_serviceable', note: outOfAreaNote(ctx.state.outOfAreaLine) });
       }
       // A staged answer to their question, or a closing line, asks nothing about the job (s006).
-      if (ctx.state.reply && jobDetailAsks(ctx.state.reply.text, c).length)
+      if (ctx.state.reply && jobDetailAsks(ctx.state.reply.text).length)
         return refuse(
           'the reply this turn still asks the customer something: the case is not ready while a question is open',
         );

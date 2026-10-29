@@ -272,7 +272,16 @@ describe('the questions still open', () => {
       },
     });
     expect(unansweredQuestions(c)).toEqual([]);
-    expect(letGoQuestions(c)).toEqual([{ id: 'q2.1', message: 2, text: posts, asked: 2, lastAsked: 4 }]);
+    expect(letGoQuestions(c)).toEqual([
+      {
+        id: 'q2.1',
+        message: 2,
+        text: 'Are the posts either side of the gap still solid?',
+        asked: 2,
+        lastAsked: 4,
+      },
+      { id: 'q2.1b', message: 2, text: 'Are any loose or rotten?', asked: 2, lastAsked: 4 },
+    ]);
   });
 
   it('requires the asked property in both matching and settlement', async () => {
