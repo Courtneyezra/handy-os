@@ -399,7 +399,10 @@ async function readRoute(
   });
   // Work wanted asap is urgent on the record, so Ben gets the card that holds nothing (ruling 278),
   // and only there: it is attached, escalated and answered as the words would be without it.
-  const recorded = customer && urgency === 'none' && wantedSoon(input.text) ? 'urgent' : urgency;
+  const recorded = higherUrgency(
+    higherUrgency(urgency, reading?.urgency ?? 'none'),
+    customer && wantedSoon(input.text) ? 'urgent' : 'none',
+  );
   return {
     intent: routed,
     caseId: attached.caseId,

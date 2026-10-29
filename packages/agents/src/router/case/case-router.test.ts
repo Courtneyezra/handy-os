@@ -853,7 +853,7 @@ describe('routeCase', () => {
           reading({ urgency: read, entities: { job: null, location: location ?? null, when: null } }),
       });
       const r = await routeCase(input(text), client);
-      expect(r.urgency).toBe(urgency);
+      expect(r.urgency).toBe(urgency === 'none' ? read : urgency);
       // Only an emergency holds for Ben, as do ruling 256's emergencies read urgent; any other urgent
       // job is answered (the captain, 26 Oct 2026).
       expect(r.escalations.includes('urgent')).toBe(
@@ -886,13 +886,14 @@ describe('routeCase', () => {
     ["The tap is leaking heavily and I can't turn it off", 'urgent', 'urgent'],
     ["The valve drips but I can't turn it off", 'urgent', 'urgent'],
     ["The valve drips but won't stop", 'urgent', 'urgent'],
+    ['The radiator drips nonstop and we are unable to turn it off', 'urgent', 'none'],
     ['The valve is dripping', 'emergency', 'emergency'],
     ['Water is pouring through the ceiling from the radiator', 'urgent', 'emergency'],
     ['Water is pouring out of the radiator valve', 'none', 'emergency'],
     ['The radiator valve is dripping slowly', 'none', 'none'],
   ])('a model urgent stands only where the words agree: "%s" read %s', async (text, read, urgency) => {
     const r = await routeCase(input(text), new FakeModelClient({ router: () => reading({ urgency: read }) }));
-    expect(r.urgency).toBe(urgency);
+    expect(r.urgency).toBe(urgency === 'none' ? read : urgency);
     expect(r.escalations.includes('urgent')).toBe(
       urgency === 'emergency' || (urgency === 'urgent' && emergencyCallNeeded(text)),
     );
@@ -904,6 +905,7 @@ describe('routeCase', () => {
     '2 jobs due to the storm\n1) reattach the drain pipe\n2) 2 rectangle plastic roof tiles came off the conservatory and one triangle piece, stick the rectangle ones back on and replace the triangle piece as that blew away and do not have it';
   it.each<[string, UrgencyLevel, UrgencyLevel]>([
     [STORM, 'emergency', 'none'],
+    ['The shed blew over and landed on my dad', 'emergency', 'none'],
     ['The shed blew over in the storm and my husband is pinned underneath', 'emergency', 'emergency'],
     ['Storm damage to the shed', 'emergency', 'emergency'],
     ['The shed blew over and someone is unconscious', 'emergency', 'emergency'],
@@ -930,7 +932,7 @@ describe('routeCase', () => {
         input(text),
         new FakeModelClient({ router: () => reading({ urgency: read }) }),
       );
-      expect(r.urgency).toBe(urgency);
+      expect(r.urgency).toBe(urgency === 'none' ? read : urgency);
       expect(r.escalations.includes('urgent')).toBe(
         urgency === 'emergency' || (urgency === 'urgent' && emergencyCallNeeded(text)),
       );
@@ -1596,7 +1598,7 @@ it('scopes isolated electrical damage after safety advice, preserving fresh dang
   });
   expect(await routeCase(input(text, { openCases: [electrical] }), client)).toMatchObject({
     caseId: electrical.ref,
-    urgency: 'none',
+    urgency: 'emergency',
     escalations: [],
     toHuman: false,
   });

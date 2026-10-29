@@ -2462,6 +2462,19 @@ describe('the questions ruling 268 counts after the postcode', () => {
     expect(letGoQuestions(c)).toHaveLength(1);
   });
 
+  it('counts the job-detail part after a closing line in replies and history', async () => {
+    const text = 'Does that sound ok, and is it a fire door?';
+    const c = done();
+    expect(jobDetailAsks(text, c)).toEqual(['Is it a fire door?']);
+    c.thread.push(...thread(['agent', text], ['customer', 'Not sure']).map((m) => ({ ...m, n: m.n + 3 })));
+    expect(questionAfterPostcode(c)).toEqual({ message: 4, answered: true });
+    expect(letGoQuestions(c).map((q) => q.text)).toEqual(['Is it a fire door?']);
+    expect(await send(c, text)).toBeDefined();
+    const ctx = toolContext(done(), { ports });
+    expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+    expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeDefined();
+  });
+
   it('moves the case to ready and sends the answer, as the refusal invites', async () => {
     const ctx = toolContext(done(), { ports });
     expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();

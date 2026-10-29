@@ -150,7 +150,7 @@ function askedQuestionsOf(
   for (const m of c.thread) {
     if (m.from !== 'agent') continue;
     sentencesOf(m.text)
-      .filter((s) => isQuestion(s) && !isInvitation(s, m.n))
+      .filter((s) => s.includes('?') && isQuestion(s))
       .forEach((sentence, i) => {
         askParts(sentence).forEach((text, part) => {
           if (onlyJobListAsk(text) || isInvitation(text, m.n)) return;

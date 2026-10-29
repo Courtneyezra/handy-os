@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import { ROUTER_ESCALATIONS } from './router';
+import { URGENCY_LEVELS } from './agent-tools';
 
 /**
  * What can need a person at the desk:
@@ -284,6 +285,7 @@ export const EXCEPTION_CONTEXT = {
   /** What the router flagged, and the held turn and case it is on. */
   escalation: z.strictObject({
     escalations: z.array(z.enum(ROUTER_ESCALATIONS)).min(1),
+    modelUrgency: z.enum(URGENCY_LEVELS).optional(),
     turnId: id.optional(),
     caseFileId: id.optional(),
     /** The case file's hold item, so releasing that hold closes the card. */

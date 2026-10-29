@@ -18,7 +18,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > Hi, this is Handy 👋 We can sort both of those for you.
 > Is the drain pipe still in one piece, or does it need a new section?
 
-Checks: one case; nothing for Ben; not the generic acknowledgement; one question; never dropped.
+Checks: one case; Ben notified without holding the conversation; not the generic acknowledgement; one question; never dropped.
 
 ## Whole-conversation rules
 

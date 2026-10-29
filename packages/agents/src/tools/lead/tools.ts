@@ -467,8 +467,9 @@ export function jobDetailAsks(text: string, c: Pick<LeadCase, 'thread'>): string
       .flatMap((s) => [...contentWords(s)]),
   );
   return sentencesOf(text)
-    .filter((s) => s.includes('?') && !RE_CLOSING_LINE.test(s.trim()) && !isCallInvitation(s))
+    .filter((s) => s.includes('?'))
     .flatMap(askParts)
+    .filter((q) => !RE_CLOSING_LINE.test(q.trim()) && !isCallInvitation(q))
     .filter((q) => {
       const words = contentWords(q);
       return !words.size || ![...words].every((w) => theirs.has(w));

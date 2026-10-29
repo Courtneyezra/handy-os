@@ -352,6 +352,9 @@ describe('routing a message to a case', () => {
   it.each([
     ["The tap is leaking heavily and I can't turn it off", 'urgent'],
     ['The shed blew over in the storm and my husband is pinned underneath', 'emergency'],
+    ['The shed blew over and landed on my dad', 'emergency'],
+    ['The radiator drips nonstop and we are unable to turn it off', 'urgent'],
+    ['Two fence panels came down in the wind last night', 'emergency'],
   ] as const)('preserves the hazard reading and Ben card: %s', async (text, urgency) => {
     const phone = mobile();
     const arrived = await writesIn(phone, text);
@@ -359,10 +362,18 @@ describe('routing a message to a case', () => {
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
     const [decision] = await decisionsOn(stored.file.id);
     expect(decision!.payload.arguments).toMatchObject({ urgency });
+    if (text.includes('landed on') || text.includes('unable to') || text.includes('fence panels')) {
+      expect(stored.file.held).toEqual([]);
+      expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    }
     const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
     expect(cards.filter((e) => e.conversationId === arrived.conversationId)).toEqual(
       expect.arrayContaining([expect.objectContaining({ kind: 'escalation', reason: 'urgent' })]),
     );
+    if (text.includes('landed on') || text.includes('unable to') || text.includes('fence panels'))
+      expect(
+        cards.find((e) => e.conversationId === arrived.conversationId && e.reason === 'urgent')?.context,
+      ).toMatchObject({ modelUrgency: urgency });
   });
 
   it('a safety emergency gets the fixed safety line, with the gas emergency number, the push to ring us, and Ben’s card', async () => {
@@ -426,7 +437,10 @@ describe('routing a message to a case', () => {
     await workDeskQueue(t.db, business, worker(client));
     expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
     expect(await heldOn()).toEqual([]);
-    expect(await cardsOf()).toEqual([{ kind: 'escalation', reason: 'safety' }]);
+    expect(await cardsOf()).toEqual([
+      { kind: 'escalation', reason: 'urgent' },
+      { kind: 'escalation', reason: 'safety' },
+    ]);
   });
 
   it('an emergency by SMS gets the safety line, the push to ring us and the pointer to WhatsApp, with Ben’s card on top (ruling 279)', async () => {
