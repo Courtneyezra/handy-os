@@ -226,7 +226,7 @@ export function trustDoubtMatch(text: string): string | null {
 export const RE_ANGER = new RegExp(
   [
     NOT_BEFORE +
-      String.raw`\b(?:furious|livid|fuming|seething|irate|incensed|infuriat(?:ed|ing)|outraged|so angry|really angry|very angry|angry (?:with|at|about)|i'?m angry|makes me angry|pissed off|hacked off|(?:fed up|sick(?: and tired)?|had enough) (?:of|with) (?:(?:chasing|waiting (?:for|on)|ringing|calling|messaging|texting|hearing from|dealing with) )?(?:you|your|ben|this company|the (?:lot|pair|both) of you)|how dare you|beyond a joke|absolute(?:ly)? (?:joke|disgrace|shambles|farce)|(?:this|that|it|what) (?:is|'s|was) (?:a |an )?(?:absolute |complete |total |utter )?(?:joke|disgrace|farce|shambles|piss[- ]?take)|having a laugh|taking the (?:piss|mick|mickey)|(?:not|isn'?t|is not) good enough)\b`,
+      String.raw`\b(?:furious|livid|fuming|seething|irate|incensed|infuriat(?:ed|ing)|outraged|so angry|really angry|very angry|angry (?:with|at|about)|i'?m angry|makes me angry|pissed off|hacked off|fed up|(?:sick(?: and tired)?|had enough) (?:of|with) (?:(?:chasing|waiting (?:for|on)|ringing|calling|messaging|texting|hearing from|dealing with) )?(?:you|your|ben|this company|the (?:lot|pair|both) of you)|how dare you|beyond a joke|absolute(?:ly)? (?:joke|disgrace|shambles|farce)|(?:this|that|it|what) (?:is|'s|was) (?:a |an )?(?:absolute |complete |total |utter )?(?:joke|disgrace|farce|shambles|piss[- ]?take)|having a laugh|taking the (?:piss|mick|mickey)|(?:not|isn'?t|is not) good enough)\b`,
     // A swear word aimed at the work or at us, not used as filler.
     String.raw`\b(?:fuck(?:ing|ed)?|fucks|bullshit|shit(?:ty)?|crap(?:py)?|wtf|bastards?|useless)\b(?:\s+\w+){0,2}\s+(?:job|work|service|company|business|firm|outfit|cowboys?|joke|mess|shambles|show|excuse|liars?|lie)\b`,
     String.raw`\b(?:you|this|that|it|he|they)(?:'?re|'?s| are| is| was| were)? (?:a |an |all )?(?:fucking|bloody|absolute|complete|total|utter) (?:joke|disgrace|cowboys?|liars?|useless|shambles|mess|waste of (?:time|money|space))\b`,
@@ -248,15 +248,13 @@ export function angerAtUsMatch(text: string): string | null {
     String.raw`\b${target}(?:\s+(?:work|man|handyman|quote|price|visit|service))?\s+(?:(?:is|are|was|were|makes? me|made me|has made me|is making me)\s+)?$`,
     'i',
   );
-  for (const clause of text.split(/[.!?;\n]+|\bbut\b/i)) {
-    for (const match of clause.matchAll(new RegExp(RE_ANGER, 'gi'))) {
-      if (
-        after.test(clause.slice(match.index + match[0].length)) ||
-        before.test(clause.slice(0, match.index)) ||
-        new RegExp(String.raw`^${target}`, 'i').test(match[0])
-      )
-        return match[0];
-    }
+  for (const match of text.matchAll(new RegExp(RE_ANGER, 'gi'))) {
+    if (
+      after.test(text.slice(match.index + match[0].length)) ||
+      before.test(text.slice(0, match.index)) ||
+      new RegExp(String.raw`\b${target}`, 'i').test(match[0])
+    )
+      return match[0];
   }
   return null;
 }

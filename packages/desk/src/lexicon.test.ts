@@ -335,8 +335,16 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
   ])('recognizes anger explicitly directed at %s', (target) => {
     expect(angerAtUsMatch(`I'm furious with ${target}`)).not.toBeNull();
   });
+  it.each(["I'm fed up with you", "I'm disgusted with you", "I'm sick of you", "I've had enough of you"])(
+    'recognizes a target inside the anger phrase: %s',
+    (text) => {
+      expect(angerAtUsMatch(text)).not.toBeNull();
+    },
+  );
   it.each([
     "I'm furious with my landlord; can you fit a shelf?",
+    "I'm fed up with my landlord",
+    'Fed up with the damp in the kitchen',
     "I'm furious; can you fit a shelf?",
     "I'm furious, can you fit a shelf?",
     "I'm furious with my landlord, your shelf needs fitting",
@@ -401,7 +409,7 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
     ])
       expect(trustDoubtMatch(text), text).toBeNull();
   });
-  it("anger is aimed at us or the job, not an intensifier or a haggle (open question CF10's default)", () => {
+  it("anger sentiment is not an intensifier or a haggle (open question CF10's default)", () => {
     for (const text of [
       'This is an absolute joke, when are you actually coming?',
       'I am absolutely furious with you lot',
@@ -412,6 +420,7 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'I am sick of chasing you',
       'Disgusting way to treat a customer',
       'What the hell is going on with my quote',
+      'Fed up with the damp in the kitchen',
     ])
       expect(angerMatch(text), text).not.toBeNull();
     for (const text of [
@@ -423,7 +432,6 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'Cheers Ben, top job',
       'Can you quote for the fence panel? NG7 1AA',
       "I'm sick of this dripping tap, can you replace it?",
-      'Fed up with the damp in the kitchen',
       'The bathroom is disgusting after the tenants left, can you regrout it?',
     ])
       expect(angerMatch(text), text).toBeNull();
