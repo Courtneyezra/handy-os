@@ -32,6 +32,7 @@ import {
 } from '@handy-os/contracts';
 import {
   coveredByCall,
+  DANGER_KINDS,
   emergencyIn,
   routeCase,
   type CaseRoute,
@@ -346,6 +347,10 @@ export function decisionArguments(route: CaseRoute): Record<string, string | num
     ...(route.greeting ? { greeting: true } : {}),
     ...(route.continuation ? { continuation: true } : {}),
     ...(route.unsure ? { unsure: true } : {}),
+    // The model's judgements, with the belts' beside them (batch 5): state only, never the words.
+    ...(route.danger ? { danger: route.danger } : {}),
+    ...(route.angerAtUs ? { angerAtUs: true } : {}),
+    ...(route.questions.length ? { questions: route.questions.length } : {}),
   };
 }
 
@@ -371,6 +376,12 @@ export async function recordRouting(
 
 export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations' | 'ask' | 'greeting'> & {
   prefiltered: boolean;
+  /** The danger now the router read, its words or its model (batch 5): the desk's safety step for it. */
+  danger?: CaseRoute['danger'];
+  /** Anger aimed at us, as the model or the words read it: Ben's complaint routing. */
+  angerAtUs?: boolean;
+  /** The questions the model read in the burst, in the customer's words; absent once read back from the record. */
+  questions?: CaseRoute['questions'];
   /** How urgent the router read it, when it recorded one: an urgent job's marker (ruling 284). */
   urgency?: CaseRoute['urgency'];
   /** What the router read the burst as (`new_enquiry`, `booked_job`, ...), when it recorded one. */
@@ -418,6 +429,10 @@ export async function recordedRouting(scope: BusinessScope, turnId: string): Pro
       ...(args.urgency === 'urgent' || args.urgency === 'emergency' || args.urgency === 'none'
         ? { urgency: args.urgency }
         : {}),
+      ...(typeof args.danger === 'string' && (DANGER_KINDS as readonly string[]).includes(args.danger)
+        ? { danger: args.danger as NonNullable<CaseRoute['danger']> }
+        : {}),
+      ...(args.angerAtUs === true ? { angerAtUs: true } : {}),
       escalations:
         typeof args.escalations === 'string' ? (args.escalations.split('.') as CaseRoute['escalations']) : [],
     };

@@ -54,6 +54,7 @@ export {
   caseBelts,
   caseReadingSchema,
   caseRouterUser,
+  DANGER_KINDS,
   escalationsOf,
   higherUrgency,
   readCase,

@@ -506,10 +506,15 @@ async function readInboundTurn(
       const customerTurn = customerTurnOf(burst);
       // The case router reads the burst before the desk does, and its decision is on the record first (WP1).
       const escalation: RouterEscalation[] = prepared.classification?.escalations ?? [];
+      const judged = prepared.classification;
       read = await desk.handleTurn(file, customerTurn, {
         ...(held.jobId ? { jobId: held.jobId } : {}),
         ...(route ? { pickerOnly: true } : {}),
         ...(escalation.length ? { escalation } : {}),
+        // The router's judgements of danger, anger at us and their questions (batch 5).
+        ...(judged?.danger ? { danger: judged.danger } : {}),
+        ...(judged?.angerAtUs ? { angerAtUs: true } : {}),
+        ...(judged?.questions?.length ? { questions: judged.questions } : {}),
       });
       if (file.scopeReviewTurnId === customerTurn.id) {
         const scopeHold = await withBusiness(db, context, async (scope) => {
@@ -934,6 +939,7 @@ async function prepare(
     if (
       classification.attachment === 'ambiguous' &&
       !classification.escalations.length &&
+      !classification.questions?.length &&
       row.channel === 'whatsapp' &&
       plainAcknowledgement(
         burst.map(turnWords).join('\n'),

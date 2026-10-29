@@ -8,10 +8,29 @@
  * bounds (decision 7), so a bound in the schema would only turn a reading of 1.2 into a failed one.
  */
 import { ROUTER_INTENTS, URGENCY_LEVELS, type ContactKind, type RouterIntent } from '@handy-os/contracts';
-import type { ModelCallRecord } from '@handy-os/desk';
+import type { ModelCallRecord, SafetyEmergencyKind } from '@handy-os/desk';
 import { z } from 'zod';
 import { ROUTER_MODEL, type ModelClient } from '../../models/clients';
 
+/** The danger now a message can report, each with its fixed safety line (`SAFETY_LINES`), or none. */
+export const DANGER_KINDS = [
+  'none',
+  'gas',
+  'carbon_monoxide',
+  'electrical',
+  'water',
+  'structural',
+  'injury',
+] as const satisfies readonly (SafetyEmergencyKind | 'none')[];
+
+/**
+ * The reading. Its last three fields are the model's judgements of the message that word lists kept
+ * getting wrong in new ways (batch 5, the captain, 29 Oct 2026: "move the judgements of emergency,
+ * anger aimed at us, and what counts as a question to the model, with the word lists kept only as an
+ * add-only safety net"): the danger now it reports, whether its anger is aimed at us, and the
+ * questions it asks us. Each is caught to its empty value, so a reading that leaves one out or names
+ * something outside it still routes: the belts in code read the same words beside it.
+ */
 export const caseReadingSchema = z.object({
   intent: z.enum(ROUTER_INTENTS),
   /** One of the open cases offered, by its reference; null for a new case or no case. */
@@ -25,6 +44,12 @@ export const caseReadingSchema = z.object({
     location: z.string().nullable(),
     when: z.string().nullable(),
   }),
+  /** The danger to people or the home happening now that this message reports; none when it reports none. */
+  danger: z.enum(DANGER_KINDS).catch('none'),
+  /** The sender is angry with us: our work, our people, our service or how we have treated them. */
+  anger_at_us: z.boolean().catch(false),
+  /** Each question the message asks us, in the sender's own words; empty when it asks nothing. */
+  questions: z.array(z.string()).catch([]),
 });
 export type CaseReading = z.infer<typeof caseReadingSchema>;
 
@@ -86,6 +111,9 @@ const SYSTEM = [
   'An open case may list its latest messages, oldest first, ending with ours. Read the message as the reply to our last one: an answer to our question on that case is about that case, however it reads on its own. A part they have ordered, a delivery day, a make or a model number in answer to our question is the customer telling us about their job, never a supplier, a delivery notice or spam.',
   'confidence: 0 to 1, how sure you are of the intent and the case together. Below 0.5 when the message gives almost nothing to go on.',
   'entities: the job, the location and any time they name, in their own words, each null when they name none.',
+  'danger: the danger to people or the home happening now that this message reports, by its kind: gas (a smell of gas, a gas leak), carbon_monoxide (a CO alarm going off, CO symptoms), electrical (sparking, smoking, burning or melting at a socket, switch, plug or fuse box, bare live wires, someone getting a shock), water (water pouring, flooding, coming through a ceiling, a burst pipe, a leak they cannot stop or isolate), structural (a ceiling, wall, chimney, tree or fence falling, collapsed or about to fall), injury (someone hurt). none for everything else: a drip, a slow or contained leak, a leak they have isolated, damage that has settled (storm damage from last night with nothing still falling), a door, lock or window fault, no heating or hot water, a lock-out, gas work or a boiler they want serviced or say is fine, a question about whether we do emergency work, a danger they say is over or denied ("not sparking", "nobody was hurt"), and a follow-up to a danger already answered on this case (the open case\'s latest messages carry our safety advice) that reports nothing new.',
+  'anger_at_us: true when the sender is angry with us: our work, our handyman, our service, our prices, being kept waiting or chased, or how we have treated them (swearing at us, "this is a joke", "useless", "fuming with you"). false for anger at someone or something else (a landlord, a neighbour, another firm, the weather, the job itself), for stress or worry, and for a plain complaint said calmly.',
+  'questions: each question the message asks us, in the sender\'s own words, one item per question, with or without a question mark ("can you also do the gate", "how much roughly"). Empty when it asks nothing: an answer, a statement, a thanks or ok, a greeting alone, or a rhetorical question ("you know?", "what can you do eh").',
   'Reply with the JSON object only.',
 ].join('\n');
 /** The stable prompt, for the cache pre-warm at deploy (`../../models/prewarm.ts`). */

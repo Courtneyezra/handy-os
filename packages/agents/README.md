@@ -605,6 +605,21 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   [`prefilter.test.ts`](../comms/src/prefilter.test.ts) and by the router suite binding
   ([`tools/evals/agents.test.ts`](../../tools/evals/agents.test.ts): every such fixture is routed
   with no model call).
+- **The model's judgements, with the word lists adding only** (batch 5, the captain, 29 Oct 2026).
+  The reading also names the danger now the message reports by its kind (`danger`: gas, carbon
+  monoxide, electrical, water, structural, injury, or none), whether its anger is aimed at us
+  (`anger_at_us`) and the questions it asks us (`questions`). The word lists that read the same
+  things in code (`safetyEmergencyIn`, `emergencyCallNeeded`, @handy-os/desk `angerAtUsMatch`, a
+  question mark) stay beside them as a safety net that may add a danger, an anger or a question,
+  never take one away. A danger either reads gets the safety line for its kind, the push to ring us
+  and Ben's card on top, and the conversation carries on (rulings 256, 279); a follow-up the model
+  reads as the danger the case already had its line for is answered as any other message. Anger at
+  us gets Ben's complaint routing (ruling 238). A message read as asking us something is never a
+  plain thanks that needs no reply. The route carries `danger` and `angerAtUs` on the routing record
+  (no words), and the questions only to the desk. Proved by
+  [`case-router.test.ts`](src/router/case/case-router.test.ts), "the model's judgements, with the word
+  lists adding only", the worker's [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts),
+  "the router's model judgements at the desk", and golden conversations 202 and 203.
 - **Belts.** A complaint, safety or legal content and an urgent job are read in code from the
   message's own words (`belts.ts`). A belt raises `complaint` over another customer intent and urgency to its own level.
   A confident customer-intent reading can dismiss an implied complaint that only names earlier

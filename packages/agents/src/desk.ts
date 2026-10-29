@@ -168,6 +168,7 @@ import {
   emergencyDelivery,
   runGuards,
   safetyLine,
+  SAFETY_LINES,
   statedComplaintMatch,
   saidSinceLastQuestion,
   scopingQuestionCount,
@@ -213,6 +214,7 @@ import {
   type TraceCollector,
   type Turn,
   type TurnMedia,
+  type SafetyEmergencyKind,
   type TurnOptions,
   type WindowState,
 } from '@handy-os/desk';
@@ -509,6 +511,15 @@ interface RunContext {
   pickerOnly: boolean;
   /** Why the case router sent the message to Ben first (`TurnOptions.escalation`); empty when it did not. */
   escalation: readonly RouterEscalation[];
+  /**
+   * The danger now the case router read, its belts' or its model's (`TurnOptions.danger`, batch 5), the
+   * words' own read here first; null when none, or once it is the danger already answered on the case.
+   */
+  danger?: SafetyEmergencyKind | null;
+  /** The case router read anger aimed at us, its model or its words (`TurnOptions.angerAtUs`). */
+  angerAtUs?: boolean;
+  /** The questions the case router's model read in the message (`TurnOptions.questions`). */
+  questions?: readonly string[];
   /** The customer's reply about a call as read this turn, once for each way a call stood (`Desk.callReply`). */
   callReplies?: Map<CallOfferedAs, Promise<CallReplyRead>>;
 }
@@ -1123,6 +1134,9 @@ export class Desk implements DeskLike {
       jobId: opts.jobId ?? null,
       pickerOnly: opts.pickerOnly ?? false,
       escalation: opts.escalation ?? [],
+      danger: opts.danger ?? null,
+      angerAtUs: !!opts.angerAtUs,
+      questions: opts.questions ?? [],
     };
     let result: DeskResult;
     try {
@@ -1560,9 +1574,13 @@ export class Desk implements DeskLike {
 
     // Gas is answered, never held (rulings 240, 254): the router reads gas words as safety, but with
     // no emergency in them Ben's fixed gas line goes and he is told, as a notification.
-    const owned = angerAtUsMatch(turn.body)
-      ? 'anger'
-      : classifiedRoute?.exceptions.find((reason) => ['abuse', 'minor', 'identity'].includes(reason));
+    // The danger now in the words, else the one the router read (batch 5: its model's judgement, with
+    // the belts beside it adding only); the emergency turn above has already answered a fresh one.
+    const dangerNow = safetyEmergencyIn(turn.body)?.kind ?? ctx.danger ?? null;
+    const owned =
+      ctx.angerAtUs || angerAtUsMatch(turn.body)
+        ? 'anger'
+        : classifiedRoute?.exceptions.find((reason) => ['abuse', 'minor', 'identity'].includes(reason));
 
     if (
       (refundMatch(turn.body) || owned === 'anger' || (owned && statedComplaintMatch(turn.body))) &&
@@ -1573,12 +1591,10 @@ export class Desk implements DeskLike {
     const gasOnly =
       ctx.escalation.includes('safety') &&
       ctx.escalation.every((reason) => reason === 'safety' || reason === 'low_confidence') &&
-      !safetyEmergencyIn(turn.body) &&
+      !dangerNow &&
       !!regulatedKind;
     const nonStopping = ctx.escalation.filter(
-      (reason) =>
-        reason === 'low_confidence' ||
-        ((reason === 'safety' || reason === 'urgent') && !safetyEmergencyIn(turn.body)),
+      (reason) => reason === 'low_confidence' || ((reason === 'safety' || reason === 'urgent') && !dangerNow),
     );
     if (nonStopping.length) {
       if (nonStopping.some((reason) => reason !== 'safety') || !regulatedKind)
@@ -1614,7 +1630,7 @@ export class Desk implements DeskLike {
       });
       // A safety emergency gets its fixed safety line in place of the acknowledgement (ruling 256). A
       // refund gets Ben's refund line, and a complaint his complaint line (answer 21).
-      const emergency = safetyEmergencyIn(turn.body);
+      const emergency = dangerNow ? { kind: dangerNow } : null;
       const bensLine = ctx.escalation.includes('complaint')
         ? await this.line(refundMatch(turn.body) && !statedComplaintMatch(turn.body) ? 'refund' : 'complaint')
         : owned
@@ -1877,8 +1893,13 @@ export class Desk implements DeskLike {
 
       // A plain thanks or ok needs no reply: no model is asked, nothing is held for Ben, and an open
       // question is not put again, since it is still on their screen (the golden conversation's
-      // live run, 23 Oct 2026: "Thanks" and "Cheers" each got the question again and a card).
-      if (plainAcknowledgement(turn.body, turn.media.length) && !turn.unopened?.length) {
+      // live run, 23 Oct 2026: "Thanks" and "Cheers" each got the question again and a card). One the
+      // router's model read a question in is answered, whatever its words look like (batch 5).
+      if (
+        plainAcknowledgement(turn.body, turn.media.length) &&
+        !turn.unopened?.length &&
+        !ctx.questions?.length
+      ) {
         await this.recordLeadDecisions(
           ctx,
           file,
@@ -4900,7 +4921,8 @@ export class Desk implements DeskLike {
    */
   /**
    * An emergency written to us (rulings 256, 279): by WhatsApp, SMS or the web form, a leak or flood,
-   * a gas smell, electrical danger, a home that cannot be secured, read in code (`emergencyIn`). The
+   * a gas smell, electrical danger, a home that cannot be secured, read in code (`emergencyIn`) or by
+   * the case router's model as danger now (`judgedDanger`, batch 5). The
    * reply goes at once and alone, with no model writing it: the safety line for it (gas's first), and
    * the push to ring us now on the business's own number (the captain, 26 Oct 2026: "push user to
    * call us just incase ... but still rpoceed with messaging"). With no number of its own, the reply
@@ -4928,7 +4950,7 @@ export class Desk implements DeskLike {
   ): Promise<DeskResult | null> {
     if (turn.channel !== 'whatsapp' && turn.channel !== 'sms' && turn.channel !== 'form') return null;
     if (party.role === 'internal') return null;
-    const emergency = emergencyIn(turn.body);
+    const emergency = emergencyIn(turn.body) ?? this.judgedDanger(file, ctx);
     const covered = !!emergency && coveredByCall(file, emergency, turn.body);
     if (covered) {
       ctx.escalation = ctx.escalation.filter((e) => e !== 'safety' && e !== 'urgent');
@@ -5131,6 +5153,29 @@ export class Desk implements DeskLike {
       this.log(`emergency: the business's own number could not be read (${messageOf(error)})`);
       return null;
     }
+  }
+
+  /**
+   * The danger now the case router's model read in a message whose words the belts read no danger in
+   * (batch 5, the captain, 29 Oct 2026: emergency is the model's judgement, the word lists an add-only
+   * net): its safety line, as for a danger in the words. A follow-up the model read as the danger this
+   * case already had its line for ("The leak is around the base", after the water line) is the same
+   * danger, not a new one: it is answered as any other message, and Ben's card is already up (ruling
+   * 279; the hold audit, 28 Oct 2026). Null when the router read no danger.
+   */
+  private judgedDanger(file: CaseFile, ctx: RunContext): Emergency | null {
+    const kind = ctx.danger;
+    if (!kind) return null;
+    // The line goes in bubbles, so its first sentence is what a turn of ours carries whole.
+    const said = sentencesOf(SAFETY_LINES[kind])[0]!;
+    if (file.turns.some((t) => t.direction === 'outbound' && t.body.includes(said))) {
+      this.log(`danger (${kind}): the router read the danger already answered on this case, so it is scoped`);
+      ctx.danger = null;
+      // Ben's card for it is up already: the router's urgency for the same danger adds nothing to it.
+      ctx.escalation = ctx.escalation.filter((e) => e !== 'urgent');
+      return null;
+    }
+    return { kind, advice: SAFETY_LINES[kind], safety: kind };
   }
 
   /**

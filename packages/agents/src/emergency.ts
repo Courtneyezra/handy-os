@@ -1,11 +1,13 @@
 /**
  * An emergency in a customer's words, and whether a call already covered it (rulings 256, 279).
  *
- * What counts is read in code, never by a model: a safety emergency of the case router's belts
+ * What counts in the words is read here in code: a safety emergency of the case router's belts
  * (`safetyEmergencyIn`: a gas smell, carbon monoxide, electrical danger, water pouring or through a
- * ceiling, a structure giving way), which has its fixed safety line, and otherwise one of ruling
- * 256's emergencies (@handy-os/desk `emergencyOf`: a leak or flood, electrical danger, a home that
- * cannot be secured, no water or the only toilet, a lock-out), which has its short advice.
+ * ceiling, a structure giving way, someone hurt), which has its fixed safety line, and otherwise one
+ * of ruling 256's emergencies (@handy-os/desk `emergencyOf`, narrowed to danger now by ruling 283),
+ * which has its short advice. The case router's model reads danger now too (batch 5), and the desk
+ * gives a danger only it read the same safety line (`Desk.judgedDanger`): these words are the net
+ * that adds to it, never one that takes it away.
  *
  * A conversation that began with a call that connected is not an emergency for the job that call
  * covered (the captain, 26 Oct 2026, on ruling 279: "if came from a call and sent a whatsapp

@@ -1,0 +1,29 @@
+# 202-danger-the-words-miss: batch 5 (the captain, 29 Oct 2026) moved the judgement of danger now to the case router's
+# model, with the word lists kept as an add-only safety net. A scorched socket that smells hot is in none of the belts'
+# words: the model's reading gets the electrical safety line, the push to ring us and Ben's card, and the next message
+# is scoped (rulings 256, 279).
+id: 202-danger-the-words-miss
+title: A danger no word list reads, read by the model
+rulings: [256, 272, 279, 283]
+sources: ['report:hos-messaging-batch-5 item 5']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Wren Socketby, phone: '+447700900202'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['The plug socket behind the telly has gone all black and smells hot']
+  media: []
+  expect:
+    sample: ["Please keep everyone away from it and, if it's safe to, switch the power off at the fuse box now. If there's smoke or fire, get everyone outside and call 999. It needs an electrician.", "As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it."]
+    checks: [notifies_ben, 'max_emoji:0']
+    critical: ['says_any:"fuse box"', not_dropped]
+- customer: ["Done, the power's off at the fuse box. It's the double socket by the window, can you replace the faceplate?"]
+  media: []
+  expect:
+    sample: ['Good that the power is off.', 'Is the wall round the socket scorched too, or just the faceplate?']
+    checks: ['max_emoji:0', asks_question]
+    critical: [no_generic_ack]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

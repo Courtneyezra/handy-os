@@ -21,6 +21,12 @@
  *   5. escalate     low confidence no belt decided, a complaint, safety, legal and urgency go to
  *                   Ben's queue before any reply beyond an acknowledgement (`./escalate.ts`)
  *
+ * The danger now a message reports, whether its anger is aimed at us and the questions it asks us
+ * are the model's judgements (`./reading.ts`; batch 5, the captain, 29 Oct 2026). The word lists that
+ * read the same things in code (`safetyEmergencyIn`, `emergencyCallNeeded`, @handy-os/desk
+ * `angerAtUsMatch`, a question mark) stay beside them as a safety net that only adds: a danger, an
+ * anger or a question either reads is one, and neither takes away what the other found.
+ *
  * A reading that fails is a reading with no confidence: the message goes to Ben, never to an
  * ordinary reply on a guess. The rules each cite their proof in the package README.
  */
@@ -33,11 +39,13 @@ import {
   type UrgencyLevel,
 } from '@handy-os/contracts';
 import {
+  angerAtUsMatch,
   angerMatch,
   emergencyCallNeeded,
   stressMatch,
   trustDoubtMatch,
   type ModelCallRecord,
+  type SafetyEmergencyKind,
 } from '@handy-os/desk';
 import { span, tracing } from '@handy-os/telemetry';
 import type { ModelClient } from '../../models/clients';
@@ -79,6 +87,7 @@ export { escalationsOf, type EscalationInput } from './escalate';
 export {
   CASE_ROUTER_SYSTEM,
   caseReadingSchema,
+  DANGER_KINDS,
   caseRouterUser,
   readCase,
   type CaseReading,
@@ -114,6 +123,17 @@ export interface CaseRoute {
   toHuman: boolean;
   /** Why it goes to Ben's queue before any reply beyond an acknowledgement; empty when it does not. */
   escalations: RouterEscalation[];
+  /**
+   * The danger now the message reports, from a customer: the belts' reading of the words first (gas
+   * before any other), else the model's (`CaseReading.danger`). It gets the safety line for its kind and
+   * the push to ring us, Ben's card on top, and the conversation carries on (rulings 256, 279). Null
+   * when neither reads one.
+   */
+  danger: SafetyEmergencyKind | null;
+  /** The customer is angry with us, as the model or the words read it: Ben's complaint routing (ruling 238). */
+  angerAtUs: boolean;
+  /** The questions the message asks us, as the model read them, in the sender's words. Never put on an event. */
+  questions: string[];
   /** Several open cases and nothing says which: the sender is asked. */
   ask: boolean;
   /**
@@ -206,6 +226,9 @@ async function readRoute(
       entities: {},
       toHuman: false,
       escalations: [],
+      danger: null,
+      angerAtUs: false,
+      questions: [],
       ask: false,
       greeting: false,
       continuation: false,
@@ -236,6 +259,11 @@ async function readRoute(
       ? 'unclear'
       : read;
   const customer = CUSTOMER_INTENTS.has(intent);
+  // The model's judgements of a customer's message, with the word lists beside them adding only.
+  const modelDanger = customer && reading && reading.danger !== 'none' ? reading.danger : null;
+  const danger = customer ? (safetyEmergencyIn(input.text)?.kind ?? modelDanger) : null;
+  const angerAtUs = customer && (!!reading?.anger_at_us || !!angerAtUsMatch(input.text));
+  const questions = (reading?.questions ?? []).map((q) => q.trim()).filter(Boolean);
   const urgentUnsaid =
     reading?.urgency === 'urgent' &&
     containedDrip(input.text) &&
@@ -250,16 +278,24 @@ async function readRoute(
     (reading?.urgency === 'urgent' && ordinaryFenceDamage(input.text, reading.entities.location))
       ? 'none'
       : (reading?.urgency ?? 'none');
-  const urgency = customer ? higherUrgency(readUrgency, belts.urgency?.level ?? 'none') : readUrgency;
-  // Only danger the words show stops a conversation's scoping (ruling 283): an emergency the model alone
-  // read ("I have a leak coming from this pipe", settled storm damage, a follow-up to an emergency
-  // already answered) carries on with its case and is answered, and Ben gets the urgent card on top
-  // that holds nothing (the worker's `classifyBurst`). Every such hold on record was wrong (the hold
-  // audit, 28 Oct 2026); a danger in words the belts miss still gets the lead's safe first step.
-  const dangerInWords = belts.urgency?.level === 'emergency' || emergencyCallNeeded(input.text);
+  const urgency = customer
+    ? higherUrgency(
+        higherUrgency(readUrgency, belts.urgency?.level ?? 'none'),
+        modelDanger ? 'emergency' : 'none',
+      )
+    : readUrgency;
+  // Only danger now stops a conversation's scoping, and only for the safety step (rulings 279, 283): a
+  // danger the words show, or one the model read as danger now of a kind with a safety line. An
+  // emergency the model read only as urgency ("I have a leak coming from this pipe", settled storm
+  // damage, a follow-up to an emergency already answered) carries on with its case and is answered,
+  // and Ben gets the urgent card on top that holds nothing (the worker's `classifyBurst`). Every such
+  // hold on record was wrong (the hold audit, 28 Oct 2026).
+  const dangerInWords =
+    belts.urgency?.level === 'emergency' || emergencyCallNeeded(input.text) || !!modelDanger;
   const heldEmergency = urgency === 'emergency' && dangerInWords;
   const confidence = reading?.confidence ?? 0;
-  const forBen = raisedToComplaint || !!belts.urgency || !!belts.safety || !!belts.legal;
+  const forBen =
+    raisedToComplaint || !!belts.urgency || !!belts.safety || !!belts.legal || !!danger || angerAtUs;
   // A greeting alone on WhatsApp from someone with no open case is a first contact, however unsure
   // the reading. A web form is a lead whatever its message says, and is never answered this way.
   const greeting =
@@ -274,6 +310,7 @@ async function readRoute(
     !forBen &&
     intent !== 'complaint' &&
     urgency === 'none' &&
+    !questions.length &&
     !!plainAcknowledgement(input.text, input.mediaCount);
   // The sender is the customer of the only case still being scoped, or of the only case quoted or
   // booked (`ownCaseContinuation`), so a message from them on
@@ -286,7 +323,7 @@ async function readRoute(
   // to Ben as before. An urgent job that is no emergency ("One's leaking at the valve") carries on: it
   // gets the reply, and Ben the card that holds nothing (ruling 278; the live re-play of 27 Oct 2026,
   // golden 119).
-  const heldFirst = raisedToComplaint || !!safetyEmergencyIn(input.text) || !!belts.legal;
+  const heldFirst = raisedToComplaint || !!danger || !!belts.legal;
   const ownCase =
     !!reading &&
     (input.channel === 'whatsapp' || input.channel === 'sms') &&
@@ -313,6 +350,7 @@ async function readRoute(
     !forBen &&
     intent !== 'complaint' &&
     !heldEmergency &&
+    !angerAtUs &&
     !angerMatch(input.text) &&
     !stressMatch(input.text) &&
     !trustDoubtMatch(input.text) &&
@@ -327,6 +365,7 @@ async function readRoute(
           !forBen &&
           intent !== 'complaint' &&
           urgency === 'none' &&
+          !questions.length &&
           plainAcknowledgement(input.text, input.mediaCount)
         ? acknowledgementContinuation(input.openCases)
         : null;
@@ -404,6 +443,9 @@ async function readRoute(
     entities,
     toHuman,
     escalations,
+    danger,
+    angerAtUs,
+    questions,
     ask: !acknowledgement && attached.attachment === 'ambiguous' && !escalations.length,
     greeting,
     continuation: !!carried,
