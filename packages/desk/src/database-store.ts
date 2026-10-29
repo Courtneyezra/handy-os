@@ -239,7 +239,7 @@ export async function recordJobCustomerTimeframe(
   if (timeframe.success) {
     const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
     const [job] = await scope.tx
-      .select({ customerTimeframe: jobs.customerTimeframe })
+      .select({ customerTimeframe: jobs.customerTimeframe, jobScope: jobs.scope })
       .from(jobs)
       .where(mine)
       .for('update');
@@ -249,12 +249,30 @@ export async function recordJobCustomerTimeframe(
       .from(events)
       .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
     if (!job || recorded) return;
+    const next =
+      job.customerTimeframe?.urgency === 'urgent'
+        ? { urgency: 'urgent' as const, byDate: null, label: timeframe.data.label }
+        : timeframe.data;
     if (
-      job.customerTimeframe?.urgency !== timeframe.data.urgency ||
-      job.customerTimeframe?.byDate !== timeframe.data.byDate ||
-      job.customerTimeframe?.label !== timeframe.data.label
+      job.customerTimeframe?.urgency !== next.urgency ||
+      job.customerTimeframe?.byDate !== next.byDate ||
+      job.customerTimeframe?.label !== next.label ||
+      (job.customerTimeframe?.urgency === 'urgent' && timeframe.data.urgency !== 'urgent')
     ) {
-      await scope.tx.update(jobs).set({ customerTimeframe: timeframe.data }).where(mine);
+      await scope.tx
+        .update(jobs)
+        .set({
+          customerTimeframe: next,
+          ...(job.customerTimeframe?.urgency === 'urgent' && timeframe.data.urgency !== 'urgent'
+            ? {
+                scope: {
+                  ...(job.jobScope as Record<string, unknown>),
+                  originalCustomerTimeframe: timeframe.data,
+                },
+              }
+            : {}),
+        })
+        .where(mine);
     }
     await appendEvent(scope, {
       type: 'job.customer_timeframe_recorded',
@@ -270,25 +288,34 @@ export async function recordJobCustomerTimeframe(
 /** The timeframe a job carries when the case router read it as urgent and nothing else said when it is wanted. */
 export const URGENT_TIMEFRAME_LABEL = 'Wanted urgently';
 
-/**
- * The case router read the job as urgent, and nothing yet says when it is wanted: the job is marked
- * so, which is the Priority marker on Ben's jobs list in place of a card (ruling 284). A timeframe the
- * customer gave stands.
- */
 export async function markJobUrgent(
   scope: BusinessScope,
   input: { jobId: string; turnId: string; by: Actor },
 ): Promise<void> {
   const mine = and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId));
   const [job] = await scope.tx
-    .select({ customerTimeframe: jobs.customerTimeframe })
+    .select({ customerTimeframe: jobs.customerTimeframe, jobScope: jobs.scope })
     .from(jobs)
     .where(mine)
     .for('update');
-  if (!job || job.customerTimeframe) return;
+  if (!job || job.customerTimeframe?.urgency === 'urgent') return;
   await scope.tx
     .update(jobs)
-    .set({ customerTimeframe: { urgency: 'urgent', byDate: null, label: URGENT_TIMEFRAME_LABEL } })
+    .set({
+      customerTimeframe: {
+        urgency: 'urgent',
+        byDate: null,
+        label: job.customerTimeframe?.label ?? URGENT_TIMEFRAME_LABEL,
+      },
+      ...(job.customerTimeframe
+        ? {
+            scope: {
+              ...(job.jobScope as Record<string, unknown>),
+              originalCustomerTimeframe: job.customerTimeframe,
+            },
+          }
+        : {}),
+    })
     .where(mine);
   await appendEvent(scope, {
     type: 'job.customer_timeframe_recorded',

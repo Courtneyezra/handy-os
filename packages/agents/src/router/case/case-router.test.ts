@@ -9,6 +9,7 @@ import { FakeModelClient } from '../../models/clients';
 import {
   attachCase,
   caseBelts,
+  safetyEmergencyIn,
   contentFreeGreeting,
   escalationsOf,
   ordinaryFenceDamage,
@@ -562,9 +563,17 @@ describe('the belts', () => {
     ["I can't turn the stopcock and the water won't stop coming out", false, false, false, 'emergency'],
     ['The bathroom tap water will not stop dripping', false, false, false, null],
     ['My son cut his hand on the broken glass in the back door', false, true, false, 'emergency'],
+    ['The fence blew down, but nobody has been hurt', false, false, false, null],
+    ['Nobody was seriously injured', false, false, false, null],
+    ['he is badly hurt', false, true, false, 'emergency'],
+    ['Nobody was hurt, but my son cut his hand', false, true, false, 'emergency'],
+    ['The door will no longer lock', false, false, false, 'urgent'],
     ['The radiators need bleeding', false, false, false, null],
   ] as const)('belt outcomes for "%s"', async (text, complaint, safety, legal, urgency) => {
     const belts = caseBelts(text);
+    if (/hurt|injured|cut his hand/i.test(text)) {
+      expect(safetyEmergencyIn(text)?.kind ?? null).toBe(safety ? 'injury' : null);
+    }
     expect({
       complaint: belts.complaint !== null,
       safety: belts.safety !== null,

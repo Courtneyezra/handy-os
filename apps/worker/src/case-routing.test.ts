@@ -49,6 +49,8 @@ import {
   openCaseFilesOf,
   readDecisionLog,
   recordAgentDecision,
+  recordJobCustomerTimeframe,
+  recordFact,
   loadCaseFile,
   saveCaseFile,
   DEFAULT_FIXED_LINES,
@@ -345,6 +347,38 @@ describe('routing a message to a case', () => {
         [arrived.partyId],
       ),
     ).toEqual([{ urgency: 'urgent' }]);
+  });
+
+  it('promotes a next-month job to Priority when the door will no longer lock, retaining its date and label', async () => {
+    const phone = mobile();
+    const client = models();
+    const arrived = await writesIn(phone, 'Can you repair my door next month?');
+    await workDeskQueue(t.db, business, worker(client));
+    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+    const original = { urgency: 'by_date', byDate: '2026-11-30', label: 'Next month please' };
+    const fact = recordFact(stored.file, {
+      key: 'customer_timeframe',
+      value: JSON.stringify(original),
+      source: { kind: 'thread', turnId: stored.file.turns[0]!.id },
+      by: 'scoping',
+    });
+    if (!fact.ok) throw new Error(fact.reason);
+    await withBusiness(t.db, business, (scope) => saveCaseFile(scope, stored, { by: systemActor('test') }));
+    await writesIn(phone, 'The door will no longer lock');
+    await workDeskQueue(t.db, business, worker(client));
+    await withBusiness(t.db, business, (scope) =>
+      recordJobCustomerTimeframe(scope, {
+        jobId: stored.jobId!,
+        fact: fact.value,
+        by: systemActor('test'),
+      }),
+    );
+    const [job] = await t.admin<{ customer_timeframe: unknown; scope: unknown }>(
+      'select customer_timeframe, scope from jobs where id = $1',
+      [stored.jobId],
+    );
+    expect(job!.customer_timeframe).toEqual({ urgency: 'urgent', byDate: null, label: original.label });
+    expect(job!.scope).toMatchObject({ originalCustomerTimeframe: original });
   });
 
   // The hold audit (28 Oct 2026): an emergency the model alone read, in no words of danger, held the

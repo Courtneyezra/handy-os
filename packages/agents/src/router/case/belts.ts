@@ -40,9 +40,24 @@ const SAFETY = [
   /\b(?:exposed|bare|live) wir(?:e|es|ing)\b|\belectric(?:al)? shock\b|\b(?:got|had|gets|getting) (?:a |an )?(?:electric(?:al)? )?shock (?:off|from)\b/i,
   /\bceiling (?:is |['’]s )?(?:coming|falling|caving) (?:down|in)\b|\bceiling (?:has |['’]s )(?:just )?(?:fallen|come|caved) (?:down|in)\b|\b(?:wall|ceiling|chimney) (?:has |['’]s )(?:just )?(?:collapsed|fallen down|come down)\b/i,
   /\b(?:wall|fence|chimney|roof|tree|ceiling|shed|gate)\b[^.?!]{0,80}\b(?:leaning over|leaning (?:on|against) (?:the |our |my )?(?:house|home|roof|path|pavement|road)|about to (?:fall|collapse)|(?:might|could|is going to|going to) (?:fall|collapse|come down))\b/i,
-  // Someone hurt (ruling 285): a person, never a radiator being bled; and not "no one got hurt".
-  /(?<!\b(?:no ?one|nobody|not|never)\s+)\b(?:got|been|badly|seriously) (?:badly |seriously )?(?:hurt|injured)\b|\b(?:someone|somebody|he|she|they|(?:my|our) (?:son|daughter|husband|wife|partner|dad|mum|mother|father|child|kid|baby|neighbour))(?:['’]s| is| was| are| were) (?:badly |seriously )?(?:hurt|injured|bleeding)\b|\b(?:hurt|injured|cut|gashed) (?:his|her|their|my|our) (?:back|head|hand|arm|leg|foot|face|finger|wrist|ankle|neck)\b|\b(?:fell|fallen) (?:off|from) (?:the |a )?(?:ladder|roof)\b|\b(?:unconscious|can['’]?t breathe|ambulance)\b/i,
 ];
+
+const INJURY =
+  /\b(?:got|been|badly|seriously) (?:badly |seriously )?(?:hurt|injured)\b|\b(?:someone|somebody|he|she|they|(?:my|our) (?:son|daughter|husband|wife|partner|dad|mum|mother|father|child|kid|baby|neighbour))(?:['’]s| is| was| are| were) (?:badly |seriously )?(?:hurt|injured|bleeding)\b|\b(?:hurt|injured|cut|gashed) (?:his|her|their|my|our) (?:back|head|hand|arm|leg|foot|face|finger|wrist|ankle|neck)\b|\b(?:fell|fallen) (?:off|from) (?:the |a )?(?:ladder|roof)\b|\b(?:unconscious|can['’]?t breathe|ambulance)\b/i;
+
+function injuryMatch(text: string): string | null {
+  for (const clause of text.split(/[.!?;,\n]+|\b(?:and|but|however)\b/i)) {
+    const match = INJURY.exec(clause);
+    if (
+      match &&
+      !/\b(?:no ?one|no-one|nobody|not|never|no|isn['’]?t|wasn['’]?t|weren['’]?t|hasn['’]?t|haven['’]?t|didn['’]?t)\b/i.test(
+        clause.slice(0, match.index),
+      )
+    )
+      return match[0];
+  }
+  return null;
+}
 
 const LEGAL =
   /\b(?:(?:my|our) (?:solicitor|lawyer)(?:s)? (?:says?|advises?)|(?:claim|legal action) against (?:you|your)|instructed (?:my|our|a) (?:solicitor|lawyer)\b[^.!?;]*\bagainst (?:you|your)|(?:my|our) (?:solicitor|lawyer) (?:is |are )?(?:acting|pursuing a claim) against (?:you|your)|tak(?:e|ing) (?:you|this|it) to (?:the )?(?:small claims )?court|small claims court|(?:sue|suing) (?:you|your company|your firm)|(?:hold|holding) you (?:legally )?liable|(?:you|your company|your firm) (?:are|is) (?:legally )?liable|(?:you must|you should|you need to) (?:accept|admit) liability|(?:my|our) (?:legal|consumer|statutory) rights|consumer rights act|chargeback)\b/i;
@@ -56,14 +71,13 @@ const EMERGENCY = [
   ...SAFETY.slice(0, 3),
   SAFETY[4]!,
   SAFETY[5]!,
-  SAFETY[6]!,
 ];
 
 const URGENT = [
   /\b(?:I(?: am|'m)|we(?: are|'re)) locked out\b|\b(?:I have|I've|we have|we've) locked (?:myself|ourselves) out\b|\bcan'?t get into (?:the|my|our) (?:house|flat|home|property)\b/i,
   /\b(?:no|(?:we are|I am) without) (?:heating|hot water|heat)\b(?! (?:issues|problems|needed|required))|\bboiler (?:has )?(?:broken|stopped|packed up|died)\b/i,
   /\b(?:can'?t|cannot|unable to) (?:get|turn) (?:the )?(?:stop ?cock|stop tap|mains|water off)\b|\bstop ?cock (?:won'?t|will not) turn\b|\b(?:can'?t|cannot|won'?t) stop (?:the )?(?:water|leak)\b/i,
-  /\b(?:front |back )?(?:door|window) (?:won'?t|will not|doesn'?t|does not) (?:lock|close|shut)\b/i,
+  /\b(?:front |back )?(?:door|window) (?:won'?t|will not|will no longer|no longer|doesn'?t|does not) (?:lock|close|shut)\b/i,
   SAFETY[3]!,
 ];
 
@@ -93,11 +107,12 @@ export function caseBelts(text: string): CaseBelts {
     }
     return null;
   };
-  const emergency = firstMatch(EMERGENCY);
+  const injury = injuryMatch(text);
+  const emergency = firstMatch(EMERGENCY) ?? injury;
   const urgent = emergency ? null : firstMatch(URGENT);
   return {
     complaint: firstMatch([RE_REFUND, RE_COMPLAINT, ...COMPLAINT]),
-    safety: firstMatch(SAFETY) ?? regulatedMatch(text),
+    safety: firstMatch(SAFETY) ?? injury ?? regulatedMatch(text),
     legal: firstMatch([LEGAL]),
     urgency: emergency
       ? { level: 'emergency', words: emergency }
@@ -123,7 +138,6 @@ const SAFETY_EMERGENCIES: readonly (readonly [SafetyEmergencyKind, RegExp])[] = 
   ['water', EMERGENCY[2]!],
   ['structural', SAFETY[4]!],
   ['structural', SAFETY[5]!],
-  ['injury', SAFETY[6]!],
 ];
 
 /**
@@ -136,7 +150,8 @@ export function safetyEmergencyIn(text: string): { kind: SafetyEmergencyKind; wo
     const match = pattern.exec(text);
     if (match) return { kind, words: match[0] };
   }
-  return null;
+  const injury = injuryMatch(text);
+  return injury ? { kind: 'injury', words: injury } : null;
 }
 
 const URGENCY_RANK: Record<UrgencyLevel, number> = { none: 0, urgent: 1, emergency: 2 };
