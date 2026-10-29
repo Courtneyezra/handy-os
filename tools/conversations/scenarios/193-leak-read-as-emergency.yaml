@@ -1,0 +1,22 @@
+# 193-leak-read-as-emergency: the bench (26 Oct 2026) held "I have a leak coming from this pipe" for Ben with the generic
+# acknowledgement because the case router's model read an emergency no words showed (the hold audit). Only danger the
+# words show stops scoping (ruling 283): a leak that is not pouring is answered and scoped.
+id: 193-leak-read-as-emergency
+title: A leak from a pipe, nothing pouring
+rulings: [278, 279, 283, 284]
+sources: ['report:hos-hold-audit change 3', 'bench:2026-10-26 12:06']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Lee Pipedrip, phone: '+447700900193'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['I have a leak coming from this pipe under the kitchen sink, it is dripping into a bowl']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can sort that for you, and keeping a bowl under it is the right thing for now.', 'Is it dripping from a joint, or from the pipe itself?']
+    checks: [no_call_offer, 'no_phrase:"give us a ring"']
+    critical: [no_generic_ack, asks_question, 'no_phrase:"stopcock now"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

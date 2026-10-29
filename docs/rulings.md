@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 27 Oct 2026, this record holds 282 answers, the highest being 282. A copy that does not
+AS AT 28 Oct 2026, this record holds 286 answers, the highest being 286. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -1161,6 +1161,7 @@ EMERGENCIES are all four offered: water leak or flooding; cannot secure the home
 danger (sparking, burning smell, exposed wires, with "call an electrician" advice); no water or the only toilet out of use.
 Settles the Lettie comparison's emergency call (hsa-lettie-emergency-alert); an exception to answer 65's no per-message
 alerts, by his choice. The offered call is SUPERSEDED by answer 279: the customer is asked to call us now, and the conversation carries on.
+The list is NARROWED by answer 283 to danger now: cannot secure the home, no water and the only toilet out of use are urgent work.
 
 **257. No day-of-job questions while scoping.** His words, 3 Oct 2026, after a live customer was asked whether
 someone would be in on the day: "this isnt the type of question needed to be asked during the scoping stage as its as
@@ -1313,6 +1314,7 @@ message that is not an emergency gets the AI's reply, and Ben gets a card that d
 safety and how-to answers without a knowledge-base entry, with timing and availability only from the knowledge base or
 settings; (3) the daily cap on replies to one customer is 30; and no separate "we won't call ... Reply STOP" confirmation
 is sent after a customer declines the call offer, since the reply already acknowledges it.
+(1)'s card is SUPERSEDED by answer 284: Ben sees a Priority marker on the job, and the reply offers the Priority tier.
 
 **279. An emergency: the safety line, a push to call us now, and the conversation carries on.** Captain, 26 Oct 2026: "If
 something is detected as an emergency then push user to call us just incase (if incoming from webfrom/sms/whatsapp) but
@@ -1348,6 +1350,32 @@ measurement. Supersedes the "a video or a photo, depending on the job" wording o
 the media rules stand (asked once, after a declined or unanswered call where one is offered, never insisted on, never
 holding up the quote). The golden conversations check the ask as a video ask, or as any media ask where a photo is the
 right one.
+
+**283. What may pause a conversation: danger now, and what Ben owns.** Captain, 28 Oct 2026, on the hold audit's
+question 1, choosing "(a) Danger now + Ben's items": only danger now (a gas smell, dangerous electrics, water that cannot
+be stopped, a structure falling, someone hurt) and what Ben owns (a complaint, a refund, a legal question or threat,
+abuse, a minor, a doubt about who we are) pause a conversation's scoping. Everything else keeps talking, with a card for
+Ben that holds nothing. Danger now is read from the customer's own words: that turn gets the safety step and the push to
+ring us, Ben gets the card on top, and the next message is answered (answer 279). An emergency a model reads that the
+words do not show is answered and scoped, with Ben's card on top. A lock-out, a door or window that will not lock, a
+break-in once they are safe, no water, the only toilet out of use, a leak that is not pouring and the word "emergency"
+are urgent work, not emergencies; a break-in keeps answer 272's 999 line beside the reply. As put to him, this changes
+answer 256's list and the 23 Oct 2026 call to treat a lock-out as an emergency with a call.
+
+**284. An urgent job: offer Priority, and a marker for Ben instead of a card.** Captain, 28 Oct 2026, on the hold audit's
+question 2, choosing "(a) Offer Priority": an urgent job that is no danger now is answered and scoped as any other. The
+desk offers the Priority date tier (the next working day or within 48 hours, at its published premium) in a signed
+knowledge-base line, which the quote shows only when a Priority day exists, and Ben sees a Priority marker on the job
+instead of a card. Changes answer 278 (1)'s card.
+
+**285. The safety line for someone hurt is signed as drafted.** Captain, 28 Oct 2026, on the hold audit's question 3,
+choosing "(a) Sign as drafted": "If anyone is hurt, call 999 now, and keep everyone clear of it." Adds to answer 272's
+signed safety lines.
+
+**286. Outdoor work is ours; roofing at height and structural alteration are not.** Captain, 28 Oct 2026, on the hold
+audit's question 4, choosing (a): gutters, downpipes, fences, sheds and conservatory panels are ours; roofing at height and
+structural alteration are not. With answer 169, the work the desk turns down is gas work and asbestos, electrical
+installation, roofing at height and structural alteration (answer 271's honest no).
 
 ## Messaging round 2 clarifications (26 Oct 2026)
 

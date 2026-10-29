@@ -784,6 +784,7 @@ async function preparePlay(
         callTask: false,
         notServiceable: false,
         optedOut: false,
+        priorityMarked: false,
       };
     const b = business.businessId;
     const [cases] = await database.admin<{ n: number }>(
@@ -878,6 +879,11 @@ async function preparePlay(
         order by o.responded_at desc limit 1`,
       [b, partyId],
     );
+    const [priority] = await database.admin<{ n: number }>(
+      `select count(*)::int as n from jobs
+        where business_id=$1 and customer_party_id=$2 and customer_timeframe->>'urgency' = 'urgent'`,
+      [b, partyId],
+    );
     const [optOut] = await database.admin<{ n: number }>(
       `select count(*)::int as n from consents c join party_identifiers i on i.business_id=c.business_id and i.id=c.party_identifier_id
         where c.business_id=$1 and i.party_id=$2 and c.kind='opt_out' and c.lifted_at is null`,
@@ -924,6 +930,7 @@ async function preparePlay(
       handymanName: accepted?.name ?? null,
       notServiceable: (closed?.n ?? 0) > 0,
       optedOut: (optOut?.n ?? 0) > 0,
+      priorityMarked: (priority?.n ?? 0) > 0,
     };
   }
 

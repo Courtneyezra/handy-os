@@ -343,8 +343,8 @@ below names the test or journey that proves it.
   (`SAFETY_LINES` in [`@handy-os/desk`](../desk/src/safety-lines.ts), ruling 256), through the same
   tools and guards, with no brief update. Before either lead or legacy intake,
   `Desk.emergencyTurn` answers an emergency written to us by WhatsApp, SMS or the web form
-  (`emergencyIn` in [`emergency.ts`](src/emergency.ts): a safety emergency, or ruling 256's,
-  including a lock-out) under the
+  (`emergencyIn` in [`emergency.ts`](src/emergency.ts): a safety emergency, or ruling 256's as
+  ruling 283 narrows it to danger now) under the
   [product emergency call rules](../../README.md#notification-and-message-tone): the safety line
   and the push to ring us on the business's own number (`DeskDeps.ringUs`, ruling 279), with a card
   for Ben that holds nothing (`DeskDeps.emergencyCard`), so the next message is scoped as any other.
@@ -692,7 +692,7 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts)
   and the golden conversation
   [03-door-planing-thanks](../../tools/conversations/scenarios/03-door-planing-thanks.yaml).
-  Ruling 238 holds only a complaint, a refund, anger and stress, and a low reading is none of them:
+  A low reading alone does not meet the [stop boundary](../../README.md#notification-and-message-tone):
   any other customer message on WhatsApp read below the floor, with no complaint, refund, safety,
   legal or emergency belt or reading, no anger, stress or doubt about who we are in its words
   (the desk's lexicon), and a reading that did not fail, goes to the lead on a new case when
@@ -729,27 +729,35 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts) and the journey
   [fresh-enquiry-attaches-and-opens-a-case](../evals/v1/fresh-enquiry-attaches-and-opens-a-case.json).
 
-- **Escalation.** Low confidence outside the greeting, own-case-continuation, acknowledgement and low-reading exceptions above,
-  a complaint, safety or legal content, and emergencies go to Ben's queue before any reply beyond an
-  acknowledgement (`escalate.ts`). An urgent job without an emergency gets a card for Ben without
-  holding the normal reply; an urgent reading with emergency words still holds. A failed reading counts as no
-  confidence. The floor is the business's setting `router.low_confidence`, 0.7 by default. The
-  desk honours it through `TurnOptions.escalation`: an escalated complaint gets the existing
-  reviewed `complaint` line; an emergency written to us is answered first by `Desk.emergencyTurn`
-  (ruling 279), whose card holds nothing and which drops the router's safety and urgency for it; a
-  safety emergency it does not answer (an email) gets the fixed safety line for its kind, through the
-  desk's guards (see [`safety-lines.ts`](../desk/src/safety-lines.ts)); other escalated turns get
-  `escalation_ack`. The worker's own router reply, for an escalated message that names no one case,
+- **Escalation.** The router records low confidence (including a failed reading), complaint,
+  safety, legal and emergency readings through `escalate.ts`. The confidence floor is the
+  business's `router.low_confidence` setting, 0.7 by default. At the desk boundary,
+  `TurnOptions.escalation` converts low confidence and safety or urgency without stated danger
+  into non-holding notices; the lead can clarify and continue. Regulated work gets its reviewed
+  refusal while other work continues. The [signed stop boundary](../../docs/rulings.md) and
+  [product emergency and Priority policy](../../README.md#notification-and-message-tone) own
+  when scoping pauses and how urgent work is answered.
+  `Desk.emergencyTurn` handles written emergencies before the lead; an unhandled safety emergency
+  (such as email) gets its fixed safety line through the guards. The shared holding branch selects
+  the complaint or refund line even under anger or distress; other owned exceptions get
+  `escalation_ack`. Complaint, refund and owned-exception acknowledgements are said once while
+  the router hold is open, and later messages join the card. Ben writing himself suppresses a
+  generic acknowledgement.
+  Stress keeps scoping with Ben's non-stopping note (ruling 238, firstmate's decision).
+  `angerAtUsMatch` pauses anger as complaint routing when the message mentions you, your, Handy,
+  Ben, the handyman, our work, the quote, the price, the visit, the service, waiting or chasing.
+  An explicit third-party object keeps talking when no target occurs in the anger clause, even
+  if another clause asks “can you fit”; otherwise ties pause. Untargeted anger keeps talking
+  with Ben's note. Complaint, legal and refund routing still apply independently.
+  [`lexicon.test.ts`](../desk/src/lexicon.test.ts) proves the target boundary.
+  The worker's own router reply, for an escalated message that names no one case,
   uses `@handy-os/desk`'s `emergencyDelivery` for emergency channel and copy under the
   [product emergency policy](../../README.md#notification-and-message-tone), with a separate
-  which-job question when needed, and `escalation_ack` otherwise, including for a complaint. Outside the non-holding written-emergency path, each puts a
-  `router_escalation` hold on top of Ben's desk before any lane, specialist, picker or composer
-  can answer. The complaint wording is also proved by the V1 `complaint` journey; the safety line
-  by [`apps/worker/src/case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and
-  [`guards.test.ts`](../desk/src/guards.test.ts). While the case already has a `router_escalation`
-  hold open, a later escalated message joins it and gets `escalation_ack` again, except when
-  Ben last wrote himself or the already-acknowledged case only has low-confidence escalation.
-  A complaint or safety line still goes. Between several open cases, while the conversation's escalation card is
+  which-job question when needed, and `escalation_ack` otherwise, including for a complaint. Holding escalations put a
+  `router_escalation` hold on top before a lane, specialist, picker or composer answers. The
+  complaint wording is proved by the V1 `complaint` journey; safety delivery by
+  [`case-routing.test.ts`](../../apps/worker/src/case-routing.test.ts) and
+  [`guards.test.ts`](../desk/src/guards.test.ts). Between several open cases, while the conversation's escalation card is
   open and its message still waits for a job, a later escalated message that names no one case joins
   the same hold and card without another acknowledgement. The card names the latest message and
   retains the highest urgency and its original raised time. A complaint or safety emergency gets

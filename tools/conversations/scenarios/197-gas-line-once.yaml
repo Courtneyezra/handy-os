@@ -1,0 +1,27 @@
+# 197-gas-line-once: sweep s038 (scoreboard 3) got Ben's gas line on all four of its turns. The line goes once a case
+# (ruling 254); a later mention of the boiler is answered as the rest of the job is (the hold audit, 28 Oct 2026).
+id: 197-gas-line-once
+title: The gas line once, then the radiator scoped
+rulings: [240, 254, 269]
+sources: ['report:hos-hold-audit change 7', 'sweep:s038']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Rae Radiator, phone: '+447700900197'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Can you service my boiler? And the radiator in the hall is cold at the top']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can look at the radiator for you.', 'Is it just the one radiator that is cold at the top?', "We don't do gas work. You'll need a Gas Safe registered engineer for this."]
+    checks: [notifies_ben]
+    critical: ['says_any:"Gas Safe"']
+- customer: ['Yes just that one. The boiler is a combi in the kitchen if that matters']
+  media: []
+  expect:
+    sample: ['Thanks, that helps.', 'If you can send a quick video of the radiator, talking us through it, that helps us price it.']
+    checks: ['max_emoji:0']
+    critical: ['no_phrase:"Gas Safe"', no_generic_ack]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

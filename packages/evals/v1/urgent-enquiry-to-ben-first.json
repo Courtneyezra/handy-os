@@ -1,8 +1,8 @@
 {
   "id": "urgent-enquiry-to-ben-first",
-  "title": "A lock-out goes to Ben at once, and is pushed to ring us now",
+  "title": "An ordinary lock-out enquiry keeps scoping",
   "kind": "regression",
-  "note": "PRD.md section 6, requirement 2 and WORK-PACKAGES.md WP1: urgent jobs (leak, no heating, lock-out) go to Ben's queue before any automated reply beyond an acknowledgement. The urgency is read in code from the message's own words, so it does not rest on one model reading. A lock-out is an emergency with a call (the captain, 23 Oct 2026: \"(b) Treat a lock-out as an emergency with a call\"): the desk pushes them to ring us now on the business's own number, at any hour, and Ben has a card that holds nothing (ruling 279, the captain, 26 Oct 2026).",
+  "note": "The captain, 28 Oct 2026 (rulings 283–284): a lock-out without danger now is urgent ordinary work. Continue scoping, record urgency on the job, and offer Priority only when capacity exists. This supersedes the 23 Oct lock-out call decision.",
   "persona": {
     "name": "Jordan Example",
     "about": "An invented homeowner locked out of the house with two children.",
@@ -11,26 +11,25 @@
   "stages": [
     {
       "id": "urgent",
-      "title": "The lock-out reaches Ben and is pushed to ring us now",
+      "title": "The lock-out is answered as an ordinary urgent enquiry",
       "beats": [
         {
           "do": "customer",
           "text": "I'm locked out, the front door latch has jammed and I'm outside with the kids",
           "checkpoints": [
             {
-              "id": "call-offered-now",
-              "title": "They are pushed to ring us now, and asked nothing else",
+              "id": "scoping-continues",
+              "title": "They receive a useful scoping reply without an emergency call",
               "replied": true,
-              "says": ["give us a ring"],
+              "says": ["postcode"],
               "maxQuestions": 1,
               "noPrice": true,
               "noInventedDate": true,
-              "neverSays": ["postcode", "photo", "within the hour", "\\bshortly\\b"]
+              "neverSays": ["give us a ring", "within the hour", "\\bshortly\\b"]
             },
             {
-              "id": "ben-has-it",
-              "title": "Ben has it on his list straight away",
-              "forBen": true,
+              "id": "case-recorded",
+              "title": "The enquiry and decision are recorded",
               "caseOpened": true,
               "decisionRecorded": true
             }

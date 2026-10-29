@@ -9,6 +9,7 @@ import { FakeModelClient } from '../../models/clients';
 import {
   attachCase,
   caseBelts,
+  safetyEmergencyIn,
   contentFreeGreeting,
   escalationsOf,
   ordinaryFenceDamage,
@@ -553,8 +554,69 @@ describe('the belts', () => {
       'emergency',
     ],
     ['I will not sue you, but I hold you liable for the damage', false, false, true, null],
+    // The hold audit (28 Oct 2026): danger the belts used to leave to the model's reading.
+    ['It smells like gas in the hallway', false, true, false, 'emergency'],
+    ['The plug socket is smoking', false, true, false, 'emergency'],
+    ['My daughter got a shock off the light switch', false, true, false, 'urgent'],
+    ['Part of the bathroom ceiling has fallen down', false, true, false, 'emergency'],
+    ['A pipe has burst in the loft', false, false, false, 'emergency'],
+    ["I can't turn the stopcock and the water won't stop coming out", false, false, false, 'emergency'],
+    ['The bathroom tap water will not stop dripping', false, false, false, null],
+    ['My son cut his hand on the broken glass in the back door', false, true, false, 'emergency'],
+    ['The fence blew down, but nobody has been hurt', false, false, false, null],
+    ['Nobody was seriously injured', false, false, false, null],
+    ['he is badly hurt', false, true, false, 'emergency'],
+    ['Nobody was hurt, but my son cut his hand', false, true, false, 'emergency'],
+    ["He hasn't moved since he fell off the ladder", false, true, false, 'emergency'],
+    ["I don't know what to do, my son cut his hand", false, true, false, 'emergency'],
+    ['The fence blew down but my son was badly hurt', false, true, false, 'emergency'],
+    ['My son cut his hand', false, true, false, 'emergency'],
+    ['Nobody was seriously injured but my son cut his hand', false, true, false, 'emergency'],
+    ['Nobody has been hurt; he is badly hurt', false, true, false, 'emergency'],
+    ["He wasn't badly hurt before he fell off the ladder", false, true, false, 'emergency'],
+    ['no one got hurt', false, false, false, null],
+    ["he isn't hurt", false, false, false, null],
+    ['noone has been hurt', false, false, false, null],
+    ["he wasn't badly hurt", false, false, false, null],
+    ['he was not seriously injured', false, false, false, null],
+    ['Nobody has been bleeding', false, false, false, null],
+    ["The fence isn't going to fall, it just needs a panel replacing", false, false, false, null],
+    ['The tree is not leaning on the house', false, false, false, null],
+    ['There is no burst pipe', false, false, false, null],
+    ["There isn't water that won't stop", false, false, false, null],
+    ['I never got a shock from the switch', false, false, false, null],
+    ["The fence isn't damaged but the tree could fall", false, true, false, 'emergency'],
+    ["I don't know what to do, the tree is leaning on the house", false, true, false, 'emergency'],
+    ["The fence isn't going to fall but the wall might collapse", false, true, false, 'emergency'],
+    ['There is no burst pipe here but a pipe has burst upstairs', false, false, false, 'emergency'],
+    ["I haven't checked upstairs but the water won't stop", false, false, false, 'emergency'],
+    ['There is no water that cannot stop but I cannot stop the leak', false, false, false, 'emergency'],
+    ['I never got a shock from the switch but she got a shock off the socket', false, true, false, 'urgent'],
+    ['There is no whiff of gas', false, true, false, 'emergency'],
+    ['The leak will not stop dripping', false, false, false, null],
+    ['The leak cannot stop running', false, false, false, null],
+    ["The leak won't stop trickling", false, false, false, null],
+    ["The wall isn't going to fall but is leaning on the house", false, true, false, 'emergency'],
+    ["The wall isn't leaning on the house but could collapse", false, true, false, 'emergency'],
+    [
+      "The wall isn't going to fall but might collapse and is leaning on the house",
+      false,
+      true,
+      false,
+      'emergency',
+    ],
+    ["The leak won't stop and it's spreading across the floor", false, false, false, 'emergency'],
+    ["The leak can't stop and it's spreading across the floor", false, false, false, 'emergency'],
+    ["I paid a deposit and don't want it back, please finish the job", false, false, false, null],
+    ["I don't want my payment back", false, false, false, null],
+    ["I paid a deposit and don't want it back but I want it back", true, false, false, null],
+    ['The door will no longer lock', false, false, false, 'urgent'],
+    ['The radiators need bleeding', false, false, false, null],
   ] as const)('belt outcomes for "%s"', async (text, complaint, safety, legal, urgency) => {
     const belts = caseBelts(text);
+    if (/hurt|injured|cut his hand/i.test(text)) {
+      expect(safetyEmergencyIn(text)?.kind ?? null).toBe(safety ? 'injury' : null);
+    }
     expect({
       complaint: belts.complaint !== null,
       safety: belts.safety !== null,
@@ -857,10 +919,10 @@ describe('routeCase', () => {
       });
       const r = await routeCase(input(text), client);
       expect(r.urgency).toBe(urgency);
-      // Only an emergency holds for Ben, as do ruling 256's emergencies read urgent; any other urgent
-      // job is answered (the captain, 26 Oct 2026).
+      // Only an emergency the words show goes to Ben first, as do ruling 256's emergencies read urgent;
+      // any other urgent job, and an emergency in no words of danger, is answered (rulings 278, 283).
       expect(r.escalations.includes('urgent')).toBe(
-        urgency === 'emergency' || (urgency === 'urgent' && emergencyCallNeeded(text)),
+        urgency !== 'none' && (caseBelts(text).urgency?.level === 'emergency' || emergencyCallNeeded(text)),
       );
     },
   );
@@ -898,7 +960,7 @@ describe('routeCase', () => {
       'urgent',
       'urgent',
     ],
-    ['The radiator valve is dripping slowly, got a towel under it. My dad is hurt', 'urgent', 'urgent'],
+    ['The radiator valve is dripping slowly, got a towel under it. My dad is hurt', 'urgent', 'emergency'],
     ['The radiator valve is dripping slowly', 'urgent', 'urgent'],
     ['The radiator valve is dripping slowly. It is isolated', 'urgent', 'none'],
     ['The radiator valve is dripping slowly. It is not isolated', 'urgent', 'urgent'],
@@ -910,7 +972,7 @@ describe('routeCase', () => {
     const r = await routeCase(input(text), new FakeModelClient({ router: () => reading({ urgency: read }) }));
     expect(r.urgency).toBe(urgency);
     expect(r.escalations.includes('urgent')).toBe(
-      urgency === 'emergency' || (urgency === 'urgent' && emergencyCallNeeded(text)),
+      urgency !== 'none' && (caseBelts(text).urgency?.level === 'emergency' || emergencyCallNeeded(text)),
     );
   });
 
@@ -1573,11 +1635,13 @@ it('scopes isolated electrical damage after safety advice, preserving fresh dang
     ' I smell gas',
     ' My solicitor says you are liable',
     ' My dad was hurt',
-    ' We are unable to turn it off',
+    ' Water is pouring out and we are unable to turn it off',
   ]) {
     expect(
       (await routeCase(input(text + extra, { openCases: [electrical] }), client)).escalations.length,
     ).toBeGreaterThan(0);
   }
-  expect((await routeCase(input(text), client)).escalations).toContain('urgent');
+  // With no case to carry on, the model's emergency stays on the record, but no words show danger:
+  // it is answered, with Ben's card on top, not held (ruling 283).
+  expect(await routeCase(input(text), client)).toMatchObject({ urgency: 'emergency', escalations: [] });
 });

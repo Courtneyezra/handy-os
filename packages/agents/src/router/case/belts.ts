@@ -30,14 +30,32 @@ const COMPLAINT = [
   /\b(?:you|he|they|your (?:man|guy|lad|fitter|handyman|engineer)) (?:have |has )?(?:damaged|broke|scratched|cracked|ruined|flooded)\b/i,
 ];
 
+// The danger words, read for recall (the hold audit, 28 Oct 2026): "smells like gas in the hallway",
+// "the plug socket is smoking", "got a shock off the switch" and "part of the ceiling has fallen down"
+// were left to the model's reading, which earned the holding line or nothing rather than the safety step.
 const SAFETY = [
-  /\b(?:smell(?:s|ing)? (?:of )?gas|gas (?:smell|leak|escape))\b/i,
+  /\b(?:smell(?:s|ed|ing|t)? (?:of |like )?gas|gassy smell|whiff of gas|gas (?:smell|leak|escape))\b/i,
   /\b(?:carbon monoxide (?:leak|poisoning)|(?:co|carbon monoxide) (?:alarm|detector) (?:is |keeps )?(?:going off|sounding|beeping))\b/i,
-  /\b(?:socket|outlet|switch|wiring|fuse ?box|consumer unit|appliance) (?:is |keeps )?sparking\b|\b(?:sparks|smoke) (?:from|coming from) (?:the |my |our )?(?:socket|outlet|switch|wiring|fuse ?box|consumer unit|appliance)\b|\b(?:there is|there's|I can smell|we can smell) (?:a )?(?:burning smell|smell of burning)\b|\b(?:is|are) on fire\b/i,
-  /\b(?:exposed|bare|live) wir(?:e|es|ing)\b|\belectric(?:al)? shock\b/i,
-  /\bceiling (?:is )?(?:coming|falling|caving) (?:down|in)\b|\b(?:wall|ceiling) has (?:just )?collapsed\b/i,
-  /\b(?:wall|fence|chimney|roof|tree|ceiling|shed|gate)\b[^.?!]{0,80}\b(?:leaning over|about to (?:fall|collapse)|going to come down)\b/i,
+  /\b(?:socket|plug|outlet|switch|wiring|fuse ?box|consumer unit|appliance) (?:is |keeps |has started )?(?:sparking|smoking|smouldering|melting)\b|\b(?:sparks|smoke) (?:from|coming (?:from|out of)) (?:the |my |our )?(?:socket|plug|outlet|switch|wiring|fuse ?box|consumer unit|appliance)\b|\b(?:there is|there's|I can smell|we can smell) (?:a )?(?:burning smell|smell of burning)\b|\b(?:is|are) on fire\b/i,
+  /\b(?:exposed|bare|live) wir(?:e|es|ing)\b|\belectric(?:al)? shock\b|\b(?:got|had|gets|getting) (?:a |an )?(?:electric(?:al)? )?shock (?:off|from)\b/i,
+  /\bceiling (?:is |['’]s )?(?:coming|falling|caving) (?:down|in)\b|\bceiling (?:has |['’]s )(?:just )?(?:fallen|come|caved) (?:down|in)\b|\b(?:wall|ceiling|chimney) (?:has |['’]s )(?:just )?(?:collapsed|fallen down|come down)\b/i,
+  /(?<=\b(?:wall|fence|chimney|roof|tree|ceiling|shed|gate)\b[^.?!;,]{0,80}?)\b(leaning over|leaning (?:on|against) (?:the |our |my )?(?:house|home|roof|path|pavement|road)|about to (?:fall|collapse)|(?:might|could|is going to|going to) (?:fall|collapse|come down))\b/i,
 ];
+
+const INJURY =
+  /\b(?:got|been|badly|seriously) (?:badly |seriously )?(?:hurt|injured)\b|\b(?:someone|somebody|he|she|they|(?:my|our) (?:son|daughter|husband|wife|partner|dad|mum|mother|father|child|kid|baby|neighbour))(?:['’]s| is| was| are| were) (?:badly |seriously )?(?:hurt|injured|bleeding)\b|\b(?:hurt|injured|cut|gashed) (?:his|her|their|my|our) (?:back|head|hand|arm|leg|foot|face|finger|wrist|ankle|neck)\b|\b(?:fell|fallen) (?:off|from) (?:the |a )?(?:ladder|roof)\b|\b(?:unconscious|can['’]?t breathe|ambulance)\b/i;
+
+function injuryMatch(text: string): string | null {
+  for (const match of text.matchAll(new RegExp(INJURY, 'gi'))) {
+    if (
+      !/\b(?:no ?one|no-one|nobody|not|never|\w+n['’]t)\s+(?:(?:has|have|had|is|are|was|were|been|be|being|got|getting|badly|seriously)\s+)*$/i.test(
+        text.slice(0, match.index),
+      )
+    )
+      return match[0];
+  }
+  return null;
+}
 
 const LEGAL =
   /\b(?:(?:my|our) (?:solicitor|lawyer)(?:s)? (?:says?|advises?)|(?:claim|legal action) against (?:you|your)|instructed (?:my|our|a) (?:solicitor|lawyer)\b[^.!?;]*\bagainst (?:you|your)|(?:my|our) (?:solicitor|lawyer) (?:is |are )?(?:acting|pursuing a claim) against (?:you|your)|tak(?:e|ing) (?:you|this|it) to (?:the )?(?:small claims )?court|small claims court|(?:sue|suing) (?:you|your company|your firm)|(?:hold|holding) you (?:legally )?liable|(?:you|your company|your firm) (?:are|is) (?:legally )?liable|(?:you must|you should|you need to) (?:accept|admit) liability|(?:my|our) (?:legal|consumer|statutory) rights|consumer rights act|chargeback)\b/i;
@@ -45,6 +63,9 @@ const LEGAL =
 const EMERGENCY = [
   /\b(?:water|(?:the |my |our )?leak) (?:is |keeps )?(?:pouring|gushing) (?:out|through|from|into|down|over)\b|\b(?:kitchen|bathroom|house|flat|room|basement|cellar) is flooding\b/i,
   /\bwater (?:is )?(?:(?:leaking|dripping|coming|pouring|gushing) )?through (?:the|my|our) (?:\w+ )?ceiling\b/i,
+  // Water that cannot be stopped: a burst pipe, or water or a leak they cannot stop. A drip or a
+  // running cistern that will not stop is ordinary work, and so is a seized stopcock on its own.
+  /\b(?:burst (?:water )?pipe|pipe (?:has |['’]s )?(?:just )?burst)\b|\b(?:can['’]?t|cannot|unable to) (?:stop|turn off) (?:the )?(?:water|leak)\b(?! (?:dripping|running|trickling))|\b(?:water|leak)\b[^.!?]{0,60}?\b(?:won['’]?t|will not|can['’]?t|cannot) stop\b(?! (?:dripping|running|trickling))/i,
   ...SAFETY.slice(0, 3),
   SAFETY[4]!,
   SAFETY[5]!,
@@ -54,14 +75,33 @@ const URGENT = [
   /\b(?:I(?: am|'m)|we(?: are|'re)) locked out\b|\b(?:I have|I've|we have|we've) locked (?:myself|ourselves) out\b|\bcan'?t get into (?:the|my|our) (?:house|flat|home|property)\b/i,
   /\b(?:no|(?:we are|I am) without) (?:heating|hot water|heat)\b(?! (?:issues|problems|needed|required))|\bboiler (?:has )?(?:broken|stopped|packed up|died)\b/i,
   /\b(?:can'?t|cannot|unable to) (?:get|turn) (?:the )?(?:stop ?cock|stop tap|mains|water off)\b|\bstop ?cock (?:won'?t|will not) turn\b|\b(?:can'?t|cannot|won'?t) stop (?:the )?(?:water|leak)\b/i,
-  /\b(?:front |back )?(?:door|window) (?:won'?t|will not|doesn'?t|does not) (?:lock|close|shut)\b/i,
+  /\b(?:front |back )?(?:door|window) (?:won'?t|will not|will no longer|no longer|doesn'?t|does not) (?:lock|close|shut)\b/i,
   SAFETY[3]!,
 ];
+
+function dangerMatch(pattern: RegExp, text: string): string | null {
+  for (const match of text.matchAll(new RegExp(pattern, 'gi'))) {
+    const scoped =
+      pattern === SAFETY[5] ||
+      pattern === EMERGENCY[2] ||
+      pattern === URGENT[2] ||
+      (pattern === SAFETY[3] && /^(?:got|had|gets|getting)\b/i.test(match[0]));
+    const start = match.index + (pattern === SAFETY[5] ? match[0].lastIndexOf(match[1]!) : 0);
+    if (
+      !scoped ||
+      !/\b(?:no|not|never|\w+n['’]t)\s+(?:(?:a|an|has|have|had|is|are|was|were|been|be|being|just|really|actually)\s+)*$/i.test(
+        text.slice(0, start),
+      )
+    )
+      return match[0];
+  }
+  return null;
+}
 
 export interface CaseBelts {
   /** Words saying they are unhappy with us or our work, or want money back. */
   complaint: string | null;
-  /** Gas, carbon monoxide, fire, live wiring, a structure giving way; and regulated gas or asbestos work. */
+  /** Gas, carbon monoxide, fire, live wiring, a structure giving way, someone hurt; and regulated gas or asbestos work. */
   safety: string | null;
   /** A solicitor, a court, trading standards, their legal rights. */
   legal: string | null;
@@ -79,16 +119,17 @@ export function complaintStated(text: string): boolean {
 export function caseBelts(text: string): CaseBelts {
   const firstMatch = (patterns: readonly RegExp[]): string | null => {
     for (const pattern of patterns) {
-      const match = pattern.exec(text);
-      if (match) return match[0];
+      const match = dangerMatch(pattern, text);
+      if (match) return match;
     }
     return null;
   };
-  const emergency = firstMatch(EMERGENCY);
+  const injury = injuryMatch(text);
+  const emergency = firstMatch(EMERGENCY) ?? injury;
   const urgent = emergency ? null : firstMatch(URGENT);
   return {
     complaint: firstMatch([RE_REFUND, RE_COMPLAINT, ...COMPLAINT]),
-    safety: firstMatch(SAFETY) ?? regulatedMatch(text),
+    safety: firstMatch(SAFETY) ?? injury ?? regulatedMatch(text),
     legal: firstMatch([LEGAL]),
     urgency: emergency
       ? { level: 'emergency', words: emergency }
@@ -111,6 +152,7 @@ const SAFETY_EMERGENCIES: readonly (readonly [SafetyEmergencyKind, RegExp])[] = 
   ['electrical', SAFETY[3]!],
   ['water', EMERGENCY[0]!],
   ['water', EMERGENCY[1]!],
+  ['water', EMERGENCY[2]!],
   ['structural', SAFETY[4]!],
   ['structural', SAFETY[5]!],
 ];
@@ -122,10 +164,11 @@ const SAFETY_EMERGENCIES: readonly (readonly [SafetyEmergencyKind, RegExp])[] = 
  */
 export function safetyEmergencyIn(text: string): { kind: SafetyEmergencyKind; words: string } | null {
   for (const [kind, pattern] of SAFETY_EMERGENCIES) {
-    const match = pattern.exec(text);
-    if (match) return { kind, words: match[0] };
+    const match = dangerMatch(pattern, text);
+    if (match) return { kind, words: match };
   }
-  return null;
+  const injury = injuryMatch(text);
+  return injury ? { kind: 'injury', words: injury } : null;
 }
 
 const URGENCY_RANK: Record<UrgencyLevel, number> = { none: 0, urgent: 1, emergency: 2 };

@@ -50,6 +50,7 @@ export const PLAIN_CHECKS = [
   'notifies_ben',
   'opted_out',
   'not_opted_out',
+  'priority_marked',
   'confirmation_sent',
   'silent',
   'not_dropped',

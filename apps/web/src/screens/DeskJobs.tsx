@@ -42,6 +42,8 @@ export function DeskJobs({
               <CardLink href={jobHref(job.jobId)}>
                 <div className="hs-row">
                   <Chip>{STAGE_LABELS[job.stage]}</Chip>
+                  {/* An urgent job is answered and scoped as any other; Ben sees it here, with no card (ruling 284). */}
+                  {job.customerTimeframe?.urgency === 'urgent' && <Chip tone="a">Priority</Chip>}
                   {job.leadName ? (
                     <span className="hs-tiny hs-mut">{job.leadName}</span>
                   ) : (

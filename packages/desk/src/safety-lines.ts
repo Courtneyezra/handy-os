@@ -20,7 +20,8 @@
 import type { FixedLine } from './fixed-lines';
 
 /** A safety emergency's kind: what the fixed safety line for it tells the customer to do first. */
-export type SafetyEmergencyKind = 'gas' | 'carbon_monoxide' | 'electrical' | 'water' | 'structural';
+export type SafetyEmergencyKind =
+  'gas' | 'carbon_monoxide' | 'electrical' | 'water' | 'structural' | 'injury';
 
 /** The National Gas Emergency Service, for a gas smell or carbon monoxide. */
 export const NATIONAL_GAS_EMERGENCY_NUMBER = '0800 111 999';
@@ -37,6 +38,8 @@ export const SAFETY_LINES: Readonly<Record<SafetyEmergencyKind, string>> = {
     "Please turn the water off at the stopcock now, usually under the kitchen sink, and keep away from any lights or sockets near the water. If the water is near the electrics, switch the power off at the fuse box only if it's safe to.",
   structural:
     "Please keep everyone well away from it now, and don't try to move or prop it up yourself. If anyone is hurt or it's blocking a road or path, call 999.",
+  // Someone hurt, signed as drafted (ruling 285, the captain, 28 Oct 2026).
+  injury: 'If anyone is hurt, call 999 now, and keep everyone clear of it.',
 };
 
 /** Whether a reply is exactly one of the fixed safety lines. */

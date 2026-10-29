@@ -1531,6 +1531,7 @@ export const EVENT_REGISTRY = {
   },
   'party.erased': { subject: 'parties', version: 1, payload: redaction },
   'party.identifier_erased': { subject: 'party_identifiers', version: 1, payload: redaction },
+  'job.redacted': { subject: 'jobs', version: 1, payload: redaction },
   'property.redacted': { subject: 'properties', version: 1, payload: redaction },
   'turn.redacted': { subject: 'turns', version: 1, payload: redaction },
   'casefile.redacted': { subject: 'case_files', version: 1, payload: redaction },

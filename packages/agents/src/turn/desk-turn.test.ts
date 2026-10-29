@@ -1502,6 +1502,131 @@ describe('the lead agent on the desk', () => {
 
   // Golden conversation 120 (ruling 254): the lead scopes the work beside gas, Ben's gas line goes once
   // after its reply, and he is told; nothing is held.
+  it('sends break-in advice and the gas line together with the lead reply', async () => {
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
+        final(),
+        {
+          tools: [
+            {
+              name: 'send_message',
+              input: { text: 'We can board the back door. What size is the opening?', template: null },
+            },
+          ],
+        },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'regulated_work',
+              exception: 'regulated',
+              asks: [
+                { intent: 'regulated_work', words: 'service the boiler' },
+                { intent: 'quote_request', words: 'board the back door' },
+              ],
+            }),
+        },
+      },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const file = first.file;
+    const incoming = {
+      ...first.turn,
+      id: 'break-in-gas',
+      body: "We've been burgled; can you board the back door and service the boiler?",
+    };
+    appendTurn(file, incoming);
+    const before = door.gate.sent.length;
+    const result = await door.desk.handleTurn(file, incoming, { escalation: ['safety'] });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent).toHaveLength(before + 1);
+    expect(door.gate.sent.at(-1)!.body).toContain('What size is the opening?');
+    expect(door.gate.sent.at(-1)!.body).toContain('ring 999 first');
+    expect(door.gate.sent.at(-1)!.body).toContain('Gas Safe registered engineer');
+    expect(file.held).toEqual([]);
+  });
+
+  it.each([
+    ['Your man damaged my wall', 'complaint'],
+    ['I want a refund', 'complaint'],
+    ['I will take you to court', 'legal'],
+  ] as const)('still pauses scoping for %s', async (text, reason) => {
+    const { door } = leadDoor([]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = { ...first.turn, id: `stop-${reason}`, body: text };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, {
+      escalation: [reason, 'low_confidence'],
+    });
+    expect(result.decision).toBe('hold');
+    expect(result.delivered).toBe(true);
+    expect(first.file.held.some((item) => item.reason.startsWith('router_escalation:'))).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).not.toContain('?');
+  });
+
+  it('answers a low-confidence first enquiry with clarification and a non-stopping card', async () => {
+    const { door } = leadDoor([
+      { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
+      final(),
+      {
+        tools: [{ name: 'send_message', input: { text: 'What needs fixing on the gate?', template: null } }],
+      },
+      final(),
+    ]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = { ...first.turn, id: 'low-enquiry', body: 'Can you fix a gate?' };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['low_confidence'] });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toContain('What needs fixing');
+    expect(first.file.held.some((item) => item.reason === 'router_notice: low_confidence')).toBe(true);
+    expect(result.decision).not.toBe('hold');
+  });
+
+  it('declines asbestos beside a shelf job, continues scoping and tells Ben without pausing', async () => {
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
+        final(),
+        { tools: [{ name: 'send_message', input: { text: 'How long is the shelf?', template: null } }] },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'regulated_work',
+              exception: 'regulated',
+              asks: [
+                { intent: 'regulated_work', words: 'remove asbestos' },
+                { intent: 'quote_request', words: 'put up a shelf' },
+              ],
+            }),
+        },
+      },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = {
+      ...first.turn,
+      id: 'asbestos-shelf',
+      body: 'Can you remove asbestos and put up a shelf?',
+    };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['safety'] });
+    expect(result.delivered).toBe(true);
+    expect(result.decision).not.toBe('hold');
+    expect(door.gate.sent.at(-1)!.body).toContain('How long is the shelf?');
+    expect(door.gate.sent.at(-1)!.body).toContain("We don't do asbestos work");
+    expect(door.notices.some((notice) => notice.match === 'asbestos' && notice.lineSent)).toBe(true);
+  });
+
   it('scopes ordinary work beside gas read as safety through the lead, the gas line after it', async () => {
     const { door } = leadDoor(
       [
@@ -1582,13 +1707,64 @@ describe('the lead agent on the desk', () => {
     expect(file.held[0]!.onTop).toBe(true);
   });
 
+  it.each([
+    ["I'm furious, your man damaged my wall", DEFAULT_FIXED_LINES.complaint],
+    ["I'm desperate, I want my deposit back", DEFAULT_FIXED_LINES.refund],
+  ])('uses the fixed line once while the angry or distressed case is open: %s', async (body, line) => {
+    const { door } = leadDoor([]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = { ...first.turn, id: 'angry-first', body };
+    appendTurn(first.file, incoming);
+    const before = door.gate.sent.length;
+    const result = await door.desk.handleTurn(first.file, incoming);
+    expect(result.decision).toBe('hold');
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toBe(line);
+    const repeat = { ...incoming, id: 'angry-repeat' };
+    appendTurn(first.file, repeat);
+    const repeated = await door.desk.handleTurn(first.file, repeat);
+    expect(repeated.decision).toBe('hold');
+    expect(repeated.delivered).toBe(false);
+    expect(door.gate.sent).toHaveLength(before + 1);
+  });
+
+  it.each([
+    "I'm furious with my landlord; can you fit a shelf?",
+    "I'm fed up with my landlord; can you fit a shelf?",
+    "I'm fed up with my neighbour; can you fit a shelf?",
+  ])('continues scoping external or untargeted anger with a note for Ben: %s', async (text) => {
+    const { door } = leadDoor([
+      { tools: [{ name: 'send_message', input: { text: 'How long is the shelf?', template: null } }] },
+      final(),
+    ]);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toContain('How long is the shelf?');
+    expect(file.held.some((item) => item.reason.includes('to ben, anger:'))).toBe(true);
+    expect(file.held.some((item) => item.reason.startsWith('router_escalation:'))).toBe(false);
+  });
+  it.each([
+    "I'm furious with your service",
+    "I'm fed up with you",
+    "I'm disgusted with you",
+    "I'm fed up with chasing you",
+    "I'm fed up with waiting for you",
+    "I'm furious; can you fit a shelf?",
+  ])('pauses anger directed at Handy with the complaint line: %s', async (text) => {
+    const { door } = leadDoor([]);
+    const { file, result } = await door.message({ from: DRAMA_PHONE, text });
+    expect(result.decision).toBe('hold');
+    expect(door.gate.sent.at(-1)!.body).toBe(DEFAULT_FIXED_LINES.complaint);
+    expect(file.held.some((item) => item.reason.startsWith('router_escalation: complaint'))).toBe(true);
+  });
+
   it('puts stress in the customer’s words on Ben’s list beside the reply, when the agent did not (ruling 238)', async () => {
     const { door } = leadDoor([
       {
         tools: [
           {
             name: 'send_message',
-            input: { text: 'Sorry, that sounds really stressful. Let us have a look at it.', template: null },
+            input: { text: 'Sorry, that sounds stressful. What needs fixing?', template: null },
           },
         ],
       },
@@ -1600,6 +1776,7 @@ describe('the lead agent on the desk', () => {
     });
     expect(result.delivered).toBe(true);
     expect(file.held.map((item) => item.reason)).toEqual([expect.stringMatching(/to ben, stress/)]);
+    expect(door.gate.sent.at(-1)!.body).toContain('What needs fixing?');
   });
 
   it('does not infer an empty picker from a two-week diary search (golden conversation 143)', async () => {
@@ -3212,7 +3389,7 @@ describe('an emergency written to us (ruling 279)', () => {
     [
       'Customer: There is no leak under the kitchen sink.',
       'leak under kitchen sink',
-      'Water is leaking under the kitchen sink.',
+      'Water is pouring out under the kitchen sink now.',
     ],
     [
       'Customer: There is a leak under the kitchen sink.',

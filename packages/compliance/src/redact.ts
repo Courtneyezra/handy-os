@@ -45,6 +45,7 @@ async function record(
     EventType,
     | 'party.erased'
     | 'party.identifier_erased'
+    | 'job.redacted'
     | 'property.redacted'
     | 'turn.redacted'
     | 'casefile.redacted'
@@ -133,6 +134,37 @@ export async function redactProperty(
     .returning({ id: properties.id });
   if (!row) return false;
   await record(scope, 'property.redacted', row.id, how);
+  return true;
+}
+
+export async function redactJobTimeframe(
+  scope: BusinessScope,
+  jobId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId));
+  const [job] = await scope.tx
+    .select({ timeframe: schema.jobs.customerTimeframe, scope: schema.jobs.scope })
+    .from(schema.jobs)
+    .where(mine)
+    .for('update');
+  if (!job) return false;
+  const jobScope = job.scope as Record<string, unknown>;
+  if (
+    (!job.timeframe || job.timeframe.label === ERASED_WORDS) &&
+    !Object.hasOwn(jobScope, 'originalCustomerTimeframe')
+  )
+    return false;
+  const remaining = { ...jobScope };
+  delete remaining.originalCustomerTimeframe;
+  await scope.tx
+    .update(schema.jobs)
+    .set({
+      scope: remaining,
+      customerTimeframe: job.timeframe ? { ...job.timeframe, label: ERASED_WORDS } : null,
+    })
+    .where(mine);
+  await record(scope, 'job.redacted', jobId, how);
   return true;
 }
 

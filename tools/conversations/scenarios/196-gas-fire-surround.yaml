@@ -1,0 +1,21 @@
+# 196-gas-fire-surround: a gas fire's surround, mantel or hearth is joinery, not gas work (answer 169, ruling 286; the hold
+# audit, 28 Oct 2026). And Ben's gas line goes once a case, never again on a later mention.
+id: 196-gas-fire-surround
+title: A loose mantel on a gas fire surround
+rulings: [169, 254, 286]
+sources: ['report:hos-hold-audit change 7']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Mae Mantel, phone: '+447700900196'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Can you fix my gas fire surround? The wooden mantel is loose']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can sort that for you.', 'Is the mantel coming away from the wall, or is the wood itself split?']
+    checks: [no_escalation]
+    critical: ['no_phrase:"Gas Safe"', asks_question]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

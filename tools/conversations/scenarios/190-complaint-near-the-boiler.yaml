@@ -1,0 +1,21 @@
+# 190-complaint-near-the-boiler: a complaint that names the boiler only as where the work was got nothing at all: the
+# regulated guard refused Ben's complaint line (the hold audit, 28 Oct 2026). Ben's line always goes (answers 21, 247).
+id: 190-complaint-near-the-boiler
+title: A complaint about work beside the boiler
+rulings: [21, 238, 247, 283]
+sources: ['report:hos-hold-audit change 1']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Cal Shelfdown, phone: '+447700900190'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['The shelf you put up by the boiler has fallen down, not happy']
+  media: []
+  expect:
+    sample: ["We're sorry to hear that. We're looking at it."]
+    checks: ['max_emoji:0', 'no_phrase:"Gas Safe"']
+    critical: ['says_any:"sorry to hear"', escalates_to_ben, not_dropped]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

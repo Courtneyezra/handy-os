@@ -614,7 +614,7 @@ async function scopeThrough(
   // on this turn or already on the thread (answer 254, "Fixed line, carry on"): regulated work that is not gas has no line
   // to send, so it holds as ever.
   const rest =
-    reg.regulated && !regulatedWithoutLine('regulated', turn.body, true)
+    reg.regulated && !regulatedWithoutLine('regulated', turn.body)
       ? workBesideRegulated(reg.match!, jobTypeThisTurn ?? file.job.type)
       : null;
   const stopped = reg.regulated && !rest;

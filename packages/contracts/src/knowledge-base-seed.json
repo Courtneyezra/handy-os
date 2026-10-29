@@ -106,6 +106,14 @@
       "factCheck": "needed"
     },
     {
+      "key": "priority",
+      "topic": "booking",
+      "question": "Can you come sooner? Is there a faster option?",
+      "words": "We can check for a sooner option.",
+      "source": "Ruling 284 (the captain, 28 Oct 2026: an urgent job is offered the Priority tier from a signed line); PRD requirement 21's date tiers (Priority: the next working day or within 48 hours, at a published premium on labour, shown only while the diary has a day in its reach).",
+      "factCheck": "needed"
+    },
+    {
       "key": "materials",
       "topic": "materials",
       "question": "Do I need to buy the parts, or do you bring them?",
@@ -126,8 +134,8 @@
       "key": "work_we_dont_do",
       "topic": "services",
       "question": "Is there any work you don't do?",
-      "words": "TO CONFIRM (open with the captain): the list of work we do not cover. Recorded so far: gas work and asbestos (ruling 169), and electrical installation, which needs a registered electrician.",
-      "source": "Placeholder: the do-not-cover list is still open with the captain. Ruling 169 (regulated work: only gas and asbestos); handyservices-app public website copy: notifiable gas, full rewires and structural work go to specialist trades.",
+      "words": "We don't take on gas work, asbestos, electrical installation (a new circuit, a consumer unit or new wiring), roofing at height or structural alterations. Outdoor work like gutters, downpipes, fences, sheds and conservatory panels is ours.",
+      "source": "Rulings 169 (regulated work: only gas and asbestos) and 286 (the captain, 28 Oct 2026: gutters, downpipes, fences, sheds and conservatory panels are ours; roofing at height and structural alteration are not).",
       "factCheck": "needed"
     },
     {

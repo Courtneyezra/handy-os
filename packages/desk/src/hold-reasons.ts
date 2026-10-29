@@ -92,23 +92,11 @@ export function regulatedLineFor(body: string): Extract<FixedLineKind, 'gas' | '
   return gas ? 'gas' : null;
 }
 
-/**
- * A regulated hold with no line to send (`regulatedLineFor`): the desk holds for Ben, sends nothing,
- * and says why on the hold. Null when a line may go. `beside` asks for the gas line alone, which is
- * the only line the paths answering work beside a regulated item carry (Scoping's
- * `workBesideRegulated`, desk.ts `gasBesideWork`): asbestos beside other work holds on its own line.
- */
-export function regulatedWithoutLine(
-  reason: HoldException | null,
-  body: string,
-  beside = false,
-): string | null {
+export function regulatedWithoutLine(reason: HoldException | null, body: string): string | null {
   if (reason !== 'regulated') return null;
   const line = regulatedLineFor(body);
-  if (line === 'gas' || (line === 'asbestos' && !beside)) return null;
+  if (line === 'gas' || line === 'asbestos') return null;
   const notGas = regulatedNotGasMatch(body);
-  if (line === 'asbestos')
-    return `the gas line would not be true: "${notGas}" is regulated work that is not gas`;
   if (notGas)
     return `nothing sent: the turn names both "${notGas}" and gas work, and neither line alone would be true of it`;
   return 'nothing sent: the turn is regulated but not identified as gas or asbestos, so neither line would be true; no line is approved for it';

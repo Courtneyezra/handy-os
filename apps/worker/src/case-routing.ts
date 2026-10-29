@@ -31,7 +31,6 @@ import {
   type RouterEscalation,
 } from '@handy-os/contracts';
 import {
-  CALL_ONLY_ADVICE,
   coveredByCall,
   emergencyIn,
   routeCase,
@@ -227,7 +226,6 @@ export async function holdNotConversational(
           emergency: {
             sourceTurnId: turnId,
             advice: emergency.advice,
-            callOnly: CALL_ONLY_ADVICE.has(emergency.kind),
           },
         }
       : {}),
@@ -373,6 +371,8 @@ export async function recordRouting(
 
 export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations' | 'ask' | 'greeting'> & {
   prefiltered: boolean;
+  /** How urgent the router read it, when it recorded one: an urgent job's marker (ruling 284). */
+  urgency?: CaseRoute['urgency'];
   /** What the router read the burst as (`new_enquiry`, `booked_job`, ...), when it recorded one. */
   intent?: string;
 };
@@ -415,6 +415,9 @@ export async function recordedRouting(scope: BusinessScope, turnId: string): Pro
       ask: args.ask === true,
       greeting: args.greeting === true,
       prefiltered: args.prefiltered === true,
+      ...(args.urgency === 'urgent' || args.urgency === 'emergency' || args.urgency === 'none'
+        ? { urgency: args.urgency }
+        : {}),
       escalations:
         typeof args.escalations === 'string' ? (args.escalations.split('.') as CaseRoute['escalations']) : [],
     };
@@ -433,9 +436,10 @@ export async function classifyBurst(
   if (prior) return prior;
   const route = await routeCase(input, router.client, { lowConfidence: await lowConfidenceFloor(scope) });
   await recordRouting(scope, { turnId, route, at });
-  // An urgent job that is no emergency is answered as any other, and Ben is told on a card that
-  // holds nothing (the captain, 26 Oct 2026). An emergency is an escalation and holds as before.
-  if (route.urgency !== 'none' && !route.escalations.includes('urgent') && !route.prefiltered) {
+  // An urgent job that is no emergency is answered as any other, with the Priority marker on its job in
+  // place of a card (ruling 284; the intake marks the job once it is known). An emergency in no words of
+  // danger is answered too, and Ben gets the urgent card on top that holds nothing (ruling 283).
+  if (route.urgency === 'emergency' && !route.escalations.includes('urgent') && !route.prefiltered) {
     const [turn] = await scope.tx
       .select({ conversationId: turns.conversationId, jobId: turns.jobId })
       .from(turns)

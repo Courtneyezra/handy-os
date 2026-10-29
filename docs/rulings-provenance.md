@@ -9,8 +9,8 @@ record is kept outside this repository and grows as new answers are given.
 | Source                      | `comms-expected-behaviour.md`, the live record kept by the fleet supervisor |
 | Source sha256 when copied   | `ee5836933fd21d538245b34058b8e37d76a88bcde63cb6c3c446a84860a84851`          |
 | Copied                      | 6 Oct 2026                                                                  |
-| States of itself            | 282 answers, the highest being 282, as at 27 Oct 2026                       |
-| sha256 of `docs/rulings.md` | `4a011df0288702a8941299d55c06076cb30fb69000d7dff42ce0d6e154ac7759`          |
+| States of itself            | 286 answers, the highest being 286, as at 28 Oct 2026                       |
+| sha256 of `docs/rulings.md` | `0388ac27583d0f68861f71997f451a0233b031678ef908eab0ba8c157495c7e4`          |
 
 ## Is the copy current?
 
@@ -38,6 +38,8 @@ Answers 280 and 281 (26 Oct 2026) were added the same way, from the captain's no
 board and his clarifications as firstmate relayed them, with the follow-up's words set by firstmate.
 Answer 282 (27 Oct 2026) was added the same way, from the captain's instruction on asking for a video first, as
 firstmate relayed it.
+Answers 283 to 286 (28 Oct 2026) were added the same way, from the captain's answers to the hold audit's four questions
+as firstmate relayed them; answers 256 and 278 carry in-place marks of what 283 and 284 change.
 
 ## Classification pass
 

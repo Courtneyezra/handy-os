@@ -10,7 +10,7 @@ The application role cannot delete a row (AGENTS.md), and the rows that point at
 went. So erasure and retention **redact in place**: the row stays with its personal content removed
 and a mark saying when (`erased_at` or `redacted_at`), the stored file is deleted from the object store,
 and each change is written with its own event (`party.erased`, `party.identifier_erased`,
-`property.redacted`, `turn.redacted`, `casefile.redacted`, `document.erased`, `bridge.redacted`,
+`job.redacted`, `property.redacted`, `turn.redacted`, `casefile.redacted`, `document.erased`, `bridge.redacted`,
 `exception.redacted`, `agent.rationale_redacted`) whose payload is the reason and the request id. The event record is untouched.
 An erased phone number or email address holds `erased:<its id>`, so nothing can reach or match the
 person by it again. Files are deleted before rows are marked, so a failed delete is retried.
@@ -54,6 +54,10 @@ refuses with `work_in_hand` and does not cancel it or contact Stripe. Eligibilit
 locks before file deletion and again before redaction. Checkout admission shares those locks and
 refuses a customer with an unfinished erasure request or an erased contact
 (`apps/api/src/checkout-erasure.test.ts`).
+
+Customer erasure replaces the current `customerTimeframe.label` with `[erased]` and removes
+`scope.originalCustomerTimeframe`, including its copied timing label. The remaining current timing
+fields stay; each changed job records `job.redacted` (`redactJobTimeframe`, `erasure.test.ts`).
 
 Customer erasure also follows the job's `masked_sessions.customerPartyId` link to turns on that
 job, including relayed copies in the handyman's conversation, and to recordings of calls initiated

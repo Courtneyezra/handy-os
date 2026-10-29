@@ -1083,7 +1083,7 @@ const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
  * scoped, and only regulated or excluded work is proposed as not_serviceable.
  */
 export const SERVICES_SCOPE =
-  'no approved wording, but the scope is settled: everyday handyman work in a home (a toilet seat, a picture, shelves, a door, a tap, flat-pack, sealant, small repairs, a like-for-like swap of a socket or switch faceplate or a light fitting) is ours, so scope it under the closest category or odd_jobs and do not tell the customer Ben will confirm it; gas work, electrical installation (a new circuit, a consumer unit, new wiring) and other regulated or structural work is not ours: say so kindly and propose not_serviceable';
+  'no approved wording, but the scope is settled: everyday handyman work in a home (a toilet seat, a picture, shelves, a door, a tap, flat-pack, sealant, small repairs, a like-for-like swap of a socket or switch faceplate or a light fitting) is ours, so scope it under the closest category or odd_jobs and do not tell the customer Ben will confirm it; outdoor work such as gutters, downpipes, fences, sheds and conservatory panels is ours too; gas work, asbestos, electrical installation (a new circuit, a consumer unit, new wiring), roofing at height and structural alteration are not ours: say so kindly and propose not_serviceable (ruling 286)';
 
 const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
   name: 'business_facts',

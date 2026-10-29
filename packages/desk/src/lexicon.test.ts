@@ -9,6 +9,7 @@ import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import {
   isUnsureStopReply,
   angerMatch,
+  angerAtUsMatch,
   bannedWordMatch,
   bareQuoteRequest,
   comesBackMatch,
@@ -320,6 +321,50 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
     ])
       expect(complaintMatch(text), text).toBeNull();
   });
+  it.each([
+    'you',
+    'your service',
+    'Handy',
+    'the handyman',
+    'Ben',
+    'our work',
+    'the quote',
+    'the price',
+    'the visit',
+    'the service',
+  ])('recognizes anger explicitly directed at %s', (target) => {
+    expect(angerAtUsMatch(`I'm furious with ${target}`)).not.toBeNull();
+  });
+  it.each([
+    "I'm fed up with you",
+    "I'm disgusted with you",
+    "I'm sick of you",
+    "I've had enough of you",
+    "I'm fed up with chasing you",
+    "I'm fed up with waiting for you",
+    "I'm fed up with waiting",
+    "I'm fed up with chasing",
+    "I'm furious; can you fit a shelf?",
+    "I'm furious, can you fit a shelf?",
+    "I'm furious but not at you",
+    "You haven't replied. I'm furious",
+    "I'm furious with my landlord and your service",
+  ])('recognizes message-wide anger targets: %s', (text) => {
+    expect(angerAtUsMatch(text)).not.toBeNull();
+  });
+  it.each([
+    "I'm furious with my landlord; can you fit a shelf?",
+    'I AM FURIOUS WITH MY LANDLORD; CAN YOU FIT A SHELF?',
+    "I'm fed up with my landlord",
+    "I'm fed up with my neighbour; can you fit a shelf?",
+    "I'm furious with Alice; can you fit a shelf?",
+    "I'm furious",
+    'Fed up with the damp in the kitchen',
+    "I'm furious with my landlord, your shelf needs fitting",
+  ])('keeps unclear or external anger non-stopping: %s', (text) => {
+    expect(angerMatch(text)).not.toBeNull();
+    expect(angerAtUsMatch(text)).toBeNull();
+  });
   it("a refund is money back asked for, not a deposit's terms", () => {
     for (const text of [
       'I want a refund for the work you did',
@@ -328,15 +373,26 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'Can I get the deposit refunded, the job never happened',
       'I would like my money back',
       'Money back please',
+      // Golden 152 and the hold audit (28 Oct 2026): a deposit asked back, in words the belt missed.
+      'Can I get my deposit back please',
+      "I paid a deposit and don't want it back but I want it back",
+      "I don't want my payment back, but I need my deposit back",
+      "I don't know what to do; I want my payment back",
+      "I paid a deposit but I'd like it back please, I've changed my mind",
     ])
       expect(refundMatch(text), text).not.toBeNull();
     for (const text of [
+      "I paid a deposit and don't want it back, please finish the job",
+      "I don't want my deposit back",
+      'I do not need my payment back',
+      'I paid a payment and never want it back',
       'Is the deposit refundable?',
       'Do I get a refund if I cancel?',
       'What is your refund policy?',
       'How much for both?',
       'Do you offer a money back guarantee?',
       'Can I get money back guarantee',
+      'Do I get the deposit back if I cancel?',
     ])
       expect(refundMatch(text), text).toBeNull();
   });
@@ -365,7 +421,7 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
     ])
       expect(trustDoubtMatch(text), text).toBeNull();
   });
-  it("anger is aimed at us or the job, not an intensifier or a haggle (open question CF10's default)", () => {
+  it("anger sentiment is not an intensifier or a haggle (open question CF10's default)", () => {
     for (const text of [
       'This is an absolute joke, when are you actually coming?',
       'I am absolutely furious with you lot',
@@ -376,6 +432,7 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'I am sick of chasing you',
       'Disgusting way to treat a customer',
       'What the hell is going on with my quote',
+      'Fed up with the damp in the kitchen',
     ])
       expect(angerMatch(text), text).not.toBeNull();
     for (const text of [
@@ -387,7 +444,6 @@ describe('the R13 belts (`§nets` R13; answers 212, 238): each written for preci
       'Cheers Ben, top job',
       'Can you quote for the fence panel? NG7 1AA',
       "I'm sick of this dripping tap, can you replace it?",
-      'Fed up with the damp in the kitchen',
       'The bathroom is disgusting after the tenants left, can you regrout it?',
     ])
       expect(angerMatch(text), text).toBeNull();
@@ -472,6 +528,13 @@ describe('a regulated word the customer denies', () => {
   ])('is no statement of gas work: %s', (text) => {
     expect(regulatedMatch(text)).toBeNull();
     expect(regulatedDenied(text)).toBe(true);
+  });
+  // A gas fire's surround, mantel or hearth is joinery (answer 169, ruling 286; the hold audit, 28 Oct 2026).
+  it('is no gas work in a gas fire surround, mantel or hearth; the gas fire itself is', () => {
+    expect(regulatedMatch('Can you fix my gas fire surround, the wooden mantel is loose')).toBeNull();
+    expect(regulatedMatch('The gas fire hearth has cracked')).toBeNull();
+    expect(regulatedMatch('Can you service the gas fire?')).toBe('gas fire');
+    expect(regulatedMatch('Fix the gas fire surround and service the gas fire')).toBe('gas fire');
   });
   it('is not denied where no regulated word is said, or one is stated beside the denial', () => {
     expect(regulatedDenied('The radiator valve is dripping')).toBe(false);

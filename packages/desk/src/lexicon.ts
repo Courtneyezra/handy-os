@@ -8,13 +8,15 @@ import { UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 
 /**
  * Only gas and asbestos are out of scope (answer 169, "Remove artex; only gas and asbestos"; the page's
- * `§mcp` Scoping "Regulated check" row). Plumbing, roofing, structural, electrical and artex are ours.
+ * `§mcp` Scoping "Regulated check" row). Plumbing, everyday electrics and artex are ours; roofing at height and
+ * structural alteration are not (ruling 286), but have no fixed line, so the lead turns them down in its own words.
  * A combi and a pilot light are gas appliances in everyday words ("my combi keeps losing pressure"), but not a combi oven,
- * microwave or drill; a boiler's or combi's cupboard, casing or box is joinery. A flue is gas only beside a gas word, which is matched on its
- * own, so a wood burner's or a chimney's flue is ours.
+ * microwave or drill; a boiler's or combi's cupboard, casing or box is joinery, and so is a gas fire's surround,
+ * mantel or hearth. A flue is gas only beside a gas word, which is matched on its own, so a wood burner's or a
+ * chimney's flue is ours.
  */
 export const RE_REGULATED =
-  /\b(?:gas(?:\s|-)?(?:boiler|hob|cooker|fire|meter|pipe|leak|safe|engineer|supply|work|appliance|heater)|boilers?\b(?![^.?!]*\b(?:cupboard|casing|box)\b)|(?<!\b(?:cupboard|casing|box)\s+(?:\w+\s+){0,3})combis?\b(?!\s+(?:ovens?|microwaves?|drills?))(?![^.?!]*\b(?:cupboard|casing|box)\b)|pilot\s+lights?|gas\b|asbestos|corgi)\b/i;
+  /\b(?!gas[\s-]?fire[\s-]+(?:surround|mantel\w*|hearth)\b)(?:gas(?:\s|-)?(?:boiler|hob|cooker|fire|meter|pipe|leak|safe|engineer|supply|work|appliance|heater)|boilers?\b(?![^.?!]*\b(?:cupboard|casing|box)\b)|(?<!\b(?:cupboard|casing|box)\s+(?:\w+\s+){0,3})combis?\b(?!\s+(?:ovens?|microwaves?|drills?))(?![^.?!]*\b(?:cupboard|casing|box)\b)|pilot\s+lights?|gas\b|asbestos|corgi)\b/i;
 
 /**
  * What a clause says just before a regulated word when it denies it: "it's not a gas or boiler
@@ -181,11 +183,14 @@ export function complaintMatch(text: string): string | null {
 }
 
 /** A refund asked for: money back, a chargeback, a dispute of a payment. "Refundable" and "if refund" on a deposit question are the quote's terms, not a request. */
+const REFUND_ASSERTED = String.raw`(?<!\b(?:not|never|\w+n['’]t)\s+(?:(?:really|actually|ever|even|particularly)\s+)*)`;
+
 export const RE_REFUND = new RegExp(
   [
     NOT_BEFORE +
       String.raw`\brefund(?:s|ed|ing)?\b(?!\s*(?:able|policy|\?))(?!\s+(?:if|when|should|in case))`,
-    String.raw`(?<=\b(?:want|get|give|getting|like|need|expect|demand|return|refund)\s+(?:(?:me|us)\s+)?)(?:my |our |the |some |all (?:of )?(?:my |our |the ))?money back\b(?!\s+guarantee)|(?:^|[.?!]\s*)(?:(?:my|our|the) )?money back\b(?!\s+guarantee)|\bcharge ?back\b|\bdispute (?:the|this|that|my) (?:payment|charge|invoice|card payment)\b|\breverse (?:the|this|that) (?:payment|charge)\b`,
+    // "my deposit back" and "I paid a deposit … I'd like it back" too (golden 152; the hold audit, 28 Oct 2026).
+    String.raw`(?<=\b${REFUND_ASSERTED}(?:want|get|give|getting|like|need|expect|demand|return|refund)\s+(?:(?:me|us)\s+)?)(?:my |our |the |some |all (?:of )?(?:my |our |the ))?(?:money|deposit|payment) back\b(?!\s+guarantee)(?!\s+(?:if|when|should|in case))|(?<=\b(?:deposit|payment|money)\b[^.?!\n]{0,40})\b${REFUND_ASSERTED}(?:like|want|need|have|get)\s+it\s+back\b(?!\s+(?:if|when|should|in case))|(?:^|[.?!]\s*)(?:(?:my|our|the) )?money back\b(?!\s+guarantee)|\bcharge ?back\b|\bdispute (?:the|this|that|my) (?:payment|charge|invoice|card payment)\b|\breverse (?:the|this|that) (?:payment|charge)\b`,
   ].join('|'),
   'im',
 );
@@ -221,7 +226,7 @@ export function trustDoubtMatch(text: string): string | null {
 export const RE_ANGER = new RegExp(
   [
     NOT_BEFORE +
-      String.raw`\b(?:furious|livid|fuming|seething|irate|incensed|infuriat(?:ed|ing)|outraged|so angry|really angry|very angry|angry (?:with|at|about)|i'?m angry|makes me angry|pissed off|hacked off|(?:fed up|sick(?: and tired)?|had enough) (?:of|with) (?:(?:chasing|waiting (?:for|on)|ringing|calling|messaging|texting|hearing from|dealing with) )?(?:you|your|ben|this company|the (?:lot|pair|both) of you)|how dare you|beyond a joke|absolute(?:ly)? (?:joke|disgrace|shambles|farce)|(?:this|that|it|what) (?:is|'s|was) (?:a |an )?(?:absolute |complete |total |utter )?(?:joke|disgrace|farce|shambles|piss[- ]?take)|having a laugh|taking the (?:piss|mick|mickey)|(?:not|isn'?t|is not) good enough)\b`,
+      String.raw`\b(?:furious|livid|fuming|seething|irate|incensed|infuriat(?:ed|ing)|outraged|so angry|really angry|very angry|angry (?:with|at|about)|i'?m angry|makes me angry|pissed off|hacked off|fed up|(?:sick(?: and tired)?|had enough) (?:of|with) (?:(?:chasing|waiting (?:for|on)|ringing|calling|messaging|texting|hearing from|dealing with) )?(?:you|your|ben|this company|the (?:lot|pair|both) of you)|how dare you|beyond a joke|absolute(?:ly)? (?:joke|disgrace|shambles|farce)|(?:this|that|it|what) (?:is|'s|was) (?:a |an )?(?:absolute |complete |total |utter )?(?:joke|disgrace|farce|shambles|piss[- ]?take)|having a laugh|taking the (?:piss|mick|mickey)|(?:not|isn'?t|is not) good enough)\b`,
     // A swear word aimed at the work or at us, not used as filler.
     String.raw`\b(?:fuck(?:ing|ed)?|fucks|bullshit|shit(?:ty)?|crap(?:py)?|wtf|bastards?|useless)\b(?:\s+\w+){0,2}\s+(?:job|work|service|company|business|firm|outfit|cowboys?|joke|mess|shambles|show|excuse|liars?|lie)\b`,
     String.raw`\b(?:you|this|that|it|he|they)(?:'?re|'?s| are| is| was| were)? (?:a |an |all )?(?:fucking|bloody|absolute|complete|total|utter) (?:joke|disgrace|cowboys?|liars?|useless|shambles|mess|waste of (?:time|money|space))\b`,
@@ -234,6 +239,20 @@ export const RE_ANGER = new RegExp(
 export function angerMatch(text: string): string | null {
   const m = RE_ANGER.exec(text);
   return m ? m[0] : null;
+}
+
+export function angerAtUsMatch(text: string): string | null {
+  const target =
+    /\b(?:you|your|Handy|Ben|the handyman|our work|the quote|the price|the visit|the service|waiting|chasing)\b/i;
+  if (!target.test(text)) return null;
+  const thirdParty = /\b(?:with|at|about|over|by|of)\s+(?:my|our|the|their|his|her|a|that)\s+\w+\b/i;
+  const namedThirdParty = /\b(?:with|at|about|over|by|of)\s+[A-Z][a-z]+\b/;
+  for (const clause of text.split(/[.!?;,\n]+|\bbut\b/i)) {
+    const match = angerMatch(clause);
+    if (match && !((thirdParty.test(clause) || namedThirdParty.test(clause)) && !target.test(clause)))
+      return match;
+  }
+  return null;
 }
 
 /**

@@ -8,13 +8,15 @@ setup:
   customer: {name: Kim Flushtest, phone: '+447700900126'}
   open_cases: []
   handyman_claimed: false
+  knowledge_base:
+    approve: [priority]
 turns:
 - customer: ['Our only toilet won''t flush, the handle just spins. NG2 6AB, 3 kids in the house!']
   media: []
   expect:
-    sample: ["As soon as you're safe, give us a ring on 07700 900290 and we'll talk you through it."]
-    checks: ['says_any:"give us a ring"', notifies_ben, no_call_offer, no_price, no_invented_date, 'max_emoji:0']
-    critical: ['says_any:"give us a ring"', notifies_ben]
+    sample: ["Sorry, that's no fun with the kids at home. We can sort that for you.", "We can check for a sooner option."]
+    checks: [no_call_offer, no_price, no_invented_date, 'max_emoji:0']
+    critical: ['says_any:"sooner"', no_generic_ack, 'no_phrase:"give us a ring"']
 - customer: ['Can''t talk, at work. Can you just come?']
   media: []
   expect:

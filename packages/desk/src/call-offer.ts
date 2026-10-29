@@ -346,7 +346,7 @@ export function emergencyCallNeeded(text: string): boolean {
   return emergencySafetyAdvice(text) !== null;
 }
 
-/** Ruling 256's emergency categories and short safety advice, never an arrival or price promise. */
+/** Ruling 256's emergency categories, as ruling 283 narrows them, and their short safety advice, never an arrival or price promise. */
 export function emergencySafetyAdvice(text: string): string | null {
   return emergencyOf(text)?.advice ?? null;
 }
@@ -357,67 +357,66 @@ export const EMERGENCY_ADVICE = {
   electrical: 'Keep clear of the electrical danger and call an electrician.',
   security:
     "If anyone's still around, ring 999 first. Stay somewhere secure and we'll talk you through the next steps.",
-  call: 'We can talk you through the next steps on the phone.',
 } as const;
 
-/** Which of ruling 256's emergencies the words name, by what the advice for it is about. */
-export type EmergencyAdviceKind = 'water' | 'electrical' | 'security' | 'no_water' | 'locked_out' | 'other';
+/** Which of ruling 256's emergencies the words name, by what the advice for it is about: danger now only (ruling 283). */
+export type EmergencyAdviceKind = 'water' | 'electrical';
 
-/** Ruling 256's emergency the words name, with its short safety advice, or null. */
+/**
+ * Whether the words state a hazard in any clause, rather than deny it. A negation reaches every hazard
+ * it lists: "not hot or sparking" says neither (the sweep's s012).
+ */
+function affirmativeIn(text: string, pattern: RegExp): boolean {
+  return text.split(/[.!?;,\n]|\b(?:but|and|however)\b/i).some((clause) =>
+    [...clause.matchAll(new RegExp(pattern.source, 'gi'))].some((match) => {
+      const hazard = match[1] ?? match[0];
+      const start = match.index + (match[1] ? match[0].lastIndexOf(hazard) : 0);
+      const before = clause.slice(0, start);
+      const after = clause.slice(start + hazard.length);
+      return (
+        !/\b(?:no|not|never|nothing|without|\w+n['’]t)\s+(?:(?:an?|any|currently|actually|really|longer|true|that|I|we|have|has|there|is|are)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+)?)*$/i.test(
+          before,
+        ) &&
+        !/^\s+(?:(?:is|are|was|were)\s+(?:not|never)|(?:isn|aren|wasn|weren)['’]t)\s+(?:happening|occurring|present|real|true|there)\b/i.test(
+          after,
+        )
+      );
+    }),
+  );
+}
+
+/**
+ * Ruling 256's emergency the words name, with its short safety advice, or null. Only danger now
+ * stops a conversation's scoping (ruling 283, the captain, 28 Oct 2026): water that cannot be stopped
+ * and dangerous electrics here, beside the safety emergencies of the case router's belts. A leak or a
+ * drip, a lock-out, a door that will not lock, no water, the only toilet out of use, and the word
+ * "emergency" are urgent at most; see the product emergency and Priority policy in README.md.
+ */
 export function emergencyOf(text: string): { kind: EmergencyAdviceKind; advice: string } | null {
-  const clauses = text.split(/[.!?;,\n]|\b(?:but|and|however)\b/i);
-  const affirmative = (pattern: RegExp): boolean =>
-    clauses.some((clause) =>
-      [...clause.matchAll(new RegExp(pattern.source, 'gi'))].some((match) => {
-        const hazard = match[1] ?? match[0];
-        const start = match.index + (match[1] ? match[0].lastIndexOf(hazard) : 0);
-        const before = clause.slice(0, start);
-        const after = clause.slice(start + hazard.length);
-        // A negation reaches every hazard it lists: "not hot or sparking" says neither (the sweep's s012).
-        return (
-          !/\b(?:no|not|never|nothing|without|\w+n['’]t)\s+(?:(?:an?|any|currently|actually|really|longer|true|that|I|we|have|has|there|is|are)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+)?)*$/i.test(
-            before,
-          ) &&
-          !/^\s+(?:(?:is|are|was|were)\s+(?:not|never)|(?:isn|aren|wasn|weren)['’]t)\s+(?:happening|occurring|present|real|true|there)\b/i.test(
-            after,
-          )
-        );
-      }),
-    );
   if (
-    affirmative(
-      /\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater(?:['’]s| is)? (?:leak(?:ing)?|pouring|gushing)\b|\b(?:leaking|pouring|gushing) water\b|\b(?:water|leak\w*|dripping|pouring)\b[^.!?;\n]*\bthrough (?:the |my |our )?(?:\w+ )?ceiling\b/i,
+    affirmativeIn(
+      text,
+      /\bflood(?:ing|ed)?\b|\bburst (?:water )?pipe\b|\bwater(?:['’]s| is)? (?:pouring|gushing)\b|\b(?:pouring|gushing) water\b|\b(?:water|leak\w*|dripping|pouring)\b[^.!?;\n]*\bthrough (?:the |my |our )?(?:\w+ )?ceiling\b/i,
     )
   )
     return { kind: 'water', advice: EMERGENCY_ADVICE.water };
-  if (affirmative(/\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i))
+  if (affirmativeIn(text, /\b(?:sparking|exposed (?:electrical )?wires|burning smell)\b/i))
     return { kind: 'electrical', advice: EMERGENCY_ADVICE.electrical };
-  if (
-    affirmative(/\b(?:cannot|can't|can’t) (?:secure|lock) (?:my |the |our )?(?:home|house|front door)\b/i) ||
-    affirmative(/\b(?:(?:had|been) (?:a )?break[- ]?in|broken into|burgled|tried to break in)\b/i) ||
-    affirmative(
-      /\b(?:front|back|outside|external) door\b[^.!?;\n]*\b(?:won['’]?t|will not|doesn['’]?t|does not|can['’]?t|cannot) (?:lock|shut|close)\b/i,
-    )
+  return null;
+}
+
+/**
+ * A break-in the words state ("someone's tried to break in", "we've been burgled"): ruling 272's 999
+ * advice goes beside the reply, which answers and scopes the door or lock as any urgent job (ruling
+ * 283: a home that cannot be secured is no longer a stop). Null for anything else.
+ */
+export function breakInAdvice(text: string): string | null {
+  return affirmativeIn(
+    text,
+    /\b(?:(?:had|been) (?:a )?break[- ]?in|broken into|burgled|tried to break in)\b/i,
   )
-    return { kind: 'security', advice: EMERGENCY_ADVICE.security };
-  const onThePhone = EMERGENCY_ADVICE.call;
-  if (
-    affirmative(
-      /\bno (?:running )?water\b(?!\s+(?:(?:is|was)\s+)?(?:leak|drip|spill|pour|gush|flood)\w*)/i,
-    ) ||
-    affirmative(
-      /\bonly toilet\b[^.!?;,]*?\b(broken|blocked|out of (?:use|order)|not working|(?:won['’]?t|will not|doesn['’]?t|does not) flush|not flushing)\b/i,
-    )
-  )
-    return { kind: 'no_water', advice: onThePhone };
-  // A lock-out is an emergency with a call (the captain, 23 Oct 2026: "(b) Treat a lock-out as an emergency with a call").
-  if (
-    affirmative(
-      /\blocked (?:myself |ourselves |us )?out\b|\b(?:can['’]?t|cannot) get (?:back )?in(?:to)? (?:the |my |our )?(?:house|home|flat)\b/i,
-    )
-  )
-    return { kind: 'locked_out', advice: onThePhone };
-  return affirmative(/\bemergency\b/i) ? { kind: 'other', advice: onThePhone } : null;
+    ? EMERGENCY_ADVICE.security
+    : null;
 }
 
 export interface OfferTimes {

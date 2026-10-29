@@ -11,7 +11,7 @@ import {
 } from '@handy-os/db/testing';
 import { eraseParty, type FileEraser } from './erasure';
 import { recordAgentDecision } from '@handy-os/desk';
-import { ERASED_NAME } from './redact';
+import { ERASED_NAME, ERASED_WORDS } from './redact';
 import { seedCustomerHistory, type CustomerHistory } from './testing';
 
 /** Every table a person's words or contact details can sit in. */
@@ -477,4 +477,48 @@ it('erases a router rationale recorded on a turn before case selection', async (
   expect(rationale!.rationale).toBe('');
   expect(rationale!.redacted_at).not.toBeNull();
   expect(await t.admin('select id from events where id = $1', [decision.id])).toHaveLength(1);
+});
+
+it('erases the current timing label and its archived copy while preserving the job record', async () => {
+  const files = new Files();
+  const history = await seedCustomerHistory(t.db, seeded.first.businessId, { ...person(20), files });
+  const by = partyActor(seeded.first.parties.operator);
+  const label = 'Timing contact: timing-tester@example.invalid';
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({
+        customerTimeframe: { urgency: 'urgent', byDate: null, label },
+        scope: {
+          originalCustomerTimeframe: { urgency: 'by_date', byDate: '2026-11-30', label },
+          retained: true,
+        },
+      })
+      .where(eq(schema.jobs.id, history.jobId));
+    await appendEvent(scope, {
+      type: 'job.customer_timeframe_recorded',
+      actor: by,
+      subjectId: history.jobId,
+      payload: {},
+      idempotencyKey: `timing-fixture:${history.jobId}`,
+      jobId: history.jobId,
+    });
+  });
+  const ask = { partyId: history.partyId, verifiedBy: 'call_back' as const, by, now };
+  expect((await eraseParty(t.db, seeded.first, ask, { files })).outcome).toBe('erased');
+  const [job] = await t.admin<{ stage: string; customer_timeframe: unknown; scope: unknown }>(
+    'select stage, customer_timeframe, scope from jobs where id = $1',
+    [history.jobId],
+  );
+  expect(job).toEqual({
+    stage: 'done',
+    customer_timeframe: { urgency: 'urgent', byDate: null, label: ERASED_WORDS },
+    scope: { retained: true },
+  });
+  await eraseParty(t.db, seeded.first, ask, { files });
+  const events = await t.admin<{ payload: unknown }>(
+    "select payload from events where subject_id = $1 and type = 'job.redacted'",
+    [history.jobId],
+  );
+  expect(events).toHaveLength(1);
 });

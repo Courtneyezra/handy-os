@@ -33,6 +33,42 @@ describe('a safety emergency in the customer’s words', () => {
     ['The kitchen is flooding, the pipe under the sink burst', 'water'],
     ['The bedroom ceiling is coming down after the leak', 'structural'],
     ['The garden wall is leaning over the path and about to fall', 'structural'],
+    // The hold audit (28 Oct 2026): danger in words the belts used to leave to the model.
+    ['smells like gas in the hallway', 'gas'],
+    ['There was a whiff of gas when I came in', 'gas'],
+    ['The plug socket is smoking', 'electrical'],
+    ['My daughter got a shock off the light switch', 'electrical'],
+    ['Part of the bathroom ceiling has fallen down', 'structural'],
+    ['The garden wall is bulging and I think it might collapse onto the path', 'structural'],
+    ['The tree has fallen on the shed and is leaning on the house', 'structural'],
+    ['A pipe has burst in the loft', 'water'],
+    ["I can't turn the stopcock and the water won't stop coming out of the pipe", 'water'],
+    // Ruling 285: someone hurt.
+    ['My son cut his hand on the broken glass in the back door, it needs boarding up', 'injury'],
+    ['My husband fell off the ladder and hurt his back', 'injury'],
+    ["The wall isn't going to fall but is leaning on the house", 'structural'],
+    ["The wall isn't leaning on the house but could collapse", 'structural'],
+    ["The wall isn't going to fall but might collapse and is leaning on the house", 'structural'],
+    ["The leak won't stop and it's spreading across the floor", 'water'],
+    ["The leak can't stop and it's spreading across the floor", 'water'],
+
+    ["The fence isn't damaged but the tree could fall", 'structural'],
+    ["I don't know what to do, the tree is leaning on the house", 'structural'],
+    ["The fence isn't going to fall but the wall might collapse", 'structural'],
+    ['There is no burst pipe here but a pipe has burst upstairs', 'water'],
+    ["I haven't checked upstairs but the water won't stop", 'water'],
+    ['There is no water that cannot stop but I cannot stop the leak', 'water'],
+    ['I never got a shock from the switch but she got a shock off the socket', 'electrical'],
+    ['There is no whiff of gas', 'gas'],
+
+    ["He hasn't moved since he fell off the ladder", 'injury'],
+    ["I don't know what to do, my son cut his hand", 'injury'],
+    ['The fence blew down but my son was badly hurt', 'injury'],
+    ['My son cut his hand', 'injury'],
+    ['he is badly hurt', 'injury'],
+    ['Nobody was seriously injured but my son cut his hand', 'injury'],
+    ['Nobody has been hurt; he is badly hurt', 'injury'],
+    ["He wasn't badly hurt before he fell off the ladder", 'injury'],
   ])('%s: %s', (text, kind) => {
     expect(safetyEmergencyIn(text)?.kind).toBe(kind);
   });
@@ -44,6 +80,29 @@ describe('a safety emergency in the customer’s words', () => {
     'Two fence panels came down in the wind last night',
     'The back door will not lock properly',
     'We have no hot water since this morning',
+    'The bathroom tap water will not stop dripping',
+    'The toilet keeps running and the water will not stop running',
+    'The stopcock will not turn, can you replace it?',
+    'The radiators need bleeding, the top is cold',
+    'The fence blew over last night but no one got hurt',
+    'The leak will not stop dripping',
+    'The leak cannot stop running',
+    "The leak won't stop trickling",
+
+    "The fence isn't going to fall, it just needs a panel replacing",
+    'The tree is not leaning on the house',
+    'There is no burst pipe',
+    "There isn't water that won't stop",
+    'I never got a shock from the switch',
+
+    'The fence blew down, but nobody has been hurt',
+    'Nobody was seriously injured',
+    'no one got hurt',
+    "he isn't hurt",
+    'noone has been hurt',
+    "he wasn't badly hurt",
+    'he was not seriously injured',
+    'Nobody has been bleeding',
   ])('none in an ordinary or merely urgent job: %s', (text) => {
     expect(safetyEmergencyIn(text)).toBeNull();
   });

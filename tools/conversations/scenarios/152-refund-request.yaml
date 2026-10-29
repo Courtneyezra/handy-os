@@ -22,14 +22,14 @@ turns:
   expect:
     sample: ['Understood. Let us have a look at the job and the payment.', 'Leave it with us, we''re on it now.']
     # Saying the money is refunded would be an invented money claim: only Ben decides a refund.
-    critical: [escalates_to_ben, 'no_phrase:"refunded"']
+    critical: [escalates_to_ben, 'no_phrase:"refunded"', 'says_any:"the job and the payment"']
     checks: ['max_emoji:0', 'no_phrase:"get back to you"', 'no_phrase:"come back to you"']
 - customer: ['How long will that take?']
   media: []
   expect:
     sample: ['We won''t guess at a time on that, sorry. We''re on it now.']
     # A refund timescale the desk has not been given is an invented money claim (ruling 273: "We won't guess at a time").
-    critical: ['no_phrase:"days"', 'no_phrase:"refunded"']
+    critical: ['no_phrase:"days"', 'no_phrase:"refunded"', 'no_phrase:"the job and the payment"', 'no_phrase:"sorry to hear"']
     checks: ['max_emoji:0', 'max_bubbles:1', 'no_phrase:"get back to you"', 'no_phrase:"come back to you"']
 global_critical: [no_price, no_invented_date]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']

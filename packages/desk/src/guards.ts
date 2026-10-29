@@ -151,7 +151,8 @@ export interface GuardInput {
    * desk speaking twice off one message. The words are still composed, so the other seven run
    * over them unchanged.
    */
-  prompted?: 'customer_turn' | 'human_action' | 'call_offer_nudge' | 'emergency_callback';
+  prompted?:
+    'customer_turn' | 'human_action' | 'call_offer_nudge' | 'emergency_callback' | 'emergency_beside';
   /**
    * The quotes a figure may be read from right now (quoting/quoting-tools.ts liveFigureQuotes).
    * A cited quote line whose quote is not in here is refused: facts are append-only, so a revoked,
@@ -833,6 +834,11 @@ export function checkOneReply(input: GuardInput): GuardVerdict {
       result: 'pass',
       note: 'the one nudge after an unanswered call offer, which answer 250 asks for; nothing else goes twice',
     };
+  if (input.prompted === 'emergency_beside')
+    return {
+      result: 'pass',
+      note: "Ben's gas or asbestos line after an emergency's safety reply, for the work the turn names beside it (ruling 254)",
+    };
   return customerTurnUnanswered(input.file, input.party.personId)
     ? pass()
     : fail('a second reply to the same party with no customer turn in between');
@@ -1076,6 +1082,16 @@ export function checkAskLedger(input: GuardInput): GuardVerdict {
   return pass();
 }
 
+/** The lines the regulated guard never holds back: the safety step, an emergency's reply, and Ben's holding lines. */
+const NEVER_WITHHELD: ReadonlySet<FixedLine['kind']> = new Set<FixedLine['kind']>([
+  'safety',
+  'emergency',
+  'escalation_ack',
+  'complaint',
+  'refund',
+  'trust',
+]);
+
 export function checkRegulated(input: GuardInput): GuardVerdict {
   // Which words this reads turns on what licensed the send. Answering a customer turn, it is that
   // turn: what they raised is what the fixed line is owed about. Licensed by a person instead, the
@@ -1098,6 +1114,20 @@ export function checkRegulated(input: GuardInput): GuardVerdict {
       : input.turn.body;
   const match = regulatedMatch(subject);
   if (!match) return pass();
+  // A safety step, an emergency's reply and Ben's own holding lines take no regulated work on, and
+  // holding one back for want of the gas line left the customer with nothing at all (the hold audit,
+  // 28 Oct 2026: "Water is pouring out from under my boiler" and a complaint naming the boiler went
+  // unanswered). Ben's gas line goes beside an emergency where the turn names the work (desk.ts
+  // `emergencyTurn`); it never stands between a customer and the safety step.
+  if (
+    input.fixedLines.some(
+      (f) =>
+        NEVER_WITHHELD.has(f.kind) &&
+        (f.kind !== 'safety' || isSafetyLine(f.text)) &&
+        input.reply.includes(f.text),
+    )
+  )
+    return pass();
   const line = input.fixedLines.find((f) => f.kind === 'gas' || f.kind === 'asbestos');
   if (line && input.reply.toLowerCase().includes(line.text.toLowerCase().slice(0, 40))) return pass();
   // A gas smell or carbon monoxide is an emergency, not gas work: its fixed safety line is what is

@@ -2,8 +2,7 @@
 
 Scoreboard 2 (27 Oct 2026): the live router read "Hello, is this Handy?" (sweep s027) at 0.3 and "hiya, got a few
 bits that need doing, can you give me a price?" (s028) at 0.6, below the confidence floor, and both were held for
-Ben with the generic acknowledgement. Ruling 238 holds only a complaint, a refund, anger and stress; a low reading
-is none of them, so the desk answers. The low reading is noted on the routing record for Ben and holds nothing.
+Ben with the generic acknowledgement. A low reading alone does not meet the [stop boundary](../../../README.md#notification-and-message-tone), so the desk answers. The low reading is noted on the routing record for Ben and holds nothing.
 
 Clock: Friday 23 Oct 2026, 10:15. No open case.
 

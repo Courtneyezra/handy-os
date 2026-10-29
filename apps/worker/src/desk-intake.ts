@@ -106,6 +106,7 @@ import {
   regulatedLineFor,
   regulatedWithoutLine,
   saveCaseFile,
+  markJobUrgent,
   setStage,
   reopenCaseGate,
   turnsAsRead,
@@ -483,6 +484,9 @@ async function readInboundTurn(
             .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, id)));
           if (row) await reviewHandoff(scope, row, held.jobId!, file, now());
         }
+        // An urgent job carries the Priority marker on Ben's jobs list, in place of a card (ruling 284).
+        if (prepared.classification?.urgency === 'urgent')
+          await markJobUrgent(scope, { jobId: held.jobId!, turnId: turnIds.at(-1)!, by: DESK_INTAKE });
         if (file.scopeReviewTurnId !== reviewed || file.stage !== stage || file.gateReopen !== gateReopen)
           Object.assign(held, await saveCaseFile(scope, held, { by: DESK_INTAKE, now: now() }));
       });

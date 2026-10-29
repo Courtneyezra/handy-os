@@ -1110,10 +1110,14 @@ including its variables, retain their punctuation.
   bridge at any hour; a stated time is arranged as a callback. With no number of its own, the business offers the
   call with Ben now instead and rings on their yes (the captain, 23 Oct 2026: "(a) Offer then ring").
   The trouble a connected call already covered (the post-call template's job) is no emergency; a
-  new one after it is. Water leaks or flooding, electrical
-  danger, inability to secure the home (a break-in, an outside door that will not lock), a lock-out
-  (the captain: "(b) Treat a lock-out as an emergency with a call"), no water or the only toilet out
-  of use, gas smell, carbon monoxide and structural danger are emergency categories (ruling 256);
+  new one after it is. [Ruling 283](docs/rulings.md) owns the danger-now boundary and the urgent
+  work that continues through scoping. An emergency a model reads that the words do not show is
+  answered too, with Ben's urgent card on top that holds nothing. For urgent work, the desk offers
+  Priority from its signed knowledge-base line only when Priority capacity is confirmed. The current
+  `propose_slots` output cannot confirm that tier: without that signal, the desk says “We can check
+  for a sooner option”, gives Ben a card that holds nothing, and carries on without promising an
+  option or follow-up. The job's urgency is recorded through the
+  [customer timeframe](docs/customer-timeframe.md), whose display the [web guide](apps/web/README.md) owns;
   a denied hazard or ordinary rush stays in ordinary intake. No arrival time or price is promised. If bridging fails, a callback waits for Ben.
   A missed Ben bridge retries once after five minutes, then asks when a call would suit, in the
   business's "we", even when no slots are free (a time then goes to Ben). A customer who misses Ben's

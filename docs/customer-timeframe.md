@@ -4,7 +4,13 @@
 
 Classification: the label is customer supplied free text and therefore personal data, held in the business scoped job row and the erasable conversation facts. Synthetic tests contain invented words only. No old repository material is copied. The event `job.customer_timeframe_recorded` has an empty payload: no words or date. Retention and erasure must treat the field as part of the job record and conversation, never export it to the append-only event record.
 
-The shared writer records each successfully processed fact once, including an equal-value fact that needs no job update. A recorded fact cannot restore an older preference when a stale conversation is recovered after the pre-pricing handoff. The regression is in `packages/desk/src/database-store.test.ts`.
+The shared writer records each successfully processed fact once. The newest customer statement
+wins: source-turn order, then fact time within a turn, prevents replayed or older facts from
+restoring an earlier preference. A newer urgent router reading promotes the current timeframe to
+urgent with no deadline, retaining the earlier label and preserving the previous preference in
+`scope.originalCustomerTimeframe`. A later customer timing correction replaces that urgency and
+deadline; scheduling reads the current timeframe. The regressions for both directions and retries
+are in `packages/desk/src/database-store.test.ts`.
 
 Urgent work ranks the earliest available handyman first, preserving the existing order for ties. By-date preferences rank handymen available by that date and suggested days within it first, without excluding later handymen or hiding later dates. Flexible work uses the existing day packing. Other preferences retain the existing ordering.
 
