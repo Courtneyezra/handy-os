@@ -8,7 +8,6 @@
  */
 import { GATE_TAXONOMY, type StateConfigEntry } from '@handy-os/contracts';
 import { acceptedFields, listedJobs } from '@handy-os/domain';
-import { sentencesOf } from '@handy-os/desk';
 import {
   LEAD_TEMPLATES,
   NOT_KNOWN,
@@ -21,7 +20,6 @@ import {
   scopingStillNeeded,
   callWantedFirst,
   rulesOf,
-  RE_MEDIA_ASK,
   unansweredQuestions,
 } from '../tools/lead/tools';
 import type { LeadCase, LeadTrigger } from '../tools/lead/types';
@@ -150,7 +148,7 @@ function afterPostcodeFacts(c: LeadCase, trigger: LeadTrigger): string[] {
 
 /**
  * The photo ask is due (rulings 3, 265, 270): the job is described and we have replied once, no photo
- * or video was asked for or sent, and no call is still to come first (several jobs wait for the call
+ * or video was asked for (by us or by Ben) or sent, and no call is still to come first (several jobs wait for the call
  * to be offered and turned down or left).
  */
 function photoDue(c: LeadCase): boolean {
@@ -159,7 +157,7 @@ function photoDue(c: LeadCase): boolean {
     !!c.brief.fields.job_type &&
     c.thread.some((m) => m.from === 'agent') &&
     !c.thread.some((m) => m.media.length > 0) &&
-    !c.thread.some((m) => m.from === 'agent' && sentencesOf(m.text).some((s) => RE_MEDIA_ASK.test(s))) &&
+    mediaAsksIn(c.thread) === 0 &&
     (!callWantedFirst(c) || !c.callFirst || c.callOffered || c.prefersText || c.spokeToPerson)
   );
 }

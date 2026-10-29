@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { evaluate, operationalCard, plainAcknowledgementTurn, type TurnObservation } from './checks';
-import { loadScenarios, parseCheck, readScenario, SCENARIOS_DIR, type Turn } from './scenario';
+import { loadScenarios, parseCheck, readEvent, readScenario, SCENARIOS_DIR, type Turn } from './scenario';
 import { categoryOf, unbuildable } from './history';
 import { pathsOf } from './run';
 import { MESSAGING_BUDGET, messagingSpentPence, messagingSpendFlags } from './spend';
@@ -70,6 +70,25 @@ it('plays the voice-note scenario from a transcript, with a branch whose transcr
     expect.objectContaining({ kind: 'voice_note', describe: expect.stringContaining('NG7 3EF') }),
   ]);
   expect(failedTurn.media).toEqual([{ kind: 'voice_note', describe: 'transcription fails' }]);
+});
+
+it('plays the call Ben answered in scenario 132 from its transcript, on the main path and the branch', () => {
+  expect(readEvent('inbound call answered by Ben; transcript: [Customer]: Hi.\n[Ben]: Hello.')).toEqual({
+    inboundCall: '[Customer]: Hi.\n[Ben]: Hello.',
+  });
+  expect(readEvent('inbound call answered by Ben; transcript:')).toBeNull();
+  const scenario = readScenario(join(SCENARIOS_DIR, '132-after-bens-call.yaml'));
+  const calls = [scenario.turns[0]!, scenario.branches[0]!.turns[0]!];
+  for (const turn of calls) {
+    if (!('inboundCall' in turn)) throw new Error('scenario 132 starts with a call Ben answered');
+    expect(turn.inboundCall).toMatch(/^\[Customer\]: .*NG16 1AA.*\n\[Ben\]: .*NG16 1AA/);
+  }
+  const [main, branch] = calls.map((turn) => ('inboundCall' in turn ? turn.inboundCall : ''));
+  expect(main).toMatch(/\[Ben\]: .*Send over some photos/);
+  expect(branch).not.toMatch(/photo|video/i);
+  expect(
+    [...scenario.turns, ...scenario.branches.flatMap((b) => b.turns)].some((t) => 'unsupported' in t),
+  ).toBe(false);
 });
 
 it.each(['119-gas-only', '120-gas-beside-other-work', '127-gas-smell'])(

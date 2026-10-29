@@ -168,12 +168,16 @@ nothing open).
   - `the handyman replies ...`: his message from the app, the turn's `sample`, through the API.
   - `Ben lifts the stop ...`: through the API, naming every address the stop is on.
   - `Ben releases the held question ...`: Ben closes the customer's held card from his queue.
+  - `inbound call answered by Ben; transcript: [Customer]: ...\n[Ben]: ...`: the customer rings the
+    business line, it rings Ben, he presses 1 and the call ends; the recording arrives, the queue
+    copies it and the scripted transcriber hears the transcript, one line per speaker as Deepgram
+    writes it, which wakes the desk's post-call path. Its `expect` is checked against the follow-up.
   - `N days pass`, `N more hours pass`, `N minutes pass`: the clock moves on, then the desk and the
     queue run. Workflows on the durable runtime (the lead agent's nudges) do not run here.
 - **Not playable yet**, and reported as such rather than skipped:
   - a setup this runner cannot build (more than one prior case, a prior case in a state not listed
     above, a channel other than WhatsApp, SMS and the web form): `not_runnable`;
-  - any other event (phone calls today), a turn on another channel, or a note that is not a forward
+  - any other event (other phone calls today), a turn on another channel, or a note that is not a forward
     clock change: the path stops at that turn, the turns before it are reported, and the scenario is
     `incomplete`.
 - **`global_checks`** and **`global_critical`** apply to every turn that got a reply in the desk's own words.

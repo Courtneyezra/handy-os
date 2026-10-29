@@ -192,6 +192,8 @@ export type Turn =
   | { action: (typeof ACTIONS)[number]; note: string | null; expect: Expect }
   /** Time passes with no message: the clock moves on and the desk and queue run. */
   | { advanceMs: number; event: string; note: string | null; expect: Expect }
+  /** A new caller rings, Ben answers, and the recording is transcribed as `inboundCall` reads. */
+  | { inboundCall: string; event: string; note: string | null; expect: Expect }
   /** A business-side event the runner cannot play yet: the path stops here, and says so. */
   | { unsupported: string; note: string | null; expect: Expect };
 
@@ -200,7 +202,7 @@ const UNITS: Record<string, number> = { minute: 60_000, hour: 3_600_000, day: 86
 /** What an `event:` line is, read from its words; null when the runner cannot play it yet. */
 export function readEvent(
   event: string,
-): { action: (typeof ACTIONS)[number] } | { advanceMs: number } | null {
+): { action: (typeof ACTIONS)[number] } | { advanceMs: number } | { inboundCall: string } | null {
   const said: [RegExp, (typeof ACTIONS)[number]][] = [
     [/\bhandyman approves\b.*\blink sent\b/i, 'handyman_approves_quote'],
     [/^web form submitted\b/i, 'web_form_submitted'],
@@ -213,6 +215,9 @@ export function readEvent(
   if (action) return { action };
   const passing = /^(\d+) (?:more )?(minute|hour|day)s? pass/i.exec(event.trim());
   if (passing) return { advanceMs: Number(passing[1]) * UNITS[passing[2]!.toLowerCase()]! };
+  // The transcript as the recording's transcriber writes it: one `[Customer]:` and one `[Ben]:` line.
+  const call = /^inbound call answered by Ben; transcript:\s*(\S[\s\S]*)$/i.exec(event.trim());
+  if (call) return { inboundCall: call[1]!.trim() };
   return null;
 }
 

@@ -601,6 +601,29 @@ it('plays the out-of-hours callback and claimed-job adversarial scenarios', asyn
   expect([0, 1]).toContain(exit);
 }, 180_000);
 
+it('plays a call Ben answered through the call path: the follow-up template, then scoping from the call', async () => {
+  const root = place('after-bens-call');
+  const exit = await conversationsMain(['--fake', '--only', '132'], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: logInto(root),
+  });
+  const { json } = reportIn(root);
+  const [scenario] = json.scenarios;
+  expect(scenario!.paths.map((path) => [path.name, path.error, path.unplayable])).toEqual([
+    ['main', null, null],
+    ['branch from turn 0: photos never came up on the call', null, null],
+  ]);
+  const [main, branch] = scenario!.paths;
+  const passed = (turn: { checks: { check: string; pass: boolean }[] }, check: string) =>
+    turn.checks.find((c) => c.check === check)?.pass;
+  expect(passed(main!.turns[0]!, 'template_sent:post_call_followup_v1')).toBe(true);
+  expect(main!.turns[0]!.replies[0]).toContain('Hi Nick, good to speak just now about');
+  expect(passed(branch!.turns[0]!, 'template_sent:video_request')).toBe(true);
+  expect(scenario!.status).toBe('passed');
+  expect(exit).toBe(0);
+}, 300_000);
+
 it('releases the held question rather than its older call task', async () => {
   const root = place('held-question');
   const exit = await conversationsMain(['--fake', '--only', '155'], {

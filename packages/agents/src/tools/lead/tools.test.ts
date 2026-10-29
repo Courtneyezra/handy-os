@@ -23,6 +23,7 @@ import {
   figuresIn,
   knowledgeFor,
   evidenceAskSpent,
+  mediaAsksIn,
   morningCallInvitation,
   photoAskSpent,
   questionsIn,
@@ -2739,6 +2740,22 @@ describe('the one photo ask', () => {
         ),
       ),
     ).toBe(true);
+  });
+
+  // G1 of the post-call read (29 Oct 2026): the automatic request after Ben's call lands as his
+  // turn, and is the one ask; the lead asked again and waited on a photo that was never coming.
+  it("counts the post-call request in Ben's name as the one ask", () => {
+    const followup =
+      'Hi Nick, good to speak just now about the fence panels. Whenever you get a chance, send over the photos we talked about and we will get your price to you. Just reply to this message.';
+    const messages = thread(
+      ['call', '[Customer]: Two fence panels are down, posts are fine.\n[Ben]: Yes, we can do that.'],
+      ['ben', followup],
+      ['customer', 'No photos sorry, the panels are just flat'],
+    );
+    expect(mediaAsksIn(messages)).toBe(1);
+    expect(photoAskSpent(messages)).toBe(true);
+    // A note from Ben that asks for nothing is not an ask.
+    expect(mediaAsksIn(thread(['ben', 'Good to speak just now, Nick.']))).toBe(0);
   });
 
   // Golden conversation 166's first live run (26 Oct 2026): the posts were asked about in words,

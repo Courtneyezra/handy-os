@@ -42,7 +42,8 @@
                 "what.*(?:name|postcode)",
                 "which job",
                 "just to check",
-                "good to speak just now"
+                "good to speak just now",
+                "(?:send|share).*(?:video|photo)"
               ],
               "notDoubleSent": true
             }
