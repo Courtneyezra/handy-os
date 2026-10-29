@@ -1602,7 +1602,18 @@ export class Desk implements DeskLike {
       // sent once while it is open; the suppression below must also apply under anger or distress.
       const lastOut = file.turns.findLast((t) => t.direction === 'outbound');
       const benWriting = !!lastOut?.approver?.startsWith('party:');
-      this.holdFor(file, 'router_escalation', `router_escalation: ${why}`, { turn, onTop: true });
+      this.holdFor(file, 'router_escalation', `router_escalation: ${why}`, {
+        turn,
+        onTop: true,
+        ...(ctx.escalation.includes('complaint')
+          ? {
+              exception:
+                refundMatch(turn.body) && !statedComplaintMatch(turn.body)
+                  ? ('refund' as const)
+                  : ('complaint' as const),
+            }
+          : {}),
+      });
       // A safety emergency gets its fixed safety line in place of the acknowledgement (ruling 256). A
       // refund gets Ben's refund line, and a complaint his complaint line (answer 21).
       const emergency = safetyEmergencyIn(turn.body);
@@ -1631,8 +1642,13 @@ export class Desk implements DeskLike {
           `to Ben first: ${why}; ${benWriting ? 'Ben is writing to them himself' : "Ben's line already went while his item is open"}`,
           'hold',
         );
-      if (!emergency && turn.unopened?.includes('voice note'))
-        ctx.voiceNoteLine = await this.line('voice_note_unavailable');
+      if (
+        !emergency &&
+        (turn.unopened?.length || ((turn.mediaFailed ?? 0) > 0 && !turn.media.some((media) => media.path)))
+      )
+        ctx.voiceNoteLine = await this.line(
+          turn.unopened?.includes('voice note') ? 'voice_note_unavailable' : 'customer_media_unavailable',
+        );
       return this.offerLineAlone(
         file,
         party,

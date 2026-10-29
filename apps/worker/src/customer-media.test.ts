@@ -484,11 +484,13 @@ it.each([
     const held = await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, received.partyId));
     if (exception === 'refund') {
       expect(held!.file.held.some((item) => item.exception === 'refund')).toBe(true);
-      expect(
-        (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
-          (item) => item.reason === 'refund' && item.conversationId === held!.conversationId,
-        ),
-      ).toBe(true);
+      expect(await withBusiness(t.db, seeded.first, listOpenExceptions)).toContainEqual(
+        expect.objectContaining({
+          kind: 'refund',
+          jobId: held!.jobId,
+          context: { amountPence: 5_000 },
+        }),
+      );
     } else {
       expect(notify).toHaveBeenCalledWith(
         expect.objectContaining({ kind: 'regulated_work', lineSent: true }),

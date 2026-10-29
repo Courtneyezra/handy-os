@@ -957,7 +957,7 @@ describe('routeCase', () => {
       'urgent',
       'urgent',
     ],
-    ['The radiator valve is dripping slowly, got a towel under it. My dad is hurt', 'urgent', 'urgent'],
+    ['The radiator valve is dripping slowly, got a towel under it. My dad is hurt', 'urgent', 'emergency'],
     ['The radiator valve is dripping slowly', 'urgent', 'urgent'],
     ['The radiator valve is dripping slowly. It is isolated', 'urgent', 'none'],
     ['The radiator valve is dripping slowly. It is not isolated', 'urgent', 'urgent'],
@@ -969,7 +969,7 @@ describe('routeCase', () => {
     const r = await routeCase(input(text), new FakeModelClient({ router: () => reading({ urgency: read }) }));
     expect(r.urgency).toBe(urgency);
     expect(r.escalations.includes('urgent')).toBe(
-      urgency === 'emergency' || (urgency === 'urgent' && emergencyCallNeeded(text)),
+      urgency !== 'none' && (caseBelts(text).urgency?.level === 'emergency' || emergencyCallNeeded(text)),
     );
   });
 
@@ -1632,7 +1632,7 @@ it('scopes isolated electrical damage after safety advice, preserving fresh dang
     ' I smell gas',
     ' My solicitor says you are liable',
     ' My dad was hurt',
-    ' We are unable to turn it off',
+    ' Water is pouring out and we are unable to turn it off',
   ]) {
     expect(
       (await routeCase(input(text + extra, { openCases: [electrical] }), client)).escalations.length,

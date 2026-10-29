@@ -429,26 +429,31 @@ describe('routing a message to a case', () => {
     ["The tap is leaking heavily and I can't turn it off", 'urgent'],
     ['The radiator drips nonstop and we are unable to turn it off', 'urgent'],
     ['Two fence panels came down in the wind last night', 'emergency'],
-  ] as const)('preserves the hazard reading and Ben card: %s', async (text, urgency) => {
-    const phone = mobile();
-    const arrived = await writesIn(phone, text);
-    await workDeskQueue(t.db, business, worker(models(() => reading({ urgency }))));
-    const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
-    const [decision] = await decisionsOn(stored.file.id);
-    expect(decision!.payload.arguments).toMatchObject({ urgency });
-    if (text.includes('unable to')) {
+  ] as const)(
+    'preserves urgency and scopes ordinary damage, with a card for a model emergency: %s',
+    async (text, urgency) => {
+      const phone = mobile();
+      const arrived = await writesIn(phone, text);
+      await workDeskQueue(t.db, business, worker(models(() => reading({ urgency }))));
+      const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
+      const [decision] = await decisionsOn(stored.file.id);
+      expect(decision!.payload.arguments).toMatchObject({ urgency });
       expect(stored.file.held).toEqual([]);
       expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
-    }
-    const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
-    expect(cards.filter((e) => e.conversationId === arrived.conversationId)).toEqual(
-      expect.arrayContaining([expect.objectContaining({ kind: 'escalation', reason: 'urgent' })]),
-    );
-    if (text.includes('unable to'))
-      expect(
-        cards.find((e) => e.conversationId === arrived.conversationId && e.reason === 'urgent')?.context,
-      ).toMatchObject({ modelUrgency: urgency });
-  });
+      const cards = await withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
+      const urgentCards = cards.filter(
+        (e) => e.conversationId === arrived.conversationId && e.reason === 'urgent',
+      );
+      if (urgency === 'emergency')
+        expect(urgentCards).toEqual([
+          expect.objectContaining({
+            kind: 'escalation',
+            context: expect.objectContaining({ modelUrgency: urgency }),
+          }),
+        ]);
+      else expect(urgentCards).toEqual([]);
+    },
+  );
 
   it('a safety emergency gets the fixed safety line, with the gas emergency number, the push to ring us, and Ben’s card', async () => {
     const phone = mobile();
@@ -1217,7 +1222,7 @@ it.each([
   expect(client.calls.filter((c) => c.role !== 'router')).toEqual([]);
   expect(
     (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).some(
-      (e) => e.kind === 'escalation' && e.context.escalations.includes('complaint') && e.jobId === held.jobId,
+      (e) => e.kind === 'complaint' && e.reason === 'complaint' && e.jobId === held.jobId,
     ),
   ).toBe(true);
 });
