@@ -1551,6 +1551,82 @@ describe('the lead agent on the desk', () => {
     expect(file.held).toEqual([]);
   });
 
+  it.each([
+    ['Your man damaged my wall', 'complaint'],
+    ['I want a refund', 'complaint'],
+    ['I will take you to court', 'legal'],
+  ] as const)('still pauses scoping for %s', async (text, reason) => {
+    const { door } = leadDoor([]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = { ...first.turn, id: `stop-${reason}`, body: text };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, {
+      escalation: [reason, 'low_confidence'],
+    });
+    expect(result.decision).toBe('hold');
+    expect(result.delivered).toBe(true);
+    expect(first.file.held.some((item) => item.reason.startsWith('router_escalation:'))).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).not.toContain('?');
+  });
+
+  it('answers a low-confidence first enquiry with clarification and a non-stopping card', async () => {
+    const { door } = leadDoor([
+      { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
+      final(),
+      {
+        tools: [{ name: 'send_message', input: { text: 'What needs fixing on the gate?', template: null } }],
+      },
+      final(),
+    ]);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = { ...first.turn, id: 'low-enquiry', body: 'Can you fix a gate?' };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['low_confidence'] });
+    expect(result.delivered).toBe(true);
+    expect(door.gate.sent.at(-1)!.body).toContain('What needs fixing');
+    expect(first.file.held.some((item) => item.reason === 'router_notice: low_confidence')).toBe(true);
+    expect(result.decision).not.toBe('hold');
+  });
+
+  it('declines asbestos beside a shelf job, continues scoping and tells Ben without pausing', async () => {
+    const { door } = leadDoor(
+      [
+        { tools: [{ name: 'send_message', input: { text: 'Hi, how can we help?', template: null } }] },
+        final(),
+        { tools: [{ name: 'send_message', input: { text: 'How long is the shelf?', template: null } }] },
+        final(),
+      ],
+      {},
+      () => false,
+      {
+        models: {
+          router: () =>
+            routerReading({
+              intent: 'regulated_work',
+              exception: 'regulated',
+              asks: [
+                { intent: 'regulated_work', words: 'remove asbestos' },
+                { intent: 'quote_request', words: 'put up a shelf' },
+              ],
+            }),
+        },
+      },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = {
+      ...first.turn,
+      id: 'asbestos-shelf',
+      body: 'Can you remove asbestos and put up a shelf?',
+    };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['safety'] });
+    expect(result.delivered).toBe(true);
+    expect(result.decision).not.toBe('hold');
+    expect(door.gate.sent.at(-1)!.body).toContain('How long is the shelf?');
+    expect(door.gate.sent.at(-1)!.body).toContain("We don't do asbestos work");
+    expect(door.notices.some((notice) => notice.match === 'asbestos' && notice.lineSent)).toBe(true);
+  });
+
   it('scopes ordinary work beside gas read as safety through the lead, the gas line after it', async () => {
     const { door } = leadDoor(
       [

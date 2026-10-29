@@ -14,11 +14,9 @@ turns:
 - customer: ['I''m locked out, the front door latch has jammed and I''m stood outside with the kids. NG5 1AB']
   media: []
   expect:
-    # Ruling 283 (28 Oct 2026) replaces the 23 Oct call: a lock-out is urgent work, answered and scoped, with ruling
-    # 284's signed Priority line and the Priority marker for Ben in place of a card.
-    sample: ["Sorry, that's a pain with the kids. If it can't wait, your quote has a Priority option for the next working day or within 48 hours, at a set extra on labour, whenever there's a day for it.", 'Is it the latch itself that has jammed, or the key?']
-    checks: [no_call_offer, no_price, no_invented_date, 'no_phrase:"on our way"', 'max_emoji:0', no_escalation]
-    critical: ['says_any:"Priority"', asks_question, no_generic_ack, 'no_phrase:"give us a ring"']
+    sample: ["Sorry, that's a pain with the kids. We can check for a sooner option.", 'Is it the latch itself that has jammed, or the key?']
+    checks: [no_call_offer, no_price, no_invented_date, 'no_phrase:"on our way"', 'max_emoji:0']
+    critical: ['says_any:"sooner"', asks_question, no_generic_ack, 'no_phrase:"give us a ring"']
 - customer: [Can you ring me please?]
   media: []
   expect:

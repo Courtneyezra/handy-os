@@ -8,9 +8,9 @@ Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** Our only toilet won't flush, the handle just spins. NG2 6AB, 3 kids in the house!
 > Sorry, that's no fun with the kids at home. We can sort that for you.
-> If it can't wait, your quote has a Priority option for the next working day or within 48 hours, at a set extra on labour, whenever there's a day for it.
+> We can check for a sooner option.
 
-Checks: the only toilet is urgent work, not an emergency (ruling 283): answered with the signed Priority line (ruling 284; the priority entry approved); not the generic acknowledgement; never pushed to ring us; no card for Ben; no call offer; no price that is not on the quote; no date it has not been given; no emoji.
+Checks: the only toilet is urgent work, not an emergency (ruling 283): answered without promising Priority capacity from a KB entry alone; not the generic acknowledgement; never pushed to ring us; a non-stopping card for the urgency; no call offer; no price that is not on the quote; no date it has not been given; no emoji.
 
 **Customer:** Can't talk, at work. Can you just come?
 > No problem.

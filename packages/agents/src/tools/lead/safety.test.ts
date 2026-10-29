@@ -46,6 +46,12 @@ describe('a safety emergency in the customer’s words', () => {
     // Ruling 285: someone hurt.
     ['My son cut his hand on the broken glass in the back door, it needs boarding up', 'injury'],
     ['My husband fell off the ladder and hurt his back', 'injury'],
+    ["The wall isn't going to fall but is leaning on the house", 'structural'],
+    ["The wall isn't leaning on the house but could collapse", 'structural'],
+    ["The wall isn't going to fall but might collapse and is leaning on the house", 'structural'],
+    ["The leak won't stop and it's spreading across the floor", 'water'],
+    ["The leak can't stop and it's spreading across the floor", 'water'],
+
     ["The fence isn't damaged but the tree could fall", 'structural'],
     ["I don't know what to do, the tree is leaning on the house", 'structural'],
     ["The fence isn't going to fall but the wall might collapse", 'structural'],
@@ -79,6 +85,10 @@ describe('a safety emergency in the customer’s words', () => {
     'The stopcock will not turn, can you replace it?',
     'The radiators need bleeding, the top is cold',
     'The fence blew over last night but no one got hurt',
+    'The leak will not stop dripping',
+    'The leak cannot stop running',
+    "The leak won't stop trickling",
+
     "The fence isn't going to fall, it just needs a panel replacing",
     'The tree is not leaning on the house',
     'There is no burst pipe',

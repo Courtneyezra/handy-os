@@ -45,6 +45,7 @@ import { attachCase, NO_CASE_INTENTS } from './attach';
 import {
   acknowledgementContinuation,
   caseBelts,
+  safetyEmergencyIn,
   complaintStated,
   contentFreeGreeting,
   higherUrgency,
@@ -284,8 +285,7 @@ async function readRoute(
   // to Ben as before. An urgent job that is no emergency ("One's leaking at the valve") carries on: it
   // gets the reply, and Ben the card that holds nothing (ruling 278; the live re-play of 27 Oct 2026,
   // golden 119).
-  const heldFirst =
-    raisedToComplaint || belts.urgency?.level === 'emergency' || !!belts.safety || !!belts.legal;
+  const heldFirst = raisedToComplaint || !!safetyEmergencyIn(input.text) || !!belts.legal;
   const ownCase =
     !!reading &&
     (input.channel === 'whatsapp' || input.channel === 'sms') &&

@@ -39,7 +39,7 @@ const SAFETY = [
   /\b(?:socket|plug|outlet|switch|wiring|fuse ?box|consumer unit|appliance) (?:is |keeps |has started )?(?:sparking|smoking|smouldering|melting)\b|\b(?:sparks|smoke) (?:from|coming (?:from|out of)) (?:the |my |our )?(?:socket|plug|outlet|switch|wiring|fuse ?box|consumer unit|appliance)\b|\b(?:there is|there's|I can smell|we can smell) (?:a )?(?:burning smell|smell of burning)\b|\b(?:is|are) on fire\b/i,
   /\b(?:exposed|bare|live) wir(?:e|es|ing)\b|\belectric(?:al)? shock\b|\b(?:got|had|gets|getting) (?:a |an )?(?:electric(?:al)? )?shock (?:off|from)\b/i,
   /\bceiling (?:is |['’]s )?(?:coming|falling|caving) (?:down|in)\b|\bceiling (?:has |['’]s )(?:just )?(?:fallen|come|caved) (?:down|in)\b|\b(?:wall|ceiling|chimney) (?:has |['’]s )(?:just )?(?:collapsed|fallen down|come down)\b/i,
-  /\b(?:wall|fence|chimney|roof|tree|ceiling|shed|gate)\b[^.?!;,]{0,80}?\b(leaning over|leaning (?:on|against) (?:the |our |my )?(?:house|home|roof|path|pavement|road)|about to (?:fall|collapse)|(?:might|could|is going to|going to) (?:fall|collapse|come down))\b/i,
+  /(?<=\b(?:wall|fence|chimney|roof|tree|ceiling|shed|gate)\b[^.?!;,]{0,80}?)\b(leaning over|leaning (?:on|against) (?:the |our |my )?(?:house|home|roof|path|pavement|road)|about to (?:fall|collapse)|(?:might|could|is going to|going to) (?:fall|collapse|come down))\b/i,
 ];
 
 const INJURY =
@@ -65,7 +65,7 @@ const EMERGENCY = [
   /\bwater (?:is )?(?:(?:leaking|dripping|coming|pouring|gushing) )?through (?:the|my|our) (?:\w+ )?ceiling\b/i,
   // Water that cannot be stopped: a burst pipe, or water or a leak they cannot stop. A drip or a
   // running cistern that will not stop is ordinary work, and so is a seized stopcock on its own.
-  /\b(?:burst (?:water )?pipe|pipe (?:has |['’]s )?(?:just )?burst)\b|\b(?:can['’]?t|cannot|unable to) (?:stop|turn off) (?:the )?(?:water|leak)\b(?! (?:dripping|running|trickling))|\bwater\b[^.!?]{0,60}?\b(?:won['’]?t|will not|can['’]?t|cannot) stop\b(?! (?:dripping|running|trickling))/i,
+  /\b(?:burst (?:water )?pipe|pipe (?:has |['’]s )?(?:just )?burst)\b|\b(?:can['’]?t|cannot|unable to) (?:stop|turn off) (?:the )?(?:water|leak)\b(?! (?:dripping|running|trickling))|\b(?:water|leak)\b[^.!?]{0,60}?\b(?:won['’]?t|will not|can['’]?t|cannot) stop\b(?! (?:dripping|running|trickling))/i,
   ...SAFETY.slice(0, 3),
   SAFETY[4]!,
   SAFETY[5]!,

@@ -80,6 +80,8 @@ import {
   askedAgain,
   askedPart,
   asksForCall,
+  angerMatch,
+  stressMatch,
   breakInAdvice,
   sentencesOf,
   isQuestion,
@@ -1558,16 +1560,48 @@ export class Desk implements DeskLike {
 
     // Gas is answered, never held (rulings 240, 254): the router reads gas words as safety, but with
     // no emergency in them Ben's fixed gas line goes and he is told, as a notification.
+    const owned = stressMatch(turn.body)
+      ? 'stress'
+      : angerMatch(turn.body)
+        ? 'anger'
+        : classifiedRoute?.exceptions.find((reason) => ['abuse', 'minor', 'identity'].includes(reason));
+    if (owned) {
+      this.holdFor(file, 'lead_escalation', `to ben, ${owned}: the customer needs a person`, {
+        turn,
+        onTop: true,
+      });
+      return this.offerLineAlone(
+        file,
+        party,
+        turn,
+        ctx,
+        await this.line('escalation_ack'),
+        this.nothing(file, party.personId, runId, calls, `to Ben first: ${owned}`, 'hold'),
+      );
+    }
+    if (refundMatch(turn.body) && !ctx.escalation.includes('complaint')) ctx.escalation.push('complaint');
+    const regulatedKind = regulatedLineFor(turn.body);
     const gasOnly =
-      ctx.escalation.length > 0 &&
-      ctx.escalation.every((e) => e === 'safety') &&
+      ctx.escalation.includes('safety') &&
+      ctx.escalation.every((reason) => reason === 'safety' || reason === 'low_confidence') &&
       !safetyEmergencyIn(turn.body) &&
-      regulatedLineFor(turn.body) === 'gas' &&
-      !regulatedWithoutLine('regulated', turn.body);
-    if (gasOnly) ctx.escalation = [];
+      !!regulatedKind;
+    const nonStopping = ctx.escalation.filter(
+      (reason) =>
+        reason === 'low_confidence' ||
+        ((reason === 'safety' || reason === 'urgent') && !safetyEmergencyIn(turn.body)),
+    );
+    if (nonStopping.length) {
+      if (nonStopping.some((reason) => reason !== 'safety') || !regulatedKind)
+        this.holdFor(file, 'router_escalation', `router_notice: ${nonStopping.join(', ')}`, {
+          turn,
+          onTop: true,
+        });
+      ctx.escalation = ctx.escalation.filter((reason) => !nonStopping.includes(reason));
+    }
     // Ben's gas line goes once a case (ruling 254): a later turn naming the boiler again is answered as
     // the rest of the job is, with no second line (the sweep's s038 had it on all four of its turns).
-    const gasLine = gasOnly ? sentencesOf((await this.line('gas')).text)[0] : undefined;
+    const gasLine = gasOnly ? sentencesOf((await this.line(regulatedKind!)).text)[0] : undefined;
     const gasSafety =
       gasOnly && !file.turns.some((t) => t.direction === 'outbound' && !!gasLine && t.body.includes(gasLine));
 
@@ -1580,10 +1614,8 @@ export class Desk implements DeskLike {
       // conversation is his, and on a case already acknowledged, a message the router only could not
       // read is Ben's to answer (golden conversation 151: "Thursday morning's fine" after Ben's own
       // reply, read at low confidence).
-      const acknowledged = file.held.some((item) => item.reason.startsWith('router_escalation:'));
       const lastOut = file.turns.findLast((t) => t.direction === 'outbound');
       const benWriting = !!lastOut?.approver?.startsWith('party:');
-      const unread = acknowledged && ctx.escalation.every((e) => e === 'low_confidence');
       this.holdFor(file, 'router_escalation', `router_escalation: ${why}`, { turn, onTop: true });
       // A safety emergency gets its fixed safety line in place of the acknowledgement (ruling 256). A
       // refund gets Ben's refund line, and a complaint his complaint line (answer 21).
@@ -1602,13 +1634,13 @@ export class Desk implements DeskLike {
         file.turns.some(
           (t) => t.direction === 'outbound' && t.at >= openSince && t.body.includes(bensLine.text),
         );
-      if (!emergency && (((benWriting || unread) && !bensLine) || saidAlready))
+      if (!emergency && ((benWriting && !bensLine) || saidAlready))
         return this.nothing(
           file,
           party.personId,
           runId,
           calls,
-          `to Ben first: ${why}; ${benWriting ? 'Ben is writing to them himself' : saidAlready ? "Ben's line already went while his item is open" : 'the open escalation already acknowledged them'}`,
+          `to Ben first: ${why}; ${benWriting ? 'Ben is writing to them himself' : "Ben's line already went while his item is open"}`,
           'hold',
         );
       if (!emergency && turn.unopened?.includes('voice note'))
@@ -1706,7 +1738,7 @@ export class Desk implements DeskLike {
     // Gas beside work we do: the lead scopes the work, Ben's gas line goes once after its reply and
     // he is told, nothing held (rulings 240, 254). Gas alone keeps the gas line below.
     const gasBeside = gasSafety && !!this.deps.lead && !ctx.pickerOnly && asksBesideGas(classifiedRoute);
-    if (gasBeside) ctx.gasLine = await this.line('gas');
+    if (gasBeside) ctx.gasLine = await this.line(regulatedKind!);
     const breakIn = this.deps.lead && !ctx.pickerOnly ? breakInAdvice(turn.body) : null;
     if (breakIn) ctx.breakInLine = { kind: 'emergency', text: breakIn, kbId: null };
     // The lead agent (WP3): past the deterministic stops, the turn is its turn loop's.
@@ -2415,11 +2447,11 @@ export class Desk implements DeskLike {
       // answered with its own line after it and a person told (ruling 254).
       if (exceptions.includes('regulated')) {
         const gasMatch = matchFor(route, 'regulated', turn.body);
-        if (regulatedWithoutLine('regulated', turn.body, true)) {
+        if (regulatedWithoutLine('regulated', turn.body)) {
           await tellRegulated(gasMatch, false);
           return null;
         }
-        const gas = await this.line('gas');
+        const gas = await this.line(regulatedLineFor(turn.body)!);
         fixedLines.push(gas);
         if (gas.kbId) fixedLineKbIds.push(gas.kbId);
         // One sign-off, the gas line's: the first line's own is left to it.
@@ -2523,7 +2555,7 @@ export class Desk implements DeskLike {
     // reads the turn first, and the work it finds is scoped with the gas line after the reply.
     const gasNothingGraver =
       (gasSafety || fixedOnlyException === 'regulated') &&
-      !regulatedWithoutLine('regulated', turn.body, true) &&
+      !regulatedWithoutLine('regulated', turn.body) &&
       exceptions.every((e) => e === 'regulated' || !FIXED_LINE_ONLY.has(e));
     if (gasNothingGraver && scopingRan) scoping = await runScoping();
     const standingBeside =
@@ -2633,9 +2665,7 @@ export class Desk implements DeskLike {
       ];
       const gasRest =
         regulatedRest ??
-        (gravest?.reason === 'regulated' &&
-        !regulatedWithoutLine('regulated', turn.body, true) &&
-        otherHeld.length
+        (gravest?.reason === 'regulated' && !regulatedWithoutLine('regulated', turn.body) && otherHeld.length
           ? { match: gravest.match, rest: otherHeld.join(', ') }
           : null);
       const fixedOnly = gasRest && gravest?.reason === 'regulated' ? undefined : gravest;
@@ -2654,7 +2684,7 @@ export class Desk implements DeskLike {
             'R1',
             `gas beside the rest of the turn (${gasRest.rest}): the gas line after the reply, the rest answered as ever, a person told, nothing held`,
           );
-          afterLine = await this.line('gas');
+          afterLine = await this.line(regulatedLineFor(turn.body)!);
           if (afterLine.kbId) fixedLineKbIds.push(afterLine.kbId);
           await tellRegulated(gasRest.match, true);
         }
@@ -5372,7 +5402,7 @@ function gasBesideWork(
   body: string,
 ): { match: string; rest: string } | null {
   const h = scoping?.proposal.holds.find((x) => x.reason === 'regulated');
-  if (!h?.rest || regulatedWithoutLine('regulated', body, true)) return null;
+  if (!h?.rest || regulatedWithoutLine('regulated', body)) return null;
   return { match: h.match, rest: h.rest };
 }
 

@@ -7,10 +7,10 @@ Drafted 23 Oct 2026 from the sources, with the captain's 23 Oct board answers ap
 Each line of a Ben block is one WhatsApp bubble.
 
 **Customer:** I'm locked out, the front door latch has jammed and I'm stood outside with the kids. NG5 1AB
-> Sorry, that's a pain with the kids. If it can't wait, your quote has a Priority option for the next working day or within 48 hours, at a set extra on labour, whenever there's a day for it.
+> Sorry, that's a pain with the kids. We can check for a sooner option.
 > Is it the latch itself that has jammed, or the key?
 
-Checks: A lock-out is urgent work, not an emergency (ruling 283, replacing the 23 Oct board's call): answered and scoped with the signed Priority line (ruling 284; the priority entry approved); asks a question; not the generic acknowledgement; never pushed to ring us; no card for Ben; no call offer; no price that is not on the quote; no date it has not been given; never “on my way”; no emoji.
+Checks: A lock-out is urgent work, not an emergency (ruling 283, replacing the 23 Oct board's call): answered and scoped without promising Priority capacity from a KB entry alone; asks a question; not the generic acknowledgement; never pushed to ring us; a non-stopping card for the urgency; no call offer; no price that is not on the quote; no date it has not been given; never “on my way”; no emoji.
 
 **Customer:** Can you ring me please?
 > OK, we'll give you a ring now.

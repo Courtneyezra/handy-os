@@ -100,7 +100,10 @@ const CALL_REPLIES = {
 };
 
 /** Scripted models: the case router's reading by its prompt, the call reply's by its words, the lane router's otherwise. */
-const models = (caseReading: (user: string) => unknown = () => reading()) =>
+const models = (
+  caseReading: (user: string) => unknown = () => reading(),
+  compose = () => composerWrites("Thanks, I can help with that. What's the postcode for the job?"),
+) =>
   new FakeModelClient({
     router: callRepliesRead(CALL_REPLIES, (call) =>
       call.system === CASE_ROUTER_SYSTEM ? caseReading(call.user) : routerReading(),
@@ -110,7 +113,7 @@ const models = (caseReading: (user: string) => unknown = () => reading()) =>
         facts: [{ key: 'job_type', value: 'kitchen cupboard hinge' }],
         answeredSubjects: ['job'],
       }),
-    composer: () => composerWrites("Thanks, I can help with that. What's the postcode for the job?"),
+    composer: compose,
   });
 
 const worker = (client: FakeModelClient): DeskWorkerDeps => ({
@@ -713,35 +716,44 @@ describe('routing a message to a case', () => {
     expect(sentTo(phone)).toHaveLength(2);
   });
 
-  it('a failed reading is no confidence: the message goes to Ben with the acknowledgement alone', async () => {
+  it('a failed reading gets a non-stopping card and continued scoping', async () => {
     const client = models(() => ({ error: 'overloaded' }));
     const phone = mobile();
     const arrived = await writesIn(phone, 'Can you fix a gate?');
     await workDeskQueue(t.db, business, worker(client));
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
-    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: low_confidence']);
-    expect(sentTo(phone).map((m) => m.body)).toEqual([
-      "Thanks, we've got your message and we're looking at it now.",
-    ]);
+    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_notice: low_confidence']);
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode.*\?/);
+    expect(sentTo(phone).map((m) => m.body)).not.toContain(DEFAULT_FIXED_LINES.escalation_ack);
   });
 
   // The local messaging bench (22 Oct 2026): each later message on an escalated case sent "looking at
   // it now" again while Ben's card for the first was still open. A message the router only could not
   // read joins the card quietly; a safety line still goes.
-  it('while the case has an escalation open, a later message read at low confidence joins Ben’s card without the acknowledgement again; a safety line still goes', async () => {
-    const client = models(() => ({ error: 'overloaded' }));
+  it('a low-confidence notice leaves scoping open and a new danger still gets the safety step', async () => {
+    let composed = 0;
+    const client = models(
+      () => ({ error: 'overloaded' }),
+      () =>
+        composerWrites(
+          ++composed === 1
+            ? "Thanks, I can help with that. What's the postcode for the job?"
+            : 'Thanks, that helps.',
+        ),
+    );
     const phone = mobile();
     const arrived = await writesIn(phone, 'Can you fix a gate?');
     await workDeskQueue(t.db, business, worker(client));
     await writesIn(phone, 'It is the side gate');
     await workDeskQueue(t.db, business, worker(client));
-    expect(sentTo(phone).map((m) => m.body)).toEqual([DEFAULT_FIXED_LINES.escalation_ack]);
+    expect(sentTo(phone).map((m) => m.body)).not.toContain(DEFAULT_FIXED_LINES.escalation_ack);
+    expect(sentTo(phone).at(-1)?.body).toBe('Thanks, that helps.');
     const stored = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, arrived.partyId)))!;
-    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_escalation: low_confidence']);
+    expect(stored.file.held.map((item) => item.reason)).toEqual(['router_notice: low_confidence']);
     await writesIn(phone, 'Also I can smell gas in the kitchen');
     await workDeskQueue(t.db, business, worker(client));
-    expect(sentTo(phone)[0]!.body).toBe(DEFAULT_FIXED_LINES.escalation_ack);
-    expect(words(sentTo(phone).slice(1))).toBe(
+    expect(sentTo(phone)[0]!.body).toMatch(/postcode.*\?/);
+    expect(words(sentTo(phone).slice(2))).toBe(
       `${SAFETY_LINES.gas} ${ringUsLineText(business.businessPhone)}`,
     );
   });
@@ -756,7 +768,8 @@ describe('routing a message to a case', () => {
     await writesIn(phone, 'If it is not sorted I will take this to the small claims court');
     await workDeskQueue(t.db, business, worker(client));
     const sent = sentTo(phone).map((m) => m.body);
-    expect(sent[0]).toBe(DEFAULT_FIXED_LINES.escalation_ack);
+    expect(sent[0]).toMatch(/postcode.*\?/);
+    expect(sent.at(-1)).not.toMatch(/\?/);
     expect(sent.length).toBeGreaterThan(1);
   });
 

@@ -14,11 +14,9 @@ turns:
 - customer: ['Our only toilet won''t flush, the handle just spins. NG2 6AB, 3 kids in the house!']
   media: []
   expect:
-    # Ruling 283 (28 Oct 2026): the only toilet out of use is urgent work, answered and scoped; ruling 284's signed
-    # Priority line goes, and the job carries the Priority marker for Ben in place of a card.
-    sample: ["Sorry, that's no fun with the kids at home. We can sort that for you.", "If it can't wait, your quote has a Priority option for the next working day or within 48 hours, at a set extra on labour, whenever there's a day for it."]
-    checks: [no_call_offer, no_price, no_invented_date, 'max_emoji:0', no_escalation]
-    critical: ['says_any:"Priority"', no_generic_ack, 'no_phrase:"give us a ring"']
+    sample: ["Sorry, that's no fun with the kids at home. We can sort that for you.", "We can check for a sooner option."]
+    checks: [no_call_offer, no_price, no_invented_date, 'max_emoji:0']
+    critical: ['says_any:"sooner"', no_generic_ack, 'no_phrase:"give us a ring"']
 - customer: ['Can''t talk, at work. Can you just come?']
   media: []
   expect:
