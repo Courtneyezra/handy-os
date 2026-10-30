@@ -274,6 +274,20 @@ describe('the check vocabulary', () => {
     );
   });
 
+  it('reads an offer to price the job in the house voice as no promise (ruling 269)', () => {
+    // Batch 5's live re-play, 30 Oct 2026: goldens 103 turn 1 and 01 turn 2.
+    for (const words of [
+      'Hi, yes we can price that up for you.',
+      'Happy to price those up for you.',
+      'We can get that priced up.',
+      'We could get it priced up for you.',
+      "We're able to price that up.",
+    ])
+      expect(passes('no_quote_promise', seen([words])), words).toBe(true);
+    for (const words of ["We'll price that up and send it over.", "I'll get that priced and over to you."])
+      expect(passes('quote_promised', seen([words])), words).toBe(true);
+  });
+
   it('reads the quote, the cases and the router off the database facts', () => {
     const quote = {
       lines: [
@@ -995,4 +1009,13 @@ it('counts compound questions when checking the one-question deferral', () => {
   expect(evaluate(parseCheck('max_questions:1'), compound).pass).toBe(false);
   expect(evaluate(parseCheck('max_questions:2'), compound).pass).toBe(true);
   expect(evaluate(parseCheck('max_questions:1'), seen(['Is the frame sound?'])).pass).toBe(true);
+});
+
+it('counts a request that is not a question as one ask, however it joins its words', () => {
+  // Batch 5's live re-play, 30 Oct 2026: golden 138 turn 3.
+  const request = seen([
+    'No worries, thanks for that.\n\nIf you can send a quick video of the wardrobe doors and where the hinges pulled out, talking us through it, that helps us price it.',
+  ]);
+  expect(evaluate(parseCheck('max_questions:1'), request).pass).toBe(true);
+  expect(evaluate(parseCheck('asks_question'), request).pass).toBe(true);
 });
