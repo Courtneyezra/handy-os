@@ -626,7 +626,7 @@ describe('the lead turn loop', () => {
       },
     });
     expect(renderCase(scoped, 'inbound', configFor('chat_scoping'))).toMatch(
-      /Scoping still needs: nothing the gate asks for\. Before the postcode, ask once about the hidden thing .*isolation valve/,
+      /Scoping still needs: nothing the gate asks for\. Before the postcode, ask once about the hidden detail the price turns on, unless their latest message already says it: isolation_valve \(Whether there is a working isolation valve/,
     );
   });
 
@@ -744,7 +744,9 @@ it.each([null, 'legacy_category', ...GATE_TAXONOMY.categories.map((c) => c.id)])
       if (category && category !== 'legacy_category' && entry.id !== category) continue;
       for (const field of entry.fields) {
         expect(message).toContain(
-          `- ${field.key}: ${field.label}; evidence ${field.evidence}; minimum confidence ${field.minConfidence}`,
+          field.optional
+            ? `- ${field.key}: ${field.label}; evidence ${field.evidence}; optional: a hidden price detail`
+            : `- ${field.key}: ${field.label}; evidence ${field.evidence}; minimum confidence ${field.minConfidence}`,
         );
       }
     }

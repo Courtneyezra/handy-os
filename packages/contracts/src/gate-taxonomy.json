@@ -1,7 +1,7 @@
 {
-  "version": 6,
+  "version": 7,
   "status": "draft",
-  "note": "DRAFT for Ben to confirm (PRD.md section 11). Every field, evidence type and threshold here is the WP4 starting assumption, not Ben's answer. odd_jobs holds several small jobs for one visit and everyday work no other category names. Version 4 scopes each listed job against its own kind of work (job_match, list_fields) and adds painting, curtain poles and door fitting; version 5 asks the details of a listed job no kind matches (other_job_fields); version 6 adds the bib tap, and every listed field also takes other and not_known (GATE_OPEN_VALUES). A change bumps version and runs the gate suite.",
+  "note": "DRAFT for Ben to confirm (PRD.md section 11): every field, evidence type and threshold is the WP4 starting assumption. odd_jobs holds several small jobs for one visit and everyday work no other category names. Version 4 scopes each listed job against its own kind of work; version 5 asks the details of a listed job no kind matches; version 6 adds the bib tap and other and not_known on every listed field; version 7 adds each job's hidden price detail as an optional field, asked once and never holding the quote. A change bumps version and runs the gate suite.",
   "question_budget": 5,
   "reopen_impacts": ["high"],
   "reopen_min_confidence": 0.7,
@@ -32,6 +32,14 @@
           "label": "Clear access under the sink",
           "evidence": "answer",
           "min_confidence": 0.7
+        },
+        {
+          "key": "isolation_valve",
+          "label": "Whether there is a working isolation valve to turn the water off",
+          "evidence": "answer",
+          "min_confidence": 0.7,
+          "optional": true,
+          "ask_match": "\\bisolat\\w*|\\bvalves?\\b|\\bstop ?(?:tap|cock)\\b|turn (?:the )?water off"
         }
       ]
     },
@@ -172,6 +180,14 @@
           "evidence": "answer",
           "min_confidence": 0.7,
           "values": ["sticking", "hinge", "handle", "lock"]
+        },
+        {
+          "key": "fire_door",
+          "label": "Whether it is a fire door",
+          "evidence": "answer",
+          "min_confidence": 0.7,
+          "optional": true,
+          "ask_match": "\\bfire[- ]?(?:door|rated|check)\\b|\\bself[- ]?clos\\w*"
         }
       ]
     },
@@ -367,6 +383,14 @@
           "label": "Whether the customer supplies the paint",
           "evidence": "answer",
           "min_confidence": 0.7
+        },
+        {
+          "key": "current_paint_finish",
+          "label": "The colour and finish of the paint there now",
+          "evidence": "answer",
+          "min_confidence": 0.7,
+          "optional": true,
+          "ask_match": "\\bcolou?rs?\\b|\\bfinish\\b|\\bsheen\\b|\\bgloss\\b|\\bmatt\\b|\\bsilk\\b|\\beggshell\\b|\\bsatin\\b"
         }
       ]
     },
@@ -440,6 +464,14 @@
           "label": "Whether the customer supplies the doors",
           "evidence": "answer",
           "min_confidence": 0.7
+        },
+        {
+          "key": "fire_door",
+          "label": "Whether it is a fire door",
+          "evidence": "answer",
+          "min_confidence": 0.7,
+          "optional": true,
+          "ask_match": "\\bfire[- ]?(?:door|rated|check)\\b|\\bself[- ]?clos\\w*"
         }
       ]
     },
@@ -467,6 +499,35 @@
           "label": "For each task no other category covers: what it involves, such as its size, where it goes and what it fixes to",
           "evidence": "answer",
           "min_confidence": 0.7
+        },
+        {
+          "key": "isolation_valve",
+          "label": "Whether there is a working isolation valve to turn the water off",
+          "evidence": "answer",
+          "min_confidence": 0.7,
+          "optional": true,
+          "ask_match": "\\bisolat\\w*|\\bvalves?\\b|\\bstop ?(?:tap|cock)\\b|turn (?:the )?water off",
+          "when_job": "\\b(?:toilets?(?! seats?)|flush\\w*|cisterns?|sinks?|basins?|radiators?|valves?|washing machines?|dishwashers?|leak\\w*|pipes?|plumb\\w*|showers?|baths?)\\b"
+        },
+        {
+          "key": "power_supply",
+          "label": "Wired in or battery powered",
+          "evidence": "answer",
+          "min_confidence": 0.7,
+          "values": ["wired", "battery"],
+          "optional": true,
+          "when_job": "\\b(?:door ?bells?|ring|lights?|lamps?|fans?|smoke alarms?|alarms?)\\b",
+          "ask_match": "\\bwired\\b|\\bbatter(?:y|ies)\\b|\\bmains\\b|\\bplug(?:s|ged)?\\b"
+        },
+        {
+          "key": "wall_type",
+          "label": "What the wall it fixes to is made of",
+          "evidence": "answer",
+          "min_confidence": 0.7,
+          "values": ["plasterboard", "brick", "block"],
+          "optional": true,
+          "when_job": "\\b(?:pictures?|mirrors?|frames?|hang\\w*|mount\\w*|brackets?|hooks?|blinds?|coat (?:rack|hooks?)|on (?:the|a) wall)\\b",
+          "ask_match": "\\bwalls?\\b|\\bplasterboard\\b|\\bstud\\b|\\bbrick\\b|\\bblock\\b|\\bsolid\\b|\\bhollow\\b"
         }
       ]
     }

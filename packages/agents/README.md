@@ -301,9 +301,11 @@ below names the test or journey that proves it.
   and a list-completion-only question on an older thread is never open; a compound question with
   a substantive ask stays open (the captain, 23 Oct 2026, superseding answer 187);
   in scoping the postcode is asked only once the gate needs nothing else (`scopingStillNeeded`,
-  ruling 264) and the prompt's hidden price detail has been asked for each applicable job, unless
-  the thread or media already supplies it. This is a prompt instruction, not another readiness
-  gate; [`prompt.ts`](src/turn/prompt.ts)'s `HIDDEN_DETAIL` owns the job-specific questions.
+  ruling 264) and the hidden price detail has been asked for each applicable job, unless
+  the thread or media already supplies it. The hidden details are the taxonomy's optional fields
+  (version 7: an isolation valve, the wall, the paint there now, wired or battery, a fire door),
+  never a readiness gate: [`hidden-details.ts`](src/tools/lead/hidden-details.ts) reads which one is
+  still open (asked, said or recorded) and the case names it (golden 209).
   On WhatsApp at most three short bubbles, with a call offer lifted into a bubble of its own,
   last, and a paragraph of more than two sentences broken into bubbles of two. The
   [product message rules](../../README.md#notification-and-message-tone) own call eligibility,
