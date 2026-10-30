@@ -3278,9 +3278,7 @@ describe('an emergency written to us (ruling 279)', () => {
       escalation: ['urgent'],
     });
     expect(result.delivered, JSON.stringify(result)).toBe(true);
-    expect(door.gate.sent.at(-1)!.body.replace(/\n---\n/g, ' ')).toContain(
-      SAFETY_LINES.electrical,
-    );
+    expect(door.gate.sent.at(-1)!.body.replace(/\n---\n/g, ' ')).toContain(SAFETY_LINES.electrical);
     expect(cards).toEqual([
       { turnId: first.turn.id, kind: 'electrical' },
       { turnId: incoming.id, kind: 'electrical' },
