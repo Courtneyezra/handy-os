@@ -48,6 +48,8 @@ export function caseStanding(c: Pick<LeadCase, 'state' | 'jobStage' | 'quote'>):
   return { booked, accepted: booked || c.quote?.status === 'accepted' };
 }
 
+const PAID_FOR_JOB = String.raw`(?:\s+(?:already|now|just|in full))*(?=\s*(?:$|[.,;:!?—–]|(?:and|but|so|yet|once|when|after|if|before|until)\b|us\b|(?:for\s+)?(?:(?:the|your|this|our)\s+)?(?:deposit|quote|job|balance|payment)\b))`;
+
 const CLAIMS: Record<StateClaimKind, RegExp> = {
   // "you're all booked in", "it's booked for Thursday", "we've got you down for", "that's confirmed",
   // "see you on the day": the booking the quote page makes (ruling 12: "picker for booking").
@@ -73,10 +75,11 @@ const CLAIMS: Record<StateClaimKind, RegExp> = {
       `\\b(?:deposit|payment)\\s+(?:received|taken|cleared)\\b`,
       `\\b(?:deposit|payment|money)\\s+(?:just\\s+|already\\s+)*(?:went|came) through\\b`,
       `\\b(?:we${A}ve|we have|we)\\s+(?:now\\s+|just\\s+|already\\s+)*(?:received|got|had|taken)\\s+(?:your|the)\\s+(?:deposit|payment|money)\\b`,
-      `\\byou(?:${A}ve| have)?\\s+(?:now\\s+|just\\s+|already\\s+)*paid\\b`,
-      `\\b(?:that|it|everything)(?:${A}s| is)\\s+(?:all\\s+|now\\s+)*paid\\b`,
-      `\\bpaid in full\\b`,
-      `\\bthank(?:s| you) for (?:your |the )?(?:payment|deposit|paying)\\b`,
+      `\\byou(?:${A}ve| have)?\\s+(?:now\\s+|just\\s+|already\\s+)*paid\\b${PAID_FOR_JOB}`,
+      `\\b(?:that|it|everything)(?:${A}s| is)\\s+(?:all\\s+|now\\s+)*paid\\b${PAID_FOR_JOB}`,
+      `\\b(?:the|your|this|our) (?:deposit|quote|job|balance|payment)(?:${A}s| is| was| has been)\\s+(?:now\\s+|already\\s+|all\\s+)*paid\\b${PAID_FOR_JOB}`,
+      `\\bthank(?:s| you) for (?:your |the )?(?:payment|deposit)\\b`,
+      `\\bthank(?:s| you) for paying\\b${PAID_FOR_JOB}`,
     ].join('|'),
     'gi',
   ),

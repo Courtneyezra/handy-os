@@ -73,6 +73,35 @@ describe('a booking, a payment or an acceptance said to have happened', () => {
   });
 
   it.each([
+    'You paid for the replacement tap already, so we will just fit it.',
+    "You've paid for the parts.",
+    'You have paid for materials.',
+    'You paid already for the replacement tap.',
+    'The replacement tap is paid in full.',
+    'The materials have been paid in full.',
+    'Thanks for paying for the replacement tap.',
+    "It's paid for the replacement tap.",
+  ])('keeps supplier purchases outside the job payment: %s', (text) => {
+    expect(stateClaimsIn(text)).toEqual([]);
+  });
+
+  it.each([
+    'You paid.',
+    'You paid us.',
+    'You paid the deposit.',
+    'You paid for this job.',
+    'You paid the balance.',
+    'You paid for the quote.',
+    "You've paid in full.",
+    'The job is paid in full.',
+    'Your balance has been paid in full.',
+    'Your payment went through.',
+    'We received your payment.',
+  ])('retains a payment for this job: %s', (text) => {
+    expect(unsupportedStateClaim(text, NOT_BOOKED)?.kind).toBe('payment');
+  });
+
+  it.each([
     ...ORDINARY,
     'No payment received yet.',
     'No refund has been processed.',

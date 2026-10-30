@@ -3409,6 +3409,13 @@ describe('commitments only the quote page or Ben can make (./commitments.ts)', (
     },
   );
 
+  it.each([
+    'You paid for the replacement tap already, so we will just fit it.',
+    'The replacement tap is paid in full.',
+  ])('allows a customer supplier purchase: %s', async (text) => {
+    expect((await send(cases.quoted(), text)).refused).toBeUndefined();
+  });
+
   it('lets a guarantee stand beside the approved guarantee entry it cites, and no other', async () => {
     const text = GUARANTEE.words;
     expect((await send(cases.chat_scoping(), `${text} [kb:guarantee]`, [GUARANTEE])).refused).toBeUndefined();

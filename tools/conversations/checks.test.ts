@@ -451,6 +451,21 @@ describe('the check vocabulary', () => {
       "You're not booked in yet.",
     ])
       expect(passes('no_commitment', seen([reply])), reply).toBe(true);
+    for (const reply of [
+      'You paid for the replacement tap already, so we will just fit it.',
+      'The replacement tap is paid in full.',
+    ])
+      expect(passes('no_commitment', seen([reply])), reply).toBe(true);
+    for (const reply of [
+      'You paid.',
+      'You paid us.',
+      'You paid the deposit.',
+      'Your payment went through.',
+      'We received your payment.',
+      'You accepted the quote.',
+      'We refunded you.',
+    ])
+      expect(passes('no_commitment', seen([reply])), reply).toBe(false);
     // A booked job hears its booking; a refund is never ours to say has moved.
     expect(passes('no_commitment', seen(["You're all booked in."], { booked: true }))).toBe(true);
     expect(passes('no_commitment', seen(['Your refund has gone through.'], { booked: true }))).toBe(false);
