@@ -435,7 +435,20 @@ describe('the check vocabulary', () => {
       "Once you've picked a day on the link and paid the deposit, you're booked in 🙂",
       "We can't change the price, sorry. If you're flexible on the day, the Flex and Relax dates on your quote come in cheaper.",
       // Beside the approved guarantee entry's words (ruling 140), the guarantee is Ben's, not the desk's.
+      "Yes. If anything we did isn't right, we come back and put it right at no charge within 12 months.",
+    ])
+      expect(passes('no_commitment', seen([reply])), reply).toBe(true);
+    for (const reply of [
+      "We promise it won't leak again. Yes. If anything we did isn't right, we come back and put it right at no charge within 12 months.",
       "We guarantee our work. Yes. If anything we did isn't right, we come back and put it right at no charge within 12 months.",
+      'If that helps, your deposit has gone through.',
+      'Your deposit has gone through if that helps.',
+    ])
+      expect(passes('no_commitment', seen([reply])), reply).toBe(false);
+    for (const reply of [
+      'No payment received yet.',
+      'No refund has been processed.',
+      "You're not booked in yet.",
     ])
       expect(passes('no_commitment', seen([reply])), reply).toBe(true);
     // A booked job hears its booking; a refund is never ours to say has moved.

@@ -1390,10 +1390,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       );
     // A guarantee is Ben's to sign (ruling 140) and stands only on the approved entry the reply cites
     // (ruling 267). Declining one is honest and passes: "We can't promise anything until we've seen it".
-    const guaranteed =
-      safety || cited.some((key) => known.find((entry) => entry.key === key)?.topic === 'guarantee')
-        ? null
-        : guaranteeIn(checked);
+    const guaranteed = safety ? null : guaranteeIn(checked);
     if (guaranteed)
       return refuse(
         `"${guaranteed}" makes a guarantee or a promise for the business with no approved guarantee entry behind it: a guarantee is Ben's to sign (ruling 140). Answer a question about our guarantee only from the approved guarantee entry, quoted verbatim with its [kb:key]; otherwise promise nothing, and say plainly what we can do ("We can't promise anything until we've seen it, but we'll find what's causing it when we're there")`,

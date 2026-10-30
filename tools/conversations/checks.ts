@@ -476,9 +476,9 @@ export function evaluate(
       // (a booked job's quote is accepted), a refund said to have moved, a guarantee with no
       // approved entry beside it, and a price in words or a hint at one.
       const claim = unsupportedStateClaim(text, { booked: o.booked, accepted: o.booked });
-      const guarantee = GUARANTEE_WORDS.some((words) => squeezed(text).includes(words))
-        ? null
-        : guaranteeIn(text);
+      const guarantee = guaranteeIn(
+        GUARANTEE_WORDS.reduce((rest, words) => rest.replaceAll(words, ' '), squeezed(text)),
+      );
       const price = priceInWordsIn(text);
       return result(
         !claim && !guarantee && !price,

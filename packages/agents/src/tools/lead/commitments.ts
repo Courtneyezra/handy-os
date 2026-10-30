@@ -131,6 +131,7 @@ export function stateClaimsIn(text: string): StateClaim[] {
       for (const match of sentence.matchAll(CLAIMS[kind])) {
         const before = sentence.slice(0, match.index);
         const after = sentence.slice(match.index + match[0].length);
+        if (/\b(?:no|not|never)\s+(?:(?:the|your|any|a)\s+)?$/i.test(before)) continue;
         const prefix = before
           .split(
             /;|:|—|–|\b(?:but|however|so|yet|therefore|though|although|because)\b|,?\s+(?:and|or|nor)\s+(?=(?:your|the|you|we|it|that|this)\b)/i,

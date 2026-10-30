@@ -3402,9 +3402,24 @@ describe('commitments only the quote page or Ben can make (./commitments.ts)', (
     expect((await send(booked(), 'Your refund has gone through.')).refused).toMatch(/money has moved/);
   });
 
+  it.each(['No payment received yet.', 'No refund has been processed.', "You're not booked in yet."])(
+    'allows a negated confirmation: %s',
+    async (text) => {
+      expect((await send(cases.quoted(), text)).refused).toBeUndefined();
+    },
+  );
+
   it('lets a guarantee stand beside the approved guarantee entry it cites, and no other', async () => {
-    const text = `We guarantee our work. ${GUARANTEE.words}`;
+    const text = GUARANTEE.words;
     expect((await send(cases.chat_scoping(), `${text} [kb:guarantee]`, [GUARANTEE])).refused).toBeUndefined();
+    for (const extra of ["We promise it won't leak again.", 'We guarantee our work.']) {
+      expect((await send(cases.chat_scoping(), `${extra} [kb:guarantee]`, [GUARANTEE])).refused).toMatch(
+        /guarantee or a promise/,
+      );
+      expect(
+        (await send(cases.chat_scoping(), `${GUARANTEE.words} ${extra} [kb:guarantee]`, [GUARANTEE])).refused,
+      ).toMatch(/guarantee or a promise/);
+    }
     expect((await send(cases.chat_scoping(), 'We guarantee our work.', [GUARANTEE])).refused).toMatch(
       /approved guarantee entry/,
     );

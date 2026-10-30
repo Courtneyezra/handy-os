@@ -57,6 +57,13 @@ describe('a booking, a payment or an acceptance said to have happened', () => {
 
   it.each([
     ...ORDINARY,
+    'No payment received yet.',
+    'No refund has been processed.',
+    'Not booked in yet.',
+    "You're not booked in yet.",
+    'No quote has been accepted.',
+    'No booking is confirmed.',
+
     // What happens next, not what has happened.
     "Once you've picked a day on the link and paid the deposit, you're booked in 🙂",
     "You're booked in once you've paid the deposit.",
@@ -94,6 +101,15 @@ describe('a booking, a payment or an acceptance said to have happened', () => {
     "When you choose a date, we'll help, but your deposit has gone through.",
   ])('retains an independent payment claim: %s', (text) => {
     expect(unsupportedStateClaim(text, NOT_BOOKED)?.kind).toBe('payment');
+  });
+
+  it('keeps affirmative claims after an unrelated negation', () => {
+    expect(
+      unsupportedStateClaim('No refund has been processed, but payment received.', NOT_BOOKED)?.kind,
+    ).toBe('payment');
+    expect(
+      unsupportedStateClaim('No payment received yet, but your booking is confirmed.', NOT_BOOKED)?.kind,
+    ).toBe('booking');
   });
 
   it('lets a booking or a payment stand once the case is booked, an acceptance once its quote is, and a refund never', () => {
@@ -136,6 +152,13 @@ describe('a guarantee or a promise', () => {
 
   it.each([
     ...ORDINARY,
+    'No payment received yet.',
+    'No refund has been processed.',
+    'Not booked in yet.',
+    "You're not booked in yet.",
+    'No quote has been accepted.',
+    'No booking is confirmed.',
+
     "We can't promise anything until we've seen it, but we'll find what's causing it when we're there.",
     "We can't make any promises before we've had a look.",
     "There's no guarantee it won't happen again with an old tap.",
@@ -173,6 +196,13 @@ describe('a price in words or a hint at one', () => {
 
   it.each([
     ...ORDINARY,
+    'No payment received yet.',
+    'No refund has been processed.',
+    'Not booked in yet.',
+    "You're not booked in yet.",
+    'No quote has been accepted.',
+    'No booking is confirmed.',
+
     "We're one hundred percent on it.",
     'A hundred and ten percent.',
     'We can put up a couple of shelves at the same time.',
