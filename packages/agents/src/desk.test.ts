@@ -924,6 +924,70 @@ describe('a discount ask (ruling 277)', () => {
     },
   );
 
+  // Golden 144's Ben-steps-in branch, turn 3, in the batch-5 live re-play (30 Oct 2026): the
+  // discount line went over Ben's own £385 offer.
+  it.each([
+    ['Ben', 'We can meet you halfway at £385 if you can book it in this month.', true],
+    ['Ben, naming no figure', 'Leave it with me, I will see what we can do.', false],
+  ])(
+    'gives a turn that answers an offer %s wrote himself to Ben, never the discount line',
+    async (_who, offer, toBen) => {
+      const door = tapDoor(['Thanks for asking.'], {
+        models: {
+          // As the live lane router read turn 3: every ask a price negotiation.
+          router: ({ user }) =>
+            routerReading({
+              intent: 'paying',
+              exception: 'money',
+              turnKind: 'question',
+              asks: user.includes('385 works')
+                ? (['paying', 'booking'] as const).map((intent) => ({
+                    intent,
+                    words: '385 works, how do I book?',
+                    priceNegotiation: true,
+                  }))
+                : [{ intent: 'paying', words: 'Can you do it for £350?', priceNegotiation: true }],
+            }),
+        },
+      });
+      const first = await door.message({ from: DRAMA_PHONE, text: 'Can you do it for £350?' });
+      const landed = appendTurn(first.file, {
+        at: new Date(Date.parse(first.file.turns.at(-1)!.at) + 1000).toISOString(),
+        channel: 'whatsapp',
+        direction: 'outbound',
+        partyId: first.turn.partyId,
+        kind: 'text',
+        body: offer,
+        media: [],
+        runId: 'conversations:ben:offer',
+        approver: 'party:00000000-0000-4000-8000-000000000001',
+      });
+      expect(landed.ok).toBe(true);
+      door.store.put(first.file);
+      const sent = door.gate.sent.length;
+      const second = await door.message({ from: DRAMA_PHONE, text: '385 works, how do I book?' });
+      const lines = door.gate.sent.slice(sent).flatMap((message) => message.lines ?? []);
+      if (toBen) {
+        expect(second.result.decision).toBe('hold');
+        expect(second.result.delivered).toBe(false);
+        expect(door.gate.sent.slice(sent)).toEqual([]);
+        expect(second.file.held.filter((item) => item.turnId === second.turn.id)).toEqual([
+          expect.objectContaining({
+            exception: 'money',
+            approver: { kind: 'human', id: 'ben' },
+            reason: expect.stringContaining("Ben's own offer"),
+          }),
+        ]);
+        expect(
+          second.file.requests?.filter((request) => request.turnId === second.turn.id).map((r) => r.outcome),
+        ).toEqual(['human', 'human']);
+      } else
+        expect(lines).toContainEqual(
+          expect.objectContaining({ kind: 'discount', text: expect.stringContaining('Flex and Relax') }),
+        );
+    },
+  );
+
   it('keeps terms of payment with Ben', async () => {
     const words = 'Can I pay in instalments?';
     const door = tapDoor([''], {
