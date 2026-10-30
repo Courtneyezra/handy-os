@@ -548,8 +548,11 @@ below names the test or journey that proves it.
   guards as the turn's last brief update; price talk, contact details and the desk's own words are
   left out first, so one bad value never costs the whole update. A failed extraction leaves the
   loop's brief. Staged ready transitions are rechecked against the final brief and withdrawn when
-  the gate fails. Extraction never adds a ready transition; the next inbound loop can advance a
-  newly completed brief. Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
+  the gate fails. Extraction adds no ready transition; once it has run, the loop moves the case to
+  ready itself when the gate passes, the postcode is in, no question is open and the reply asks
+  nothing (rulings 3, 268; the same `transition` and guards), adding "We'll get your price over
+  shortly." as the reply's last bubble when it does not already say so, unless the turn handed the
+  case to Ben or turned it away ([`ready-by-code.test.ts`](src/turn/ready-by-code.test.ts)). Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
   check in [`structured-output.test.ts`](src/models/structured-output.test.ts) and the binding test
   in [`lead.test.ts`](../../tools/evals/lead.test.ts); the live scoping suite measures it.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
