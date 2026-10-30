@@ -496,9 +496,24 @@ describe('route', () => {
   });
   it.each([
     'There is no gas supply to the cooker. Can you fix it?',
+    'The boiler is working intermittently and needs servicing',
+    'The boiler is fine; it needs servicing',
+    'The boiler is working. Can you service it?',
+    'The boiler is fine\nit keeps losing pressure',
+    'The boiler works but keeps losing pressure',
+    'The boiler is fine and needs servicing',
+    'The boiler is working, it needs servicing',
+    'The boiler is fine, can you service it?',
+    'The boiler works except it is leaking',
+    'The boiler is working sometimes',
+    'The boiler is working mostly',
+    'The boiler is working on and off',
+    'The boiler is working not always',
+    'The boiler is fine, please repair it',
+    'The boiler is fine and keeps losing pressure',
     'No gas coming through to the cooker.',
     "It's not gas coming through, the supply is faulty.",
-  ])('keeps gas supply faults regulated under either model reading: %s', async (text) => {
+  ])('keeps gas faults and requests regulated under either model reading: %s', async (text) => {
     for (const regulated of [false, true]) {
       const file = fixture(text);
       const routed = await route(

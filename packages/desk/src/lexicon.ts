@@ -36,7 +36,7 @@ const RE_REGULATED_DENIED =
  * to be fine but for something ("the boiler's fine but keeps losing pressure") is still the boiler's.
  */
 const RE_REGULATED_FINE =
-  /^(?:\s*['’]s|\s+(?:is|are|was|seems|looks|has been))\s+(?:(?:absolutely|totally|perfectly|completely|all|still|definitely|actually|working|running)\s+)*(?:fine|ok|okay|alright|all right|good|grand|perfect|working)\b(?![^.!?;\n]*\b(?:but|except|apart from|although|though|until|only|when)\b)|^\s+(?:still\s+)?works\b(?![^.!?;\n]*\b(?:but|except|apart from|although|though|until|only|when)\b)/i;
+  /^(?![\s\S]*\b(?:but|except|apart from|although|though|until|only|when|intermittently|sometimes|mostly|on and off|not always|needs?|servic\w*|repair\w*|leak\w*|keeps?|losing pressure)\b)(?:(?:\s*['’]s|\s+(?:is|are|was|seems|looks|has been))\s+(?:(?:absolutely|totally|perfectly|completely|all|still|definitely|actually|working|running)\s+)*(?:fine|ok|okay|alright|all right|good|grand|perfect|working)|\s+(?:still\s+)?works)(?=\s*(?:$|[.!?;,\n]|and\s+(?:the|my|our)\s))/i;
 
 /** The first regulated word the text states, a denied mention or one said to be fine aside. */
 export function regulatedMatch(text: string): string | null {
