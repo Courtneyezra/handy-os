@@ -693,7 +693,9 @@ export async function workDeskQueue(
                     ? question
                     : kind === 'greeting'
                       ? DEFAULT_FIXED_LINES.greeting
-                      : DEFAULT_FIXED_LINES.escalation_ack),
+                      : kind === 'complaint'
+                        ? DEFAULT_FIXED_LINES.complaint
+                        : DEFAULT_FIXED_LINES.escalation_ack),
                 idempotencyKey: `case_${kind}:${turnId}`,
               },
               {

@@ -427,6 +427,7 @@ async function readRoute(
   // is; any other urgent job, and an emergency in no words of danger, is answered (rulings 278, 283).
   const escalations = escalationsOf({
     intent: routed,
+    angerAtUs,
     urgency: urgency !== 'none' && dangerInWords ? 'emergency' : 'none',
     toHuman,
     belts: customer ? belts : NO_BELTS,

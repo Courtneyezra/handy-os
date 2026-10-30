@@ -1746,6 +1746,24 @@ describe("the model's judgements, with the word lists adding only", () => {
     ).toMatchObject({ angerAtUs: false });
   });
 
+  it.each([true, false])('routes ambiguous model-read anger at us=%s before attachment', async (anger) => {
+    const result = await routeWith(
+      anger
+        ? 'Third time I have asked for that quote now. Honestly.'
+        : 'My landlord is taking forever to answer about the quote',
+      { intent: 'quote_followup', anger_at_us: anger },
+      {
+        openCases: [
+          open('case:tap', 'kitchen tap', 'quoted', 2),
+          open('case:fence', 'fence panels', 'quoted', 3),
+        ],
+      },
+    );
+    expect(result.attachment).toBe('ambiguous');
+    expect(result.escalations).toEqual(anger ? ['complaint'] : []);
+    expect(result.ask).toBe(!anger);
+  });
+
   it('anger at us is never carried on as an unsure answer', async () => {
     const r = await routeWith(
       'Third time I have asked now',

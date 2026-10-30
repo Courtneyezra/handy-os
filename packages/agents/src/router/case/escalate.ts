@@ -14,12 +14,19 @@ export interface EscalationInput {
   /** The reading was below the confidence floor and no belt decided it in code. */
   toHuman: boolean;
   belts: CaseBelts;
+  angerAtUs?: boolean;
 }
 
-export function escalationsOf({ intent, urgency, toHuman, belts }: EscalationInput): RouterEscalation[] {
+export function escalationsOf({
+  intent,
+  urgency,
+  toHuman,
+  belts,
+  angerAtUs,
+}: EscalationInput): RouterEscalation[] {
   const out: RouterEscalation[] = [];
   if (toHuman) out.push('low_confidence');
-  if (intent === 'complaint') out.push('complaint');
+  if (intent === 'complaint' || angerAtUs) out.push('complaint');
   if (belts.safety) out.push('safety');
   if (belts.legal) out.push('legal');
   if (urgency === 'emergency') out.push('urgent');
