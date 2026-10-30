@@ -229,6 +229,13 @@ going fine, gather one decision from several screens, or do the scoping, matchin
 A qualifying job (a large quote, a complex job, a business customer) gets a badge on the desk and no
 notification (ruling 251). It is not a queue item.
 
+The job sheet also shows Ben the customer-context reading and its evidence. Mark it **Right**, or
+choose **Wrong**, correct the property and need, then save. If the reading changes while a correction
+is open, check the new reading and start again. Corrections override the evidence. This is a shadow
+release: nothing the customer sees changes, including prices and service. The
+[DPIA](docs/compliance/dpia.md#5-customer-context-profiling) owns the privacy safeguards and the
+conditions for any future tailored presentation.
+
 ### Founder
 
 Sets the rules: rulings, pricing policy, recruitment, expansion. Does not work the daily queue.

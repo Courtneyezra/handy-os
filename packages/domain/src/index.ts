@@ -6,7 +6,8 @@
  * and the figure of his pay. The price lock and what a reissue does to a price are here too, and
  * the job's state machine (`transition`), the scoping gate with its precision metric (`gate`,
  * `reopenGate`, `gatePrecision`), and the autonomy ladder's arithmetic (`ladderMetrics`,
- * `promotionHolds`). Slot composition, fees and pay tiers are later changes.
+ * `promotionHolds`), and the customer context reading (`readCustomerContext`), which never reaches a
+ * price. Slot composition, fees and pay tiers are later changes.
  * Imports no workspace package and no node builtin.
  */
 export {
@@ -64,6 +65,18 @@ export {
   type ContactDetail,
   type ContactDetailKind,
 } from './contact-details';
+export {
+  contextBand,
+  CUSTOMER_CONTEXT_RULES,
+  protectedDetailIn,
+  readCustomerContext,
+  type AxisReading,
+  type ContextBand,
+  type ContextEvidence,
+  type ContextRule,
+  type CustomerContextReading,
+  type CustomerContextRules,
+} from './customer-context';
 export { depositFor } from './deposit';
 export {
   checkFlexChoice,

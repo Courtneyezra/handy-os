@@ -1,6 +1,6 @@
 /**
- * Thread takeover and release from the ops console (WP9, PRD 11, non-negotiable 7), and Ben's mark
- * that a case is scoped (PRD 12).
+ * Thread takeover and release from the ops console (WP9, PRD 11, non-negotiable 7), Ben's mark
+ * that a case is scoped (PRD 12), and his mark on the case's customer context reading.
  *
  * Ben takes any customer's thread in one tap and the agent is muted until he releases it. A thread
  * is found by its conversation, or by the job whose customer it is (an exception card knows the job).
@@ -10,6 +10,7 @@
  */
 import { z } from 'zod';
 import type { ApiRoute } from './api';
+import { CustomerContextView, MarkContextBody } from './customer-context';
 import { CONVERSATION_CONTROLS, STOP_LIFT_REASONS } from './vocabulary';
 
 /** Who holds a customer's thread. */
@@ -121,5 +122,26 @@ export const OPS_THREAD_ROUTES = {
     anyOf: ['approvals.decide'],
     body: z.object({}),
     response: MarkScopedResult,
+  },
+  /**
+   * The customer context the desk read on the job's case (the shadow version: nothing the customer
+   * sees changes), with its evidence and Ben's mark. Null when the job has no case.
+   */
+  deskJobContext: {
+    path: '/v1/desk/jobs/:jobId/context',
+    anyOf: ['approvals.decide'],
+    response: CustomerContextView.nullable(),
+  },
+  /**
+   * Ben marks the case's current reading right or wrong; a wrong mark sets what it should have read.
+   * 404 when the job has no case, 409 `reading_moved_on` when the reading he marked is no longer
+   * the current one, 409 `no_reading` before there is one.
+   */
+  deskMarkContext: {
+    path: '/v1/desk/jobs/:jobId/context/mark',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: MarkContextBody,
+    response: CustomerContextView,
   },
 } as const satisfies Record<string, ApiRoute>;

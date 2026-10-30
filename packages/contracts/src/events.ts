@@ -77,6 +77,7 @@ import {
   REFUND_REASONS,
 } from './exceptions';
 import { KB_ENTRY_STATUSES, KB_FACT_CHECKS, KB_SIGNERS, KB_TOPICS } from './knowledge-base';
+import { ContextMarkedPayload, ContextReadPayload } from './customer-context';
 import { LEAD_STATES } from './lead-agent';
 import { ROLES } from './roles';
 import type { Actor } from './actors';
@@ -599,6 +600,23 @@ export const EVENT_REGISTRY = {
     subject: 'case_files',
     version: 1,
     payload: z.strictObject({ revision: z.number().int().min(2) }),
+  },
+  /**
+   * The desk read the case's customer context afresh and the reading changed (the segmentation
+   * design, slice 1). Axis values, confidence bands, the arm and the rules' version only: the
+   * evidence quotes stay in the case file's record, where erasure reaches them. In the shadow version
+   * `presented` is always `default`.
+   */
+  'case.context_read': {
+    subject: 'case_files',
+    version: 1,
+    payload: ContextReadPayload,
+  },
+  /** Ben marked a context reading right or wrong: the precision measure before any of it is switched on. */
+  'case.context_marked': {
+    subject: 'case_files',
+    version: 1,
+    payload: ContextMarkedPayload,
   },
   /**
    * The decision log (EVALS.md section 8, TECHNICAL-DECISIONS.md 14): every agent decision, with the

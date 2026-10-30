@@ -3556,3 +3556,50 @@ describe('an emergency written to us (ruling 279)', () => {
     expect(cards).toEqual([{ turnId: told.turn.id, kind: 'gas' }]);
   });
 });
+
+describe("the customer context, read in the shadow version (the segmentation design's slice 1)", () => {
+  it('records what the customer said about the property, quoted, and reads the case without changing the reply', async () => {
+    const reply = 'Sorry to hear that. Is it the extractor fan in the ceiling or on the wall?';
+    const { door } = leadDoor(
+      [{ tools: [{ name: 'send_message', input: { text: reply, template: null } }] }, final()],
+      {},
+      () => false,
+      {
+        models: {
+          specialist: ({ user, system }) =>
+            !system.startsWith('You read one customer')
+              ? scopingReading()
+              : user.startsWith('Choose the job category')
+                ? { category: 'odd_jobs' }
+                : {
+                    statements: [],
+                    fields: [],
+                    flags: [],
+                    counts: [],
+                    terms: [],
+                    context: [
+                      { kind: 'says_lets_property', quote: 'my tenant says', basis: 'said', message: 1 },
+                      { kind: 'says_own_home', quote: "it's my mum's", basis: 'said', message: 1 },
+                    ],
+                  },
+        },
+      },
+    );
+    const told = await door.message({
+      from: DRAMA_PHONE,
+      text: "Hi, my tenant says the bathroom fan has stopped, it's my mum's old place",
+    });
+    expect(told.received).toEqual([reply]);
+    // The quote that names a relative is never kept; the landlord's own words are.
+    expect(told.file.context?.signals).toEqual([
+      expect.objectContaining({ kind: 'says_lets_property', quote: 'my tenant says', by: 'agent:lead' }),
+    ]);
+    expect(told.file.context?.reading).toMatchObject({
+      n: 1,
+      property: { value: 'landlord', decided: true },
+      need: { value: 'none' },
+    });
+    // The brief never holds it.
+    expect(told.file.facts.map((f) => f.key)).not.toContain('brief_note:says_lets_property');
+  });
+});

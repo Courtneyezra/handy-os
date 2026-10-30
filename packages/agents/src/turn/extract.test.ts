@@ -10,6 +10,7 @@ import type { LeadCase } from '../tools/lead/types';
 import {
   BASIS_CONFIDENCE,
   briefArgs,
+  contextArgs,
   extractBrief,
   extractionDue,
   extractionFields,
@@ -617,4 +618,107 @@ describe('the extraction in the turn', () => {
     // The pass ran beside the loop, and its call is on the turn's record for its cost.
     expect(result.calls.map((call) => call.role)).toEqual(['lead', 'lead', 'specialist']);
   });
+});
+
+describe("the customer's situation, for the case's customer context", () => {
+  const landlordCase = () =>
+    leadCase({
+      thread: thread(
+        ['customer', 'Hi, my tenant says the bathroom fan has stopped working. NG7 1AA'],
+        ['agent', 'Could you send a quick video of it?'],
+        ['customer', "I'm not there, I'll get her to send one"],
+      ),
+      brief: { category: 'odd_jobs', fields: {}, questions: [] },
+    });
+
+  it('is read beside the brief, and an answer scripted without it still parses', () => {
+    const schema = extractionSchema('odd_jobs');
+    expect(schema.parse(extraction()).context).toEqual([]);
+    const out = schema.parse(
+      extraction({
+        context: [{ kind: 'says_lets_property', quote: 'my tenant says', basis: 'said', message: 1 }],
+      }),
+    );
+    expect(out.context).toHaveLength(1);
+    expect(
+      schema.safeParse(
+        extraction({ context: [{ kind: 'age', quote: '82', basis: 'said', message: 1 }] as never }),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("keeps the customer's words with the confidence of their basis, and nothing the desk or a photo said", () => {
+    const { context, left } = contextArgs(
+      extraction({
+        context: [
+          { kind: 'says_lets_property', quote: 'my tenant says', basis: 'said', message: 1 },
+          {
+            kind: 'says_tenant_will_give_access',
+            quote: "I'll get her to send one",
+            basis: 'hedged',
+            message: 3,
+          },
+          { kind: 'says_wont_be_there', quote: 'send a quick video', basis: 'said', message: 2 },
+          { kind: 'says_wont_be_there', quote: "I'm not there", basis: 'photo', message: 3 },
+        ],
+      }),
+      landlordCase(),
+    );
+    expect(context).toEqual([
+      {
+        kind: 'says_lets_property',
+        quote: 'my tenant says',
+        confidence: BASIS_CONFIDENCE.said,
+        evidence_message: 1,
+      },
+      {
+        kind: 'says_tenant_will_give_access',
+        quote: "I'll get her to send one",
+        confidence: BASIS_CONFIDENCE.hedged,
+        evidence_message: 3,
+      },
+    ]);
+    expect(left).toHaveLength(2);
+  });
+
+  it.each([true, false])(
+    'hands on the context read even with no new brief (signals: %s)',
+    async (hasSignals) => {
+      const c = landlordCase();
+      const client = new FakeModelClient({
+        lead: ({ messages }) =>
+          messages?.at(-1)?.role === 'tool_results'
+            ? { final: { rationale: 'Thanked them.', outcome: 'replied', declined: false } }
+            : { tools: [{ name: 'send_message', input: { text: 'Thanks, that helps.', template: null } }] },
+        specialist: () =>
+          extraction({
+            context: hasSignals
+              ? [{ kind: 'says_lets_property', quote: 'my tenant says', basis: 'said', message: 1 }]
+              : [],
+          }),
+      });
+      const read = await extractBrief({ leadCase: c, client, ports: { knowledge: () => [] }, context });
+      expect(read.args).toBeNull();
+      expect(read.context).toEqual(
+        hasSignals
+          ? [{ kind: 'says_lets_property', quote: 'my tenant says', confidence: 0.95, evidence_message: 1 }]
+          : [],
+      );
+      const result = await runLeadTurn({
+        leadCase: c,
+        config: configFor('chat_scoping'),
+        trigger: 'inbound',
+        ports: { knowledge: () => [] },
+        client,
+        context,
+        now: new Date('2026-10-20T10:00:00Z'),
+      });
+      expect(result.effects).toContainEqual({
+        kind: 'context',
+        signals: hasSignals
+          ? [{ kind: 'says_lets_property', quote: 'my tenant says', confidence: 0.95, evidence_message: 1 }]
+          : [],
+      });
+    },
+  );
 });

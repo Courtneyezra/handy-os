@@ -495,6 +495,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     party: 'landlord',
     held: [heldAsk],
     asks: ['change_of_details'],
+    priceNegotiation: true,
     unnamed: { intent: 'job_in_progress', lane: x('Route.unnamed.lane'), what: 'not_routed' },
     fallback: {
       error: x('Route.fallback.error'),
@@ -677,6 +678,30 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     },
     gateReopens: 1,
     benMarkedScoped: { by: x('BenScopedMark.by'), at: x('BenScopedMark.at') },
+    context: {
+      signals: [
+        {
+          id: x('Context.signal.id'),
+          kind: 'says_lets_property',
+          value: true,
+          quote: x('Context.signal.quote'),
+          source: { kind: 'thread', turnId: x('Context.signal.turnId') },
+          confidence: 0.95,
+          by: x('Context.signal.by'),
+          at: x('Context.signal.at'),
+        },
+      ],
+      reading: null,
+      marks: [
+        {
+          id: x('Context.mark.id'),
+          reading: 1,
+          verdict: 'right',
+          by: x('Context.mark.by'),
+          at: x('Context.mark.at'),
+        },
+      ],
+    },
   };
 
   /** Each table with the record it classifies, as it sits on the file above. */

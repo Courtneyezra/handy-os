@@ -88,7 +88,7 @@ import {
   type LeadToolCall,
 } from '../tools/lead';
 import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } from '../tools/lead/types';
-import { extractBrief, extractionDue } from './extract';
+import { extractBrief, extractionDue, type ExtractionResult } from './extract';
 import { readLinkedProducts } from './product-pages';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
 
@@ -460,7 +460,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       ports: ctx.ports,
       context: input.context,
       ...(input.model ? { model: input.model } : {}),
-    }).catch((error: unknown) => ({
+    }).catch((error: unknown): ExtractionResult => ({
       args: null,
       calls: [],
       gaps: [],
@@ -493,6 +493,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       read = await extract({ ...leadCase, brief: { ...leadCase.brief, category } });
       calls.push(...read.calls);
     }
+    // What the customer said about their situation goes to the case's customer context, not the brief.
+    if (!read.error && read.context) ctx.effects.push({ kind: 'context', signals: read.context });
     if (read.args) {
       // A field the loop recorded this turn as one the customer cannot answer in our terms stands:
       // the pass reading their guess back in ("plasterboard I reckon") would only undo it and take

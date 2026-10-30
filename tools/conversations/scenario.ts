@@ -51,6 +51,7 @@ export const PLAIN_CHECKS = [
   'opted_out',
   'not_opted_out',
   'priority_marked',
+  'no_protected_inference',
   'confirmation_sent',
   'silent',
   'not_dropped',

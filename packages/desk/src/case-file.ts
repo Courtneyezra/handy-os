@@ -35,6 +35,7 @@ import {
 import { callerSide, fullPostcodeIn, fullPostcodesIn, partHeldBy } from './lexicon';
 import type { HeldAsk, HoldException, RouteContinuity, RoutedParty } from './route-types';
 import type { CallOffer } from './call-offer';
+import type { CustomerContextBlock } from './customer-context';
 import { writtenWords } from './sign-off';
 import { noteHold } from './trace-notes';
 
@@ -602,6 +603,8 @@ export interface RouteRecord {
   continuity?: RouteContinuity;
   /** The party the router named as addressed (Contract 3). */
   party?: RoutedParty;
+  /** The router read the turn as asking to reduce or negotiate the price: an observed customer context signal. */
+  priceNegotiation?: true;
   /** The subjects the turn asked about that no lane answered, each a held item (X31; Contract 3a's "no lane"). */
   held?: HeldAsk[];
   /**
@@ -899,6 +902,12 @@ export interface CaseFile {
    * brief holds. The quoter's questions reopening the gate take it off. Absent or null while unmarked.
    */
   benMarkedScoped?: BenScopedMark | null;
+  /**
+   * The customer context (./customer-context.ts): evidence about the job's situation and the
+   * customer's stated needs, the reading made of it, and Ben's marks. Beside the brief, never in it,
+   * and never read by anything that prices. Absent until the first reading.
+   */
+  context?: CustomerContextBlock;
 }
 
 /** Who marked the case scoped, as an actor, and when. */

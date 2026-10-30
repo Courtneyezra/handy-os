@@ -190,6 +190,18 @@ export const CASE_FILE: Census<CaseFile> = {
     why: "Ben's mark that the case is scoped: the actor who made it; the time is a value",
     read: (m) => [m.by],
   },
+  context: {
+    kind: 'minted',
+    why: "the customer context: its signals' and marks' ids, the turns and marks they cite and who made them; kinds and axis values are the declared vocabulary, and a quote is the customer's words, not read",
+    read: (c) => [
+      ...c.signals.flatMap((s) => [
+        s.id,
+        s.by,
+        s.source.kind === 'staff' ? s.source.markId : s.source.kind === 'thread' ? s.source.turnId : null,
+      ]),
+      ...c.marks.flatMap((m) => [m.id, m.by]),
+    ],
+  },
 };
 
 export const PARTY: Census<Party> = {
@@ -418,6 +430,7 @@ export const ROUTE_RECORD: Census<RouteRecord> = {
   party: { kind: 'authored', why: 'a routed party' },
   held: { kind: 'nested', why: 'HELD_ASK' },
   asks: { kind: 'authored', why: 'intents' },
+  priceNegotiation: { kind: 'value', why: 'a flag' },
   unnamed: {
     kind: 'authored',
     why: 'the intent, lane and outcome of the unnamed half',
