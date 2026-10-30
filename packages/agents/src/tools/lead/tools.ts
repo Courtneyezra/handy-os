@@ -333,6 +333,40 @@ export function callWantedFirst(c: Pick<LeadCase, 'brief' | 'houseRules'>): bool
   return policy === 'every_new_job' ? !!c.brief.fields.job_type : policy === 'selective' && severalJobs(c);
 }
 
+/**
+ * Call first (rulings 258, 266): the job is on the brief and the desk has already answered once, so
+ * the customer has said what they want and this is not the first reply. The scoping state only, for
+ * a customer the call may be offered to.
+ */
+export function callDue(c: LeadCase): boolean {
+  return (
+    !!c.callFirst &&
+    callWantedFirst(c) &&
+    c.state === 'chat_scoping' &&
+    !c.callOffered &&
+    !c.prefersText &&
+    !c.spokeToPerson &&
+    !!c.brief.fields.job_type &&
+    c.thread.some((m) => m.from === 'agent')
+  );
+}
+
+/**
+ * The photo ask is due (rulings 3, 265, 270): the job is described and we have replied once, no photo
+ * or video was asked for (by us or by Ben) or sent, and no call is still to come first (several jobs wait for the call
+ * to be offered and turned down or left).
+ */
+export function photoDue(c: LeadCase): boolean {
+  return (
+    c.state === 'chat_scoping' &&
+    !!c.brief.fields.job_type &&
+    c.thread.some((m) => m.from === 'agent') &&
+    !c.thread.some((m) => m.media.length > 0) &&
+    mediaAsksIn(c.thread) === 0 &&
+    (!callWantedFirst(c) || !c.callFirst || c.callOffered || c.prefersText || c.spokeToPerson)
+  );
+}
+
 async function callStillToCome(ctx: LeadToolContext): Promise<boolean> {
   const c = ctx.leadCase;
   if (!c.callFirst || c.state !== 'chat_scoping' || !callWantedFirst(c)) return false;
@@ -557,16 +591,20 @@ function latestFromThem(c: Pick<LeadCase, 'thread'>): LeadCase['thread'][number]
 }
 
 /**
- * Whether a field's evidence is words alone: its message carries no photo or video. Undefined when
+ * Whether a field's evidence is words alone: neither its message nor a later message from the
+ * customer carries a photo or video (batch 5's live re-play, 30 Oct 2026: golden 187 turn 3, the wall
+ * said in words and then shown in a video of the alcove, was still asked about in words). Undefined when
  * no evidence message number is supplied, which the gate reads as it always has (`wordsOnly` in
  * @handy-os/domain's gate: a photo field from words needs an explicit answer).
  */
 export function wordsOnlyOf(
-  thread: readonly Pick<LeadCase['thread'][number], 'n' | 'media'>[],
+  thread: readonly Pick<LeadCase['thread'][number], 'n' | 'from' | 'media'>[],
   evidence: number | null | undefined,
 ): boolean | undefined {
   if (evidence === null || evidence === undefined) return undefined;
-  return !thread.some((m) => m.n === evidence && m.media.length > 0);
+  return !thread.some(
+    (m) => (m.n === evidence || (m.from === 'customer' && m.n >= evidence)) && m.media.length > 0,
+  );
 }
 
 /**
@@ -1414,9 +1452,25 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'a first photo ask now would hold up the quote: the postcode is in and what they did not answer is quoted from their description; carry on to the quote',
       );
+    // A photo or video they sent unasked is the evidence: a first ask after it asks for what is on the
+    // thread (batch 5's live re-play, 30 Oct 2026: golden 109 turn 2 asked for a video of the tile
+    // they had sent a photo of, and 120 turn 4 for a video of the wall straight after their photo).
+    if (media && !mediaAsks && c.thread.some((m) => m.from === 'customer' && m.media.length > 0))
+      return refuse(
+        'they have sent a photo or video already: carry on with what scoping still needs, then the postcode',
+      );
     // Golden conversation 166's third live run (26 Oct 2026): after the postcode, the posts were
-    // asked about in words although the quote already took them from the description.
-    const reasked = scopedFromDescription(c).find((f) => {
+    // asked about in words although the quote already took them from the description. Once the
+    // evidence ask is spent, a photo field is never asked about again whatever the brief holds for it
+    // (batch 5's live re-play, 30 Oct 2026: golden 166 turn 5 asked "Are both fence posts sound and
+    // firmly in the ground?" with the quote drafted on the posts from the description).
+    const unaskable = [
+      ...scopedFromDescription(c),
+      ...(evidenceAskSpent(c)
+        ? requiredFields(GATE_TAXONOMY, c.brief).filter((f) => f.evidence === 'photo')
+        : []),
+    ];
+    const reasked = unaskable.find((f) => {
       // A label's "whether" or "which" frames the field; it is not what a question asks about.
       const about = new Set([...contentWords(f.label)].filter((w) => !FRAMING_WORDS.has(w)));
       return about.size > 0 && questions.some((q) => [...about].every((w) => contentWords(q).has(w)));
@@ -1474,6 +1528,12 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (stillNeeded.length)
       return refuse(
         `"${postcodeAsk}": the postcode is asked last, once every job is scoped, and the brief still needs ${stillNeeded.map((f) => `${f.key} (${f.label})`).join('; ')}. Ask about the most useful of those instead, one question at a time`,
+      );
+    // The one video ask comes before the postcode (rulings 265, 270, 282; batch 5's live re-play, 30 Oct
+    // 2026: golden 159 turn 2 asked for the postcode with the video ask due, and none was ever made).
+    if (postcodeAsk && ctx.trigger !== 'scoped' && photoDue(c))
+      return refuse(
+        `"${postcodeAsk}": ask for the video first, once, in a reply that asks nothing else (rulings 265, 270, 282); the postcode comes after`,
       );
     // Asked plainly and on its own: a first photo ask beside it says the job is still being found out
     // (the live sweep, 26 Oct 2026: "If you can send a photo ..." then "What's the postcode for the job?").

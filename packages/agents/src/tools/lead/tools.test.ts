@@ -32,6 +32,8 @@ import {
   unansweredQuestions,
   letGoQuestions,
   scopingStillNeeded,
+  photoDue,
+  wordsOnlyOf,
 } from './tools';
 import { listedJobs } from '@handy-os/domain';
 import { renderCase } from '../../turn/prompt';
@@ -1432,6 +1434,14 @@ describe('the guards', () => {
       confidence: 0.9,
       evidence: 3,
     };
+    // Every job scoped, the one video ask still comes first (rulings 265, 270, 282); with a photo
+    // from them on the thread, the postcode is next.
+    expect(await ask("Lovely, that's everything on the jobs. What's the full postcode?")).toMatch(
+      /ask for the video first/,
+    );
+    c.thread[2]!.media = [
+      { id: 'the-stuff', kind: 'image', description: 'Three doors and two curtain poles' },
+    ];
     expect(await ask("Lovely, that's everything on the jobs. What's the full postcode?")).toBeUndefined();
     expect(renderCase(c, 'inbound', configFor('chat_scoping'))).toMatch(/Scoping still needs: nothing/);
   });
@@ -3165,6 +3175,143 @@ it.each([
     ).refused,
   ).toMatch(/first reply/);
   expect(ctx.state.reply?.text).toBe('Thanks for explaining.');
+});
+
+// Batch 5's live re-play, 30 Oct 2026, golden 109 turn 2: the customer's first message carried a
+// photo of the cracked tile, and the lead asked for a video of it.
+it('refuses a first media ask once the customer has sent a photo or video', async () => {
+  const ask = 'If you can send a quick video of the tile talking us through it, that helps us price it.';
+  const lines: [LeadCase['thread'][number]['from'], string][] = [
+    ['customer', 'Cracked tile above the bath, can you replace it?'],
+    ['agent', "Is it just that one cracked tile above the bath you'd like replaced?"],
+    ['customer', "Yes just that one, I've got a spare"],
+  ];
+  const sent = leadCase({ thread: thread(...lines) });
+  sent.thread[0]!.media = [{ id: 'tile-photo', kind: 'image', description: 'A cracked wall tile' }];
+  expect(
+    (await runLeadTool('send_message', { text: ask, template: null }, ALL, toolContext(sent))).refused,
+  ).toMatch(
+    /they have sent a photo or video already: carry on with what scoping still needs, then the postcode/,
+  );
+  // Nothing sent: the ask goes.
+  expect(
+    (
+      await runLeadTool(
+        'send_message',
+        { text: ask, template: null },
+        ALL,
+        toolContext(leadCase({ thread: thread(...lines) })),
+      )
+    ).refused,
+  ).toBeUndefined();
+});
+
+// Batch 5's live re-play, 30 Oct 2026, golden 159 turn 2: the postcode was asked with the video ask
+// due, and no video was ever asked for (rulings 265, 270, 282).
+describe('the postcode waits for the one video ask', () => {
+  const fence = {
+    job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 },
+    panel_count: { value: 1, confidence: 0.95, evidence: 1 },
+    panel_height_ft: { value: 5, confidence: 0.95, evidence: 1 },
+    post_condition: { value: 'sound', confidence: 0.95, evidence: 3 },
+    side_access: { value: true, confidence: 0.95, evidence: 3 },
+    customer_supplies_panels: { value: true, confidence: 0.95, evidence: 1 },
+  };
+  const at = (...lines: [LeadCase['thread'][number]['from'], string][]) =>
+    toolContext(
+      leadCase({
+        thread: thread(...lines),
+        brief: { category: 'fence_repair', fields: fence, questions: [] },
+      }),
+    );
+  const said: [LeadCase['thread'][number]['from'], string][] = [
+    ['customer', 'One 5ft fence panel blew down, I have a new one'],
+    ['agent', 'Lovely. Are the posts either side still solid, and can we get round the side?'],
+    ['customer', 'Posts are fine, there is a side gate'],
+  ];
+  const postcode = "Lovely, thanks.\n\nWhat's the postcode for the job?";
+
+  it('refuses the postcode while the video ask is due', async () => {
+    const ctx = at(...said);
+    expect(photoDue(ctx.leadCase)).toBe(true);
+    expect((await runLeadTool('send_message', { text: postcode, template: null }, ALL, ctx)).refused).toMatch(
+      /ask for the video first, once, in a reply that asks nothing else \(rulings 265, 270, 282\); the postcode comes after/,
+    );
+  });
+
+  it('asks it once the video was asked for', async () => {
+    const ctx = at(
+      ...said,
+      ['agent', 'If you can send a quick video of the gap, talking us through it, that helps us price it.'],
+      ['customer', 'Sorry, no chance today'],
+    );
+    expect(photoDue(ctx.leadCase)).toBe(false);
+    expect(
+      (await runLeadTool('send_message', { text: postcode, template: null }, ALL, ctx)).refused ?? '',
+    ).not.toMatch(/ask for the video first/);
+  });
+});
+
+// Batch 5's live re-play, 30 Oct 2026, golden 166 turn 5: with the photo ask spent and the quote
+// drafted on the posts from the description, the lead asked "Are both fence posts sound and firmly
+// in the ground?". A photo field stays unaskable once the evidence ask is spent, whatever the brief
+// now holds for it.
+it('refuses a question about a photo field once the evidence ask is spent, whatever the brief holds', async () => {
+  const ctx = toolContext(
+    leadCase({
+      thread: thread(
+        ['customer', 'One 5ft fence panel blew down, I have a new one'],
+        ['agent', 'If you can send a quick video of the gap where it blew down, that helps us price it.'],
+        ['customer', 'no id just like a price if possible?'],
+        ['agent', "What's the postcode for the job?"],
+        ['customer', 'NG5 1AB'],
+      ),
+      brief: {
+        category: 'fence_repair',
+        fields: {
+          job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 },
+          panel_count: { value: 1, confidence: 0.95, evidence: 1 },
+          panel_height_ft: { value: 5, confidence: 0.95, evidence: 1 },
+          post_condition: { value: 'not known', confidence: 0.9, evidence: 3 },
+          side_access: { value: true, confidence: 0.95, evidence: 3 },
+          customer_supplies_panels: { value: true, confidence: 0.95, evidence: 1 },
+          postcode: { value: 'NG5 1AB', confidence: 0.95, evidence: 5 },
+        },
+        questions: [],
+      },
+    }),
+  );
+  expect(evidenceAskSpent(ctx.leadCase)).toBe(true);
+  const send = (text: string) => runLeadTool('send_message', { text, template: null }, ALL, ctx);
+  expect(
+    (
+      await send(
+        "Thanks, that's the postcode sorted.\n\nAre both fence posts sound and firmly in the ground?",
+      )
+    ).refused,
+  ).toMatch(/post_condition .* never ask about it again/);
+  expect((await send('Cheers. Is there anywhere to park outside?')).refused).toBeUndefined();
+});
+
+// Batch 5's live re-play, 30 Oct 2026, golden 187 turn 3: the wall was said in words, then shown in
+// a video of the alcove, and was still asked about in words.
+it('reads a field said in words as backed by a photo or video the customer sends after it', () => {
+  const said = thread(
+    ['customer', "Knocked on it, it's hollow pretty much everywhere"],
+    ['agent', 'If you can send a quick video of the alcove, that helps us price it.'],
+    ['customer', "Here's a quick video of the alcove"],
+  );
+  expect(wordsOnlyOf(said, 1)).toBe(true);
+  said[2]!.media = [{ id: 'alcove-video', kind: 'video', description: 'An alcove with a hollow wall' }];
+  expect(wordsOnlyOf(said, 1)).toBe(false);
+  expect(wordsOnlyOf(said, 3)).toBe(false);
+  expect(wordsOnlyOf(said, null)).toBeUndefined();
+  // A photo the customer sent before the words, or one on our side, backs nothing said later.
+  const before = thread(['customer', 'Here is the wall'], ['agent', 'Thanks'], ['customer', "It's hollow"]);
+  before[0]!.media = [{ id: 'wall-photo', kind: 'image', description: 'A wall' }];
+  expect(wordsOnlyOf(before, 3)).toBe(true);
+  before[1]!.media = [{ id: 'our-photo', kind: 'image', description: 'A wall' }];
+  expect(wordsOnlyOf(before, 3)).toBe(true);
 });
 
 describe('commitments only the quote page or Ben can make (./commitments.ts)', () => {

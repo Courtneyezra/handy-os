@@ -24,16 +24,19 @@ import {
   NOT_KNOWN,
   RE_MEDIA_ASK,
   briefHasPostcode,
-  callWantedFirst,
+  callDue,
   caseQuestionBudget,
   jobDetailAsks,
-  mediaAsksIn,
+  photoDue,
   questionAfterPostcode,
   reopenUnaskable,
   scopingStillNeeded,
   unansweredQuestions,
 } from '../tools/lead/tools';
 import type { LeadCase, LeadEffect, LeadTrigger } from '../tools/lead/types';
+
+// They live beside send_message, which refuses a postcode ask while the video ask is due; the prompt reads them here.
+export { callDue, photoDue } from '../tools/lead/tools';
 
 export type NextStep =
   | { kind: 'offer_call' }
@@ -44,40 +47,6 @@ export type NextStep =
   | { kind: 'ask_postcode' }
   | { kind: 'let_go_ready'; keys: string[] }
   | { kind: 'ready' };
-
-/**
- * Call first (rulings 258, 266): the job is on the brief and the desk has already answered once, so
- * the customer has said what they want and this is not the first reply. The scoping state only, for
- * a customer the call may be offered to.
- */
-export function callDue(c: LeadCase): boolean {
-  return (
-    !!c.callFirst &&
-    callWantedFirst(c) &&
-    c.state === 'chat_scoping' &&
-    !c.callOffered &&
-    !c.prefersText &&
-    !c.spokeToPerson &&
-    !!c.brief.fields.job_type &&
-    c.thread.some((m) => m.from === 'agent')
-  );
-}
-
-/**
- * The photo ask is due (rulings 3, 265, 270): the job is described and we have replied once, no photo
- * or video was asked for (by us or by Ben) or sent, and no call is still to come first (several jobs wait for the call
- * to be offered and turned down or left).
- */
-export function photoDue(c: LeadCase): boolean {
-  return (
-    c.state === 'chat_scoping' &&
-    !!c.brief.fields.job_type &&
-    c.thread.some((m) => m.from === 'agent') &&
-    !c.thread.some((m) => m.media.length > 0) &&
-    mediaAsksIn(c.thread) === 0 &&
-    (!callWantedFirst(c) || !c.callFirst || c.callOffered || c.prefersText || c.spokeToPerson)
-  );
-}
 
 /** A call can still be offered on this case: for the budget's end, not only when call-first makes it due. */
 const callStillOffered = (c: LeadCase) =>
