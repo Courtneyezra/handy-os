@@ -5,7 +5,8 @@
  * advice and enforced it only by refusal, so a turn could run out of tries with the customer left
  * with nothing (golden 03 door planing: eight refusals at the postcode, held with no reply). Now
  * the step goes on one line at the top of the case, every refusal names it, and after two refusals
- * the turn may only take it (`offStep`). The lead still words it, and still answers what the
+ * `offStep` restricts the question shape, allowing a single job question for field steps and a
+ * single-question reminder for any step. The lead still words it, and still answers what the
  * customer said first.
  *
  * The order: the call when it is due (rulings 258, 266, 270), then the one video ask (rulings 265,

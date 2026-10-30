@@ -28,7 +28,8 @@
  *               when the gate passes, the postcode is in, nothing is open and the reply asks
  *               nothing (`readyByCode`; rulings 3, 268), and says the price is coming.
  *   next step   on a scoping turn code works out the case's one next step (`next-step.ts`): it heads
- *               the case, every refusal names it, and after two refusals the turn may only take it.
+ *               the case, every refusal names it, and after two refusals `offStep` restricts the
+ *               question shape (see `next-step.ts` for the permitted alternatives).
  *   exit        the effects, the one reply, the decisions and the model calls go back to the caller,
  *               which applies the effects to the case, sends the reply through the one gate, and
  *               writes the decisions to the decision log (`agent.decided`) in the same pass.
@@ -740,7 +741,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       // An update_brief with nothing in it is no mistake to put right: it is answered as done, so the
       // model goes on to its reply rather than spending a round on a refusal (the sweep, 26 Oct
       // 2026: about a fifth of the lead's rounds went on these two).
-      // After two refusals the turn may only take its next step (gap 2); a route to Ben is never refused.
+      // After two refusals restrict the question shape with offStep; a route to Ben is never refused.
       const step = stepNow();
       const locked =
         step && toolCalls.filter((c) => c.refused).length >= 2

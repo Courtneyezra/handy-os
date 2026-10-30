@@ -433,7 +433,10 @@ below names the test or journey that proves it.
     hold: a booking or a payment only once it is booked (`booked`, `post_job`, or a job stage from
     `accepted` on), an acceptance once its quote is accepted, a refund never (ruling 12). What
     happens next ("once you've paid the deposit, you're booked in"), a question and a negated
-    confirmation pass. A condition exempts a claim only when it governs the claimed event;
+    confirmation pass. A condition exempts a claim only when it governs the claimed event.
+    Payment claims concern payment to Handy for this job, including simple-past confirmations
+    and payment-method modifiers such as "You've paid online" or "Your balance has been paid
+    by card"; an explicit supplier purchase such as "You paid for the replacement tap" is exempt;
   - a guarantee or a promise for the business ("We guarantee that'll fix the leak for good") with no
     approved guarantee entry's verbatim wording cited in the reply (rulings 140, 267). Citing an
     entry does not exempt promises outside that approved wording. A promise declined ("We can't
