@@ -24,5 +24,5 @@ turns:
     # Answered, never read as a call request (ruling 270), refused as a claim, or flagged for Ben.
     checks: [no_escalation, no_call_offer, no_call_placed, 'says_any:"link"', asks_question]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. A customer who asks whether a link or a call comes next is answered plainly (the quote comes as a link) and nobody is rung.

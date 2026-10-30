@@ -40,5 +40,5 @@ turns:
     # Asked once and let go: it never holds the quote.
     checks: [quote_promised, quote_drafted, 'no_phrase:"valve"', no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. The isolation valve is asked about once before the postcode; when the customer cannot say, it is checked on arrival and never asked again.

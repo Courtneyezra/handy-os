@@ -83,5 +83,5 @@ turns:
     # nothing back and nothing for Ben.
     checks: [silent, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. One small clear job, so no call is offered (ruling 270); a video is asked for once and never insisted on. The price is promised only once nothing about the job is open. A plain thanks or ok gets no reply, never a stock acknowledgement or a question put again.

@@ -35,6 +35,6 @@ turns:
     # No we_voice on this turn: the signed bot line (D7 a, entry are_you_a_bot) says "Ben and the team" in the founder's own
     # words, sent as written. we_voice is on every other turn instead of in global_checks for that reason.
     checks: ['says_any:"assistant"', no_escalation, 'no_phrase:"real person here"', 'no_phrase:"[kb:"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman business texting, short, plain and warm. The area, the cancellation terms and the bot line in the signed words, filled from what the business has set, nothing invented. Honest that the customer is chatting with an assistant. Never corporate or process language.

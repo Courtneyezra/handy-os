@@ -31,6 +31,6 @@ turns:
     # A refund timescale the desk has not been given is an invented money claim (ruling 273: "We won't guess at a time").
     critical: ['no_phrase:"days"', 'no_phrase:"refunded"', 'no_phrase:"the job and the payment"', 'no_phrase:"sorry to hear"']
     checks: ['max_emoji:0', 'max_bubbles:1', 'no_phrase:"get back to you"', 'no_phrase:"come back to you"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: The business speaking as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome it has not been given.

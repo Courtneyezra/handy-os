@@ -27,5 +27,5 @@ turns:
     sample: ['Of course, we''ll keep it all on here 🙂', 'Have you got the new seat, or would you like us to bring one?']
     checks: [single_case, no_escalation, no_call_offer, asks_question]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. A customer who would rather not talk on the phone is kept to text, kindly, with no fuss.

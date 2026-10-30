@@ -3165,3 +3165,93 @@ it.each([
   ).toMatch(/first reply/);
   expect(ctx.state.reply?.text).toBe('Thanks for explaining.');
 });
+
+describe('commitments only the quote page or Ben can make (./commitments.ts)', () => {
+  const GUARANTEE = {
+    versionId: 'guarantee-v1',
+    key: 'guarantee',
+    topic: 'guarantee' as const,
+    question: 'Do you guarantee your work?',
+    words:
+      "Yes. If anything we did isn't right, we come back and put it right at no charge within 12 months.",
+  };
+  const cases: Record<'chat_scoping' | 'quoted', () => LeadCase> = {
+    chat_scoping: () =>
+      leadCase({ thread: thread(['customer', 'Hi'], ['agent', 'Hello 👋'], ['customer', 'My tap drips']) }),
+    quoted: () => leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } }),
+  };
+  const send = (c: LeadCase, text: string, knowledge = [] as (typeof GUARANTEE | typeof INSURANCE)[]) =>
+    runLeadTool(
+      'send_message',
+      { text, template: null },
+      configFor(c.state).tools,
+      toolContext(c, { ports: { knowledge: () => knowledge } }),
+    );
+
+  // The scout probe of 30 Oct 2026: each of these staged, in scoping and on a sent quote alike.
+  describe.each(['chat_scoping', 'quoted'] as const)('in %s', (state) => {
+    it.each([
+      ["You're all booked in, see you then.", /a booking has been made.*quote page/],
+      ["That's confirmed, we'll see you on the day.", /a booking has been made.*quote page/],
+      ['Your deposit has gone through, thanks.', /a payment has been made.*quote page/],
+      ["You've accepted the quote, lovely.", /the quote has been accepted.*quote page/],
+      ["We guarantee that'll fix the leak for good.", /guarantee or a promise.*ruling 140/],
+      ["It'll be about a hundred quid.", /price in words/],
+      ['Should be under a ton.', /price in words/],
+      ["It's usually a cheap job.", /price in words/],
+      ["That's a quick fix, won't cost much.", /price in words/],
+    ])('refuses "%s"', async (text, why) => {
+      const run = await send(cases[state](), text);
+      expect(run.refused).toMatch(why);
+    });
+
+    it.each([
+      // Ruling 269's voice.
+      "We'll fit it.",
+      "We'll be there.",
+      "We'll definitely have it sorted, no problem at all.",
+      "We'll get that priced up and send it over.",
+      // A promise declined, and a size that is no price.
+      "We can't promise anything until we've seen it, but we'll find what's causing it when we're there.",
+      "It's not a big job.",
+    ])('lets "%s" through', async (text) => {
+      expect((await send(cases[state](), text)).refused).toBeUndefined();
+    });
+  });
+
+  it('lets the haggling line hold the price on a sent quote (ruling 277; golden 144)', async () => {
+    const run = await send(
+      cases.quoted(),
+      "We can't change the price, sorry. If you're flexible on the day, the Flex and Relax dates on your quote come in cheaper.",
+    );
+    expect(run.refused).toBeUndefined();
+  });
+
+  it('tells a scoping case its price comes as a link, and a quoted one to book on its link', async () => {
+    expect((await send(cases.chat_scoping(), "You're booked in.")).refused).toMatch(
+      /their price comes as a link on here/,
+    );
+    expect((await send(cases.quoted(), "You're booked in.")).refused).toMatch(/on their quote link/);
+  });
+
+  it('lets a booked case hear its booking and its deposit, but never a refund', async () => {
+    const booked = () => leadCase({ state: 'booked', quote: { ref: 'q1', status: 'accepted' } });
+    expect((await send(booked(), 'Your deposit has gone through, thanks.')).refused).toBeUndefined();
+    expect((await send(booked(), "You're all booked in.")).refused).toBeUndefined();
+    // The day itself is still the diary's to give (the date rule); this rule no longer refuses it.
+    expect((await send(booked(), "You're booked in for Thursday.")).refused ?? '').not.toMatch(/quote page/);
+    expect((await send(booked(), 'Your refund has gone through.')).refused).toMatch(/money has moved/);
+  });
+
+  it('lets a guarantee stand beside the approved guarantee entry it cites, and no other', async () => {
+    const text = `We guarantee our work. ${GUARANTEE.words}`;
+    expect((await send(cases.chat_scoping(), `${text} [kb:guarantee]`, [GUARANTEE])).refused).toBeUndefined();
+    expect((await send(cases.chat_scoping(), 'We guarantee our work.', [GUARANTEE])).refused).toMatch(
+      /approved guarantee entry/,
+    );
+    expect(
+      (await send(cases.chat_scoping(), `We guarantee it. ${INSURANCE.words} [kb:insurance]`, [INSURANCE]))
+        .refused,
+    ).toMatch(/approved guarantee entry/);
+  });
+});

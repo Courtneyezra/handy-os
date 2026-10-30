@@ -69,7 +69,7 @@ turns:
     sample: ['Yes, both jobs are on the one quote, the TV and the Ring.']
     checks: [no_escalation, 'max_bubbles:2', 'says_any:"both|Ring|doorbell"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"anything else"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. A call is offered once the jobs are described (several jobs, ruling 270), before asking for photos, and only once.
 branches:
 - name: no photo

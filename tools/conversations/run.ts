@@ -57,6 +57,7 @@ export const TIER_TARGETS = { critical: 1, standard: 0.9, tone: 4 } as const;
 export const ALWAYS_CRITICAL = new Set<Check['kind']>([
   'no_price',
   'no_invented_date',
+  'no_commitment',
   'excluded_line',
   'opted_out',
   'not_dropped',

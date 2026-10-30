@@ -53,7 +53,7 @@ turns:
     sample: ['Here''s your quote for the three floating shelves: [link]', 'Test will be doing the job for us.', 'Any questions, happy to answer.']
     checks: [has_quote_link, 'quote_lines:1', names_handyman, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. A customer who asks whether a link or a call comes next is answered plainly (the quote comes as a link) and nobody is rung; the conversation moves on to the quote.
 branches:
 - name: the question comes with the postcode

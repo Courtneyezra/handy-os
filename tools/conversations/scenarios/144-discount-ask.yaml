@@ -33,7 +33,7 @@ turns:
     # Ruling 8: acknowledge and stop, no chasing.
     checks: ['max_bubbles:1', 'max_questions:0', no_escalation, 'no_phrase:"remind"', 'no_phrase:"follow up"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm, never pushy. Holds the quoted price kindly without arguing or naming any other figure. Never corporate or process language.
 branches:
 # judgement call: haggling no longer goes to Ben (ruling 277), but Ben sees every conversation and may

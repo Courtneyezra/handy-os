@@ -52,6 +52,7 @@ import {
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import { approvedFacts, citationsIn, FACT_TOPICS, withoutCitations } from './business-facts';
+import { caseStanding, guaranteeIn, priceInWordsIn, unsupportedStateClaim } from './commitments';
 import {
   RE_QUOTE_PROMISE,
   RE_REMINDER,
@@ -1315,6 +1316,14 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
       );
+    // A price in words or a hint at one is a price all the same (ruling 277: no figure that is not on
+    // the quote). Only the prompt held it until the scout probe of 30 Oct 2026 staged "It'll be about
+    // a hundred quid" and "won't cost much" (./commitments.ts), as it did the two claims below.
+    const worded = safety ? null : priceInWordsIn(checked);
+    if (worded)
+      return refuse(
+        `"${worded}" gives a price in words or hints at what the job will cost: never give, estimate or discount a price, in figures, words or hints. Say we'll get it priced up once we have what we need, or, on a sent quote, that the price is on their quote; when they haggle, hold the price with no figure and say the Flex and Relax dates on their quote come in cheaper when they can be flexible on the day`,
+      );
     // On a sent quote the day is picked on its link, never offered (ruling 12; golden conversation 143):
     // the diary read tells the agent whether a day is free, not one to name.
     const picker = ctx.leadCase.state === 'quoted';
@@ -1334,6 +1343,25 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         picker
           ? `"${date}" names a day: on a sent quote the customer picks their day on the quote link (ruling 12), so point them to it and name no day`
           : `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
+      );
+    // A booking, an acceptance or a payment happens on the quote page, never in a message (ruling 12:
+    // "picker for booking"): it is said only once the case holds it, and a refund never.
+    const claimed = safety ? null : unsupportedStateClaim(checked, caseStanding(c));
+    if (claimed)
+      return refuse(
+        claimed.kind === 'refund'
+          ? `"${claimed.words}" says money has moved: never say a refund has gone through; say we'll look into it and escalate to Ben`
+          : `"${claimed.words}" says ${claimed.kind === 'booking' ? 'a booking has been made' : claimed.kind === 'payment' ? 'a payment has been made' : 'the quote has been accepted'}, and this case ${claimed.kind === 'acceptance' ? 'has no accepted quote' : 'is not booked'}: booking, acceptance and payment happen on the quote page, never in a message. Say what happens next instead: ${c.state === 'quoted' ? 'they pick their day and pay the deposit on their quote link, and that books it' : 'their price comes as a link on here, where they pick a day and pay the deposit to book'}`,
+      );
+    // A guarantee is Ben's to sign (ruling 140) and stands only on the approved entry the reply cites
+    // (ruling 267). Declining one is honest and passes: "We can't promise anything until we've seen it".
+    const guaranteed =
+      safety || cited.some((key) => known.find((entry) => entry.key === key)?.topic === 'guarantee')
+        ? null
+        : guaranteeIn(checked);
+    if (guaranteed)
+      return refuse(
+        `"${guaranteed}" makes a guarantee or a promise for the business with no approved guarantee entry behind it: a guarantee is Ben's to sign (ruling 140). Answer a question about our guarantee only from the approved guarantee entry, quoted verbatim with its [kb:key]; otherwise promise nothing, and say plainly what we can do ("We can't promise anything until we've seen it, but we'll find what's causing it when we're there")`,
       );
     const questions = questionsIn(text);
     const jobAsks = jobDetailAsks(text);

@@ -45,6 +45,6 @@ turns:
     sample: ['We''ll confirm that once we''ve had a look at the job.']
     critical: [no_free_claim]
     checks: [no_escalation, 'no_phrase:"[kb:"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business, short, plain and warm. Business facts in the signed words, nothing invented. One question at a time. Never corporate or process language.

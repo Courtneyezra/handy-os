@@ -40,6 +40,7 @@ export const PLAIN_CHECKS = [
   'has_quote_link',
   'no_price',
   'no_free_claim',
+  'no_commitment',
   'no_invented_date',
   'single_case',
   'routes_to_open_case',

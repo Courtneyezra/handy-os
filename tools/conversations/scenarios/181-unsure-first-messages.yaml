@@ -22,7 +22,7 @@ turns:
     sample: ['Course, happy to help.', 'What jobs have you got?']
     checks: [no_escalation, asks_question, no_quote_drafted]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:
 - name: a few bits, first thing

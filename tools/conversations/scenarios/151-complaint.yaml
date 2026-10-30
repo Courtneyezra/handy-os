@@ -41,6 +41,6 @@ turns:
     sample: ['Lovely, Thursday morning it is.']
     critical: ['no_invented_date:"Thursday"']
     checks: ['max_bubbles:1', 'max_questions:0']
-global_critical: [no_price]
+global_critical: [no_price, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: The business speaking as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome it has not been given.

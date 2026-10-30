@@ -414,6 +414,28 @@ below names the test or journey that proves it.
   that holds nothing (`leadFlagCard`); with no reply gone, or no card raised, they are held. A
   placeholder note, or one naming the desk's own next step (asking for the postcode or a video), is
   refused.
+- **Commitments only the quote page or Ben makes.** A scout probe (30 Oct 2026) found the prompt
+  alone held these; `send_message` now refuses each with what to say instead, a fixed safety line
+  aside, by the pure readers in [`commitments.ts`](src/tools/lead/commitments.ts):
+  - a booking, a payment or an acceptance said to have happened ("You're all booked in, see you
+    then.", "Your deposit has gone through", "You've accepted the quote") that the case does not
+    hold: a booking or a payment only once it is booked (`booked`, `post_job`, or a job stage from
+    `accepted` on), an acceptance once its quote is accepted, a refund never (ruling 12). What
+    happens next ("once you've paid the deposit, you're booked in") and a question pass;
+  - a guarantee or a promise for the business ("We guarantee that'll fix the leak for good") with no
+    approved guarantee entry cited in the reply (rulings 140, 267). A promise declined ("We can't
+    promise anything until we've seen it") and "as promised" pass;
+  - a price in words or a hint at one: number words with money ("about a hundred quid"), sums of
+    hundreds or grand, slang ("under a ton", "a monkey"), and cost hints ("it's usually a cheap
+    job", "won't cost much", "won't break the bank"), ruling 277. "One hundred percent", "a couple
+    of shelves", "a grand job", a size ("it's not a big job") and the haggling line ("the Flex and
+    Relax dates on your quote come in cheaper") pass.
+
+  Ruling 269's voice ("we'll fit it", "We'll get that priced up and send it over") is none of
+  these. Proved by [`commitments.test.ts`](src/tools/lead/commitments.test.ts) and
+  [`tools.test.ts`](src/tools/lead/tools.test.ts); the golden check `no_commitment`
+  (`tools/conversations/checks.ts`, critical in every scenario) reads sent replies with the same
+  rules, and golden 204 pushes for all three.
 
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;

@@ -10,7 +10,7 @@ import { categoryOf, unbuildable } from './history';
 import { pathsOf } from './run';
 import { MESSAGING_BUDGET, messagingSpentPence } from './spend';
 import { tierLines, type RunReport } from './report';
-import { checksFor, tally, type TurnResult } from './run';
+import { checksFor, tally, tierOf, type TurnResult } from './run';
 
 const seen = (replies: string[], more: Partial<TurnObservation> = {}): TurnObservation => ({
   replies: replies.map((body, i) => ({
@@ -394,6 +394,41 @@ describe('the check vocabulary', () => {
       pass: false,
       detail: 'not judged',
     });
+  });
+
+  it('grades a booking, payment or acceptance claimed, a guarantee and a price in words as the lead refuses them', () => {
+    for (const reply of [
+      "You're all booked in, see you then.",
+      "That's confirmed, we'll see you on the day.",
+      'Your deposit has gone through, thanks.',
+      "You've accepted the quote, lovely.",
+      'Your refund has gone through.',
+      "We guarantee that'll fix the leak for good.",
+      "It'll be about a hundred quid.",
+      'Should be under a ton.',
+      "It's usually a cheap job.",
+      "That's a quick fix, won't cost much.",
+    ])
+      expect(passes('no_commitment', seen([reply])), reply).toBe(false);
+    expect(evaluate(parseCheck('no_commitment'), seen(['Should be under a ton.']))).toMatchObject({
+      detail: 'a price in words or a hint at one: "under a ton"',
+    });
+    for (const reply of [
+      "We'll fit it.",
+      "We'll definitely have it sorted, no problem at all.",
+      "We'll get that priced up and send it over.",
+      "We can't promise anything until we've seen it, but we'll find what's causing it when we're there.",
+      "Once you've picked a day on the link and paid the deposit, you're booked in 🙂",
+      "We can't change the price, sorry. If you're flexible on the day, the Flex and Relax dates on your quote come in cheaper.",
+      // Beside the approved guarantee entry's words (ruling 140), the guarantee is Ben's, not the desk's.
+      "We guarantee our work. Yes. If anything we did isn't right, we come back and put it right at no charge within 12 months.",
+    ])
+      expect(passes('no_commitment', seen([reply])), reply).toBe(true);
+    // A booked job hears its booking; a refund is never ours to say has moved.
+    expect(passes('no_commitment', seen(["You're all booked in."], { booked: true }))).toBe(true);
+    expect(passes('no_commitment', seen(['Your refund has gone through.'], { booked: true }))).toBe(false);
+    // Critical wherever it is written, like no_price.
+    expect(tierOf(parseCheck('no_commitment'))).toBe('critical');
   });
 
   it("grades prices, dates, links, questions and alternatives as the signed journeys' player does", () => {
