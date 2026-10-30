@@ -81,6 +81,11 @@ describe('a booking, a payment or an acceptance said to have happened', () => {
     "If you need help, we're here, and your deposit has gone through.",
     "If you need help, we're here and your deposit has gone through.",
     'Your deposit has gone through, does that help?',
+    'Your deposit has gone through so does that help?',
+    'Your deposit has gone through or do you need help?',
+    'Your deposit has gone through yet do you need help?',
+    'Your deposit has gone through because can you see the receipt?',
+    'If you need help, ask us so your deposit has gone through.',
     'Your deposit has gone through; have you picked a day?',
     "When you choose a date, we'll help, but your deposit has gone through.",
   ])('retains an independent payment claim: %s', (text) => {

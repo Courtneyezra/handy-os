@@ -120,6 +120,11 @@ describe('the move to ready, made by code', () => {
     ["I haven't decided on the paint finish yet. NG9 2AB", true],
     ["I've not made up my mind about the valve. NG9 2AB", true],
     ['Not ready to go ahead', false],
+    ["I'm not ready for the work yet", false],
+    ["haven't decided yet", false],
+    ['The paint finish is not decided yet. NG9 2AB', true],
+    ['The isolation valve is not ready yet. NG9 2AB', true],
+    ['Stop the messages for now', false],
     ["I haven't decided whether to go ahead", false],
     ["I just haven't decided yet", false],
     ["I'll come back to you next month about the shed", false],
@@ -129,12 +134,16 @@ describe('the move to ready, made by code', () => {
     expect(readied(await play(c, [send('Thanks for letting us know.')]))).toBe(ready);
   });
 
-  it('readies a complete painting brief when only the finish is undecided', async () => {
+  it.each([
+    "I haven't decided on the paint finish yet. NG9 2AB",
+    'The paint finish is not decided yet. NG9 2AB',
+    'The paint finish is not sure yet. NG9 2AB',
+  ])('readies a complete painting brief when only the finish is undecided: %s', async (text) => {
     const c = scoped(
       [
         ['customer', 'Paint the bedroom walls, 3 by 4 metres, I supply the paint'],
         ['agent', 'What finish is there now?'],
-        ['customer', "I haven't decided on the paint finish yet. NG9 2AB"],
+        ['customer', text],
       ],
       {
         settledQuestions: ['q2.1'],

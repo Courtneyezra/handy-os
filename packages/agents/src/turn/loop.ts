@@ -103,7 +103,7 @@ export const READY_LINE = "We'll get your price over shortly.";
 
 /** A customer putting the job off for now: not ready, not decided, later, or back to us another time. */
 const RE_PUTTING_OFF =
-  /\b(?:(?:not ready|not decided|(?:haven['’]?t|have not|not) (?:decided|made up my mind))(?: yet)?(?=\s*(?:[.!?,]|$|whether (?:to |we |I )?(?:go ahead|proceed)|to (?:go ahead|proceed)))|(?:hold (?:off|fire)|on hold)(?=\s*(?:[.!?,]|$|(?:on )?(?:the (?:job|work)|this|it)\b|(?:for|until)\b))|(?:come|get) back to you\s+(?:next\s+(?:week|month)|(?:in|at)\b)|stop (?:with )?(?:the |all )?messag\w*|leave it (?:for now|with me))\b/i;
+  /(?:^|[.!?;,]\s*)(?:(?:i|we)(?:['’](?:m|ve)| am| are| have)?\s+)?(?:just\s+)?(?:not ready|not decided|(?:haven['’]?t|have not|not) (?:decided|made up my mind))(?: yet)?(?:\s+(?:for (?:the |this |my |our )?(?:job|work)|to (?:go ahead|proceed)|whether (?:to |we |I )?(?:go ahead|proceed)))?(?: yet)?(?=\s*(?:[.!?;,]|$))|\b(?:(?:hold (?:off|fire)|on hold)(?=\s*(?:[.!?,]|$|(?:on )?(?:the (?:job|work)|this|it)\b|(?:for|until)\b))|(?:come|get) back to you\s+(?:next\s+(?:week|month)|(?:in|at)\b)|stop (?:with )?(?:the |all )?messag\w*|leave it (?:for now|with me))\b/i;
 
 /** The model's closing answer, once it calls no more tools. Strict: no length bounds (decision 7). */
 export const LeadTurnAnswer = z.strictObject({

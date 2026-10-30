@@ -127,12 +127,14 @@ export function stateClaimsIn(text: string): StateClaim[] {
         const before = sentence.slice(0, match.index);
         const after = sentence.slice(match.index + match[0].length);
         const prefix = before
-          .split(/;|:|—|–|\b(?:but|however)\b|,?\s+and\s+(?=(?:your|the|you|we|it|that|this)\b)/i)
+          .split(
+            /;|:|—|–|\b(?:but|however|so|yet|therefore|though|although|because)\b|,?\s+(?:and|or|nor)\s+(?=(?:your|the|you|we|it|that|this)\b)/i,
+          )
           .at(-1)!;
         if (RE_NEXT_STEP.test(prefix)) continue;
         if (
           after
-            .split(/[,;:—–]|\b(?:and|but|however)\b/i)[0]!
+            .split(/[,;:—–]|\b(?:and|or|nor|but|however|so|yet|therefore|though|although|because)\b/i)[0]!
             .trim()
             .endsWith('?')
         )
