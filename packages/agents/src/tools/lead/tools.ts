@@ -32,6 +32,7 @@ import {
   RE_DATE_TIME_DURATION,
   RE_FIGURE,
   asksForCall,
+  asksToSpeakToSomeone,
   contentWords,
   internalMechanicsMatch,
   isSafetyLine,
@@ -239,13 +240,15 @@ export function asBubbles(text: string): string {
 
 /**
  * Whether the customer asked for a call: the router read a call request on this turn, or a message
- * of theirs since anyone else last wrote asks for one. An ask lets the call be offered on the first
- * reply, or again after they declined it (ruling 250: "never offered again in that job unless they ask").
+ * of theirs since anyone else last wrote asks for one, or to speak to Ben or a person (batch 5's live
+ * re-play, 30 Oct 2026: golden 131's "Can I speak to Ben please?" had its call offer refused as a
+ * first reply). An ask lets the call be offered on the first reply, or again after they declined it
+ * (ruling 250: "never offered again in that job unless they ask").
  */
 export function customerAskedForCall(leadCase: Pick<LeadCase, 'requests' | 'thread'>): boolean {
   if (leadCase.requests?.some((request) => request.intent === 'asking_for_call')) return true;
   const since = leadCase.thread.findLastIndex((m) => m.from !== 'customer');
-  return leadCase.thread.slice(since + 1).some((m) => asksForCall(m.text));
+  return leadCase.thread.slice(since + 1).some((m) => asksForCall(m.text) || asksToSpeakToSomeone(m.text));
 }
 
 /** A sentence asking the customer for a photo or a video. */

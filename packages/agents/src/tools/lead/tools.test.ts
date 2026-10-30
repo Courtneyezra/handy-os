@@ -837,6 +837,15 @@ describe('the guards', () => {
     expect(
       (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(callAsked()))).refused,
     ).toBeUndefined();
+    // Batch 5's live re-play, 30 Oct 2026, golden 131: asking to speak to Ben is asking to talk.
+    const speak = leadCase({ thread: thread(['customer', 'Can I speak to Ben please?']) });
+    expect(
+      (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(speak))).refused,
+    ).toBeUndefined();
+    const bot = leadCase({ thread: thread(['customer', 'Am I talking to a real person or a bot?']) });
+    expect((await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(bot))).refused).toMatch(
+      /not on your first reply/,
+    );
     const routed = leadCase({ requests: [{ id: 'r1', intent: 'asking_for_call', words: 'can we talk' }] });
     expect(
       (await runLeadTool('offer_call', { when: 'now' }, ALL, toolContext(routed))).refused,
