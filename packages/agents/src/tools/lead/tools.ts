@@ -599,21 +599,12 @@ function latestFromThem(c: Pick<LeadCase, 'thread'>): LeadCase['thread'][number]
   return c.thread.findLast((m) => m.from === 'customer' || m.from === 'call' || m.from === 'ben');
 }
 
-/**
- * Whether a field's evidence is words alone: neither its message nor a later message from the
- * customer carries a photo or video (batch 5's live re-play, 30 Oct 2026: golden 187 turn 3, the wall
- * said in words and then shown in a video of the alcove, was still asked about in words). Undefined when
- * no evidence message number is supplied, which the gate reads as it always has (`wordsOnly` in
- * @handy-os/domain's gate: a photo field from words needs an explicit answer).
- */
 export function wordsOnlyOf(
   thread: readonly Pick<LeadCase['thread'][number], 'n' | 'from' | 'media'>[],
   evidence: number | null | undefined,
 ): boolean | undefined {
   if (evidence === null || evidence === undefined) return undefined;
-  return !thread.some(
-    (m) => (m.n === evidence || (m.from === 'customer' && m.n >= evidence)) && m.media.length > 0,
-  );
+  return !thread.some((m) => m.n === evidence && m.media.length > 0);
 }
 
 /**

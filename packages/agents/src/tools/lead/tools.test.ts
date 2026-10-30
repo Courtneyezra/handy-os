@@ -3315,9 +3315,7 @@ it('refuses a question about a photo field once the evidence ask is spent, whate
   expect((await send('Cheers. Is there anywhere to park outside?')).refused).toBeUndefined();
 });
 
-// Batch 5's live re-play, 30 Oct 2026, golden 187 turn 3: the wall was said in words, then shown in
-// a video of the alcove, and was still asked about in words.
-it('reads a field said in words as backed by a photo or video the customer sends after it', () => {
+it('backs a field only with media from its cited evidence message', () => {
   const said = thread(
     ['customer', "Knocked on it, it's hollow pretty much everywhere"],
     ['agent', 'If you can send a quick video of the alcove, that helps us price it.'],
@@ -3325,7 +3323,7 @@ it('reads a field said in words as backed by a photo or video the customer sends
   );
   expect(wordsOnlyOf(said, 1)).toBe(true);
   said[2]!.media = [{ id: 'alcove-video', kind: 'video', description: 'An alcove with a hollow wall' }];
-  expect(wordsOnlyOf(said, 1)).toBe(false);
+  expect(wordsOnlyOf(said, 1)).toBe(true);
   expect(wordsOnlyOf(said, 3)).toBe(false);
   expect(wordsOnlyOf(said, null)).toBeUndefined();
   // A photo the customer sent before the words, or one on our side, backs nothing said later.

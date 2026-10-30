@@ -108,7 +108,7 @@ const CLAIMS: Record<StateClaimKind, RegExp> = {
  * the next step it is.
  */
 const RE_NEXT_STEP =
-  /^\s*(?:once|when|whenever|after|if|as soon as|then|until|till|before)\b[^;:!?—–]*$|\b(?:once|when|whenever|after|if|as soon as|until|till|before)\s*$/i;
+  /^\s*(?:once|when|whenever|after|if|as soon as|until|till|before)\b[^,;:!?—–]*(?:,[^,;:!?—–]*)?$|\b(?:once|when|whenever|after|if|as soon as|until|till|before)\s*$/i;
 /** The same, said after the claim in its own clause: "you're booked in once you've paid the deposit". */
 const RE_CONDITION_AFTER = /^\s*(?:in\s+)?(?:once|when|whenever|as soon as|after|if)\b/i;
 
@@ -122,16 +122,19 @@ export function stateClaimsIn(text: string): StateClaim[] {
   for (const sentence of sentencesOf(text)) {
     const start = text.indexOf(sentence, offset);
     offset = start < 0 ? offset : start + sentence.length;
-    if (sentence.trim().endsWith('?')) continue;
     for (const kind of Object.keys(CLAIMS) as StateClaimKind[])
       for (const match of sentence.matchAll(CLAIMS[kind])) {
+        const before = sentence.slice(0, match.index);
+        const after = sentence.slice(match.index + match[0].length);
+        const prefix = before
+          .split(/;|:|—|–|\b(?:but|however)\b|,?\s+and\s+(?=(?:your|the|you|we|it|that|this)\b)/i)
+          .at(-1)!;
+        if (RE_NEXT_STEP.test(prefix)) continue;
         if (
-          RE_NEXT_STEP.test(
-            sentence
-              .slice(0, match.index)
-              .split(/\b(?:but|however)\b/i)
-              .at(-1)!,
-          )
+          after
+            .split(/[,;:—–]|\b(?:and|but|however)\b/i)[0]!
+            .trim()
+            .endsWith('?')
         )
           continue;
         if (RE_CONDITION_AFTER.test(sentence.slice(match.index + match[0].length))) continue;

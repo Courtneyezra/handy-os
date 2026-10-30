@@ -78,6 +78,10 @@ describe('a booking, a payment or an acceptance said to have happened', () => {
     "Thanks for telling us when you're available, your deposit has gone through.",
     "Your deposit has gone through, thanks for telling us when you're available.",
     'If you need help, ask us; your deposit has gone through.',
+    "If you need help, we're here, and your deposit has gone through.",
+    "If you need help, we're here and your deposit has gone through.",
+    'Your deposit has gone through, does that help?',
+    'Your deposit has gone through; have you picked a day?',
     "When you choose a date, we'll help, but your deposit has gone through.",
   ])('retains an independent payment claim: %s', (text) => {
     expect(unsupportedStateClaim(text, NOT_BOOKED)?.kind).toBe('payment');

@@ -117,12 +117,43 @@ describe('the move to ready, made by code', () => {
   it.each([
     ['Not sure about the isolation valve. NG9 2AB', true],
     ['Next week would suit me. NG9 2AB', true],
+    ["I haven't decided on the paint finish yet. NG9 2AB", true],
+    ["I've not made up my mind about the valve. NG9 2AB", true],
+    ['Not ready to go ahead', false],
+    ["I haven't decided whether to go ahead", false],
     ["I just haven't decided yet", false],
     ["I'll come back to you next month about the shed", false],
     ['Stop the messages for the time being', false],
   ])('respects work deferral rather than detail uncertainty: %s', async (text, ready) => {
     const c = scoped([...lines.slice(0, 2), ['customer', text]], { settledQuestions: ['q2.1'] });
     expect(readied(await play(c, [send('Thanks for letting us know.')]))).toBe(ready);
+  });
+
+  it('readies a complete painting brief when only the finish is undecided', async () => {
+    const c = scoped(
+      [
+        ['customer', 'Paint the bedroom walls, 3 by 4 metres, I supply the paint'],
+        ['agent', 'What finish is there now?'],
+        ['customer', "I haven't decided on the paint finish yet. NG9 2AB"],
+      ],
+      {
+        settledQuestions: ['q2.1'],
+        brief: {
+          category: 'painting',
+          fields: Object.fromEntries(
+            Object.entries({
+              job_type: 'paint bedroom',
+              paint_surfaces: 'walls',
+              room_size: '3 by 4 metres',
+              customer_supplies_paint: true,
+              postcode: 'NG9 2AB',
+            }).map(([key, value]) => [key, { value, confidence: 0.95, evidence: 1 }]),
+          ),
+          questions: [],
+        },
+      },
+    );
+    expect(readied(await play(c, [send('Thanks for letting us know.')]))).toBe(true);
   });
 
   it('makes no move of its own when the customer puts it off (ruling 8)', async () => {
