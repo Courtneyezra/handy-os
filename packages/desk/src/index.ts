@@ -9,6 +9,8 @@
  */
 export * from './call-offer';
 export * from './case-file';
+export * from './context-marks';
+export * from './customer-context';
 export * from './dashes';
 export * from './database-store';
 export * from './desk-types';

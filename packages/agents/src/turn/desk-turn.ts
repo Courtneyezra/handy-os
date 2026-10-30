@@ -41,7 +41,9 @@ import {
   sentencesOf,
   stressMatch,
   nextCallMorning,
+  readCaseContext,
   recordOffer,
+  recordSaidContext,
   setStage,
   turnsAsRead,
   windowOf,
@@ -246,6 +248,17 @@ function applyEffect(
       for (const r of refused) hooks.log(`lead agent: a brief field was not kept (${r})`);
       return false;
     }
+    case 'context': {
+      const said = effect.signals.flatMap((signal) => {
+        const turnId = turnIdOf(signal.evidence_message);
+        return turnId
+          ? [{ kind: signal.kind, quote: signal.quote, confidence: signal.confidence, turnId }]
+          : [];
+      });
+      for (const r of recordSaidContext(file, said, hooks.fileDeps))
+        hooks.log(`lead agent: a customer context signal was not kept (${r})`);
+      return false;
+    }
     case 'transition': {
       if (effect.autonomy === 'approve') {
         hooks.hold(
@@ -402,6 +415,9 @@ export async function leadDeskTurn(
 ): Promise<LeadDeskOutcome> {
   const flags: string[] = [];
   const outcome = await leadTurn(file, turn, party, lead, hooks, trigger, flags);
+  // The customer context is read afresh on each customer turn: the shadow version records it for Ben
+  // and changes nothing the customer sees.
+  if (trigger === 'inbound') readCaseContext(file, hooks.fileDeps);
   let held = outcome.held;
   for (const why of flags) {
     if (outcome.sent && hooks.card && (await hooks.card(why))) continue;

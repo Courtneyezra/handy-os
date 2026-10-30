@@ -31,6 +31,7 @@ import { JobFacts } from './JobFacts';
 import { RefundReasonPicker } from './PayoutReversal';
 import { DeskJobMoney, JobPay } from './JobMoney';
 import { MarkScoped } from './MarkScoped';
+import { CustomerContextBadge } from './CustomerContextBadge';
 import { ScopeChecks } from './ScopeChecks';
 import { ThreadControl } from './ThreadControl';
 
@@ -345,6 +346,7 @@ export function JobSheet({
               <Card className="hs-stack">
                 <ThreadControl jobId={job.jobId} />
                 <MarkScoped key={job.jobId} jobId={job.jobId} stage={job.stage} />
+                <CustomerContextBadge key={`context-${job.jobId}`} jobId={job.jobId} />
               </Card>
             </Section>
           )}

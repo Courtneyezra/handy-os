@@ -295,6 +295,15 @@ export type LeadEffect =
        */
       unknownsLetGo?: string[];
     }
+  /**
+   * What the extraction pass read of the customer's situation, quoted, for the case's customer
+   * context: the whole thread's, in place of the last pass's (a pass that read none sends none).
+   * Never the brief, never a price input.
+   */
+  | {
+      kind: 'context';
+      signals: { kind: string; quote: string; confidence: number; evidence_message: number }[];
+    }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }
   | { kind: 'offer_call'; when: 'now' | 'next_working_morning' }

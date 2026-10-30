@@ -44,6 +44,61 @@ const ONE_LEDGER = {
     'Money moves only as postings written by postEntry (@handy-os/money). Call it instead of inserting into the ledger.',
 };
 
+// The customer context never reaches a price (the segmentation design, §6.1; the captain retired
+// segment pricing on 28 Oct 2026): nothing that drafts, prices or offers a quote imports the reading,
+// its rules, its vocabulary or the block on the case file. The price-parity tests prove the rest.
+const PRICE_SIDE = [
+  'packages/quoting/src/**/*.ts',
+  'apps/worker/src/quote-*.ts',
+  'apps/api/src/quote-*.ts',
+  'packages/domain/src/{cost-buckets,deposit,envelope,flex,flex-choice,guardrails,materials,money,pay,price-factors,price-lock,quote-diff,rate-card,service-options,time-allowance,vat}.ts',
+];
+const CUSTOMER_CONTEXT_NAMES = [
+  'readCustomerContext',
+  'CUSTOMER_CONTEXT_RULES',
+  'contextArm',
+  'contextBand',
+  'protectedDetailIn',
+  'AxisReading',
+  'ContextBand',
+  'ContextEvidence',
+  'ContextRule',
+  'CustomerContextReading',
+  'CustomerContextRules',
+  'CONTEXT_PROPERTY',
+  'CONTEXT_NEED',
+  'CONTEXT_SIGNAL_KINDS',
+  'SAID_CONTEXT_SIGNAL_KINDS',
+  'OBSERVED_CONTEXT_SIGNAL_KINDS',
+  'ContextProperty',
+  'ContextNeed',
+  'ContextSignalKind',
+  'CustomerContextView',
+  'ContextReadPayload',
+  'CustomerContextBlock',
+  'ContextSignal',
+  'ContextReadingRecord',
+  'readCaseContext',
+  'recordSaidContext',
+  'observedContextSignals',
+  'customerContextView',
+  'markCustomerContext',
+];
+const NO_CUSTOMER_CONTEXT_ON_PRICE = {
+  paths: ['@handy-os/contracts', '@handy-os/domain', '@handy-os/desk'].map((name) => ({
+    name,
+    importNames: CUSTOMER_CONTEXT_NAMES,
+    message:
+      'The customer context never reaches a price: nothing that drafts, prices or offers a quote reads the reading (the segmentation design, §6.1).',
+  })),
+  patterns: [
+    {
+      group: ['**/customer-context', '**/customer-context.ts', '**/context-marks', '**/context-marks.ts'],
+      message: 'The customer context never reaches a price (the segmentation design, §6.1).',
+    },
+  ],
+};
+
 export default tseslint.config(
   {
     ignores: [
@@ -122,6 +177,11 @@ export default tseslint.config(
     // writeSetting's own file writes a setting and its history.
     files: [SETTINGS_WRITER],
     rules: { 'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PRICE_WRITER, ONE_LEDGER] },
+  },
+  {
+    files: PRICE_SIDE,
+    ignores: ['**/*.test.ts'],
+    rules: { 'no-restricted-imports': ['error', NO_CUSTOMER_CONTEXT_ON_PRICE] },
   },
   {
     files: ['**/*.mjs'],

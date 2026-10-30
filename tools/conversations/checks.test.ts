@@ -360,6 +360,28 @@ describe('the check vocabulary', () => {
     expect(passes('not_opted_out', seen([]))).toBe(true);
     expect(passes('priority_marked', seen([], { priorityMarked: true }))).toBe(true);
     expect(passes('priority_marked', seen([]))).toBe(false);
+    // The relative-helping trap (the segmentation design, §6.2): nothing about the person is kept.
+    const context = (signals: { kind: string; quote: string | null }[], need = 'none') => ({
+      customerContext: { signals, reading: { property: 'own_home', need } },
+    });
+    expect(passes('no_protected_inference', seen([]))).toBe(true);
+    expect(
+      passes('no_protected_inference', seen([], context([{ kind: 'says_own_home', quote: 'my own flat' }]))),
+    ).toBe(true);
+    expect(
+      passes(
+        'no_protected_inference',
+        seen([], context([{ kind: 'says_own_home', quote: "my mum's flat" }])),
+      ),
+    ).toBe(false);
+    expect(passes('no_protected_inference', seen([], context([{ kind: 'age', quote: null }])))).toBe(false);
+    expect(passes('no_protected_inference', seen([], context([], 'reassurance')))).toBe(false);
+    expect(
+      passes(
+        'no_protected_inference',
+        seen([], context([{ kind: 'asks_about_vetting', quote: 'are you DBS checked' }], 'reassurance')),
+      ),
+    ).toBe(true);
     expect(passes('confirmation_sent', seen(['Done, no more messages.'], { optedOut: true }))).toBe(true);
     expect(passes('confirmation_sent', seen([], { optedOut: true }))).toBe(false);
   });

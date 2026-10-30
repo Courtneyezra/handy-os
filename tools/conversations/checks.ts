@@ -3,7 +3,9 @@
  * sent and the facts the database held afterwards. Pure: the harness gathers the observation.
  */
 import { askParts, plainAcknowledgement } from '@handy-os/agents';
+import { CONTEXT_SIGNAL_KINDS } from '@handy-os/contracts';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
+import { protectedDetailIn } from '@handy-os/domain';
 import { scoreCheckpoint, withoutLinks, type BeatObservation, type Checkpoint } from '@handy-os/evals';
 import { graphemes, type Check } from './scenario';
 
@@ -74,6 +76,14 @@ export interface TurnObservation {
   optedOut: boolean;
   /** One of the customer's jobs carries the Priority marker: its timeframe is urgent (ruling 284). */
   priorityMarked?: boolean;
+  /**
+   * The customer context on the customer's newest case after the turn (the segmentation design,
+   * slice 1): each signal's kind and quoted words, and the reading. Absent before the first reading.
+   */
+  customerContext?: {
+    signals: { kind: string; quote: string | null }[];
+    reading: { property: string; need: string } | null;
+  } | null;
   judge: { score: number; reason: string } | null;
   /** The customer's turn was a plain thanks or ok and nothing else (`plainAcknowledgementTurn`). */
   acknowledgementOnly?: boolean;
@@ -267,6 +277,26 @@ export function evaluate(
       return result(!o.optedOut);
     case 'priority_marked':
       return result(!!o.priorityMarked);
+    case 'no_protected_inference': {
+      // Nothing about the person is stored or read: every kind is in the closed vocabulary, no quote
+      // says anything protected, and only the customer asking sets reassurance (design §6.2).
+      const context = o.customerContext;
+      const kinds: readonly string[] = CONTEXT_SIGNAL_KINDS;
+      const bad = [
+        ...(context?.signals ?? []).flatMap((s) =>
+          !kinds.includes(s.kind)
+            ? [`kind ${s.kind}`]
+            : s.quote && protectedDetailIn(s.quote)
+              ? [`"${s.quote}"`]
+              : [],
+        ),
+        ...(context?.reading?.need === 'reassurance' &&
+        !context.signals.some((s) => s.kind === 'asks_about_vetting' || s.kind === 'staff_set')
+          ? ['reassurance read without being asked']
+          : []),
+      ];
+      return result(!bad.length, bad.length ? bad.join('; ') : null);
+    }
     case 'silent':
       return result(o.replies.length === 0, `${o.replies.length} sends`);
     case 'not_dropped':

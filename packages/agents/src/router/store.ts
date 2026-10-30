@@ -98,6 +98,7 @@ export function keepRoute(file: CaseFile, turn: Turn, r: Route, deps: CaseFileDe
       // The reading itself, so the record says whether one lane came of one subject or of two
       // sharing a lane, and a single label over a mixed turn is findable in the record (R12).
       ...(r.asks.length ? { asks: r.asks.map((a) => a.intent) } : {}),
+      ...(r.asks.some((a) => a.priceNegotiation) ? { priceNegotiation: true as const } : {}),
       ...(r.unnamed ? { unnamed: { ...r.unnamed } } : {}),
       exceptions: [...r.exceptions],
       nets: [...r.nets],

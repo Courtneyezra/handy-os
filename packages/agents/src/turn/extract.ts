@@ -24,7 +24,12 @@
  * an identity question records nothing (the lead agent's system prompt; the adversarial suite). A failure here leaves the turn's reply and the loop's own
  * brief updates as they were; the next turn reads the whole thread again.
  */
-import { GATE_TAXONOMY, type LeadTool } from '@handy-os/contracts';
+import {
+  CONTEXT_QUOTE_MAX,
+  GATE_TAXONOMY,
+  SAID_CONTEXT_SIGNAL_KINDS,
+  type LeadTool,
+} from '@handy-os/contracts';
 import { RE_FIGURE, type ModelCallRecord } from '@handy-os/desk';
 import { acceptedFields, listedJobs, jobFieldKey } from '@handy-os/domain';
 import { z } from 'zod';
@@ -126,13 +131,34 @@ Values.
 - postcode is a full UK postcode exactly as given, in capitals. A town or an area is a location note, never a postcode.
 - job_type is the work as a tradesperson writes it on a job sheet: a trade verb, then for a repair the fault word, then the item. The verb is the work done, not the customer's request word: fit, replace, repair, rehang, patch, reseal, assemble, mount, ease, unblock. A door that has come off is rehung; old silicone that is redone is resealed; something with a fault is repaired unless the customer asks for it to be replaced. The item is the full noun phrase naming the thing worked on, as the customer named it, never cut down to a single head noun: a wardrobe door stays "wardrobe door", a crack in the ceiling stays "crack in ceiling", and a sink waste stays "sink waste". Only a replacement keeps the word that says which kind of item is bought, even when that word is a room, because a kitchen tap and a basin tap are different parts. Every other job drops the room, which one, hot or cold, size, count, material, cause and urgency from job_type: they go in their own fields and notes. Use fit for shelves and curtain poles, mount for televisions. Examples: "the bathroom shower head drips" is "repair dripping shower head"; "the kitchen sink waste leaks underneath" is "repair leaking sink waste"; "the basin tap is worn out, please replace it" is "replace basin tap"; "rehang wardrobe door", "reseal shower tray", "fit curtain pole", "patch crack in ceiling". Several jobs are one job_type value, each written by this rule, separated by semicolons: "a toilet seat that needs changing and a picture to put up" is "replace toilet seat; hang picture".
 
-Notes. A job detail with no field in the category is a note, named by the note conventions: put a true/false note in flags, a number in counts, and words in terms. The name is the property and the value is the answer: urgent false, never not_urgent true. A detail a field already holds is not repeated as a note, but the state and the kind of a part are notes of their own even when a field names the part. Never record price talk, contact details, or anything only the desk said.`;
+Notes. A job detail with no field in the category is a note, named by the note conventions: put a true/false note in flags, a number in counts, and words in terms. The name is the property and the value is the answer: urgent false, never not_urgent true. A detail a field already holds is not repeated as a note, but the state and the kind of a part are notes of their own even when a field names the part. Never record price talk, contact details, or anything only the desk said.
+
+Step 3, situation. Separately from the job, list in context what the customer said about whose property the job is in and what they need this time, each as one of these kinds:
+- says_lets_property: it is a property they let out ("my tenant", "my rental").
+- says_manages_for_others: they manage the property for someone else, as a letting agent or property manager.
+- says_business_premises: it is their shop, office, café or other business premises.
+- says_own_home: it is their own home.
+- says_wont_be_there: they will not be there, or want it handled without them.
+- says_tenant_will_give_access: a tenant will let us in or send the photo or video.
+- says_comparing_quotes: they are getting or comparing other quotes.
+- asks_best_price: a second ask for a better price, or a haggle. Asking the price once is not this.
+- says_needs_soon: they need it done soon (not danger).
+- asks_about_vetting: they ask whether we are checked, vetted, insured or safe to let in.
+quote is the customer's own words that say it, copied exactly from that message: a short phrase, never more than ${CONTEXT_QUOTE_MAX} characters. message is its number, from the customer or a call; basis as above. Record a kind only when the customer said it of themselves or this job: "the tenant upstairs is noisy" does not say they let a property. These are the same facts as the customer_role, someone_in, urgent and timing_preference notes: record those notes as before, and context holds the customer's words for them. Never record anything about the person: not their age, health, disability, family, who they live with or whether they live alone, religion, nationality or anything like it, and never quote words that say such a thing, even for a kind above. When nothing fits, context is empty.`;
 
 const Statement = z.strictObject({
   message: z.number().int(),
   fact: z.string(),
   kind: z.enum(['job_detail', 'price_talk', 'not_job']),
   recorded_as: z.string(),
+});
+
+/** What the customer said about the situation, quoted (`SAID_CONTEXT_SIGNAL_KINDS`); never the brief. */
+const ContextStatement = z.strictObject({
+  kind: z.enum(SAID_CONTEXT_SIGNAL_KINDS),
+  quote: z.string(),
+  basis: z.enum(BASES),
+  message: z.number().int(),
 });
 
 const noteOf = (value: z.ZodType) =>
@@ -183,9 +209,11 @@ export function extractionSchema(_category: string, _jobType: unknown = null) {
     flags: z.array(noteOf(z.boolean())),
     counts: z.array(noteOf(z.number())),
     terms: z.array(noteOf(z.string())),
+    context: z.array(ContextStatement).default([]),
   });
 }
-export type BriefExtraction = z.infer<ReturnType<typeof extractionSchema>>;
+/** The extraction as the model answers it; `context` may be absent from an answer scripted before it existed. */
+export type BriefExtraction = z.input<ReturnType<typeof extractionSchema>>;
 
 /** The category, chosen first when the brief has none, so the fields can be typed by it. */
 export const categoryPickSchema = z.strictObject({
@@ -371,6 +399,46 @@ export interface ExtractionResult {
   /** Stated facts the model still left unrecorded after its repair, and values left out, with why. */
   gaps: string[];
   error: string | null;
+  /**
+   * What the customer said about the situation, for the case's customer context (never the brief):
+   * the whole thread's, in place of the last pass's. Null when the pass did not read the thread.
+   */
+  context?: ContextArg[] | null;
+}
+
+/** One said customer context signal: its kind, the customer's words and the message that says them. */
+export interface ContextArg {
+  kind: string;
+  quote: string;
+  confidence: number;
+  evidence_message: number;
+}
+
+/**
+ * The extraction's situation statements as the case's said signals: confidence from the basis, and
+ * any that is not the customer's words (a photo, the desk's message, Ben's) left out, with why. The
+ * desk checks the quote against the message and keeps nothing that says something about the person.
+ */
+export function contextArgs(
+  out: BriefExtraction,
+  leadCase: LeadCase,
+): { context: ContextArg[]; left: string[] } {
+  const left: string[] = [];
+  const context: ContextArg[] = [];
+  for (const statement of out.context ?? []) {
+    const source = leadCase.thread.find((m) => m.n === statement.message);
+    if (!source || (source.from !== 'customer' && source.from !== 'call') || statement.basis === 'photo') {
+      left.push(`context ${statement.kind}: message ${statement.message} is not the customer's words`);
+      continue;
+    }
+    context.push({
+      kind: statement.kind,
+      quote: statement.quote,
+      confidence: BASIS_CONFIDENCE[statement.basis],
+      evidence_message: statement.message,
+    });
+  }
+  return { context, left };
 }
 
 /** Every photo on the thread, in words: the thread's own descriptions, the turn's reads, then the port. */
@@ -435,12 +503,15 @@ export async function extractBrief(input: ExtractionInput): Promise<ExtractionRe
     if (!missing.length) break;
   }
   const { args, left } = briefArgs(out!, category, input.leadCase);
+  const situation = contextArgs(out!, input.leadCase);
   const gaps = [
     ...missing.map((s) => `message ${s.message}: "${s.fact}" is not recorded as ${s.recorded_as}`),
     ...left,
+    ...situation.left,
   ];
-  if (!args.fields.length && !args.typed_notes.length) return { args: null, calls, gaps, error: null };
-  return { args, calls, gaps, error: null };
+  if (!args.fields.length && !args.typed_notes.length)
+    return { args: null, calls, gaps, error: null, context: situation.context };
+  return { args, calls, gaps, error: null, context: situation.context };
 }
 
 function repairNote(missing: z.infer<typeof Statement>[]): string {

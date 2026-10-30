@@ -17,9 +17,10 @@
  * the current one and no row is migrated.
  */
 import { CustomerTimeframe, isUuid, type Actor } from '@handy-os/contracts';
-import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
+import { contextReadPayload } from './customer-context';
 import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds, resolveException } from './exceptions';
 import { transitionJobStage } from './transition';
@@ -195,6 +196,21 @@ export async function saveCaseFile(
     ...(held.jobId ? { jobId: held.jobId } : {}),
     ...(about.runId ? { runId: about.runId } : {}),
   });
+  // A changed customer context reading is recorded once, under its number, by the save that carries it.
+  const reading = file.context?.reading;
+  if (reading)
+    await appendEvent(scope, {
+      type: 'case.context_read',
+      actor: about.by,
+      subjectId: file.id,
+      payload: contextReadPayload(reading),
+      idempotencyKey: `case.context_read:${file.id}:${reading.n}`,
+      partyId: held.partyId,
+      ...(held.jobId ? { jobId: held.jobId } : {}),
+      ...(about.runId ? { runId: about.runId } : {}),
+    }).catch((error: unknown) => {
+      if (!(error instanceof DuplicateEventError)) throw error;
+    });
   if (held.jobId) await projectEnquiry(scope, { jobId: held.jobId, file, by: about.by });
   const fact = file.facts.findLast((f) => f.key === 'customer_timeframe');
   if (held.jobId && fact) await recordJobCustomerTimeframe(scope, { jobId: held.jobId, fact, by: about.by });
