@@ -9,8 +9,9 @@
  * wrong, and tailored presentation is switched on only once his marks show it is precise.
  *
  *   said      the lead agent's extraction pass records what the customer said, quoted: each pass
- *             reads the whole thread, so the signals of a pass that read any replace the last
- *             pass's, and a customer who corrects us ("it's my own flat actually") is read afresh
+ *             reads the whole thread, so each successful context read replaces the last pass's
+ *             signals, including clearing them when it finds none. A customer who corrects us
+ *             ("it's my own flat actually") is read afresh
  *             (`recordSaidContext`).
  *   observed  code adds what the record already shows, with no quote (`observedContextSignals`).
  *   read      the rule in @handy-os/domain decides (`readCaseContext`).

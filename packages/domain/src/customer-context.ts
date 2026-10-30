@@ -5,8 +5,8 @@
  * is) and code adds what it can observe; this decides. A reading that is not confident falls back to
  * the default (`own_home`, `none`), so nothing goes wrong when the desk is unsure.
  *
- * A reading changes how a quote is set out, never what it costs: nothing on the price side may read
- * it (the lint fence in eslint.config.mjs, and the price-parity tests).
+ * This shadow release records the reading without changing the quote. Nothing on the price side
+ * may read it (the lint fence in eslint.config.mjs, and the price-parity tests).
  *
  * Pure. The closed vocabularies are @handy-os/contracts' (`CONTEXT_SIGNAL_KINDS`, `CONTEXT_PROPERTY`,
  * `CONTEXT_NEED`); domain imports no package, so the rules name them as strings and a test in

@@ -48,8 +48,8 @@ export type SaidContextSignalKind = (typeof SAID_CONTEXT_SIGNAL_KINDS)[number];
 /**
  * What code observes from the record, with no quote: a company named, an email at a company domain
  * (only the class is kept, never the domain), how many jobs are listed, an urgent timeframe, the
- * router reading a price negotiation, a returning customer's earlier reading, and a person's
- * correction (`staff_set`, whose value is the axis value they set).
+ * router reading a price negotiation, and a person's correction (`staff_set`, whose value is the
+ * axis value they set). `returning_context` is reserved; this release does not produce it.
  */
 export const OBSERVED_CONTEXT_SIGNAL_KINDS = [
   'company_name_given',
