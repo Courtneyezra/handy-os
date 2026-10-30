@@ -1622,36 +1622,6 @@ export function asksForCall(text: string): boolean {
   return false;
 }
 
-/**
- * The customer asking to speak to Ben or a person: "Can I speak to Ben please?", "I want to talk to a
- * real person". In a chat that may mean a call or just a person, so it is no call asked for (golden
- * 131's judgement call: the desk offers the ring and rings on the yes, never dials unasked), but it
- * lets the lead offer the call on its first reply (ruling 270). Batch 5's live re-play (30 Oct 2026)
- * answered golden 131's "Can I speak to Ben please?" with a job question, the call offer refused as a
- * first reply. Only an ask counts: "Am I talking to a real person?" asks what we are (the signed
- * are_you_a_bot entry), and "I spoke to Ben" is a call that happened.
- */
-const RE_SPEAK_ASKED =
-  /(?:\b(?:can|could|may)\s+(?:i|we)\s+(?:please\s+)?(?:just\s+)?|\b(?:like|want|need|wanna)\s+to\s+|\blet\s+me\s+|^(?:please\s+)?)(?:speak|talk|chat)\s+(?:to|with)\s+(?:ben|someone|somebody|anyone|(?:an?\s+)?(?:real\s+|actual\s+)?(?:person|human))\b/i;
-
-/** The customer asks to speak to Ben or a person, in a clause that does not turn it round ("I don't need to speak to anyone"). */
-export function asksToSpeakToSomeone(text: string): boolean {
-  return sentencesOf(text).some((s) =>
-    clausesOf(s).some((clause) => {
-      const m = RE_SPEAK_ASKED.exec(clause);
-      return (
-        !!m &&
-        !RE_CALL_REFUSED.test(
-          clause
-            .slice(0, m.index)
-            .split(/\b(?:but|so|and|then|though)\b/i)
-            .pop() ?? '',
-        )
-      );
-    }),
-  );
-}
-
 // A call that already happened or was already tried ("as we discussed on the phone", "great speaking to
 // you on the phone earlier", "we tried to call you back") is not an offer of one. A call still to come is always
 // an offer, whatever was said before it: "I spoke to Ben and he will call you tomorrow", "as I said, I can give you

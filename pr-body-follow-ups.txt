@@ -1,0 +1,4 @@
+Follow-ups deferred from Batch 6:
+
+- Support unprompted same-address confirmations for returning customers, including same place, house and property wording (golden 188). This change retains the prior same-address question requirement.
+- Consider requests to speak to Ben or a person as call-offer eligibility (golden 131). This change retains explicit call requests and existing call-offer policy.

@@ -11,7 +11,6 @@ import {
   angerMatch,
   angerAtUsMatch,
   asksForCall,
-  asksToSpeakToSomeone,
   bannedWordMatch,
   bareQuoteRequest,
   comesBackMatch,
@@ -759,32 +758,6 @@ describe('a call asked for', () => {
     expect(asksForCall('Will someone ring me?')).toBe(true);
     expect(asksForCall('Send me the link or just call me, whichever')).toBe(true);
     expect(asksForCall("Please don't call me")).toBe(false);
-  });
-});
-
-// Batch 5's live re-play (30 Oct 2026), golden 131: asking to speak to Ben or a person lets the call be
-// offered on the first reply, and is no call asked for (the golden offers the ring, never dials unasked).
-describe('asking to speak to Ben or a person', () => {
-  it.each([
-    'Can I speak to Ben please?',
-    'Could I talk to someone about it?',
-    'I want to talk to a real person',
-    "I'd like to speak to a human",
-    'Hi, speak to Ben please',
-    'Can I just chat with somebody?',
-    'Let me speak to an actual person',
-  ])('is asking to speak to Ben or a person: %s', (said) => {
-    expect(asksToSpeakToSomeone(said), said).toBe(true);
-    expect(asksForCall(said), said).toBe(false);
-  });
-  it.each([
-    'Am I talking to a real person or a bot?',
-    'Is this a real person?',
-    'I spoke to Ben last week about the door',
-    "I don't need to speak to anyone, text is fine",
-    'I will talk to my wife and let you know',
-  ])('is not asking to speak to anyone: %s', (said) => {
-    expect(asksToSpeakToSomeone(said), said).toBe(false);
   });
 });
 
