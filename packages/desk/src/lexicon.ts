@@ -61,7 +61,9 @@ export function regulatedMatch(text: string): string | null {
 }
 
 const RE_TURNS_DOWN =
-  /\bgas safe\b|\b(?:don['’]?t|do not|can['’]?t|cannot|won['’]?t|will not) (?:do|take on|carry out|touch|work on|handle)\b|\b(?:isn['’]?t|is not|not) (?:something|one|a job|work) (?:we|for us)\b|\bneeds? (?:a |an )?(?:(?:gas safe|registered|qualified|proper)\s+)*(?:gas )?engineer\b/i;
+  /^(?:we (?:don['’]?t|do not|can['’]?t|cannot|won['’]?t|will not) (?:do|take on|carry out|touch|work on|handle) (?:the |your |that )?(?:gas work|gas hob(?: disconnection)?|boiler)(?: as it['’]s gas work)?|(?:the |your |that )(?:gas hob(?: disconnection)?|boiler) (?:isn['’]?t|is not) (?:something|one|a job|work) (?:we take on|for us))$/i;
+const RE_GAS_ENGINEER_REFERRAL =
+  /^(?:(?:you(?:['’]d| would| will)?|that one(?: would)?) (?:need|needs)|(?:the |your |that )?(?:gas hob(?: disconnection)?|boiler) needs) (?:a |an )?(?:(?:gas safe|registered|qualified|proper)\s+)*(?:gas )?engineer(?: for (?:that one|(?:the |your |that )?(?:gas hob(?: disconnection)?|boiler)))?$/i;
 
 /**
  * A sentence of our own turning gas work down ("The gas hob disconnection isn't something we take on, so
@@ -72,8 +74,11 @@ const RE_TURNS_DOWN =
 export function turnsDownGasWork(sentence: string): boolean {
   return (
     (!!regulatedMatch(sentence) || /\bgas safe\b/i.test(sentence)) &&
-    RE_TURNS_DOWN.test(sentence) &&
-    !/\b(?:but|though|however|although|instead)\b/i.test(sentence)
+    sentence
+      .trim()
+      .replace(/[.!]$/, '')
+      .split(/,?\s+so\s+/i)
+      .every((clause) => RE_TURNS_DOWN.test(clause) || RE_GAS_ENGINEER_REFERRAL.test(clause))
   );
 }
 

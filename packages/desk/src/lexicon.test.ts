@@ -719,10 +719,16 @@ describe('a sentence of ours turning gas work down', () => {
     "The gas hob disconnection isn't something we take on, so that one would need a Gas Safe engineer.",
     "We can't do the gas hob disconnection as it's gas work, so you'd need a Gas Safe engineer for that one.",
     "We don't do gas work.",
+    'The gas hob needs a Gas Safe engineer.',
     'You will need a Gas Safe registered engineer for the boiler.',
   ])('turns it down: %s', (sentence) => expect(turnsDownGasWork(sentence)).toBe(true));
   it.each([
     "We can't do the gas hob, but we can sort the worktop and the shelf.",
+    'The gas hob needs a Gas Safe engineer, and how long is the worktop?',
+    'The gas hob needs a Gas Safe engineer, and we can sort the worktop',
+    'The gas hob needs a Gas Safe engineer; how long is the worktop?',
+    'The gas hob needs a Gas Safe engineer: tell me the worktop length',
+    'The gas hob needs a Gas Safe engineer, so how long is the worktop?',
     'We can sort the worktop and the shelf.',
     'Do you already have the new worktop?',
     "The boiler's fine, so it's just the valve then.",

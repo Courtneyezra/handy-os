@@ -4,7 +4,7 @@
  * again in Ben's line, and s030's dripping radiator valve get the line for "the boiler's fine".
  */
 import { describe, expect, it } from 'vitest';
-import { appendTurn } from '@handy-os/desk';
+import { appendTurn, DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { gate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
@@ -99,6 +99,24 @@ describe("Ben's gas line beside the lead's reply", () => {
     expect(first.file.held.map((h) => h.reason)).toEqual([
       'question_for_ben: Gas hob disconnection turned down as gas work.',
     ]);
+  });
+
+  it.each([
+    'The gas hob needs a Gas Safe engineer, and how long is the worktop?',
+    'The gas hob needs a Gas Safe engineer, and we can sort the worktop',
+    'The gas hob needs a Gas Safe engineer; how long is the worktop?',
+    'The gas hob needs a Gas Safe engineer, so how long is the worktop?',
+  ])('keeps mixed gas content whole: %s', async (reply) => {
+    const door = gasDoor(reply);
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Hello' });
+    const incoming = { ...first.turn, id: 'gas-mixed-content', body: GAS_TURN };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, { escalation: ['safety'] });
+    expect(result.delivered).toBe(true);
+    const sent = door.gate.sent.at(-1)!.body;
+    expect(sent).toContain(reply);
+    expect(sent.split(DEFAULT_FIXED_LINES.gas)).toHaveLength(2);
+    expect(sent.indexOf(reply)).toBeLessThan(sent.indexOf(DEFAULT_FIXED_LINES.gas));
   });
 
   it("keeps a sentence of the lead's that goes on to the work we do", async () => {
