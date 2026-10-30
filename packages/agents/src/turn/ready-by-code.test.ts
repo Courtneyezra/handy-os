@@ -113,4 +113,18 @@ describe('the move to ready, made by code', () => {
     ]);
     expect(readied(r)).toBe(false);
   });
+
+  it('makes no move of its own when the customer puts it off (ruling 8)', async () => {
+    const c = scoped(
+      [
+        ['customer', 'New kitchen mixer tap please, plenty of room, the valve works. NG9 2AB'],
+        ['agent', 'Lovely, thanks.'],
+        ['customer', "Things are hectic, I'll come back to you next month"],
+      ],
+      { settledQuestions: [] },
+    );
+    const r = await play(c, [send("No worries at all, just message us when you're ready.")]);
+    expect(readied(r)).toBe(false);
+    expect(r.reply?.text).toBe("No worries at all, just message us when you're ready.");
+  });
 });

@@ -95,11 +95,15 @@ import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } fr
 import { extractBrief, extractionDue, type ExtractionResult } from './extract';
 import { nextStep, nextStepWords, offStep } from './next-step';
 import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
+import { readLinkedProducts } from './product-pages';
+import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
 
 /** What the customer is told when code moves the case to ready: the prompt's own line once it is ready. */
 export const READY_LINE = "We'll get your price over shortly.";
-import { readLinkedProducts } from './product-pages';
-import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
+
+/** A customer putting the job off for now: not ready, not decided, later, or back to us another time. */
+const RE_PUTTING_OFF =
+  /\b(?:not (?:ready|sure|decided)(?: yet)?|(?:haven'?t|have not|not) (?:decided|made up my mind)|hold (?:off|fire)|on hold|come back to you|get back to you|be in touch|(?:next|in a) (?:week|month|few weeks)|for (?:now|the (?:time being|moment))|stop (?:with )?(?:the |all )?messag\w*|leave it (?:for now|with me))\b/i;
 
 /** The model's closing answer, once it calls no more tools. Strict: no length bounds (decision 7). */
 export const LeadTurnAnswer = z.strictObject({
@@ -540,6 +544,12 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
    * work or the address away, is left as it is. The customer is told their price is coming, in the
    * reply's last bubble, through `send_message`'s guards; a reply that will not take it goes as it was.
    */
+  // A customer putting it off ("I'll come back to you next month") is acknowledged and left (ruling
+  // 8; goldens 135, 137): code makes no move of its own then, though the lead still may.
+  const deferring = () =>
+    leadCase.thread
+      .slice(leadCase.thread.findLastIndex((m) => m.from !== 'customer') + 1)
+      .some((m) => RE_PUTTING_OFF.test(m.text));
   const readyByCode = async () => {
     if (
       !['inbound', 'scoped'].includes(input.trigger) ||
@@ -548,7 +558,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       !ctx.ports.gate ||
       ctx.state.outOfAreaLine ||
       ctx.state.reply?.template ||
-      ctx.effects.some((e) => e.kind === 'transition' || e.kind === 'escalate')
+      ctx.effects.some((e) => e.kind === 'transition' || e.kind === 'escalate') ||
+      deferring()
     )
       return;
     const moved = await runLeadTool('transition', { to_stage: 'ready' }, config.tools, ctx);
