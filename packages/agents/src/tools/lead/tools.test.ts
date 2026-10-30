@@ -3248,6 +3248,19 @@ describe('the postcode waits for the one video ask', () => {
     );
   });
 
+  // Golden 01's "no photo" branch: they said they cannot get one, so it is not asked for (ruling 265).
+  it('asks it once they have said they cannot send a photo', async () => {
+    const ctx = at(
+      ...said,
+      ['agent', 'Fancy a quick call?'],
+      ['customer', "I can't really get a photo right now"],
+    );
+    expect(photoDue(ctx.leadCase)).toBe(false);
+    expect(
+      (await runLeadTool('send_message', { text: postcode, template: null }, ALL, ctx)).refused ?? '',
+    ).not.toMatch(/ask for the video first/);
+  });
+
   it('asks it once the video was asked for', async () => {
     const ctx = at(
       ...said,

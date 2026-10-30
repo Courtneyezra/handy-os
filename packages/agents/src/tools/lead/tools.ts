@@ -354,10 +354,15 @@ export function callDue(c: LeadCase): boolean {
   );
 }
 
+/** A customer saying they cannot send a photo or video, asked or not: "I can't really get a photo right now". */
+const RE_MEDIA_DECLINED =
+  /\b(?:can['’]?t|cannot|can not|won['’]?t|unable to|not able to|don['’]?t have)\b[^.?!\n]{0,30}\b(?:photos?|pictures?|pics?|images?|videos?|snaps?)\b|\bno (?:photos?|pictures?|pics?|videos?|camera)\b/i;
+
 /**
  * The photo ask is due (rulings 3, 265, 270): the job is described and we have replied once, no photo
- * or video was asked for (by us or by Ben) or sent, and no call is still to come first (several jobs wait for the call
- * to be offered and turned down or left).
+ * or video was asked for (by us or by Ben), sent, or said by the customer to be out of reach (they
+ * hesitate or say no, and Ben does not insist: ruling 265; golden 01's "no photo" branch), and no call
+ * is still to come first (several jobs wait for the call to be offered and turned down or left).
  */
 export function photoDue(c: LeadCase): boolean {
   return (
@@ -365,6 +370,7 @@ export function photoDue(c: LeadCase): boolean {
     !!c.brief.fields.job_type &&
     c.thread.some((m) => m.from === 'agent') &&
     !c.thread.some((m) => m.media.length > 0) &&
+    !c.thread.some((m) => m.from === 'customer' && RE_MEDIA_DECLINED.test(m.text)) &&
     mediaAsksIn(c.thread) === 0 &&
     (!callWantedFirst(c) || !c.callFirst || c.callOffered || c.prefersText || c.spokeToPerson)
   );
