@@ -1,5 +1,6 @@
 # 132-after-bens-call (drafted as 32): drafted 23 Oct 2026 from the sources (report.md), captain's 23 Oct board answers applied.
 # Aligned 26 Oct 2026: checks tiered.
+# Aligned 29 Oct 2026: each call event carries its transcript as the recording's transcriber writes it (one line per speaker), so the runner can play it; the facts are unchanged, and the branch's has no photo or video request. 30 Oct 2026: the customer says on the call that he has the new panels (the first live play asked who supplies them).
 id: 132-after-bens-call
 title: After a call Ben answered
 rulings: [154, 158, 163, 173, 223, 255, 259, 202, 268, PRD-R6, PRD-R7]
@@ -10,7 +11,7 @@ setup:
   open_cases: []
   handyman_claimed: false
 turns:
-- event: 'inbound call answered by Ben; transcript: two fence panels down, posts fine, NG16 1AA, will send photos'
+- event: "inbound call answered by Ben; transcript: [Customer]: Hi, it's Nick Rangfirst. I've got two fence panels down in the back garden after the wind, the posts are fine though. I've got the new panels already. I'm at NG16 1AA. Yes, I'll send you some photos.\n[Ben]: Hi Nick, thanks for calling. Yes, we can sort the two fence panels for you at NG16 1AA. Send over some photos of the panels when you get a chance and we'll get your price over."
   expect:
     sender: template:post_call_followup_v1
     sample: ['Hi Nick, good to speak just now about the fence panels. Whenever you get a chance, send over the photos we talked about and we will get your price to you. Just reply to this message.']
@@ -29,7 +30,7 @@ branches:
 - name: photos never came up on the call
   from_turn: 0
   turns:
-  - event: inbound call answered by Ben; transcript has no photo or video request
+  - event: "inbound call answered by Ben; transcript: [Customer]: Hi, it's Nick Rangfirst. I've got two fence panels down in the back garden after the wind, the posts are fine though. I've got the new panels already. I'm at NG16 1AA.\n[Ben]: Hi Nick, thanks for calling. Yes, we can sort the two fence panels for you at NG16 1AA. We'll be in touch shortly."
     expect:
       sender: template:video_request
       sample: ['Hi Nick, thanks for getting in touch! To give you an accurate quote, could you send us a quick video of the job? Just show us the area and tell us what needs doing. Thanks!']

@@ -637,6 +637,11 @@ describe('Ben call handoff', () => {
     expect(sent(call)).toHaveLength(1);
     expect(sent(call)[0]).toMatchObject({ template: { id: APPROVED_TEMPLATES.video_request!.id } });
     expect((await file(call))?.file.stage).not.toBe('scoping');
+    // What the call evidences is on the brief, unconfirmed: not asked again, and no quote from it alone.
+    const unconfirmed = (await file(call))!.file;
+    expect(factFor(unconfirmed, 'location')?.value).toBe(facts.postcode);
+    expect(factFor(unconfirmed, 'job_type')?.source).not.toHaveProperty('callConfirmed');
+    expect(isReady(unconfirmed)).toBe(false);
     const conversationId = (await file(call))?.conversationId;
     expect(
       (await withBusiness(t.db, seeded.first, listOpenExceptions)).some(
@@ -650,6 +655,7 @@ describe('Ben call handoff', () => {
     // The handoff reuses the one acknowledgement: no second message.
     expect(sent(call)).toHaveLength(1);
     expect((await file(call))?.file.stage).toBe('scoping');
+    expect(factFor((await file(call))!.file, 'job_type')?.source).toMatchObject({ callConfirmed: true });
     expect(
       (await withBusiness(t.db, seeded.first, listOpenExceptions)).filter(
         (e) => e.key === `call_fit:${call.id}`,

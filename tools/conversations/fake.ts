@@ -3,7 +3,8 @@
  * free. The case router carries a message on the open case it is shown (a new job from a known
  * customer on a new one, a complaint as one, a sales pitch as no customer); the turn router reads a
  * request to be rung as one; the communication classifier reads a stop, an unsure stop or a
- * text-only preference off the words; the lead agent does what each turn's expectations, critical
+ * text-only preference off the words; a call Ben answered is read from its transcript
+ * (`callReading`); the lead agent does what each turn's expectations, critical
  * ones included, call for (`scripted-desk.ts`): it records a brief the gate passes for the jobs the
  * customer named and moves the case to ready when the turn expects a quote, offers the call when
  * the sample does (in the approved wording offer_call gives), hands over to Ben when the turn
@@ -19,6 +20,7 @@
  * the turn, `fake:` the scripted desk cannot express it.
  */
 import {
+  CALL_READING_SYSTEM,
   CASE_ROUTER_SYSTEM,
   COMMUNICATION_SYSTEM,
   EXTRACTION_SYSTEM,
@@ -65,7 +67,6 @@ export const FAKE_UNPLAYABLE: Record<string, string> = {
     'product: nothing sends the approved web_enquiry_ack_context template on a web form lead (it is only defined in approved-templates.ts), so turn 1 gets no send: template_sent and call_offered fail',
   '129-call-request-in-hours':
     'product: a call asked for with no offer standing is never rung (ringNow runs only on an answer to a standing offer, packages/agents/src/desk.ts), so turn 1 call_placed fails; harness: its call-ended and missed-bridge events are not playable',
-  '132-after-bens-call': 'harness: an inbound call answered by Ben is not playable',
   '133-missed-call': 'harness: a missed inbound call is not playable',
   '139-returning-open-quote':
     "product: a revision of a sent quote is not built: in the quoted state the lead agent has no update_brief or transition (packages/agents/src/turn/state-config.json), and beneath that the price writer refuses any draft under a version the handyman approved (draftAgentQuote, packages/quoting/src/price-writer.ts: one current version per quote), so ruling 243's revision, kept beside the payable original until Ben sends it, has nowhere to land; the handle is never recorded, no revised draft is made, and the runner's approval finds only the approved original (turn 3 errors; has_quote_link, quote_lines:2, names_handyman)",
@@ -131,6 +132,37 @@ export function caseReading(user: string, expect: TurnExpect | null = null) {
 }
 
 export const FAKE_JUDGE = { score: 4, reason: 'scripted judge' };
+
+/**
+ * The reading of a call Ben answered (`readCompletedCall`): the caller's name, full postcode and job,
+ * each in the customer's own words, and a clear fit only on Ben's own yes naming the postcode.
+ */
+export function callReading(transcript: string) {
+  const customer = /^\[Customer\]:\s*(.*)$/m.exec(transcript)?.[1] ?? '';
+  const ben = /^\[Ben\]:\s*(.*)$/m.exec(transcript)?.[1] ?? '';
+  const named = /\b(?:it's|this is|my name is|I'm)\s+([A-Z][a-z]+(?: [A-Z][a-z]+)?)/.exec(customer);
+  const postcode = /\b[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}\b/.exec(customer)?.[0] ?? '';
+  const said = sentencesOf(customer).find((sentence) => jobsIn(sentence).length) ?? '';
+  const job = said
+    .split(/,| in the /)[0]!
+    .replace(/^(?:I've got|I have|there's|there are)\s+/i, '')
+    .replace(/[.!?]+$/, '')
+    .trim();
+  const yes = sentencesOf(ben).find(
+    (s) => /^\s*yes\b[^.?!]*\bwe can\b/i.test(s) && !!postcode && s.includes(postcode),
+  );
+  const found = !!named && !!postcode && !!job;
+  return {
+    facts: {
+      name: named?.[1] ?? 'Unknown',
+      postcode,
+      job: job || 'Unknown',
+      fit: found && yes ? 'clear' : 'uncertain',
+    },
+    evidence: { name: named?.[0] ?? '', postcode, job: said },
+    fitEvidence: found && yes ? yes.trim() : '',
+  };
+}
 
 /** The knowledge base the lead is shown, by entry: its key and its approved words. */
 function entriesOf(system: string): { key: string; words: string }[] {
@@ -489,6 +521,7 @@ export function scriptedClient(scenario?: Scenario): {
         return call.user.startsWith('Choose the job category')
           ? { category: null }
           : { statements: [], fields: [], flags: [], counts: [], terms: [] };
+      if (call.system === CALL_READING_SYSTEM) return callReading(call.user);
       if (call.user.startsWith('Customer:')) return intakeLines(call.user);
       if (call.system.startsWith(QUOTE_AGENT_SYSTEM)) return quoteAgentDraft(call.user);
       return { category: null };

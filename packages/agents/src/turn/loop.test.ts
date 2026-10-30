@@ -675,6 +675,36 @@ describe('the lead turn loop', () => {
     expect(sent).not.toMatch(/We asked and no photo came/);
   });
 
+  // G1 of the post-call read (29 Oct 2026): the request after Ben's call is the one photo or video ask.
+  it("does not call for a photo ask once Ben's post-call request has gone", () => {
+    const photoLine = (followup: string) =>
+      renderCase(
+        leadCase({
+          spokeToPerson: true,
+          brief: {
+            category: 'tap_replacement',
+            fields: { job_type: { value: 'repair leaking tap', confidence: 0.95, evidence: 1 } },
+            questions: [],
+          },
+          thread: thread(
+            ['call', '[Customer]: My kitchen tap is leaking.\n[Ben]: Let me check and come back to you.'],
+            ['ben', followup],
+            ['agent', 'Thanks Alex. Is it a mixer tap?'],
+            ['customer', 'Yes, a mixer'],
+          ),
+        }),
+        'inbound',
+        configFor('chat_scoping'),
+      )
+        .split('\n')
+        .find((line) => line.startsWith('photo: '));
+    expect(
+      photoLine('Hi Alex, thanks for getting in touch! Could you send us a quick video of the job?'),
+    ).toBeUndefined();
+    // A note from Ben that asks for nothing leaves the ask to us.
+    expect(photoLine('Good to speak just now, Alex.')).toMatch(/^photo: not asked for yet/);
+  });
+
   // Golden conversation 01 (23 Oct 2026): the jobs described and one reply sent, the agent put a
   // reminder of its open question first and the call came a turn late.
   it('tells the agent the call is due once the job is described and it has replied once', () => {

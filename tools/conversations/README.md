@@ -82,7 +82,8 @@ the production migrations, RLS and the application role, seeded with the dev see
 - **Fake:** Twilio send and media download, voice, Stripe, documents and object storage (local
   recorders), product-page fetches (the `setup.pages` fixtures through the real extractor; unmatched
   links return 404), the vision model (each photo's description is the scenario's `describe`), the
-  voice-note transcriber (each voice note's transcript is its `describe`), postcode
+  voice-note transcriber (each voice note's transcript is its `describe`), the call recording's
+  transcriber (an answered call's transcript is its event's words), postcode
   coordinates (Nottingham's districts and two nearby, as a production `HANDY_POSTCODE_LOCATIONS`
   would place them), and the clock, which moves only as the conversation does.
 - **What the customer already has** (`setup`: an open case, a quote drafted, sent or expired, a booked
@@ -93,7 +94,8 @@ the production migrations, RLS and the application role, seeded with the dev see
 - **The fixture handyman** is the seed's, given every job category as a skill, a 30-mile Nottingham
   radius and weekday hours, so the matcher offers a scoped job to someone the runner can approve as.
   These scenarios test the messaging, not the matching.
-- **Not running:** the durable workflow runtime (the lead agent's nudges), phone calls and email. What a scenario needs from these is reported as not playable.
+- **Not running:** the durable workflow runtime (the lead agent's nudges), phone calls other than a
+  new caller's call Ben answers, and email. What a scenario needs from these is reported as not playable.
 
 ## Models and spend
 
@@ -104,12 +106,12 @@ written. Product web searches use that live model layer; only page fetches are f
 
 - Every call, each round of the lead agent's tool loop included, is booked on `beginGuard` before
   the next can start, under a hard cap per run (`--max-run-gbp`, default £1.50) and the machine's
-  run lock, with the remaining messaging budget as the daily allowance. A spent cap, an unpriced call that ran or a missing meter stops the run.
+  run lock, under the guard's 24-hour cap (`--max-day-gbp`). A spent cap, an unpriced call that ran or a missing meter stops the run.
   An HTTP refusal from the gateway stops only that conversation, records an error for retry, and
   lets the remaining scenarios run. An unusable model answer does not: it is product behaviour a scenario may need to see.
-- The run is refused before anything is driven when the messaging budget the captain approved
-  ([`MESSAGING_BUDGET` in `spend.ts`](spend.ts)) has less left than the run's cap. That constant owns
-  the budget, its start date and the run kinds counted on the machine's guard ledger.
+- There is no total messaging budget since 29 Oct 2026 (the captain: "remove budget and proceed").
+  What the messaging runs have spent is logged before a live run; [`MESSAGING_BUDGET` in
+  `spend.ts`](spend.ts) owns the count's start date and the run kinds counted on the machine's guard ledger.
 - The guard refuses a run projected (3p per turn played, a branch's replayed turns included; scenario 01's
   live runs measured under 2p a turn) over its cap: narrow it with `--only`.
 - The judge is one cheap call per reply (the router's model, Haiku), scoring tone 1 to 5 against the

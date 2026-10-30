@@ -18,7 +18,15 @@ import {
   type ModelClient,
 } from '@handy-os/agents';
 import { createApp } from '@handy-os/api';
-import { createTwilioCustomerMediaProvider, sendMessage, setMaskedNumber } from '@handy-os/comms';
+import {
+  beginInboundCall,
+  createTwilioCustomerMediaProvider,
+  onBridgeAccepted,
+  onInboundDialEnded,
+  recordCallRecording,
+  sendMessage,
+  setMaskedNumber,
+} from '@handy-os/comms';
 import {
   createFakeProviders,
   createFakeTranscriber,
@@ -81,6 +89,10 @@ const ORIGIN = 'https://conversations.example.invalid';
 const TWILIO_TOKEN = 'conversations-local-twilio-token';
 const TWILIO_ACCOUNT = 'AC' + '0'.repeat(32);
 const HANDYMAN_LOGIN = 'conversations_handyman';
+/** Ben's line for calls (drama range): a new caller's call rings it. */
+const BEN_LINE = '+441632960811';
+/** A call recording's bytes: the transcriber hears the event's transcript, never these. */
+const CALL_AUDIO = new TextEncoder().encode('RIFF conversations call recording');
 const PAYMENT_SECRET = 'conversations-local-payment-secret';
 /** The messages of a burst arrive this far apart: inside the quiet window, so the desk reads one burst. */
 const BURST_GAP_MS = 2_000;
@@ -261,12 +273,20 @@ async function preparePlay(
       return words && words !== TRANSCRIPTION_FAILS ? words : null;
     }).transcribe,
   };
-  const bridge = { publicBaseUrl: ORIGIN, voice, providers, transcriber: createFakeTranscriber(null) };
+  /** The call recordings' transcriber: it hears what an inbound call event's transcript says. */
+  const transcriber = createFakeTranscriber(null);
+  const bridge = { publicBaseUrl: ORIGIN, voice, providers, transcriber };
+  /** Where the queue copies a call recording before it is transcribed, as production's worker does. */
+  const recordings = {
+    store: memoryObjectStore({ durability: 'stored' }),
+    provider: { read: async () => ({ bytes: CALL_AUDIO, contentType: 'audio/wav' }) },
+    bridge: { ...bridge, now },
+  };
   // The site the quote links are on, as production's settings carry it: read_quote reads it back.
   await setTestSetting(database.db, business, 'app.public_origin', ORIGIN, now());
   // Keep a business line for Ben's call-first bridge alongside the handyman's masked number
   // (drama ranges), so a customer's yes rings Ben on the fake voice provider (ruling 266).
-  await setTestSetting(database.db, business, 'call.ben_e164', '+441632960811', now());
+  await setTestSetting(database.db, business, 'call.ben_e164', BEN_LINE, now());
   await setTestSetting(database.db, business, 'call.pool_numbers', ['+447700900996', '+447700900997'], now());
   await withBusiness(database.db, context, (scope) =>
     setMaskedNumber(
@@ -378,6 +398,7 @@ async function preparePlay(
       invoicePdf: { documents, publicBaseUrl: ORIGIN },
       completionEvidence: documents,
       bridge,
+      recordings,
       quoteAgent: { client: routed, vroom: configuredVroom() },
     }),
     onError: (error) => errors.push(`queue: ${String(error)}`),
@@ -643,6 +664,50 @@ async function preparePlay(
       { exceptionId: card.public_key },
       { resolution: 'cleared', note },
     );
+  }
+
+  /**
+   * A new caller rings and Ben answers (he presses 1 on his inbound screen), then the call ends; the
+   * recording arrives and the queue copies it and has it transcribed as `words`, which wakes the desk
+   * (apps/worker/src/post-call.ts), as production's worker does.
+   */
+  async function inboundCallAnswered(words: string): Promise<void> {
+    const deps = { ...bridge, now };
+    const callSid = `CA${hex(16)}`;
+    const twiml = await beginInboundCall(
+      database.db,
+      context,
+      { callSid, from: phone, to: business.businessPhone },
+      deps,
+    );
+    if (!twiml.includes(BEN_LINE)) throw new Error('the call did not ring Ben');
+    const [call] = await database.admin<{ id: string; customer_party_id: string }>(
+      'select id, customer_party_id from bridge_calls where business_id=$1 and parent_call_sid=$2',
+      [business.businessId, callSid],
+    );
+    if (!call) throw new Error('the inbound bridge was not stored');
+    partyId = call.customer_party_id;
+    await onBridgeAccepted(database.db, context, call.id, '1', deps);
+    await onInboundDialEnded(
+      database.db,
+      context,
+      call.id,
+      'business',
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+      deps,
+    );
+    // The call turn has no words yet: the desk skips it, and the transcript wakes it again.
+    await settle();
+    transcriber.text = words;
+    const attached = await recordCallRecording(database.db, context, {
+      providerCallId: callSid,
+      recordingId: `RE${hex(16)}`,
+    });
+    if (attached.outcome !== 'recording_attached')
+      throw new Error(`the call recording was not attached: ${attached.outcome}`);
+    transcript.push({ at: now().toISOString(), from: 'event', text: `[call answered by Ben]\n${words}` });
+    await settle();
+    transcriber.text = null;
   }
 
   /** The website's enquiry form, posted as the page posts it. */
@@ -1101,6 +1166,8 @@ async function preparePlay(
             });
           }
           await settle();
+        } else if ('inboundCall' in turn) {
+          await inboundCallAnswered(turn.inboundCall);
         } else if ('advanceMs' in turn) {
           advance(turn.advanceMs);
           transcript.push({ at: now().toISOString(), from: 'event', text: `[${turn.event}]` });

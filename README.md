@@ -1138,7 +1138,10 @@ including its variables, retain their punctuation.
   These acknowledgements have no SMS fallback, including delivery failures.
   Only a human Ben follow-up after the call suppresses that acknowledgement; automated replies
   do not. Missing or failed transcripts, uncertain or unsuitable work, and blocked follow-up
-  remain visible in Ben's exceptions queue. Ben's confirmed facts can resume the handoff without
+  remain visible in Ben's exceptions queue. An eligible uncertain inbound call still gets a generic
+  media request; its evidenced facts remain available to the customer's next chat reply while
+  Ben's fit confirmation waits (see the [worker guide](apps/worker/README.md)).
+  Ben's confirmed facts can resume the handoff without
   a transcript. Human control pauses automated follow-up, and handyman ownership prevents the
   acknowledgement and scoping handoff after takeover.
   See [Ben's call controls](apps/web/README.md#bens-call-facts) and

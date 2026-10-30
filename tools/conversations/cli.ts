@@ -37,7 +37,6 @@ import {
   guardedClient,
   MESSAGING_BUDGET,
   messagingSpentPence,
-  messagingSpendFlags,
   type CallRecord,
 } from './spend';
 
@@ -162,18 +161,11 @@ export async function conversationsMain(
       return refuse(`no model credential configured (${modelKeyEnv(process.env)}); no model was called`, 1);
     inner = modelLayer();
   }
-  const budgetRefusal = () => {
-    if (fake) return null;
-    const spent = messagingSpentPence(runtime.ledgerDir ?? spendDir());
-    if (spent + capPence > MESSAGING_BUDGET.pence)
-      return `the messaging budget has ${gbp(MESSAGING_BUDGET.pence - spent)} left of ${gbp(MESSAGING_BUDGET.pence)} (since ${MESSAGING_BUDGET.since}), less than this run's ${gbp(capPence)} cap; lower --max-run-gbp or ask for more budget. Nothing was driven.`;
+  // No total budget since 29 Oct 2026 (`MESSAGING_BUDGET`): what the messaging runs have spent is logged.
+  if (!fake)
     log(
-      `messaging budget: ${gbp(spent)} of ${gbp(MESSAGING_BUDGET.pence)} spent since ${MESSAGING_BUDGET.since}`,
+      `messaging runs: ${gbp(messagingSpentPence(runtime.ledgerDir ?? spendDir()))} spent since ${MESSAGING_BUDGET.since}`,
     );
-    return null;
-  };
-  const beforeLock = budgetRefusal();
-  if (beforeLock) return refuse(beforeLock, EXIT_SPEND);
   const turns = scenarios
     .filter((s) => !s.pending_captain && !notRunnable(s, unbuildable))
     .flatMap(pathsOf)
@@ -182,17 +174,11 @@ export async function conversationsMain(
     runId,
     kind: CONVERSATIONS_KIND,
     projectedPence: fake ? 0 : turns * PROJECTED_PENCE_PER_TURN,
-    flags: fake ? flags : messagingSpendFlags(flags, runtime.ledgerDir ?? spendDir()),
+    flags,
     dir: runtime.guardDir ?? privateDir ?? undefined,
     log,
   });
   if (!guard) return refuse('the spend guard refused the run (see above)', EXIT_SPEND);
-
-  const afterLock = budgetRefusal();
-  if (afterLock) {
-    guard.finish('refused');
-    return refuse(afterLock, EXIT_SPEND);
-  }
 
   enableSpendMeter();
   let scenario: string | null = null;

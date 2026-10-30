@@ -2,7 +2,8 @@
  * Completed Ben calls hand their confirmed facts to scoping once, after the fit and approved
  * acknowledgement. An answered inbound call that is not clear still gets the generic request that
  * claims no agreement (rulings 158, 173), unless it is not a fit, a complaint, about a booked job, a
- * sale, or a person has it; only a clear call is handed to scoping.
+ * sale, or a person has it; only a clear call is handed to scoping. The facts an unclear call
+ * evidences go on the brief unconfirmed, so the chat does not ask them again (answer 186).
  */
 import { randomUUID } from 'node:crypto';
 import { readCompletedCall, type ModelClient } from '@handy-os/agents';
@@ -293,7 +294,21 @@ export async function handleCallTurn(
       );
       if (!recorded.ok) throw new Error(recorded.reason);
     }
-    if ((clear || prepared.voicemail) && facts) {
+    // Ruling 158: an answered inbound call that is not clear still gets the generic request, unless
+    // it is not a fit or the router read it as something the request does not suit.
+    const generic =
+      !clear &&
+      !prepared.voicemail &&
+      !!facts &&
+      facts.fit !== 'not_fit' &&
+      bridge.direction === 'inbound' &&
+      !prepared.routed?.escalations.length &&
+      !NO_GENERIC_INTENTS.has(prepared.routed?.intent ?? '');
+    // For an unclear answered call, what the call evidences goes
+    // on the brief unconfirmed, so a reply before Ben confirms is not asked it again. Only a clear
+    // reading or Ben's confirmation confirms it (answer 186), and a fact the file holds stands.
+    const noted = generic && !!facts && !regulatedMatch(facts.job);
+    if ((clear || prepared.voicemail || noted) && facts) {
       for (const [key, value] of [
         ['customer_name', facts.name],
         ['location', fullPostcodeIn(facts.postcode)!],
@@ -301,6 +316,7 @@ export async function handleCallTurn(
       ] as const) {
         if (!value || value === 'Unknown') continue;
         const latest = factFor(held.file, key);
+        if (noted && latest) continue;
         if (
           latest?.value === value &&
           latest.source.kind === 'thread' &&
@@ -316,7 +332,7 @@ export async function handleCallTurn(
             source: {
               kind: 'thread',
               turnId,
-              ...(!prepared.voicemail ? { callConfirmed: true as const } : {}),
+              ...(clear && !prepared.voicemail ? { callConfirmed: true as const } : {}),
             },
             by: ACTOR,
           },
@@ -324,9 +340,11 @@ export async function handleCallTurn(
         );
         if (!recorded.ok) throw new Error(recorded.reason);
       }
-      if (facts.name !== 'Unknown') held.file.parties[0]!.name = facts.name;
-      if (facts.job !== 'Unknown') answered(held.file, 'job', { now: deps.now });
-      if (fullPostcodeIn(facts.postcode)) answered(held.file, 'postcode', { now: deps.now });
+      if (!noted) {
+        if (facts.name !== 'Unknown') held.file.parties[0]!.name = facts.name;
+        if (facts.job !== 'Unknown') answered(held.file, 'job', { now: deps.now });
+        if (fullPostcodeIn(facts.postcode)) answered(held.file, 'postcode', { now: deps.now });
+      }
     }
     if (calls.length)
       recordRun(held.file, {
@@ -350,16 +368,6 @@ export async function handleCallTurn(
         });
       return saveCaseFile(scope, held, { by: ACTOR, runId, now: deps.now() });
     });
-    // Ruling 158: an answered inbound call that is not clear still gets the generic request, unless
-    // it is not a fit or the router read it as something the request does not suit.
-    const generic =
-      !clear &&
-      !prepared.voicemail &&
-      !!facts &&
-      facts.fit !== 'not_fit' &&
-      bridge.direction === 'inbound' &&
-      !prepared.routed?.escalations.length &&
-      !NO_GENERIC_INTENTS.has(prepared.routed?.intent ?? '');
     if ((!clear && !prepared.voicemail) || !facts) {
       await withBusiness(db, context, async (scope) => {
         await assertCurrent(scope);

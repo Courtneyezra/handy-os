@@ -6,7 +6,7 @@
  * short is product behaviour a scenario must be able to see. A spent cap, an unpriced call or a
  * missing meter does stop it, and every call after that is refused before it is made.
  *
- * The messaging budget the captain approved is counted here too, off the machine's guard ledger.
+ * What the messaging runs have spent is counted here too, off the machine's guard ledger.
  */
 import {
   spendSince,
@@ -19,28 +19,24 @@ import {
   type SearchCall,
   type SearchResult,
 } from '@handy-os/agents';
-import { readLedger, rollingSpendPence, type SpendFlags, type SpendGuard } from '@handy-os/evals';
+import { readLedger, type SpendGuard } from '@handy-os/evals';
 
 /** The guard ledger's kind for a conversation run. */
 export const CONVERSATIONS_KIND = 'golden-conversations';
 
 /**
- * The live-model budget for messaging iteration the captain approved, and the runs that draw on it:
- * these conversations and the local messaging bench, from 23 Oct 2026. £25 on 23 Oct 2026 (replacing
- * the £10 left of the earlier one), raised to £35, then topped up by £20 on 26 Oct 2026 ("yes i
- * topped up by 20 pounds"): £55; raised to £100 in all later on 26 Oct 2026 ("we can bump budget up
- * to 100 as we are focusing on speed"); raised by £20 to £120 in all on 27 Oct 2026 ("add more budgert"),
- * for a confirmation scoreboard run; raised to £140 in all on 28 Oct 2026 ("raise budget to 140"), for a
- * final confirming scoreboard. Messaging runs use the remaining budget as their daily allowance.
+ * The messaging runs, and the day their spend is counted from: these conversations, the local
+ * messaging bench, the sweep and the evaluation harness, from 23 Oct 2026. The captain removed the
+ * total budget they once drew on (£140 in all by 28 Oct 2026) on 29 Oct 2026 ("remove budget and
+ * proceed"): what they spend is still counted and logged, and each run keeps its own run and day caps.
  */
 export const MESSAGING_BUDGET = {
-  pence: 14000,
   since: '2026-10-23T00:00:00Z',
   // The evaluation harness's live runs (tools/harness, `pnpm evals --tier live`) draw on it too.
   kinds: [CONVERSATIONS_KIND, 'local-messaging-bench', 'messaging-sweep', 'eval-harness'],
 } as const;
 
-/** What the runs that draw on the messaging budget have booked on the machine's ledger since it began. */
+/** What the messaging runs have booked on the machine's ledger since the count began. */
 export function messagingSpentPence(dir: string, budget: typeof MESSAGING_BUDGET = MESSAGING_BUDGET): number {
   const lines = readLedger(dir);
   const runs = new Set(
@@ -56,15 +52,6 @@ export function messagingSpentPence(dir: string, budget: typeof MESSAGING_BUDGET
         : sum,
     0,
   );
-}
-
-export function messagingSpendFlags(flags: SpendFlags, dir: string, now = new Date()): SpendFlags {
-  return {
-    ...flags,
-    maxDayGbp:
-      flags.maxDayGbp ??
-      (rollingSpendPence(dir, now) + Math.max(0, MESSAGING_BUDGET.pence - messagingSpentPence(dir))) / 100,
-  };
 }
 
 export interface CallRecord {

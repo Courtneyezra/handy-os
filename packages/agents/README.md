@@ -123,6 +123,9 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   the first reply, even if the opening message describes the job, or beside another question. Where a call
   is offered, it comes first: the media ask follows a declined or unanswered offer, never accompanies it (rulings 250,
   266, 270). Never insist when the customer hesitates or refuses (ruling 3).
+  Ben's media requests, including the automatic post-call follow-up, count toward the same ask
+  and reminder limits as the agent's (`mediaAsksIn`); they also count when deciding whether the
+  customer has declined or promised media.
   The ask is spent (`photoAskSpent`) when the customer has written since without media and is
   not promising any. A promise requires an affirmative commitment naming photo or video media, or
   a bare acceptance such as "will do" or "I'll send one", with no negation anywhere in the message;

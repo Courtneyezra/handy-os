@@ -6,7 +6,8 @@
  *   - a call Ben took is never followed by "Which job is this about?";
  *   - a missed call's line and the voicemail's follow-up are not both sent;
  *   - a voicemail is not a person spoken to, so the call may still be offered in chat;
- *   - a caller who said stop is sent nothing after the call.
+ *   - a caller who said stop is sent nothing after the call;
+ *   - a reply while Ben's fit card is open reaches the lead with what the call evidenced.
  *
  * Everyone is invented, on Ofcom's drama numbers.
  */
@@ -26,7 +27,7 @@ import {
   setConversationControl,
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeTranscriber, setTestSetting } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { APPROVED_TEMPLATES, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -34,7 +35,15 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createCaseFile, listOpenExceptions, openEnquiryJob, openCaseFileOf, hasRung } from '@handy-os/desk';
+import {
+  createCaseFile,
+  factFor,
+  isReady,
+  listOpenExceptions,
+  openEnquiryJob,
+  openCaseFileOf,
+  hasRung,
+} from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { PRODUCTION_DESK_FLAGS, workDeskQueue } from './desk-worker';
@@ -442,5 +451,74 @@ describe('after a customer rings in', () => {
     expect((await cards(call.conversationId)).map((c) => c.reason)).not.toContain(
       'post_call_follow_up_waiting',
     );
+  });
+
+  // G2 of the post-call read (29 Oct 2026): most calls read as unclear, and the customer can reply to
+  // the generic request before Ben confirms; the lead then has the call's facts, unconfirmed.
+  it("hands a reply sent while Ben's fit card is open to the lead with the call's facts, unconfirmed", async () => {
+    const phone = mobile();
+    const cases: string[] = [];
+    const client = new FakeModelClient({
+      router: (call) =>
+        call.system === COMMUNICATION_SYSTEM
+          ? { communication: { kind: 'none', confidence: 1 } }
+          : call.system === CASE_ROUTER_SYSTEM
+            ? caseReading(call.user)
+            : routerReading(),
+      specialist: (call) =>
+        call.system.includes('completed call with Ben')
+          ? {
+              facts: { name: 'Alex', postcode: 'NG9 2AB', job: 'leaking kitchen tap', fit: 'uncertain' },
+              evidence: {
+                name: 'I am Alex.',
+                postcode: 'The postcode is NG9 2AB.',
+                job: 'leaking kitchen tap',
+              },
+              fitEvidence: '',
+            }
+          : {},
+      lead: ({ messages }) => {
+        const last = messages?.at(-1);
+        if (last?.role === 'tool_results')
+          return { final: { rationale: 'test', outcome: 'replied', declined: false } };
+        cases.push(messages?.[0]?.role === 'user' ? messages[0].text : '');
+        return {
+          tools: [{ name: 'send_message', input: { text: 'Thanks Alex, that helps.', template: null } }],
+        };
+      },
+    });
+    const run = () =>
+      workDeskQueue(t.db, business, { providers, now, desk: { client }, ...PRODUCTION_DESK_FLAGS });
+    const call = await ring(phone);
+    await benTakes(
+      call,
+      '[Customer]: I am Alex. The postcode is NG9 2AB. I need help with a leaking kitchen tap.\n[Ben]: Let me check with the lads and come back to you.',
+    );
+    tick(30_000);
+    await run();
+    expect(sentTo(phone)).toMatchObject([{ template: { id: APPROVED_TEMPLATES.video_request!.id } }]);
+    expect((await cards(call.conversationId)).map((c) => c.reason)).toContain('call_fit_uncertain');
+    const [party] = await t.admin<{ customer_party_id: string }>(
+      'select customer_party_id from bridge_calls where business_id = $1 and id = $2',
+      [business.businessId, call.id],
+    );
+    const held = await withBusiness(t.db, business, (scope) =>
+      openCaseFileOf(scope, party!.customer_party_id),
+    );
+    expect(held?.file.stage).not.toBe('scoping');
+    expect(factFor(held!.file, 'location')?.source).not.toHaveProperty('callConfirmed');
+    tick(5 * 60_000);
+    await writes(phone, 'It drips all the time, even with the tap off.');
+    tick(10_000);
+    await run();
+    expect(cases.at(-1)).toMatch(/- postcode: "NG9 2AB"/);
+    expect(cases.at(-1)).toMatch(/- customer_name: "Alex"/);
+    expect(sentTo(phone).at(-1)?.body).toBe('Thanks Alex, that helps.');
+    // Ruling 158 stands: the case waits on Ben's confirmation, and the call alone readies nothing.
+    expect((await cards(call.conversationId)).map((c) => c.reason)).toContain('call_fit_uncertain');
+    const after = await withBusiness(t.db, business, (scope) =>
+      openCaseFileOf(scope, party!.customer_party_id),
+    );
+    expect(isReady(after!.file)).toBe(false);
   });
 });
