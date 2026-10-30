@@ -25,7 +25,6 @@ import { CUSTOMER_CONTEXT_RULES } from '@handy-os/domain';
 import { recordFact, recordRoute, type CaseFile } from './case-file';
 import { markCustomerContext } from './context-marks';
 import {
-  CONTEXT_PRESENTATION_LIVE,
   customerContextView,
   observedContextSignals,
   readCaseContext,
@@ -66,10 +65,6 @@ describe('the vocabularies and the rules', () => {
           ),
         ]),
       );
-  });
-
-  it('present nothing in the shadow version', () => {
-    expect(CONTEXT_PRESENTATION_LIVE).toBe(false);
   });
 });
 
@@ -152,6 +147,21 @@ describe('a said signal', () => {
     expect(reading.property).toEqual({ value: 'own_home', confidence: 0.95, decided: true });
     expect(reading.n).toBe(2);
   });
+  it('clears earlier said evidence when the next pass reads none', () => {
+    const { file, turn } = conversation('my tenant says the fan stopped');
+    recordSaidContext(
+      file,
+      [{ kind: 'says_lets_property', quote: 'my tenant says', confidence: 0.95, turnId: turn.id }],
+      deps,
+    );
+    expect(readCaseContext(file, deps)!.property.value).toBe('landlord');
+    customerSays(file, "Sorry, I pasted someone else's enquiry", {}, deps);
+    recordSaidContext(file, [], deps);
+    const reading = readCaseContext(file, deps)!;
+    expect(reading.property).toEqual({ value: 'own_home', confidence: 0, decided: false });
+    expect(reading.n).toBe(2);
+    expect(file.context!.signals).toEqual([]);
+  });
 });
 
 describe('what code observes', () => {
@@ -213,7 +223,6 @@ describe('what code observes', () => {
     const reading = readCaseContext(file, deps)!;
     expect(reading).toMatchObject({
       n: 1,
-      presented: 'default',
       property: { value: 'own_home', decided: false },
     });
   });
@@ -244,7 +253,7 @@ describe('the reading', () => {
     );
     readCaseContext(file, deps);
     const view = customerContextView(file);
-    expect(view.reading).toMatchObject({ n: 1, property: 'own_home', presented: 'default' });
+    expect(view.reading).toMatchObject({ n: 1, property: 'own_home' });
     expect(view.evidence.map((e) => e.kind).sort()).toEqual([
       'company_name_given',
       'says_tenant_will_give_access',
@@ -313,8 +322,6 @@ describe('recorded', () => {
         propertyBand: 'high',
         need: 'none',
         needBand: 'low',
-        presented: 'default',
-        arm: expect.stringMatching(/^(tailored|holdout)$/),
         rulesVersion: 1,
       },
     ]);

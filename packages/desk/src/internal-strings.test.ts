@@ -701,7 +701,6 @@ describe('the census: the set is exactly what the provenance tables say', () => 
           at: x('Context.mark.at'),
         },
       ],
-      objected: false,
     },
   };
 

@@ -28,8 +28,8 @@ and quoting a job.
 - **"Ask us what we noted."** A subject-access answer includes the case's customer context: the words
   quoted, the reading and Ben's marks.
 - **"Ask us to correct it."** Ben's mark sets the right values, which override the evidence.
-- **"Ask us to stop."** The case is marked `objected` and gets the standard quote for good. The desk
-  command that marks it is built with tailored presentation, before the line goes live.
+- **"Ask us to stop."** Objection handling must be built before tailored presentation and this line go
+  live. In the current shadow release every customer receives the standard quote.
 
 ## Sign-off
 

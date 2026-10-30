@@ -49,8 +49,6 @@ function evidenceWords(e: Evidence): string {
       return 'Said it is urgent';
     case 'router_price_negotiation':
       return 'Asked to bring the price down';
-    case 'returning_context':
-      return 'Returning customer';
     case 'staff_set': {
       const value = String(e.value);
       return `Set by the desk: ${PROPERTY_WORDS[value as ContextProperty] ?? NEED_WORDS[value as ContextNeed] ?? value}`;
@@ -68,9 +66,11 @@ const REFUSED: Record<string, string> = {
 export function CustomerContextBadge({ jobId }: { jobId: string }) {
   const current = useRoute('deskJobContext', { jobId }, { refetchInterval: LIVE_REFRESH_MS });
   const mark = usePost('deskMarkContext', { jobId }, ['deskJobContext']);
-  const [correcting, setCorrecting] = useState(false);
-  const [property, setProperty] = useState<ContextProperty | null>(null);
-  const [need, setNeed] = useState<ContextNeed | null>(null);
+  const [draft, setDraft] = useState<{
+    reading: number;
+    property: ContextProperty;
+    need: ContextNeed;
+  } | null>(null);
   const reading = current.data?.reading;
   if (!reading) return null;
   const marked = current.data?.mark;
@@ -78,7 +78,7 @@ export function CustomerContextBadge({ jobId }: { jobId: string }) {
     ? (REFUSED[refusalOf(mark.error) ?? ''] ?? 'That did not go through. Try again.')
     : null;
   const send = (body: Record<string, unknown>) =>
-    mark.mutate({ reading: reading.n, ...body }, { onSuccess: () => setCorrecting(false) });
+    mark.mutate({ reading: reading.n, ...body }, { onSuccess: () => setDraft(null) });
   return (
     <div className="hs-stack" aria-label="Customer context">
       <Muted>How we read them. Shown to nobody else, and it never changes the price.</Muted>
@@ -97,18 +97,18 @@ export function CustomerContextBadge({ jobId }: { jobId: string }) {
       ) : (
         <Muted>Nothing read yet, so the standard quote.</Muted>
       )}
-      {marked && !correcting ? (
+      {marked && !draft ? (
         <p role="status" className="hs-tiny">
           Marked {marked.verdict}.
         </p>
-      ) : correcting ? (
+      ) : draft ? (
         <div className="hs-stack">
           <label className="hs-stack">
             Whose property
             <select
               className="hs-field"
-              value={property ?? reading.property}
-              onChange={(event) => setProperty(event.target.value as ContextProperty)}
+              value={draft.property}
+              onChange={(event) => setDraft({ ...draft, property: event.target.value as ContextProperty })}
             >
               {CONTEXT_PROPERTY.map((value) => (
                 <option key={value} value={value}>
@@ -121,8 +121,8 @@ export function CustomerContextBadge({ jobId }: { jobId: string }) {
             What matters most
             <select
               className="hs-field"
-              value={need ?? reading.need}
-              onChange={(event) => setNeed(event.target.value as ContextNeed)}
+              value={draft.need}
+              onChange={(event) => setDraft({ ...draft, need: event.target.value as ContextNeed })}
             >
               {CONTEXT_NEED.map((value) => (
                 <option key={value} value={value}>
@@ -137,13 +137,11 @@ export function CustomerContextBadge({ jobId }: { jobId: string }) {
               block={false}
               size="sm"
               busy={mark.isPending}
-              onClick={() =>
-                send({ verdict: 'wrong', property: property ?? reading.property, need: need ?? reading.need })
-              }
+              onClick={() => send({ ...draft, verdict: 'wrong' })}
             >
               Save
             </Button>
-            <Button variant="ghost" block={false} size="sm" onClick={() => setCorrecting(false)}>
+            <Button variant="ghost" block={false} size="sm" onClick={() => setDraft(null)}>
               Cancel
             </Button>
           </div>
@@ -159,7 +157,12 @@ export function CustomerContextBadge({ jobId }: { jobId: string }) {
           >
             Right
           </Button>
-          <Button variant="ghost" block={false} size="sm" onClick={() => setCorrecting(true)}>
+          <Button
+            variant="ghost"
+            block={false}
+            size="sm"
+            onClick={() => setDraft({ reading: reading.n, property: reading.property, need: reading.need })}
+          >
             Wrong
           </Button>
         </div>

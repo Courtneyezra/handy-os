@@ -5,7 +5,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  contextArm,
   contextBand,
   CUSTOMER_CONTEXT_RULES,
   protectedDetailIn,
@@ -26,17 +25,8 @@ const signal = (
   value,
   confidence,
 });
-const read = (
-  evidence: ContextEvidence[],
-  options: { objected?: boolean; live?: boolean; caseId?: string } = {},
-) => readCustomerContext(evidence, CUSTOMER_CONTEXT_RULES, { caseId: 'case-1', ...options });
+const read = (evidence: ContextEvidence[]) => readCustomerContext(evidence, CUSTOMER_CONTEXT_RULES);
 const axes = (r: ReturnType<typeof read>) => [r.property.value, r.need.value];
-
-/** Case ids that fall in each arm, found once so the arm tests do not depend on the hash's spread. */
-const caseIn = (arm: 'tailored' | 'holdout') => {
-  for (let i = 0; ; i++)
-    if (contextArm(`case-${i}`, CUSTOMER_CONTEXT_RULES.holdoutPercent) === arm) return `case-${i}`;
-};
 
 describe("the design's cases, read from their evidence", () => {
   it('landlord-tenant-video: "my tenant says the fan has stopped", then "I\'ll get her to send a video"', () => {
@@ -95,7 +85,6 @@ describe("the design's cases, read from their evidence", () => {
     const r = read([]);
     expect(axes(r)).toEqual(['own_home', 'none']);
     expect(r.property.decided).toBe(false);
-    expect(r.presented).toBe('default');
   });
 
   it('asks-about-vetting: reassurance comes only from the question itself', () => {
@@ -177,26 +166,5 @@ describe('the rule', () => {
       'own_home',
       'none',
     ]);
-  });
-
-  it('presents the tailored page only when live, in the tailored arm, confident and not objected', () => {
-    const tailored = caseIn('tailored');
-    const holdout = caseIn('holdout');
-    const landlord = [signal('says_lets_property')];
-    // The shadow version: never presented.
-    expect(read(landlord, { caseId: tailored }).presented).toBe('default');
-    expect(read(landlord, { caseId: tailored, live: true }).presented).toBe('tailored');
-    expect(read(landlord, { caseId: holdout, live: true }).presented).toBe('default');
-    expect(read(landlord, { caseId: tailored, live: true, objected: true }).presented).toBe('default');
-    expect(read([], { caseId: tailored, live: true }).presented).toBe('default');
-  });
-
-  it('fixes the arm by the case id, about one in five held out', () => {
-    expect(contextArm('case-7', 20)).toBe(contextArm('case-7', 20));
-    const held = Array.from({ length: 2000 }, (_, i) => contextArm(`c-${i}`, 20)).filter(
-      (a) => a === 'holdout',
-    );
-    expect(held.length).toBeGreaterThan(300);
-    expect(held.length).toBeLessThan(500);
   });
 });

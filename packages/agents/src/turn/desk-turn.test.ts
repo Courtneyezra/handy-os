@@ -3598,7 +3598,6 @@ describe("the customer context, read in the shadow version (the segmentation des
       n: 1,
       property: { value: 'landlord', decided: true },
       need: { value: 'none' },
-      presented: 'default',
     });
     // The brief never holds it.
     expect(told.file.facts.map((f) => f.key)).not.toContain('brief_note:says_lets_property');

@@ -66,7 +66,6 @@ export {
   type ContactDetailKind,
 } from './contact-details';
 export {
-  contextArm,
   contextBand,
   CUSTOMER_CONTEXT_RULES,
   protectedDetailIn,

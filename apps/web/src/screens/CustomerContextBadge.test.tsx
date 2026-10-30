@@ -5,7 +5,7 @@
  * handyman never sees it.
  */
 import type { CustomerContextView } from '@handy-os/contracts';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { job, meAs, NOW, sheet } from '../test/fixtures';
@@ -23,8 +23,6 @@ const read: CustomerContextView = {
     propertyBand: 'high',
     need: 'none',
     needBand: 'low',
-    presented: 'default',
-    arm: 'tailored',
     at: NOW.toISOString(),
   },
   evidence: [
@@ -94,6 +92,42 @@ describe("the customer context on Ben's case view", () => {
       need: 'urgent',
     });
   });
+
+  it('keeps the correction bound to its original reading across polling and resets on cancel', async () => {
+    const responses = answers(read, { [`POST ${markPath}`]: refusal(409, 'reading_moved_on') });
+    const { calls } = renderApp({ answers: responses, at });
+    const badge = await screen.findByLabelText('Customer context');
+    await userEvent.click(within(badge).getByRole('button', { name: 'Wrong' }));
+    await userEvent.selectOptions(within(badge).getByLabelText('Whose property'), 'own_home');
+    Object.assign(
+      responses,
+      answer(
+        'deskJobContext',
+        {
+          ...read,
+          reading: { ...read.reading!, n: 3, property: 'business_premises', need: 'urgent' },
+        },
+        { jobId: scoping.jobId },
+      ),
+    );
+    await waitFor(
+      () => expect(within(badge).getByText('Urgent', { selector: ':not(option)' })).toBeInTheDocument(),
+      { timeout: 35_000 },
+    );
+    expect(within(badge).getByLabelText('What matters most')).toHaveValue('none');
+    await userEvent.click(within(badge).getByRole('button', { name: 'Save' }));
+    expect(posted(calls)[0]?.body).toEqual({
+      reading: 2,
+      verdict: 'wrong',
+      property: 'own_home',
+      need: 'none',
+    });
+    await within(badge).findByRole('alert');
+    await userEvent.click(within(badge).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(badge).getByRole('button', { name: 'Wrong' }));
+    expect(within(badge).getByLabelText('Whose property')).toHaveValue('business_premises');
+    expect(within(badge).getByLabelText('What matters most')).toHaveValue('urgent');
+  }, 45_000);
 
   it('says when the reading moved on before the mark landed', async () => {
     renderApp({ answers: answers(read, { [`POST ${markPath}`]: refusal(409, 'reading_moved_on') }), at });

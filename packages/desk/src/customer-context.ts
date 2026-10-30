@@ -67,8 +67,6 @@ export interface ContextReadingRecord {
   n: number;
   property: { value: ContextProperty; confidence: number; decided: boolean };
   need: { value: ContextNeed; confidence: number; decided: boolean };
-  presented: 'tailored' | 'default';
-  arm: 'tailored' | 'holdout';
   rulesVersion: number;
   signalIds: string[];
   at: string;
@@ -90,8 +88,6 @@ export interface CustomerContextBlock {
   signals: ContextSignal[];
   reading: ContextReadingRecord | null;
   marks: ContextMark[];
-  /** The customer objected to profiling (UK GDPR art. 21): the default presentation for good. */
-  objected: boolean;
 }
 
 /** One said signal as the extraction pass hands it over, its message already turned into a turn. */
@@ -101,9 +97,6 @@ export interface SaidContextInput {
   confidence: number;
   turnId: string;
 }
-
-/** Tailored presentation is not switched on: this is the shadow version. */
-export const CONTEXT_PRESENTATION_LIVE = false;
 
 /** The observed signals' fixed confidence: code saw them, so the rule's weight alone says how much they count. */
 const OBSERVED_CONFIDENCE = 1;
@@ -154,7 +147,7 @@ export const isContextSignalKind = (kind: unknown): kind is ContextSignalKind =>
   typeof kind === 'string' && KINDS.has(kind);
 
 const blockOf = (file: CaseFile): CustomerContextBlock =>
-  (file.context ??= { signals: [], reading: null, marks: [], objected: false });
+  (file.context ??= { signals: [], reading: null, marks: [] });
 
 const plain = (text: string) =>
   text
@@ -286,8 +279,6 @@ const sameReading = (a: ContextReadingRecord, b: Omit<ContextReadingRecord, 'n' 
     a.need.value === b.need.value &&
     x.propertyBand === y.propertyBand &&
     x.needBand === y.needBand &&
-    a.presented === b.presented &&
-    a.arm === b.arm &&
     a.rulesVersion === b.rulesVersion
   );
 };
@@ -304,16 +295,10 @@ export function readCaseContext(file: CaseFile, deps: CaseFileDeps = {}): Contex
     ...block.signals.filter((s) => s.by !== CONTEXT_OBSERVED_BY),
     ...observedContextSignals(file, at),
   ];
-  const read = readCustomerContext(block.signals, CUSTOMER_CONTEXT_RULES, {
-    caseId: file.id,
-    objected: block.objected,
-    live: CONTEXT_PRESENTATION_LIVE,
-  });
+  const read = readCustomerContext(block.signals, CUSTOMER_CONTEXT_RULES);
   const next: Omit<ContextReadingRecord, 'n' | 'at'> = {
     property: { ...read.property, value: read.property.value as ContextProperty },
     need: { ...read.need, value: read.need.value as ContextNeed },
-    presented: read.presented,
-    arm: read.arm,
     rulesVersion: read.rulesVersion,
     signalIds: read.signalIds,
   };
@@ -332,8 +317,6 @@ export function contextReadPayload(reading: ContextReadingRecord): {
   propertyBand: ContextBand;
   need: ContextNeed;
   needBand: ContextBand;
-  presented: 'tailored' | 'default';
-  arm: 'tailored' | 'holdout';
   rulesVersion: number;
 } {
   return {
@@ -341,8 +324,6 @@ export function contextReadPayload(reading: ContextReadingRecord): {
     property: reading.property.value,
     need: reading.need.value,
     ...bandsOf(reading),
-    presented: reading.presented,
-    arm: reading.arm,
     rulesVersion: reading.rulesVersion,
   };
 }
@@ -362,8 +343,6 @@ export function customerContextView(file: CaseFile): CustomerContextView {
           property: reading.property.value,
           need: reading.need.value,
           ...bandsOf(reading),
-          presented: reading.presented,
-          arm: reading.arm,
           at: reading.at,
         }
       : null,

@@ -1,8 +1,7 @@
 /**
  * Price parity across customer context readings (the segmentation design, §6.1; the captain retired
  * segment pricing on 28 Oct 2026): one invented job, drafted through the worker's quoting lane under
- * every reading the case could carry (each whose-property value with each need, held out, objected,
- * and presented tailored as if switched on), gets the same line prices, total and deposit, and the
+ * every reading the case could carry (each whose-property value with each need), gets the same line prices, total and deposit, and the
  * pricing model is asked the same thing every time, with none of the customer's words about their
  * situation in it. Nothing on the price side may read the reading; the lint fence holds the imports.
  * A fake model and a scripted estimator; an embedded Postgres.
@@ -95,18 +94,12 @@ interface Reading {
   name: string;
   property: (typeof CONTEXT_PROPERTY)[number];
   need: (typeof CONTEXT_NEED)[number];
-  arm?: 'tailored' | 'holdout';
-  objected?: boolean;
-  presented?: 'tailored' | 'default';
 }
 
 const READINGS: Reading[] = [
   ...CONTEXT_PROPERTY.flatMap((property) =>
     CONTEXT_NEED.map((need): Reading => ({ name: `${property} + ${need}`, property, need })),
   ),
-  { name: 'held out', property: 'landlord', need: 'urgent', arm: 'holdout' },
-  { name: 'objected', property: 'landlord', need: 'urgent', objected: true },
-  { name: 'presented tailored', property: 'business_premises', need: 'price_focused', presented: 'tailored' },
 ];
 
 /** The case as the desk would hand it over, carrying the reading and the customer's words for it. */
@@ -144,14 +137,11 @@ function caseWith(reading: Reading | null): CaseFile {
       n: 1,
       property: { value: reading.property, confidence: 0.95, decided: true },
       need: { value: reading.need, confidence: 0.9, decided: reading.need !== 'none' },
-      presented: reading.presented ?? 'default',
-      arm: reading.arm ?? 'tailored',
       rulesVersion: 1,
       signalIds: ['ctx_said', 'ctx_staff'],
       at: turn.at,
     },
     marks: [],
-    objected: reading.objected ?? false,
   };
   file.context = context;
   return file;
@@ -206,7 +196,7 @@ async function draftUnder(reading: Reading | null) {
 }
 
 describe('the same job gets the same price whatever the customer context reading', () => {
-  it('prices every reading, held out, objected and tailored as the case with no reading at all', async () => {
+  it('prices every reading as the case with no reading at all', async () => {
     const baseline = await draftUnder(null);
     expect(baseline.prices.totalPence).toBeGreaterThan(0);
     expect(baseline.asked).not.toContain(QUOTE);

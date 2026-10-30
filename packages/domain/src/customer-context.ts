@@ -45,8 +45,6 @@ export interface CustomerContextRules {
   needOrder: readonly string[];
   /** A person's correction: its value names the axis value outright, and it overrides everything. */
   override: string;
-  /** The share of cases held out as the comparison group, by the case id. */
-  holdoutPercent: number;
   rules: readonly ContextRule[];
 }
 
@@ -63,7 +61,6 @@ export const CUSTOMER_CONTEXT_RULES: CustomerContextRules = {
   defaults: { property: 'own_home', need: 'none' },
   needOrder: ['urgent', 'list', 'hands_off', 'price_focused', 'reassurance'],
   override: 'staff_set',
-  holdoutPercent: 20,
   rules: [
     { kind: 'says_lets_property', axis: 'property', value: 'landlord', weight: 1 },
     { kind: 'says_manages_for_others', axis: 'property', value: 'managing_agent', weight: 1 },
@@ -103,35 +100,14 @@ export interface AxisReading {
 export interface CustomerContextReading {
   property: AxisReading;
   need: AxisReading;
-  presented: 'tailored' | 'default';
-  arm: 'tailored' | 'holdout';
   rulesVersion: number;
   /** The evidence that supported the values read. */
   signalIds: string[];
 }
 
-export interface ReadOptions {
-  /** The case id: it fixes the arm, so a customer never moves between arms. */
-  caseId: string;
-  /** The customer objected to profiling (UK GDPR art. 21): the default page for good. */
-  objected?: boolean;
-  /** Tailored presentation is switched on. Off in the shadow version: every case is shown the default. */
-  live?: boolean;
-}
-
 /** The band an axis's confidence falls in, as the event and Ben's badge show it. */
 export function contextBand(confidence: number): ContextBand {
   return confidence >= 0.8 ? 'high' : confidence >= 0.5 ? 'medium' : 'low';
-}
-
-/** The case's arm, fixed by its id (FNV-1a), so it needs no assignment and never flips. */
-export function contextArm(caseId: string, holdoutPercent: number): 'tailored' | 'holdout' {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < caseId.length; i++) {
-    hash ^= caseId.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash % 100 < holdoutPercent ? 'holdout' : 'tailored';
 }
 
 const counts = (rule: ContextRule, value: ContextEvidence['value']): boolean => {
@@ -148,7 +124,6 @@ const counts = (rule: ContextRule, value: ContextEvidence['value']): boolean => 
 export function readCustomerContext(
   evidence: readonly ContextEvidence[],
   rules: CustomerContextRules,
-  options: ReadOptions,
 ): CustomerContextReading {
   const scores = new Map<string, { score: number; ids: string[] }>();
   for (const signal of evidence) {
@@ -193,15 +168,9 @@ export function readCustomerContext(
     signalIds.push(signal.id);
   }
 
-  const arm = contextArm(options.caseId, rules.holdoutPercent);
-  const tailorable =
-    (property.decided && property.value !== rules.defaults.property) ||
-    (need.decided && need.value !== rules.defaults.need);
   return {
     property,
     need,
-    presented: options.live && arm === 'tailored' && !options.objected && tailorable ? 'tailored' : 'default',
-    arm,
     rulesVersion: rules.version,
     signalIds: [...new Set(signalIds)],
   };

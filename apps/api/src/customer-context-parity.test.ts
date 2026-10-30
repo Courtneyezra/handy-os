@@ -1,8 +1,7 @@
 /**
  * Price parity on the customer's quote page across customer context readings (the segmentation
  * design, §6.1; the captain retired segment pricing on 28 Oct 2026). One invented quoted job, its case
- * carrying each reading in turn (every whose-property value with every need, held out, objected, and
- * presented tailored as if switched on): the page's lines, totals and deposit, every date tier's
+ * carrying each reading in turn (every whose-property value with every need): the page's lines, totals and deposit, every date tier's
  * prices, the tiers offered, and the service options with their prices stay what they were with no
  * reading, and so does a priced choice. In the shadow version the whole page is the same. Driven
  * through the real quote routes; an embedded Postgres and fakes, no keys.
@@ -97,18 +96,12 @@ interface Reading {
   name: string;
   property: Property;
   need: Need;
-  arm?: 'tailored' | 'holdout';
-  objected?: boolean;
-  presented?: 'tailored' | 'default';
 }
 
 const READINGS: Reading[] = [
   ...CONTEXT_PROPERTY.flatMap((property) =>
     CONTEXT_NEED.map((need): Reading => ({ name: `${property} + ${need}`, property, need })),
   ),
-  { name: 'held out', property: 'landlord', need: 'urgent', arm: 'holdout' },
-  { name: 'objected', property: 'landlord', need: 'urgent', objected: true },
-  { name: 'presented tailored', property: 'managing_agent', need: 'price_focused', presented: 'tailored' },
 ];
 
 const blockFor = (reading: Reading, at: string): CustomerContextBlock => ({
@@ -117,14 +110,11 @@ const blockFor = (reading: Reading, at: string): CustomerContextBlock => ({
     n: 1,
     property: { value: reading.property, confidence: 0.95, decided: true },
     need: { value: reading.need, confidence: 0.9, decided: reading.need !== 'none' },
-    presented: reading.presented ?? 'default',
-    arm: reading.arm ?? 'tailored',
     rulesVersion: 1,
     signalIds: [],
     at,
   },
   marks: [],
-  objected: reading.objected ?? false,
 });
 
 describe("the quote page's prices whatever the customer context reading", () => {

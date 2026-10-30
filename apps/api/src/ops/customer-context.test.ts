@@ -108,7 +108,7 @@ describe("Ben's mark on the customer context", () => {
     const read = await route('deskJobContext', jobId);
     expect(read.status).toBe(200);
     expect(API_ROUTES.deskJobContext.response.parse(await read.json())).toMatchObject({
-      reading: { n: 1, property: 'landlord', propertyBand: 'high', presented: 'default' },
+      reading: { n: 1, property: 'landlord', propertyBand: 'high' },
       evidence: [{ kind: 'says_lets_property', quote: 'My tenant says' }],
       mark: null,
     });

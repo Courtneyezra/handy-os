@@ -72,11 +72,6 @@ export const CONTEXT_QUOTE_MAX = 120;
 export const CONTEXT_CONFIDENCE_BANDS = ['low', 'medium', 'high'] as const;
 export type ContextConfidenceBand = (typeof CONTEXT_CONFIDENCE_BANDS)[number];
 
-/** Whether the customer was shown the tailored page or today's default one. Always default in shadow. */
-export const CONTEXT_PRESENTATIONS = ['tailored', 'default'] as const;
-/** The comparison arm, fixed by the case id: a holdout case is read and recorded but shown the default. */
-export const CONTEXT_ARMS = ['tailored', 'holdout'] as const;
-
 /** Ben's mark on a reading: the measure of its precision before anything is switched on. */
 export const CONTEXT_VERDICTS = ['right', 'wrong'] as const;
 export type ContextVerdict = (typeof CONTEXT_VERDICTS)[number];
@@ -89,8 +84,6 @@ export const ContextReadPayload = z.strictObject({
   propertyBand: z.enum(CONTEXT_CONFIDENCE_BANDS),
   need: z.enum(CONTEXT_NEED),
   needBand: z.enum(CONTEXT_CONFIDENCE_BANDS),
-  presented: z.enum(CONTEXT_PRESENTATIONS),
-  arm: z.enum(CONTEXT_ARMS),
   rulesVersion: z.number().int().min(1),
 });
 
@@ -121,8 +114,6 @@ export const CustomerContextView = z.object({
       propertyBand: z.enum(CONTEXT_CONFIDENCE_BANDS),
       need: z.enum(CONTEXT_NEED),
       needBand: z.enum(CONTEXT_CONFIDENCE_BANDS),
-      presented: z.enum(CONTEXT_PRESENTATIONS),
-      arm: z.enum(CONTEXT_ARMS),
       at: z.iso.datetime(),
     })
     .nullable(),

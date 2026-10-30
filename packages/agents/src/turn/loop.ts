@@ -494,8 +494,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       calls.push(...read.calls);
     }
     // What the customer said about their situation goes to the case's customer context, not the brief.
-    // A pass that read none leaves the last one standing; one that read some replaces it.
-    if (!read.error && read.context?.length) ctx.effects.push({ kind: 'context', signals: read.context });
+    if (!read.error && read.context) ctx.effects.push({ kind: 'context', signals: read.context });
     if (read.args) {
       // A field the loop recorded this turn as one the customer cannot answer in our terms stands:
       // the pass reading their guess back in ("plasterboard I reckon") would only undo it and take
