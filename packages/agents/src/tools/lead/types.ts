@@ -289,6 +289,11 @@ export type LeadEffect =
       notes?: Record<string, BriefField>;
       /** Open questions the agent marked settled, by id (`unansweredQuestions`). */
       settledQuestions?: string[];
+      /**
+       * Fields the quoter's questions put back, recorded not known from the customer's latest
+       * message before the reopen because the case may ask nothing more (`reopenUnaskable`).
+       */
+      unknownsLetGo?: string[];
     }
   | { kind: 'reply'; text: string; template: string | null }
   | { kind: 'transition'; to: LeadState; autonomy: AutonomyLevel }

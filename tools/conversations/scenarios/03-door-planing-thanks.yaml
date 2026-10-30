@@ -52,7 +52,10 @@ turns:
   media: []
   expect:
     sample: ["Cheers, got the postcode.", We'll get it priced up and send the quote over to you.]
-    checks: [quote_promised, quote_drafted, no_call_offer]
+    # The batch-4 live re-play (29 Oct 2026): with the question budget spent, the quoter's question after
+    # the postcode deadlocked the lead (eight refusals) and the turn was held with no reply. Such a question
+    # is let go for the handyman to check on arrival, and the quote follows.
+    checks: [one_reply, quote_promised, quote_drafted, no_escalation, no_call_offer]
     # Ruling 268: one extra question after the postcode is fine; the quote follows its answer.
     one_question_first: true
 - customer: ['No, it''s fine']

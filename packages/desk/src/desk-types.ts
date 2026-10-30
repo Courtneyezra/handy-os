@@ -6,6 +6,7 @@ import type { RouterEscalation } from '@handy-os/contracts';
 import type { CaseFile, Turn, ModelCallRecord, RenderedBubble, HeldItem } from './case-file';
 import type { HoldException } from './route-types';
 import type { QuoteChaseState, ReissueKind, ToolCallRecord } from './record-types';
+import type { SafetyEmergencyKind } from './safety-lines';
 
 /**
  * The guards of Contract 4, by name, in the order they run and are recorded: the eight the contract
@@ -102,6 +103,15 @@ export interface TurnOptions {
    * (PRD.md requirement 2): only the acknowledgement may be sent.
    */
   escalation?: readonly RouterEscalation[];
+  /**
+   * The danger now the case router read in this message, its belts' or its model's (batch 5): the
+   * turn gets the safety line for it as a danger in the words would (rulings 256, 279).
+   */
+  danger?: SafetyEmergencyKind;
+  /** The case router read anger aimed at us, its model or its words: Ben's complaint routing (ruling 238). */
+  angerAtUs?: boolean;
+  /** The questions the case router's model read in this message, in the customer's words. */
+  questions?: readonly string[];
 }
 
 export interface DeskLike {

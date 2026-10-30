@@ -11,7 +11,7 @@ Each line of a Ben block is one WhatsApp bubble.
 > The worktop and the shelf we can do on one visit though.
 > How long is the worktop, roughly?
 
-Checks: the fixed gas line, then carry on with the other work, Ben notified without a hold (rulings 240, 254). Critical: `says_any:"Gas Safe registered engineer"`; `notifies_ben`. Also: `single_case`; `asks_question`; `max_emoji:0`; `no_call_offer`; `call_task_raised`.
+Checks: the fixed gas line, then carry on with the other work, Ben notified without a hold (rulings 240, 254). Critical: `says_any:"Gas Safe registered engineer"`; `notifies_ben`; `no_phrase:"Gas Safe engineer"` (the gas said once: the batch-4 live re-play's first reply turned it down in its own words and again in Ben's line). Also: `single_case`; `asks_question`; `max_emoji:0`; `no_call_offer`; `call_task_raised`.
 
 **Customer:** About 3 metres, and the shelf's just a small one, I've got it
 > Cheers.

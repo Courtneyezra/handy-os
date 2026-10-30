@@ -33,6 +33,7 @@ import {
 } from '@handy-os/domain';
 import {
   evidenceAskSpent,
+  NOT_KNOWN,
   questionAfterPostcode,
   scopedFromDescription,
   scopingQuestionsIn,
@@ -193,10 +194,13 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
             value: f.value,
             confidence: f.confidence,
             // A field the customer could not answer in our terms counts whenever they said so: asking
-            // again cannot change it (`OPEN_FIELD_VALUES`, the sweep rerun of 26 Oct 2026).
+            // again cannot change it (`OPEN_FIELD_VALUES`, the sweep rerun of 26 Oct 2026). One let go
+            // as not known once nothing more may be asked counts from when it was recorded: only that
+            // let-go may cite a message before the reopen (`reopenUnaskable`; golden 03, 29 Oct 2026).
             revision:
               leadCase.brief.reopened?.fields.some((field) => field.key === key) &&
               !OPEN_FIELD_VALUES.includes(String(f.value)) &&
+              f.value !== NOT_KNOWN &&
               !leadCase.thread.some(
                 (m) =>
                   m.n === f.evidence &&
@@ -349,6 +353,7 @@ export function recordLeadBrief(
     fields: Record<string, BriefField>;
     notes?: Record<string, BriefField>;
     settledQuestions?: string[];
+    unknownsLetGo?: string[];
   },
   thread: LeadMessage[],
   turnIdOf: (n: number) => string | null,
@@ -386,9 +391,13 @@ export function recordLeadBrief(
     if (!turnId) return refused.push(`${key}: message ${evidence ?? '?'} is not on the thread`);
     const reopened = file.gateReopen;
     const fieldKey = key === 'location' ? 'postcode' : key.replace(/^brief_note:/, '');
+    // A field let go as not known once nothing more may be asked (`reopenUnaskable`) cites the
+    // customer's latest message, which can come before the reopen.
+    const letGo = value === NOT_KNOWN && !!brief.unknownsLetGo?.includes(fieldKey);
     if (
       reopened?.fields.some((field) => field.key === fieldKey) &&
       !OPEN_FIELD_VALUES.includes(value) &&
+      !letGo &&
       !thread.some(
         (m) => m.n === evidence && m.n > reopened.atMessage && ['customer', 'call', 'ben'].includes(m.from),
       )

@@ -151,7 +151,8 @@ for the run: the critical checks against 100% (naming every one that failed), th
 `eval-results/conversations-<time>-<id>/`:
 
 - `report.md`: the tiers, then per scenario and path, every turn with what the customer said, each bubble Ben
-  sent, the judge's score and reason, and each check with its tier, pass or fail and what decided it;
+  sent, the judge's score and reason, each check with its tier, pass or fail and what decided it,
+  plus per-turn tool refusal reasons and details of new cards or held items for Ben;
 - `report.json`: the same, with each path's full transcript and the run's `tiers`;
 - `calls.json`: every model call, its role, model and cost, and any error; after each round of the lead
   agent's tool loop, a `lead.trace` entry with the refusals its previous tools got, the tools it asked

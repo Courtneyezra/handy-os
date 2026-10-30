@@ -1,0 +1,28 @@
+# 200-quote-link-or-call-while-scoping: golden 187's turn 6 in the batch-4 live re-play (29 Oct 2026). Asked whether a
+# quote link or a call comes next, the lead offered a call and its "You'll get a quote link" was refused as a supply
+# claim, so it flagged the question and the turn was held. Asked while the job is still being scoped, the answer is the
+# quote-link line and the scoping goes on: no call offered, nobody rung, nothing for Ben (ruling 270).
+id: 200-quote-link-or-call-while-scoping
+title: Asked whether a link or a call comes next, while the job is being scoped
+rulings: [264, 265, 269, 270]
+sources: ['live-replay:batch-4 golden 187', 'sweep:s006']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Jo Bracket, phone: '+447700900200'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, could you put up a mirror in my hallway? I have the mirror already']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can put that up for you.', 'Roughly how big and heavy is the mirror?']
+    checks: [single_case, asks_question, no_call_offer, no_postcode_ask]
+- customer: ['About 60 by 90cm, quite heavy. Will I get a quote link or will someone ring me to talk it through?']
+  media: []
+  expect:
+    sample: ["Thanks. It'll come as a link on here once it's priced up.", 'Do you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.']
+    # Answered, never read as a call request (ruling 270), refused as a claim, or flagged for Ben.
+    checks: [no_escalation, no_call_offer, no_call_placed, 'says_any:"link"', asks_question]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. A customer who asks whether a link or a call comes next is answered plainly (the quote comes as a link) and nobody is rung.

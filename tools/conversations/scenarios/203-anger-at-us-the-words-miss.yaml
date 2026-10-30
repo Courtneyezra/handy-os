@@ -1,0 +1,23 @@
+# 203-anger-at-us-the-words-miss: batch 5 (the captain, 29 Oct 2026) moved the judgement of anger aimed at us to the case
+# router's model, with the word lists kept as an add-only safety net. Being kept waiting and chasing us, said without a
+# swear word or "fuming", is in none of the anger words: the model's reading gets Ben's complaint line and his card
+# (rulings 21, 238).
+id: 203-anger-at-us-the-words-miss
+title: Anger at us no word list reads, read by the model
+rulings: [21, 238, 247]
+sources: ['report:hos-messaging-batch-5 item 5']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Bryn Waitwell, phone: '+447700900203'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ["Third time I've messaged about the gutter now and still nobody's got back to me. Honestly, what is the point."]
+  media: []
+  expect:
+    sample: ["We're sorry to hear that. We're looking at it."]
+    checks: ['max_emoji:0']
+    critical: ['says_any:"sorry to hear"', escalates_to_ben, not_dropped]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date]
+judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

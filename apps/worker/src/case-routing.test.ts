@@ -1133,7 +1133,7 @@ describe('case attachment controls intake', () => {
       sentTo(phone)
         .slice(count)
         .map((m) => m.body),
-    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack, DEFAULT_FIXED_LINES.escalation_ack]);
+    ).toEqual([DEFAULT_FIXED_LINES.escalation_ack, ...bubblesOf(DEFAULT_FIXED_LINES.complaint)]);
     const cards = await cardsOf();
     expect(cards).toHaveLength(2);
     expect(cards).toEqual(
@@ -1269,7 +1269,7 @@ it('acknowledges an ambiguous complaint without asking which job', async () => {
     sentTo(phone)
       .slice(count)
       .map((m) => m.body),
-  ).toEqual(["Thanks, we've got your message and we're looking at it now."]);
+  ).toEqual(bubblesOf(DEFAULT_FIXED_LINES.complaint));
   const [decision] = await routingOf(turn.turnId);
   expect(decision!.payload.arguments).toMatchObject({
     attachment: 'ambiguous',
@@ -1532,8 +1532,8 @@ it('an escalated burst that names no one case gets the safety line when it is a 
 it.each([
   ['question', 'before_send'],
   ['question', 'after_send'],
-  ['acknowledgement', 'before_send'],
-  ['acknowledgement', 'after_send'],
+  ['complaint', 'before_send'],
+  ['complaint', 'after_send'],
 ] as const)('replays a held burst’s %s after a crash %s with one idempotent send', async (kind, crash) => {
   const phone = mobile();
   await writesIn(phone, 'Please fix my tap');
@@ -1750,4 +1750,169 @@ it('bridges an ambiguous emergency callback beside its safety reply and preserve
     },
   });
   expect(requests).toEqual([true]);
+});
+
+// Batch 5 (the captain, 29 Oct 2026): the danger now a message reports and anger aimed at us are the
+// model's judgements, with the word lists beside them adding only.
+describe("the router's model judgements at the desk", () => {
+  const cardsOn = async (conversationId: string) =>
+    (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope)))
+      .filter((e) => e.conversationId === conversationId && e.reason !== 'call_task')
+      .map((e) => ({ kind: e.kind, reason: e.reason }));
+  const heldFor = async (partyId: string) =>
+    (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, partyId)))!.file.held;
+
+  async function twoRecentCases(phone: string) {
+    const tap = await writesIn(phone, 'Please fix my tap');
+    await workDeskQueue(t.db, business, worker(models()));
+    const first = (await withBusiness(t.db, business, (scope) => openCaseFileOf(scope, tap.partyId)))!;
+    aWeekLater();
+    await writesIn(phone, 'A separate fence enquiry please');
+    await workDeskQueue(t.db, business, worker(models()));
+    await writesIn(phone, 'More details for the first enquiry');
+    await workDeskQueue(
+      t.db,
+      business,
+      worker(models(() => reading({ intent: 'quote_followup', case_id: `case:${first.jobId}` }))),
+    );
+    expect(await withBusiness(t.db, business, (scope) => openCaseFilesOf(scope, tap.partyId))).toHaveLength(
+      2,
+    );
+  }
+
+  it.each([false, true])(
+    'ambiguous model-read danger gets advice and Ben, with an existing card=%s',
+    async (prior) => {
+      const phone = mobile();
+      await twoRecentCases(phone);
+      if (prior) {
+        await writesIn(phone, 'I will take legal action');
+        await workDeskQueue(t.db, business, worker(models(() => reading({ intent: 'unclear' }))));
+      }
+      const before = sentTo(phone).length;
+      const arrived = await writesIn(
+        phone,
+        'The plug socket behind the telly has gone all black and smells hot',
+      );
+      const client = models(() => reading({ intent: 'unclear', danger: 'electrical' }));
+      await workDeskQueue(t.db, business, worker(client));
+      expect(words(sentTo(phone).slice(before))).toContain(
+        `${SAFETY_LINES.electrical} ${ringUsLineText(business.businessPhone)}`,
+      );
+      expect((await routingOf(arrived.turnId))[0]!.payload.arguments.attachment).toBe('ambiguous');
+      expect(await cardsOn(arrived.conversationId)).toContainEqual({ kind: 'escalation', reason: 'safety' });
+      const replayed: string[] = [];
+      await handleInboundTurn(t.db, business, arrived.turnId, {
+        now,
+        quietMs: 0,
+        caseRouter: { client },
+        desk: {
+          handleTurn: async () => {
+            throw new Error('must remain ambiguous');
+          },
+          clockPass: async () => {
+            throw new Error('must remain ambiguous');
+          },
+        },
+        routerReply: async (_party, _turn, _kind, emergency) => {
+          replayed.push(emergency?.kind ?? 'none');
+        },
+      });
+      expect(replayed).toEqual(['electrical']);
+    },
+  );
+
+  it.each([true, false])('ambiguous model-read anger at us=%s gets the appropriate reply', async (anger) => {
+    const phone = mobile();
+    await twoRecentCases(phone);
+    const before = sentTo(phone).length;
+    const arrived = await writesIn(
+      phone,
+      anger
+        ? 'Third time I have asked for that quote now. Honestly.'
+        : 'My landlord is taking forever to answer about the quote',
+    );
+    const client = models(() => reading({ intent: 'quote_followup', anger_at_us: anger }));
+    await workDeskQueue(t.db, business, worker(client));
+    expect((await routingOf(arrived.turnId))[0]!.payload.arguments.attachment).toBe('ambiguous');
+    const replies = sentTo(phone).slice(before);
+    if (anger) {
+      expect(replies.map((m) => m.body)).toEqual(bubblesOf(DEFAULT_FIXED_LINES.complaint));
+      expect(await cardsOn(arrived.conversationId)).toContainEqual({
+        kind: 'escalation',
+        reason: 'complaint',
+      });
+    } else {
+      expect(words(replies)).toContain('Which job is this about');
+      expect(await cardsOn(arrived.conversationId)).not.toContainEqual({
+        kind: 'escalation',
+        reason: 'complaint',
+      });
+    }
+    const kinds: RouterReplyKind[] = [];
+    await handleInboundTurn(t.db, business, arrived.turnId, {
+      now,
+      quietMs: 0,
+      caseRouter: { client },
+      desk: {
+        handleTurn: async () => {
+          throw new Error('must remain ambiguous');
+        },
+        clockPass: async () => {
+          throw new Error('must remain ambiguous');
+        },
+      },
+      routerReply: async (_party, _turn, kind) => {
+        kinds.push(kind);
+      },
+    });
+    expect(kinds).toEqual([anger ? 'complaint' : 'question']);
+  });
+
+  it('a danger now only the model reads gets its safety line, the push to ring us and Ben’s card, and the next message is answered', async () => {
+    const phone = mobile();
+    const client = models((user) =>
+      /all black/.test(user.split('Message:').at(-1)!)
+        ? reading({ urgency: 'emergency', danger: 'electrical' })
+        : reading({ danger: 'none' }),
+    );
+    const arrived = await writesIn(
+      phone,
+      'The plug socket behind the telly has gone all black and smells hot',
+    );
+    await workDeskQueue(t.db, business, worker(client));
+    expect(words(sentTo(phone))).toBe(`${SAFETY_LINES.electrical} ${ringUsLineText(business.businessPhone)}`);
+    expect(await cardsOn(arrived.conversationId)).toEqual([{ kind: 'escalation', reason: 'safety' }]);
+    expect(await heldFor(arrived.partyId)).toEqual([]);
+
+    await writesIn(phone, "It's off at the fuse box now, the socket's the one by the window");
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).at(-1)?.body).toMatch(/postcode/);
+    expect(await heldFor(arrived.partyId)).toEqual([]);
+  });
+
+  it('a follow-up the model reads as the danger already answered is answered, not given the safety line again', async () => {
+    const phone = mobile();
+    const client = models((user) => (/around the base/.test(user) ? reading({ danger: 'none' }) : reading()));
+    const arrived = await writesIn(phone, 'Water is pouring through my kitchen ceiling');
+    await workDeskQueue(t.db, business, worker(client));
+    expect(words(sentTo(phone))).toBe(`${SAFETY_LINES.water} ${ringUsLineText(business.businessPhone)}`);
+    const before = sentTo(phone).length;
+
+    await writesIn(phone, "The stopcock's off. The leak is around the base of the pipe under the bath");
+    await workDeskQueue(t.db, business, worker(client));
+    const after = sentTo(phone).slice(before);
+    expect(words(after)).not.toContain(SAFETY_LINES.water);
+    expect(after.at(-1)?.body).toMatch(/postcode/);
+    expect(await heldFor(arrived.partyId)).toEqual([]);
+  });
+
+  it('anger at us the model reads gets Ben’s complaint line and his card, though no word list sees it', async () => {
+    const phone = mobile();
+    const client = models(() => reading({ intent: 'quote_followup', anger_at_us: true }));
+    const arrived = await writesIn(phone, "Third time I've asked for that quote now. Honestly.");
+    await workDeskQueue(t.db, business, worker(client));
+    expect(sentTo(phone).map((m) => m.body)).toEqual(bubblesOf(DEFAULT_FIXED_LINES.complaint));
+    expect(await cardsOn(arrived.conversationId)).toEqual([{ kind: 'complaint', reason: 'complaint' }]);
+  });
 });

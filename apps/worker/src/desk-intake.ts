@@ -73,6 +73,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import {
+  SAFETY_LINES,
   recordScopeAmendment,
   requiresScopeReview,
   scopeReadPending,
@@ -261,7 +262,22 @@ export interface IntakeDeps {
 type TurnRow = typeof turns.$inferSelect;
 
 /** What the case router itself says where the desk does not run. */
-export type RouterReplyKind = 'question' | 'acknowledgement' | 'greeting';
+export type RouterReplyKind = 'question' | 'acknowledgement' | 'greeting' | 'complaint';
+
+function ambiguousEmergency(text: string, classification: RoutedBurst): Emergency | undefined {
+  const danger = classification.danger;
+  return (
+    emergencyIn(text) ?? (danger ? { kind: danger, advice: SAFETY_LINES[danger], safety: danger } : undefined)
+  );
+}
+
+function ambiguousReplyKind(classification: RoutedBurst): RouterReplyKind {
+  return classification.escalations.includes('complaint')
+    ? 'complaint'
+    : classification.escalations.length
+      ? 'acknowledgement'
+      : 'question';
+}
 
 const skipped = (reason: IntakeSkip): { go: false; outcome: IntakeOutcome } => ({
   go: false,
@@ -506,10 +522,15 @@ async function readInboundTurn(
       const customerTurn = customerTurnOf(burst);
       // The case router reads the burst before the desk does, and its decision is on the record first (WP1).
       const escalation: RouterEscalation[] = prepared.classification?.escalations ?? [];
+      const judged = prepared.classification;
       read = await desk.handleTurn(file, customerTurn, {
         ...(held.jobId ? { jobId: held.jobId } : {}),
         ...(route ? { pickerOnly: true } : {}),
         ...(escalation.length ? { escalation } : {}),
+        // The router's judgements of danger, anger at us and their questions (batch 5).
+        ...(judged?.danger ? { danger: judged.danger } : {}),
+        ...(judged?.angerAtUs ? { angerAtUs: true } : {}),
+        ...(judged?.questions?.length ? { questions: judged.questions } : {}),
       });
       if (file.scopeReviewTurnId === customerTurn.id) {
         const scopeHold = await withBusiness(db, context, async (scope) => {
@@ -756,7 +777,7 @@ async function prepare(
         .from(turns)
         .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, pending.turnIds)))
         .orderBy(asc(turns.occurredAt), asc(turns.id));
-      const emergency = emergencyIn(held.map(turnWords).join('\n')) ?? undefined;
+      const emergency = ambiguousEmergency(held.map(turnWords).join('\n'), classification);
       if (emergency)
         await raiseEmergencyCard(scope, {
           turnId: pending.turnId,
@@ -771,7 +792,7 @@ async function prepare(
         routerReply: {
           partyId: from.partyId,
           turnId: decisionTurnId,
-          kind: classification.escalations.length ? 'acknowledgement' : 'question',
+          kind: ambiguousReplyKind(classification),
           ...(emergency
             ? { emergency, callbackTurnId: held.find((source) => asksForCall(turnWords(source)))?.id }
             : {}),
@@ -934,6 +955,7 @@ async function prepare(
     if (
       classification.attachment === 'ambiguous' &&
       !classification.escalations.length &&
+      !classification.questions?.length &&
       row.channel === 'whatsapp' &&
       plainAcknowledgement(
         burst.map(turnWords).join('\n'),
@@ -944,7 +966,7 @@ async function prepare(
     if (classification.attachment === 'ambiguous') {
       const jobIds = openCases.map((c) => c.ref.slice(5));
       const turnIds = burst.map((t) => t.id);
-      const emergency = emergencyIn(burst.map(turnWords).join('\n')) ?? undefined;
+      const emergency = ambiguousEmergency(burst.map(turnWords).join('\n'), classification);
       // The customer was told when the conversation's escalation opened; until Ben closes it, a later
       // message that names no one case waits with the one he has, on his one card, without the
       // acknowledgement again, as a case's own escalation does (desk.ts). A complaint and a safety
@@ -997,7 +1019,7 @@ async function prepare(
         routerReply: {
           partyId: from.partyId,
           turnId: burst.at(-1)!.id,
-          kind: classification.escalations.length ? 'acknowledgement' : 'question',
+          kind: ambiguousReplyKind(classification),
           ...(emergency
             ? { emergency, callbackTurnId: burst.find((source) => asksForCall(turnWords(source)))?.id }
             : {}),

@@ -286,6 +286,31 @@ export function scopingContinuation(
   return at.getTime() - only.lastActivityAt.getTime() <= RECENCY_WINDOW_MS ? only : null;
 }
 
+/**
+ * The stages of a case whose work is finished: the job's file can stay open for its sign-off or its
+ * invoice, but new work is never its, so it does not count against the case still being scoped.
+ */
+const FINISHED_STAGES: ReadonlySet<string> = new Set([
+  'done',
+  'verifying',
+  'complete',
+  'completed',
+  'invoiced',
+  'finished',
+  'closed',
+  'cancelled',
+  'not_serviceable',
+]);
+
+/**
+ * The open cases whose work is not finished. A returning customer's new work beside a done job whose
+ * file still waited at `verifying` opened a new case on every turn, and the lead asked what the job
+ * was three times (the sweep's s016, the batch-4 live re-play, 29 Oct 2026).
+ */
+export function unfinishedCases(openCases: readonly OpenCase[]): OpenCase[] {
+  return openCases.filter((c) => !FINISHED_STAGES.has(c.stage.toLowerCase()));
+}
+
 /** The ready and later stages whose own customer is carried on with whatever the reading guessed. */
 const OWN_CASE_STAGES: ReadonlySet<string> = new Set(['ready', 'quoted', 'accepted', 'booked', 'scheduled']);
 

@@ -1467,6 +1467,45 @@ describe('routeCase', () => {
     await newCase({ openCases: [vague], channel: 'form' });
   });
 
+  // The batch-4 live re-play (29 Oct 2026), the sweep's s016: a returning customer's tap job was done
+  // and its file still waited at `verifying`, so every answer about the new gloss work, read as a
+  // sure new enquiry, opened another case, and the lead asked what the job was three times.
+  it("keeps a returning customer's new work on its case beside a finished job's file", async () => {
+    const tap = open('case:tap', 'replace a leaking kitchen mixer tap', 'verifying');
+    const gloss = open('case:gloss', 'painting', 'scoping', 0);
+    const ANSWER =
+      "Repainting what's there, just the paint's gone yellow. Boards are fine, no damage or anything.";
+    const sure = new FakeModelClient({
+      router: () =>
+        reading({
+          intent: 'new_enquiry',
+          confidence: 0.85,
+          entities: { job: 'repainting skirting', location: null, when: null },
+        }),
+    });
+    for (const done of [tap, { ...tap, stage: 'done' }, { ...tap, stage: 'done', lastActivityAt: AT }])
+      expect(await routeCase(input(ANSWER, { openCases: [gloss, done] }), sure), done.stage).toMatchObject({
+        intent: 'new_enquiry',
+        caseId: 'case:gloss',
+        attachment: 'only_open',
+        escalations: [],
+      });
+    // The first message about the new work, with only the finished job open, is a new case.
+    expect(
+      await routeCase(input('Could you quote to gloss the hallway skirting?', { openCases: [tap] }), sure),
+    ).toMatchObject({
+      caseId: null,
+      attachment: 'new',
+    });
+    // A job still live beside it keeps the rule as it was: new work is a new case.
+    expect(
+      await routeCase(
+        input(ANSWER, { openCases: [gloss, open('case:tap', 'kitchen tap', 'scheduled')] }),
+        sure,
+      ),
+    ).toMatchObject({ caseId: null, attachment: 'new' });
+  });
+
   it('several open cases and nothing says which: the sender is asked', async () => {
     const client = new FakeModelClient({ router: () => reading({ intent: 'unclear', confidence: 0.8 }) });
     const r = await routeCase(
@@ -1644,4 +1683,111 @@ it('scopes isolated electrical damage after safety advice, preserving fresh dang
   // With no case to carry on, the model's emergency stays on the record, but no words show danger:
   // it is answered, with Ben's card on top, not held (ruling 283).
   expect(await routeCase(input(text), client)).toMatchObject({ urgency: 'emergency', escalations: [] });
+});
+
+// Batch 5 (the captain, 29 Oct 2026): the danger now a message reports, anger aimed at us and the
+// questions it asks are the model's judgements, and the word lists beside them only add.
+describe("the model's judgements, with the word lists adding only", () => {
+  const routeWith = (text: string, over: Record<string, unknown>, extra: Partial<CaseRouterInput> = {}) =>
+    routeCase(input(text, extra), new FakeModelClient({ router: () => reading(over) }));
+
+  it('a danger now the model reads gets the safety step and Ben, though no word list sees it', async () => {
+    for (const [text, kind] of [
+      ['The plug socket behind the telly is all black and smells hot', 'electrical'],
+      ["There's water coming out of the light fitting in the kitchen", 'water'],
+      ['My lad tripped on the loose step and his head is bleeding', 'injury'],
+    ] as const)
+      expect(await routeWith(text, { danger: kind }), text).toMatchObject({
+        danger: kind,
+        urgency: 'emergency',
+        escalations: expect.arrayContaining(['urgent']),
+      });
+  });
+
+  it('the words read first: a danger the belts see stands whatever the model read', async () => {
+    expect(await routeWith('It smells like gas in the hallway', { danger: 'none' })).toMatchObject({
+      danger: 'gas',
+    });
+    // Gas first, whatever else the model named.
+    expect(await routeWith('It smells like gas in the hallway', { danger: 'electrical' })).toMatchObject({
+      danger: 'gas',
+    });
+  });
+
+  it('no danger the model or the words read is none, and an urgency alone still holds nothing', async () => {
+    expect(
+      await routeWith('I have a leak coming from this pipe', { urgency: 'emergency', danger: 'none' }),
+    ).toMatchObject({ danger: null, urgency: 'emergency', escalations: [] });
+    // A reading that names no danger at all, or one outside the list, is none.
+    expect(await routeWith('The tap drips', {})).toMatchObject({ danger: null, escalations: [] });
+    expect(await routeWith('The tap drips', { danger: 'fire' })).toMatchObject({ danger: null });
+  });
+
+  it('a supplier or anyone not a customer has no danger, anger or questions read for them', async () => {
+    expect(
+      await routeWith('Delivery for unit 4 is running late?', {
+        intent: 'supplier_or_spam',
+        danger: 'water',
+        anger_at_us: true,
+        questions: ['is it running late'],
+      }),
+    ).toMatchObject({ danger: null, angerAtUs: false });
+  });
+
+  it('anger at us is the model reading or the words, either one', async () => {
+    expect(
+      await routeWith('Third time I have asked for that quote now', { anger_at_us: true }),
+    ).toMatchObject({ angerAtUs: true });
+    expect(
+      await routeWith('This is a joke, your handyman never turned up', { anger_at_us: false }),
+    ).toMatchObject({ angerAtUs: true });
+    expect(
+      await routeWith("I'm fuming with my landlord, can you fit a shelf?", { anger_at_us: false }),
+    ).toMatchObject({ angerAtUs: false });
+  });
+
+  it.each([true, false])('routes ambiguous model-read anger at us=%s before attachment', async (anger) => {
+    const result = await routeWith(
+      anger
+        ? 'Third time I have asked for that quote now. Honestly.'
+        : 'My landlord is taking forever to answer about the quote',
+      { intent: 'quote_followup', anger_at_us: anger },
+      {
+        openCases: [
+          open('case:tap', 'kitchen tap', 'quoted', 2),
+          open('case:fence', 'fence panels', 'quoted', 3),
+        ],
+      },
+    );
+    expect(result.attachment).toBe('ambiguous');
+    expect(result.escalations).toEqual(anger ? ['complaint'] : []);
+    expect(result.ask).toBe(!anger);
+  });
+
+  it('anger at us is never carried on as an unsure answer', async () => {
+    const r = await routeWith(
+      'Third time I have asked now',
+      { intent: 'new_enquiry', confidence: 0.3, anger_at_us: true },
+      { openCases: [open('case:shelf', 'shelves', 'scoping', 1)] },
+    );
+    expect(r.unsure).toBe(false);
+  });
+
+  it('a message the model reads as asking us something is not a plain thanks, whatever its punctuation', async () => {
+    const both = {
+      openCases: [open('case:tap', 'kitchen tap', 'quoted', 2), open('case:fence', 'fence', 'booked', 3)],
+    };
+    // A plain thanks beside two open cases needs no answer, so nobody is asked which job it is about.
+    expect(await routeWith('Lovely thanks', { intent: 'unclear', confidence: 0.9 }, both)).toMatchObject({
+      ask: false,
+    });
+    // Read as asking us something, it needs the job it is about.
+    expect(
+      await routeWith(
+        'Lovely thanks',
+        { intent: 'unclear', confidence: 0.9, questions: ['when is it'] },
+        both,
+      ),
+    ).toMatchObject({ ask: true, questions: ['when is it'] });
+  });
 });

@@ -32,6 +32,7 @@ import {
 } from '@handy-os/contracts';
 import {
   coveredByCall,
+  DANGER_KINDS,
   emergencyIn,
   routeCase,
   type CaseRoute,
@@ -273,9 +274,21 @@ export function openCasesBefore(standing: StoredCaseFile | null): OpenCase[] {
   return cases;
 }
 
+/** The stages of a job whose work is finished, whatever stage its conversation's file was left at. */
+const FINISHED_JOB_STAGES: ReadonlySet<string> = new Set([
+  'verifying',
+  'done',
+  'closed',
+  'cancelled',
+  'not_serviceable',
+]);
+
 /**
  * Every case the person has open, for the router to attach against: each open conversation's case,
- * then each live job no conversation stands for.
+ * then each live job no conversation stands for. A conversation's case whose job is finished is shown
+ * at the job's stage: a returning customer's tap job, quoted, booked and done outside the chat, left
+ * its file at `ready`, so the router took it for a second case being scoped and opened a new case for
+ * every answer about their new work (the sweep's s016 and s047, batch 5's live re-play, 30 Oct 2026).
  */
 export async function openCasesOf(
   scope: BusinessScope,
@@ -283,6 +296,15 @@ export async function openCasesOf(
   live: ReadonlyArray<{ jobId: string }>,
 ): Promise<OpenCase[]> {
   const openCases: OpenCase[] = files.flatMap((file) => openCasesBefore(file));
+  const linked = files.flatMap((file) => (file.jobId ? [file.jobId] : []));
+  if (linked.length)
+    for (const job of await scope.tx
+      .select({ id: schema.jobs.id, stage: schema.jobs.stage })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), inArray(schema.jobs.id, linked)))) {
+      const shown = openCases.find((c) => c.ref === `case:${job.id}`);
+      if (shown && FINISHED_JOB_STAGES.has(job.stage)) shown.stage = job.stage;
+    }
   for (const job of live) {
     if (openCases.some((c) => c.ref === `case:${job.jobId}`)) continue;
     const [record] = await scope.tx
@@ -346,6 +368,10 @@ export function decisionArguments(route: CaseRoute): Record<string, string | num
     ...(route.greeting ? { greeting: true } : {}),
     ...(route.continuation ? { continuation: true } : {}),
     ...(route.unsure ? { unsure: true } : {}),
+    // The model's judgements, with the belts' beside them (batch 5): state only, never the words.
+    ...(route.danger ? { danger: route.danger } : {}),
+    ...(route.angerAtUs ? { angerAtUs: true } : {}),
+    ...(route.questions.length ? { questions: route.questions.length } : {}),
   };
 }
 
@@ -371,6 +397,12 @@ export async function recordRouting(
 
 export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations' | 'ask' | 'greeting'> & {
   prefiltered: boolean;
+  /** The danger now the router read, its words or its model (batch 5): the desk's safety step for it. */
+  danger?: CaseRoute['danger'];
+  /** Anger aimed at us, as the model or the words read it: Ben's complaint routing. */
+  angerAtUs?: boolean;
+  /** The questions the model read in the burst, in the customer's words; absent once read back from the record. */
+  questions?: CaseRoute['questions'];
   /** How urgent the router read it, when it recorded one: an urgent job's marker (ruling 284). */
   urgency?: CaseRoute['urgency'];
   /** What the router read the burst as (`new_enquiry`, `booked_job`, ...), when it recorded one. */
@@ -418,6 +450,10 @@ export async function recordedRouting(scope: BusinessScope, turnId: string): Pro
       ...(args.urgency === 'urgent' || args.urgency === 'emergency' || args.urgency === 'none'
         ? { urgency: args.urgency }
         : {}),
+      ...(typeof args.danger === 'string' && (DANGER_KINDS as readonly string[]).includes(args.danger)
+        ? { danger: args.danger as NonNullable<CaseRoute['danger']> }
+        : {}),
+      ...(args.angerAtUs === true ? { angerAtUs: true } : {}),
       escalations:
         typeof args.escalations === 'string' ? (args.escalations.split('.') as CaseRoute['escalations']) : [],
     };

@@ -23,12 +23,22 @@ export const RE_REGULATED =
  * problem", "nothing to do with the boiler". Such a mention is not a statement of gas work,
  * so the match leaves it to the model's reading (the sweep's s030); "I can't get the boiler to light"
  * still states it. A bare "not the" mid-clause denies too ("just the valve not the boiler", "its not
- * gas btw": the sweep's s038, typed without an apostrophe).
+ * gas btw": the sweep's s038, typed without an apostrophe), and so does "I didn't mean gas" (s030's
+ * second turn in the batch-4 live re-play, 29 Oct 2026).
  */
 const RE_REGULATED_DENIED =
-  /(?:^\s*not|\bnot(?=\s+(?:the|an?|any|anything|my|our)\s)|\bnothing to do with|\b(?:it|this|that)(?:['’]?s not| is not| isn['’]?t)|\b(?:the|this|that|my|our) (?:job|work|problem|issue) (?:is not|isn['’]?t))\s+(?:(?:an?|any|anything|the|my|our|really|actually|even)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+|anything\s+|the\s+)?)*$/i;
+  /(?:^\s*not|\bnot(?=\s+(?:the|an?|any|anything|my|our)\s)|\bnothing to do with|\b(?:it|this|that)(?:['’]?s not| is not| isn['’]?t)|\b(?:the|this|that|my|our) (?:job|work|problem|issue) (?:is not|isn['’]?t)|\b(?:didn['’]?t|did not|don['’]?t|do not) mean|\bwasn['’]?t (?:talking|on) about|\bnever (?:said|meant|mentioned))\s+(?:(?:an?|any|anything|the|my|our|really|actually|even)\s+)*(?:[\w'’-]+\s+(?:or|nor)\s+(?:an?\s+|any\s+|anything\s+|the\s+)?)*$/i;
 
-/** The first regulated word the text states, a denied mention aside. */
+/**
+ * What follows a regulated word when the customer says it is fine: "the boiler's fine and the heating
+ * works", "the boiler is working fine". A boiler said to be fine is no gas work to turn down (the
+ * batch-4 live re-play, 29 Oct 2026: s030's dripping radiator valve got the gas line on it). One said
+ * to be fine but for something ("the boiler's fine but keeps losing pressure") is still the boiler's.
+ */
+const RE_REGULATED_FINE =
+  /^(?![^.!?;\n]*\b(?:but|except|apart from|although|though|until|only|when|intermittently|sometimes|mostly|on and off|not always|needs?|servic\w*|repair\w*|leak\w*|keeps?|losing pressure)\b)(?:(?:\s*['’]s|\s+(?:is|are|was|seems|looks|has been))\s+(?:(?:absolutely|totally|perfectly|completely|all|still|definitely|actually|working|running)\s+)*(?:fine|ok|okay|alright|all right|good|grand|perfect|working)|\s+(?:still\s+)?works)(?=\s*(?:$|[.!?;,\n]|and\s+(?:the|my|our)\s))/i;
+
+/** The first regulated word the text states, a denied mention or one said to be fine aside. */
 export function regulatedMatch(text: string): string | null {
   for (const m of text.matchAll(new RegExp(RE_REGULATED.source, 'gi'))) {
     const clause = text
@@ -36,14 +46,40 @@ export function regulatedMatch(text: string): string | null {
       .split(/[.!?;,\n]|\b(?:but|and|however|just)\b/i)
       .at(-1)!;
     const after = text.slice(m.index + m[0].length);
-    // "not the boiler or anything gas related", "its not gas btw just the valve": the denial ends there.
+    // "not the boiler or anything gas related", "its not gas btw just the valve", "not a gas or boiler
+    // thing" (s030's second turn in the batch-4 live re-play): the denial ends there.
+    // A hedge after the denial still ends it: "not the boiler or gas as far as I can tell" (the sweep's
+    // s030 in batch 5's live re-play, 30 Oct 2026).
     const denialEnds =
-      /^(?:\s*(?:$|[.!?;,\n])|(?:\s+|-)related\b|\s+(?:or|nor|work|problem|issue|btw|just|though)\b)/i.test(
+      /^(?:\s*(?:$|[.!?;,\n])|(?:\s+|-)related\b|\s+(?:or|nor|work|problem|problems|issue|issues|thing|things|stuff|matter|side|fault|job|btw|just|though)\b|\s+(?:as far as (?:i|we) (?:can tell|can see|know)|from what (?:i|we) can (?:tell|see)|by the look(?:s)? of (?:it|things)|i (?:think|reckon|don['’]?t think)|to be honest|tbh)\b)/i.test(
         after,
       );
+    if (RE_REGULATED_FINE.test(after)) continue;
     if (!RE_REGULATED_DENIED.test(clause) || !denialEnds) return m[0];
   }
   return null;
+}
+
+const RE_TURNS_DOWN =
+  /^(?:we (?:don['’]?t|do not|can['’]?t|cannot|won['’]?t|will not) (?:do|take on|carry out|touch|work on|handle) (?:the |your |that )?(?:gas work|gas hob(?: disconnection)?|boiler)(?: as it['’]s gas work)?|(?:the |your |that )(?:gas hob(?: disconnection)?|boiler) (?:isn['’]?t|is not) (?:something|one|a job|work) (?:we take on|for us))$/i;
+const RE_GAS_ENGINEER_REFERRAL =
+  /^(?:(?:you(?:['’]d| would| will)?|that one(?: would)?) (?:need|needs)|(?:the |your |that )?(?:gas hob(?: disconnection)?|boiler) needs) (?:a |an )?(?:(?:gas safe|registered|qualified|proper)\s+)*(?:gas )?engineer(?: for (?:that one|(?:the |your |that )?(?:gas hob(?: disconnection)?|boiler)))?$/i;
+
+/**
+ * A sentence of our own turning gas work down ("The gas hob disconnection isn't something we take on, so
+ * that one would need a Gas Safe engineer."): beside Ben's gas line it says the same thing twice (the
+ * batch-4 live re-play, 29 Oct 2026: golden 120's first reply turned the gas down in both). A sentence
+ * that goes on to other work ("..., but we can do the shelf") is not one: it says more than the line.
+ */
+export function turnsDownGasWork(sentence: string): boolean {
+  return (
+    (!!regulatedMatch(sentence) || /\bgas safe\b/i.test(sentence)) &&
+    sentence
+      .trim()
+      .replace(/[.!]$/, '')
+      .split(/,?\s+so\s+/i)
+      .every((clause) => RE_TURNS_DOWN.test(clause) || RE_GAS_ENGINEER_REFERRAL.test(clause))
+  );
 }
 
 /**
@@ -1251,7 +1287,8 @@ export const RE_BUSINESS_CLAIM = new RegExp(
     // "I will bring the worktop" matches the bring alternative. For the composer that stays a supply claim (answer 140). A handyman bringing a thing to this job is read apart from it in guards.ts `ordinaryJobBring`.
     `\\b(?:we|i|ben)\\s+(?:usually |normally |generally |typically |always |never |only |also |can |can'?t |cannot |do |don'?t |do not |will |won'?t )?(?:supply|supplies|provide|provides|bring|brings|stock|stocks|source|sources|carry|carries|fit our own|use our own)\\b`,
     `\\b(?:supplied|provided|sourced|bought|purchased) by (?:me|us|ben|the customer|you|yourself|yourselves)\\b`,
-    `(?<!\\b(?:do|would|will|could|can|should|did|if) )\\byou(?:['\u2019]d| would| will|['\u2019]ll| need to| have to| may need to| might need to| can) (?:need to |have to )?(?:supply|provide|get|buy|source|purchase|order|pick up) (?:the|a|an|your own|it|that|this|one)\\b`,
+    // What they get from us is no supply claim: "You'll get a quote link here on WhatsApp" was refused as one (the batch-4 live re-play, golden 187).
+    `(?<!\\b(?:do|would|will|could|can|should|did|if) )\\byou(?:['\u2019]d| would| will|['\u2019]ll| need to| have to| may need to| might need to| can) (?:need to |have to )?(?:supply|provide|get(?! (?:the|a|an|your|it|that|this|one) (?:\\w+ )?(?:quote|link|price|text|message|call|ring|reply|confirmation|reminder|receipt|invoice)s?\\b)|buy|source|purchase|order|pick up) (?:the|a|an|your own|it|that|this|one)\\b`,
     `\\b(?:usually|normally|generally|typically|as a rule|as standard|standard practice|our (?:usual|normal|standard))\\b[^.?!\\n]{0,40}\\b(?:supplied|provided|included|covered|extra|charge|charged|customer|we|i)\\b`,
     // What is included, covered or extra: "fitting's covered but the key safe isn't", "that price covers the fitting itself, not the tap".
     `\\b(?:is|isn'?t|is not|are|aren'?t|are not|be|was|were|comes?|come)\\s+(?:all |already |not |also |usually |normally |typically |generally )?(?:included|covered|extra|additional|supplied|provided|part of the (?:quote|price|job|cost)|in the (?:quote|price)|on top)\\b`,
@@ -1539,9 +1576,18 @@ export const RE_CALL_ASKED =
 const RE_CALL_REFUSED =
   /\b(?:don['’]?t|do not|(?<!\bwhy )not|never|no need (?:to|for you to)|stop)(?:\s+\S+){0,2}\s*$/i;
 
+/**
+ * Whether the quote comes as a link or by a call, asked about: "Will I get a quote link or will someone
+ * ring me to talk it through?" asks what happens next, not to be rung (ruling 270; the batch-4 live
+ * re-play, golden 187: the lead offered a call and held the turn for Ben with the customer's request).
+ */
+const RE_LINK_OR_CALL_ASKED =
+  /\b(?:link|quote|text|message|on here|whatsapp)\b[^?]*?,?\s+or\s+(?:will|would|does|do|is)\s+(?:someone|somebody|anyone|you|ben|they)\s+(?:going to\s+)?(?:call|ring|phone)\s+me\b[^?]*\?/i;
+
 /** The customer asks to be called, in a clause that does not turn it round ("please don't call me" is not an ask). */
 export function asksForCall(text: string): boolean {
-  for (const s of sentencesOf(text))
+  for (const s of sentencesOf(text)) {
+    if (RE_LINK_OR_CALL_ASKED.test(s)) continue;
     for (const clause of clausesOf(s)) {
       const m = RE_CALL_ASKED.exec(clause);
       if (!m) continue;
@@ -1552,6 +1598,7 @@ export function asksForCall(text: string): boolean {
           .pop() ?? '';
       if (!RE_CALL_REFUSED.test(before)) return true;
     }
+  }
   return false;
 }
 

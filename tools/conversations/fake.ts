@@ -128,8 +128,20 @@ export function caseReading(user: string, expect: TurnExpect | null = null) {
     urgency: 'none',
     confidence: asked ? 0.4 : unsure ? 0.6 : 0.9,
     entities: { job: null, location: null, when: null },
+    ...(JUDGED[words] ?? {}),
   };
 }
+
+/**
+ * The live model's judgements of danger now and anger at us that no word list reads (batch 5, the
+ * captain, 29 Oct 2026), by the message's exact words: the golden conversations that prove the desk acts
+ * on the model's reading where the belts in code see nothing.
+ */
+const JUDGED: Readonly<Record<string, { danger?: string; anger_at_us?: boolean }>> = {
+  'The plug socket behind the telly has gone all black and smells hot': { danger: 'electrical' },
+  "Third time I've messaged about the gutter now and still nobody's got back to me. Honestly, what is the point.":
+    { anger_at_us: true },
+};
 
 export const FAKE_JUDGE = { score: 4, reason: 'scripted judge' };
 

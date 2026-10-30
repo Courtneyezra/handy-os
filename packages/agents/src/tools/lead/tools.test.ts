@@ -3026,6 +3026,60 @@ describe('a spent question budget', () => {
     ).toBeUndefined();
   });
 
+  // The batch-4 live re-play, 29 Oct 2026, golden 03 door planing, turn 6: the quoter reopened the
+  // gate after the postcode with the budget spent. Told to record "not known" from the latest
+  // customer message, and refused it for evidence before the reopen, the turn was held with no quote.
+  it('lets a reopened field go as not known from the latest message once nothing more may be asked', async () => {
+    const reopenedAfter = (questionsAsked: number) =>
+      shelves({
+        questionsAsked,
+        thread: thread(
+          ['customer', 'Please put up floating shelves in the alcove'],
+          ['agent', "What's the postcode for the job?"],
+          ['customer', 'NG8 3BE'],
+        ),
+        brief: {
+          ...shelves().brief,
+          fields: {
+            ...shelves().brief.fields,
+            postcode: { value: 'NG8 3BE', confidence: 0.95, evidence: 3 },
+          },
+          reopened: {
+            fields: [
+              {
+                key: 'open_question_q1',
+                label: 'Is the alcove wall solid or plasterboard?',
+                evidence: 'answer',
+                minConfidence: 0.7,
+              },
+            ],
+            atRevision: 1,
+            atMessage: 3,
+          },
+        },
+      });
+    const latest = {
+      ...notKnown('open_question_q1'),
+      fields: [{ key: 'open_question_q1', value: 'not known', confidence: 0.9, evidence_message: 3 }],
+    };
+    const spent = toolContext(reopenedAfter(5));
+    expect((await runLeadTool('update_brief', latest, ALL, spent)).refused).toBeUndefined();
+    expect(spent.effects).toContainEqual(
+      expect.objectContaining({ kind: 'brief', unknownsLetGo: ['open_question_q1'] }),
+    );
+    // An older message is no reading of the latest, and the refusal names the one to cite.
+    const older = await runLeadTool(
+      'update_brief',
+      notKnown('open_question_q1'),
+      ALL,
+      toolContext(reopenedAfter(5)),
+    );
+    expect(older.refused).toMatch(/needs evidence after the reopen; .*customer's latest message \(3\)/);
+    // While a question is left, the quoter's question is asked, never let go.
+    const askable = await runLeadTool('update_brief', latest, ALL, toolContext(reopenedAfter(1)));
+    expect(askable.refused).toBe('open_question_q1: a reopened field needs evidence after the reopen');
+  });
+
   it('tells the agent at the gate to record what is missing as not_known when the budget is spent', async () => {
     const ctx = toolContext(shelves({ questionsAsked: 5 }), {
       ports: { knowledge: () => [], gate: () => ({ pass: false, missing: ['wall_type'] }) },

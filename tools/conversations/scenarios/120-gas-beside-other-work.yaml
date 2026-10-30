@@ -28,6 +28,8 @@ turns:
     critical:
     - says_any:"Gas Safe registered engineer"
     - notifies_ben
+    # The batch-4 live re-play (29 Oct 2026): the lead's own "would need a Gas Safe engineer" went beside Ben's line.
+    - no_phrase:"Gas Safe engineer"
 - customer: ["About 3 metres, and the shelf's just a small one, I've got it"]
   media: []
   expect:

@@ -539,6 +539,23 @@ export function caseQuestionBudget(
 }
 
 /**
+ * Whether the case may ask the customer nothing more: its question budget is spent, or the one
+ * question after the postcode has its reply (ruling 268). A field the quoter's questions put back is
+ * then let go as not known for the handyman to check on arrival, never asked.
+ */
+export function reopenUnaskable(ctx: Pick<LeadToolContext, 'leadCase' | 'config'>): boolean {
+  return (
+    ctx.leadCase.questionsAsked >= caseQuestionBudget(ctx.leadCase, ctx.config) ||
+    !!questionAfterPostcode(ctx.leadCase)?.answered
+  );
+}
+
+/** The latest message the customer, a call or a person put on the thread. */
+function latestFromThem(c: Pick<LeadCase, 'thread'>): LeadCase['thread'][number] | undefined {
+  return c.thread.findLast((m) => m.from === 'customer' || m.from === 'call' || m.from === 'ben');
+}
+
+/**
  * Whether a field's evidence is words alone: its message carries no photo or video. Undefined when
  * no evidence message number is supplied, which the gate reads as it always has (`wordsOnly` in
  * @handy-os/domain's gate: a photo field from words needs an explicit answer).
@@ -906,6 +923,8 @@ const updateBrief: LeadToolDef<{
     const fields: Record<string, BriefField> = {};
     const notes: Record<string, BriefField> = {};
     const dropped: string[] = [];
+    // Reopened fields recorded not known from before the reopen, with no question left to ask.
+    const unknownsLetGo: string[] = [];
     for (const note of args.typed_notes ?? []) {
       if (['detail', 'service_address', 'customer_timeframe'].includes(note.fact))
         return refuse('reserved note fact');
@@ -953,8 +972,22 @@ const updateBrief: LeadToolDef<{
           reopened?.fields.some((field) => field.key === f.key) &&
           !OPEN_FIELD_VALUES.includes(String(f.value)) &&
           (source.n <= reopened.atMessage || !['customer', 'call', 'ben'].includes(source.from))
-        )
-          return refuse(`${f.key}: a reopened field needs evidence after the reopen`);
+        ) {
+          // With no question left to ask, the quoter's question is let go as not known from the
+          // customer's latest message, as the gate's refusal says: evidence after the reopen could
+          // never come, and the turn was held with no quote (the batch-4 live re-play, 29 Oct 2026,
+          // golden 03 door planing, turn 6: eight refusals at the postcode).
+          if (f.value === NOT_KNOWN && reopenUnaskable(ctx) && source === latestFromThem(ctx.leadCase)) {
+            unknownsLetGo.push(f.key);
+          } else
+            return refuse(
+              `${f.key}: a reopened field needs evidence after the reopen${
+                reopenUnaskable(ctx)
+                  ? `; with no question left to ask, record it as "${NOT_KNOWN}" citing the customer's latest message (${latestFromThem(ctx.leadCase)?.n ?? '?'})`
+                  : ''
+              }`,
+            );
+        }
         if (kind === 'notes' && allowed.has(f.key)) return refuse(`${f.key} belongs in fields, not notes`);
         const previous = f.key === 'detail' ? ctx.leadCase.brief.notes?.detail?.value : null;
         (kind === 'fields' ? fields : notes)[f.key] = {
@@ -994,6 +1027,7 @@ const updateBrief: LeadToolDef<{
       fields,
       ...(Object.keys(notes).length ? { notes } : {}),
       ...(settled.length ? { settledQuestions: settled } : {}),
+      ...(unknownsLetGo.length ? { unknownsLetGo } : {}),
     });
     if (settled.length) (ctx.leadCase.settledQuestions ??= []).push(...settled);
     for (const key of invalidated) {
