@@ -453,7 +453,9 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
   // The enquiry, its brief recorded; then the quote at the scenario's prices, drafted before the
   // case is ready so the lane finds it standing; then the customer's next message makes it ready, and the property, the job's place and the offer follow as they do for any enquiry.
   kit.moveTo(sentAt - 10 * 60_000);
-  kit.setStep(step([...brief(true), leadSend('Lovely, thanks. We can get that priced up for you.')]));
+  // The brief completes on the turn that makes it ready: since code moves a scoped case to ready
+  // itself (gap 1), a complete brief here would draft before the quote at the scenario's prices.
+  kit.setStep(step([...brief(false), leadSend('Lovely, thanks. We can get that priced up for you.')]));
   await kit.customerSays(enquiry);
   const partyId = kit.partyId()!;
   const [jobRow] = await kit.admin<{ id: string }>(
@@ -484,6 +486,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
   }
   kit.setStep(
     step([
+      ...brief(true),
       { name: 'transition', input: { to_stage: 'ready' } },
       leadSend("Lovely, that's everything we need for your price."),
     ]),
