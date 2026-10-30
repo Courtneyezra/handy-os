@@ -2033,7 +2033,8 @@ it('builds closed category schemas with taxonomy enum values and rejects extra k
         fields: { invented: { value: 'x', confidence: 1, evidence_message: 1 } },
       }).success,
     ).toBe(false);
-    for (const field of category.fields) {
+    // A list's own hidden details belong to its jobs of no kind, keyed per job, never to the list.
+    for (const field of categoryFields(category.id)) {
       if (!field.values) continue;
       const data = (value: string) => ({
         category: category.id,
