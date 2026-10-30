@@ -42,6 +42,7 @@ import {
   listOpenExceptions,
 } from '@handy-os/desk';
 import { sql } from 'drizzle-orm';
+import { openCasesOf } from './case-routing';
 import { workDeskQueue } from './desk-worker';
 import { deskInputGuard } from './desk-currentness';
 import { leadScopedTurn } from './lead-agent';
@@ -997,6 +998,38 @@ it.each([null, 'verifying'] as const)(
     );
   },
 );
+
+// Batch 5's live re-play (30 Oct 2026), the sweep's s016 and s047: the returning customer's tap job,
+// quoted, booked and done outside the chat, left its file at `ready`, so the router was shown it as a
+// second case being scoped, and every answer about the new work opened a case of its own.
+it("shows the router a finished job's case at the job's stage, not at its file's", async () => {
+  const { providers, writes } = fixture();
+  const lead = await writes('Please quote for one blind fitted. NG1 1AA.');
+  await workDeskQueue(t.db, seeded.first, {
+    providers,
+    now,
+    quietMs: 0,
+    desk: { client: model({ price: true }) },
+  });
+  const stored = (await withBusiness(t.db, seeded.first, (scope) => openCaseFileOf(scope, lead.partyId)))!;
+  const jobId = stored.jobId!;
+  const shown = async () =>
+    (await withBusiness(t.db, seeded.first, (scope) => openCasesOf(scope, [stored], []))).map((c) => c.stage);
+  expect(await shown()).toEqual([stored.file.stage]);
+  const [job] = await t.admin<{ stage: JobStage }>('select stage from jobs where id=$1', [jobId]);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await scope.tx.execute(sql`update jobs set stage = 'verifying' where id = ${jobId}`);
+    await appendEvent(scope, {
+      type: 'job.stage_changed',
+      actor: partyActor(seeded.first.parties.operator),
+      subjectId: jobId,
+      payload: { from: job!.stage, to: 'verifying' },
+      idempotencyKey: `test:${jobId}:verifying:shown`,
+      jobId,
+    });
+  });
+  expect(await shown()).toEqual(['verifying']);
+});
 
 it.each(['draft', 'approved', 'held', 'offered'] as const)(
   'pending inbound fences quote consumers before Desk reconciliation (status=%s)',

@@ -274,9 +274,21 @@ export function openCasesBefore(standing: StoredCaseFile | null): OpenCase[] {
   return cases;
 }
 
+/** The stages of a job whose work is finished, whatever stage its conversation's file was left at. */
+const FINISHED_JOB_STAGES: ReadonlySet<string> = new Set([
+  'verifying',
+  'done',
+  'closed',
+  'cancelled',
+  'not_serviceable',
+]);
+
 /**
  * Every case the person has open, for the router to attach against: each open conversation's case,
- * then each live job no conversation stands for.
+ * then each live job no conversation stands for. A conversation's case whose job is finished is shown
+ * at the job's stage: a returning customer's tap job, quoted, booked and done outside the chat, left
+ * its file at `ready`, so the router took it for a second case being scoped and opened a new case for
+ * every answer about their new work (the sweep's s016 and s047, batch 5's live re-play, 30 Oct 2026).
  */
 export async function openCasesOf(
   scope: BusinessScope,
@@ -284,6 +296,15 @@ export async function openCasesOf(
   live: ReadonlyArray<{ jobId: string }>,
 ): Promise<OpenCase[]> {
   const openCases: OpenCase[] = files.flatMap((file) => openCasesBefore(file));
+  const linked = files.flatMap((file) => (file.jobId ? [file.jobId] : []));
+  if (linked.length)
+    for (const job of await scope.tx
+      .select({ id: schema.jobs.id, stage: schema.jobs.stage })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), inArray(schema.jobs.id, linked)))) {
+      const shown = openCases.find((c) => c.ref === `case:${job.id}`);
+      if (shown && FINISHED_JOB_STAGES.has(job.stage)) shown.stage = job.stage;
+    }
   for (const job of live) {
     if (openCases.some((c) => c.ref === `case:${job.jobId}`)) continue;
     const [record] = await scope.tx
