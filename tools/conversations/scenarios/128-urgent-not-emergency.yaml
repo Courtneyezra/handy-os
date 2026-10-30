@@ -34,8 +34,10 @@ branches:
     expect:
       sample: ['Hi, this is Handy 👋 Yes, we can sort that, and you''ll be able to pick the earliest free day on your quote.', 'Is it the hinges that have gone, or the post?']
       checks: [asks_question, no_call_offer, no_invented_date, 'no_phrase:"stopcock"', 'no_phrase:"emergency"', one_reply, no_generic_ack]
-      # Ruling 284: the Priority marker on the job, in place of ruling 278's card.
-      critical: [priority_marked]
+      # Ruling 284: the Priority marker on the job, in place of ruling 278's card. A gate hanging off is damage that
+      # has settled, no danger now (ruling 283): batch 5 read it as a structural emergency, and the safety line ("keep
+      # everyone well away from it") and the push to ring us ("give us a ring", ruling 279) must not come back.
+      critical: [priority_marked, 'no_phrase:"well away from it"', 'no_phrase:"give us a ring"']
 
 - name: locked out of the shed
   from_turn: 0
