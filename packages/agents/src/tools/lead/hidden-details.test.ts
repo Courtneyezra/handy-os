@@ -60,6 +60,30 @@ describe('the hidden price detail', () => {
     expect(hiddenDetailsOpen(c).map((d) => d.position)).toEqual([2]);
   });
 
+  it.each(['agent', 'customer', 'call', 'ben'] as const)(
+    'keeps same-type jobs separate for %s evidence',
+    (from) => {
+      const c = leadCase({
+        thread: thread([
+          from,
+          from === 'agent'
+            ? 'Does the kitchen tap have an isolation valve?'
+            : 'The kitchen tap has a working isolation valve.',
+        ]),
+        brief: {
+          category: 'odd_jobs',
+          fields: {
+            job_type: { value: 'replace kitchen tap; replace bathroom tap', confidence: 0.95, evidence: 1 },
+          },
+          questions: [],
+        },
+      });
+      expect(hiddenDetailsOpen(c).map((d) => d.position)).toEqual([2]);
+      c.thread = thread([from, 'Is there an isolation valve?']);
+      expect(hiddenDetailsOpen(c).map((d) => d.position)).toEqual([1, 2]);
+    },
+  );
+
   it('is named to the lead once scoping needs nothing more, and dropped once asked', () => {
     const line = (c: ReturnType<typeof tap>) => renderCase(c, 'inbound', configFor('chat_scoping'));
     expect(line(tap([['customer', 'New mixer tap please']]))).toMatch(

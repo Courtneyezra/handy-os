@@ -6,6 +6,7 @@
  * (`hiddenDetails` in @handy-os/domain): the lead still words the question, and code knows, from the
  * brief and the thread, which one is still open. None ever holds the quote.
  */
+import { contentWords } from '@handy-os/desk';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 import { hiddenDetails, type GateFieldRule } from '@handy-os/domain';
 import { jobDetailAsks } from './tools';
@@ -33,8 +34,27 @@ export function hiddenDetailsOf(c: Pick<LeadCase, 'brief' | 'thread'>): HiddenDe
     .filter((m) => m.from === 'agent')
     .flatMap((m) => jobDetailAsks(m.text).map((q) => ({ n: m.n, q })));
   const theirs = c.thread.filter((m) => m.from === 'customer' || m.from === 'call' || m.from === 'ben');
-  return hiddenDetails(GATE_TAXONOMY, c.brief).flatMap(({ job, position, fields }) => {
-    const askedIn = asks.find(({ q }) => fields.some((f) => about(f, q)))?.n ?? null;
+  const jobs = hiddenDetails(GATE_TAXONOMY, c.brief);
+  const evidenceFor = (text: string, position: number | null, field: GateFieldRule) => {
+    const candidates = jobs.filter((j) => j.fields.some((f) => f.askMatch === field.askMatch));
+    return text.split(/[.;!?]|\bbut\b/i).some((part) => {
+      if (!about(field, part)) return false;
+      if (candidates.length === 1) return true;
+      const words = contentWords(part);
+      const scores = candidates.map((j) => ({
+        position: j.position,
+        score: [...contentWords(j.job ?? '')].filter((word) => words.has(word)).length,
+      }));
+      const best = Math.max(...scores.map((j) => j.score));
+      return (
+        best > 0 &&
+        scores.filter((j) => j.score === best).length === 1 &&
+        scores.some((j) => j.position === position && j.score === best)
+      );
+    });
+  };
+  return jobs.flatMap(({ job, position, fields }) => {
+    const askedIn = asks.find(({ q }) => fields.some((f) => evidenceFor(q, position, f)))?.n ?? null;
     return fields.map((field) => ({
       field,
       job,
@@ -42,7 +62,7 @@ export function hiddenDetailsOf(c: Pick<LeadCase, 'brief' | 'thread'>): HiddenDe
       said:
         c.brief.fields[field.key] !== undefined ||
         c.brief.notes?.[field.key] !== undefined ||
-        theirs.some((m) => about(field, m.text)),
+        theirs.some((m) => evidenceFor(m.text, position, field)),
       askedIn,
     }));
   });

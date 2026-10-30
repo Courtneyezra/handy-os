@@ -107,9 +107,10 @@ const CLAIMS: Record<StateClaimKind, RegExp> = {
  * "when you pick a day on the link it's booked". A marker earlier in the sentence makes the claim
  * the next step it is.
  */
-const RE_NEXT_STEP = /\b(?:once|when|whenever|after|if|as soon as|then|until|till|before)\b/i;
+const RE_NEXT_STEP =
+  /^\s*(?:once|when|whenever|after|if|as soon as|then|until|till|before)\b[^;:!?—–]*$|\b(?:once|when|whenever|after|if|as soon as|until|till|before)\s*$/i;
 /** The same, said after the claim in its own clause: "you're booked in once you've paid the deposit". */
-const RE_CONDITION_AFTER = /^[^,;:!?—–]*\b(?:once|when|whenever|as soon as|after|if)\b/i;
+const RE_CONDITION_AFTER = /^\s*(?:in\s+)?(?:once|when|whenever|as soon as|after|if)\b/i;
 
 /**
  * Every booking, payment, acceptance or refund a reply says has happened, in order. A question asks
@@ -124,7 +125,15 @@ export function stateClaimsIn(text: string): StateClaim[] {
     if (sentence.trim().endsWith('?')) continue;
     for (const kind of Object.keys(CLAIMS) as StateClaimKind[])
       for (const match of sentence.matchAll(CLAIMS[kind])) {
-        if (RE_NEXT_STEP.test(sentence.slice(0, match.index))) continue;
+        if (
+          RE_NEXT_STEP.test(
+            sentence
+              .slice(0, match.index)
+              .split(/\b(?:but|however)\b/i)
+              .at(-1)!,
+          )
+        )
+          continue;
         if (RE_CONDITION_AFTER.test(sentence.slice(match.index + match[0].length))) continue;
         out.push({ at: (start < 0 ? 0 : start) + match.index, claim: { kind, words: match[0] } });
       }

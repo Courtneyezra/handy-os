@@ -114,6 +114,17 @@ describe('the move to ready, made by code', () => {
     expect(readied(r)).toBe(false);
   });
 
+  it.each([
+    ['Not sure about the isolation valve. NG9 2AB', true],
+    ['Next week would suit me. NG9 2AB', true],
+    ["I just haven't decided yet", false],
+    ["I'll come back to you next month about the shed", false],
+    ['Stop the messages for the time being', false],
+  ])('respects work deferral rather than detail uncertainty: %s', async (text, ready) => {
+    const c = scoped([...lines.slice(0, 2), ['customer', text]], { settledQuestions: ['q2.1'] });
+    expect(readied(await play(c, [send('Thanks for letting us know.')]))).toBe(ready);
+  });
+
   it('makes no move of its own when the customer puts it off (ruling 8)', async () => {
     const c = scoped(
       [

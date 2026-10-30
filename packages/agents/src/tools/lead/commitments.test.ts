@@ -74,6 +74,15 @@ describe('a booking, a payment or an acceptance said to have happened', () => {
     expect(stateClaimsIn(text)).toEqual([]);
   });
 
+  it.each([
+    "Thanks for telling us when you're available, your deposit has gone through.",
+    "Your deposit has gone through, thanks for telling us when you're available.",
+    'If you need help, ask us; your deposit has gone through.',
+    "When you choose a date, we'll help, but your deposit has gone through.",
+  ])('retains an independent payment claim: %s', (text) => {
+    expect(unsupportedStateClaim(text, NOT_BOOKED)?.kind).toBe('payment');
+  });
+
   it('lets a booking or a payment stand once the case is booked, an acceptance once its quote is, and a refund never', () => {
     // The date rule may still refuse the day in send_message; this rule no longer does.
     expect(unsupportedStateClaim("You're booked in for Thursday.", BOOKED)).toBeNull();

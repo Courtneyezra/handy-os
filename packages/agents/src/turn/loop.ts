@@ -103,7 +103,7 @@ export const READY_LINE = "We'll get your price over shortly.";
 
 /** A customer putting the job off for now: not ready, not decided, later, or back to us another time. */
 const RE_PUTTING_OFF =
-  /\b(?:not (?:ready|sure|decided)(?: yet)?|(?:haven'?t|have not|not) (?:decided|made up my mind)|hold (?:off|fire)|on hold|come back to you|get back to you|be in touch|(?:next|in a) (?:week|month|few weeks)|for (?:now|the (?:time being|moment))|stop (?:with )?(?:the |all )?messag\w*|leave it (?:for now|with me))\b/i;
+  /\b(?:not (?:ready|decided)(?: yet)?|(?:haven'?t|have not|not) (?:decided|made up my mind)|hold (?:off|fire)|on hold|come back to you|get back to you|be in touch|stop (?:with )?(?:the |all )?messag\w*|leave it (?:for now|with me))\b/i;
 
 /** The model's closing answer, once it calls no more tools. Strict: no length bounds (decision 7). */
 export const LeadTurnAnswer = z.strictObject({
