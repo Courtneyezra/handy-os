@@ -302,7 +302,8 @@ below names the test or journey that proves it.
   a substantive ask stays open (the captain, 23 Oct 2026, superseding answer 187);
   in scoping the postcode is asked only once the gate needs nothing else (`scopingStillNeeded`,
   ruling 264) and the hidden price detail has been asked for each applicable job, unless
-  the thread or media already supplies it. The hidden details are the taxonomy's optional fields
+  the brief records it or a customer reply settles our question about it. A topic mention alone
+  is not answer evidence. The hidden details are the taxonomy's optional fields
   (version 7: an isolation valve, the wall, the paint there now, wired or battery, a fire door),
   never a readiness gate: [`hidden-details.ts`](src/tools/lead/hidden-details.ts) reads which one is
   still open (asked, said or recorded) and the case names it (golden 209).
@@ -378,8 +379,10 @@ below names the test or journey that proves it.
   the call when it is due, then the one video ask, then a question still open, then what the gate
   still needs, the hidden price detail, the postcode on its own, and ready (letting go what cannot
   be had). It goes on one line at the top of the case, every refusal names it, and after two
-  refusals the turn may only take it: a reply that does not (or a reminder of a question still
-  open) is refused, as are other moves; reads, the brief and every route to Ben never are. The lead
+  refusals the turn restricts replies to that step's question shape; a field or hidden-detail
+  step permits any single non-media, non-postcode job question. A single-question reminder also
+  passes regardless of the selected step. Other moves are refused; reads, the brief and every
+  route to Ben never are. The lead
   still words it and answers what the customer said first. Proved by
   [`next-step.test.ts`](src/turn/next-step.test.ts) and golden 208.
 - **Side intents** inside a turn: before a quote is sent, “will I get a quote link or will someone
@@ -429,9 +432,11 @@ below names the test or journey that proves it.
     then.", "Your deposit has gone through", "You've accepted the quote") that the case does not
     hold: a booking or a payment only once it is booked (`booked`, `post_job`, or a job stage from
     `accepted` on), an acceptance once its quote is accepted, a refund never (ruling 12). What
-    happens next ("once you've paid the deposit, you're booked in") and a question pass;
+    happens next ("once you've paid the deposit, you're booked in"), a question and a negated
+    confirmation pass. A condition exempts a claim only when it governs the claimed event;
   - a guarantee or a promise for the business ("We guarantee that'll fix the leak for good") with no
-    approved guarantee entry cited in the reply (rulings 140, 267). A promise declined ("We can't
+    approved guarantee entry's verbatim wording cited in the reply (rulings 140, 267). Citing an
+    entry does not exempt promises outside that approved wording. A promise declined ("We can't
     promise anything until we've seen it") and "as promised" pass;
   - a price in words or a hint at one: number words with money ("about a hundred quid"), sums of
     hundreds or grand, slang ("under a ton", "a monkey"), and cost hints ("it's usually a cheap
@@ -552,7 +557,8 @@ below names the test or journey that proves it.
   ready itself when the gate passes, the postcode is in, no question is open and the reply asks
   nothing (rulings 3, 268; the same `transition` and guards), adding "We'll get your price over
   shortly." as the reply's last bubble when it does not already say so, unless the turn handed the
-  case to Ben or turned it away ([`ready-by-code.test.ts`](src/turn/ready-by-code.test.ts)). Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
+  case to Ben or turned it away, or the customer deferred the job (deferring a detail alone does
+  not prevent readiness; [`ready-by-code.test.ts`](src/turn/ready-by-code.test.ts)). Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
   check in [`structured-output.test.ts`](src/models/structured-output.test.ts) and the binding test
   in [`lead.test.ts`](../../tools/evals/lead.test.ts); the live scoping suite measures it.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,

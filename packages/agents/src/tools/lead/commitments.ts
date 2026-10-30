@@ -183,7 +183,7 @@ const RE_DECLINED = new RegExp(
  * The first guarantee or promise a reply makes for the business, or null. Words that decline one
  * pass ("We can't promise anything until we've seen it"), and so does "as promised", which keeps
  * one rather than making it. A guarantee is Ben's to sign (ruling 140), so `send_message` lets one
- * through only beside the approved guarantee entry it cites (ruling 267).
+ * through only in the approved entry's cited wording; remaining wording is checked here (ruling 267).
  */
 export function guaranteeIn(text: string): string | null {
   for (const sentence of sentencesOf(text))

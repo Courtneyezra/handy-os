@@ -17,7 +17,7 @@ export interface HiddenDetail {
   field: GateFieldRule;
   job: string | null;
   position: number | null;
-  /** Recorded on the brief, or said on the thread by the customer, a call or Ben. */
+  /** Recorded on the brief, or a customer reply follows our settled question about this detail. */
   said: boolean;
   /** The message the desk asked about this job's hidden detail in, or null when it has not. */
   askedIn: number | null;
