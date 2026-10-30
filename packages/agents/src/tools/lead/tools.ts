@@ -264,7 +264,7 @@ const RE_MEDIA_NEGATION = /\b(?:not|no|never|cannot|unable)\b|n['’]t\b/i;
 
 /**
  * Ben's asks count as ours: the automatic photo or video request after his call, or one he typed,
- * is the one ask (G1 of the post-call read, 29 Oct 2026: the lead asked again after the call's).
+ * counts toward the same ask and reminder limits as an agent message.
  */
 const isMediaAsk = (m: Pick<LeadMessage, 'from' | 'text'>) =>
   (m.from === 'agent' || m.from === 'ben') && RE_MEDIA_ASK.test(m.text);

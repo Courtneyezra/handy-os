@@ -304,7 +304,7 @@ export async function handleCallTurn(
       bridge.direction === 'inbound' &&
       !prepared.routed?.escalations.length &&
       !NO_GENERIC_INTENTS.has(prepared.routed?.intent ?? '');
-    // Not clear, but answered (G2 of the post-call read, 29 Oct 2026): what the call evidences goes
+    // For an unclear answered call, what the call evidences goes
     // on the brief unconfirmed, so a reply before Ben confirms is not asked it again. Only a clear
     // reading or Ben's confirmation confirms it (answer 186), and a fact the file holds stands.
     const noted = generic && !!facts && !regulatedMatch(facts.job);
