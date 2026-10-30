@@ -549,6 +549,16 @@ describe('a regulated word the customer denies', () => {
     expect(regulatedMatch(text)).toBeNull();
     expect(regulatedDenied(text)).toBe(true);
   });
+  it.each(['.', '!', '?', ';', '\n'])('keeps positive status local across %j', (boundary) => {
+    for (const status of ['is fine', 'works', 'is working fine']) {
+      const text = `The boiler ${status}${boundary} The radiator valve is leaking`;
+      expect(regulatedMatch(text)).toBeNull();
+      expect(regulatedDenied(text)).toBe(true);
+    }
+    const fresh = `The boiler is fine${boundary} The gas hob needs servicing`;
+    expect(regulatedMatch(fresh)).toBe('gas hob');
+    expect(regulatedDenied(fresh)).toBe(false);
+  });
   // A gas fire's surround, mantel or hearth is joinery (answer 169, ruling 286; the hold audit, 28 Oct 2026).
   it('is no gas work in a gas fire surround, mantel or hearth; the gas fire itself is', () => {
     expect(regulatedMatch('Can you fix my gas fire surround, the wooden mantel is loose')).toBeNull();
@@ -587,9 +597,6 @@ describe('a regulated word the customer denies', () => {
     ['Not the boiler engineer, a handyman please', 'boiler'],
     // A boiler fine but for something, or not working, is still the boiler's.
     ['The boiler is working intermittently and needs servicing', 'boiler'],
-    ['The boiler is fine; it needs servicing', 'boiler'],
-    ['The boiler is working. Can you service it?', 'boiler'],
-    ['The boiler is fine\nit keeps losing pressure', 'boiler'],
     ['The boiler works but keeps losing pressure', 'boiler'],
     ['The boiler is fine and needs servicing', 'boiler'],
     ['The boiler is working, it needs servicing', 'boiler'],

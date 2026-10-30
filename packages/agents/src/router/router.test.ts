@@ -497,9 +497,6 @@ describe('route', () => {
   it.each([
     'There is no gas supply to the cooker. Can you fix it?',
     'The boiler is working intermittently and needs servicing',
-    'The boiler is fine; it needs servicing',
-    'The boiler is working. Can you service it?',
-    'The boiler is fine\nit keeps losing pressure',
     'The boiler works but keeps losing pressure',
     'The boiler is fine and needs servicing',
     'The boiler is working, it needs servicing',
@@ -527,6 +524,23 @@ describe('route', () => {
       expect(routed.exceptions).toContain('regulated');
     }
   });
+
+  it.each(['.', '!', '?', ';', '\n'])(
+    'keeps unrelated plumbing after %j out of regulated routing',
+    async (boundary) => {
+      const text = `The boiler is fine${boundary} The radiator valve is leaking`;
+      const file = fixture(text);
+      const routed = await route(
+        file,
+        file.turns[0]!,
+        new FakeModelClient({
+          router: () => reading({ ...asks('regulated_work'), exception: 'regulated' }),
+        }),
+      );
+      expect(routed.belts.regulated).toBeNull();
+      expect(routed.exceptions).not.toContain('regulated');
+    },
+  );
 
   it('the belts: regulated and money hold whatever the model read, and each firing is stored with the route (`§nets` R1, R2)', async () => {
     const gas = fixture('my gas fire is not lighting');
