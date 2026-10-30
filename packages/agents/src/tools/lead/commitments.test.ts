@@ -56,6 +56,23 @@ describe('a booking, a payment or an acceptance said to have happened', () => {
   });
 
   it.each([
+    ['Your payment went through', 'payment', 'Your payment did not go through'],
+    ['Your deposit went through', 'payment', 'No deposit went through'],
+    ['Your money came through', 'payment', 'No money came through'],
+    ['We received your payment', 'payment', 'We did not receive your payment'],
+    ['You accepted the quote', 'acceptance', 'You did not accept the quote'],
+    ['We refunded you', 'refund', 'We did not refund you'],
+    ['Your refund went through', 'refund', 'No refund went through'],
+    ['You paid', 'payment', 'You did not pay'],
+  ])('handles simple-past %s with its clause exemptions', (text, kind, negated) => {
+    expect(unsupportedStateClaim(`${text}.`, NOT_BOOKED)?.kind).toBe(kind);
+    expect(stateClaimsIn(`${text}?`)).toEqual([]);
+    expect(stateClaimsIn(`If ${text.toLowerCase()}, let us know.`)).toEqual([]);
+    expect(stateClaimsIn(`${negated}.`)).toEqual([]);
+    expect(unsupportedStateClaim(`${negated}, but ${text.toLowerCase()}.`, NOT_BOOKED)?.kind).toBe(kind);
+  });
+
+  it.each([
     ...ORDINARY,
     'No payment received yet.',
     'No refund has been processed.',

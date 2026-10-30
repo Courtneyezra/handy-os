@@ -71,8 +71,9 @@ const CLAIMS: Record<StateClaimKind, RegExp> = {
       // "the deposit is through the link" says how it is paid, not that it was.
       `\\b(?:deposit|payment|money) (?:is|was)\\s+(?:now\\s+|just\\s+|already\\s+|all\\s+)*(?:received|cleared|through)\\b(?!\\s+(?:the|your|a|on|by|via)\\b)`,
       `\\b(?:deposit|payment)\\s+(?:received|taken|cleared)\\b`,
-      `\\b(?:we${A}ve|we have)\\s+(?:now\\s+|just\\s+|already\\s+)*(?:received|got|had|taken)\\s+(?:your|the)\\s+(?:deposit|payment|money)\\b`,
-      `\\byou(?:${A}ve| have)\\s+(?:now\\s+|just\\s+|already\\s+)*paid\\b`,
+      `\\b(?:deposit|payment|money)\\s+(?:just\\s+|already\\s+)*(?:went|came) through\\b`,
+      `\\b(?:we${A}ve|we have|we)\\s+(?:now\\s+|just\\s+|already\\s+)*(?:received|got|had|taken)\\s+(?:your|the)\\s+(?:deposit|payment|money)\\b`,
+      `\\byou(?:${A}ve| have)?\\s+(?:now\\s+|just\\s+|already\\s+)*paid\\b`,
       `\\b(?:that|it|everything)(?:${A}s| is)\\s+(?:all\\s+|now\\s+)*paid\\b`,
       `\\bpaid in full\\b`,
       `\\bthank(?:s| you) for (?:your |the )?(?:payment|deposit|paying)\\b`,
@@ -82,7 +83,7 @@ const CLAIMS: Record<StateClaimKind, RegExp> = {
   // "you've accepted the quote", "that's all agreed", "it's a deal".
   acceptance: new RegExp(
     [
-      `\\byou(?:${A}ve| have)\\s+(?:now\\s+|already\\s+|just\\s+)*accepted\\b`,
+      `\\byou(?:${A}ve| have)?\\s+(?:now\\s+|already\\s+|just\\s+)*accepted\\b`,
       `\\b(?:the|your) (?:quote|price)(?:${A}s| is| has been)\\s+(?:now\\s+|all\\s+)*(?:accepted|agreed)\\b`,
       `\\b(?:that|it|everything)(?:${A}s| is)\\s+(?:all\\s+|now\\s+)*agreed\\b`,
       `\\bwe${A}re (?:all )?agreed\\b`,
@@ -95,8 +96,9 @@ const CLAIMS: Record<StateClaimKind, RegExp> = {
   // "your refund has gone through", "we've refunded you".
   refund: new RegExp(
     [
+      `\\brefund\\s+(?:just\\s+|already\\s+)*(?:went|came) through\\b`,
       `\\brefund(?:${A}s| has| is| was)\\s+(?:now\\s+|just\\s+|already\\s+)*(?:gone through|come through|through|been (?:processed|issued|sent|paid|made)|processed|issued|on its way)\\b`,
-      `\\bwe(?:${A}ve| have)\\s+(?:now\\s+|just\\s+|already\\s+)*refunded\\b`,
+      `\\bwe(?:${A}ve| have)?\\s+(?:now\\s+|just\\s+|already\\s+)*refunded\\b`,
     ].join('|'),
     'gi',
   ),
