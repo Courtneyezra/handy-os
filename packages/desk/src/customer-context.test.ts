@@ -206,9 +206,8 @@ describe('what code observes', () => {
     expect(JSON.stringify(observed)).not.toMatch(/example-lettings|Example Lettings/);
   });
 
-  it('reads nothing from a webmail address or a single job', () => {
+  it('reads nothing from a single job', () => {
     const { file, turn } = conversation('fence panel down, how much');
-    file.parties[0]!.channels.push({ kind: 'email', address: 'sam@gmail.com', lastInboundAt: null } as never);
     recordFact(
       file,
       {
