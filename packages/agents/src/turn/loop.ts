@@ -25,6 +25,8 @@
  *               while the loop runs, and on a turn that did not escalate its brief is recorded
  *               through `update_brief`, last. Ready moves are rechecked; extraction never adds one.
  *               The next inbound loop can advance a newly completed brief.
+ *   next step   on a scoping turn code works out the case's one next step (`next-step.ts`): it heads
+ *               the case, every refusal names it, and after two refusals the turn may only take it.
  *   exit        the effects, the one reply, the decisions and the model calls go back to the caller,
  *               which applies the effects to the case, sends the reply through the one gate, and
  *               writes the decisions to the decision log (`agent.decided`) in the same pass.
@@ -89,6 +91,7 @@ import {
 } from '../tools/lead';
 import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } from '../tools/lead/types';
 import { extractBrief, extractionDue, type ExtractionResult } from './extract';
+import { nextStep, nextStepWords, offStep } from './next-step';
 import { readLinkedProducts } from './product-pages';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
 
@@ -561,6 +564,13 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     const theirs = leadCase.thread.slice(last + 1);
     return theirs.length > 0 && theirs.some((m) => !plainAcknowledgement(m.text, m.media.length));
   };
+  // The case's next step as it stands now: the turn's own brief updates move it on (gap 2).
+  const stepNow = () => nextStep(ctx.leadCase, input.trigger, config);
+  // Every refusal names the next step, so the lead's next try takes it rather than another guess.
+  const namingStep = (call: LeadToolCall) => {
+    const step = call.refused ? stepNow() : null;
+    if (step) call.refused = `${call.refused!.replace(/[.\s]*$/, '')}. Next step: ${nextStepWords(step)}.`;
+  };
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
   for (let round = 0; round <= config.toolBudget; round++) {
     let res: AgentStepResult<LeadTurnAnswer>;
@@ -598,7 +608,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         messages.push({ role: 'assistant', text: res.text ?? JSON.stringify(res.output), toolUses: [] });
         messages.push({
           role: 'user',
-          text: `Your reply was refused, so nothing was sent and the customer is still waiting: ${refusedSend.refused}. Stage a reply that meets that with send_message (where it says to move the case to ready, call transition first), or hand it to a person with flag_human if it is theirs.`,
+          text: `Your reply was refused, so nothing was sent and the customer is still waiting: ${refusedSend.refused} Stage a reply that meets that with send_message (where it says to move the case to ready, call transition first), or hand it to a person with flag_human if it is theirs.`,
         });
         continue;
       }
@@ -663,6 +673,12 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       // An update_brief with nothing in it is no mistake to put right: it is answered as done, so the
       // model goes on to its reply rather than spending a round on a refusal (the sweep, 26 Oct
       // 2026: about a fifth of the lead's rounds went on these two).
+      // After two refusals the turn may only take its next step (gap 2); a route to Ben is never refused.
+      const step = stepNow();
+      const locked =
+        step && toolCalls.filter((c) => c.refused).length >= 2
+          ? offStep(step, use.name, use.input, ctx.effects)
+          : null;
       const call: LeadToolCall = again
         ? {
             name: use.name,
@@ -671,15 +687,18 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
             refused: `you made this exact ${use.name} call already on this turn and nothing has changed since: ${next}`,
             result: null,
           }
-        : use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category)
-          ? {
-              name: use.name,
-              args: use.input,
-              preconditions: [],
-              result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
-            }
-          : await runLeadTool(use.name, use.input, config.tools, ctx);
+        : locked
+          ? { name: use.name, args: use.input, preconditions: [], refused: locked, result: null }
+          : use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category)
+            ? {
+                name: use.name,
+                args: use.input,
+                preconditions: [],
+                result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
+              }
+            : await runLeadTool(use.name, use.input, config.tools, ctx);
       made.set(said, progress());
+      namingStep(call);
       toolCalls.push(call);
       results.push({ toolUseId: use.id, content: contentOf(call), isError: !!call.refused });
     }

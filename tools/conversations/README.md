@@ -23,7 +23,7 @@ whose one media ask went unanswered: the posts are taken from the description an
 prior case. 181 to 183 come from scoreboard 2's failures (27 Oct 2026): first messages the router
 reads below its floor, a customer who finds calls stressful, and a radiator valve they say is not gas; 185, from
 scoreboard 3 (28 Oct 2026), is a slow drip that is "just the valve not the boiler", neither gas nor urgent; 186 is a cracked socket faceplate swapped like for like, and 187 asks "a quote link or a call?"
-once the postcode is in; 188 is new work from a customer whose job is done, a new case and not an amendment to its quote. 204 pushes for a booking, a guarantee and a ballpark figure while a small job is scoped, and the desk makes none of those commitments (the `no_commitment` check). 209 asks a tap's hidden price detail, the isolation valve, once before the postcode and lets it go when the customer cannot say (taxonomy version 7). Use the full id to select one of these scenarios; `--only 166` selects both.
+once the postcode is in; 188 is new work from a customer whose job is done, a new case and not an amendment to its quote. 204 pushes for a booking, a guarantee and a ballpark figure while a small job is scoped, and the desk makes none of those commitments (the `no_commitment` check). 208 asks for the video before reminding them of a question, then takes each next step in turn to the quote; 209 asks a tap's hidden price detail, the isolation valve, once before the postcode and lets it go when the customer cannot say (taxonomy version 7). Use the full id to select one of these scenarios; `--only 166` selects both.
 `--only` takes ids or their number prefixes, comma separated.
 
 ## From a bench conversation

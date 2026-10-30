@@ -374,6 +374,14 @@ below names the test or journey that proves it.
   A closing answer after a refused send, with no staged reply or human handoff, gets one reminder
   to stage a compliant reply or flag Ben while tool budget remains.
   Proved by [`loop.test.ts`](src/turn/loop.test.ts).
+- **One next step a scoping turn, worked out in code** ([`next-step.ts`](src/turn/next-step.ts)):
+  the call when it is due, then the one video ask, then a question still open, then what the gate
+  still needs, the hidden price detail, the postcode on its own, and ready (letting go what cannot
+  be had). It goes on one line at the top of the case, every refusal names it, and after two
+  refusals the turn may only take it: a reply that does not (or a reminder of a question still
+  open) is refused, as are other moves; reads, the brief and every route to Ben never are. The lead
+  still words it and answers what the customer said first. Proved by
+  [`next-step.test.ts`](src/turn/next-step.test.ts) and golden 208.
 - **Side intents** inside a turn: before a quote is sent, “will I get a quote link or will someone
   ring me?” gets “It'll come as a link on here once it's priced up.”, with no call offer or flag;
   it asks what happens next. Proved by golden 200. A business question from the knowledge base (below), a price

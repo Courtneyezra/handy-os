@@ -27,6 +27,7 @@ import type { LeadCase, LeadTrigger } from '../tools/lead/types';
 const poundsWords = (pence: number) => `£${(pence / 100).toLocaleString('en-GB')}`;
 import { renderLinkedProducts, type LinkedProduct } from './product-pages';
 import { hiddenDetailWords, hiddenDetailsOpen } from '../tools/lead/hidden-details';
+import { callDue, nextStep, nextStepLine, photoDue } from './next-step';
 
 export const LEAD_SYSTEM = `You are the desk of Handy Services, a small home repairs business in Nottingham, and you write for the business as "we" (ruling 269). You text customers on WhatsApp: you find out what the job is so it can be priced, you answer questions about the business, and anything you cannot settle in chat you put in front of Ben himself or the handyman on the case with your tools.
 
@@ -113,24 +114,6 @@ function listedJobsBlock(c: LeadCase): string[] {
   ];
 }
 
-/**
- * Call first (rulings 258, 266): the job is on the brief and the desk has already answered once, so
- * the customer has said what they want and this is not the first reply. The scoping state only, for
- * a customer the call may be offered to.
- */
-function callDue(c: LeadCase): boolean {
-  return (
-    !!c.callFirst &&
-    callWantedFirst(c) &&
-    c.state === 'chat_scoping' &&
-    !c.callOffered &&
-    !c.prefersText &&
-    !c.spokeToPerson &&
-    !!c.brief.fields.job_type &&
-    c.thread.some((m) => m.from === 'agent')
-  );
-}
-
 /** Where the case stands on the one question after the postcode (ruling 268), while it is being scoped. */
 function afterPostcodeFacts(c: LeadCase, trigger: LeadTrigger): string[] {
   if (trigger === 'scoped' || c.state !== 'chat_scoping') return [];
@@ -155,22 +138,6 @@ function afterPostcodeFacts(c: LeadCase, trigger: LeadTrigger): string[] {
         }, otherwise move the case to ready now`,
       ]
     : [];
-}
-
-/**
- * The photo ask is due (rulings 3, 265, 270): the job is described and we have replied once, no photo
- * or video was asked for (by us or by Ben) or sent, and no call is still to come first (several jobs wait for the call
- * to be offered and turned down or left).
- */
-function photoDue(c: LeadCase): boolean {
-  return (
-    c.state === 'chat_scoping' &&
-    !!c.brief.fields.job_type &&
-    c.thread.some((m) => m.from === 'agent') &&
-    !c.thread.some((m) => m.media.length > 0) &&
-    mediaAsksIn(c.thread) === 0 &&
-    (!callWantedFirst(c) || !c.callFirst || c.callOffered || c.prefersText || c.spokeToPerson)
-  );
 }
 
 /** The case as the turn's first message: what the agent knows, then the thread, numbered. */
@@ -245,7 +212,9 @@ export function renderCase(
       : '';
     return `${m.n}. ${m.from}${m.voiceNote ? ' (voice note, transcribed)' : ''}: ${JSON.stringify(m.text)}${media}`;
   });
+  const step = nextStep(c, trigger, config);
   return [
+    ...(step ? [nextStepLine(step)] : []),
     'The case',
     `Individual requests to serve (report requestOutcomes by id in your closing answer; leave genuinely unanswered asks out): ${JSON.stringify(c.requests ?? [])}`,
     facts.join('\n'),
