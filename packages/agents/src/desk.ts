@@ -513,7 +513,7 @@ interface RunContext {
   escalation: readonly RouterEscalation[];
   /**
    * The danger now the case router read, its belts' or its model's (`TurnOptions.danger`, batch 5), the
-   * words' own read here first; null when none, or once it is the danger already answered on the case.
+   * words' own read here first; null when none.
    */
   danger?: SafetyEmergencyKind | null;
   /** The case router read anger aimed at us, its model or its words (`TurnOptions.angerAtUs`). */
@@ -4950,7 +4950,7 @@ export class Desk implements DeskLike {
   ): Promise<DeskResult | null> {
     if (turn.channel !== 'whatsapp' && turn.channel !== 'sms' && turn.channel !== 'form') return null;
     if (party.role === 'internal') return null;
-    const emergency = emergencyIn(turn.body) ?? this.judgedDanger(file, ctx);
+    const emergency = emergencyIn(turn.body) ?? this.judgedDanger(ctx);
     const covered = !!emergency && coveredByCall(file, emergency, turn.body);
     if (covered) {
       ctx.escalation = ctx.escalation.filter((e) => e !== 'safety' && e !== 'urgent');
@@ -5155,26 +5155,9 @@ export class Desk implements DeskLike {
     }
   }
 
-  /**
-   * The danger now the case router's model read in a message whose words the belts read no danger in
-   * (batch 5, the captain, 29 Oct 2026: emergency is the model's judgement, the word lists an add-only
-   * net): its safety line, as for a danger in the words. A follow-up the model read as the danger this
-   * case already had its line for ("The leak is around the base", after the water line) is the same
-   * danger, not a new one: it is answered as any other message, and Ben's card is already up (ruling
-   * 279; the hold audit, 28 Oct 2026). Null when the router read no danger.
-   */
-  private judgedDanger(file: CaseFile, ctx: RunContext): Emergency | null {
+  private judgedDanger(ctx: RunContext): Emergency | null {
     const kind = ctx.danger;
     if (!kind) return null;
-    // The line goes in bubbles, so its first sentence is what a turn of ours carries whole.
-    const said = sentencesOf(SAFETY_LINES[kind])[0]!;
-    if (file.turns.some((t) => t.direction === 'outbound' && t.body.includes(said))) {
-      this.log(`danger (${kind}): the router read the danger already answered on this case, so it is scoped`);
-      ctx.danger = null;
-      // Ben's card for it is up already: the router's urgency for the same danger adds nothing to it.
-      ctx.escalation = ctx.escalation.filter((e) => e !== 'urgent');
-      return null;
-    }
     return { kind, advice: SAFETY_LINES[kind], safety: kind };
   }
 

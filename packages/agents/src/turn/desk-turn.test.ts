@@ -3258,6 +3258,35 @@ describe('an emergency written to us (ruling 279)', () => {
     door.store.put(file);
   }
 
+  it('raises a new electrical emergency after earlier electrical safety advice', async () => {
+    const { door, cards } = emergencyDoor();
+    const first = await door.message({
+      from: DRAMA_PHONE,
+      text: 'Sparks from the socket behind the TV',
+    });
+    expect(first.received.join(' ')).toContain(SAFETY_LINES.electrical);
+    expect(cards).toEqual([{ turnId: first.turn.id, kind: 'electrical' }]);
+    const incoming = {
+      ...first.turn,
+      id: 'another-electrical-danger',
+      at: '2026-10-20T10:01:00.000Z',
+      body: 'Another socket has gone black and smells hot',
+    };
+    appendTurn(first.file, incoming);
+    const result = await door.desk.handleTurn(first.file, incoming, {
+      danger: 'electrical',
+      escalation: ['urgent'],
+    });
+    expect(result.delivered, JSON.stringify(result)).toBe(true);
+    expect(door.gate.sent.at(-1)!.body.replace(/\n---\n/g, ' ')).toContain(
+      SAFETY_LINES.electrical,
+    );
+    expect(cards).toEqual([
+      { turnId: first.turn.id, kind: 'electrical' },
+      { turnId: incoming.id, kind: 'electrical' },
+    ]);
+  });
+
   it('books tomorrow from an emergency offer answer without repeating the call request', async () => {
     const slot = {
       startsAt: '2026-10-21T12:00:00Z',
