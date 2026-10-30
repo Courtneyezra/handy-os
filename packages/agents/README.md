@@ -116,7 +116,10 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   `src/turn/desk-turn.test.ts` and the worker's `quote-agent-journeys.test.ts`. One extra question
   after the postcode is the customer's whole allowance (ruling 268): the reopen asks the quoter's
   first question only, and none at all once the lead asked its one question after the postcode
-  (`questionAfterPostcode`); the draft's questions are then its assumptions.
+  (`questionAfterPostcode`); the draft's questions are then its assumptions. With no question left,
+  `update_brief` may record a reopened field as `not known`, citing the latest message from the
+  customer, a call or Ben even if it predates the reopen (`reopenUnaskable`). Proved by
+  [`tools.test.ts`](src/tools/lead/tools.test.ts) and golden 03.
 - **A photo never holds up the quote.** The lead agent asks once for a short video with the
   customer talking through the job, saying it helps us price it. A photo is requested only where
   video adds nothing: a model label, serial plate or single measurement (ruling 282). Never ask in
@@ -161,7 +164,10 @@ uncertain communication reading needs review and whether the rest of the turn pr
 review ownership and approved quote records through a later turn. Existing opt-out holds require human
 review; a later channel preference never releases them automatically.
 Once the handyman has signed off the work (`verifying`, `done` or `closed`), new work opens a new
-case rather than amending that job's quote. For an amendable job, recognized full-source amendment
+case rather than amending that job's quote. The worker shows finished linked jobs at their stored
+job stage even when the conversation file still says `ready`; attachment considers unfinished cases
+first. Proved by the worker's [case-routing tests](../../apps/worker/src/case-routing.test.ts).
+For an amendable job, recognized full-source amendment
 evidence triggers review even when the router
 omits its hint; uncertainty is read from the full source rather than the model's excerpt. A quantity
 contrast can also match the old quantity and noun phrase on a current quoted line. The worker supplies
@@ -339,15 +345,14 @@ below names the test or journey that proves it.
   [`loop.test.ts`](src/turn/loop.test.ts).
 - **Product lookup.** See [product links](#product-links) for the implementation and regression tests.
 - **A safety emergency is handled in code.** A gas smell, carbon monoxide, electrical danger, water
-  pouring or coming through a ceiling, or a structure giving way, in the customer's messages since
-  anyone else last wrote, never reaches the model. The whole burst is joined oldest first and
-  classified once by `safetyEmergencyIn`, over the case router's belts; the
+  pouring or coming through a ceiling, or a structure giving way can be identified by
+  [the case router's model or safety nets](#the-case-router-wp1). The lead loop also checks the
+  customer's messages since anyone else last wrote, joined oldest first, with `safetyEmergencyIn`; the
   loop escalates to Ben with reason `safety` and sends the fixed safety line for its kind
   (`SAFETY_LINES` in [`@handy-os/desk`](../desk/src/safety-lines.ts), ruling 256), through the same
   tools and guards, with no brief update. Before either lead or legacy intake,
   `Desk.emergencyTurn` answers an emergency written to us by WhatsApp, SMS or the web form
-  (`emergencyIn` in [`emergency.ts`](src/emergency.ts): a safety emergency, or ruling 256's as
-  ruling 283 narrows it to danger now) under the
+  (`emergencyIn` in [`emergency.ts`](src/emergency.ts) or the router's `danger` judgement) under the
   [product emergency call rules](../../README.md#notification-and-message-tone): the safety line
   and the push to ring us on the business's own number (`DeskDeps.ringUs`, ruling 279), with a card
   for Ben that holds nothing (`DeskDeps.emergencyCard`), so the next message is scoped as any other.
@@ -367,7 +372,9 @@ below names the test or journey that proves it.
   A closing answer after a refused send, with no staged reply or human handoff, gets one reminder
   to stage a compliant reply or flag Ben while tool budget remains.
   Proved by [`loop.test.ts`](src/turn/loop.test.ts).
-- **Side intents** inside a turn: a business question from the knowledge base (below), a price
+- **Side intents** inside a turn: before a quote is sent, “will I get a quote link or will someone
+  ring me?” gets “It'll come as a link on here once it's priced up.”, with no call offer or flag;
+  it asks what happens next. Proved by golden 200. A business question from the knowledge base (below), a price
   question with no figure, availability
   from `propose_slots` only, work the business does not do proposed as `not_serviceable`, new work
   once a job is done flagged as `new_job`, a complaint acknowledged and escalated to Ben. Held in the
@@ -612,8 +619,9 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   things in code (`safetyEmergencyIn`, `emergencyCallNeeded`, @handy-os/desk `angerAtUsMatch`, a
   question mark) stay beside them as a safety net that may add a danger, an anger or a question,
   never take one away. A danger either reads gets the safety line for its kind, the push to ring us
-  and Ben's card on top, and the conversation carries on (rulings 256, 279); a follow-up the model
-  reads as the danger the case already had its line for is answered as any other message. Anger at
+  and Ben's card on top, including when case attachment is ambiguous, and the conversation carries
+  on (rulings 256, 279). The model excludes follow-ups reporting nothing new from `danger`;
+  earlier safety advice never clears a positive danger judgement or its urgent card. Anger at
   us gets Ben's complaint routing (ruling 238). A message read as asking us something is never a
   plain thanks that needs no reply. The route carries `danger` and `angerAtUs` on the routing record
   (no words), and the questions only to the desk. Proved by
@@ -836,7 +844,18 @@ history. [The media guide](../../docs/object-storage.md) owns description-route 
 attachment-review behavior. Tests use scripted descriptions and reasoning, not live model calls.
 
 The quote intake checks each named task and each returned line's title and detail with
-`regulatedMatch`; matched work stays outside the draft. Other work labelled `excluded` by the
+`regulatedMatch`; matched work stays outside the draft. The
+[lexicon](../desk/src/lexicon.ts) excludes denied mentions and unqualified positive appliance status.
+Qualifications are checked only to the next sentence boundary (`. ! ? ;` or newline):
+“The boiler is fine. The radiator valve is leaking” stays plumbing, while “The boiler works but
+keeps losing pressure” remains regulated work. Proved by the desk's
+[lexicon tests](../desk/src/lexicon.test.ts).
+When sending Ben's fixed gas line, only sentences solely refusing gas work are replaced or dropped;
+a sentence also asking a question or discussing other work stays whole. The line appears once,
+after the reply when no standalone refusal was replaced. Proved by
+[gas-line tests](src/gas-line.test.ts).
+
+Other work labelled `excluded` by the
 model remains for the assigned handyman to decide. For such a task, coverage requires every
 normalized work word of its action and object in a line's title; incidental detail or one shared
 object word cannot stand for it. Ordinary tasks retain the looser title coverage rule. One retry
