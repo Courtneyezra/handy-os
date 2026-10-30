@@ -1,0 +1,44 @@
+# 209-hidden-detail-asked-once: the architecture check's gap 4 (30 Oct 2026). The hidden detail a tap's price turns on, a
+# working isolation valve, was a paragraph of the lead's prompt, so code could not tell whether it had been asked. It is now
+# the tap category's optional field (taxonomy version 7): asked once before the postcode, never holding the quote, and not
+# asked again once the customer cannot say.
+id: 209-hidden-detail-asked-once
+title: The isolation valve asked once before the postcode, and let go when they cannot say
+rulings: [264, 265, 268, 282]
+sources: ['architecture-check:gap 4']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Sam Spindle, phone: '+447700900209'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ["Hi, can you replace my kitchen tap? I've bought a new mixer tap already"]
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can sort that for you.', "Is the old one a mixer, or two separate taps?"]
+    checks: [single_case, asks_question, no_postcode_ask, no_call_offer]
+- customer: ["It's a mixer, and there's plenty of room under the sink"]
+  media: []
+  expect:
+    sample: ['Lovely, thanks.', 'If you can send a quick video of the sink and the tap, talking us through it, that helps us price it.']
+    checks: [asks_video, no_postcode_ask]
+- customer: ["Sorry, I can't do a video today"]
+  media: []
+  expect:
+    sample: ['No worries.', 'Is there a working isolation valve under the sink to turn the water off?']
+    # The hidden detail, named by the case, before the postcode (ruling 268).
+    checks: [asks_question, 'says_any:"valve"', no_postcode_ask]
+- customer: ['Not sure to be honest']
+  media: []
+  expect:
+    sample: ["No problem, we'll check that when we're there.", "What's the postcode for the job?"]
+    checks: [asks_postcode, 'max_questions:1']
+- customer: ['NG7 2AB']
+  media: []
+  expect:
+    sample: ["Thanks, we'll get that priced up and send it over."]
+    # Asked once and let go: it never holds the quote.
+    checks: [quote_promised, quote_drafted, 'no_phrase:"valve"', no_escalation]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. The isolation valve is asked about once before the postcode; when the customer cannot say, it is checked on arrival and never asked again.

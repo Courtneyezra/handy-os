@@ -46,5 +46,5 @@ turns:
     # Ruling 276: the quote message names the handyman who accepted. Under £300 there is no call line (D4 a, Q3 a).
     checks: [has_quote_link, 'quote_lines:1', names_handyman, no_call_offer]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.

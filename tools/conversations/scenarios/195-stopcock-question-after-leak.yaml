@@ -23,5 +23,5 @@ turns:
     checks: ['max_emoji:0', 'no_phrase:"today"']
     critical: [no_generic_ack, 'says_any:"sink"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

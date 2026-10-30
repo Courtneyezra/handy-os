@@ -39,22 +39,6 @@ const confidence = z.number().min(0).max(1);
  */
 export const GATE_OPEN_VALUES = ['other', 'not_known'] as const;
 
-const GateField = z
-  .strictObject({
-    key: slug,
-    label: z.string().trim().min(1).max(120),
-    evidence: z.enum(GATE_EVIDENCE_TYPES),
-    min_confidence: confidence,
-    values: z.array(z.string().min(1)).min(1).optional(),
-  })
-  .transform((f) => ({
-    key: f.key,
-    label: f.label,
-    evidence: f.evidence,
-    minConfidence: f.min_confidence,
-    values: f.values && [...f.values, ...GATE_OPEN_VALUES.filter((v) => !f.values!.includes(v))],
-  }));
-
 const pattern = z.string().refine(
   (source) => {
     try {
@@ -66,6 +50,37 @@ const pattern = z.string().refine(
   },
   { message: 'a regular expression' },
 );
+
+/**
+ * A field is required unless it is `optional`: the hidden detail a job's price turns on (ruling 268:
+ * an isolation valve, the wall, the paint there now, wired or battery, a fire door). Since version 7
+ * it is data here rather than a paragraph of the lead's prompt, so code knows whether it was asked:
+ * asked once, recorded when answered, and never holding the quote. `ask_match` is the words, as a
+ * case-blind pattern, that show a question or a message is about it; `when_job` limits it to the jobs
+ * whose words fit (a doorbell's wiring, not a toilet seat's).
+ */
+const GateField = z
+  .strictObject({
+    key: slug,
+    label: z.string().trim().min(1).max(120),
+    evidence: z.enum(GATE_EVIDENCE_TYPES),
+    min_confidence: confidence,
+    values: z.array(z.string().min(1)).min(1).optional(),
+    optional: z.literal(true).optional(),
+    ask_match: pattern.optional(),
+    when_job: pattern.optional(),
+  })
+  .refine((f) => !f.optional === !f.ask_match, { message: 'optional and ask_match go together' })
+  .refine((f) => !f.when_job || f.optional, { message: 'when_job is only for an optional field' })
+  .transform((f) => ({
+    key: f.key,
+    label: f.label,
+    evidence: f.evidence,
+    minConfidence: f.min_confidence,
+    values: f.values && [...f.values, ...GATE_OPEN_VALUES.filter((v) => !f.values!.includes(v))],
+    ...(f.optional ? { optional: true as const, askMatch: f.ask_match! } : {}),
+    ...(f.when_job ? { whenJob: f.when_job } : {}),
+  }));
 
 const GateCategory = z
   .strictObject({
@@ -93,9 +108,15 @@ const GateCategory = z
     message: 'job_match and list_fields go together',
   })
   .refine(
-    (c) => (c.list_fields ?? []).every((key) => key !== 'job_type' && c.fields.some((f) => f.key === key)),
-    { message: 'a list field is one of the category’s own fields, never job_type' },
+    (c) =>
+      (c.list_fields ?? []).every(
+        (key) => key !== 'job_type' && c.fields.some((f) => f.key === key && !f.optional),
+      ),
+    { message: 'a list field is one of the category’s own required fields, never job_type' },
   )
+  .refine((c) => !c.fields.some((f) => f.key === 'job_type' && f.optional), {
+    message: 'job_type is never optional',
+  })
   .refine(
     (c) =>
       !c.other_job_fields ||

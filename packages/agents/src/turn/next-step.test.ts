@@ -1,0 +1,215 @@
+/**
+ * The one next step of a scoping turn (the architecture check's gap 2, 30 Oct 2026): worked out in
+ * code, named at the top of the case and in every refusal, and after two refusals the only step the
+ * turn may take. Golden 03 door planing's batch-4 turn 6 had eight refusals and no reply.
+ */
+import { describe, expect, it } from 'vitest';
+import { FakeModelClient } from '../models/clients';
+import { configFor, leadCase, thread } from '../tools/lead/test-case';
+import type { LeadCase } from '../tools/lead/types';
+import { runLeadTurn } from './loop';
+import { nextStep, nextStepLine, offStep, type NextStep } from './next-step';
+import { renderCase } from './prompt';
+
+const config = configFor('chat_scoping');
+const NOW = new Date('2026-10-20T10:00:00Z');
+
+const tap = (over: Partial<LeadCase> = {}, fields: Record<string, unknown> = {}) =>
+  leadCase({
+    thread: thread(['customer', 'Please replace my kitchen mixer tap, plenty of room under the sink']),
+    brief: {
+      category: 'tap_replacement',
+      fields: {
+        job_type: { value: 'replace kitchen tap', confidence: 0.95, evidence: 1 },
+        tap_type: { value: 'mixer', confidence: 0.95, evidence: 1 },
+        under_sink_access: { value: true, confidence: 0.95, evidence: 1 },
+        ...fields,
+      },
+      questions: [],
+    },
+    ...over,
+  });
+
+const kind = (c: LeadCase) => nextStep(c, 'inbound', config)?.kind ?? null;
+
+describe('the next step', () => {
+  it('is the lead’s own before the job has a category, and outside scoping', () => {
+    expect(kind(leadCase())).toBeNull();
+    expect(kind(tap({ state: 'quoted' }))).toBeNull();
+    expect(nextStep(tap(), 'nudge', config)).toBeNull();
+    expect(nextStep(tap(), 'scoped', config)).toEqual({ kind: 'ready' });
+  });
+
+  it('goes call, video, open question, gate, hidden detail, postcode, ready', () => {
+    const replied = thread(
+      ['customer', 'Can you fit a door and put up two curtain poles?'],
+      ['agent', 'Yes, we can do both.'],
+      ['customer', 'Great'],
+    );
+    const list = leadCase({
+      thread: replied,
+      callFirst: true,
+      brief: {
+        category: 'odd_jobs',
+        fields: { job_type: { value: 'fit door; fit curtain poles', confidence: 0.95, evidence: 1 } },
+        questions: [],
+      },
+    });
+    expect(kind(list)).toBe('offer_call');
+
+    const described = tap({
+      thread: thread(
+        ['customer', 'Please replace my kitchen mixer tap'],
+        ['agent', 'Is there plenty of room under the sink?'],
+        ['customer', 'Yes plenty'],
+      ),
+    });
+    expect(kind(described)).toBe('ask_video');
+
+    const asked = (lines: Parameters<typeof thread>, fields: Record<string, unknown> = {}) =>
+      tap(
+        {
+          thread: thread(['customer', 'Please replace my kitchen mixer tap'], ...lines),
+          settledQuestions: [],
+        },
+        fields,
+      );
+    const open = asked([
+      ['agent', 'If you can send a quick video of the tap, talking us through it, that helps us price it.'],
+      ['customer', 'Here you go'],
+      ['agent', 'Is it the kitchen or the bathroom?'],
+      ['customer', 'Kitchen'],
+    ]);
+    const step = nextStep(open, 'inbound', config)!;
+    expect(step.kind).toBe('settle');
+    expect(step.kind === 'settle' && step.then.kind).toBe('ask_hidden');
+
+    const valve = asked([
+      ['agent', 'If you can send a quick video of the tap, talking us through it, that helps us price it.'],
+      ['customer', 'Sorry I cannot right now'],
+    ]);
+    expect(nextStep(valve, 'inbound', config)).toMatchObject({
+      kind: 'ask_hidden',
+      detail: { field: { key: 'isolation_valve' } },
+    });
+
+    const postcode = asked(
+      [
+        ['agent', 'If you can send a quick video of the tap, talking us through it, that helps us price it.'],
+        ['customer', 'Sorry I cannot right now'],
+      ],
+      { isolation_valve: { value: 'not known', confidence: 0.9, evidence: 3 } },
+    );
+    expect(kind(postcode)).toBe('ask_postcode');
+    expect(
+      kind(
+        tap(
+          { thread: postcode.thread },
+          {
+            isolation_valve: { value: 'not known', confidence: 0.9, evidence: 3 },
+            postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 3 },
+          },
+        ),
+      ),
+    ).toBe('ready');
+  });
+
+  it('asks what the gate still needs, and lets it go once the budget is spent', () => {
+    const c = tap(
+      {
+        thread: thread(
+          ['customer', 'Please replace my kitchen tap'],
+          [
+            'agent',
+            'If you can send a quick video of the tap, talking us through it, that helps us price it.',
+          ],
+          ['customer', 'I will later'],
+        ),
+      },
+      { tap_type: undefined, under_sink_access: undefined },
+    );
+    delete c.brief.fields.tap_type;
+    delete c.brief.fields.under_sink_access;
+    expect(nextStep(c, 'inbound', config)).toMatchObject({
+      kind: 'ask_field',
+      field: { key: 'under_sink_access' },
+    });
+    expect(nextStep({ ...c, questionsAsked: 99 }, 'inbound', config)).toEqual({
+      kind: 'let_go_ready',
+      keys: ['under_sink_access'],
+    });
+  });
+
+  it('goes on one line at the top of the case', () => {
+    const text = renderCase(
+      tap({}, { isolation_valve: { value: true, confidence: 0.95, evidence: 1 } }),
+      'inbound',
+      config,
+    );
+    expect(text.split('\n\n')[0]).toBe(nextStepLine({ kind: 'ask_postcode' }));
+  });
+});
+
+describe('a turn locked to its step', () => {
+  const send = (text: string) => ({ text, template: null });
+
+  it('never refuses a route to Ben', () => {
+    for (const step of [{ kind: 'ready' }, { kind: 'ask_postcode' }] as NextStep[]) {
+      expect(offStep(step, 'escalate', { target: 'ben', reason: 'complaint', note: 'x' }, [])).toBeNull();
+      expect(offStep(step, 'flag_human', { reason: 'other', note: 'x' }, [])).toBeNull();
+    }
+  });
+
+  it('takes only its step, or a reminder of what is still open', () => {
+    expect(
+      offStep({ kind: 'ask_postcode' }, 'send_message', send("What's the postcode for the job?"), []),
+    ).toBeNull();
+    expect(offStep({ kind: 'ask_postcode' }, 'send_message', send('Which room is it in?'), [])).toMatch(
+      /postcode/,
+    );
+    expect(
+      offStep({ kind: 'ready' }, 'send_message', send('Thanks, we’ll get your price over shortly.'), []),
+    ).toBeNull();
+    expect(offStep({ kind: 'ready' }, 'send_message', send('Is it a mixer?'), [])).toMatch(/asks nothing/);
+    expect(offStep({ kind: 'ready' }, 'transition', { to_stage: 'ready' }, [])).toBeNull();
+    expect(offStep({ kind: 'ask_video' }, 'transition', { to_stage: 'ready' }, [])).toMatch(/not ready/);
+    expect(
+      offStep({ kind: 'ask_video' }, 'send_message', send('Just checking, is the old tap a mixer?'), []),
+    ).toBeNull();
+    expect(offStep({ kind: 'ask_video' }, 'send_message', send("What's the postcode?"), [])).toMatch(/video/);
+    expect(offStep({ kind: 'ask_video' }, 'offer_call', { when: 'now' }, [])).toMatch(/call offer/);
+  });
+
+  it('names the step in each refusal and, after two, refuses what is off it', async () => {
+    const c = tap({}, { isolation_valve: { value: true, confidence: 0.95, evidence: 1 } });
+    const client = new FakeModelClient({
+      lead: ({ n }) =>
+        n === 1
+          ? {
+              tools: [
+                { name: 'send_message', input: send('Can you come Thursday? Is it a mixer?') },
+                { name: 'send_message', input: send('Is it a mixer? Is it old?') },
+              ],
+            }
+          : n === 2
+            ? { tools: [{ name: 'send_message', input: send('Which room is it in?') }] }
+            : n === 3
+              ? { tools: [{ name: 'send_message', input: send("Thanks. What's the postcode for the job?") }] }
+              : { final: { rationale: 'asked', outcome: 'replied', declined: false } },
+    });
+    const result = await runLeadTurn({
+      leadCase: c,
+      config,
+      trigger: 'inbound',
+      ports: { knowledge: () => [] },
+      client,
+      context: { caseId: 'c', turnId: 't', runId: 'r' },
+      now: NOW,
+    });
+    const refused = result.toolCalls.filter((call) => call.refused).map((call) => call.refused!);
+    expect(refused).toHaveLength(3);
+    for (const why of refused) expect(why).toMatch(/Next step: ask for the postcode plainly and on its own/);
+    expect(refused[2]).toMatch(/^the step is the postcode/);
+    expect(result.reply?.text).toBe("Thanks. What's the postcode for the job?");
+  });
+});

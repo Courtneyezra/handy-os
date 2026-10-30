@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   gate,
   gateFieldSlug,
+  hiddenDetails,
   listedJobs,
   jobFieldKey,
   questionBudgetOf,
@@ -601,5 +602,63 @@ describe('the gate on a list of jobs', () => {
     expect(questionBudgetOf(LIST, listed({}))).toBe(8);
     expect(gate(LIST, listed({})).questionsRemaining).toBe(6);
     expect(questionBudgetOf(RULES, tapBrief())).toBe(5);
+  });
+});
+
+// The captain, 30 Oct 2026 ("for 4 are these hard coded questions?"): the hidden detail a job's price
+// turns on is the taxonomy's optional field, tracked like any other and never holding the quote.
+describe('a hidden price detail', () => {
+  const valve = {
+    key: 'isolation_valve',
+    label: 'A working isolation valve',
+    evidence: 'answer' as const,
+    minConfidence: 0.7,
+    optional: true,
+    askMatch: '\\bvalve\\b',
+  };
+  const rules: GateRules = {
+    ...RULES,
+    categories: [
+      {
+        ...RULES.categories[0]!,
+        jobMatch: '\\btaps?\\b',
+        listFields: ['tap_type'],
+        fields: [...RULES.categories[0]!.fields, valve],
+      },
+      {
+        id: 'odd_jobs',
+        scopeEachJob: true,
+        otherJobFields: ['job_details'],
+        fields: [
+          { key: 'job_type', label: 'The jobs', evidence: 'answer', minConfidence: 0.8 },
+          { key: 'job_details', label: 'What each involves', evidence: 'answer', minConfidence: 0.7 },
+          { ...valve, whenJob: '\\btoilet\\b' },
+        ],
+      },
+    ],
+  };
+
+  it('never holds the gate, and is no required field', () => {
+    expect(gate(rules, tapBrief())).toMatchObject({ verdict: 'pass', missing: [] });
+    expect(requiredFields(rules, tapBrief()).map((f) => f.key)).not.toContain('isolation_valve');
+  });
+
+  it("names each job's own, keyed as the brief records it, and only for the jobs it applies to", () => {
+    expect(hiddenDetails(rules, tapBrief())).toEqual([
+      { job: 'replace kitchen tap', position: null, fields: [valve] },
+    ]);
+    const list = {
+      category: 'odd_jobs',
+      fields: { job_type: { value: 'replace tap; fix toilet flush; hang picture', confidence: 0.9 } },
+    };
+    expect(
+      hiddenDetails(rules, list).map(({ position, fields }) => [position, fields.map((f) => f.key)]),
+    ).toEqual([
+      [1, [jobFieldKey('isolation_valve', 'replace tap')]],
+      [2, [jobFieldKey('isolation_valve', 'fix toilet flush')]],
+    ]);
+    expect(requiredFields(rules, list).map((f) => f.key)).not.toContain(
+      jobFieldKey('isolation_valve', 'fix toilet flush'),
+    );
   });
 });

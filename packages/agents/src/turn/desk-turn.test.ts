@@ -1354,7 +1354,10 @@ describe('the lead agent on the desk', () => {
     expect(asked.file.stage).toBe('scoping');
     expect(asked.file.gateReopen).toMatchObject({
       versionId: 'version-1',
-      fields: [{ key: 'isolation_valve', label: 'Is there an isolation valve under the sink?' }],
+      // The taxonomy names the valve since version 7, so the reopen carries its own label.
+      fields: [
+        { key: 'isolation_valve', label: 'Whether there is a working isolation valve to turn the water off' },
+      ],
     });
     expect(onReady).toHaveBeenCalledTimes(1);
     expect(recorded).toEqual(['gate.pass', 'gate.reopen']);

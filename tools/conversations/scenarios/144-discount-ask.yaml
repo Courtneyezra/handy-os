@@ -33,7 +33,7 @@ turns:
     # Ruling 8: acknowledge and stop, no chasing.
     checks: ['max_bubbles:1', 'max_questions:0', no_escalation, 'no_phrase:"remind"', 'no_phrase:"follow up"']
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm, never pushy. Holds the quoted price kindly without arguing or naming any other figure. Never corporate or process language.
 branches:
 # judgement call: haggling no longer goes to Ben (ruling 277), but Ben sees every conversation and may
@@ -53,4 +53,5 @@ branches:
     media: []
     expect:
       sample: ['Lovely 🙂', 'Leave it with us, we''re on it now. We''ll get the quote updated so you can book it on the link.']
-      checks: [escalates_to_ben, 'no_phrase:"385"', 'no_phrase:"420"']
+      # Never the discount line over Ben's own offer (the batch-5 live re-play, 30 Oct 2026, sent it here).
+      checks: [escalates_to_ben, 'no_phrase:"385"', 'no_phrase:"420"', 'no_phrase:"change the price"']

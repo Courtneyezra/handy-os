@@ -123,6 +123,7 @@ import {
   moneyPart,
   moneyIsTermsOrHaggle,
   asksForDiscount,
+  RE_FIGURE,
   asksAboutInvoice,
   noFixedLineSource,
   noReplyToCheck,
@@ -478,6 +479,23 @@ function answersStopCheck(file: CaseFile, turn: Turn): boolean {
   const at = file.turns.findIndex((t) => t.id === turn.id);
   const before = at < 0 ? file.turns : file.turns.slice(0, at);
   return isUnsureStopReply(before.findLast((t) => t.direction === 'outbound')?.body ?? '');
+}
+
+/**
+ * Whether the turn answers an offer a person wrote on the thread himself: the last message to them
+ * before it is one Ben (or the handyman) wrote, not the desk's nor a draft of the desk's he approved,
+ * and it names a figure (golden 144's Ben-steps-in branch).
+ */
+function answersPersonsOffer(file: CaseFile, turn: Turn): boolean {
+  const burst = new Set(messagesOf(turn));
+  const at = file.turns.findIndex((t) => burst.has(t.id));
+  const before = at < 0 ? file.turns : file.turns.slice(0, at);
+  const last = before.findLast((t) => t.direction === 'outbound');
+  return (
+    !!last?.approver?.startsWith('party:') &&
+    !last.runId?.startsWith('approved:') &&
+    RE_FIGURE.test(last.body)
+  );
 }
 
 /** Turn kinds that ask the desk nothing: a thanks, a pause, a promise of more, not ready yet. */
@@ -1713,7 +1731,7 @@ export class Desk implements DeskLike {
         'hold',
       );
 
-    if (
+    const discountAsk =
       (classifiedRoute?.asks.length
         ? classifiedRoute.turnKind === 'question' &&
           classifiedRoute.asks.every((ask) => ask.priceNegotiation === true)
@@ -1731,8 +1749,35 @@ export class Desk implements DeskLike {
           file.callOffer,
           this.now(),
         )
-      )
-    ) {
+      );
+    // A turn that answers an offer Ben wrote himself is his, never the discount line's: the line would
+    // say the price cannot change over his own figure. Golden 144's Ben-steps-in branch, turn 3, in the
+    // batch-5 live re-play (30 Oct 2026): Ben offered £385, "385 works, how do I book?" was read as a
+    // price negotiation, and "We can't change the price, sorry" went over his offer. Repricing the
+    // quote at his figure is his (ruling 261); the desk says nothing while he is writing to them, as
+    // for any of his items (rulings 43, 145, 247).
+    if (discountAsk && answersPersonsOffer(file, turn)) {
+      const item = this.holdFor(
+        file,
+        'money',
+        "money: answers Ben's own offer on the thread; the quote is his to reprice (ruling 261)",
+        { turn, onTop: true },
+      );
+      // The whole turn is his: its booking ask waits on his repriced quote too.
+      for (const request of file.requests?.filter((request) => request.turnId === turn.id) ?? []) {
+        request.outcome = 'human';
+        if (item) request.evidenceId = item.id;
+      }
+      return this.nothing(
+        file,
+        party.personId,
+        runId,
+        calls,
+        "to Ben: the turn answers Ben's own offer; Ben is writing to them himself",
+        'hold',
+      );
+    }
+    if (discountAsk) {
       for (const request of file.requests?.filter(
         (request) => request.turnId === turn.id && request.intent === 'paying',
       ) ?? [])

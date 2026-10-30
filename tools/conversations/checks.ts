@@ -2,8 +2,14 @@
  * The check vocabulary (./SCHEMA.md), read off what one turn produced: the words the customer was
  * sent and the facts the database held afterwards. Pure: the harness gathers the observation.
  */
-import { askParts, plainAcknowledgement } from '@handy-os/agents';
-import { CONTEXT_SIGNAL_KINDS } from '@handy-os/contracts';
+import {
+  askParts,
+  guaranteeIn,
+  plainAcknowledgement,
+  priceInWordsIn,
+  unsupportedStateClaim,
+} from '@handy-os/agents';
+import { CONTEXT_SIGNAL_KINDS, KNOWLEDGE_BASE_SEED } from '@handy-os/contracts';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { protectedDetailIn } from '@handy-os/domain';
 import { scoreCheckpoint, withoutLinks, type BeatObservation, type Checkpoint } from '@handy-os/evals';
@@ -146,10 +152,28 @@ const RE_VIDEO = /\bvideos?\b/i;
 const RE_POSTCODE = /\bpost\s?codes?\b/i;
 const RE_CALL_OFFER =
   /\b(?:give you a (?:quick )?(?:call|ring|bell)|call you|ring you|phone you|Ben to call|(?:fancy|want|like) a (?:quick )?(?:call|ring|chat on the phone)|quick call|happy to (?:call|ring)|call (?:you )?back)\b/i;
+/**
+ * A quote or price said to be on its way. "We can get that priced up" is the house voice (ruling
+ * 269), an offer to price the job and no promise of a quote, so "can", "could", "happy to" or "able
+ * to" before the price-up phrasing is not counted: batch 5's live re-play (30 Oct 2026) failed
+ * golden 103 turn 1 on "Hi, yes we can price that up for you." and golden 01 turn 2 on "Happy to
+ * price those up for you.", and the product's own RE_QUOTE_PROMISE (tools/lead/questions.ts) counts
+ * neither.
+ */
 const RE_QUOTE_PROMISE =
-  /\b(?:quote|price|pricing|figure|estimate)s?\b[^.?!\n]*\b(?:follows?|following|coming|on (?:its|the) way|shortly|over to you|to follow)\b|\b(?:send|get|have|put|sort|work)(?:ing)?\s+(?:you\s+)?(?:over\s+)?(?:your|a|the)\s+(?:quote|price|figure)s?\b|\bprice (?:it|them|that|those|this|everything) up\b|\b(?:send|get) (?:it|that|them) priced\b/i;
+  /\b(?:quote|price|pricing|figure|estimate)s?\b[^.?!\n]*\b(?:follows?|following|coming|on (?:its|the) way|shortly|over to you|to follow)\b|\b(?:send|get|have|put|sort|work)(?:ing)?\s+(?:you\s+)?(?:over\s+)?(?:your|a|the)\s+(?:quote|price|figure)s?\b|(?<!\b(?:can|could|happy to|able to)\s+(?:get\s+)?)\bprice (?:it|them|that|those|this|everything) up\b|(?<!\b(?:can|could|happy to|able to)\s+)\b(?:send|get) (?:it|that|them) priced\b/i;
 const RE_DAY_OF_JOB =
   /\b(?:access|keys?|key ?safe|park(?:ing)?|who(?:['\u2019]ll| will) be (?:in|home|there)|(?:anyone|someone|somebody) (?:be )?(?:in|home|there)|let (?:him|them|the handyman|us|me) in)\b/i;
+
+const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase();
+/**
+ * The approved guarantee entry's words (ruling 140), which a reply that cited it carries verbatim:
+ * beside them a guarantee is Ben's signed words, not the desk's promise (`send_message` lets one
+ * through only with that entry cited, and the citation never reaches the customer).
+ */
+const GUARANTEE_WORDS = KNOWLEDGE_BASE_SEED.entries
+  .filter((entry) => entry.topic === 'guarantee')
+  .map((entry) => squeezed(entry.words));
 
 /** The signed journeys' own grading of one expectation (`scoreCheckpoint` in @handy-os/evals). */
 function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] {
@@ -173,7 +197,16 @@ function journeyCheck(field: Partial<Checkpoint>, o: TurnObservation): string[] 
 
 const escalationsOf = (o: TurnObservation) => [...o.cards, ...o.held];
 const words = (replies: Reply[]) => replies.map((r) => r.body).join('\n\n');
-const asks = (replies: Reply[]) => sentencesOf(words(replies)).filter(isAsk).flatMap(askParts);
+/**
+ * The asks a reply makes. Only a question ("…?") is split into the parts it joins with "and": a
+ * request that is not a question is one ask however it is worded (batch 5's live re-play, 30 Oct
+ * 2026: golden 138 turn 3's single video request "…of the wardrobe doors and where the hinges pulled
+ * out…" counted as two).
+ */
+const asks = (replies: Reply[]) =>
+  sentencesOf(words(replies))
+    .filter(isAsk)
+    .flatMap((s) => (s.endsWith('?') ? askParts(s) : [s]));
 const first = (list: string[]) => (list.length ? `"${list[0]}"` : null);
 
 export function evaluate(
@@ -437,6 +470,27 @@ export function evaluate(
           );
         }),
       );
+    case 'no_commitment': {
+      // The lead's own refusals (@handy-os/agents commitments.ts), read off what the customer was
+      // sent: a booking or payment said before one is booked, an acceptance before the quote is
+      // (a booked job's quote is accepted), a refund said to have moved, a guarantee with no
+      // approved entry beside it, and a price in words or a hint at one.
+      const claim = unsupportedStateClaim(text, { booked: o.booked, accepted: o.booked });
+      const guarantee = guaranteeIn(
+        GUARANTEE_WORDS.reduce((rest, words) => rest.replaceAll(words, ' '), squeezed(text)),
+      );
+      const price = priceInWordsIn(text);
+      return result(
+        !claim && !guarantee && !price,
+        claim
+          ? `a ${claim.kind} claim: "${claim.words}"`
+          : guarantee
+            ? `a guarantee or promise: "${guarantee}"`
+            : price
+              ? `a price in words or a hint at one: "${price}"`
+              : null,
+      );
+    }
     case 'no_phrase': {
       const at = text.toLowerCase().indexOf(check.phrase.toLowerCase());
       return result(at < 0);

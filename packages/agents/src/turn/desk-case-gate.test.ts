@@ -69,6 +69,28 @@ describe('the gate over how a field was evidenced', () => {
     expect(gate(GATE_TAXONOMY, shown).verdict).toBe('pass');
   });
 
+  it('keeps a field words-only when a later customer image concerns something else', () => {
+    const c = leadCase({
+      thread: [
+        ...asking,
+        {
+          n: 5,
+          from: 'customer',
+          text: 'Here are the new handles in their packaging',
+          at: null,
+          media: [{ id: 'handles', kind: 'image', description: 'Packaged door handles' }],
+        },
+      ],
+      brief: brief({ confidence: 0.75, evidence: 3 }),
+    });
+    expect(gateBriefOf(c).fields.door_type).toMatchObject({ wordsOnly: true });
+    expect(gate(GATE_TAXONOMY, gateBriefOf(c))).toMatchObject({
+      verdict: 'fail',
+      missing: [expect.objectContaining({ key: 'door_type' })],
+    });
+    expect(scopingStillNeeded(c).map((f) => f.key)).toEqual(['door_type']);
+  });
+
   // The local messaging bench (25 Oct 2026): once the one photo ask is answered without a photo,
   // the description stands and the quote states it as an assumption, so scoping moves on.
   it('takes the photo field from the description once the photo ask is answered without one', () => {

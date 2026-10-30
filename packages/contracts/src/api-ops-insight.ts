@@ -158,6 +158,10 @@ export const OpsConfigSection = z.object({
               evidence: z.enum(GATE_EVIDENCE_TYPES),
               minConfidence: z.number().min(0).max(1),
               values: z.array(z.string()).optional(),
+              /** A hidden price detail: asked once, never holding the quote (taxonomy version 7). */
+              optional: z.boolean().optional(),
+              askMatch: z.string().optional(),
+              whenJob: z.string().optional(),
             }),
           ),
         }),

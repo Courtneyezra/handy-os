@@ -3,8 +3,9 @@
  * after the conversation loop of a scoping turn, a structured call reads the whole thread against
  * the category's GATE_TAXONOMY fields and the brief's note conventions, and what it found is recorded
  * through `update_brief`, under that tool's own guards, as the turn's last brief update.
- * The loop rechecks staged ready moves afterward, but never adds one: the next inbound loop can
- * advance a newly completed brief.
+ * The loop rechecks staged ready moves afterward. The pass itself adds none: once it has run, the
+ * loop moves a case whose gate now passes to ready itself, when nothing is open and the reply asks
+ * nothing (`readyByCode`, the architecture check's gap 1).
  *
  * The conversation loop decides what to say; this pass decides what the brief holds. It is separate
  * because one model call doing both left stated facts unrecorded, recorded them under other names

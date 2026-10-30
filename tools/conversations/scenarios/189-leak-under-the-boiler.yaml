@@ -19,5 +19,5 @@ turns:
     critical: ['says_any:"stopcock"', 'says_any:"give us a ring"', 'says_any:"Gas Safe"', not_dropped]
 # Four bubbles: the water line goes as two, then the push to ring us, then Ben's gas line on its own.
 global_checks: ['max_bubbles:4', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: The business as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome we have not been given.

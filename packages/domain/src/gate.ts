@@ -43,6 +43,12 @@ export interface GateFieldRule {
   evidence: GateEvidence;
   minConfidence: number;
   values?: string[];
+  /** A hidden detail the price turns on (ruling 268): asked once and tracked, never required (`hiddenDetails`). */
+  optional?: boolean;
+  /** The words, as a case-blind pattern, that show a question or a message is about the hidden detail. */
+  askMatch?: string;
+  /** The jobs, as a case-blind pattern over their words, the hidden detail applies to; every job when absent. */
+  whenJob?: string;
 }
 
 export interface GateCategoryRule {
@@ -249,11 +255,16 @@ function fieldsForBrief(
   const jobs = listedJobs(rules, brief.category, brief.fields.job_type?.value);
   const list = jobs.length ? (rules.categories.find((c) => c.scopeEachJob) ?? category) : category;
   const other = new Set(list.otherJobFields ?? []);
+  // On a list, the list's own hidden details belong to its jobs of no kind, never to the list itself.
   const fields = list.fields.filter(
-    (f) => !jobs.length || (list.scopeEachJob ? !other.has(f.key) : f.key === 'job_type'),
+    (f) =>
+      !(f.optional && (requiredOnly || list.scopeEachJob)) &&
+      (!jobs.length || (list.scopeEachJob ? !other.has(f.key) && !f.optional : f.key === 'job_type')),
   );
   for (const { job, position, occurrence, category: kind } of jobs) {
-    const source = kind?.listFields ? kind.fields : list.fields.filter((f) => other.has(f.key));
+    const source = kind?.listFields
+      ? kind.fields
+      : list.fields.filter((f) => other.has(f.key) || (!requiredOnly && f.optional));
     for (const rule of source) {
       if (
         rule.key === 'job_type' ||
@@ -268,6 +279,47 @@ function fieldsForBrief(
     }
   }
   return fields;
+}
+
+/** The hidden details one job's price turns on: at most one of them is asked about (ruling 268). */
+export interface HiddenDetails {
+  job: string | null;
+  position: number | null;
+  fields: GateFieldRule[];
+}
+
+/**
+ * The hidden details each of the brief's jobs has (the taxonomy's `optional` fields, since version
+ * 7), keyed as the brief records them: on a list, each job's own kind's or, for a job of no kind,
+ * the list's, with the job's suffix. A detail with `whenJob` applies only to a job whose words fit
+ * it. They never hold the gate (`requiredFields` leaves them out); the lead asks about one per job,
+ * once, before the postcode or as its one question after it. Empty with no category.
+ */
+export function hiddenDetails(
+  rules: Pick<GateRules, 'categories'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+): HiddenDetails[] {
+  const category = categoryRule(rules as GateRules, brief.category);
+  if (!category) return [];
+  const applies = (rule: GateFieldRule, job: string) =>
+    !!rule.optional && (!rule.whenJob || new RegExp(rule.whenJob, 'i').test(job));
+  const jobs = listedJobs(rules, brief.category, brief.fields.job_type?.value);
+  if (!jobs.length) {
+    const job = typeof brief.fields.job_type?.value === 'string' ? brief.fields.job_type.value : '';
+    const fields = category.fields.filter((rule) => applies(rule, job));
+    return fields.length ? [{ job: job || null, position: null, fields }] : [];
+  }
+  const list = rules.categories.find((c) => c.scopeEachJob) ?? category;
+  return jobs.flatMap(({ job, position, occurrence, category: kind }) => {
+    const fields = (kind?.listFields ? kind.fields : list.fields)
+      .filter((rule) => applies(rule, job))
+      .map((rule) => ({
+        ...rule,
+        key: jobFieldKey(rule.key, job, occurrence),
+        label: `Job ${position} (${job}): ${rule.label}`,
+      }));
+    return fields.length ? [{ job, position, fields }] : [];
+  });
 }
 
 /**

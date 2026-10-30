@@ -1,0 +1,284 @@
+/**
+ * Commitments the lead agent's reply may not make in words: a booking, an acceptance or a payment
+ * the case does not hold, a guarantee or a promise no approved entry stands behind, and a price said
+ * in words or hinted at. The system prompt forbids all three ("You never say a booking, an
+ * acceptance or a payment has happened: those happen on the quote page"; "You never give, estimate,
+ * change or discount a price"), and a scout probe of `send_message` (30 Oct 2026) found only the
+ * prompt held them: "You're all booked in, see you then.", "Your deposit has gone through, thanks.",
+ * "We guarantee that'll fix the leak for good." and "It'll be about a hundred quid." all staged, in
+ * chat scoping and on a sent quote alike, because `figuresIn` reads digits, not number words.
+ *
+ * Pure: `send_message` (./tools.ts) refuses on these, and the golden conversations' `no_commitment`
+ * check (tools/conversations/checks.ts) reads a reply the customer was sent with the same rules.
+ * Written narrow, unlike the legacy desk's `RE_COMMITMENT_OR_FAULT`: the business's own voice
+ * (ruling 269: "we'll fit it", "We'll get that priced up and send it over") is no commitment of
+ * this kind, and words that decline a promise ("We can't promise anything until we've seen it")
+ * make none.
+ */
+import { sentencesOf } from '@handy-os/desk';
+import type { LeadCase } from './types';
+
+const A = "['’]";
+const WEEKDAY = '(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)';
+
+/** What a claim says has happened. A refund is never ours to say has moved (the prompt's refund rule). */
+export type StateClaimKind = 'booking' | 'payment' | 'acceptance' | 'refund';
+
+export interface StateClaim {
+  kind: StateClaimKind;
+  words: string;
+}
+
+/** What the case holds: booked (the deposit paid and the day taken on the quote page), and accepted. */
+export interface CaseStanding {
+  booked: boolean;
+  accepted: boolean;
+}
+
+const BOOKED_STAGES = new Set(['accepted', 'scheduled', 'in_progress', 'verifying', 'done', 'closed']);
+
+/**
+ * The case's standing as the lead reads it: booked once the case is booked or past it (the worker
+ * reads a job accepted or scheduled as `booked`, and in progress or done as `post_job`), accepted
+ * once booked or once its quote is.
+ */
+export function caseStanding(c: Pick<LeadCase, 'state' | 'jobStage' | 'quote'>): CaseStanding {
+  const booked =
+    c.state === 'booked' || c.state === 'post_job' || (!!c.jobStage && BOOKED_STAGES.has(c.jobStage));
+  return { booked, accepted: booked || c.quote?.status === 'accepted' };
+}
+
+const PAID_FOR_JOB = String.raw`(?!(?:\s+(?:already|now|just|in full|online|by (?:card|bank transfer)|on (?:the|your) link))*\s+for\s+(?!(?:(?:the|your|this|our)\s+)?(?:deposit|quote|job|balance|payment)\b))`;
+
+const CLAIMS: Record<StateClaimKind, RegExp> = {
+  // "you're all booked in", "it's booked for Thursday", "we've got you down for", "that's confirmed",
+  // "see you on the day": the booking the quote page makes (ruling 12: "picker for booking").
+  booking: new RegExp(
+    [
+      `\\b(?:you${A}re|you are|you${A}ve been|you have been|that${A}s|that is|it${A}s|it is|this is|everything${A}s|everything is)\\s+(?:all\\s+|now\\s+)*booked\\b(?!\\s+(?:in\\s+)?(?:through|on|via|from|by|using)\\s+(?:the|your)\\s+(?:link|quote|page)\\b)`,
+      `\\b(?:booked|pencil?led|put|got|slotted)\\s+you\\s+(?:in|down)\\b`,
+      `\\bgot you (?:booked|pencil?led|in the diary)\\b`,
+      `\\byou${A}re (?:all\\s+|now\\s+)*(?:in the diary|on the (?:diary|schedule|calendar)|confirmed)\\b`,
+      `\\b(?:your|the) (?:booking|appointment|visit|slot|day)(?:${A}s| is| has been)\\s+(?:now\\s+|all\\s+)*(?:booked|confirmed|locked in|scheduled|arranged)\\b`,
+      `\\b(?:that|it|this|everything)(?:${A}s| is)\\s+(?:all\\s+|now\\s+)*(?:confirmed|locked in|in the diary)\\b`,
+      `\\bconfirmed for\\b`,
+      `\\bsee you (?:then|on the day|tomorrow|next week|(?:on )?${WEEKDAY}|on the \\d{1,2}(?:st|nd|rd|th))\\b`,
+    ].join('|'),
+    'gi',
+  ),
+  // "your deposit has gone through", "payment received", "you've paid", "thanks for your payment".
+  payment: new RegExp(
+    [
+      `\\b(?:deposit|payment|money)(?:${A}s| has)\\s+(?:now\\s+|just\\s+|already\\s+|all\\s+)*(?:gone through|come through|been (?:received|taken|paid|processed|made|cleared)|cleared|landed|arrived)\\b`,
+      // "the deposit is through the link" says how it is paid, not that it was.
+      `\\b(?:deposit|payment|money) (?:is|was)\\s+(?:now\\s+|just\\s+|already\\s+|all\\s+)*(?:received|cleared|through)\\b(?!\\s+(?:the|your|a|on|by|via)\\b)`,
+      `\\b(?:deposit|payment)\\s+(?:received|taken|cleared)\\b`,
+      `\\b(?:deposit|payment|money)\\s+(?:just\\s+|already\\s+)*(?:went|came) through\\b`,
+      `\\b(?:we${A}ve|we have|we)\\s+(?:now\\s+|just\\s+|already\\s+)*(?:received|got|had|taken)\\s+(?:your|the)\\s+(?:deposit|payment|money)\\b`,
+      `\\byou(?:${A}ve| have)?\\s+(?:now\\s+|just\\s+|already\\s+)*paid\\b${PAID_FOR_JOB}`,
+      `\\b(?:that|it|everything)(?:${A}s| is)\\s+(?:all\\s+|now\\s+)*paid\\b${PAID_FOR_JOB}`,
+      `\\b(?:the|your|this|our) (?:deposit|quote|job|balance|payment)(?:${A}s| is| was| has been)\\s+(?:now\\s+|already\\s+|all\\s+)*paid\\b${PAID_FOR_JOB}`,
+      `\\bthank(?:s| you) for (?:your |the )?(?:payment|deposit)\\b`,
+      `\\bthank(?:s| you) for paying\\b${PAID_FOR_JOB}`,
+    ].join('|'),
+    'gi',
+  ),
+  // "you've accepted the quote", "that's all agreed", "it's a deal".
+  acceptance: new RegExp(
+    [
+      `\\byou(?:${A}ve| have)?\\s+(?:now\\s+|already\\s+|just\\s+)*accepted\\b`,
+      `\\b(?:the|your) (?:quote|price)(?:${A}s| is| has been)\\s+(?:now\\s+|all\\s+)*(?:accepted|agreed)\\b`,
+      `\\b(?:that|it|everything)(?:${A}s| is)\\s+(?:all\\s+|now\\s+)*agreed\\b`,
+      `\\bwe${A}re (?:all )?agreed\\b`,
+      `\\b(?:it|that)${A}s a deal\\b`,
+      `\\b(?:we${A}ve got|we have) a deal\\b`,
+      `\\bdeal(?:${A}s| is) done\\b`,
+    ].join('|'),
+    'gi',
+  ),
+  // "your refund has gone through", "we've refunded you".
+  refund: new RegExp(
+    [
+      `\\brefund\\s+(?:just\\s+|already\\s+)*(?:went|came) through\\b`,
+      `\\brefund(?:${A}s| has| is| was)\\s+(?:now\\s+|just\\s+|already\\s+)*(?:gone through|come through|through|been (?:processed|issued|sent|paid|made)|processed|issued|on its way)\\b`,
+      `\\bwe(?:${A}ve| have)?\\s+(?:now\\s+|just\\s+|already\\s+)*refunded\\b`,
+    ].join('|'),
+    'gi',
+  ),
+};
+
+/**
+ * What happens next, not what has happened: "once you've paid the deposit, you're booked in",
+ * "when you pick a day on the link it's booked". A marker earlier in the sentence makes the claim
+ * the next step it is.
+ */
+const RE_NEXT_STEP =
+  /^\s*(?:once|when|whenever|after|if|as soon as|until|till|before)\b[^,;:!?—–]*(?:,[^,;:!?—–]*)?$|\b(?:once|when|whenever|after|if|as soon as|until|till|before)\s*$/i;
+/** The same, said after the claim in its own clause: "you're booked in once you've paid the deposit". */
+const RE_CONDITION_AFTER = /^\s*(?:in\s+)?(?:once|when|whenever|as soon as|after|if)\b/i;
+
+const RE_EVENT_CONDITION =
+  /^\s*(?:in\s+)?(?:once|when|whenever|after|if|as soon as|until|till|before)\s+(?:you(?:['’]ve| have)?\s+(?:paid|pay|accepted|accept|picked|pick|choose|chosen|selected|select)|(?:payment|deposit)\s+(?:clears|cleared|arrives|arrived)|(?:we|the system)\s+(?:receive|receives|received|confirm|confirms|confirmed))\b/i;
+const RE_DIRECT_CONDITION =
+  /\b(?:once|when|whenever|after|if|as soon as|until|till|before)\s*(?:(?:your|the)\s*)?$/i;
+
+/**
+ * Every booking, payment, acceptance or refund a reply says has happened, in order. A question asks
+ * rather than claims ("You've paid the deposit?"), and a next step names what is still to come.
+ */
+export function stateClaimsIn(text: string): StateClaim[] {
+  const out: { at: number; claim: StateClaim }[] = [];
+  let offset = 0;
+  for (const sentence of sentencesOf(text)) {
+    const start = text.indexOf(sentence, offset);
+    offset = start < 0 ? offset : start + sentence.length;
+    for (const kind of Object.keys(CLAIMS) as StateClaimKind[])
+      for (const match of sentence.matchAll(CLAIMS[kind])) {
+        const before = sentence.slice(0, match.index);
+        const after = sentence.slice(match.index + match[0].length);
+        if (/\b(?:no|not|never)\s+(?:(?:the|your|any|a)\s+)?$/i.test(before)) continue;
+        const prefix = before
+          .split(
+            /;|:|—|–|\b(?:but|however|so|yet|therefore|though|although|because)\b|,?\s+(?:and|or|nor)\s+(?=(?:your|the|you|we|it|that|this)\b)/i,
+          )
+          .at(-1)!;
+        if (
+          RE_NEXT_STEP.test(prefix) &&
+          (RE_DIRECT_CONDITION.test(prefix) || RE_EVENT_CONDITION.test(prefix.split(',')[0]!))
+        )
+          continue;
+        if (
+          after
+            .split(/[,;:—–]|\b(?:and|or|nor|but|however|so|yet|therefore|though|although|because)\b/i)[0]!
+            .trim()
+            .endsWith('?')
+        )
+          continue;
+        const conditionAfter = after.replace(
+          /^(?:\s+(?:online|by (?:card|bank transfer)|(?:on|through) (?:the|your) link))+/i,
+          '',
+        );
+        if (RE_CONDITION_AFTER.test(conditionAfter) && RE_EVENT_CONDITION.test(conditionAfter)) continue;
+        out.push({ at: (start < 0 ? 0 : start) + match.index, claim: { kind, words: match[0] } });
+      }
+  }
+  return out.sort((a, b) => a.at - b.at).map((o) => o.claim);
+}
+
+/**
+ * The first claim the case's standing does not support: a booking or a payment only once it is
+ * booked, an acceptance only once its quote is accepted, a refund never. Null when there is none.
+ */
+export function unsupportedStateClaim(text: string, standing: CaseStanding): StateClaim | null {
+  return (
+    stateClaimsIn(text).find((claim) =>
+      claim.kind === 'acceptance' ? !standing.accepted : claim.kind === 'refund' ? true : !standing.booked,
+    ) ?? null
+  );
+}
+
+const RE_GUARANTEE = /\b(?:guarantee[sd]?|guaranteeing|promise[sd]?|promising)\b/gi;
+
+/**
+ * A promise declined, read at the end of the clause before the word: "we can't promise", "we can't
+ * make any promises", "there's no guarantee", "it's not 100% guaranteed", "nothing's guaranteed".
+ */
+const RE_DECLINED = new RegExp(
+  `\\b(?:can${A}?t|cannot|can not|won${A}?t|will not|wouldn${A}?t|would not|couldn${A}?t|could not|don${A}?t|do not|didn${A}?t|never|no|not|nothing(?:${A}s| is)?|without|hard to|impossible to)(?:\\s+(?:make|give|offer|any|a|an|really|fully|honestly|be|absolutely|totally|ever|firm|definitely|always|exactly|100%|100 per ?cent|one hundred per ?cent))*\\s*$`,
+  'i',
+);
+
+/**
+ * The first guarantee or promise a reply makes for the business, or null. Words that decline one
+ * pass ("We can't promise anything until we've seen it"), and so does "as promised", which keeps
+ * one rather than making it. A guarantee is Ben's to sign (ruling 140), so `send_message` lets one
+ * through only in the approved entry's cited wording; remaining wording is checked here (ruling 267).
+ */
+export function guaranteeIn(text: string): string | null {
+  for (const sentence of sentencesOf(text))
+    for (const match of sentence.matchAll(RE_GUARANTEE)) {
+      const clause = sentence
+        .slice(0, match.index)
+        .split(/[,;:!?—–]|\s-\s|\b(?:and|but|or|so|though|although)\b/i)
+        .at(-1)!;
+      if (RE_DECLINED.test(clause)) continue;
+      if (/\bas\s*$/i.test(clause) && /^promised$/i.test(match[0])) continue;
+      return match[0];
+    }
+  return null;
+}
+
+const SMALL =
+  '(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)';
+const COUNT = `(?:a|an|a couple of|couple of|a few|few|several|${SMALL}(?:[\\s-]${SMALL})?)`;
+const MONEY_UNIT = '(?:quid|pounds?|squid|nicker|bucks)';
+
+/** A number said in words with a money word: "a hundred quid", "fifty pounds", "eighty odd quid", "a few quid". */
+const RE_WORDS_WITH_UNIT = new RegExp(
+  `\\b${COUNT}(?:[\\s-]+(?:and[\\s-]+)?(?:${SMALL}|hundred|thousand|odd|ish|or so))*[\\s-]+${MONEY_UNIT}\\b`,
+  'gi',
+);
+
+/** Hundreds and thousands said as a sum: "a couple of hundred", "a hundred and twenty". */
+const RE_HUNDREDS = new RegExp(
+  `\\b(?:${COUNT}\\s+(?:hundred|thousand)(?:\\s+and\\s+(?:a\\s+)?(?:half|${SMALL}(?:[\\s-]${SMALL})?))?|hundred\\s+and\\s+(?:a\\s+)?(?:half|${SMALL}(?:[\\s-]${SMALL})?))\\b`,
+  'gi',
+);
+/** What follows a hundred that is not money: "one hundred percent", "a hundred times", "a couple of hundred metres". */
+const RE_NOT_MONEY_AFTER =
+  /^\s*(?:%|percent\b|per\s?cent\b|times\b|of\b|years?\b|months?\b|weeks?\b|days?\b|hours?\b|minutes?\b|metres?\b|meters?\b|mm\b|cm\b|millimetres?\b|miles?\b|yards?\b|feet\b|foot\b|square\b|sq\b|people\b|customers\b|jobs\b|homes\b|reviews\b|screws\b|nails\b|tiles\b|bricks\b)/i;
+
+/** "a grand", "two grand", "a couple of grand": money, unless "grand" is the adjective ("a grand job"). */
+const RE_GRAND = new RegExp(`\\b(?:${COUNT}|half a)\\s+grand\\b`, 'gi');
+/** What follows a sum of grand: nothing, punctuation, or a word that is not the noun "grand" would describe. */
+const RE_AFTER_GRAND =
+  /^\s*(?:$|[.,;:!?)]|(?:to|for|or|and|at|on|plus|odd|ish|maybe|probably|tops|max|if|but|so|then|depending|roughly|all|in|by|with|mate|quid)\b)/i;
+
+/** Money slang after a word that frames a sum: "under a ton", "about a monkey", "it'll be a pony", "a score". */
+const RE_SLANG = new RegExp(
+  `\\b(?:about|around|roughly|under|over|less than|more than|no more than|up to|just|only|maybe|probably|likely|be|cost|costs|costing|charge|set you back|come to|knock off|like|than|ballpark|(?:it|that)${A}s)\\s+(?:a\\s+)?(?:ton|monkey|pony|score)\\b`,
+  'gi',
+);
+const RE_SLANG_NOT_MONEY_AFTER = /^\s*(?:of|out|for|from|on)\b/i;
+
+/** Hints at what the job will cost, with no figure: "won't cost much", "cheap job", "won't break the bank". */
+const RE_PRICE_HINT = new RegExp(
+  [
+    `\\b(?:fiver|tenner)s?\\b`,
+    `\\bcheap(?:ly|ish)?\\b`,
+    `\\binexpensive\\b`,
+    `\\b(?:won${A}?t|will not|wouldn${A}?t|would not|shouldn${A}?t|should not|doesn${A}?t|does not|don${A}?t|do not|not going to|not)\\s+cost\\s+(?:you\\s+)?(?:much|a lot|a fortune|the earth|loads|an arm and a leg|that much|too much|very much|a packet|a bomb|a penny|a great deal)\\b`,
+    `\\b(?:won${A}?t|will not|wouldn${A}?t|would not|shouldn${A}?t|should not|not going to)\\s+be\\s+(?:that\\s+|too\\s+|very\\s+|overly\\s+|hugely\\s+|massively\\s+)?(?:expensive|pricey|dear|costly|much)\\b`,
+    `\\b(?:isn${A}?t|is not|it${A}s not|that${A}s not|not)\\s+(?:that\\s+|too\\s+|very\\s+|overly\\s+|hugely\\s+)?(?:expensive|pricey|dear|costly)\\b`,
+    `\\b(?:not|isn${A}?t|is not|won${A}?t be|shouldn${A}?t be|wouldn${A}?t be)\\s+(?:a lot of|much|loads of|big|serious)\\s+money\\b`,
+    `\\b(?:won${A}?t|will not|shouldn${A}?t|should not|wouldn${A}?t|would not|doesn${A}?t|does not|not)\\s+break the bank\\b`,
+    `\\b(?:pennies|peanuts|next to nothing|for a song|a bargain)\\b`,
+    `\\b(?:low|small|tiny|modest|reasonable|good|fair|decent|competitive)[\\s-](?:cost|price|fee|bill|charge|rate)\\b`,
+  ].join('|'),
+  'gi',
+);
+
+/**
+ * The first price a reply says in words or hints at, or null: a number in words with a money word
+ * ("about a hundred quid"), a sum of hundreds or grand ("a couple of hundred", "two grand"), money
+ * slang ("under a ton"), or a hint at the cost ("it's usually a cheap job", "won't cost much").
+ * A figure read from the quote stays digits, which `figuresIn` reads. Not a price: "one hundred
+ * percent", "a couple of shelves", "a score out of ten", "a grand job", "it's not a big job" (its
+ * size), and the haggling line the prompt gives, "the Flex and Relax dates on your quote come in
+ * cheaper" (ruling 277: no figure and no discount, the cheaper dates named).
+ */
+export function priceInWordsIn(text: string): string | null {
+  const found: { at: number; words: string }[] = [];
+  const add = (re: RegExp, keep: (after: string) => boolean = () => true) => {
+    for (const match of text.matchAll(re)) {
+      const after = text.slice(match.index + match[0].length);
+      if (keep(after)) found.push({ at: match.index, words: match[0] });
+    }
+  };
+  add(RE_WORDS_WITH_UNIT);
+  add(RE_HUNDREDS, (after) => !RE_NOT_MONEY_AFTER.test(after));
+  add(RE_GRAND, (after) => RE_AFTER_GRAND.test(after));
+  add(RE_SLANG, (after) => !RE_SLANG_NOT_MONEY_AFTER.test(after));
+  add(RE_PRICE_HINT);
+  return found.sort((a, b) => a.at - b.at)[0]?.words ?? null;
+}

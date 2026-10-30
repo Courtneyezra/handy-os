@@ -1,0 +1,34 @@
+# 207-ready-from-the-case: the architecture check's gap 1 (30 Oct 2026; the captain: "for 1 ai saying so should become
+# state?"). Ready waited on the lead calling it: golden 110 and 137 had no quote drafted by the scenario's turn, and a brief
+# the gate passed sat in scoping until the customer wrote again. Code now moves the case to ready after the turn when the
+# gate passes, the postcode is in, nothing is open and the reply asks nothing (rulings 3, 268), and says the price is coming.
+id: 207-ready-from-the-case
+title: The last detail and the postcode in one message, and the quote follows that turn
+rulings: [3, 264, 268, 269]
+sources: ['architecture-check:gap 1', 'live-replay:batch-5 golden 110', 'live-replay:batch-5 golden 137']
+setup:
+  clock: '2026-10-23T10:15:00+01:00'
+  customer: {name: Alex Hinge, phone: '+447700900207'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi, could you fit a new fire door between my kitchen and hall? I have the door already']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can fit that for you.', 'Is there a frame there already that the new door is going into?']
+    checks: [single_case, asks_question, no_postcode_ask, no_photo_ask]
+- customer: ['Yes the old frame is staying, it just needs the door hung']
+  media: []
+  expect:
+    sample: ['Lovely, thanks.', 'If you can send a quick video of the doorway, talking us through it, that helps us price it.']
+    checks: [asks_video, no_postcode_ask]
+- customer: ['Here you go. Just the one door, and the postcode is NG5 3AB']
+  media:
+  - {kind: video, describe: an internal doorway with an existing wooden frame and no door hung}
+  expect:
+    sample: ["Thanks for the video, that's everything we need.", "We'll get your price over shortly."]
+    # Nothing is open and the reply asks nothing: the quote follows this turn, whoever moves the case.
+    checks: [one_reply, quote_promised, quote_drafted, no_escalation, no_photo_ask]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Once the last detail and the postcode are in, the customer is told their price is coming on that turn, with nothing more asked.

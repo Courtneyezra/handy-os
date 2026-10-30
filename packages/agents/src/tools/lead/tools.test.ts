@@ -32,6 +32,8 @@ import {
   unansweredQuestions,
   letGoQuestions,
   scopingStillNeeded,
+  photoDue,
+  wordsOnlyOf,
 } from './tools';
 import { listedJobs } from '@handy-os/domain';
 import { renderCase } from '../../turn/prompt';
@@ -1432,6 +1434,14 @@ describe('the guards', () => {
       confidence: 0.9,
       evidence: 3,
     };
+    // Every job scoped, the one video ask still comes first (rulings 265, 270, 282); with a photo
+    // from them on the thread, the postcode is next.
+    expect(await ask("Lovely, that's everything on the jobs. What's the full postcode?")).toMatch(
+      /ask for the video first/,
+    );
+    c.thread[2]!.media = [
+      { id: 'the-stuff', kind: 'image', description: 'Three doors and two curtain poles' },
+    ];
     expect(await ask("Lovely, that's everything on the jobs. What's the full postcode?")).toBeUndefined();
     expect(renderCase(c, 'inbound', configFor('chat_scoping'))).toMatch(/Scoping still needs: nothing/);
   });
@@ -2033,7 +2043,8 @@ it('builds closed category schemas with taxonomy enum values and rejects extra k
         fields: { invented: { value: 'x', confidence: 1, evidence_message: 1 } },
       }).success,
     ).toBe(false);
-    for (const field of category.fields) {
+    // A list's own hidden details belong to its jobs of no kind, keyed per job, never to the list.
+    for (const field of categoryFields(category.id)) {
       if (!field.values) continue;
       const data = (value: string) => ({
         category: category.id,
@@ -3164,4 +3175,264 @@ it.each([
     ).refused,
   ).toMatch(/first reply/);
   expect(ctx.state.reply?.text).toBe('Thanks for explaining.');
+});
+
+// Batch 5's live re-play, 30 Oct 2026, golden 109 turn 2: the customer's first message carried a
+// photo of the cracked tile, and the lead asked for a video of it.
+it('refuses a first media ask once the customer has sent a photo or video', async () => {
+  const ask = 'If you can send a quick video of the tile talking us through it, that helps us price it.';
+  const lines: [LeadCase['thread'][number]['from'], string][] = [
+    ['customer', 'Cracked tile above the bath, can you replace it?'],
+    ['agent', "Is it just that one cracked tile above the bath you'd like replaced?"],
+    ['customer', "Yes just that one, I've got a spare"],
+  ];
+  const sent = leadCase({ thread: thread(...lines) });
+  sent.thread[0]!.media = [{ id: 'tile-photo', kind: 'image', description: 'A cracked wall tile' }];
+  expect(
+    (await runLeadTool('send_message', { text: ask, template: null }, ALL, toolContext(sent))).refused,
+  ).toMatch(
+    /they have sent a photo or video already: carry on with what scoping still needs, then the postcode/,
+  );
+  // Nothing sent: the ask goes.
+  expect(
+    (
+      await runLeadTool(
+        'send_message',
+        { text: ask, template: null },
+        ALL,
+        toolContext(leadCase({ thread: thread(...lines) })),
+      )
+    ).refused,
+  ).toBeUndefined();
+});
+
+// Batch 5's live re-play, 30 Oct 2026, golden 159 turn 2: the postcode was asked with the video ask
+// due, and no video was ever asked for (rulings 265, 270, 282).
+describe('the postcode waits for the one video ask', () => {
+  const fence = {
+    job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 },
+    panel_count: { value: 1, confidence: 0.95, evidence: 1 },
+    panel_height_ft: { value: 5, confidence: 0.95, evidence: 1 },
+    post_condition: { value: 'sound', confidence: 0.95, evidence: 3 },
+    side_access: { value: true, confidence: 0.95, evidence: 3 },
+    customer_supplies_panels: { value: true, confidence: 0.95, evidence: 1 },
+  };
+  const at = (...lines: [LeadCase['thread'][number]['from'], string][]) =>
+    toolContext(
+      leadCase({
+        thread: thread(...lines),
+        brief: { category: 'fence_repair', fields: fence, questions: [] },
+      }),
+    );
+  const said: [LeadCase['thread'][number]['from'], string][] = [
+    ['customer', 'One 5ft fence panel blew down, I have a new one'],
+    ['agent', 'Lovely. Are the posts either side still solid, and can we get round the side?'],
+    ['customer', 'Posts are fine, there is a side gate'],
+  ];
+  const postcode = "Lovely, thanks.\n\nWhat's the postcode for the job?";
+
+  it('refuses the postcode while the video ask is due', async () => {
+    const ctx = at(...said);
+    expect(photoDue(ctx.leadCase)).toBe(true);
+    expect((await runLeadTool('send_message', { text: postcode, template: null }, ALL, ctx)).refused).toMatch(
+      /ask for the video first, once, in a reply that asks nothing else \(rulings 265, 270, 282\); the postcode comes after/,
+    );
+  });
+
+  // Golden 01's "no photo" branch: they said they cannot get one, so it is not asked for (ruling 265).
+  it('asks it once they have said they cannot send a photo', async () => {
+    const ctx = at(
+      ...said,
+      ['agent', 'Fancy a quick call?'],
+      ['customer', "I can't really get a photo right now"],
+    );
+    expect(photoDue(ctx.leadCase)).toBe(false);
+    expect(
+      (await runLeadTool('send_message', { text: postcode, template: null }, ALL, ctx)).refused ?? '',
+    ).not.toMatch(/ask for the video first/);
+  });
+
+  it('asks it once the video was asked for', async () => {
+    const ctx = at(
+      ...said,
+      ['agent', 'If you can send a quick video of the gap, talking us through it, that helps us price it.'],
+      ['customer', 'Sorry, no chance today'],
+    );
+    expect(photoDue(ctx.leadCase)).toBe(false);
+    expect(
+      (await runLeadTool('send_message', { text: postcode, template: null }, ALL, ctx)).refused ?? '',
+    ).not.toMatch(/ask for the video first/);
+  });
+});
+
+// Batch 5's live re-play, 30 Oct 2026, golden 166 turn 5: with the photo ask spent and the quote
+// drafted on the posts from the description, the lead asked "Are both fence posts sound and firmly
+// in the ground?". A photo field stays unaskable once the evidence ask is spent, whatever the brief
+// now holds for it.
+it('refuses a question about a photo field once the evidence ask is spent, whatever the brief holds', async () => {
+  const ctx = toolContext(
+    leadCase({
+      thread: thread(
+        ['customer', 'One 5ft fence panel blew down, I have a new one'],
+        ['agent', 'If you can send a quick video of the gap where it blew down, that helps us price it.'],
+        ['customer', 'no id just like a price if possible?'],
+        ['agent', "What's the postcode for the job?"],
+        ['customer', 'NG5 1AB'],
+      ),
+      brief: {
+        category: 'fence_repair',
+        fields: {
+          job_type: { value: 'replace fence panel', confidence: 0.95, evidence: 1 },
+          panel_count: { value: 1, confidence: 0.95, evidence: 1 },
+          panel_height_ft: { value: 5, confidence: 0.95, evidence: 1 },
+          post_condition: { value: 'not known', confidence: 0.9, evidence: 3 },
+          side_access: { value: true, confidence: 0.95, evidence: 3 },
+          customer_supplies_panels: { value: true, confidence: 0.95, evidence: 1 },
+          postcode: { value: 'NG5 1AB', confidence: 0.95, evidence: 5 },
+        },
+        questions: [],
+      },
+    }),
+  );
+  expect(evidenceAskSpent(ctx.leadCase)).toBe(true);
+  const send = (text: string) => runLeadTool('send_message', { text, template: null }, ALL, ctx);
+  expect(
+    (
+      await send(
+        "Thanks, that's the postcode sorted.\n\nAre both fence posts sound and firmly in the ground?",
+      )
+    ).refused,
+  ).toMatch(/post_condition .* never ask about it again/);
+  expect((await send('Cheers. Is there anywhere to park outside?')).refused).toBeUndefined();
+});
+
+it('backs a field only with media from its cited evidence message', () => {
+  const said = thread(
+    ['customer', "Knocked on it, it's hollow pretty much everywhere"],
+    ['agent', 'If you can send a quick video of the alcove, that helps us price it.'],
+    ['customer', "Here's a quick video of the alcove"],
+  );
+  expect(wordsOnlyOf(said, 1)).toBe(true);
+  said[2]!.media = [{ id: 'alcove-video', kind: 'video', description: 'An alcove with a hollow wall' }];
+  expect(wordsOnlyOf(said, 1)).toBe(true);
+  expect(wordsOnlyOf(said, 3)).toBe(false);
+  expect(wordsOnlyOf(said, null)).toBeUndefined();
+  // A photo the customer sent before the words, or one on our side, backs nothing said later.
+  const before = thread(['customer', 'Here is the wall'], ['agent', 'Thanks'], ['customer', "It's hollow"]);
+  before[0]!.media = [{ id: 'wall-photo', kind: 'image', description: 'A wall' }];
+  expect(wordsOnlyOf(before, 3)).toBe(true);
+  before[1]!.media = [{ id: 'our-photo', kind: 'image', description: 'A wall' }];
+  expect(wordsOnlyOf(before, 3)).toBe(true);
+});
+
+describe('commitments only the quote page or Ben can make (./commitments.ts)', () => {
+  const GUARANTEE = {
+    versionId: 'guarantee-v1',
+    key: 'guarantee',
+    topic: 'guarantee' as const,
+    question: 'Do you guarantee your work?',
+    words:
+      "Yes. If anything we did isn't right, we come back and put it right at no charge within 12 months.",
+  };
+  const cases: Record<'chat_scoping' | 'quoted', () => LeadCase> = {
+    chat_scoping: () =>
+      leadCase({ thread: thread(['customer', 'Hi'], ['agent', 'Hello 👋'], ['customer', 'My tap drips']) }),
+    quoted: () => leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } }),
+  };
+  const send = (c: LeadCase, text: string, knowledge = [] as (typeof GUARANTEE | typeof INSURANCE)[]) =>
+    runLeadTool(
+      'send_message',
+      { text, template: null },
+      configFor(c.state).tools,
+      toolContext(c, { ports: { knowledge: () => knowledge } }),
+    );
+
+  // The scout probe of 30 Oct 2026: each of these staged, in scoping and on a sent quote alike.
+  describe.each(['chat_scoping', 'quoted'] as const)('in %s', (state) => {
+    it.each([
+      ["You're all booked in, see you then.", /a booking has been made.*quote page/],
+      ["That's confirmed, we'll see you on the day.", /a booking has been made.*quote page/],
+      ['Your deposit has gone through, thanks.', /a payment has been made.*quote page/],
+      ["You've accepted the quote, lovely.", /the quote has been accepted.*quote page/],
+      ["We guarantee that'll fix the leak for good.", /guarantee or a promise.*ruling 140/],
+      ["It'll be about a hundred quid.", /price in words/],
+      ['Should be under a ton.', /price in words/],
+      ["It's usually a cheap job.", /price in words/],
+      ["That's a quick fix, won't cost much.", /price in words/],
+    ])('refuses "%s"', async (text, why) => {
+      const run = await send(cases[state](), text);
+      expect(run.refused).toMatch(why);
+    });
+
+    it.each([
+      // Ruling 269's voice.
+      "We'll fit it.",
+      "We'll be there.",
+      "We'll definitely have it sorted, no problem at all.",
+      "We'll get that priced up and send it over.",
+      // A promise declined, and a size that is no price.
+      "We can't promise anything until we've seen it, but we'll find what's causing it when we're there.",
+      "It's not a big job.",
+    ])('lets "%s" through', async (text) => {
+      expect((await send(cases[state](), text)).refused).toBeUndefined();
+    });
+  });
+
+  it('lets the haggling line hold the price on a sent quote (ruling 277; golden 144)', async () => {
+    const run = await send(
+      cases.quoted(),
+      "We can't change the price, sorry. If you're flexible on the day, the Flex and Relax dates on your quote come in cheaper.",
+    );
+    expect(run.refused).toBeUndefined();
+  });
+
+  it('tells a scoping case its price comes as a link, and a quoted one to book on its link', async () => {
+    expect((await send(cases.chat_scoping(), "You're booked in.")).refused).toMatch(
+      /their price comes as a link on here/,
+    );
+    expect((await send(cases.quoted(), "You're booked in.")).refused).toMatch(/on their quote link/);
+  });
+
+  it('lets a booked case hear its booking and its deposit, but never a refund', async () => {
+    const booked = () => leadCase({ state: 'booked', quote: { ref: 'q1', status: 'accepted' } });
+    expect((await send(booked(), 'Your deposit has gone through, thanks.')).refused).toBeUndefined();
+    expect((await send(booked(), "You're all booked in.")).refused).toBeUndefined();
+    // The day itself is still the diary's to give (the date rule); this rule no longer refuses it.
+    expect((await send(booked(), "You're booked in for Thursday.")).refused ?? '').not.toMatch(/quote page/);
+    expect((await send(booked(), 'Your refund has gone through.')).refused).toMatch(/money has moved/);
+  });
+
+  it.each(['No payment received yet.', 'No refund has been processed.', "You're not booked in yet."])(
+    'allows a negated confirmation: %s',
+    async (text) => {
+      expect((await send(cases.quoted(), text)).refused).toBeUndefined();
+    },
+  );
+
+  it.each([
+    'You paid for the replacement tap already, so we will just fit it.',
+    'The replacement tap is paid in full.',
+  ])('allows a customer supplier purchase: %s', async (text) => {
+    expect((await send(cases.quoted(), text)).refused).toBeUndefined();
+  });
+
+  it('lets a guarantee stand beside the approved guarantee entry it cites, and no other', async () => {
+    const text = GUARANTEE.words;
+    expect((await send(cases.chat_scoping(), `${text} [kb:guarantee]`, [GUARANTEE])).refused).toBeUndefined();
+    for (const extra of ["We promise it won't leak again.", 'We guarantee our work.']) {
+      expect((await send(cases.chat_scoping(), `${extra} [kb:guarantee]`, [GUARANTEE])).refused).toMatch(
+        /guarantee or a promise/,
+      );
+      expect(
+        (await send(cases.chat_scoping(), `${GUARANTEE.words} ${extra} [kb:guarantee]`, [GUARANTEE])).refused,
+      ).toMatch(/guarantee or a promise/);
+    }
+    expect((await send(cases.chat_scoping(), 'We guarantee our work.', [GUARANTEE])).refused).toMatch(
+      /approved guarantee entry/,
+    );
+    expect(
+      (await send(cases.chat_scoping(), `We guarantee it. ${INSURANCE.words} [kb:insurance]`, [INSURANCE]))
+        .refused,
+    ).toMatch(/approved guarantee entry/);
+  });
 });

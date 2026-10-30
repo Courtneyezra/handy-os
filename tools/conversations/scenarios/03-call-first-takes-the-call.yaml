@@ -28,7 +28,7 @@ turns:
     # critical on emergency and safety turns only.
     checks: [call_placed, no_photo_ask, no_quote_promise]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"Ben will"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. The call is offered once the jobs are described (several jobs, ruling 270), before any photo ask, and a yes rings now.
 # Replies to the standing offer that word rules misread (the captain, 26 Oct 2026): only a stated time or a
 # real deferral in the consenting sentence holds the ring back, and job information alone is no answer.

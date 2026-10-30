@@ -1031,7 +1031,8 @@ including its variables, retain their punctuation.
   `customer_asked_to_resume`, and that message is answered as normal; anything else leaves the stop,
   and nothing more is sent (ruling 277). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
-  confidence score. An unsure stop on WhatsApp changes no consent and raises no Ben item: the desk
+  confidence score. An unsure stop that requests erasure goes to Ben for review without changing
+  consent. Other unsure stops on WhatsApp change no consent and raise no Ben item: the desk
   asks "Just to check, did you mean to stop all messages from us?" as its only question, deferring
   other questions and media requests. An unavailable-media notice can accompany it. A bare yes
   confirms the stop only after the confirmation reply was successfully sent; a failed or refused
@@ -1059,7 +1060,10 @@ including its variables, retain their punctuation.
 - A complaint gets the fixed complaint line, including on complaint follow-ups. No remedy is promised in the desk's words. The rest of the conversation continues (ruling 247).
 - A discount ask gets a polite fixed reply holding the price and pointing to the cheaper Flex and
   Relax date options on the quote, with no invented figure or discount and no hold for Ben
-  (ruling 277). Payment terms, including instalments, payment plans and deposits, still go to Ben.
+  (ruling 277). If that turn answers the last outbound message's figure written by Ben or the
+  handyman themselves, it goes to Ben silently for repricing instead; an approved desk draft
+  does not count as their own offer. Payment terms, including instalments, payment plans and
+  deposits, still go to Ben.
 - Business questions use only approved knowledge-base words. When no approved answer exists, the
   desk says it does not have that detail to hand, promises no later reply, and offers a quick call
   only if one is still due under the call policy below. Scoping continues without a hold; the

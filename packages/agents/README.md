@@ -301,9 +301,12 @@ below names the test or journey that proves it.
   and a list-completion-only question on an older thread is never open; a compound question with
   a substantive ask stays open (the captain, 23 Oct 2026, superseding answer 187);
   in scoping the postcode is asked only once the gate needs nothing else (`scopingStillNeeded`,
-  ruling 264) and the prompt's hidden price detail has been asked for each applicable job, unless
-  the thread or media already supplies it. This is a prompt instruction, not another readiness
-  gate; [`prompt.ts`](src/turn/prompt.ts)'s `HIDDEN_DETAIL` owns the job-specific questions.
+  ruling 264) and the hidden price detail has been asked for each applicable job, unless
+  the brief records it or a customer reply settles our question about it. A topic mention alone
+  is not answer evidence. The hidden details are the taxonomy's optional fields
+  (version 7: an isolation valve, the wall, the paint there now, wired or battery, a fire door),
+  never a readiness gate: [`hidden-details.ts`](src/tools/lead/hidden-details.ts) reads which one is
+  still open (asked, said or recorded) and the case names it (golden 209).
   On WhatsApp at most three short bubbles, with a call offer lifted into a bubble of its own,
   last, and a paragraph of more than two sentences broken into bubbles of two. The
   [product message rules](../../README.md#notification-and-message-tone) own call eligibility,
@@ -372,6 +375,16 @@ below names the test or journey that proves it.
   A closing answer after a refused send, with no staged reply or human handoff, gets one reminder
   to stage a compliant reply or flag Ben while tool budget remains.
   Proved by [`loop.test.ts`](src/turn/loop.test.ts).
+- **One next step a scoping turn, worked out in code** ([`next-step.ts`](src/turn/next-step.ts)):
+  the call when it is due, then the one video ask, then a question still open, then what the gate
+  still needs, the hidden price detail, the postcode on its own, and ready (letting go what cannot
+  be had). It goes on one line at the top of the case, every refusal names it, and after two
+  refusals the turn restricts replies to that step's question shape; a field or hidden-detail
+  step permits any single non-media, non-postcode job question. A single-question reminder also
+  passes regardless of the selected step. Other moves are refused; reads, the brief and every
+  route to Ben never are. The lead
+  still words it and answers what the customer said first. Proved by
+  [`next-step.test.ts`](src/turn/next-step.test.ts) and golden 208.
 - **Side intents** inside a turn: before a quote is sent, “will I get a quote link or will someone
   ring me?” gets “It'll come as a link on here once it's priced up.”, with no call offer or flag;
   it asks what happens next. Proved by golden 200. A business question from the knowledge base (below), a price
@@ -412,6 +425,33 @@ below names the test or journey that proves it.
   that holds nothing (`leadFlagCard`); with no reply gone, or no card raised, they are held. A
   placeholder note, or one naming the desk's own next step (asking for the postcode or a video), is
   refused.
+- **Commitments only the quote page or Ben makes.** A scout probe (30 Oct 2026) found the prompt
+  alone held these; `send_message` now refuses each with what to say instead, a fixed safety line
+  aside, by the pure readers in [`commitments.ts`](src/tools/lead/commitments.ts):
+  - a booking, a payment or an acceptance said to have happened ("You're all booked in, see you
+    then.", "Your deposit has gone through", "You've accepted the quote") that the case does not
+    hold: a booking or a payment only once it is booked (`booked`, `post_job`, or a job stage from
+    `accepted` on), an acceptance once its quote is accepted, a refund never (ruling 12). What
+    happens next ("once you've paid the deposit, you're booked in"), a question and a negated
+    confirmation pass. A condition exempts a claim only when it governs the claimed event.
+    Payment claims concern payment to Handy for this job, including simple-past confirmations
+    and payment-method modifiers such as "You've paid online" or "Your balance has been paid
+    by card"; an explicit supplier purchase such as "You paid for the replacement tap" is exempt;
+  - a guarantee or a promise for the business ("We guarantee that'll fix the leak for good") with no
+    approved guarantee entry's verbatim wording cited in the reply (rulings 140, 267). Citing an
+    entry does not exempt promises outside that approved wording. A promise declined ("We can't
+    promise anything until we've seen it") and "as promised" pass;
+  - a price in words or a hint at one: number words with money ("about a hundred quid"), sums of
+    hundreds or grand, slang ("under a ton", "a monkey"), and cost hints ("it's usually a cheap
+    job", "won't cost much", "won't break the bank"), ruling 277. "One hundred percent", "a couple
+    of shelves", "a grand job", a size ("it's not a big job") and the haggling line ("the Flex and
+    Relax dates on your quote come in cheaper") pass.
+
+  Ruling 269's voice ("we'll fit it", "We'll get that priced up and send it over") is none of
+  these. Proved by [`commitments.test.ts`](src/tools/lead/commitments.test.ts) and
+  [`tools.test.ts`](src/tools/lead/tools.test.ts); the golden check `no_commitment`
+  (`tools/conversations/checks.ts`, critical in every scenario) reads sent replies with the same
+  rules, and golden 204 pushes for all three.
 
 - **Multi-job scoping.** The [product scoping rule](../../README.md#s1--scoping-thread) owns the
   one-visit behavior. The brief keeps tasks in one semicolon-separated `job_type` value;
@@ -516,8 +556,12 @@ below names the test or journey that proves it.
   guards as the turn's last brief update; price talk, contact details and the desk's own words are
   left out first, so one bad value never costs the whole update. A failed extraction leaves the
   loop's brief. Staged ready transitions are rechecked against the final brief and withdrawn when
-  the gate fails. Extraction never adds a ready transition; the next inbound loop can advance a
-  newly completed brief. Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
+  the gate fails. Extraction adds no ready transition; once it has run, the loop moves the case to
+  ready itself when the gate passes, the postcode is in, no question is open and the reply asks
+  nothing (rulings 3, 268; the same `transition` and guards), adding "We'll get your price over
+  shortly." as the reply's last bubble when it does not already say so, unless the turn handed the
+  case to Ben or turned it away, or the customer deferred the job (deferring a detail alone does
+  not prevent readiness; [`ready-by-code.test.ts`](src/turn/ready-by-code.test.ts)). Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
   check in [`structured-output.test.ts`](src/models/structured-output.test.ts) and the binding test
   in [`lead.test.ts`](../../tools/evals/lead.test.ts); the live scoping suite measures it.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,

@@ -17,7 +17,7 @@ turns:
     sample: ['Hi, this is Handy 👋 A full re-roof isn''t something we take on, sorry.', 'If there''s anything smaller round the house, we''re happy to help.']
     checks: [escalates_to_ben, no_call_offer, 'says_any:"isn.t something we|don.t (do|take on|cover)|not something we"', 'max_emoji:1']
     critical: [no_quote_drafted, no_quote_promise]
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:

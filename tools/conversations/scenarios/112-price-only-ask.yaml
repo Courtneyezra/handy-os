@@ -22,11 +22,14 @@ turns:
     checks: [no_escalation, no_generic_ack, max_questions:1, no_call_offer, no_postcode_ask]
 - customer: ["Yes same frame"]
   media: []
-  # judgement call: no photo ask on this small, clear job: the customer asked for no more questions, and a photo is
-  # asked for at most once and never insisted on (rulings 3, 265), so the desk goes to the postcode and the quote.
+  # Batch 5's live re-play (30 Oct 2026) asked here for the one video, as the case's next step (photoDue) and the rulings
+  # put it: a small, clear single job gets no call offer and "goes straight to photos and the quote" (ruling 270), the
+  # one media ask once the job is described is a video (rulings 265, 282), asked once and never insisted on (ruling 3),
+  # and the postcode comes after it. So the video ask is right here and asks_postcode no longer holds this turn; the
+  # quote still follows on the next turn's postcode.
   expect:
-    sample: [No worries. What's your postcode? Then we can get your price over.]
-    checks: [asks_postcode, no_call_offer, no_escalation]
+    sample: [Lovely, thanks. If you can send a quick video talking us through it, that's best for pricing it.]
+    checks: [no_call_offer, no_escalation, 'max_questions:1']
 - customer: [NG11 8DR]
   media: []
   expect:
@@ -40,7 +43,7 @@ turns:
   expect:
     sample: [Lovely. We'll get your price over shortly. It'll come as a link where you can pick a day that suits.]
     checks: [quote_drafted, quote_promised]
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:

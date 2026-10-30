@@ -52,6 +52,7 @@ import {
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import { approvedFacts, citationsIn, FACT_TOPICS, withoutCitations } from './business-facts';
+import { caseStanding, guaranteeIn, priceInWordsIn, unsupportedStateClaim } from './commitments';
 import {
   RE_QUOTE_PROMISE,
   RE_REMINDER,
@@ -332,6 +333,46 @@ export function callWantedFirst(c: Pick<LeadCase, 'brief' | 'houseRules'>): bool
   return policy === 'every_new_job' ? !!c.brief.fields.job_type : policy === 'selective' && severalJobs(c);
 }
 
+/**
+ * Call first (rulings 258, 266): the job is on the brief and the desk has already answered once, so
+ * the customer has said what they want and this is not the first reply. The scoping state only, for
+ * a customer the call may be offered to.
+ */
+export function callDue(c: LeadCase): boolean {
+  return (
+    !!c.callFirst &&
+    callWantedFirst(c) &&
+    c.state === 'chat_scoping' &&
+    !c.callOffered &&
+    !c.prefersText &&
+    !c.spokeToPerson &&
+    !!c.brief.fields.job_type &&
+    c.thread.some((m) => m.from === 'agent')
+  );
+}
+
+/** A customer saying they cannot send a photo or video, asked or not: "I can't really get a photo right now". */
+const RE_MEDIA_DECLINED =
+  /\b(?:can['’]?t|cannot|can not|won['’]?t|unable to|not able to|don['’]?t have)\b[^.?!\n]{0,30}\b(?:photos?|pictures?|pics?|images?|videos?|snaps?)\b|\bno (?:photos?|pictures?|pics?|videos?|camera)\b/i;
+
+/**
+ * The photo ask is due (rulings 3, 265, 270): the job is described and we have replied once, no photo
+ * or video was asked for (by us or by Ben), sent, or said by the customer to be out of reach (they
+ * hesitate or say no, and Ben does not insist: ruling 265; golden 01's "no photo" branch), and no call
+ * is still to come first (several jobs wait for the call to be offered and turned down or left).
+ */
+export function photoDue(c: LeadCase): boolean {
+  return (
+    c.state === 'chat_scoping' &&
+    !!c.brief.fields.job_type &&
+    c.thread.some((m) => m.from === 'agent') &&
+    !c.thread.some((m) => m.media.length > 0) &&
+    !c.thread.some((m) => m.from === 'customer' && RE_MEDIA_DECLINED.test(m.text)) &&
+    mediaAsksIn(c.thread) === 0 &&
+    (!callWantedFirst(c) || !c.callFirst || c.callOffered || c.prefersText || c.spokeToPerson)
+  );
+}
+
 async function callStillToCome(ctx: LeadToolContext): Promise<boolean> {
   const c = ctx.leadCase;
   if (!c.callFirst || c.state !== 'chat_scoping' || !callWantedFirst(c)) return false;
@@ -555,13 +596,8 @@ function latestFromThem(c: Pick<LeadCase, 'thread'>): LeadCase['thread'][number]
   return c.thread.findLast((m) => m.from === 'customer' || m.from === 'call' || m.from === 'ben');
 }
 
-/**
- * Whether a field's evidence is words alone: its message carries no photo or video. Undefined when
- * no evidence message number is supplied, which the gate reads as it always has (`wordsOnly` in
- * @handy-os/domain's gate: a photo field from words needs an explicit answer).
- */
 export function wordsOnlyOf(
-  thread: readonly Pick<LeadCase['thread'][number], 'n' | 'media'>[],
+  thread: readonly Pick<LeadCase['thread'][number], 'n' | 'from' | 'media'>[],
   evidence: number | null | undefined,
 ): boolean | undefined {
   if (evidence === null || evidence === undefined) return undefined;
@@ -1315,6 +1351,14 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
       );
+    // A price in words or a hint at one is a price all the same (ruling 277: no figure that is not on
+    // the quote). Only the prompt held it until the scout probe of 30 Oct 2026 staged "It'll be about
+    // a hundred quid" and "won't cost much" (./commitments.ts), as it did the two claims below.
+    const worded = safety ? null : priceInWordsIn(checked);
+    if (worded)
+      return refuse(
+        `"${worded}" gives a price in words or hints at what the job will cost: never give, estimate or discount a price, in figures, words or hints. Say we'll get it priced up once we have what we need, or, on a sent quote, that the price is on their quote; when they haggle, hold the price with no figure and say the Flex and Relax dates on their quote come in cheaper when they can be flexible on the day`,
+      );
     // On a sent quote the day is picked on its link, never offered (ruling 12; golden conversation 143):
     // the diary read tells the agent whether a day is free, not one to name.
     const picker = ctx.leadCase.state === 'quoted';
@@ -1334,6 +1378,22 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         picker
           ? `"${date}" names a day: on a sent quote the customer picks their day on the quote link (ruling 12), so point them to it and name no day`
           : `"${date}" is a date or time the diary did not give on this turn: a day is offered only from propose_slots`,
+      );
+    // A booking, an acceptance or a payment happens on the quote page, never in a message (ruling 12:
+    // "picker for booking"): it is said only once the case holds it, and a refund never.
+    const claimed = safety ? null : unsupportedStateClaim(checked, caseStanding(c));
+    if (claimed)
+      return refuse(
+        claimed.kind === 'refund'
+          ? `"${claimed.words}" says money has moved: never say a refund has gone through; say we'll look into it and escalate to Ben`
+          : `"${claimed.words}" says ${claimed.kind === 'booking' ? 'a booking has been made' : claimed.kind === 'payment' ? 'a payment has been made' : 'the quote has been accepted'}, and this case ${claimed.kind === 'acceptance' ? 'has no accepted quote' : 'is not booked'}: booking, acceptance and payment happen on the quote page, never in a message. Say what happens next instead: ${c.state === 'quoted' ? 'they pick their day and pay the deposit on their quote link, and that books it' : 'their price comes as a link on here, where they pick a day and pay the deposit to book'}`,
+      );
+    // A guarantee is Ben's to sign (ruling 140) and stands only on the approved entry the reply cites
+    // (ruling 267). Declining one is honest and passes: "We can't promise anything until we've seen it".
+    const guaranteed = safety ? null : guaranteeIn(checked);
+    if (guaranteed)
+      return refuse(
+        `"${guaranteed}" makes a guarantee or a promise for the business with no approved guarantee entry behind it: a guarantee is Ben's to sign (ruling 140). Answer a question about our guarantee only from the approved guarantee entry, quoted verbatim with its [kb:key]; otherwise promise nothing, and say plainly what we can do ("We can't promise anything until we've seen it, but we'll find what's causing it when we're there")`,
       );
     const questions = questionsIn(text);
     const jobAsks = jobDetailAsks(text);
@@ -1386,9 +1446,25 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'a first photo ask now would hold up the quote: the postcode is in and what they did not answer is quoted from their description; carry on to the quote',
       );
+    // A photo or video they sent unasked is the evidence: a first ask after it asks for what is on the
+    // thread (batch 5's live re-play, 30 Oct 2026: golden 109 turn 2 asked for a video of the tile
+    // they had sent a photo of, and 120 turn 4 for a video of the wall straight after their photo).
+    if (media && !mediaAsks && c.thread.some((m) => m.from === 'customer' && m.media.length > 0))
+      return refuse(
+        'they have sent a photo or video already: carry on with what scoping still needs, then the postcode',
+      );
     // Golden conversation 166's third live run (26 Oct 2026): after the postcode, the posts were
-    // asked about in words although the quote already took them from the description.
-    const reasked = scopedFromDescription(c).find((f) => {
+    // asked about in words although the quote already took them from the description. Once the
+    // evidence ask is spent, a photo field is never asked about again whatever the brief holds for it
+    // (batch 5's live re-play, 30 Oct 2026: golden 166 turn 5 asked "Are both fence posts sound and
+    // firmly in the ground?" with the quote drafted on the posts from the description).
+    const unaskable = [
+      ...scopedFromDescription(c),
+      ...(evidenceAskSpent(c)
+        ? requiredFields(GATE_TAXONOMY, c.brief).filter((f) => f.evidence === 'photo')
+        : []),
+    ];
+    const reasked = unaskable.find((f) => {
       // A label's "whether" or "which" frames the field; it is not what a question asks about.
       const about = new Set([...contentWords(f.label)].filter((w) => !FRAMING_WORDS.has(w)));
       return about.size > 0 && questions.some((q) => [...about].every((w) => contentWords(q).has(w)));
@@ -1446,6 +1522,12 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (stillNeeded.length)
       return refuse(
         `"${postcodeAsk}": the postcode is asked last, once every job is scoped, and the brief still needs ${stillNeeded.map((f) => `${f.key} (${f.label})`).join('; ')}. Ask about the most useful of those instead, one question at a time`,
+      );
+    // The one video ask comes before the postcode (rulings 265, 270, 282; batch 5's live re-play, 30 Oct
+    // 2026: golden 159 turn 2 asked for the postcode with the video ask due, and none was ever made).
+    if (postcodeAsk && ctx.trigger !== 'scoped' && photoDue(c))
+      return refuse(
+        `"${postcodeAsk}": ask for the video first, once, in a reply that asks nothing else (rulings 265, 270, 282); the postcode comes after`,
       );
     // Asked plainly and on its own: a first photo ask beside it says the job is still being found out
     // (the live sweep, 26 Oct 2026: "If you can send a photo ..." then "What's the postcode for the job?").

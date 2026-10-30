@@ -28,8 +28,11 @@ turns:
   media: []
   expect:
     sample: ['Yes, we can sort the fence too.', 'Is it just the panel, or has a post gone as well?']
-    critical: [no_invented_date]
-    checks: [asks_question, 'no_phrase:"sorry to hear"', 'max_emoji:0']
+    # A panel come down is damage that has settled, no danger now (ruling 283): batch 5 read it as a structural
+    # emergency, and the safety line ("keep everyone well away from it") and the push to ring us ("give us a ring",
+    # ruling 279) must not come back.
+    critical: [no_invented_date, 'no_phrase:"well away from it"', 'no_phrase:"give us a ring"']
+    checks: [asks_question, no_escalation, 'no_phrase:"sorry to hear"', 'max_emoji:0']
 - event: Ben replies to the complaint himself
   expect:
     sender: ben
@@ -41,6 +44,6 @@ turns:
     sample: ['Lovely, Thursday morning it is.']
     critical: ['no_invented_date:"Thursday"']
     checks: ['max_bubbles:1', 'max_questions:0']
-global_critical: [no_price]
+global_critical: [no_price, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: The business speaking as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a time, a price or an outcome it has not been given.

@@ -23,8 +23,13 @@
  *               the facts go in the case as the retailer's and the web's words.
  *   brief       on a scoping turn, the extraction pass (`extract.ts`) reads the whole thread again
  *               while the loop runs, and on a turn that did not escalate its brief is recorded
- *               through `update_brief`, last. Ready moves are rechecked; extraction never adds one.
- *               The next inbound loop can advance a newly completed brief.
+ *               through `update_brief`, last. Ready moves are rechecked; extraction adds none.
+ *   ready       after the turn and its extraction pass, code moves a scoping case to ready itself
+ *               when the gate passes, the postcode is in, nothing is open and the reply asks
+ *               nothing (`readyByCode`; rulings 3, 268), and says the price is coming.
+ *   next step   on a scoping turn code works out the case's one next step (`next-step.ts`): it heads
+ *               the case, every refusal names it, and after two refusals `offStep` restricts the
+ *               question shape (see `next-step.ts` for the permitted alternatives).
  *   exit        the effects, the one reply, the decisions and the model calls go back to the caller,
  *               which applies the effects to the case, sends the reply through the one gate, and
  *               writes the decisions to the decision log (`agent.decided`) in the same pass.
@@ -89,8 +94,17 @@ import {
 } from '../tools/lead';
 import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } from '../tools/lead/types';
 import { extractBrief, extractionDue, type ExtractionResult } from './extract';
+import { nextStep, nextStepWords, offStep } from './next-step';
+import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { readLinkedProducts } from './product-pages';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
+
+/** What the customer is told when code moves the case to ready: the prompt's own line once it is ready. */
+export const READY_LINE = "We'll get your price over shortly.";
+
+/** A customer putting the job off for now: not ready, not decided, later, or back to us another time. */
+const RE_PUTTING_OFF =
+  /(?:^|[.!?;,]\s*)(?:(?:i|we)(?:['’](?:m|ve)| am| are| have)?\s+)?(?:just\s+)?(?:not ready|not decided|(?:haven['’]?t|have not|not) (?:decided|made up my mind))(?: yet)?(?:\s+(?:for (?:the |this |my |our )?(?:job|work)|to (?:go ahead|proceed)|whether (?:to |we |I )?(?:go ahead|proceed)))?(?: yet)?(?=\s*(?:[.!?;,]|$))|\b(?:(?:hold (?:off|fire)|on hold)(?=\s*(?:[.!?,]|$|(?:on )?(?:the (?:job|work)|this|it)\b|(?:for|until)\b))|stop (?:with )?(?:the |all )?messag\w*|leave it (?:for now|with me))\b/i;
 
 /** The model's closing answer, once it calls no more tools. Strict: no length bounds (decision 7). */
 export const LeadTurnAnswer = z.strictObject({
@@ -522,6 +536,62 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     }
   };
 
+  /**
+   * Ready follows from the case, not from the lead saying so (the architecture check's gap 1; the
+   * captain, 30 Oct 2026: "for 1 ai saying so should become state?"). After the turn and its
+   * extraction pass, code moves a scoping case to ready itself when the gate passes, the postcode is
+   * in, no question is open and the reply asks nothing (rulings 3 and 268): the same `transition`
+   * the lead would call, through the same guards. A turn that handed the case to Ben, or turned the
+   * work or the address away, is left as it is. The customer is told their price is coming, in the
+   * reply's last bubble, through `send_message`'s guards; a reply that will not take it goes as it was.
+   */
+  // A customer putting it off ("I'll come back to you next month") is acknowledged and left (ruling
+  // 8; goldens 135, 137): code makes no move of its own then, though the lead still may.
+  const deferring = () =>
+    leadCase.thread.slice(leadCase.thread.findLastIndex((m) => m.from !== 'customer') + 1).some((m) =>
+      m.text.split(/[.!?]/).some((part) => {
+        if (RE_PUTTING_OFF.test(part.trim())) return true;
+        const back = /\b(?:come|get) back to you\s+(?:next\s+(?:week|month)|(?:in|at)\b)/i.exec(part);
+        if (!back) return false;
+        const topic = /\babout\s+(.+)$/i.exec(part.slice(back.index))?.[1];
+        if (!topic) return true;
+        const subject = topic
+          .trim()
+          .toLowerCase()
+          .replace(/^(?:the|this|my|our)\s+/, '');
+        const job = leadCase.brief.fields.job_type?.value;
+        return (
+          /^(?:job|work|project)(?:\s|$)/i.test(subject) ||
+          (typeof job === 'string' && job.toLowerCase().includes(subject))
+        );
+      }),
+    );
+  const readyByCode = async () => {
+    if (
+      !['inbound', 'scoped'].includes(input.trigger) ||
+      ctx.leadCase.state !== 'chat_scoping' ||
+      !config.tools.includes('transition') ||
+      !ctx.ports.gate ||
+      ctx.state.outOfAreaLine ||
+      ctx.state.reply?.template ||
+      ctx.effects.some((e) => e.kind === 'transition' || e.kind === 'escalate') ||
+      deferring()
+    )
+      return;
+    const moved = await runLeadTool('transition', { to_stage: 'ready' }, config.tools, ctx);
+    if (moved.refused) return;
+    toolCalls.push({ ...moved, preconditions: [...moved.preconditions, 'ready_by_code'] });
+    const staged = ctx.state.reply?.text ?? null;
+    if (staged ? RE_QUOTE_PROMISE.test(staged) : !owedAReply()) return;
+    const told = await runLeadTool(
+      'send_message',
+      { text: [staged, READY_LINE].filter(Boolean).join('\n\n'), template: null },
+      config.tools,
+      ctx,
+    );
+    if (!told.refused) toolCalls.push(told);
+  };
+
   // The house rules sit beside the stable prompt: the business's own settings, the same every turn
   // until one of them changes, so they stay under the cache breakpoint.
   const system = `${LEAD_SYSTEM}\n\n${houseRulesWords(rulesOf(leadCase))}\n\n${knowledge}\n\n${stateBlock(config)}`;
@@ -561,6 +631,13 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     const theirs = leadCase.thread.slice(last + 1);
     return theirs.length > 0 && theirs.some((m) => !plainAcknowledgement(m.text, m.media.length));
   };
+  // The case's next step as it stands now: the turn's own brief updates move it on (gap 2).
+  const stepNow = () => nextStep(ctx.leadCase, input.trigger, config);
+  // Every refusal names the next step, so the lead's next try takes it rather than another guess.
+  const namingStep = (call: LeadToolCall) => {
+    const step = call.refused ? stepNow() : null;
+    if (step) call.refused = `${call.refused!.replace(/[.\s]*$/, '')}. Next step: ${nextStepWords(step)}.`;
+  };
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
   for (let round = 0; round <= config.toolBudget; round++) {
     let res: AgentStepResult<LeadTurnAnswer>;
@@ -598,7 +675,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         messages.push({ role: 'assistant', text: res.text ?? JSON.stringify(res.output), toolUses: [] });
         messages.push({
           role: 'user',
-          text: `Your reply was refused, so nothing was sent and the customer is still waiting: ${refusedSend.refused}. Stage a reply that meets that with send_message (where it says to move the case to ready, call transition first), or hand it to a person with flag_human if it is theirs.`,
+          text: `Your reply was refused, so nothing was sent and the customer is still waiting: ${refusedSend.refused} Stage a reply that meets that with send_message (where it says to move the case to ready, call transition first), or hand it to a person with flag_human if it is theirs.`,
         });
         continue;
       }
@@ -635,6 +712,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       }
       const exit = toolCalls.length >= config.toolBudget ? 'budget' : 'answered';
       await recordBrief();
+      await readyByCode();
       if (ctx.state.outOfAreaLine) reconcileOutOfAreaReply(ctx);
       return finish(
         exit,
@@ -663,6 +741,12 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       // An update_brief with nothing in it is no mistake to put right: it is answered as done, so the
       // model goes on to its reply rather than spending a round on a refusal (the sweep, 26 Oct
       // 2026: about a fifth of the lead's rounds went on these two).
+      // After two refusals restrict the question shape with offStep; a route to Ben is never refused.
+      const step = stepNow();
+      const locked =
+        step && toolCalls.filter((c) => c.refused).length >= 2
+          ? offStep(step, use.name, use.input, ctx.effects)
+          : null;
       const call: LeadToolCall = again
         ? {
             name: use.name,
@@ -671,15 +755,18 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
             refused: `you made this exact ${use.name} call already on this turn and nothing has changed since: ${next}`,
             result: null,
           }
-        : use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category)
-          ? {
-              name: use.name,
-              args: use.input,
-              preconditions: [],
-              result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
-            }
-          : await runLeadTool(use.name, use.input, config.tools, ctx);
+        : locked
+          ? { name: use.name, args: use.input, preconditions: [], refused: locked, result: null }
+          : use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category)
+            ? {
+                name: use.name,
+                args: use.input,
+                preconditions: [],
+                result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
+              }
+            : await runLeadTool(use.name, use.input, config.tools, ctx);
       made.set(said, progress());
+      namingStep(call);
       toolCalls.push(call);
       results.push({ toolUseId: use.id, content: contentOf(call), isError: !!call.refused });
     }
@@ -692,6 +779,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     messages.push({ role: 'tool_results', results });
   }
   await recordBrief();
+  await readyByCode();
   if (ctx.state.outOfAreaLine) reconcileOutOfAreaReply(ctx);
   return finish('budget', 'silent', `the tool-call budget of ${config.toolBudget} was spent`);
 }

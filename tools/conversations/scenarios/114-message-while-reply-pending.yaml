@@ -20,7 +20,7 @@ turns:
   expect:
     sample: ['Hi, this is Handy 👋 Yes, we can put that up for you, good that you''ve got the bracket.', 'What''s the wall like, plasterboard or brick?']
     checks: [one_reply, asks_question, 'no_phrase:"got the bracket?"', 'no_phrase:"how big"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language.
 branches:

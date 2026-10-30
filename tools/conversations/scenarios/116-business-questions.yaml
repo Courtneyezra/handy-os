@@ -51,6 +51,6 @@ turns:
   expect:
     sample: ['Yes, West Bridgford''s fine 🙂 We cover Nottingham, Derby and the surrounding areas.', 'Just tell us what your mum needs doing.']
     checks: ['says_any:"West Bridgford|Nottingham"', no_escalation]
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"', 'no_phrase:"[kb:"']
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. Business facts in the signed words, nothing invented.

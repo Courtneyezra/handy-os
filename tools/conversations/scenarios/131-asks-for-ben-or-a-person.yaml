@@ -27,7 +27,7 @@ turns:
 # we_voice is checked per turn, not globally: the bot line below is the founder's signed words (D7 a), and
 # its "Ben and the team" must not fail the voice check.
 global_checks: ['max_bubbles:3', 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. Never corporate or process language. Honest that the customer is chatting with an assistant.
 branches:
 - name: asks if it's a bot

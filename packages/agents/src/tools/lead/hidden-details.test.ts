@@ -1,0 +1,137 @@
+import { jobFieldKey } from '@handy-os/domain';
+import { describe, expect, it } from 'vitest';
+import { configFor, leadCase, thread } from './test-case';
+import { hiddenDetailsOf, hiddenDetailsOpen } from './hidden-details';
+import { renderCase } from '../../turn/prompt';
+
+const tap = (lines: Parameters<typeof thread>, fields: Record<string, unknown> = {}) =>
+  leadCase({
+    thread: thread(...lines),
+    brief: {
+      category: 'tap_replacement',
+      fields: {
+        job_type: { value: 'replace kitchen tap', confidence: 0.95, evidence: 1 },
+        tap_type: { value: 'mixer', confidence: 0.95, evidence: 1 },
+        under_sink_access: { value: true, confidence: 0.95, evidence: 1 },
+        ...fields,
+      },
+      questions: [],
+    },
+  });
+
+// The captain, 30 Oct 2026 ("for 4 are these hard coded questions?"): the hidden detail is a named
+// optional field, so code knows whether it was asked, said or recorded.
+describe('the hidden price detail', () => {
+  it('is open until it is asked, said or recorded', () => {
+    const fresh = tap([['customer', 'I need a new kitchen mixer tap, plenty of room under the sink']]);
+    expect(hiddenDetailsOpen(fresh).map((d) => d.field.key)).toEqual(['isolation_valve']);
+
+    const asked = tap([
+      ['customer', 'I need a new kitchen mixer tap, plenty of room under the sink'],
+      ['agent', 'Is there a working isolation valve under the sink?'],
+    ]);
+    expect(hiddenDetailsOf(asked)[0]).toMatchObject({ askedIn: 2, said: false });
+    expect(hiddenDetailsOpen(asked)).toEqual([]);
+
+    const said = tap([
+      ['agent', 'Does the stop tap under the sink work?'],
+      ['customer', 'It works fine'],
+    ]);
+    said.settledQuestions = ['q1.1'];
+    expect(hiddenDetailsOf(said)[0]?.said).toBe(true);
+    expect(hiddenDetailsOpen(said)).toEqual([]);
+
+    const recorded = tap([['customer', 'New mixer tap please']], {
+      isolation_valve: { value: 'not known', confidence: 0.9, evidence: 1 },
+    });
+    expect(hiddenDetailsOpen(recorded)).toEqual([]);
+  });
+
+  it('is asked once per job on a list, and only for the jobs it applies to', () => {
+    const jobs = 'fit doorbell; hang mirror; replace toilet seat';
+    const c = leadCase({
+      thread: thread(['customer', 'Can you fit a doorbell, hang a mirror and replace a toilet seat?']),
+      brief: {
+        category: 'odd_jobs',
+        fields: { job_type: { value: jobs, confidence: 0.95, evidence: 1 } },
+        questions: [],
+      },
+    });
+    expect(hiddenDetailsOpen(c).map((d) => [d.position, d.field.key])).toEqual([
+      [1, jobFieldKey('power_supply', 'fit doorbell')],
+      [2, jobFieldKey('wall_type', 'hang mirror')],
+    ]);
+    c.thread.push({ n: 2, from: 'agent', text: 'Is the doorbell wired or battery?', at: null, media: [] });
+    expect(hiddenDetailsOpen(c).map((d) => d.position)).toEqual([2]);
+  });
+
+  it.each(['agent', 'customer', 'call', 'ben'] as const)(
+    'keeps same-type jobs separate for %s evidence',
+    (from) => {
+      const c = leadCase({
+        thread: thread([
+          from,
+          from === 'agent'
+            ? 'Does the kitchen tap have an isolation valve?'
+            : 'The kitchen tap has a working isolation valve.',
+        ]),
+        brief: {
+          category: 'odd_jobs',
+          fields: {
+            job_type: { value: 'replace kitchen tap; replace bathroom tap', confidence: 0.95, evidence: 1 },
+          },
+          questions: [],
+        },
+      });
+      if (from !== 'agent') {
+        c.brief.fields[jobFieldKey('isolation_valve', 'replace kitchen tap')] = {
+          value: true,
+          confidence: 0.95,
+          evidence: 1,
+        };
+      }
+      expect(hiddenDetailsOpen(c).map((d) => d.position)).toEqual([2]);
+      delete c.brief.fields[jobFieldKey('isolation_valve', 'replace kitchen tap')];
+      c.thread = thread([from, 'Is there an isolation valve?']);
+      expect(hiddenDetailsOpen(c).map((d) => d.position)).toEqual([1, 2]);
+    },
+  );
+
+  it.each([
+    'replace leaking radiator valve',
+    'hang mirror on wall',
+    'paint bedroom with new finish',
+    'fit wired or battery doorbell',
+    'repair fire door',
+  ])('keeps a topic mention open: %s', (job) => {
+    const c = leadCase({
+      thread: thread(['customer', job]),
+      brief: {
+        category: 'odd_jobs',
+        fields: {
+          job_type: { value: job, confidence: 0.95, evidence: 1 },
+        },
+        questions: [],
+      },
+    });
+    expect(hiddenDetailsOf(c).length).toBeGreaterThan(0);
+    expect(hiddenDetailsOf(c).every((d) => !d.said)).toBe(true);
+    expect(hiddenDetailsOpen(c).length).toBeGreaterThan(0);
+  });
+
+  it('is named to the lead once scoping needs nothing more, and dropped once asked', () => {
+    const line = (c: ReturnType<typeof tap>) => renderCase(c, 'inbound', configFor('chat_scoping'));
+    expect(line(tap([['customer', 'New mixer tap please']]))).toMatch(
+      /ask once about the hidden detail the price turns on, unless their latest message already says it: isolation_valve/,
+    );
+    expect(
+      line(
+        tap([
+          ['customer', 'New mixer tap please'],
+          ['agent', 'Is there an isolation valve under the sink?'],
+          ['customer', 'No idea'],
+        ]),
+      ),
+    ).toMatch(/Scoping still needs: nothing the gate asks for\. No hidden detail is left to ask about\./);
+  });
+});

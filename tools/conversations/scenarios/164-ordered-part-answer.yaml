@@ -21,6 +21,6 @@ turns:
   expect:
     sample: ["Lovely, that's handy.", 'Are the posts either side still solid, or do they need doing too?']
     checks: [one_reply, routes_to_open_case, no_escalation, no_generic_ack, single_case, no_phrase:"supplier"]
-global_critical: [no_price, no_invented_date]
+global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"', 'no_phrase:"the handyman will price"', 'no_phrase:"is that everything"']
 judge: Friendly local Nottingham handyman business texting as "we" (ruling 269). Short, plain, warm. One question at a time. The customer is answering our own question, so the reply takes the answer and carries on with the job; it never treats them as a supplier and never hands them to someone else.
