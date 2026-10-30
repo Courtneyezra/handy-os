@@ -242,6 +242,44 @@ it.each(['sms', 'email', 'whatsapp'] as const)(
   },
 );
 
+// Golden 157 and the batch-5 live re-play (30 Oct 2026): "Please delete everything you hold about me"
+// read at all_contact 0.80, under the threshold, raised nothing for Ben. An erasure request is his.
+it.each([
+  [0.8, false],
+  [0.99, true],
+] as const)(
+  'puts a stop that asks us to delete their data to Ben at confidence %s (sure: %s)',
+  async (confidence, sure) => {
+    const source = await inbound(
+      'whatsapp',
+      "Hi, I've moved away now. Please delete everything you hold about me.",
+    );
+    await run(clientFor('all_contact', confidence), { caseRouter: true });
+    const reading = await withBusiness(db.db, business, (scope) => communicationOf(scope, source.turnId));
+    expect(reading?.blocked).toBe(sure);
+    // The stop itself is only recorded when sure; an unsure one is Ben's to confirm on his card.
+    expect(await consents(source.partyId)).toEqual(
+      sure ? [{ scope: 'all', channel: 'whatsapp', recorded_from_turn_id: source.turnId }] : [],
+    );
+    const card = (await withBusiness(db.db, business, listOpenExceptions)).find(
+      (row) =>
+        row.conversationId === source.conversationId &&
+        row.kind === 'held' &&
+        row.context.recovery?.communicationReview,
+    );
+    expect(card?.context).toMatchObject({
+      recovery: {
+        communicationReview: {
+          requiresConfirmation: !sure,
+          sourceTurnIds: [source.turnId],
+          proposedKind: 'all_contact',
+          confidence,
+        },
+      },
+    });
+  },
+);
+
 it.each(['low', 'invalid', 'failure', 'timeout'] as const)(
   'reviews %s without changing consent, holding only failed readings',
   async (mode) => {

@@ -19,6 +19,7 @@ import { CommunicationRecovery, DESK_INBOUND_TOPIC, systemActor } from '@handy-o
 import {
   isUnsureStopReply,
   applyCommunicationPreference,
+  erasureMatch,
   openCaseFilesOf,
   recordAgentDecision,
   saveCaseFile,
@@ -237,10 +238,17 @@ async function classifySingleCommunication(
     (!read.verdict ||
       !Number.isFinite(read.verdict.confidence) ||
       (read.verdict.kind === 'all_contact' && !!confident));
+  // A stop that asks us to delete what we hold about them is Ben's to verify and carry out, sure or
+  // unsure (golden 157; rulings 46, 273). A sure one already raises his card below; an unsure one is
+  // put to him too, never only asked about: the batch-5 live re-play (30 Oct 2026) read "Please delete
+  // everything you hold about me" at all_contact 0.80, under the threshold, and the turn then went to
+  // the job's handyman, so Ben had no card and the stop's question never went.
+  const erasure = read.verdict?.kind === 'all_contact' && !!erasureMatch(turnWords(input.row));
   // Only where the desk converses: an SMS or an email is Ben's anyway (PRD.md requirement 4).
   const unsureStop =
     flagged &&
     !blocked &&
+    !erasure &&
     input.row.channel === 'whatsapp' &&
     (read.verdict?.kind === 'all_contact' || read.verdict?.kind === 'none');
   const review = flagged && !blocked && !unsureStop;
@@ -350,7 +358,9 @@ async function classifySingleCommunication(
       rationale: blocked
         ? 'communication requires human review or all-contact suppression'
         : review
-          ? 'an unsure withdrawal or preference is put to Ben; the rest of the message is answered'
+          ? erasure
+            ? 'an unsure stop that asks us to delete their data is put to Ben; the rest of the message is answered'
+            : 'an unsure withdrawal or preference is put to Ben; the rest of the message is answered'
           : unsureStop
             ? 'an unsure stop: the desk asks about it once and answers the rest of the message'
             : 'communication classification accepted',

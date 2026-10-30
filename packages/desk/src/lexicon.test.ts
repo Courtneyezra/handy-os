@@ -17,6 +17,7 @@ import {
   complaintMatch,
   contentWords,
   deferralOf,
+  erasureMatch,
   moneyBesidePaying,
   moneyIsTermsOrHaggle,
   moneyPart,
@@ -714,6 +715,31 @@ describe('the unsure-stop reply', () => {
     ['Is it a mixer tap.', false],
   ])('accepts only the confirmation question: %s', (reply, expected) => {
     expect(isUnsureStopReply(reply)).toBe(expected);
+  });
+});
+
+// The batch-5 live re-play (30 Oct 2026), golden 157: a stop that asks us to delete what we hold is Ben's.
+describe('an erasure request', () => {
+  it.each([
+    "Hi, I've moved away now. Please delete everything you hold about me.",
+    'Can you remove all the information you have on me',
+    'Please erase my personal data',
+    'delete my details and stop messaging me',
+    'Wipe everything you’ve got on file',
+    'This is a GDPR request',
+    'I am exercising my right to be forgotten',
+  ])('reads %s', (said) => {
+    expect(erasureMatch(said), said).not.toBeNull();
+  });
+
+  it.each([
+    'Please stop messaging me',
+    'delete my number',
+    'Can you remove the old shelf and fix everything on the wall?',
+    'Delete all the photos I sent, wrong house',
+    'Can you get rid of everything in the shed?',
+  ])('does not read %s', (said) => {
+    expect(erasureMatch(said), said).toBeNull();
   });
 });
 

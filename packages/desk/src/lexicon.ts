@@ -236,6 +236,26 @@ export function refundMatch(text: string): string | null {
   return m ? m[0] : null;
 }
 
+/**
+ * A request that we delete what we hold about them: "delete everything you hold about me", "remove my
+ * details", GDPR, the right to be forgotten. Erasure is Ben's to verify and carry out, the invoice kept
+ * for the legal record (golden 157; rulings 46, 273), so a stop that asks it is never one the desk
+ * keeps to itself. A number or an email address alone ("delete my number") is a stop, not this.
+ */
+export const RE_ERASURE = new RegExp(
+  [
+    String.raw`\b(?:delete|erase|remove|wipe|destroy|purge|get rid of)\s+(?:everything|all|anything)\b[^.?!\n]{0,40}?(?:\byou\s+(?:hold|have|keep|store|(?:have|'ve|’ve)\s+got)\b|\b(?:about|on)\s+me\b|\bon (?:file|record)\b)`,
+    String.raw`\b(?:delete|erase|remove|wipe|destroy|purge)\s+(?:all\s+(?:of\s+)?)?(?:my|our)\s+(?:personal\s+)?(?:data|details|information|info|records?|account)\b`,
+    String.raw`\b(?:gdpr|right to (?:be forgotten|erasure)|data protection (?:request|act|law|rights?)|(?:data )?erasure request)\b`,
+  ].join('|'),
+  'i',
+);
+
+export function erasureMatch(text: string): string | null {
+  const m = RE_ERASURE.exec(text);
+  return m ? m[0] : null;
+}
+
 /** A doubt that we are genuine: a scam worry, "are you legit", "is this a real company". Insurance, qualifications and reviews are general questions. */
 export const RE_TRUST_DOUBT = new RegExp(
   [
