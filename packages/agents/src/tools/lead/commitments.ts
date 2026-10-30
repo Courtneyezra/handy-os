@@ -48,7 +48,7 @@ export function caseStanding(c: Pick<LeadCase, 'state' | 'jobStage' | 'quote'>):
   return { booked, accepted: booked || c.quote?.status === 'accepted' };
 }
 
-const PAID_FOR_JOB = String.raw`(?:\s+(?:already|now|just|in full))*(?=\s*(?:$|[.,;:!?—–]|(?:and|but|so|yet|once|when|after|if|before|until)\b|us\b|(?:for\s+)?(?:(?:the|your|this|our)\s+)?(?:deposit|quote|job|balance|payment)\b))`;
+const PAID_FOR_JOB = String.raw`(?!(?:\s+(?:already|now|just|in full|online|by (?:card|bank transfer)|on (?:the|your) link))*\s+for\s+(?!(?:(?:the|your|this|our)\s+)?(?:deposit|quote|job|balance|payment)\b))`;
 
 const CLAIMS: Record<StateClaimKind, RegExp> = {
   // "you're all booked in", "it's booked for Thursday", "we've got you down for", "that's confirmed",
@@ -154,7 +154,11 @@ export function stateClaimsIn(text: string): StateClaim[] {
             .endsWith('?')
         )
           continue;
-        if (RE_CONDITION_AFTER.test(after) && RE_EVENT_CONDITION.test(after)) continue;
+        const conditionAfter = after.replace(
+          /^(?:\s+(?:online|by (?:card|bank transfer)|(?:on|through) (?:the|your) link))+/i,
+          '',
+        );
+        if (RE_CONDITION_AFTER.test(conditionAfter) && RE_EVENT_CONDITION.test(conditionAfter)) continue;
         out.push({ at: (start < 0 ? 0 : start) + match.index, claim: { kind, words: match[0] } });
       }
   }

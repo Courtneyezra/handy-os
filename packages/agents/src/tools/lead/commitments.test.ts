@@ -101,6 +101,24 @@ describe('a booking, a payment or an acceptance said to have happened', () => {
     expect(unsupportedStateClaim(text, NOT_BOOKED)?.kind).toBe('payment');
   });
 
+  it.each(['online', 'by card', 'by bank transfer', 'on the link'])(
+    'preserves job payment claims with method %s',
+    (method) => {
+      for (const stem of ["You've paid", "It's paid", 'Your balance has been paid', 'Thanks for paying']) {
+        const text = `${stem} ${method}.`;
+        expect(unsupportedStateClaim(text, NOT_BOOKED)?.kind, text).toBe('payment');
+        expect(unsupportedStateClaim(text, BOOKED), text).toBeNull();
+        expect(stateClaimsIn(`${stem} ${method} once you pick your day.`)).toEqual([]);
+        expect(stateClaimsIn(`${stem} ${method} for the replacement tap.`)).toEqual([]);
+        expect(stateClaimsIn(`${stem} ${method} for parts.`)).toEqual([]);
+        expect(stateClaimsIn(`${stem} ${method} for materials.`)).toEqual([]);
+      }
+      expect(stateClaimsIn(`If you paid ${method}, let us know.`)).toEqual([]);
+      expect(stateClaimsIn(`You paid ${method}?`)).toEqual([]);
+      expect(stateClaimsIn(`You did not pay ${method}.`)).toEqual([]);
+    },
+  );
+
   it.each([
     ...ORDINARY,
     'No payment received yet.',
