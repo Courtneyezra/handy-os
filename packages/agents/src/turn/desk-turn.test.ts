@@ -674,6 +674,37 @@ describe('the lead agent on the desk', () => {
     },
   );
 
+  // Batch 5's live re-play, 30 Oct 2026, golden 188 turn 2: "Yes, same address." said to a question
+  // about the hallway, and the earlier postcode never carried.
+  it.each([
+    [
+      'carries it when they say it is the same address unasked',
+      "Yes, same address. We'd like you to supply the paint",
+      'NG9 2AB',
+    ],
+    [
+      'leaves it out when they say it is not the same address',
+      "No, not the same address, it's my mum's",
+      null,
+    ],
+    ['leaves it out on a yes to something else', 'Yes, about 3 metres', null],
+  ])('%s (answers 220 and 224)', async (_, text, expected) => {
+    const send = (words: string) => ({ name: 'send_message', input: { text: words, template: null } });
+    const { door } = leadDoor(
+      [
+        { tools: [send('Roughly how big is the hallway?')] },
+        final(),
+        { tools: [send('Lovely, thanks.')] },
+        final(),
+      ],
+      { earlierLocation: async () => ({ postcode: 'NG9 2AB', caseId: 'case-earlier' }) },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'Could you quote to gloss the hallway skirting boards?' });
+    const answered = await door.message({ from: DRAMA_PHONE, text });
+    expect(answered.file.job.location ?? null).toBe(expected);
+    expect(customerVisibleFacts(answered.file).some((f) => /NG9/.test(f.value))).toBe(false);
+  });
+
   it.each([
     ['books that time on the morning named', 'About 9?', ['2026-10-26T09:00:00Z']],
     ['holds it for Ben when that morning has no slot then', 'About 11?', []],

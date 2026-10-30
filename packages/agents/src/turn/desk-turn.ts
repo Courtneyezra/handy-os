@@ -351,11 +351,14 @@ async function closeNotServiceable(
 /** Run the lead agent on one turn of the conversation. Never throws for the model: a failed turn is held. */
 /**
  * A returning customer's yes to the lead's own "same address as last time?" (answers 220 and 224,
- * golden conversation 140): their earlier job's postcode is carried onto this case as the Person
- * context's location, never shown to a model or spoken back, and the yes copies it into the job as
- * the Scoping lane's `confirmSameAddress` does. Only a turn whose own words affirm, answering the
- * last thing we sent, on a case with no postcode of its own.
+ * golden conversation 140), or "same address" said unasked: their earlier job's postcode is carried
+ * onto this case as the Person context's location, never shown to a model or spoken back, and the yes
+ * copies it into the job as the Scoping lane's `confirmSameAddress` does. Only a turn whose own words
+ * affirm, answering the last thing we sent or naming the same address, on a case with no postcode of
+ * its own.
  */
+const RE_SAME_ADDRESS_SAID = /\bsame (?:address|place|house|property)\b/i;
+
 async function confirmedSameAddress(
   file: CaseFile,
   turn: Turn,
@@ -365,11 +368,15 @@ async function confirmedSameAddress(
 ): Promise<void> {
   if (!lead.earlierLocation || fullPostcodeIn(file.job.location)) return;
   if (!RE_AFFIRMS.test(turn.body) || /\b(?:no|not|different|new address|moved)\b/i.test(turn.body)) return;
-  const at = file.turns.findIndex((t) => t.id === turn.id);
-  const asked = file.turns
-    .slice(0, at < 0 ? file.turns.length : at)
-    .findLast((t) => t.direction === 'outbound');
-  if (!asked || !/\bsame address\b[^?\n]*\?/i.test(asked.body)) return;
+  // Said unasked, it stands on its own words (batch 5's live re-play, 30 Oct 2026: golden 188's "Yes,
+  // same address." answered a turn that had asked about the hallway, and the postcode was never carried).
+  if (!RE_SAME_ADDRESS_SAID.test(turn.body)) {
+    const at = file.turns.findIndex((t) => t.id === turn.id);
+    const asked = file.turns
+      .slice(0, at < 0 ? file.turns.length : at)
+      .findLast((t) => t.direction === 'outbound');
+    if (!asked || !/\bsame address\b[^?\n]*\?/i.test(asked.body)) return;
+  }
   if (!carriedLocation(file)) {
     const earlier = await lead.earlierLocation(file);
     if (!earlier) return;
