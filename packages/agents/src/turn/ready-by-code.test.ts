@@ -131,11 +131,13 @@ describe('the move to ready, made by code', () => {
     ['Stop the messages for the time being', false],
   ])('respects work deferral rather than detail uncertainty: %s', async (text, ready) => {
     const c = scoped([...lines.slice(0, 2), ['customer', text]], { settledQuestions: ['q2.1'] });
+    if (text.includes('about the shed')) c.brief.fields.job_type!.value = 'repair the shed';
     expect(readied(await play(c, [send('Thanks for letting us know.')]))).toBe(ready);
   });
 
   it.each([
     "I haven't decided on the paint finish yet. NG9 2AB",
+    "Please go ahead with the quote. I'll come back to you next week about the paint finish.",
     'The paint finish is not decided yet. NG9 2AB',
     'The paint finish is not sure yet. NG9 2AB',
   ])('readies a complete painting brief when only the finish is undecided: %s', async (text) => {

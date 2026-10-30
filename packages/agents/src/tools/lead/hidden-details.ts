@@ -29,11 +29,10 @@ const about = (field: GateFieldRule, text: string) => new RegExp(field.askMatch 
  * Each job's hidden details as they stand. A job's details are asked about once between them (at
  * most one such question per job), so once one was asked every detail of that job carries its message.
  */
-export function hiddenDetailsOf(c: Pick<LeadCase, 'brief' | 'thread'>): HiddenDetail[] {
+export function hiddenDetailsOf(c: Pick<LeadCase, 'brief' | 'thread' | 'settledQuestions'>): HiddenDetail[] {
   const asks = c.thread
     .filter((m) => m.from === 'agent')
     .flatMap((m) => jobDetailAsks(m.text).map((q) => ({ n: m.n, q })));
-  const theirs = c.thread.filter((m) => m.from === 'customer' || m.from === 'call' || m.from === 'ben');
   const jobs = hiddenDetails(GATE_TAXONOMY, c.brief);
   const evidenceFor = (text: string, position: number | null, field: GateFieldRule) => {
     const candidates = jobs.filter((j) => j.fields.some((f) => f.askMatch === field.askMatch));
@@ -61,8 +60,12 @@ export function hiddenDetailsOf(c: Pick<LeadCase, 'brief' | 'thread'>): HiddenDe
       position,
       said:
         c.brief.fields[field.key] !== undefined ||
-        c.brief.notes?.[field.key] !== undefined ||
-        theirs.some((m) => evidenceFor(m.text, position, field)),
+        asks.some(
+          ({ n, q }) =>
+            evidenceFor(q, position, field) &&
+            c.settledQuestions?.some((id) => id.startsWith(`q${n}.`)) &&
+            c.thread.some((m) => m.from === 'customer' && m.n > n),
+        ),
       askedIn,
     }));
   });
@@ -72,7 +75,9 @@ export function hiddenDetailsOf(c: Pick<LeadCase, 'brief' | 'thread'>): HiddenDe
  * The hidden details still to ask about, one per job at most: neither recorded, said nor asked. The
  * first is the one to ask next; a job whose detail was asked or said is done.
  */
-export function hiddenDetailsOpen(c: Pick<LeadCase, 'brief' | 'thread'>): HiddenDetail[] {
+export function hiddenDetailsOpen(
+  c: Pick<LeadCase, 'brief' | 'thread' | 'settledQuestions'>,
+): HiddenDetail[] {
   const details = hiddenDetailsOf(c);
   const done = new Set(details.filter((d) => d.said || d.askedIn !== null).map((d) => d.position ?? 0));
   const open: HiddenDetail[] = [];

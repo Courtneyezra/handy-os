@@ -33,7 +33,12 @@ describe('the hidden price detail', () => {
     expect(hiddenDetailsOf(asked)[0]).toMatchObject({ askedIn: 2, said: false });
     expect(hiddenDetailsOpen(asked)).toEqual([]);
 
-    const said = tap([['customer', 'New mixer tap please, the stop tap under the sink works fine']]);
+    const said = tap([
+      ['agent', 'Does the stop tap under the sink work?'],
+      ['customer', 'It works fine'],
+    ]);
+    said.settledQuestions = ['q1.1'];
+    expect(hiddenDetailsOf(said)[0]?.said).toBe(true);
     expect(hiddenDetailsOpen(said)).toEqual([]);
 
     const recorded = tap([['customer', 'New mixer tap please']], {
@@ -78,11 +83,41 @@ describe('the hidden price detail', () => {
           questions: [],
         },
       });
+      if (from !== 'agent') {
+        c.brief.fields[jobFieldKey('isolation_valve', 'replace kitchen tap')] = {
+          value: true,
+          confidence: 0.95,
+          evidence: 1,
+        };
+      }
       expect(hiddenDetailsOpen(c).map((d) => d.position)).toEqual([2]);
+      delete c.brief.fields[jobFieldKey('isolation_valve', 'replace kitchen tap')];
       c.thread = thread([from, 'Is there an isolation valve?']);
       expect(hiddenDetailsOpen(c).map((d) => d.position)).toEqual([1, 2]);
     },
   );
+
+  it.each([
+    'replace leaking radiator valve',
+    'hang mirror on wall',
+    'paint bedroom with new finish',
+    'fit wired or battery doorbell',
+    'repair fire door',
+  ])('keeps a topic mention open: %s', (job) => {
+    const c = leadCase({
+      thread: thread(['customer', job]),
+      brief: {
+        category: 'odd_jobs',
+        fields: {
+          job_type: { value: job, confidence: 0.95, evidence: 1 },
+        },
+        questions: [],
+      },
+    });
+    expect(hiddenDetailsOf(c).length).toBeGreaterThan(0);
+    expect(hiddenDetailsOf(c).every((d) => !d.said)).toBe(true);
+    expect(hiddenDetailsOpen(c).length).toBeGreaterThan(0);
+  });
 
   it('is named to the lead once scoping needs nothing more, and dropped once asked', () => {
     const line = (c: ReturnType<typeof tap>) => renderCase(c, 'inbound', configFor('chat_scoping'));

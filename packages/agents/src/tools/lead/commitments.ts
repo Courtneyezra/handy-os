@@ -112,6 +112,11 @@ const RE_NEXT_STEP =
 /** The same, said after the claim in its own clause: "you're booked in once you've paid the deposit". */
 const RE_CONDITION_AFTER = /^\s*(?:in\s+)?(?:once|when|whenever|as soon as|after|if)\b/i;
 
+const RE_EVENT_CONDITION =
+  /^\s*(?:in\s+)?(?:once|when|whenever|after|if|as soon as|until|till|before)\s+(?:you(?:['’]ve| have)?\s+(?:paid|pay|accepted|accept|picked|pick|choose|chosen|selected|select)|(?:payment|deposit)\s+(?:clears|cleared|arrives|arrived)|(?:we|the system)\s+(?:receive|receives|received|confirm|confirms|confirmed))\b/i;
+const RE_DIRECT_CONDITION =
+  /\b(?:once|when|whenever|after|if|as soon as|until|till|before)\s*(?:(?:your|the)\s*)?$/i;
+
 /**
  * Every booking, payment, acceptance or refund a reply says has happened, in order. A question asks
  * rather than claims ("You've paid the deposit?"), and a next step names what is still to come.
@@ -131,7 +136,11 @@ export function stateClaimsIn(text: string): StateClaim[] {
             /;|:|—|–|\b(?:but|however|so|yet|therefore|though|although|because)\b|,?\s+(?:and|or|nor)\s+(?=(?:your|the|you|we|it|that|this)\b)/i,
           )
           .at(-1)!;
-        if (RE_NEXT_STEP.test(prefix)) continue;
+        if (
+          RE_NEXT_STEP.test(prefix) &&
+          (RE_DIRECT_CONDITION.test(prefix) || RE_EVENT_CONDITION.test(prefix.split(',')[0]!))
+        )
+          continue;
         if (
           after
             .split(/[,;:—–]|\b(?:and|or|nor|but|however|so|yet|therefore|though|although|because)\b/i)[0]!
@@ -139,7 +148,7 @@ export function stateClaimsIn(text: string): StateClaim[] {
             .endsWith('?')
         )
           continue;
-        if (RE_CONDITION_AFTER.test(sentence.slice(match.index + match[0].length))) continue;
+        if (RE_CONDITION_AFTER.test(after) && RE_EVENT_CONDITION.test(after)) continue;
         out.push({ at: (start < 0 ? 0 : start) + match.index, claim: { kind, words: match[0] } });
       }
   }
