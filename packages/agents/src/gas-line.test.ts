@@ -8,6 +8,7 @@ import { appendTurn } from '@handy-os/desk';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { gate } from '@handy-os/domain';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { BUBBLE_BREAK } from './gate';
 import { StubDoor, callRepliesRead, routerReading } from './testing';
 import { stateConfigMap } from './turn/config';
 
@@ -92,6 +93,9 @@ describe("Ben's gas line beside the lead's reply", () => {
     expect(sent).not.toContain("isn't something we take on");
     expect(sent.match(/Gas Safe/g)).toHaveLength(1);
     expect(sent.match(/Gas Safe registered engineer/g)).toHaveLength(1);
+    // Where the lead said it, so the reply keeps its two bubbles (batch 5's live re-play: 120 had four).
+    expect(sent).toContain("Thanks for that. We don't do gas work.");
+    expect(sent.split(BUBBLE_BREAK)).toHaveLength(2);
     expect(first.file.held.map((h) => h.reason)).toEqual([
       'question_for_ben: Gas hob disconnection turned down as gas work.',
     ]);

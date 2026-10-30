@@ -542,6 +542,9 @@ describe('a regulated word the customer denies', () => {
     'The boiler is working fine, it is just the radiator valve',
     "Oh no, sorry, I didn't mean gas! It's definitely not a gas or boiler thing, it's just the valve on the radiator dripping.",
     "It's not a boiler issue or anything, just the valve",
+    // Batch 5's live re-play (30 Oct 2026), s030: a hedge after the denial.
+    "It's not the boiler or gas as far as I can tell, just the valve itself.",
+    'Not the boiler I think, just the valve dripping',
   ])('is no statement of gas work: %s', (text) => {
     expect(regulatedMatch(text)).toBeNull();
     expect(regulatedDenied(text)).toBe(true);
@@ -567,6 +570,8 @@ describe('a regulated word the customer denies', () => {
     ["I can't get the boiler to light", 'boiler'],
     ['No heating because the gas boiler has stopped', 'gas boiler'],
     ['Not sure, but the gas hob clicks and will not light', 'gas hob'],
+    // A hedge ends only a denial: a stated job with one is still gas work.
+    ['The boiler is leaking I think', 'boiler'],
     // "don't have a working boiler" is a broken one: only a bare denial of the word is left to the model.
     ["We don't have a working boiler", 'boiler'],
     // The denials scoreboard 3 added never reach a statement of gas work.

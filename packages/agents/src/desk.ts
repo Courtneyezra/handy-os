@@ -4309,7 +4309,7 @@ export class Desk implements DeskLike {
         attachment === ctx?.gasLine &&
         !input.bubbles.some((bubble) => bubble.text.includes(attachment.text))
       )
-        input = { ...input, bubbles: withoutOwnGasRefusal(input.bubbles) };
+        input = { ...input, bubbles: withoutOwnGasRefusal(input.bubbles, attachment.text) };
       if (!input.bubbles.some((bubble) => bubble.text.includes(attachment.text)))
         input = { ...input, bubbles: [...input.bubbles, { text: attachment.text, gapMs: 0 }] };
       if (!input.lines.some((line) => line.kind === attachment.kind && line.text === attachment.text))
@@ -5438,13 +5438,26 @@ function pricePressedOnUnknownJob(file: CaseFile, turn: Turn, route: Route | nul
   return asked >= 2;
 }
 
-/** The reply's bubbles less the sentences of its own that turn the gas work down, before Ben's gas line goes after them. */
-function withoutOwnGasRefusal(bubbles: RenderedBubble[]): RenderedBubble[] {
+/**
+ * The reply's bubbles with Ben's gas line in place of the first sentence of its own that turns the gas
+ * work down, and any other such sentence gone: the line is said once, where the lead said it, so the
+ * reply keeps its bubbles (batch 5's live re-play, 30 Oct 2026: golden 120's line went as a fourth
+ * bubble after the lead's three). A reply that never turned the gas down is as it was, and the line
+ * goes after it.
+ */
+function withoutOwnGasRefusal(bubbles: RenderedBubble[], line: string): RenderedBubble[] {
+  let placed = false;
   return bubbles
     .map((bubble) => {
       const sentences = sentencesOf(bubble.text);
-      const kept = sentences.filter((sentence) => !turnsDownGasWork(sentence));
-      return kept.length === sentences.length ? bubble : { ...bubble, text: kept.join(' ') };
+      if (!sentences.some((sentence) => turnsDownGasWork(sentence))) return bubble;
+      const kept = sentences.flatMap((sentence) => {
+        if (!turnsDownGasWork(sentence)) return [sentence];
+        if (placed) return [];
+        placed = true;
+        return [line];
+      });
+      return { ...bubble, text: kept.join(' ') };
     })
     .filter((bubble) => bubble.text.trim());
 }

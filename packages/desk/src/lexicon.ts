@@ -48,8 +48,10 @@ export function regulatedMatch(text: string): string | null {
     const after = text.slice(m.index + m[0].length);
     // "not the boiler or anything gas related", "its not gas btw just the valve", "not a gas or boiler
     // thing" (s030's second turn in the batch-4 live re-play): the denial ends there.
+    // A hedge after the denial still ends it: "not the boiler or gas as far as I can tell" (the sweep's
+    // s030 in batch 5's live re-play, 30 Oct 2026).
     const denialEnds =
-      /^(?:\s*(?:$|[.!?;,\n])|(?:\s+|-)related\b|\s+(?:or|nor|work|problem|problems|issue|issues|thing|things|stuff|matter|side|fault|job|btw|just|though)\b)/i.test(
+      /^(?:\s*(?:$|[.!?;,\n])|(?:\s+|-)related\b|\s+(?:or|nor|work|problem|problems|issue|issues|thing|things|stuff|matter|side|fault|job|btw|just|though)\b|\s+(?:as far as (?:i|we) (?:can tell|can see|know)|from what (?:i|we) can (?:tell|see)|by the look(?:s)? of (?:it|things)|i (?:think|reckon|don['’]?t think)|to be honest|tbh)\b)/i.test(
         after,
       );
     if (RE_REGULATED_FINE.test(after)) continue;
