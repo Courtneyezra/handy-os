@@ -165,6 +165,26 @@ describe('the guards', () => {
     expect(ctx.effects[0]).toMatchObject({ kind: 'reply', template: 'holding_line_v1' });
   });
 
+  it('sends a retrospective just-now greeting without a diary lookup', async () => {
+    const text = 'Good to speak just now. What needs doing with the fence?';
+    const ctx = toolContext();
+    const sent = await runLeadTool('send_message', { text, template: null }, ALL, ctx);
+    expect(sent.refused).toBeUndefined();
+    expect(ctx.effects).toContainEqual(expect.objectContaining({ kind: 'reply', text }));
+  });
+
+  it.each([
+    'We can come now.',
+    'Good to speak just now. We can come tomorrow.',
+    'Good to speak just now. We can come at 9am.',
+  ])('still refuses an unsupported visit time alongside a greeting: %s', async (text) => {
+    const ctx = toolContext();
+    expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toMatch(
+      /diary did not give/,
+    );
+    expect(ctx.effects).toEqual([]);
+  });
+
   it('refuses a price, a date the diary did not give, and a contact detail (non-negotiables 1 and 6)', async () => {
     for (const [text, why] of [
       ['That would be about £80 all in.', /no price/],
