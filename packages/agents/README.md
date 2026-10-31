@@ -958,8 +958,10 @@ The [product message rules](../../README.md#notification-and-message-tone) own t
 content; [tool tests](src/tools/lead/tools.test.ts) verify refusal before staging a reply.
 
 The date guard checks numbers next to temporal markers rather than rejecting quantities merely
-because a reply also names a diary day. [Lead tool tests](src/tools/lead/tools.test.ts) cover shelves,
-measurements and postcodes alongside the existing unsupported-time cases.
+because a reply also names a diary day. A retrospective “Good to speak just now” needs no diary
+lookup; unsupported visit dates or times elsewhere in the same reply still cause refusal.
+[Lead tool tests](src/tools/lead/tools.test.ts) cover that greeting, unsupported visit times,
+shelves, measurements and postcodes.
 
 Required extra facts use `typed_notes` entries with a fact name, scalar value, supplied confidence
 and source message. Free-form `notes` remain separate and cannot satisfy required facts. Typed values
