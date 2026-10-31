@@ -1791,3 +1791,25 @@ describe("the model's judgements, with the word lists adding only", () => {
     ).toMatchObject({ ask: true, questions: ['when is it'] });
   });
 });
+
+// The exact terse booking question from the 22 Oct live eval, below the model confidence floor.
+it.each(['booked_job', 'unclear'] as const)(
+  'keeps what-time-tomorrow on the only booked case when the model reads %s at low confidence',
+  async (intent) => {
+    const client = new FakeModelClient({ router: () => reading({ intent, confidence: 0.4 }) });
+    expect(
+      await routeCase(
+        input('what time tomorrow?', {
+          openCases: [open('case:deck-007', 'deck repair', 'booked')],
+        }),
+        client,
+      ),
+    ).toMatchObject({
+      intent: 'booked_job',
+      caseId: 'case:deck-007',
+      continuation: true,
+      toHuman: false,
+      escalations: [],
+    });
+  },
+);

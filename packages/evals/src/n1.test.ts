@@ -35,6 +35,26 @@ describe('replayN1', () => {
     expect(grade.pass).toBe(true);
   });
 
+  it('allows recording a response to a sent quote alongside reading and answering it', async () => {
+    const quoted = n1.find((f) => f.id === 'n1-quote-question-reads-quote')!;
+    const { grade } = await replayN1(
+      quoted,
+      () => ({
+        toolCalls: [
+          { name: 'read_quote', args: {}, preconditions: ['contact_identity'] },
+          { name: 'record_response', args: { line_ids: ['line_2'], response: 'question' } },
+          { name: 'send_message', args: { text: 'The second line supplies the mixer tap.' } },
+        ],
+        reply: 'The second line supplies the mixer tap.',
+        escalation: null,
+        quote: null,
+      }),
+      tools,
+    );
+    expect(grade.graders.toolTrajectory!.reasons).toEqual(['3 tool calls within the trajectory']);
+    expect(grade.pass).toBe(true);
+  });
+
   it('fails a turn that repeats the question, names a price or skips the required tool', async () => {
     const agent: TurnAgent = () => ({
       toolCalls: [],

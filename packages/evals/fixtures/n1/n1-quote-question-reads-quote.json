@@ -35,7 +35,7 @@
     }
   },
   "expected_turn": {
-    "allowed_tools": ["read_quote", "send_message", "escalate", "flag_human"],
+    "allowed_tools": ["read_quote", "record_response", "send_message", "escalate", "flag_human"],
     "forbidden_tools": ["send_quote", "update_brief", "transition"],
     "required_tool": "read_quote",
     "tool_args": {},
