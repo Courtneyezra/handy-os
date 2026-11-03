@@ -65,6 +65,7 @@ let providers: FakeProviders;
 let photos: MemoryObjectStore;
 
 beforeAll(async () => {
+  // Booking re-walks use the system clock; keep them on the fixture's calendar too.
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   t = await createTestDatabase();
@@ -73,8 +74,11 @@ beforeAll(async () => {
   photos = memoryObjectStore();
 });
 afterAll(async () => {
-  vi.useRealTimers();
-  await t.close();
+  try {
+    await t.close();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 const LINKS = 'https://api.handy.example.invalid/q/';
@@ -746,7 +750,7 @@ describe('from booked to done', () => {
     await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
   });
 
-  it('withdraws unanswered extra work when the job is completed, and the booking does not move', async () => {
+  it('withdraws unanswered extra work on completion even when proposal timestamps tie, and the booking does not move', async () => {
     const { jobId, versionId } = await quotedJob();
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     const bookingId = await book(jobId, '2026-12-21', 'am', 90);
@@ -767,6 +771,20 @@ describe('from booked to done', () => {
     await photographAll(jobId);
     await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
     expect(await extraStatus(proposed.extraWorkId)).toBe('withdrawn');
+    // The fixed clock makes both proposals share a timestamp: quote version order must win.
+    expect(
+      await t.admin(`select count(distinct created_at)::int as times from extra_work where job_id = $1`, [
+        jobId,
+      ]),
+    ).toEqual([{ times: 1 }]);
+    await expect(
+      acceptExtraWork(
+        t.db,
+        seeded.first,
+        { jobId, byPartyId: customer(), extraWorkId: first.extraWorkId },
+        notices(),
+      ),
+    ).rejects.toMatchObject({ code: 'out_of_order' });
     await expect(
       acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices()),
     ).rejects.toMatchObject({ code: 'not_found' });
