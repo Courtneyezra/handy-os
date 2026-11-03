@@ -146,13 +146,17 @@ function createQuoteAgentDoor(t: TestDatabase, business: SeededBusiness) {
   const quoteAgent = { client, vroom, now: () => NOW };
   const worker = createWorker({
     db: t.db,
-    handlers: queueHandlers({
-      db: t.db,
-      notifier,
-      providers,
-      payments: createFakePaymentProvider(),
-      quoteAgent,
-    }),
+    handlers: {
+      ...queueHandlers({
+        db: t.db,
+        notifier,
+        providers,
+        payments: createFakePaymentProvider(),
+        quoteAgent,
+      }),
+      // This door observes quote delivery; assignment notices have their own comms journeys.
+      'customer.handyman_assigned': async () => {},
+    },
     clock: () => NOW,
   });
   const play: { jobId: string | null; handyman: string | null; sentAt: number } = {
