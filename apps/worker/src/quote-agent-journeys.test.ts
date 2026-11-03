@@ -12,7 +12,7 @@ import { recordFact } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { loadPrincipal } from '@handy-os/identity';
@@ -341,8 +341,15 @@ function createQuoteAgentDoor(t: TestDatabase, business: SeededBusiness) {
 let t: TestDatabase;
 let business: SeededBusiness;
 beforeAll(async () => {
-  t = await createTestDatabase();
-  business = (await seedTestBusinesses(t.db)).first;
+  // The seed's WhatsApp history is outside the worker's 24-hour window, on every run date.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(NOW.getTime() - 2 * 24 * 60 * 60_000));
+  try {
+    t = await createTestDatabase();
+    business = (await seedTestBusinesses(t.db)).first;
+  } finally {
+    vi.useRealTimers();
+  }
 }, 120_000);
 afterAll(() => t.close());
 
