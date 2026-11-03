@@ -244,7 +244,7 @@ describe('the lead turn loop', () => {
     expect(result.reply).toEqual({ text: 'Hello, happy to help.\n\nWhat needs doing?', template: null });
     expect(result.effects).toEqual([{ kind: 'reply', ...result.reply }]);
     expect(result.toolCalls.at(-1)?.refused).toContain('give your structured closing answer');
-    expect(model.mock.calls[1]?.[0].tools.map((tool) => tool.name)).toEqual(['flag_human', 'escalate']);
+    expect(model.mock.calls[1]?.[0].tools).toEqual(model.mock.calls[0]?.[0].tools);
     expect(model.mock.calls[2]?.[0].toolChoice).toBe('none');
   });
 
@@ -279,7 +279,7 @@ describe('the lead turn loop', () => {
   // The captain's bench, 23 Oct 2026, reply 2: the agent sent its two bubbles as two calls in one
   // round, the second (its only question) was refused, and it then made the same update_brief four
   // times; the category it chose mid-turn changed the tools and rewrote the prompt cache.
-  it('keeps category schemas fixed until a multi-bubble reply locks the tools', async () => {
+  it('keeps the tool menu and category schemas fixed while locking a multi-bubble reply', async () => {
     const brief = {
       name: 'update_brief',
       input: {
@@ -337,11 +337,10 @@ describe('the lead turn loop', () => {
       recorded: [],
       note: 'nothing new to record, and nothing was: do something else, or give your closing answer',
     });
-    // Schemas stay fixed while work is possible; only handoff tools remain after the reply round.
+    // The cached menu stays fixed; execution restricts later rounds to closing or handing to Ben.
     const rounds = client.calls.filter((c) => c.role === 'lead');
     expect(rounds).toHaveLength(5);
-    for (const round of rounds.slice(0, -1)) expect(round.tools).toEqual(rounds[0]!.tools);
-    expect(rounds.at(-1)?.tools?.map((tool) => tool.name)).toEqual(['flag_human', 'escalate']);
+    for (const round of rounds) expect(round.tools).toEqual(rounds[0]!.tools);
     expect(result.effects.filter((e) => e.kind === 'brief')).toHaveLength(1);
   });
 

@@ -280,9 +280,10 @@ below names the test or journey that proves it.
   reason the model receives: one reply per turn, of at most three bubbles, which a second or third
   `send_message` in the same model round adds to in order (a template is the whole reply on its own).
   After that round the reply is locked: only the structured close, `flag_human` or a handoff to Ben
-  is allowed. Later rounds are offered only the flag and escalation tools, and stale calls to any
-  other tool are refused without changing the reply; after such a refusal the next round requests
-  the structured close with no tool choice. The loop tests cover same-round bubbles, late sends
+  is allowed. The cached tool menu stays fixed, while execution refuses later calls to any other
+  tool without changing the reply; after such a refusal the next round requests the structured
+  close with no tool choice. A live run offering only human tools produced no-op flags as closing
+  answers, needlessly putting matters on Ben's list. The loop tests cover same-round bubbles, late sends
   and Ben handoffs; the desk-turn payment regression checks delivery and the knowledge-gap effect.
   No message is sent while a person holds the thread; outside
   the window only a customer utility template (`LEAD_TEMPLATES`); no figure unless `read_quote`

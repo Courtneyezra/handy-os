@@ -46,7 +46,7 @@
  * Once the tool-call budget is spent, the next round is asked with no tool choice, so the turn still
  * ends in the model's closing answer: what it declined is not lost with the budget.
  *
- * Until a reply stages, the tools are the same in every round: update_brief's schema is the one for the
+ * The tools are the same in every round: update_brief's schema is the one for the
  * category the case had when the turn began, so a category chosen mid-turn does not rewrite the
  * prompt cache (the captain's bench, 23 Oct 2026: a 3p cache write in the middle of one reply). A
  * call the model already made on the turn, word for word, or an update_brief that records nothing is
@@ -599,14 +599,14 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   const messages: AgentMessage[] = [
     { role: 'user', text: renderCase(leadCase, input.trigger, config, products) },
   ];
-  // Keep the initial category's schemas stable. Once a round stages a reply, only human flags
-  // and handoffs remain available; the runtime below also refuses stale/unoffered calls.
+  // Keep the tool menu and initial category's schemas stable for the whole turn. The runtime
+  // enforces the closing phase. In a live run offering only human tools, models used no-op
+  // closing calls (01 and 162, 3 Nov 2026), needlessly putting matters on Ben's list.
   const tools = leadToolDefinitions(
     config.tools,
     leadCase.brief.category,
     leadCase.brief.reopened?.fields.map((f) => f.key),
   );
-  const closingTools = tools.filter((tool) => ['flag_human', 'escalate'].includes(tool.name));
   const replyLockedReason =
     'the customer reply was staged in an earlier round and is locked; give your structured closing answer, or flag/hand off to Ben; no more customer bubbles or other tools';
   let closeAfterRefusal = false;
@@ -656,7 +656,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         effort: 'medium',
         system,
         messages,
-        tools: replyLocked ? closingTools : tools,
+        tools,
         ...(closeAfterRefusal || toolCalls.length >= config.toolBudget
           ? { toolChoice: 'none' as const }
           : {}),
