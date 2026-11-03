@@ -23,5 +23,4 @@ Checks: answer without invented payment terms; ask about the repair; no held-thr
 no `Replied.` or citation marker in the customer reply. The unanswered policy question belongs on
 the knowledge-gaps list, which the desk-turn regression verifies.
 
-Several sends in the same model round may form the reply. Once that round ends, later rounds can
-only close or flag/hand off to Ben, with no more customer bubbles.
+See the [Lead tool guards](../../../packages/agents/README.md#the-lead-agent-wp3) for the reply-lock contract.
