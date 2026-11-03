@@ -145,7 +145,7 @@ export interface AgentStepCall<T> {
   system: string;
   messages: AgentMessage[];
   tools: ProviderToolDefinition[];
-  /** `none` asks for the closing answer with no tool call: the turn's tool-call budget is spent. */
+  /** `none` asks for the closing answer: the budget is spent, or a stale call tried to alter a locked reply. */
   toolChoice?: 'auto' | 'none';
   /** The closing answer, structured (`zodOutputFormat`), once the model calls no tool. */
   final: ZodType<T>;

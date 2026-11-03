@@ -6,7 +6,7 @@
  * 2026-10-07. Each test books a different Monday so the two do not take the same half day.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -65,12 +65,17 @@ let providers: FakeProviders;
 let photos: MemoryObjectStore;
 
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
   providers = createFakeProviders();
   photos = memoryObjectStore();
 });
-afterAll(() => t.close());
+afterAll(async () => {
+  vi.useRealTimers();
+  await t.close();
+});
 
 const LINKS = 'https://api.handy.example.invalid/q/';
 const notices = () => ({ providers, now: () => NOW, quoteLinkUrl: (token: string) => `${LINKS}${token}` });
@@ -248,8 +253,11 @@ async function photographAll(jobId: string) {
   }
 }
 
-const extra = (jobId: string, line: Parameters<typeof proposeExtraWork>[2]['line']) =>
-  proposeExtraWork(t.db, seeded.first, { jobId, byPartyId: handyman(), line }, notices());
+const extra = (jobId: string, line: Parameters<typeof proposeExtraWork>[2]['line']) => {
+  // Successive offers have a chronological order even with the fixture clock frozen.
+  vi.setSystemTime(Date.now() + 1);
+  return proposeExtraWork(t.db, seeded.first, { jobId, byPartyId: handyman(), line }, notices());
+};
 
 const extraStatus = async (extraWorkId: string) =>
   (await t.admin<{ status: string }>(`select status from extra_work where id = $1`, [extraWorkId]))[0]

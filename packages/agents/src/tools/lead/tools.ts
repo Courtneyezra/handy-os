@@ -1194,7 +1194,7 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
-    "Stage this turn's one reply to the customer: one to three short bubbles, a blank line between them. A second or third send_message on the turn adds its bubbles to the staged reply, in order. Outside the 24-hour window give the id of an approved utility template instead of free words. One question at most, a photo ask beside it or a postcode ask alone, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address.",
+    "Stage this turn's one reply to the customer: one to three short bubbles, a blank line between them. A second or third send_message in the same model round adds its bubbles in order. After that round the reply is locked and later sends are refused: give your structured closing answer, or flag/hand off to Ben. Outside the 24-hour window give the id of an approved utility template instead of free words. One question at most, a photo ask beside it or a postcode ask alone, never one you asked before, no price but a figure read from their quote this turn, no date but a day the diary gave this turn, no phone number or email address.",
   input: z.strictObject({ text: z.string(), template: z.string().nullable() }),
   async run(args, ctx) {
     const c = ctx.leadCase;

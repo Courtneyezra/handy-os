@@ -22,13 +22,18 @@ import { readReviewSample, readReviewThread, recordReview } from './review-captu
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 const ACTION = 'transition.not_serviceable';
-const start = Date.parse('2026-11-02T09:00:00.000Z');
+let start: number;
 const minute = 60_000;
 let n = 0;
 
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  const [decision] = await t.admin<{ at: string }>(
+    `select occurred_at::text as at from events where business_id = $1 and type = 'agent.decided'`,
+    [seeded.first.businessId],
+  );
+  start = Date.parse(decision!.at);
 });
 afterAll(() => t.close());
 
