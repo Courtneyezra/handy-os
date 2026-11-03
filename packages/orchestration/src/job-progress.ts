@@ -60,10 +60,10 @@ import {
   sendJobNotice,
   ukDateWords,
 } from '@handy-os/scheduling';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, isNull } from 'drizzle-orm';
 import { documentUploaded, type ObjectStore } from './storage';
 
-const { assignments, documents, extraWork, jobCompletions, jobs, parties, tasks } = schema;
+const { assignments, documents, extraWork, jobCompletions, jobs, parties, quoteVersions, tasks } = schema;
 
 const FINISHED = new Set<JobStage>(['done', 'closed', 'cancelled']);
 const ALREADY_WORKING = new Set<JobStage>(['in_progress', 'verifying']);
@@ -757,10 +757,15 @@ export async function decideHeldExtraWork(
  */
 async function latestExtra(scope: BusinessScope, jobId: string, named: string | undefined) {
   const rows = await scope.tx
-    .select()
+    .select(getTableColumns(extraWork))
     .from(extraWork)
+    .innerJoin(
+      quoteVersions,
+      and(eq(quoteVersions.businessId, extraWork.businessId), eq(quoteVersions.id, extraWork.quoteVersionId)),
+    )
     .where(and(eq(extraWork.businessId, scope.businessId), eq(extraWork.jobId, jobId)))
-    .orderBy(desc(extraWork.createdAt));
+    // A job has one quote; its version number orders proposals even when creation times tie.
+    .orderBy(desc(quoteVersions.versionNo));
   if (named !== undefined && rows[0]?.id !== named) throw new JobCommandError('out_of_order');
   return rows;
 }
