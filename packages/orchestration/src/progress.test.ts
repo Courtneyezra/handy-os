@@ -755,18 +755,32 @@ describe('from booked to done', () => {
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     const bookingId = await book(jobId, '2026-12-21', 'am', 90);
     await arrive(jobId);
-    const first = await extra(jobId, { title: 'Oil the hinges', category: 'general_fixing', minutes: 10 });
+    const first = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman(),
+        line: { title: 'Oil the hinges', category: 'general_fixing', minutes: 10 },
+      },
+      notices(),
+    );
     const accepted = await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
     expect(accepted).toMatchObject({ extraWorkId: first.extraWorkId, status: 'accepted' });
     const booked = await t.admin(`select first_day::text, slot, minutes from bookings where id = $1`, [
       bookingId,
     ]);
     const standingBefore = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
-    const proposed = await extra(jobId, {
-      title: 'Rehang the gate',
-      category: 'general_fixing',
-      minutes: 60,
-    });
+    const proposed = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman(),
+        line: { title: 'Rehang the gate', category: 'general_fixing', minutes: 60 },
+      },
+      notices(),
+    );
     expect(proposed.status).toBe('proposed');
     await photographAll(jobId);
     await completeJob(t.db, seeded.first, signedOff(jobId), photos, notices());
