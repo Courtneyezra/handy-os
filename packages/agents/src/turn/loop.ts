@@ -10,7 +10,8 @@
  *               schema, precondition and guard, until the model gives its closing answer; after
  *               the state's tool-call budget is spent (`toolBudget`), tools are disabled.
  *   one reply   `send_message` stages at most one, of one to three bubbles: a second or third call
- *               adds its bubbles to it, in order, and a template is refused beside anything else.
+ *               in that same model round adds its bubbles in order. Later rounds can only close
+ *               or flag/hand off to Ben. A template is refused beside anything else.
  *   knowledge   the approved knowledge-base entries go into the instructions, one block that changes
  *               when approvals, retirements or token values do; a reply cites the entry a business
  *               fact came from.
@@ -45,7 +46,7 @@
  * Once the tool-call budget is spent, the next round is asked with no tool choice, so the turn still
  * ends in the model's closing answer: what it declined is not lost with the budget.
  *
- * The tools are the same in every round of a turn: update_brief's schema is the one for the
+ * Until a reply stages, the tools are the same in every round: update_brief's schema is the one for the
  * category the case had when the turn began, so a category chosen mid-turn does not rewrite the
  * prompt cache (the captain's bench, 23 Oct 2026: a 3p cache write in the middle of one reply). A
  * call the model already made on the turn, word for word, or an update_brief that records nothing is
@@ -598,12 +599,17 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   const messages: AgentMessage[] = [
     { role: 'user', text: renderCase(leadCase, input.trigger, config, products) },
   ];
-  // One set of tools for the whole turn, so every round reads the same cached prefix.
+  // Keep the initial category's schemas stable. Once a round stages a reply, only human flags
+  // and handoffs remain available; the runtime below also refuses stale/unoffered calls.
   const tools = leadToolDefinitions(
     config.tools,
     leadCase.brief.category,
     leadCase.brief.reopened?.fields.map((f) => f.key),
   );
+  const closingTools = tools.filter((tool) => ['flag_human', 'escalate'].includes(tool.name));
+  const replyLockedReason =
+    'the customer reply was staged in an earlier round and is locked; give your structured closing answer, or flag/hand off to Ben; no more customer bubbles or other tools';
+  let closeAfterRefusal = false;
   // Each call the model made, word for word, with what the turn had done when it returned.
   const made = new Map<string, string>();
   const progress = () =>
@@ -640,6 +646,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   };
   // Every round makes at least one call or answers, so the budget bounds the rounds too.
   for (let round = 0; round <= config.toolBudget; round++) {
+    // Snapshot at the round boundary: several send_message calls in this round still combine.
+    const replyLocked = !!ctx.state.reply;
     let res: AgentStepResult<LeadTurnAnswer>;
     try {
       res = await input.client.step({
@@ -648,8 +656,10 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         effort: 'medium',
         system,
         messages,
-        tools,
-        ...(toolCalls.length >= config.toolBudget ? { toolChoice: 'none' as const } : {}),
+        tools: replyLocked ? closingTools : tools,
+        ...(closeAfterRefusal || toolCalls.length >= config.toolBudget
+          ? { toolChoice: 'none' as const }
+          : {}),
         final: LeadTurnAnswer,
         context: input.context,
       });
@@ -747,26 +757,38 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
         step && toolCalls.filter((c) => c.refused).length >= 2
           ? offStep(step, use.name, use.input, ctx.effects)
           : null;
-      const call: LeadToolCall = again
+      const lateCall =
+        replyLocked && use.name !== 'flag_human' && !(use.name === 'escalate' && use.input.target === 'ben');
+      if (lateCall) closeAfterRefusal = true;
+      const call: LeadToolCall = lateCall
         ? {
             name: use.name,
             args: use.input,
             preconditions: [],
-            refused: `you made this exact ${use.name} call already on this turn and nothing has changed since: ${next}`,
+            refused: replyLockedReason,
             result: null,
           }
-        : locked
-          ? { name: use.name, args: use.input, preconditions: [], refused: locked, result: null }
-          : use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category)
-            ? {
-                name: use.name,
-                args: use.input,
-                preconditions: [],
-                result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
-              }
-            : await runLeadTool(use.name, use.input, config.tools, ctx);
+        : again
+          ? {
+              name: use.name,
+              args: use.input,
+              preconditions: [],
+              refused: `you made this exact ${use.name} call already on this turn and nothing has changed since: ${next}`,
+              result: null,
+            }
+          : locked
+            ? { name: use.name, args: use.input, preconditions: [], refused: locked, result: null }
+            : use.name === 'update_brief' && emptyBrief(use.input, leadCase.brief.category)
+              ? {
+                  name: use.name,
+                  args: use.input,
+                  preconditions: [],
+                  result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
+                }
+              : await runLeadTool(use.name, use.input, config.tools, ctx);
       made.set(said, progress());
-      namingStep(call);
+      // A locked reply is complete; scoping guidance would invite another customer bubble.
+      if (!lateCall) namingStep(call);
       toolCalls.push(call);
       results.push({ toolUseId: use.id, content: contentOf(call), isError: !!call.refused });
     }

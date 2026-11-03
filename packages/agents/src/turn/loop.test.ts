@@ -3,7 +3,7 @@
  * muted agent that calls no model, refusals handed back to the model, a failed model that applies
  * nothing, and a decision for the log on every turn (WORK-PACKAGES.md WP3; PRD.md requirement 9).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GATE_TAXONOMY, outOfAreaWords } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
 import type { ModelClient } from '../models/shape';
@@ -157,7 +157,7 @@ describe('the lead turn loop', () => {
     },
   );
 
-  it('runs tools, stages one reply, and logs a decision for each change and for the turn', async () => {
+  it('locks the reply after its round and logs only the accepted changes and closing outcome', async () => {
     const client = scripted([
       {
         tools: [
@@ -181,22 +181,22 @@ describe('the lead turn loop', () => {
         final: { rationale: 'Asked the tap type, the one open field.', outcome: 'replied', declined: false },
       },
     ]);
+    const model = vi.spyOn(client, 'step');
     const result = await turn(client);
     expect(result.exit).toBe('answered');
-    // A second send_message is the reply's next bubble: one reply, sent as two bubbles in order.
+    // Useful words cannot be added from a later round either: the first round finished the reply.
     expect(result.reply).toEqual({
-      text: 'Thanks. Is it a mixer tap with one lever?\n\nThen we know what to bring.',
+      text: 'Thanks. Is it a mixer tap with one lever?',
       template: null,
     });
     expect(result.toolCalls.map((c) => [c.name, c.refused ?? 'ran'])).toEqual([
       ['update_brief', 'ran'],
       ['send_message', 'ran'],
-      ['send_message', 'ran'],
+      ['send_message', expect.stringContaining('earlier round and is locked')],
     ]);
     expect(result.effects.map((e) => e.kind)).toEqual(['brief', 'reply']);
     expect(result.decisions.map((d) => [d.action, d.autonomy])).toEqual([
       ['update_brief', 'auto'],
-      ['send_message', 'auto'],
       ['send_message', 'auto'],
       ['turn.replied', 'auto'],
     ]);
@@ -206,16 +206,80 @@ describe('the lead turn loop', () => {
     });
     // Three rounds of the loop, then the extraction pass (run beside them), which this script does not answer.
     expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'lead', 'specialist']);
-    // The tool's result went back to the model.
+    // The stale send gets a closing instruction, and the next round requests only the final answer.
     const third = client.calls.filter((c) => c.role === 'lead')[2]!;
-    expect(third.user).toMatch(/\\"bubbles\\":2/);
+    expect(third.user).toContain('give your structured closing answer');
+    expect(third.user).not.toContain('Next step:');
+    expect(model.mock.calls[2]?.[0].toolChoice).toBe('none');
     expect(client.calls[0]!.system.startsWith(LEAD_SYSTEM)).toBe(true);
   });
+
+  it.each([
+    { name: 'send_message', input: { text: 'Replied.', template: null } },
+    { name: 'send_message', input: { text: '', template: 'web_enquiry_ack_context' } },
+    { name: 'update_brief', input: { category: 'odd_jobs', fields: [], notes: 'Late change' } },
+    { name: 'offer_call', input: { when: 'now' } },
+    { name: 'transition', input: { to_stage: 'ready' } },
+    { name: 'business_facts', input: { topic: 'payment' } },
+    {
+      name: 'escalate',
+      input: { target: 'handyman', reason: 'quote_clarification', note: 'Clarify the quote' },
+    },
+  ])('refuses a stale $name call after the reply round and requests a close', async (late) => {
+    const client = scripted([
+      {
+        tools: [
+          { name: 'send_message', input: { text: 'Hello, happy to help.', template: null } },
+          { name: 'send_message', input: { text: 'What needs doing?', template: null } },
+        ],
+      },
+      { tools: [late] },
+      { final: { rationale: 'Reply complete.', outcome: 'replied', declined: true } },
+    ]);
+    const model = vi.spyOn(client, 'step');
+    const result = await turn(client);
+    expect(result.exit).toBe('answered');
+    expect(result.outcome).toBe('replied');
+    expect(result.declined).toBe(true);
+    expect(result.reply).toEqual({ text: 'Hello, happy to help.\n\nWhat needs doing?', template: null });
+    expect(result.effects).toEqual([{ kind: 'reply', ...result.reply }]);
+    expect(result.toolCalls.at(-1)?.refused).toContain('give your structured closing answer');
+    expect(model.mock.calls[1]?.[0].tools.map((tool) => tool.name)).toEqual(['flag_human', 'escalate']);
+    expect(model.mock.calls[2]?.[0].toolChoice).toBe('none');
+  });
+
+  it.each(['flag_human', 'escalate'] as const)(
+    'allows %s for Ben in a later round while keeping the reply locked',
+    async (name) => {
+      const client = scripted([
+        { tools: [{ name: 'send_message', input: { text: 'Thanks, noted.', template: null } }] },
+        {
+          tools: [
+            {
+              name,
+              input:
+                name === 'flag_human'
+                  ? { reason: 'fact_not_approved', note: 'Asked about payment policy' }
+                  : { target: 'ben', reason: 'other', note: 'Please review the customer request' },
+            },
+          ],
+        },
+        { final: { rationale: 'Reply and matter for Ben.', outcome: 'handed_to_person', declined: false } },
+      ]);
+      const result = await turn(client, {
+        ports: { knowledge: () => [], escalate: async () => ({ ok: true }) },
+      });
+      expect(result.exit).toBe('answered');
+      expect(result.reply).toEqual({ text: 'Thanks, noted.', template: null });
+      expect(result.effects.map((effect) => effect.kind)).toEqual(['reply', name]);
+      expect(result.toolCalls.some((call) => call.refused)).toBe(false);
+    },
+  );
 
   // The captain's bench, 23 Oct 2026, reply 2: the agent sent its two bubbles as two calls in one
   // round, the second (its only question) was refused, and it then made the same update_brief four
   // times; the category it chose mid-turn changed the tools and rewrote the prompt cache.
-  it('sends two bubbles from one round as one reply, keeps the tools fixed, and refuses repeated calls', async () => {
+  it('keeps category schemas fixed until a multi-bubble reply locks the tools', async () => {
     const brief = {
       name: 'update_brief',
       input: {
@@ -230,6 +294,9 @@ describe('the lead turn loop', () => {
     };
     const empty = { ...brief, input: { ...brief.input, notes: '' } };
     const client = scripted([
+      { tools: [brief] },
+      { tools: [brief] },
+      { tools: [empty] },
       {
         tools: [
           {
@@ -248,9 +315,6 @@ describe('the lead turn loop', () => {
           },
         ],
       },
-      { tools: [brief] },
-      { tools: [brief] },
-      { tools: [empty] },
       { final: { rationale: 'asked what the jobs are', outcome: 'replied', declined: false } },
     ]);
     const result = await turn(client, {
@@ -263,20 +327,21 @@ describe('the lead turn loop', () => {
     );
     expect(result.toolCalls.map((c) => c.refused ?? 'ran')).toEqual([
       'ran',
-      'ran',
-      'ran',
-      'you made this exact update_brief call already on this turn and nothing has changed since: your reply is staged, so stop calling tools and give your closing answer',
+      'you made this exact update_brief call already on this turn and nothing has changed since: do something else, or give your closing answer',
       // An empty update_brief is answered as done, not refused.
       'ran',
+      'ran',
+      'ran',
     ]);
-    expect(result.toolCalls.at(-1)?.result).toEqual({
+    expect(result.toolCalls[2]?.result).toEqual({
       recorded: [],
-      note: 'nothing new to record, and nothing was: your reply is staged, so stop calling tools and give your closing answer',
+      note: 'nothing new to record, and nothing was: do something else, or give your closing answer',
     });
-    // Every round was offered the same tools, the ones for the category the turn began with.
+    // Schemas stay fixed while work is possible; only handoff tools remain after the reply round.
     const rounds = client.calls.filter((c) => c.role === 'lead');
     expect(rounds).toHaveLength(5);
-    for (const round of rounds) expect(round.tools).toEqual(rounds[0]!.tools);
+    for (const round of rounds.slice(0, -1)) expect(round.tools).toEqual(rounds[0]!.tools);
+    expect(rounds.at(-1)?.tools?.map((tool) => tool.name)).toEqual(['flag_human', 'escalate']);
     expect(result.effects.filter((e) => e.kind === 'brief')).toHaveLength(1);
   });
 

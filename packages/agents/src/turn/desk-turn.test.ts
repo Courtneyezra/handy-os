@@ -2974,6 +2974,45 @@ describe('a business question the knowledge base cannot answer (ruling 277)', ()
     expect(door.gate.sent.map((m) => m.body)).toEqual(["We don't have that detail to hand, sorry."]);
   });
 
+  // Synthetic bench 714, 3 Nov 2026: business_facts found no approved payment answer; the
+  // two-bubble answer staged, then another round sent "Replied." before the structured close.
+  // Names, organisations and request ids from the diagnostic evidence are omitted; the customer
+  // question is invented and the reply greeting is anonymised. No personal identifiers are copied.
+  it('locks the payment answer before a later Replied. send and keeps the knowledge gap', async () => {
+    const gaps: { question: string; note: string }[] = [];
+    const answer = "Hello, happy to help. We don't have our payment policy details to hand, sorry.";
+    const question = "What's the minor issue you need a hand with?";
+    const send = (text: string) => ({ name: 'send_message', input: { text, template: null } });
+    const { door, decisions } = leadDoor(
+      [
+        { tools: [{ name: 'business_facts', input: { topic: 'payment' } }] },
+        {
+          tools: [
+            {
+              name: 'flag_human',
+              input: { reason: 'fact_not_approved', note: 'Asked about our payment policy' },
+            },
+            send(`${answer}\n\n${question}`),
+          ],
+        },
+        { tools: [send('Replied.')] },
+        final(),
+      ],
+      { ports: ports(gaps) },
+    );
+    const text = 'Can you tell me your payment policy? I have a minor repair at a shop.';
+    const { file, received } = await door.message({ from: '+447700900714', text });
+    expect(received).toEqual([answer, question]);
+    expect(door.gate.sent.flatMap((m) => m.body.split('\n---\n'))).toEqual([answer, question]);
+    expect(file.turns.filter((t) => t.direction === 'outbound').map((t) => t.body)).toEqual([
+      `${answer}\n${question}`,
+    ]);
+    expect(gaps).toEqual([{ question: text, note: 'Asked about our payment policy' }]);
+    expect(file.held).toEqual([]);
+    expect(decisions.flat().at(-1)).toMatchObject({ action: 'turn.replied' });
+    expect(agentCalls(door).filter((c) => c.role === 'lead')).toHaveLength(4);
+  });
+
   it('holds the question for Ben where no knowledge-gaps list is wired', async () => {
     const { door } = leadDoor(steps());
     const { file } = await door.message({ from: DRAMA_PHONE, text: 'Do you work weekends?' });
