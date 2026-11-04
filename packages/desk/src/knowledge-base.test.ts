@@ -294,7 +294,7 @@ describe('the knowledge base store', () => {
     expect(second.map((e) => e.question)).not.toContain('Do you work Saturdays?');
   });
 
-  it('loads the repository seed once: every draft needs its facts checked, and only a ruling-signed entry is approved', async () => {
+  it('loads the repository seed once: drafts need fact checking and signed entries are approved', async () => {
     // The dev seed already wrote the repository seed: loading it over the seeded business adds nothing.
     expect(await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED))).toEqual({ added: 0 });
     const rows = await withBusiness(t.db, seeded.second, listKnowledgeBase);
@@ -305,7 +305,10 @@ describe('the knowledge base store', () => {
       expect(row.status).toBe(item.approvedBy ? 'approved' : 'draft');
       if (!item.approvedBy) expect(row.factCheck).toBe('needed');
     }
-    expect(KNOWLEDGE_BASE_SEED.entries.filter((e) => e.approvedBy).map((e) => e.key)).toEqual(['materials']);
+    expect(KNOWLEDGE_BASE_SEED.entries.filter((e) => e.approvedBy).map((e) => e.key)).toEqual([
+      'payment',
+      'materials',
+    ]);
 
     // A new key in the seed is added once, as a draft needing a check; a second load adds nothing.
     const grown = {
@@ -326,6 +329,29 @@ describe('the knowledge base store', () => {
     expect(await inFirst((scope) => loadKnowledgeBaseSeed(scope, grown))).toEqual({ added: 0 });
     const parking = (await inFirst(listKnowledgeBase)).find((e) => e.key === 'parking');
     expect(parking).toMatchObject({ status: 'draft', factCheck: 'needed', source: 'test' });
+  });
+
+  it('fact-checks and approves the captain-signed payment answer through the seed loader', async () => {
+    const payment = KNOWLEDGE_BASE_SEED.entries.find((e) => e.key === 'payment')!;
+    const key = 'verified_payment_test';
+    await inFirst((scope) =>
+      loadKnowledgeBaseSeed(scope, {
+        ...KNOWLEDGE_BASE_SEED,
+        entries: [{ ...payment, key }],
+      }),
+    );
+    const entry = (await inFirst(listKnowledgeBase)).find((e) => e.key === key)!;
+    expect(entry).toMatchObject({ status: 'approved', factCheck: 'checked', draft: null });
+    expect(await inFirst(approvedKnowledge)).toContainEqual(
+      expect.objectContaining({ key, words: payment.words }),
+    );
+    const events = await inFirst((scope) =>
+      scope.tx
+        .select()
+        .from(schema.events)
+        .where(and(eq(schema.events.businessId, scope.businessId), eq(schema.events.subjectId, entry.id))),
+    );
+    expect(events.map((e) => e.type)).toContain('knowledge_base_entry.fact_checked');
   });
 
   it('fills an entry’s tokens from the current values, and keeps it from the agents while one has none', async () => {

@@ -626,7 +626,7 @@ export const KNOWLEDGE_SEED_ACTOR = systemActor('knowledge-base-seed');
 /**
  * Bring the repository's seed (`KNOWLEDGE_BASE_SEED`, @handy-os/contracts) into the store, once:
  * each entry whose key the business does not hold yet is added as a draft, and approved only where a
- * ruling already signed its words (`approvedBy`). An entry already there, whatever Ben has made of
+ * ruling or dated captain decision signed its words (`approvedBy`). An entry already there, whatever Ben has made of
  * it since, edited, approved or retired, is left alone, so loading again changes nothing.
  */
 export async function loadKnowledgeBaseSeed(
@@ -654,12 +654,16 @@ export async function loadKnowledgeBaseSeed(
         question: item.question,
         words: item.words,
         source: item.source,
-        ...(item.factCheck ? { factCheck: item.factCheck } : {}),
+        ...(item.factCheck
+          ? { factCheck: item.factCheck === 'checked' ? ('needed' as const) : item.factCheck }
+          : {}),
         ...(item.factCheckNote ? { factCheckNote: item.factCheckNote } : {}),
       },
       KNOWLEDGE_SEED_ACTOR,
       at,
     );
+    if (item.factCheck === 'checked')
+      await markKnowledgeFactChecked(scope, entry.id, KNOWLEDGE_SEED_ACTOR, at);
     if (item.approvedBy)
       await approveKnowledgeEntry(scope, entry.id, entry.draft!, KNOWLEDGE_SEED_ACTOR, () => true, at);
     added++;

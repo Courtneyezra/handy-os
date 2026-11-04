@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "The knowledge base's seed (rulings 11, 168, 182, 267): draft entries for Ben to review on the desk's Knowledge base page, in the \"we\" voice, from the business facts docs/rulings.md records and the handyservices-app public website copy (marketing pages only; never past conversations, which the captain ruled are not accurate). Every draft needs its facts checked before it can be approved (factCheck needed; factCheckNote says where the sources disagree), and no agent reads a draft. Only an entry whose words a ruling already signed carries approvedBy. Entries marked TO CONFIRM are placeholders. Loaded once per key (loadKnowledgeBaseSeed, @handy-os/desk): an entry already in the store is never touched again.",
+  "note": "The knowledge base's seed (rulings 11, 168, 182, 267): draft entries for Ben to review on the desk's Knowledge base page, in the \"we\" voice, from the business facts docs/rulings.md records and the handyservices-app public website copy (marketing pages only; never past conversations, which the captain ruled are not accurate). Drafts need their facts checked before approval (factCheck needed; factCheckNote says where the sources disagree), and no agent reads a draft. Only an entry whose words a ruling or dated captain decision signed carries approvedBy; a checked entry records the verification in factCheckNote. Entries marked TO CONFIRM are placeholders. Loaded once per key (loadKnowledgeBaseSeed, @handy-os/desk): an entry already in the store is never touched again.",
   "entries": [
     {
       "key": "insurance",
@@ -50,10 +50,11 @@
       "key": "payment",
       "topic": "payment",
       "question": "How and when do I pay?",
-      "words": "You pay a deposit by card to book your day when you accept your quote, and the balance once the job's done. The deposit covers the materials and part of the labour, and the exact figure is on your quote.",
-      "source": "The quote page's book-and-pay (packages/money, packages/domain deposit.ts: the materials plus a share of the labour) and ruling 246 (the balance link).",
-      "factCheck": "needed",
-      "factCheckNote": "The website says the deposit is 30% of the quoted total; the quote page works it out as the materials plus a share of the labour."
+      "words": "You pay a deposit by card to book your day when you accept your quote, and the balance once the job's done. The deposit covers all the materials plus a share of the labour, rounded to the nearest pound, and the exact figure is on your quote.",
+      "source": "Captain decision, 4 Nov 2026: materials plus a share of labour upfront; packages/money/src/payment-terms.ts (paymentTermsOf, loadPaymentTerms, depositFor, paymentPlan); packages/domain/src/deposit.ts; ruling 246 (the balance link).",
+      "factCheck": "checked",
+      "factCheckNote": "Checked 4 Nov 2026 against depositFor: all gross materials + the configured share of gross labour (30% by default), rounded to the nearest pound, capped at the job total in checkout. The website claim of 30% of the whole quote is superseded by the captain decision. No fixed share is promised in customer words.",
+      "approvedBy": "captain:2026-11-04"
     },
     {
       "key": "deposit_refund",

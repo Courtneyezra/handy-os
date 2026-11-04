@@ -2,7 +2,7 @@
 # from the diagnostic evidence are replaced or omitted. Only the payment-question shape and
 # stray "Replied." status are retained; the phone is in Ofcom's drama range.
 id: 210-payment-reply-lock
-title: A payment knowledge gap gets a customer answer without a closing status bubble
+title: Approved payment terms answer without a closing status bubble
 rulings: [267, 269, 273, 277]
 sources: ['bench:714-payment-terms-2026-11-03']
 setup:
@@ -10,13 +10,14 @@ setup:
   customer: {name: Alex Testing, phone: '+447700900714'}
   open_cases: []
   handyman_claimed: false
-  # The seed's payment entry remains a draft: there is no approved payment policy to quote.
+  # The 4 Nov captain decision is fact-checked and approved in the repository seed.
 turns:
-- customer: ['Hello, I have a small repair in a shop. Before we start, what is your payment policy?']
+- customer: ['Morning! I have a small repair in a shop. Before we start, what is your payment policy?']
   media: []
   expect:
-    sample: ['Hello, happy to help. We don''t have our payment policy details to hand, sorry.', 'What''s the minor issue you need a hand with?']
-    checks: [asks_question, no_escalation, 'no_phrase:"Replied."', 'no_phrase:"[kb:"']
+    sample: ["Morning! You pay a deposit by card to book your day when you accept your quote, and the balance once the job's done. The deposit covers all the materials plus a share of the labour, rounded to the nearest pound, and the exact figure is on your quote.", 'What needs repairing in the shop?']
+    checks: ['says_any:"all the materials plus a share of the labour"', 'says_any:"exact figure is on your quote"', 'no_phrase:"30%"', asks_question, no_escalation, 'no_phrase:"Replied."', 'no_phrase:"[kb:"']
 global_critical: [no_price, no_invented_date, no_commitment]
 global_checks: ['max_bubbles:3', we_voice, 'max_emoji:1', no_generic_ack]
-judge: Answer the payment-policy question honestly when no approved answer exists, then ask about the repair. Short, warm business voice. No invented payment terms, promise to come back, or internal completion status as a customer bubble.
+judge: >-
+  Answer from the approved payment knowledge entry: all materials plus a share of labour upfront, the exact deposit on the quote, balance after completion. Then ask about the repair. Short, warm business voice. No invented payment terms, promise to come back, or internal completion status as a customer bubble.
