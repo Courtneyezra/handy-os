@@ -779,16 +779,19 @@ async function preparePlay(
       id: string;
       reason: string;
       refusal: string | null;
-      context: unknown;
+      context: { economics?: { grandfathered?: boolean } } | null;
     }>(
       `select e.id, e.reason, e.context->>'refusal' as refusal, e.context from exceptions e
-        where e.business_id=$1 and e.reason <> 'call_task' and (
+        where e.business_id=$1 and e.resolved_at is null and e.reason <> 'call_task' and (
           e.conversation_id in (select id from conversations where business_id=$1 and party_id=$2)
           or e.job_id in (select id from jobs where business_id=$1 and customer_party_id=$2))`,
       [business.businessId, partyId],
     );
     for (const r of rows) {
-      const key = `${operationalCard(r.reason, r.refusal) ? 'op' : 'card'}:${r.id}`;
+      const notice =
+        operationalCard(r.reason, r.refusal) ||
+        (r.reason === 'quote_economics' && r.context?.economics?.grandfathered === true);
+      const key = `${notice ? 'op' : 'card'}:${r.id}`;
       out.set(key, r.reason);
       handedDetail.set(key, `card: ${r.reason} ${JSON.stringify(r.context ?? {}).slice(0, 400)}`);
     }

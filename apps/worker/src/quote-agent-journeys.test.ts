@@ -34,7 +34,12 @@ import {
   type JourneyDoor,
 } from '@handy-os/evals';
 import { respondToOffer, vroomRouting, type VroomFetch } from '@handy-os/orchestration';
-import { addTestHandyman, addTestJob, createFakeNotifier, milesNorth } from '@handy-os/orchestration/testing';
+import {
+  addTestHandyman as createTestHandyman,
+  addTestJob,
+  createFakeNotifier,
+  milesNorth,
+} from '@handy-os/orchestration/testing';
 import {
   approveOrEditQuote,
   draftAgentQuote,
@@ -55,6 +60,21 @@ import { quoteAgentTools } from './quote-agent-lane';
 import { holdSlot, confirmBooking } from '@handy-os/scheduling';
 import { draftScopedQuote } from './quote-draft';
 import { createWorker, type QueueWork } from './queue';
+
+// These journeys exercise routing and diary changes with viable synthetic contractor costs.
+const addTestHandyman: typeof createTestHandyman = async (db, business, input) => {
+  const partyId = await createTestHandyman(db, business, input);
+  await withBusiness(db, business, (scope) =>
+    setHandymanRateCard(scope, {
+      partyId,
+      hourlyPence: 1200,
+      minimumChargePence: 1200,
+      materialsMarkupBps: 1500,
+      by: systemActor('test'),
+    }),
+  );
+  return partyId;
+};
 
 const PLAYED = ['draft-quote-flex-dates-reach-handyman', 'handyman-clarifies-and-redraft'];
 const ORIGIN = 'https://quotes.example.invalid';
@@ -199,13 +219,13 @@ function createQuoteAgentDoor(t: TestDatabase, business: SeededBusiness) {
         now: NOW,
       });
       await withBusiness(t.db, business, async (scope) => {
-        await setHandymanRateCard(scope, {
-          partyId: play.handyman!,
-          hourlyPence: 4800,
-          minimumChargePence: 6000,
-          materialsMarkupBps: 1500,
-          by: systemActor('test'),
-        });
+        // The first draft precedes matching, so its pay forecast uses the business card.
+        await setQuotingSetting(
+          scope,
+          'quoting.rate_card',
+          { hourlyPence: 1200, minimumChargePence: 1200 },
+          systemActor('test'),
+        );
         await setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', systemActor('test'));
       });
       play.jobId = await addTestJob(t.db, business, {
@@ -361,7 +381,14 @@ describe('the WP5 journeys on the quote agent door', () => {
     expect(journeys.map((j) => j.id).sort()).toEqual([...PLAYED].sort());
     const door = createQuoteAgentDoor(t, business);
     const failures: string[] = [];
-    for (const journey of journeys) failures.push(...(await playJourney(door, journey)).failures);
+    // Queue creation and the worker must share the journey's clock.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    try {
+      for (const journey of journeys) failures.push(...(await playJourney(door, journey)).failures);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(failures).toEqual([]);
     // Every tier's days came from the recorded sidecar, never the estimate.
     expect(door.asked.length).toBeGreaterThanOrEqual(6);
