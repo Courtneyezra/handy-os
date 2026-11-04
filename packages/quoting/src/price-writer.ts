@@ -1421,6 +1421,62 @@ export async function draftQuote(
   });
 }
 
+/** Install an invented historical pricing snapshot for charge-boundary regression fixtures. */
+export async function setTestQuotePricing(
+  scope: BusinessScope,
+  versionId: string,
+  pricing: QuoteVersionView['pricing'],
+  amounts: { id: string; labourPence: number; materialsPence: number; adjustmentPence: number },
+): Promise<void> {
+  refuseProductionHost('setting synthetic quote pricing');
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version) throw new QuoteVersionNotFoundError(versionId);
+  const stored = version.lines.find((line) => line.id === amounts.id);
+  if (!stored) throw new QuoteLinesFixedError(versionId, 'the quote has no such line');
+  const line = { ...stored, ...amounts };
+  await scope.tx
+    .update(quoteVersions)
+    .set({ pricing: pricing })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await appendEvent(scope, {
+    type: 'quote.version_drafted',
+    actor: 'system:test',
+    subjectId: version.id,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      totalPence: version.totalPence,
+      depositPence: version.depositPence,
+    },
+    idempotencyKey: `structural-envelope:${version.id}`,
+  });
+  await scope.tx
+    .update(quoteLines)
+    .set({
+      labourPence: line.labourPence,
+      materialsPence: line.materialsPence,
+      adjustmentPence: line.adjustmentPence,
+    })
+    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, line.id)));
+  await appendEvent(scope, {
+    type: 'quote.line_priced',
+    actor: 'system:test',
+    subjectId: line.id,
+    payload: {
+      quoteVersionId: version.id,
+      position: line.position,
+      category: line.category,
+      minutes: line.minutes,
+      labourPence: line.labourPence,
+      materialsPence: line.materialsPence,
+      floorPence: null,
+      ceilingPence: null,
+      vatRateBps: line.vatRateBps,
+    },
+    idempotencyKey: `structural-envelope:${line.id}`,
+  });
+}
+
 /** Synthetic fixture entry point; production must use draftQuote's transactions. */
 export async function draftQuoteInTestScope(
   scope: BusinessScope,

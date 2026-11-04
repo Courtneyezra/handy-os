@@ -22,8 +22,8 @@ import {
   QuoteMessageUsSent,
   QuotePageView,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { and, eq } from 'drizzle-orm';
+import { withBusiness } from '@handy-os/db';
+import { setTestQuotePricing } from '@handy-os/quoting/testing';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -1287,44 +1287,11 @@ it('refuses a retained small scope whose structural fees would inflate its date 
       tier: null,
     });
     expect(base.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(12000);
-    await scope.tx
-      .update(schema.quoteVersions)
-      .set({ pricing: version.pricing })
-      .where(
-        and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quoteVersions.id, version.id)),
-      );
-    await appendEvent(scope, {
-      type: 'quote.version_drafted',
-      actor: systemActor('test'),
-      subjectId: version.id,
-      payload: {
-        quoteId: version.quoteId,
-        versionNo: version.versionNo,
-        totalPence: version.totalPence,
-        depositPence: version.depositPence,
-      },
-      idempotencyKey: `structural-envelope:${version.id}`,
-    });
-    await scope.tx
-      .update(schema.quoteLines)
-      .set({ labourPence: 6000, materialsPence: 0, adjustmentPence: 8000 })
-      .where(and(eq(schema.quoteLines.businessId, scope.businessId), eq(schema.quoteLines.id, small!.id)));
-    await appendEvent(scope, {
-      type: 'quote.line_priced',
-      actor: systemActor('test'),
-      subjectId: small!.id,
-      payload: {
-        quoteVersionId: version.id,
-        position: small!.position,
-        category: small!.category,
-        minutes: small!.minutes,
-        labourPence: 6000,
-        materialsPence: 0,
-        floorPence: null,
-        ceilingPence: null,
-        vatRateBps: small!.vatRateBps,
-      },
-      idempotencyKey: `structural-envelope:${small!.id}`,
+    await setTestQuotePricing(scope, version.id, version.pricing, {
+      id: small!.id,
+      labourPence: 6000,
+      materialsPence: 0,
+      adjustmentPence: 8000,
     });
     await expect(
       decideQuoteLines(scope, {

@@ -331,3 +331,6 @@ export async function draftTestQuote(
     amountsPence: (view?.lines ?? []).map((l) => l.labourPence + l.materialsPence + l.adjustmentPence),
   };
 }
+
+/** Production-blocked fixture writer for historical charge-boundary snapshots. */
+export { setTestQuotePricing } from './price-writer';
