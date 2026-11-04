@@ -1,10 +1,17 @@
 import { queueHandlers } from './handlers';
 import { createFakeNotifier } from '@handy-os/orchestration/testing';
-import { respondToOffer, reviewAcceptedAssignment } from '@handy-os/orchestration';
+import {
+  respondToOffer,
+  reviewAcceptedAssignment,
+  reportProgress,
+  proposeExtraWork,
+  acceptExtraWork,
+  pendingExtraWork,
+} from '@handy-os/orchestration';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { loadPrincipal } from '@handy-os/identity';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
@@ -29,11 +36,18 @@ import {
 import { openConversation } from '@handy-os/desk/testing';
 import { SKU_AUTO_SEND_ACTION, skuSegment } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
-import { authorizeSkuAutoSend, approveOrEditQuote, draftQuote } from '@handy-os/quoting';
+import {
+  authorizeSkuAutoSend,
+  approveOrEditQuote,
+  draftQuote,
+  previewQuoteEdit,
+  loadQuoteForJob,
+} from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
 import { loadQuoteVersion } from '@handy-os/quoting';
 import { deliverApprovedQuote } from '@handy-os/quoting';
 import { createFakeProviders } from '@handy-os/comms/testing';
+import { holdSlot, confirmBooking } from '@handy-os/scheduling';
 
 let db: TestDatabase;
 let seed: SeededBusinesses;
@@ -291,7 +305,7 @@ it('refuses a supplied catalogue SKU that does not match the described scope', a
   expect(decision!.payload).toMatchObject({ reasons: expect.arrayContaining(['low_confidence']) });
 });
 
-it('authorizes once, sends through the outbound gate, samples beyond the first 50, and demotes on review', async () => {
+it('auto-sends, accepts fixed work, books, accepts on-site extra work, and demotes on review', async () => {
   const q = await draft();
   const providers = createFakeProviders();
   await within((scope) => setSkuAutoSendPolicy(scope, { ...policy, enabled: false }, ben()));
@@ -393,6 +407,110 @@ it('authorizes once, sends through the outbound gate, samples beyond the first 5
       edit: { lines: [{ lineKey: 'line_1', minutes: 75 }] },
     }),
   ).rejects.toThrow('fixed-scope');
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(at);
+  try {
+    const bookingId = await within(async (scope) => {
+      const held = await holdSlot(
+        scope,
+        {
+          jobId: q.jobId,
+          contractorPartyId: seed.first.parties.contractor,
+          day: '2026-11-09',
+          slot: 'am',
+          minutes: 90,
+          by,
+        },
+        at,
+      );
+      await confirmBooking(scope, { bookingId: held.bookingId, by }, at);
+      const [job] = await scope.tx
+        .select({ stage: schema.jobs.stage })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, q.jobId)));
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'scheduled', propertyId: seed.first.propertyId })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, q.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: by,
+        subjectId: q.jobId,
+        jobId: q.jobId,
+        payload: { from: job!.stage, to: 'scheduled' },
+        idempotencyKey: `test:scheduled:${q.jobId}`,
+      });
+      return held.bookingId;
+    });
+    const notices = {
+      providers,
+      now: () => at,
+      quoteLinkUrl: (token: string) => `https://handy.example.invalid/q/${token}`,
+    };
+    const handyman = { jobId: q.jobId, byPartyId: seed.first.parties.contractor };
+    await reportProgress(db.db, seed.first, { ...handyman, step: 'on_my_way' }, notices);
+    await reportProgress(db.db, seed.first, { ...handyman, step: 'arrived' }, notices);
+    const edit = {
+      lines: [
+        {
+          lineKey: 'extra-preview',
+          add: { title: 'Board over the hole', category: 'general_fixing' as const, minutes: 20 },
+        },
+      ],
+    };
+    await expect(
+      previewQuoteEdit(db.db, seed.first, { versionId: q.versionId, byPartyId: handyman.byPartyId, edit }),
+    ).rejects.toThrow('fixed-scope');
+    expect(
+      await previewQuoteEdit(db.db, seed.first, {
+        versionId: q.versionId,
+        byPartyId: handyman.byPartyId,
+        kind: 'extra_work',
+        edit,
+      }),
+    ).toMatchObject({ status: 'offered', payPence: expect.any(Number) });
+    const proposed = await proposeExtraWork(
+      db.db,
+      seed.first,
+      { ...handyman, line: { title: 'Board over the hole', category: 'general_fixing', minutes: 20 } },
+      notices,
+    );
+    expect(proposed.status).toBe('proposed');
+    const pending = await within((scope) => loadQuoteForJob(scope, q.jobId));
+    expect(pending?.current?.id).toBe(q.versionId);
+    const offeredExtra = await within((scope) => pendingExtraWork(scope, q.jobId));
+    expect(offeredExtra?.version.status).toBe('offered');
+    const acceptedExtra = await acceptExtraWork(
+      db.db,
+      seed.first,
+      { jobId: q.jobId, byPartyId: seed.first.parties.customer, extraWorkId: proposed.extraWorkId },
+      notices,
+    );
+    expect(acceptedExtra).toMatchObject({ status: 'accepted', extraWorkId: proposed.extraWorkId });
+    const standing = await within((scope) => loadQuoteForJob(scope, q.jobId));
+    expect(standing?.current).toMatchObject({ status: 'approved', id: offeredExtra?.version.id });
+    expect(standing!.current!.totalPence).toBeGreaterThan(v!.totalPence);
+    const [booking] = await within((scope) =>
+      scope.tx
+        .select()
+        .from(schema.bookings)
+        .where(and(eq(schema.bookings.businessId, scope.businessId), eq(schema.bookings.id, bookingId))),
+    );
+    expect(booking!.minutes).toBeGreaterThan(90);
+    const tasks = await within((scope) =>
+      scope.tx
+        .select()
+        .from(schema.tasks)
+        .where(and(eq(schema.tasks.businessId, scope.businessId), eq(schema.tasks.jobId, q.jobId))),
+    );
+    expect(tasks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: acceptedExtra.taskId, title: 'Board over the hole' }),
+      ]),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
   const decision = (await within(readLadderDecisions)).find(
     (d) => d.action === SKU_AUTO_SEND_ACTION && d.autonomyLevel === 'auto',
   )!;
