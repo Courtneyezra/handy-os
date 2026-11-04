@@ -66,7 +66,8 @@ export type PriceFactorEntryName =
   | 'materials_markup'
   | 'minimum_charge'
   | 'carried_forward'
-  | 'reissue_uplift';
+  | 'reissue_uplift'
+  | 'economics_discount_limit';
 
 export type PriceFactorStage =
   'base' | 'line' | 'structural' | 'bundle' | 'customer_choice' | 'protection' | 'rounding';
@@ -96,6 +97,7 @@ export const PRICE_FACTOR_VERSIONS: Readonly<
   service_option: 1,
   carried_forward: 1,
   reissue_uplift: 1,
+  economics_discount_limit: 1,
 };
 
 /** What kind of account the job is booked under: a contract relationship, never a guess. */
@@ -323,7 +325,7 @@ export interface PriceFactorBasis {
   lines: FactorLineInput[];
   lineOrder?: string[];
   adjustments?: Array<{
-    name: 'carried_forward' | 'reissue_uplift';
+    name: 'carried_forward' | 'reissue_uplift' | 'economics_discount_limit';
     version: number;
     priorVersionId: string;
     lineKey: string;
@@ -721,7 +723,12 @@ export function replayPriceFactors(
       },
       effectPence: adjustment.amountPence,
       perLinePence: price.lines.map((item) => (item.key === adjustment.lineKey ? adjustment.amountPence : 0)),
-      label: adjustment.name === 'carried_forward' ? 'Carried forward' : 'Reissue uplift',
+      label:
+        adjustment.name === 'carried_forward'
+          ? 'Carried forward'
+          : adjustment.name === 'economics_discount_limit'
+            ? 'Discount limited by contribution floor'
+            : 'Reissue uplift',
     });
   }
   for (const entry of price.entries)

@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   EARLY_START_REQUEST,
+  systemActor,
   QUOTE_PAGE_ROUTES,
   QuoteChoicePrice,
   QuoteCheckoutStarted,
@@ -33,6 +34,8 @@ import {
   payAtRateCard,
   payRateCardOf,
   previewQuoteEdit,
+  DEFAULT_COST_ASSUMPTIONS,
+  setCostAssumptions,
 } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
@@ -963,4 +966,76 @@ it('reconciles selected emergency labour before both null and date-tier charges'
       }
     }
   });
+});
+
+it('rechecks costs but honors the issued price at preview and checkout, with a desk notice', async () => {
+  const fixture = await quoted();
+  const before = await page(fixture.token);
+  const day = past(before.dates)[0]!;
+  const version = (await withBusiness(t.db, business, (scope) =>
+    loadQuoteVersion(scope, fixture.versionId),
+  ))!;
+  try {
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(
+        scope,
+        { ...DEFAULT_COST_ASSUMPTIONS, version: 2, providerFixedPence: 100_000 },
+        systemActor('test'),
+      ),
+    );
+    const preview = await post(routes, path('price', fixture.token), { declined: [], options: [] });
+    expect(preview.status).toBe(200);
+    const checkout = await post(routes, path('checkout', fixture.token), {
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(checkout.status).toBe(200);
+    expect((await bookingOf(fixture.jobId))?.status).toBe('held');
+    const after = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, fixture.versionId),
+    ))!;
+    expect(after.totalPence).toBe(version.totalPence);
+    expect(after.pricing).toMatchObject({ checkoutEconomics: { passed: false, grandfathered: true } });
+    const rows = await t.admin<{ reason: string }>(
+      'select reason from exceptions where business_id = $1 and job_id = $2',
+      [business.businessId, fixture.jobId],
+    );
+    expect(rows.some((row) => row.reason === 'quote_economics')).toBe(true);
+  } finally {
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, systemActor('test')),
+    );
+  }
+});
+
+it('keeps an accepted quote readable when cost assumptions later change', async () => {
+  const fixture = await quoted();
+  const view = await page(fixture.token);
+  const day = past(view.dates)[0]!;
+  const response = await post(routes, path('checkout', fixture.token), {
+    day: day.day,
+    slot: day.slots[0],
+    paymentOption: 'deposit_then_balance',
+  });
+  const started = QuoteCheckoutStarted.parse(await response.json());
+  await pay(started.payUrl);
+  const accepted = await page(fixture.token);
+  expect(accepted.state).toBe('accepted');
+  try {
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(
+        scope,
+        { ...DEFAULT_COST_ASSUMPTIONS, version: 2, providerFixedPence: 100_000 },
+        systemActor('test'),
+      ),
+    );
+    const historical = await page(fixture.token);
+    expect(historical.state).toBe('accepted');
+    expect(historical.quote!.totalPence).toBe(accepted.quote!.totalPence);
+  } finally {
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, systemActor('test')),
+    );
+  }
 });

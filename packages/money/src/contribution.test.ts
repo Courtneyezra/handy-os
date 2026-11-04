@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contributionSales, pricedLine, type VatAccounting } from './vat';
+import { contractorContributionCost } from './payout-rules';
 import { paymentPlan, paymentTermsOf } from './payment-terms';
 
 describe('sales retained for contribution', () => {
@@ -31,5 +32,40 @@ describe('sales retained for contribution', () => {
       vatDuePence: 3_114,
       netSalesPence: 29_661,
     });
+  });
+  it('uses the actual receipt split for FRS rounding and requires reconciliation', () => {
+    const tiny = [pricedLine('general_repairs', 'labour', 200)];
+    expect(contributionSales(tiny, { scheme: 'flat_rate', flatRateBps: 950 }, [100, 100])).toMatchObject({
+      vatDuePence: 20,
+      netSalesPence: 180,
+    });
+    expect(contributionSales(tiny, { scheme: 'flat_rate', flatRateBps: 950 }, [200])).toMatchObject({
+      vatDuePence: 19,
+      netSalesPence: 181,
+    });
+    expect(() => contributionSales(tiny, { scheme: 'standard' }, [100])).toThrow();
+  });
+  it('includes charged contractor VAT when irrecoverable and never treats CIS withholding as a saving', () => {
+    const input = {
+      agreedPayPence: 10_000,
+      receiptMaterialsPence: 1000,
+      cisInScope: false,
+      contractorVatRegistered: true,
+    };
+    expect(contractorContributionCost(input, { scheme: 'flat_rate', flatRateBps: 950 })).toEqual({
+      costPence: 12_000,
+      irrecoverableVatPence: 2000,
+    });
+    expect(contractorContributionCost(input, { scheme: 'standard' })).toEqual({
+      costPence: 10_000,
+      irrecoverableVatPence: 0,
+    });
+    expect(contractorContributionCost({ ...input, cisInScope: true }, { scheme: 'standard' })).toEqual({
+      costPence: 10_000,
+      irrecoverableVatPence: 0,
+    });
+    expect(
+      contractorContributionCost({ ...input, contractorVatRegistered: false }, { scheme: 'not_registered' }),
+    ).toEqual({ costPence: 10_000, irrecoverableVatPence: 0 });
   });
 });

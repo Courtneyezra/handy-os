@@ -1,0 +1,2 @@
+ALTER TABLE "quote_versions" DROP CONSTRAINT "quote_versions_held_check";--> statement-breakpoint
+ALTER TABLE "quote_versions" ADD CONSTRAINT "quote_versions_held_check" CHECK ("quote_versions"."status" <> 'held' or ("quote_versions"."envelope_check" = 'outside' and jsonb_array_length("quote_versions"."envelope_breaches") > 0) or coalesce(("quote_versions"."pricing"->'economics' is not null and "quote_versions"."pricing"->'marginCheckPassed' = 'false'::jsonb), false));

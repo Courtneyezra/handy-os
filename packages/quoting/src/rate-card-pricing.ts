@@ -27,6 +27,8 @@ import {
   type RateCard,
 } from '@handy-os/domain';
 import type { PricedLine, PricedMaterial, PricedTotals } from './engine-types';
+import { contributionBasis, economicsLinesAtTotal, type EconomicsContext } from './economics';
+import { paymentTermsOf, TODAYS_VAT_RATE_BPS } from '@handy-os/money';
 import { CATEGORY_RATES } from './reference-rates';
 
 export interface RateCardLine {
@@ -86,6 +88,7 @@ export function priceLinesAtPriceCard(
   lines: readonly RateCardLine[],
   card: PriceCard,
   factors: RateCardFactors = { config: DEFAULT_PRICE_FACTORS, inputs: NO_FACTOR_INPUTS },
+  economics?: EconomicsContext,
 ): RateCardTotals {
   const input: FactorLineInput[] = lines.map((line) => ({
     key: line.lineId,
@@ -146,6 +149,23 @@ export function priceLinesAtPriceCard(
   );
   const capped = price.entries.find((entry) => entry.name === 'returning_cap');
   const timeBlock = price.entries.find((entry) => entry.name === 'time_block');
+  const costLines = lineItems.map((line) => ({
+    category: line.category,
+    minutes: line.timeEstimateMinutes,
+    materials: line.materials,
+    labourPence: line.guardedPricePence,
+    materialsPence: line.materialsWithMarginPence,
+    adjustmentPence: line.adjustmentPence,
+    vatRateBps: economics?.accounting.scheme === 'not_registered' ? 0 : TODAYS_VAT_RATE_BPS.standard,
+  }));
+  const marginCheckPassed = economics
+    ? contributionBasis(economics, {
+        costLines,
+        chargedLines: economicsLinesAtTotal(costLines, price.totalPence),
+        paymentOption: 'deposit_then_balance',
+        terms: paymentTermsOf(30, 0),
+      }).passed
+    : false;
   return {
     lineItems,
     subtotalPence: price.labourPence,
@@ -160,7 +180,7 @@ export function priceLinesAtPriceCard(
     guardrails: {
       floorTriggered: price.entries.some((e) => e.name === 'category_floor' && e.effectPence > 0),
       ceilingTriggered: false,
-      marginCheckPassed: true,
+      marginCheckPassed,
       returningCapTriggered: price.returningCapTriggered,
       adjustments: moved.map((entry) => entry.label),
       originalPricePence: price.totalPence - price.minimumTopUpPence - (capped?.effectPence ?? 0),

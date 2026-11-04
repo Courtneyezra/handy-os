@@ -69,3 +69,26 @@ export function checkContribution(input: ContributionInput): ContributionResult 
     passed: positiveNetSales && amountFloorPassed && percentageFloorPassed,
   };
 }
+
+/** Expected fees on each actual charge (no fixed fee for a zero balance), plus approved reserve. */
+export function contributionAllowances(input: {
+  chargesPence: readonly number[];
+  netSalesPence: number;
+  providerFeeBps: number;
+  providerFixedPence: number;
+  reserveBps: number;
+}): { providerFeesPence: number; reservePence: number } {
+  wholePence(input.netSalesPence);
+  wholePence(input.providerFixedPence);
+  for (const bps of [input.providerFeeBps, input.reserveBps])
+    if (!Number.isInteger(bps) || bps < 0 || bps > 10_000)
+      throw new RangeError('cost basis points must be within 0..10000');
+  const share = (amount: number, bps: number) => Number((BigInt(amount) * BigInt(bps) + 5_000n) / 10_000n);
+  let providerFeesPence = 0;
+  for (const charge of input.chargesPence) {
+    wholePence(charge);
+    if (charge > 0) providerFeesPence += share(charge, input.providerFeeBps) + input.providerFixedPence;
+  }
+  wholePence(providerFeesPence);
+  return { providerFeesPence, reservePence: share(input.netSalesPence, input.reserveBps) };
+}

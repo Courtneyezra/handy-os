@@ -264,7 +264,8 @@ const newTally = (): GuardrailTally => ({
   adjustments: [],
   floorTriggered: false,
   ceilingTriggered: false,
-  marginCheckPassed: true,
+  // Economic costs and authoritative VAT are supplied by the final quote validator.
+  marginCheckPassed: false,
 });
 
 function tallyLine(tally: GuardrailTally, lineId: string, adjustments: readonly string[]): void {

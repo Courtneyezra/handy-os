@@ -305,6 +305,16 @@ export const EXCEPTION_CONTEXT = {
     actualPence: pence,
   }),
   held: z.strictObject({
+    economics: z
+      .strictObject({
+        grandfathered: z.boolean().optional(),
+        versionId: id.optional(),
+        accountingAssumptionVersion: z.string().optional(),
+        netSalesPence: pence.optional(),
+        variableCostsPence: pence.optional(),
+        contributionPence: z.number().int().optional(),
+      })
+      .optional(),
     recovery: CommunicationRecovery.optional(),
     /**
      * The handyman needs to see the job before he can quote it (`visit_needed`): the draft on his

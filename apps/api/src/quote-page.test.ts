@@ -1655,13 +1655,21 @@ describe('a receipt he adds on the day', () => {
 });
 
 describe('extra work found on site, answered on the quote page', () => {
+<<<<<<< HEAD
   beforeEach(() => {
     // Acceptance re-walks the diary using Date: keep the October booking in the future.
+=======
+  // The accept command re-walks from wall-clock time: keep it at this fixture's booking date.
+  beforeEach(() => {
+>>>>>>> d754cb60 (Enforce final contribution economics across quote outcomes)
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
   });
   afterEach(() => vi.useRealTimers());
+<<<<<<< HEAD
 
+=======
+>>>>>>> d754cb60 (Enforce final contribution economics across quote outcomes)
   it('texts the link, shows the extra work behind it, and takes the customer’s answer with no login', async () => {
     const { token, jobId, handyman } = await quoted();
     const providers = texting;
@@ -1733,7 +1741,7 @@ describe('extra work found on site, answered on the quote page', () => {
     });
 
     const accepted = await answerAt('acceptExtraWork', proposed.extraWorkId);
-    expect(accepted.status).toBe(200);
+    expect(accepted.status, JSON.stringify(await accepted.clone().json())).toBe(200);
     const after = QuotePageView.parse(await accepted.json());
     expect(after.extraWork).toBeNull();
     // The page now shows the job as agreed: the extra's lines and total, and the balance that adds.
@@ -1955,7 +1963,7 @@ describe('extra work found on site, answered on the quote page', () => {
         body: JSON.stringify({ extraWorkId: held.extraWorkId }),
       }),
     );
-    expect(accepted.status).toBe(200);
+    expect(accepted.status, JSON.stringify(await accepted.clone().json())).toBe(200);
     const after = await page(token);
     expect(after.extraWork).toBeNull();
     expect(after.quote!.totalPence).toBe(before.extraWork!.totalPence);

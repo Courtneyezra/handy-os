@@ -4,6 +4,7 @@ import {
   ANOMALY_CHECKS,
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
+  EXCEPTION_CONTEXT,
   EXCEPTION_RESOLUTIONS,
   CommunicationRecovery,
   FAILED_PAYMENT_STAGES,
@@ -753,6 +754,7 @@ export const HeldException = z.object({
   /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed. */
   callWords: z.string().optional(),
   leadFlagNotes: z.array(z.string()).optional(),
+  economics: EXCEPTION_CONTEXT.held.shape.economics,
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
   turnId: id.optional(),
   recovery: z

@@ -125,6 +125,43 @@ adding more labour, so the minimum is charged once.
 Proved by `ben-manual-quote-to-deposit` in `packages/evals/v1`, played through production API routes
 in `apps/api/src/manual-quote.test.ts`.
 
+## Final contribution floor
+
+Every draft and proposed revision records its final economics; new offers below the floor stay held for the desk.
+Customer choice preview and checkout recheck the kept work after date-tier pricing, route charges,
+service options, gifts and payment discounts. Contribution must be at least £20 **and** 20% of
+positive net sales. `domain/checkContribution` compares exact integers; `money/contributionSales`
+uses the VAT actually due on the planned receipts, including FRS rounding for deposit and balance.
+Costs include agreed contractor pay (including receipt reimbursements and route pay), price-list
+materials once, additional travel, card fees and reserve. Contractor VAT follows money's payout
+cost treatment: recoverable VAT and CIS withholding are never mistaken for cost reductions. An absent
+contractor tax profile uses the VAT-registered upper bound, recorded as unknown in the basis.
+Customer discounts never reduce agreed pay.
+
+`quoting.cost_assumptions`, changed through `setCostAssumptions`, defaults to version 1:
+1.5% plus 20p per actual card charge, £0 additional travel beyond agreed pay/route, and a 0% reserve
+(of retained net sales). These defaults were approved on 4 November 2026 and **await accountant
+review**. An absent settings row uses those approved defaults; an invalid stored configuration refuses the
+price. Each basis stores the full assumptions, VAT treatment, accounting version, charges and costs;
+`quoting.contribution` spans expose the version and result. Checkout stores its recheck through the
+one price writer with `quote.economics_checked`.
+
+Before issue, an infeasible discount falls back to the standard price, with the reason recorded in
+`economics.discountLimits` or the replayable `economics_discount_limit` factor. An issued price is
+never raised to meet the floor. Existing issued, accepted or paid prices and preserved pay snapshots
+are grandfathered: their contribution is still calculated, stored and traced, and a shortfall raises a
+desk notice while the customer flow continues. A frozen re-timing with no newly priced work keeps
+its advertised tier and payment prices. New revision and extra-work prices must pass before issue;
+an invalid new proposal is stored held, and the prior agreed quote keeps standing.
+A configured base that fails, or an invalid cost configuration on a new offer, stays unsent and raises `held/quote_economics` on the desk, including when the refused command rolls back.
+Ben cannot waive the floor for new money. A committed quote with an invalid cost configuration uses
+the approved default as an explicitly labelled, failing forecast and raises a notice. The default customer and contractor hourly cards currently match; an
+unconfigured base offer can therefore fail economics and needs a valid business configuration.
+Synthetic journey fixtures use a distinct, viable pay card rather than bypassing the gate.
+
+Behavior is covered by `economics.test.ts`, the economic issue-gate tests in `agent-quote.test.ts`,
+and the preview/checkout cost-change regression in `apps/api/src/quote-choice.test.ts`.
+
 ## The handyman's envelope
 
 The assigned handyman may change, on his own job's quote, two things only (PRD requirement 17):

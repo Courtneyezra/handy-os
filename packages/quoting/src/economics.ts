@@ -1,0 +1,515 @@
+/** Final contribution: IO here, exact floor arithmetic in domain, authoritative VAT in money. */
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { systemActor, type Actor, type PaymentOption, type PricedLine } from '@handy-os/contracts';
+import {
+  schema,
+  writeSetting,
+  withBusiness,
+  type BusinessScope,
+  type Database,
+  type BusinessContext,
+} from '@handy-os/db';
+import { raiseException, resolveException } from '@handy-os/desk';
+import {
+  checkContribution,
+  contributionAllowances,
+  vatWithin,
+  welcomeGiftPayPence,
+  type ContributionResult,
+} from '@handy-os/domain';
+import {
+  allocate,
+  contributionSales,
+  contractorContributionCost,
+  getContractorTaxProfile,
+  jobWithinCis,
+  loadPaymentTerms,
+  loadVatAccounting,
+  paymentPlan,
+  pricedLinesOfQuote,
+  type PaymentTerms,
+  type VatAccounting,
+  type QuotedLine,
+} from '@handy-os/money';
+import { span } from '@handy-os/telemetry';
+import { and, eq, isNull } from 'drizzle-orm';
+import { loadPricingSettings } from './settings';
+import { handymanPayOf, payAtRateCard, payRateCardOf } from './pay';
+import type { PricedMaterial } from './engine-types';
+import type { FlexOptions } from './flex-options';
+import type { QuoteVersionView } from './quotes';
+
+export const CostAssumptionsSchema = z.strictObject({
+  version: z.number().int().positive(),
+  providerFeeBps: z.number().int().min(0).max(10_000),
+  providerFixedPence: z.number().int().nonnegative(),
+  additionalTravelPence: z.number().int().nonnegative(),
+  reserveBps: z.number().int().min(0).max(10_000),
+});
+export type CostAssumptions = z.infer<typeof CostAssumptionsSchema>;
+/** Approved 4 Nov 2026; pending accountant review. Travel in pay/route is never counted twice. */
+export const DEFAULT_COST_ASSUMPTIONS: Readonly<CostAssumptions> = {
+  version: 1,
+  providerFeeBps: 150,
+  providerFixedPence: 20,
+  additionalTravelPence: 0,
+  reserveBps: 0,
+};
+const KEY = 'quoting.cost_assumptions';
+export async function setCostAssumptions(scope: BusinessScope, value: CostAssumptions, by: Actor) {
+  return writeSetting(scope, { key: KEY, value: CostAssumptionsSchema.parse(value), by });
+}
+export async function loadCostAssumptions(scope: BusinessScope): Promise<CostAssumptions | null> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, KEY)));
+  const parsed = CostAssumptionsSchema.safeParse(row ? row.value : DEFAULT_COST_ASSUMPTIONS);
+  return parsed.success ? parsed.data : null;
+}
+export interface EconomicsLine extends QuotedLine {
+  minutes: number;
+  allowanceMinutes?: number;
+  materials: readonly Pick<PricedMaterial, 'quantity' | 'unitCostPence' | 'receiptDocumentId'>[];
+}
+export interface EconomicsContext {
+  contractorVatRegistered?: boolean | null;
+  costConfigurationValid?: boolean;
+  commitmentHonored?: boolean;
+  businessId?: string;
+  jobId?: string;
+  versionId?: string | null;
+  assumptions: CostAssumptions;
+  accounting: VatAccounting;
+  sharePercent: number;
+  payRateCard: { hourlyPence: number } | null;
+}
+export interface ContributionBasis extends ContributionResult {
+  grandfathered?: boolean;
+  costConfigurationValid: boolean;
+  agreedContractorPayPence: number;
+  contractorVatCostPence: number;
+  contractorVatRegistered: boolean | null;
+  assumptions: CostAssumptions;
+  accounting: VatAccounting;
+  paymentOption: PaymentOption;
+  chargesPence: number[];
+  grossPence: number;
+  invoiceVatPence: number;
+  vatDuePence: number;
+}
+export interface EconomicsChoice {
+  /** Original work, before customer discounts: discounts never reduce the agreed pay. */
+  costLines: readonly EconomicsLine[];
+  chargedLines: readonly PricedLine[];
+  terms: PaymentTerms;
+  paymentOption: PaymentOption;
+  routePayPence?: number;
+  extraPayPence?: number;
+}
+export class QuoteEconomicsError extends Error {
+  constructor(
+    readonly jobId: string,
+    readonly versionId: string | null,
+    readonly basis: ContributionBasis | null,
+    readonly reason = 'contribution_floor',
+    readonly grandfathered = false,
+  ) {
+    super(`Quote economics exception: ${reason}`);
+    this.name = 'QuoteEconomicsError';
+  }
+}
+export async function raiseQuoteEconomics(scope: BusinessScope, error: QuoteEconomicsError) {
+  await raiseException(scope, {
+    kind: 'held',
+    reason: 'quote_economics',
+    jobId: error.jobId,
+    key: `quote_economics:${error.versionId ?? error.jobId}`,
+    context: {
+      failures: [error.reason],
+      economics: {
+        ...(error.versionId ? { versionId: error.versionId } : {}),
+        grandfathered: error.grandfathered || error.basis?.grandfathered === true,
+        ...(error.basis
+          ? {
+              accountingAssumptionVersion: error.basis.accountingAssumptionVersion,
+              netSalesPence: error.basis.netSalesPence,
+              variableCostsPence: error.basis.variableCostsPence,
+              contributionPence: error.basis.contributionPence,
+            }
+          : {}),
+      },
+    },
+    by: systemActor('quote-economics'),
+  });
+}
+export async function clearQuoteEconomics(
+  scope: BusinessScope,
+  jobId: string,
+  versionId: string | null,
+  by: Actor,
+) {
+  for (const key of new Set([
+    `quote_economics:${jobId}`,
+    ...(versionId ? [`quote_economics:${versionId}`] : []),
+  ]))
+    await resolveException(scope, { key, resolution: 'cleared', by });
+}
+/** Roll back a refused command, then persist its desk exception in a separate business transaction. */
+export async function withQuoteEconomics<T>(
+  db: Database,
+  business: BusinessContext,
+  work: (scope: BusinessScope) => Promise<T>,
+): Promise<T> {
+  try {
+    return await withBusiness(db, business, work);
+  } catch (error) {
+    if (error instanceof QuoteEconomicsError)
+      await withBusiness(db, business, (scope) => raiseQuoteEconomics(scope, error));
+    throw error;
+  }
+}
+export async function loadEconomicsContext(
+  scope: BusinessScope,
+  pricing: unknown,
+  sharePercent: number,
+  jobId: string,
+  versionId: string | null,
+  pricedFor?: string | null,
+  committed = false,
+): Promise<EconomicsContext> {
+  let assumptions = await loadCostAssumptions(scope);
+  const costConfigurationValid = assumptions !== null;
+  if (!assumptions) {
+    const error = new QuoteEconomicsError(jobId, versionId, null, 'invalid_cost_assumptions', committed);
+    if (!committed) throw error;
+    await raiseQuoteEconomics(scope, error);
+    // Honor the commitment using the explicitly approved default as a labelled forecast, never a pass.
+    assumptions = { ...DEFAULT_COST_ASSUMPTIONS };
+  }
+  const [assignment] = pricedFor
+    ? []
+    : await scope.tx
+        .select({ partyId: schema.assignments.contractorPartyId })
+        .from(schema.assignments)
+        .where(
+          and(
+            eq(schema.assignments.businessId, scope.businessId),
+            eq(schema.assignments.jobId, jobId),
+            eq(schema.assignments.role, 'lead'),
+            isNull(schema.assignments.releasedAt),
+          ),
+        );
+  const partyId = pricedFor?.startsWith('party:') ? pricedFor.slice(6) : assignment?.partyId;
+  const profile = partyId ? await getContractorTaxProfile(scope, partyId) : null;
+  return {
+    costConfigurationValid,
+    commitmentHonored: committed,
+    contractorVatRegistered: profile?.vatRegistered ?? null,
+    assumptions,
+    businessId: scope.businessId,
+    jobId,
+    versionId,
+    accounting: await loadVatAccounting(scope),
+    sharePercent,
+    payRateCard: payRateCardOf(pricing),
+  };
+}
+export function contributionBasis(context: EconomicsContext, choice: EconomicsChoice): ContributionBasis {
+  const plan = paymentPlan(choice.chargedLines, choice.paymentOption, choice.terms);
+  const chargesPence = [plan.dueOnAcceptancePence, plan.balancePence].filter((n) => n > 0);
+  const sales = contributionSales(plan.lines, context.accounting, chargesPence);
+  const { providerFeesPence, reservePence } = contributionAllowances({
+    chargesPence,
+    netSalesPence: sales.netSalesPence,
+    ...context.assumptions,
+  });
+  const agreedContractorPayPence =
+    (context.payRateCard
+      ? payAtRateCard(choice.costLines, context.payRateCard)
+      : handymanPayOf(choice.costLines, context.sharePercent)) +
+    (choice.routePayPence ?? 0) +
+    (choice.extraPayPence ?? 0);
+  // Receipt reimbursement is already in contractorPayPence; count only price-list purchases here.
+  const materialsPence = choice.costLines.reduce(
+    (sum, line) =>
+      sum + line.materials.reduce((n, m) => n + (m.receiptDocumentId ? 0 : m.quantity * m.unitCostPence), 0),
+    0,
+  );
+  const receiptMaterialsPence = choice.costLines.reduce(
+    (sum, line) =>
+      sum + line.materials.reduce((n, m) => n + (m.receiptDocumentId ? m.quantity * m.unitCostPence : 0), 0),
+    0,
+  );
+  const contractorCost = contractorContributionCost(
+    {
+      agreedPayPence: agreedContractorPayPence,
+      receiptMaterialsPence,
+      cisInScope: jobWithinCis(pricedLinesOfQuote(choice.costLines)),
+      // Without a tax profile use the VAT-registered upper bound; never assume VAT is free.
+      contractorVatRegistered: context.contractorVatRegistered ?? true,
+    },
+    context.accounting,
+  );
+  const contractorPayPence = contractorCost.costPence;
+  const accountingAssumptionVersion = `contribution:v1:${createHash('sha256')
+    .update(
+      JSON.stringify({
+        assumptions: context.assumptions,
+        accounting: context.accounting,
+        contractorVatRegistered: context.contractorVatRegistered ?? null,
+      }),
+    )
+    .digest('hex')
+    .slice(0, 16)}`;
+  return {
+    grandfathered: context.commitmentHonored === true,
+    costConfigurationValid: context.costConfigurationValid !== false,
+    agreedContractorPayPence,
+    contractorVatCostPence: contractorCost.irrecoverableVatPence,
+    contractorVatRegistered: context.contractorVatRegistered ?? null,
+    ...checkContribution({
+      netSalesPence: sales.netSalesPence,
+      accountingAssumptionVersion,
+      costs: {
+        contractorPayPence,
+        materialsPence,
+        travelPence: context.assumptions.additionalTravelPence,
+        providerFeesPence,
+        reservePence,
+      },
+    }),
+    ...sales,
+    ...(context.costConfigurationValid === false ? { passed: false } : {}),
+    assumptions: context.assumptions,
+    accounting: context.accounting,
+    paymentOption: choice.paymentOption,
+    chargesPence,
+  };
+}
+export async function checkQuoteEconomics(context: EconomicsContext, choice: EconomicsChoice) {
+  return span('guards', 'quoting.contribution', (trace) => {
+    const basis = contributionBasis(context, choice);
+    trace.set({
+      output: basis,
+      metadata: {
+        accountingAssumptionVersion: basis.accountingAssumptionVersion,
+        businessId: context.businessId,
+        jobId: context.jobId,
+        versionId: context.versionId,
+        netSalesPence: basis.netSalesPence,
+        variableCostsPence: basis.variableCostsPence,
+        contributionPence: basis.contributionPence,
+        passed: basis.passed,
+        paymentOption: basis.paymentOption,
+        grandfathered: basis.grandfathered,
+      },
+      flag: basis.passed
+        ? null
+        : basis.grandfathered
+          ? 'grandfathered_contribution_shortfall'
+          : 'contribution_floor',
+    });
+    return basis;
+  });
+}
+
+/** Charged amounts changed only on labour; original lines remain the contractor's pay basis. */
+export function economicsLinesAtTotal(
+  lines: readonly EconomicsLine[],
+  totalPence: number,
+  basis: 'labour' | 'total' = 'labour',
+): PricedLine[] {
+  return chargedAtTotal(pricedLinesOfQuote(lines), totalPence, basis);
+}
+function chargedAtTotal(
+  original: readonly PricedLine[],
+  totalPence: number,
+  basis: 'labour' | 'total' = 'labour',
+): PricedLine[] {
+  const current = original.reduce((sum, line) => sum + line.grossPence, 0);
+  const delta = totalPence - current;
+  if (delta === 0) return original.map((line) => ({ ...line }));
+  const labour = original.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
+  const labourTotal = labour.reduce((a, b) => a + b, 0);
+  // A whole-price legacy discount retains its own allocation and VAT rounding semantics.
+  const weights = basis === 'total' || labourTotal === 0 ? original.map((line) => line.grossPence) : labour;
+  if (basis === 'labour' && delta < -labourTotal) {
+    const cleared = original.map((line) => ({
+      ...line,
+      grossPence: line.kind === 'labour' ? 0 : line.grossPence,
+    }));
+    return chargedAtTotal(cleared, totalPence, 'total');
+  }
+  const shares = allocate(Math.abs(delta), weights);
+  return original.map((line, i) => ({
+    ...line,
+    grossPence: line.grossPence + Math.sign(delta) * shares[i]!,
+  }));
+}
+export function paymentTermsOfPricing(pricing: unknown, fallback: PaymentTerms): PaymentTerms {
+  const schema = z.object({
+    depositMaterialsBps: z.number().int().min(0).max(10_000),
+    depositLabourBps: z.number().int().min(0).max(10_000),
+    payInFullDiscountBps: z.number().int().min(0).max(10_000),
+  });
+  const parsed = schema.safeParse(
+    (pricing as { economics?: { paymentTerms?: unknown } } | null)?.economics?.paymentTerms,
+  );
+  return parsed.success ? parsed.data : fallback;
+}
+export async function quotePaymentTerms(scope: BusinessScope, pricing: unknown): Promise<PaymentTerms> {
+  return paymentTermsOfPricing(pricing, await loadPaymentTerms(scope));
+}
+export interface EconomicsGift {
+  listPricePence: number;
+  vatPence: number;
+  handymanPayBps: number;
+}
+export function giftPayForEconomics(gift: EconomicsGift | null | undefined, sharePercent: number): number {
+  return gift ? welcomeGiftPayPence({ ...gift, sharePercent, payBps: gift.handymanPayBps }) : 0;
+}
+export function routePayForEconomics(lines: readonly EconomicsLine[], bandPence: number): number {
+  // Route bands use the work's own VAT treatment, as recordDateRouteChoice does.
+  return bandPence - vatWithin(bandPence, Math.max(0, ...lines.map((line) => line.vatRateBps)));
+}
+
+export interface PreparedEconomics {
+  grandfathered?: boolean;
+  discountLimits: Array<{
+    source: string;
+    requestedBps: number;
+    effectiveBps: number;
+    reason: 'contribution_floor';
+  }>;
+  paymentTerms: PaymentTerms;
+  base: ContributionBasis;
+  outcomes: ContributionBasis[];
+}
+/** Before issue only: remove an infeasible payment discount, then fall back from a tier discount
+ * to the standard price. Issued offers are checked as written and are never rescued by a price rise. */
+export async function prepareEconomics(
+  context: EconomicsContext,
+  lines: readonly EconomicsLine[],
+  options: FlexOptions | null,
+  requestedTerms: PaymentTerms,
+  fresh: boolean,
+): Promise<PreparedEconomics> {
+  let terms = { ...requestedTerms };
+  const discountLimits: PreparedEconomics['discountLimits'] = [];
+  const at = (total: number, option: PaymentOption, routePence = 0, basis: 'labour' | 'total' = 'labour') =>
+    checkQuoteEconomics(context, {
+      costLines: lines,
+      chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
+      terms,
+      paymentOption: option,
+      routePayPence: routePayForEconomics(lines, routePence),
+    });
+  const total = lines.reduce(
+    (sum, line) => sum + line.labourPence + line.materialsPence + line.adjustmentPence,
+    0,
+  );
+  const base = await at(total, 'deposit_then_balance');
+  if (fresh && terms.payInFullDiscountBps > 0 && !(await at(total, 'pay_in_full')).passed) {
+    discountLimits.push({
+      source: 'pay_in_full',
+      requestedBps: terms.payInFullDiscountBps,
+      effectiveBps: 0,
+      reason: 'contribution_floor',
+    });
+    terms = { ...terms, payInFullDiscountBps: 0 };
+  }
+  const outcomes: ContributionBasis[] = [base, await at(total, 'pay_in_full')];
+  for (const tier of options?.tiers ?? []) {
+    const bands = tier.routeBands
+      ? [...new Set([0, ...tier.days.flatMap((day) => (day.band ? [day.band.pence] : []))])]
+      : [0];
+    let checked: ContributionBasis[] = [];
+    for (const band of bands)
+      for (const option of ['deposit_then_balance', 'pay_in_full'] as const)
+        checked.push(await at(tier.totalPence, option, band, tier.discountBasis ?? 'total'));
+    if (fresh && tier.discountPence > 0 && checked.some((basis) => !basis.passed)) {
+      discountLimits.push({
+        source: tier.tier,
+        requestedBps: tier.discountBps,
+        effectiveBps: 0,
+        reason: 'contribution_floor',
+      });
+      tier.discountBps = 0;
+      tier.discountPence = 0;
+      tier.discountLabel = '';
+      tier.totalPence = total;
+      const plan = paymentPlan(economicsLinesAtTotal(lines, total), 'deposit_then_balance', terms);
+      tier.depositPence = plan.dueOnAcceptancePence;
+      checked = [];
+      for (const band of bands)
+        for (const option of ['deposit_then_balance', 'pay_in_full'] as const)
+          checked.push(await at(tier.totalPence, option, band, tier.discountBasis ?? 'total'));
+    }
+    outcomes.push(...checked);
+  }
+  if (discountLimits.length)
+    await span('guards', 'quoting.contribution_discount_limits', (trace) => {
+      trace.set({
+        output: discountLimits,
+        metadata: {
+          businessId: context.businessId,
+          jobId: context.jobId,
+          versionId: context.versionId,
+          accountingAssumptionVersion: base.accountingAssumptionVersion,
+          discountLimits: JSON.stringify(discountLimits),
+        },
+      });
+    });
+  return { paymentTerms: terms, base, outcomes, discountLimits };
+}
+
+/** Recheck a concrete customer outcome, including kept scope, options, gifts, route pay and payment. */
+export async function customerContribution(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  accepted: readonly string[],
+  chargedLines: readonly PricedLine[],
+  choice: {
+    paymentOption: PaymentOption;
+    routeBandPence?: number;
+    extraLines?: readonly EconomicsLine[];
+    gift?: EconomicsGift | null;
+  },
+): Promise<{ basis: ContributionBasis; terms: PaymentTerms }> {
+  const { settings } = await loadPricingSettings(scope);
+  const pricing = version.pricing as { handymanLabourSharePercent?: number };
+  const share = pricing.handymanLabourSharePercent ?? settings.handymanLabourSharePercent;
+  const committed =
+    (version.status === 'approved' || version.status === 'offered') && !choice.extraLines?.length;
+  const context = await loadEconomicsContext(
+    scope,
+    version.pricing,
+    share,
+    version.jobId,
+    version.id,
+    version.pricedFor,
+    committed,
+  );
+  const costLines = [
+    ...version.lines.filter((line) => accepted.includes(line.lineKey)),
+    ...(choice.extraLines ?? []),
+  ];
+  const terms = await quotePaymentTerms(scope, version.pricing);
+  const basis = await checkQuoteEconomics(context, {
+    costLines,
+    chargedLines,
+    terms,
+    paymentOption: choice.paymentOption,
+    routePayPence: routePayForEconomics(costLines, choice.routeBandPence ?? 0),
+    extraPayPence: giftPayForEconomics(choice.gift, share),
+  });
+  if (!basis.passed) {
+    const error = new QuoteEconomicsError(version.jobId, version.id, basis);
+    if (!committed) throw error;
+    basis.grandfathered = true;
+    await raiseQuoteEconomics(scope, error);
+  }
+  return { basis, terms };
+}

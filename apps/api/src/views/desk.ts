@@ -445,6 +445,7 @@ function toItem(
         ...shared,
         kind: 'held',
         reason: row.reason,
+        ...(row.context.economics ? { economics: row.context.economics } : {}),
         ...(row.reason === 'accepted_offer_review' ? { handymen } : {}),
         ...(row.context.reviewDueAt ? { reviewDueAt: row.context.reviewDueAt } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),

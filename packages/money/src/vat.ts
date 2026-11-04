@@ -154,9 +154,23 @@ export function vatDueOnPayment(
 export function contributionSales(
   lines: readonly PricedLine[],
   accounting: VatAccounting,
+  chargesPence?: readonly number[],
 ): { grossPence: number; invoiceVatPence: number; vatDuePence: number; netSalesPence: number } {
   const totals = lineTotals(lines, accounting);
-  const vatDuePence = vatDueOnPayment(accounting, totals.grossPence, totals.vatPence);
+  const charges = chargesPence ?? [totals.grossPence];
+  if (charges.reduce((sum, charge) => sum + pence(charge), 0) !== totals.grossPence)
+    throw new RangeError('contribution charges must reconcile to the payable lines');
+  let paidBeforePence = 0;
+  const vatDuePence = charges.reduce((sum, amountPence) => {
+    const invoiceVat = vatInPayment({
+      totalGrossPence: totals.grossPence,
+      totalVatPence: totals.vatPence,
+      paidBeforePence,
+      amountPence,
+    });
+    paidBeforePence += amountPence;
+    return sum + vatDueOnPayment(accounting, amountPence, invoiceVat);
+  }, 0);
   return {
     grossPence: totals.grossPence,
     invoiceVatPence: totals.vatPence,

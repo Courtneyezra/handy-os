@@ -25,6 +25,21 @@
  * A version's prices are never changed: every change is a new version that supersedes. Each row is
  * written with its event in the same transaction, through the one event path.
  */
+import {
+  contributionBasis,
+  loadEconomicsContext,
+  prepareEconomics,
+  quotePaymentTerms,
+  economicsLinesAtTotal,
+  raiseQuoteEconomics,
+  clearQuoteEconomics,
+  withQuoteEconomics,
+  QuoteEconomicsError,
+  type EconomicsLine,
+  type PreparedEconomics,
+  type ContributionBasis,
+  type EconomicsContext,
+} from './economics';
 import { EmergencyMinimumSchema, emergencyMinimumForLines } from './emergency-charge';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -81,7 +96,12 @@ import {
   type EnvelopeResult,
 } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
-import { closeCheckoutsOfVersion, noteReplacedPaidVersion, pricedLinesOfQuote } from '@handy-os/money';
+import {
+  closeCheckoutsOfVersion,
+  noteReplacedPaidVersion,
+  pricedLinesOfQuote,
+  type PaymentTerms,
+} from '@handy-os/money';
 import { dayCapacity, dayFits, SLOT_CAPACITY_MIN } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull, max } from 'drizzle-orm';
 import { z } from 'zod';
@@ -267,7 +287,7 @@ const PricingRecord = z.looseObject({
       adjustments: z
         .array(
           z.object({
-            name: z.enum(['carried_forward', 'reissue_uplift']),
+            name: z.enum(['carried_forward', 'reissue_uplift', 'economics_discount_limit']),
             version: z.number().int(),
             priorVersionId: z.string().uuid(),
             lineKey: z.string(),
@@ -420,7 +440,7 @@ async function writeQuoteFlexDays(
   mode: FlexWrite = 'set',
 ): Promise<boolean> {
   const retainInherited = mode === 'retain';
-  return withBusiness(db, context, async (scope) => {
+  return withQuoteEconomics(db, context, async (scope) => {
     await scope.tx
       .select({ id: quoteVersions.id })
       .from(quoteVersions)
@@ -485,13 +505,14 @@ async function writeQuoteFlexDays(
           days,
           'labour',
         );
+    const economics = await checkStoredEconomics(scope, version, options, !stored);
     if (mode === 'renew' && JSON.stringify(options) === JSON.stringify(stored)) return false;
     await scope.tx
       .update(quoteVersions)
       .set({
         flexOptions: options,
         pricing: pricingWithDateTiers(
-          version.pricing as Record<string, unknown>,
+          { ...(version.pricing as Record<string, unknown>), economics },
           options,
           tiers,
           version.lines.length,
@@ -582,12 +603,175 @@ function pricingWithAdjustments(
   };
 }
 
+function recoverDraftDiscount(
+  context: EconomicsContext,
+  totals: PricedTotals,
+  lines: EconomicsLine[],
+  pricing: Record<string, unknown>,
+  versionId: string,
+  terms: PaymentTerms,
+) {
+  const check = () =>
+    contributionBasis(context, {
+      costLines: lines,
+      chargedLines: economicsLinesAtTotal(lines, totals.finalPricePence),
+      terms,
+      paymentOption: 'deposit_then_balance',
+    });
+  if (check().passed || totals.guardrails.returningCapTriggered || totals.batchDiscount.savingsPence <= 0)
+    return;
+  const standard =
+    totals.subtotalPence +
+    totals.totalMaterialsWithMarginPence +
+    (totals.priceBuckets?.totalBucketsPence ?? 0);
+  const recovery = Math.max(
+    0,
+    Math.min(totals.batchDiscount.savingsPence, standard - totals.finalPricePence),
+  );
+  if (!recovery) return;
+  totals.finalPricePence += recovery;
+  const changes = foldDeltaIntoLines(
+    recovery,
+    totals.lineItems.map((line) => line.guardedPricePence),
+  );
+  lines.forEach((line, i) => {
+    line.adjustmentPence += changes[i]!;
+  });
+  if (!check().passed) {
+    totals.finalPricePence -= recovery;
+    lines.forEach((line, i) => {
+      line.adjustmentPence -= changes[i]!;
+    });
+    return;
+  }
+  totals.lineItems.forEach((line, i) => {
+    line.adjustmentPence += changes[i]!;
+  });
+  totals.batchDiscount.savingsPence -= recovery;
+  totals.batchDiscount.applied = totals.batchDiscount.savingsPence > 0;
+  if (!totals.batchDiscount.applied) totals.batchDiscount.discountPercent = 0;
+  totals.guardrails.adjustedPricePence = totals.finalPricePence;
+  totals.guardrails.adjustments.push('Discount limited by the contribution floor');
+  const basis =
+    (totals as Partial<RateCardTotals>).factorBasis ?? (pricing.factorBasis as PriceFactorBasis | undefined);
+  if (basis) {
+    pricing.factorBasis = {
+      ...basis,
+      adjustments: [
+        ...(basis.adjustments ?? []),
+        ...totals.lineItems.map((line, i) => ({
+          name: 'economics_discount_limit' as const,
+          version: 1,
+          priorVersionId: versionId,
+          lineKey: line.lineId,
+          amountPence: changes[i]!,
+        })),
+      ],
+    };
+    if ('factorBasis' in totals)
+      (totals as RateCardTotals).factorBasis = pricing.factorBasis as PriceFactorBasis;
+  }
+  pricing.batchDiscountPercent = totals.batchDiscount.discountPercent;
+}
+
+async function checkStoredEconomics(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  options = flexOptionsOf(version.flexOptions),
+  fresh = false,
+) {
+  const { settings } = await loadPricingSettings(scope);
+  const pricing = version.pricing as Record<string, unknown>;
+  const share =
+    typeof pricing.handymanLabourSharePercent === 'number'
+      ? pricing.handymanLabourSharePercent
+      : settings.handymanLabourSharePercent;
+  const grandfathered =
+    !fresh &&
+    (version.status === 'approved' ||
+      version.status === 'offered' ||
+      (pricing.economics as { grandfathered?: boolean } | null)?.grandfathered === true);
+  const context = await loadEconomicsContext(
+    scope,
+    pricing,
+    share,
+    version.jobId,
+    version.id,
+    version.pricedFor,
+    grandfathered,
+  );
+  const economics = await prepareEconomics(
+    context,
+    version.lines.filter((line) => line.status !== 'declined'),
+    options,
+    await quotePaymentTerms(scope, pricing),
+    fresh,
+  );
+  const failed = economics.outcomes.find((basis) => !basis.passed);
+  economics.grandfathered = grandfathered;
+  if (failed) {
+    const error = new QuoteEconomicsError(version.jobId, version.id, failed);
+    if (!grandfathered) throw error;
+    await raiseQuoteEconomics(scope, error);
+  }
+  return economics;
+}
+
 async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<void> {
   const { tx, businessId } = scope;
   const { totals } = v;
   const { settings } = await loadPricingSettings(scope);
   // What changed against the version this one supersedes, and the date tiers it offers (WP5).
   const base = v.supersedesVersionId ? await loadQuoteVersion(scope, v.supersedesVersionId) : null;
+  const grandfathered =
+    (!!v.pricing.imported && v.status === 'approved') ||
+    (!!v.preservedLines?.length &&
+      v.lines.every((line) => v.preservedLines!.some((old) => old.lineKey === line.facts.lineKey)));
+  const economicsVersionId =
+    v.status === 'draft' || v.status === 'held' || grandfathered ? v.id : v.supersedesVersionId;
+  if (!v.pricing.imported && (!base || base.status === 'draft') && !v.preservedLines?.length) {
+    try {
+      const context = await loadEconomicsContext(
+        scope,
+        v.pricing,
+        v.handymanLabourSharePercent ?? settings.handymanLabourSharePercent,
+        v.jobId,
+        economicsVersionId,
+        v.pricedFor ?? base?.pricedFor,
+      );
+      const costLines = v.lines.map(({ priced, facts }) => ({
+        category: priced.category,
+        minutes: facts.minutes,
+        allowanceMinutes: facts.allowanceMinutes,
+        materials: priced.materials,
+        labourPence: priced.guardedPricePence,
+        materialsPence: priced.materialsWithMarginPence,
+        adjustmentPence: priced.adjustmentPence,
+        vatRateBps: v.vatRateBps,
+      }));
+      const beforeDiscountLimit = totals.finalPricePence;
+      recoverDraftDiscount(
+        context,
+        totals,
+        costLines,
+        v.pricing,
+        v.id,
+        await quotePaymentTerms(scope, v.pricing),
+      );
+      if (totals.finalPricePence !== beforeDiscountLimit) v.band = null;
+      v.depositPence = depositFor(
+        totals.finalPricePence,
+        totals.totalMaterialsWithMarginPence,
+        settings.depositPercent,
+      );
+    } catch (error) {
+      if (
+        !(error instanceof QuoteEconomicsError) ||
+        (v.status !== 'draft' && v.status !== 'held' && !grandfathered)
+      )
+        throw error;
+    }
+  }
   const diff = base
     ? diffQuoteVersions(
         { versionNo: base.versionNo, totalPence: base.totalPence, lines: base.lines.map(diffableOf) },
@@ -650,7 +834,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       dedupeKey: `quote.refresh_flex:${v.id}`,
     });
   const tiers = flexConfigForPricing(await loadFlexConfig(scope), v.pricing);
-  const flexOptions = flexDays
+  let flexOptions = flexDays
     ? flexOptionsFor(
         tiers.config,
         totals,
@@ -659,6 +843,17 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
         flexDiscountBasisOf(base?.flexOptions),
       )
     : null;
+  if (grandfathered && base?.flexOptions && flexOptions) {
+    const frozen = flexOptionsOf(base.flexOptions);
+    if (frozen)
+      flexOptions = {
+        ...frozen,
+        tiers: frozen.tiers.map((old) => ({
+          ...old,
+          days: flexOptions!.tiers.find((next) => next.tier === old.tier)?.days ?? [],
+        })),
+      };
+  }
   const basis = PricingRecord.parse(v.pricing).factorBasis as PriceFactorBasis | undefined;
   const orderedPricing = basis
     ? pricingWithAdjustments(v.pricing, {
@@ -666,7 +861,68 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
         lineOrder: v.lines.map((line) => line.facts.lineKey),
       })
     : v.pricing;
-  const pricing = pricingWithDateTiers(orderedPricing, flexOptions, tiers, v.lines.length);
+  const economicLines = v.lines
+    .map(({ priced, facts }): EconomicsLine => ({
+      category: priced.category,
+      minutes: facts.minutes,
+      allowanceMinutes: facts.allowanceMinutes,
+      labourPence: priced.guardedPricePence,
+      materialsPence: priced.materialsWithMarginPence,
+      adjustmentPence: priced.adjustmentPence,
+      materials: priced.materials,
+      vatRateBps:
+        v.preservedLines?.find((line) => line.lineKey === facts.lineKey)?.vatRateBps ?? v.vatRateBps,
+    }))
+    .filter(
+      (_, i) =>
+        !v.preservedLines?.some(
+          (old) => old.lineKey === v.lines[i]!.facts.lineKey && old.status === 'declined',
+        ),
+    );
+  let economics: PreparedEconomics | null = null;
+  try {
+    const context = await loadEconomicsContext(
+      scope,
+      v.pricing,
+      v.handymanLabourSharePercent ?? settings.handymanLabourSharePercent,
+      v.jobId,
+      economicsVersionId,
+      v.pricedFor ?? base?.pricedFor,
+      grandfathered,
+    );
+    economics = await prepareEconomics(
+      context,
+      economicLines,
+      flexOptions,
+      await quotePaymentTerms(scope, v.pricing),
+      !grandfathered,
+    );
+    economics.grandfathered = grandfathered;
+    totals.guardrails.marginCheckPassed = economics.outcomes.every((basis) => basis.passed);
+    if (!totals.guardrails.marginCheckPassed) {
+      const error = new QuoteEconomicsError(
+        v.jobId,
+        economicsVersionId,
+        economics.outcomes.find((basis) => !basis.passed)!,
+      );
+      if (v.status !== 'draft' && v.status !== 'held' && !grandfathered) throw error;
+      await raiseQuoteEconomics(scope, error);
+    }
+  } catch (error) {
+    if (
+      !(error instanceof QuoteEconomicsError) ||
+      (v.status !== 'draft' && v.status !== 'held' && !grandfathered)
+    )
+      throw error;
+    totals.guardrails.marginCheckPassed = false;
+    await raiseQuoteEconomics(scope, error);
+  }
+  if (totals.guardrails.marginCheckPassed) await clearQuoteEconomics(scope, v.jobId, v.id, v.createdBy);
+  const pricing = {
+    ...pricingWithDateTiers(orderedPricing, flexOptions, tiers, v.lines.length),
+    economics,
+    marginCheckPassed: totals.guardrails.marginCheckPassed,
+  };
   await tx.insert(quoteVersions).values({
     id: v.id,
     businessId,
@@ -737,7 +993,11 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       type: 'quote.version_held',
       actor: v.createdBy,
       subjectId: v.id,
-      payload: { ...summary, breaches: breachKinds(v.envelope) },
+      payload: {
+        ...summary,
+        breaches: breachKinds(v.envelope),
+        ...(!totals.guardrails.marginCheckPassed ? { economicsFailed: true as const } : {}),
+      },
       idempotencyKey: v.idempotencyKey,
       ...about,
     });
@@ -935,6 +1195,7 @@ async function supersede(
   version: VersionRef,
   by: { versionId: string; actor: Actor; jobId: string; at?: Date; acceptedByCustomer?: boolean },
 ) {
+  await clearQuoteEconomics(scope, by.jobId, version.id, by.actor);
   await scope.tx
     .update(quoteVersions)
     .set({ status: 'superseded' })
@@ -1125,7 +1386,7 @@ export async function draftQuote(
     retryDelayMs: deps.retryDelayMs,
   });
 
-  return withBusiness(db, context, async (scope) => {
+  return withQuoteEconomics(db, context, async (scope) => {
     await deps.assertCurrent?.(scope);
     return storeEngineDraft(
       scope,
@@ -1349,7 +1610,7 @@ export async function draftAgentQuote(
 ): Promise<DraftedQuote> {
   if (!isUuid(input.jobId)) throw new JobNotFoundError(input.jobId);
   if (!input.lines.length) throw new QuoteEditRejectedError(['A draft needs at least one line.']);
-  return withBusiness(db, context, async (scope) => {
+  return withQuoteEconomics(db, context, async (scope) => {
     let [quote] = await scope.tx
       .select({ id: quotes.id })
       .from(quotes)
@@ -1794,6 +2055,32 @@ async function priceManual(
     totals.totalMaterialsWithMarginPence,
     settings.depositPercent,
   );
+  const economicContext = await loadEconomicsContext(
+    scope,
+    {},
+    settings.handymanLabourSharePercent,
+    job.id,
+    null,
+  );
+  const economicsVatRate = await vatRateFor(scope, settings);
+  const previewEconomics = await prepareEconomics(
+    economicContext,
+    totals.lineItems.map((line) => ({
+      category: line.category,
+      minutes: line.timeEstimateMinutes,
+      materials: line.materials,
+      labourPence: line.guardedPricePence,
+      materialsPence: line.materialsWithMarginPence,
+      adjustmentPence: line.adjustmentPence,
+      vatRateBps: economicsVatRate,
+    })),
+    null,
+    await quotePaymentTerms(scope, {}),
+    true,
+  );
+  const failedEconomics = previewEconomics.outcomes.find((basis) => !basis.passed);
+  if (failedEconomics) throw new QuoteEconomicsError(job.id, null, failedEconomics);
+  totals.guardrails.marginCheckPassed = true;
   const previewKey = createHash('sha256')
     .update(
       JSON.stringify({
@@ -1830,7 +2117,7 @@ export async function previewManualQuote(
   context: BusinessContext,
   input: { jobId: string; byPartyId: string; edit: unknown; emergency?: boolean },
 ): Promise<ManualQuotePreview> {
-  return withBusiness(db, context, async (scope) => {
+  return withQuoteEconomics(db, context, async (scope) => {
     await requireManualOperator(scope, input.byPartyId);
     const job = await manualJob(scope, input.jobId);
     const [quote] = await scope.tx
@@ -1848,7 +2135,7 @@ export async function startManualQuote(
   context: BusinessContext,
   input: { jobId: string; byPartyId: string; edit: unknown; previewKey: string; emergency?: boolean },
 ): Promise<DraftedQuote> {
-  return withBusiness(db, context, async (scope) => {
+  return withQuoteEconomics(db, context, async (scope) => {
     await requireManualOperator(scope, input.byPartyId);
     const checked = validateQuoteEdit(input.edit, []);
     if (!checked.ok) throw new QuoteEditRejectedError(checked.errors);
@@ -2418,6 +2705,62 @@ async function priceEdit(
       (toPrice.length ? totals.totalMaterialsWithMarginPence : 0) +
       kept.reduce((sum, line) => sum + line.materialsPence, 0);
   }
+  const economicsVatRate = await vatRateFor(scope, settings);
+  const previewLines: EconomicsLine[] = totals.lineItems
+    .filter((line) => !preservedLines.some((old) => old.lineKey === line.lineId && old.status === 'declined'))
+    .map((line) => ({
+      category: line.category,
+      minutes:
+        plan.lines.find((p) => p.facts.lineKey === line.lineId)?.facts.minutes ?? line.timeEstimateMinutes,
+      allowanceMinutes: plan.lines.find((p) => p.facts.lineKey === line.lineId)?.facts.allowanceMinutes ?? 0,
+      labourPence: line.guardedPricePence,
+      materialsPence: line.materialsWithMarginPence,
+      adjustmentPence: line.adjustmentPence,
+      materials: line.materials,
+      vatRateBps: preservedLines.find((old) => old.lineKey === line.lineId)?.vatRateBps ?? economicsVatRate,
+    }));
+  const grandfathered =
+    preservedLines.length > 0 &&
+    plan.lines.every((line) => preservedLines.some((old) => old.lineKey === line.facts.lineKey));
+  const economicContext = await loadEconomicsContext(
+    scope,
+    record,
+    preservedLines.length
+      ? (base.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
+      : settings.handymanLabourSharePercent,
+    base.jobId,
+    base.id,
+    pricedFor,
+    grandfathered,
+  );
+  if (base.status === 'draft' && !preservedLines.length)
+    recoverDraftDiscount(
+      economicContext,
+      totals,
+      previewLines,
+      record,
+      base.id,
+      await quotePaymentTerms(scope, record),
+    );
+  const checkedEconomics = await prepareEconomics(
+    economicContext,
+    previewLines,
+    null,
+    await quotePaymentTerms(scope, record),
+    base.status === 'draft',
+  );
+  totals.guardrails.marginCheckPassed = checkedEconomics.outcomes.every((basis) => basis.passed);
+  record.economics = { ...checkedEconomics, grandfathered };
+  // A new price waits for the desk. Frozen prices/pay continue, with the shortfall visible.
+  if (!totals.guardrails.marginCheckPassed && grandfathered)
+    await raiseQuoteEconomics(
+      scope,
+      new QuoteEconomicsError(
+        base.jobId,
+        base.id,
+        checkedEconomics.outcomes.find((basis) => !basis.passed)!,
+      ),
+    );
   const envelope = checkEnvelope({
     timeSteps: settings.timeSteps,
     maxSteps: settings.handymanMaxSteps,
@@ -2475,12 +2818,17 @@ export async function previewQuoteEdit(
   context: BusinessContext,
   input: ApproveOrEditInput,
 ): Promise<QuoteEditPreview> {
-  return withBusiness(db, context, async (scope) => {
+  return withQuoteEconomics(db, context, async (scope) => {
     const { base, editor, settings, plan, totals, envelope, preservedLines, record } = await priceEdit(
       scope,
       input,
     );
-    const { approves, written } = decisionOf(input, editor, envelope);
+    const { approves, written: proposedStatus } = decisionOf(input, editor, envelope);
+    const written =
+      totals.guardrails.marginCheckPassed ||
+      (record.economics as { grandfathered?: boolean } | null)?.grandfathered === true
+        ? proposedStatus
+        : 'held';
     // At Handy's price card he is paid at his own card on the time kept (C5a).
     const payCard = record.factorBasis ? payRateCardOf(record) : null;
     if (payCard) {
@@ -2546,7 +2894,7 @@ export async function approveOrEditQuote(
   input: ApproveOrEditInput,
   now: Date = new Date(),
 ): Promise<QuoteDecision> {
-  return withBusiness(db, context, (scope) => approveOrEditInScope(scope, input, now));
+  return withQuoteEconomics(db, context, (scope) => approveOrEditInScope(scope, input, now));
 }
 
 async function approveOrEditInScope(
@@ -2569,26 +2917,47 @@ async function approveOrEditInScope(
     pricedFor,
     preservedLines,
   } = await priceEdit(scope, input, heldApproval);
-  const { extra, approves, written } = heldApproval
+  const failedNewMoney =
+    !totals.guardrails.marginCheckPassed &&
+    (record.economics as { grandfathered?: boolean } | null)?.grandfathered !== true;
+  if (heldApproval && failedNewMoney)
+    throw new QuoteEconomicsError(
+      base.jobId,
+      base.id,
+      (record.economics as PreparedEconomics).outcomes.find((basis) => !basis.passed)!,
+    );
+  const { extra, approves, written } = failedNewMoney
     ? {
         extra: input.kind === 'extra_work',
-        approves: input.kind !== 'extra_work',
-        written: input.kind === 'extra_work' ? ('offered' as const) : ('approved' as const),
+        approves: false,
+        written: 'held' as const,
       }
-    : decisionOf(input, editor, envelope);
+    : heldApproval
+      ? {
+          extra: input.kind === 'extra_work',
+          approves: input.kind !== 'extra_work',
+          written: input.kind === 'extra_work' ? ('offered' as const) : ('approved' as const),
+        }
+      : decisionOf(input, editor, envelope);
 
   // Nothing changed and it is his to approve: the version that stands is approved as it stands.
   if (!plan.changed && approves) {
+    const approvedOptions = flexOptionsOf(base.flexOptions);
+    const economics = await checkStoredEconomics(scope, base, approvedOptions, base.status === 'draft');
     if (base.status === 'approved')
       throw new QuoteEditRejectedError(['Nothing was changed, and this version is already approved.']);
+    await clearQuoteEconomics(scope, base.jobId, base.id, by);
     await scope.tx
       .update(quoteVersions)
       .set({
         status: 'approved',
         approvedBy: by,
         approvedAt: now,
+        flexOptions: approvedOptions,
         pricing: {
           ...(base.pricing as Record<string, unknown>),
+          economics,
+          marginCheckPassed: true,
           handymanLabourSharePercent: settings.handymanLabourSharePercent,
         },
         envelopeCheck: envelope.check,
@@ -2759,7 +3128,7 @@ export async function decideHeldQuote(
   context: BusinessContext,
   input: HeldDecisionInput,
 ): Promise<HeldDecision> {
-  return withBusiness(db, context, async (scope) => {
+  return withQuoteEconomics(db, context, async (scope) => {
     const held = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
     if (!held) throw new QuoteVersionNotFoundError(input.versionId);
     const principal = isUuid(input.byPartyId) ? await loadPrincipal(scope, input.byPartyId) : null;
@@ -2831,9 +3200,14 @@ export async function decideHeldQuote(
         status: decision.status as 'approved' | 'offered',
       };
     }
+    const economics = await checkStoredEconomics(scope, held);
+    if (economics.outcomes.every((basis) => basis.passed))
+      await clearQuoteEconomics(scope, held.jobId, held.id, by);
     const { settings } = await loadPricingSettings(scope);
     const pricing = {
       ...(held.pricing as Record<string, unknown>),
+      economics,
+      marginCheckPassed: economics.outcomes.every((basis) => basis.passed),
       handymanLabourSharePercent: held.lines.some(
         (line) => line.status === 'accepted' || line.status === 'declined',
       )
@@ -2998,6 +3372,7 @@ export async function acceptOfferedWithin(
     .for('update');
   if (!still) throw new StaleQuoteVersionError(version.id, version.status, 'waiting for the customer');
 
+  const economics = await checkStoredEconomics(scope, version);
   const { current } = await liveVersions(scope, version.quoteId);
   if (current)
     await supersede(scope, current, {
@@ -3008,7 +3383,14 @@ export async function acceptOfferedWithin(
     });
   await scope.tx
     .update(quoteVersions)
-    .set({ status: 'approved' })
+    .set({
+      status: 'approved',
+      pricing: {
+        ...(version.pricing as Record<string, unknown>),
+        economics,
+        marginCheckPassed: economics.outcomes.every((basis) => basis.passed),
+      },
+    })
     .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
   if (version.flexOptions && version.pricedFor)
     await enqueueJob(scope, {
@@ -3138,7 +3520,7 @@ export async function acceptOfferedQuote(
   context: BusinessContext,
   input: OfferedDecisionInput,
 ): Promise<OfferedDecision> {
-  return withBusiness(db, context, (scope) => acceptOfferedWithin(scope, input));
+  return withQuoteEconomics(db, context, (scope) => acceptOfferedWithin(scope, input));
 }
 
 /** Decline extra work. The quote that stood is not replaced. */
@@ -3506,7 +3888,7 @@ export async function reissueQuote(
   input: ReissueInput,
   now: Date = new Date(),
 ): Promise<ReissuedQuote> {
-  return withBusiness(db, context, async (scope) => {
+  return withQuoteEconomics(db, context, async (scope) => {
     const base = isUuid(input.versionId) ? await loadQuoteVersion(scope, input.versionId) : null;
     if (!base) throw new QuoteVersionNotFoundError(input.versionId);
     await assertQuoteScopeCurrent(scope, base);
@@ -3532,6 +3914,17 @@ export async function reissueQuote(
       work.map((l) => l.linePence),
     );
 
+    const reissueLines = work.map((line, i) => ({
+      ...line,
+      adjustmentPence: line.adjustmentPence + shares[i]!,
+      linePence: line.linePence + shares[i]!,
+    }));
+    await checkStoredEconomics(
+      scope,
+      { ...base, totalPence, lines: reissueLines },
+      null,
+      totalPence !== base.totalPence,
+    );
     const versionId = randomUUID();
     const versionNo = await nextVersionNo(scope, base.quoteId);
     await supersede(scope, base, { versionId, actor: input.by, jobId: base.jobId, at: now });
@@ -3574,6 +3967,12 @@ export async function reissueQuote(
             : []),
         ],
       });
+    const reissueEconomics = await checkStoredEconomics(
+      scope,
+      { ...base, totalPence, lines: reissueLines },
+      flexOptions,
+      totalPence !== base.totalPence,
+    );
     pricing = pricingWithDateTiers(pricing, flexOptions, tiers, work.length);
     await scope.tx.insert(quoteVersions).values({
       id: versionId,
@@ -3601,6 +4000,8 @@ export async function reissueQuote(
       bandHighPence: null,
       pricing: {
         ...pricing,
+        economics: reissueEconomics,
+        marginCheckPassed: reissueEconomics.outcomes.every((basis) => basis.passed),
         reissue: { kind, fromVersionId: base.id, fromTotalPence: base.totalPence },
       },
       messaging: base.messaging,
@@ -3887,7 +4288,7 @@ export async function recordImportedQuote(
     guardrails: {
       floorTriggered: false,
       ceilingTriggered: false,
-      marginCheckPassed: true,
+      marginCheckPassed: false,
       returningCapTriggered: false,
       adjustments: [],
       originalPricePence: total,
@@ -4008,4 +4409,54 @@ export async function reviewQuoteScope(
     idempotencyKey: `job.scope_review:${job.id}:${input.turnId}`,
   });
   return versions;
+}
+
+/** The checkout keeps the economic receipt through the one price writer. Preview uses spans only. */
+export async function recordCheckoutEconomics(
+  scope: BusinessScope,
+  input: {
+    versionId: string;
+    jobId: string;
+    checkoutId: string;
+    basis: ContributionBasis;
+    by: Actor;
+  },
+): Promise<void> {
+  await scope.tx
+    .select({ id: quoteVersions.id })
+    .from(quoteVersions)
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, input.versionId)))
+    .for('update');
+  const version = await loadQuoteVersion(scope, input.versionId);
+  if (!version || version.jobId !== input.jobId) throw new QuoteVersionNotFoundError(input.versionId);
+  if (input.basis.passed) await clearQuoteEconomics(scope, version.jobId, version.id, input.by);
+  const prior = version.pricing as Record<string, unknown>;
+  if (JSON.stringify(prior.checkoutEconomics) === JSON.stringify(input.basis)) return;
+  const revision = typeof prior.economicsRevision === 'number' ? prior.economicsRevision + 1 : 1;
+  await scope.tx
+    .update(quoteVersions)
+    .set({
+      pricing: {
+        ...prior,
+        economicsRevision: revision,
+        checkoutEconomics: input.basis,
+      },
+    })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  const basis = input.basis;
+  await appendEvent(scope, {
+    type: 'quote.economics_checked',
+    actor: input.by,
+    subjectId: version.id,
+    jobId: version.jobId,
+    idempotencyKey: `quote.economics_checked:${input.checkoutId}:${revision}`,
+    payload: {
+      accountingAssumptionVersion: basis.accountingAssumptionVersion,
+      paymentOption: basis.paymentOption,
+      netSalesPence: basis.netSalesPence,
+      variableCostsPence: basis.variableCostsPence,
+      contributionPence: basis.contributionPence,
+      passed: basis.passed,
+    },
+  });
 }

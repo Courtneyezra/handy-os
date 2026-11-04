@@ -1228,12 +1228,17 @@ export const EVENT_REGISTRY = {
   'quote.version_held': {
     subject: 'quote_versions',
     version: 1,
-    payload: z.strictObject({
-      quoteId: id,
-      versionNo,
-      totalPence: pence,
-      breaches: z.array(z.enum(ENVELOPE_BREACH_KINDS)).min(1),
-    }),
+    payload: z
+      .strictObject({
+        quoteId: id,
+        versionNo,
+        totalPence: pence,
+        breaches: z.array(z.enum(ENVELOPE_BREACH_KINDS)),
+        economicsFailed: z.literal(true).optional(),
+      })
+      .refine((value) => value.breaches.length > 0 || value.economicsFailed === true, {
+        message: 'A held quote records a time-envelope breach or a final contribution failure',
+      }),
   },
   'quote.version_declined': {
     subject: 'quote_versions',
@@ -1265,6 +1270,18 @@ export const EVENT_REGISTRY = {
     subject: 'quote_versions',
     version: 1,
     payload: z.strictObject({ quoteId: id, versionNo }),
+  },
+  'quote.economics_checked': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      accountingAssumptionVersion: z.string(),
+      paymentOption: z.enum(['deposit_then_balance', 'pay_in_full']),
+      netSalesPence: z.number().int().nonnegative(),
+      variableCostsPence: z.number().int().nonnegative(),
+      contributionPence: z.number().int(),
+      passed: z.boolean(),
+    }),
   },
   'quote.flex_options_set': {
     subject: 'quote_versions',

@@ -16,6 +16,7 @@
     "@handy-os/identity": "workspace:*",
     "@handy-os/money": "workspace:*",
     "@handy-os/scheduling": "workspace:*",
+    "@handy-os/telemetry": "workspace:*",
     "drizzle-orm": "^0.45.3",
     "zod": "^4.6.5"
   }

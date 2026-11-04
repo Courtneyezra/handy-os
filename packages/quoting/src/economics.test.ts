@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest';
+import { paymentTermsOf } from '@handy-os/money';
+import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
+import { flexOptionsFor } from './flex-options';
+import {
+  DEFAULT_COST_ASSUMPTIONS,
+  contributionBasis,
+  economicsLinesAtTotal,
+  prepareEconomics,
+  giftPayForEconomics,
+  type EconomicsContext,
+  type EconomicsLine,
+} from './economics';
+import { priceLinesAtPriceCard } from './rate-card-pricing';
+import { DEFAULT_PRICE_CARD } from './quote-agent-settings';
+
+const context: EconomicsContext = {
+  assumptions: DEFAULT_COST_ASSUMPTIONS,
+  accounting: { scheme: 'not_registered' },
+  contractorVatRegistered: false,
+  sharePercent: 50,
+  payRateCard: { hourlyPence: 3000 },
+};
+const lines: EconomicsLine[] = [
+  {
+    category: 'other',
+    minutes: 60,
+    materials: [],
+    labourPence: 10_000,
+    materialsPence: 0,
+    adjustmentPence: 0,
+    vatRateBps: 0,
+  },
+];
+const choice = (
+  total: number,
+  paymentOption: 'deposit_then_balance' | 'pay_in_full' = 'deposit_then_balance',
+) => ({
+  costLines: lines,
+  chargedLines: economicsLinesAtTotal(lines, total),
+  terms: paymentTermsOf(30, 5),
+  paymentOption,
+});
+
+describe('final quote economics', () => {
+  it('charges the provider fee per actual deposit and balance, or once on the discounted full payment', () => {
+    const deposit = contributionBasis(context, choice(10_000));
+    expect(deposit).toMatchObject({
+      passed: true,
+      chargesPence: [3000, 7000],
+      costs: { contractorPayPence: 3000, providerFeesPence: 190 },
+      contributionPence: 6810,
+    });
+    const full = contributionBasis(context, choice(10_000, 'pay_in_full'));
+    expect(full).toMatchObject({
+      grossPence: 9500,
+      chargesPence: [9500],
+      costs: { contractorPayPence: 3000, providerFeesPence: 163 },
+    });
+    expect(full.accountingAssumptionVersion).toBe(deposit.accountingAssumptionVersion);
+    const changed = contributionBasis(
+      { ...context, assumptions: { ...context.assumptions, reserveBps: 100 } },
+      choice(10_000),
+    );
+    expect(changed.accountingAssumptionVersion).not.toBe(deposit.accountingAssumptionVersion);
+    expect(changed.costs.reservePence).toBe(100);
+  });
+
+  it('counts contractor receipts once, adds catalogued materials once, and never discounts his agreed pay', () => {
+    const costLines = [
+      {
+        ...lines[0]!,
+        materials: [
+          { quantity: 1, unitCostPence: 500, receiptDocumentId: 'test-receipt' },
+          { quantity: 2, unitCostPence: 200, receiptDocumentId: null },
+        ],
+      },
+    ];
+    const priced = contributionBasis(context, { ...choice(8000), costLines });
+    expect(priced.costs).toMatchObject({ contractorPayPence: 3500, materialsPence: 400 });
+    expect(contributionBasis(context, { ...choice(10_000), costLines }).costs.contractorPayPence).toBe(3500);
+    expect(
+      contributionBasis({ ...context, payRateCard: null }, { ...choice(8000), costLines }).costs
+        .contractorPayPence,
+    ).toBe(5500);
+  });
+
+  it('uses FRS liability, includes route pay, and includes the cost of a free gift', () => {
+    const ctx = { ...context, accounting: { scheme: 'flat_rate', flatRateBps: 950 } as const };
+    const basis = contributionBasis(ctx, {
+      ...choice(12_000),
+      routePayPence: 1667,
+      extraPayPence: giftPayForEconomics({ listPricePence: 1200, vatPence: 200, handymanPayBps: 10_000 }, 50),
+    });
+    expect(basis).toMatchObject({
+      netSalesPence: 10_860,
+      vatDuePence: 1140,
+      costs: { contractorPayPence: 5167, travelPence: 0 },
+    });
+  });
+
+  it('falls back to the standard price before issue when a selectable tier cannot meet the floor', async () => {
+    const small = [{ ...lines[0]!, labourPence: 5200 }];
+    const options = flexOptionsFor(
+      DEFAULT_FLEX_CONFIG,
+      { finalPricePence: 5200, totalMaterialsWithMarginPence: 0 },
+      30,
+      {},
+      'labour',
+    );
+    const result = await prepareEconomics(context, small, options, paymentTermsOf(30, 5), true);
+    expect(result.outcomes.every((outcome) => outcome.passed)).toBe(true);
+    expect(result.paymentTerms.payInFullDiscountBps).toBe(0);
+    expect(result.discountLimits).toContainEqual({
+      source: 'pay_in_full',
+      requestedBps: 500,
+      effectiveBps: 0,
+      reason: 'contribution_floor',
+    });
+    expect(options.tiers.find((tier) => tier.tier === 'relax')).toMatchObject({
+      totalPence: 5200,
+      discountBps: 0,
+    });
+    expect(small[0]!.labourPence).toBe(5200);
+  });
+
+  it('does not rescue an issued or locked price by removing its discount', async () => {
+    const small = [{ ...lines[0]!, labourPence: 5200 }];
+    const options = flexOptionsFor(
+      DEFAULT_FLEX_CONFIG,
+      { finalPricePence: 5200, totalMaterialsWithMarginPence: 0 },
+      30,
+      {},
+      'labour',
+    );
+    const before = structuredClone(options);
+    const result = await prepareEconomics(context, small, options, paymentTermsOf(30, 5), false);
+    expect(result.outcomes.some((outcome) => !outcome.passed)).toBe(true);
+    expect(options).toEqual(before);
+    expect(result.paymentTerms.payInFullDiscountBps).toBe(500);
+  });
+
+  it('rate-card margin is calculated when costs are known and never claims a pass without them', () => {
+    const input = [
+      {
+        lineId: 'line',
+        description: 'Invented work',
+        category: 'other' as const,
+        minutes: 60,
+        materials: [],
+      },
+    ];
+    const card = { ...DEFAULT_PRICE_CARD, hourlyPence: 10_000, minimumChargePence: 10_000 };
+    expect(priceLinesAtPriceCard(input, card).guardrails.marginCheckPassed).toBe(false);
+    expect(priceLinesAtPriceCard(input, card, undefined, context).guardrails.marginCheckPassed).toBe(true);
+    expect(
+      priceLinesAtPriceCard(input, card, undefined, { ...context, payRateCard: { hourlyPence: 9900 } })
+        .guardrails.marginCheckPassed,
+    ).toBe(false);
+  });
+});
