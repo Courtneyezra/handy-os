@@ -12,7 +12,7 @@ or SKU without both an auto rung and the required reviewed evidence leaves the n
 Open exceptions other than unassigned jobs and delivery failures also prevent auto-send.
 
 The fixed window is the last 50 distinct reviewed cases per SKU. At least 90% must be unedited, with no
-high-severity failures. The other actions keep their existing 100-case default. Human checks and
+high-severity failures. Other actions follow the [desk ladder policy](../packages/desk/README.md). Human checks and
 post-hoc reviews feed the same decision log. A rejection or high-severity failure demotes immediately;
 a rolling unedited rate below 90% also demotes automatically when a review is recorded.
 
@@ -27,7 +27,10 @@ The worker authorizes a current draft through the one price writer, then starts 
 chain and sends through `deliverApprovedQuote` and `sendMessage`. Retries reuse the same decision and
 outbound idempotency keys. The gate is rechecked before an unsent authorized quote leaves, including
 the kill switch and current ladder evidence. The handyman accepts or declines the fixed pay and
-scope; he cannot edit an auto-authorized quote. Acceptance of an offer covering that exact current
+scope; he cannot edit the initial auto-authorized offer. Separate on-site extra work still follows
+the [extra-work flow](../packages/quoting/README.md), including edit previews and customer approval.
+Proposing or accepting that extra work leaves the original SKU review evidence unchanged; ordinary
+initial-quote edits and explicit post-hoc reviews still count. Acceptance of an offer covering that exact current
 version satisfies the accepted-assignment review boundary without a human price check.
 An operator can still handle exceptions. Booking
 continues to require a live accepted lead assignment. New drafts on an already assigned job

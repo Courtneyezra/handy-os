@@ -177,7 +177,7 @@ See `TECHNICAL-DECISIONS.md`. In one line: TypeScript on Node 24, Postgres with 
 | Time to quote sent (headline) | First inbound message or call to `quote.sent`, working hours, median | Under 2 working hours, against the current manual baseline |
 | Callback time | Lead created to Ben's call attempt, working hours | Under 15 minutes for 90% of leads |
 | Gate precision | Share of gate passes whose quote was sent with at most minor edits | Rising week on week; baseline set in week two |
-| Unedited-send rate | Quote drafts sent by the handyman without changes | Baseline in week two; promotion threshold 90% over 100 consecutive reviewed cases, per segment |
+| Unedited-send rate | Quote drafts sent by the handyman without changes | Baseline in week two; see the [desk ladder policy](../../packages/desk/README.md) and its [catalogue exception](../sku-auto-send.md) for promotion thresholds |
 | Offer acceptance | First offer accepted without expiry | Above 60% |
 | Quote-to-booking conversion | Quotes sent that reach a paid deposit | At or above the current manual rate |
 | Messages per case | Agent messages from first contact to quote sent | Falling as the taxonomy tightens |
