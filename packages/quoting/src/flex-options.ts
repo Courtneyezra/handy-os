@@ -625,7 +625,13 @@ export function assertAcceptedCommercialEnvelope(
   const neutral = replayPriceFactors(neutralBasis);
   const kept = neutral.lines.filter((line) => accepted.includes(line.key));
   const base = kept.reduce((sum, line) => sum + line.totalPence, 0);
-  const labour = kept.reduce((sum, line) => sum + line.totalPence - line.materialsPence, 0);
+  const tierLabour = kept.reduce((sum, line) => sum + line.totalPence - line.materialsPence, 0);
+  const timeBlock = neutral.entries.find((entry) => entry.name === 'time_block');
+  const baselineLabour = neutral.lines.reduce(
+    (sum, line, index) =>
+      accepted.includes(line.key) ? sum + line.labourPence + (timeBlock?.perLinePence[index] ?? 0) : sum,
+    0,
+  );
   const dateConfig = inputs.commercial?.neutralDateConfig ?? DEFAULT_FLEX_CONFIG;
   const options = flexOptionsFor(
     flexConfigForPricing(dateConfig, { factorBasis: neutralBasis }).config,
@@ -637,7 +643,7 @@ export function assertAcceptedCommercialEnvelope(
   let control = base;
   const option = options.tiers.find((o) => o.tier === tier);
   if (option) {
-    control = keptTierPrice(options, option, base, labour, dateConfig.roundToWholePounds).totalPence;
+    control = keptTierPrice(options, option, base, tierLabour, dateConfig.roundToWholePounds).totalPence;
     if (tier === 'pick_a_day' && bandKind && option.routeBands) {
       const key = {
         nearby: 'nearbyPence',
@@ -648,7 +654,7 @@ export function assertAcceptedCommercialEnvelope(
       control += option.routeBands[key[bandKind]];
     }
   }
-  const bounds = commercialBounds(Math.max(0, labour), inputs.commercial!.profile);
+  const bounds = commercialBounds(Math.max(0, baselineLabour), inputs.commercial!.profile);
   const movement = proposedWorkPence - control;
   const extras = (inputs.commercial?.serviceOptions ?? []).reduce(
     (sum, option) =>

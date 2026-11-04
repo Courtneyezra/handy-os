@@ -176,6 +176,50 @@ describe('commercial composition with the neutral date and extras comparator', (
       assertAcceptedCommercialEnvelope(reissued, ['small'], 11000, 'pick_a_day', 'new_day_far'),
     ).not.toThrow();
   });
+  it('excludes structural adjustments and allocated time-block discounts from the envelope denominator', () => {
+    const basis = priceFactorBasis(
+      [
+        { key: 'large', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null },
+        { key: 'small', category: 'plumbing_minor', minutes: 9, materials: [], categoryMinimumPence: null },
+      ],
+      card,
+      {
+        ...NO_PRICE_FACTORS,
+        commercial: policy,
+        structural_costs: { ...NO_PRICE_FACTORS.structural_costs, enabled: true, attendanceFeePence: 46000 },
+      },
+      { ...NO_FACTOR_INPUTS, visitCount: 1, commercial: { ...snap, demand: null, serviceOptions: [] } },
+    );
+    const pricing = { factorBasis: basis };
+    expect(() => assertAcceptedCommercialEnvelope(pricing, ['small'], 12000)).not.toThrow();
+    expect(() => assertAcceptedCommercialEnvelope(pricing, ['small'], 14000)).toThrow('combined envelope');
+    expect(() =>
+      assertAcceptedCommercialEnvelope(pricing, ['small'], 17000, 'pick_a_day', 'new_day_far'),
+    ).toThrow('combined envelope');
+    expect(() =>
+      assertAcceptedCommercialEnvelope(pricing, ['small'], 16200, 'pick_a_day', 'new_day_far'),
+    ).not.toThrow();
+    const discounted = {
+      factorBasis: {
+        ...basis,
+        config: {
+          ...basis.config,
+          time_block: {
+            ...basis.config.time_block,
+            enabled: true,
+            blocks: [{ minMinutes: 1, percent: 10 }],
+            maxPercent: 10,
+          },
+        },
+      },
+    };
+    expect(() =>
+      assertAcceptedCommercialEnvelope(discounted, ['small'], 15480, 'pick_a_day', 'new_day_far'),
+    ).not.toThrow();
+    expect(() =>
+      assertAcceptedCommercialEnvelope(discounted, ['small'], 15481, 'pick_a_day', 'new_day_far'),
+    ).toThrow('combined envelope');
+  });
   it('requires a revised scope when a qualifying bundle line is removed', () => {
     const version = {
       pricing: {

@@ -1,3 +1,9 @@
+import {
+  DEFAULT_COMMERCIAL_POLICY,
+  NO_FACTOR_INPUTS,
+  NO_PRICE_FACTORS,
+  priceFactorBasis,
+} from '@handy-os/domain';
 /**
  * The customer's choice on the quote page (PRD requirements 20 to 22): the lines kept, the date
  * tier, the place held while they pay, and "message us" through the gate. Driven through the real
@@ -16,7 +22,8 @@ import {
   QuoteMessageUsSent,
   QuotePageView,
 } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -25,6 +32,7 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider, paymentTermsOf } from '@handy-os/money';
 import {
+  decideQuoteLines,
   approveOrEditQuote,
   draftAgentQuote,
   loadQuoteForJob,
@@ -1166,5 +1174,166 @@ it('holds the reviewer partial-scope example: two £30 lines pass but one cannot
       grandfathered: false,
       basis: { passed: false, agreedContractorPayPence: 500, contributionPence: expect.any(Number) },
     });
+  });
+});
+
+it('refuses a retained small scope whose structural fees would inflate its date envelope', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const stored = (await loadQuoteVersion(scope, fixture.versionId))!;
+    const [large, small] = stored.lines;
+    const basis = priceFactorBasis(
+      [
+        {
+          key: large!.lineKey,
+          category: 'plumbing_minor',
+          minutes: 60,
+          materials: [],
+          categoryMinimumPence: null,
+        },
+        {
+          key: small!.lineKey,
+          category: 'plumbing_minor',
+          minutes: 9,
+          materials: [],
+          categoryMinimumPence: null,
+        },
+      ],
+      {
+        version: 1,
+        hourlyPence: 40000,
+        minimumChargePence: 0,
+        materialsMarkupBps: 0,
+        categoryHourlyPence: {},
+        categoryMinimumPence: {},
+        areas: { enabled: false, rules: [] },
+      },
+      {
+        ...NO_PRICE_FACTORS,
+        structural_costs: { ...NO_PRICE_FACTORS.structural_costs, enabled: true, attendanceFeePence: 46000 },
+        commercial: { ...DEFAULT_COMMERCIAL_POLICY, enabled: true, startedAt: '2026-10-01T00:00:00Z' },
+      },
+      {
+        ...NO_FACTOR_INPUTS,
+        visitCount: 1,
+        commercial: {
+          version: 1,
+          profile: 'stretch',
+          cohort: 'treatment',
+          capturedAt: '2026-11-04T09:00:00Z',
+          projection: { bundle: null, portfolio: null },
+          demand: null,
+          comparison: {
+            treatment: { viewed: 100, paid: 40 },
+            control: { viewed: 20, paid: 8 },
+            maturedDays: 21,
+          },
+          serviceOptions: [],
+        },
+      },
+    );
+    const version = {
+      ...stored,
+      pricing: { factorBasis: basis },
+      lines: [
+        { ...large!, labourPence: 40000, adjustmentPence: 40000, materialsPence: 0, linePence: 80000 },
+        { ...small!, labourPence: 6000, adjustmentPence: 6000, materialsPence: 0, linePence: 12000 },
+      ],
+      flexOptions: {
+        baseTotalPence: 92000,
+        tiers: [
+          {
+            tier: 'pick_a_day',
+            label: 'Pick a Day',
+            summary: '',
+            chooser: 'exact_date',
+            discountBps: 0,
+            discountLabel: '',
+            maxDates: 1,
+            windowDays: 1,
+            horizonDays: 14,
+            confirmNoticeHours: 0,
+            popular: false,
+            totalPence: 92000,
+            discountPence: 0,
+            premiumPence: 0,
+            premiumLabel: '',
+            depositPence: 0,
+            routeBands: {
+              nearbyMaxAddedMinutes: 15,
+              nearbyPence: 0,
+              workedPence: 1000,
+              newDayPence: 2000,
+              farRoundTripMinutes: 45,
+              farNewDayPence: 4000,
+              weekendPence: 1000,
+            },
+            days: [
+              { date: '2026-11-07', routeReason: 'Far weekend', band: { kind: 'new_day_far', pence: 5000 } },
+            ],
+          },
+        ],
+      },
+    };
+    await expect(
+      recordedQuoteChoices.charge(scope, version, {
+        accepted: [small!.lineKey],
+        tier: 'pick_a_day',
+        day: '2026-11-07',
+      }),
+    ).rejects.toThrow('combined envelope');
+    const base = await recordedQuoteChoices.charge(scope, version, {
+      accepted: [small!.lineKey],
+      tier: null,
+    });
+    expect(base.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(12000);
+    await scope.tx
+      .update(schema.quoteVersions)
+      .set({ pricing: version.pricing })
+      .where(
+        and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quoteVersions.id, version.id)),
+      );
+    await appendEvent(scope, {
+      type: 'quote.version_drafted',
+      actor: systemActor('test'),
+      subjectId: version.id,
+      payload: {
+        quoteId: version.quoteId,
+        versionNo: version.versionNo,
+        totalPence: version.totalPence,
+        depositPence: version.depositPence,
+      },
+      idempotencyKey: `structural-envelope:${version.id}`,
+    });
+    await scope.tx
+      .update(schema.quoteLines)
+      .set({ labourPence: 6000, materialsPence: 0, adjustmentPence: 8000 })
+      .where(and(eq(schema.quoteLines.businessId, scope.businessId), eq(schema.quoteLines.id, small!.id)));
+    await appendEvent(scope, {
+      type: 'quote.line_priced',
+      actor: systemActor('test'),
+      subjectId: small!.id,
+      payload: {
+        quoteVersionId: version.id,
+        position: small!.position,
+        category: small!.category,
+        minutes: small!.minutes,
+        labourPence: 6000,
+        materialsPence: 0,
+        floorPence: null,
+        ceilingPence: null,
+        vatRateBps: small!.vatRateBps,
+      },
+      idempotencyKey: `structural-envelope:${small!.id}`,
+    });
+    await expect(
+      decideQuoteLines(scope, {
+        versionId: version.id,
+        declined: stored.lines.filter((line) => line.id !== small!.id).map((line) => line.lineKey),
+        by: systemActor('test'),
+      }),
+    ).rejects.toThrow('combined envelope');
+    const unchanged = (await loadQuoteVersion(scope, version.id))!;
+    expect(unchanged.lines.map((line) => line.status)).toEqual(stored.lines.map((line) => line.status));
   });
 });
