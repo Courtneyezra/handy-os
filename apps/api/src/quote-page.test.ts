@@ -24,6 +24,7 @@ import {
   QUOTE_PAGE_ROUTES,
   quoteLinkPath,
   QuoteCheckoutStarted,
+  QuoteChoicePrice,
   QuotePageView,
   systemActor,
   type QuoteCheckoutRequest,
@@ -58,6 +59,12 @@ import {
   loadQuoteVersion,
   payOf,
   setQuotingSetting,
+  setCostAssumptions,
+  DEFAULT_COST_ASSUMPTIONS,
+  loadEconomicsContext,
+  prepareEconomics,
+  giftPayOf,
+  payRateCardOf,
 } from '@handy-os/quoting';
 import { welcomeGiftPayPence } from '@handy-os/domain';
 import { jobPay } from './job-money';
@@ -65,6 +72,7 @@ import { holdDateChange, recordImportedBooking } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import {
+  offerFlexDays,
   seedFixtureCustomer,
   seedFixtureHandyman,
   seedQuoteFixture,
@@ -2346,10 +2354,18 @@ describe('the welcome gift', () => {
       ),
     );
   /** A quoted job for a customer the business has had nothing from: the seeded one has a paid job. */
-  const newcomer = async () => {
+  const newcomer = async (rateCard = false) => {
     const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
     const customer = await seedFixtureCustomer(t.db, seeded.first);
-    return { handyman, customer, ...(await seedQuoteFixture(t.db, seeded.first, { handyman, customer })) };
+    return {
+      handyman,
+      customer,
+      ...(await seedQuoteFixture(t.db, seeded.first, {
+        handyman,
+        customer,
+        ...(rateCard ? { choice: { explanation: 'The work and the gift', now: NOW } } : {}),
+      })),
+    };
   };
   const sealant = () =>
     one<{ id: string }>(`select id from skus where business_id = $1 and code = 'SEAL-BATH-01'`, [
@@ -2488,6 +2504,187 @@ describe('the welcome gift', () => {
     );
     expect(pay!.approvedPayPence).toBeGreaterThan(payOf(version!, share));
   });
+
+  it.each(['deposit_then_balance', 'pay_in_full'] as const)(
+    'honors an exact live gift checkout after costs rise: %s',
+    async (paymentOption) => {
+      const { token, jobId, versionId } = await newcomer();
+      const gift = await sealant();
+      const request = { ...DEPOSIT, gift, paymentOption };
+      const started = await checkout(token, request);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setCostAssumptions(
+          scope,
+          { ...DEFAULT_COST_ASSUMPTIONS, version: 2, providerFixedPence: 100_000 },
+          systemActor('test'),
+        ),
+      );
+      await giftSetting({ enabled: false });
+      const reloaded = await page(token);
+      expect(reloaded.checkout?.payUrl).toBe(started.payUrl);
+      expect(reloaded.quote?.lines.at(-1)?.key).toBe('welcome_gift');
+      const preview = await post(path('price', token), { gift });
+      expect(preview.status).toBe(200);
+      expect(await preview.json()).toHaveProperty('totalPence');
+      const retried = await checkout(token, request);
+      expect(retried).toEqual(started);
+      const stored = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId)))!;
+      expect(stored.pricing).toMatchObject({ checkoutEconomics: { passed: false, grandfathered: true } });
+      expect(await exceptionsOf(jobId)).toContainEqual(
+        expect.objectContaining({
+          reason: 'quote_economics',
+          economics: expect.objectContaining({ grandfathered: true }),
+        }),
+      );
+      expect(await t.admin('select id from checkouts where job_id = $1', [jobId])).toHaveLength(1);
+      const changed = await post(path('price', token), {});
+      expect(await changed.json()).toEqual({ needsConfirmation: true });
+    },
+  );
+
+  it.each([false, true])(
+    'includes the paid gift in revision and extra-work economics (rate card: %s)',
+    async (rateCard) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(NOW);
+      try {
+        routes = createQuotePageRoutes({
+          db: t.db,
+          payments,
+          documents,
+          paymentWebhookSecretFor: () => SECRET,
+          publicBaseUrl: API,
+          webBaseUrl: WEB,
+          now: () => now,
+          notices: { providers: texting, now: () => now },
+          onError: (error) => errors.push(error),
+        });
+        await giftSetting({ minQuotePence: 0 });
+        const fixture = await newcomer(rateCard);
+        const { token, jobId, versionId, handyman } = fixture;
+        const gift = await sealant();
+        const priced = await post(path('price', token), { gift });
+        const body: unknown = await priced.json();
+        expect([priced.status, body]).toEqual([
+          200,
+          expect.objectContaining({ totalPence: expect.any(Number) }),
+        ]);
+        const selection = QuoteChoicePrice.parse(body);
+        expect(selection.dates?.length).toBeGreaterThan(0);
+        const day = selection.dates!.find((option) => option.day >= '2026-10-09')!;
+        if (rateCard)
+          await offerFlexDays(
+            t.db,
+            seeded.first,
+            fixture,
+            {
+              pick_a_day: [
+                { date: day.day, routeReason: 'A clear route', jobsThatDay: 0, addedDriveMinutes: 14 },
+              ],
+            },
+            NOW,
+          );
+        const response = await post(path('checkout', token), {
+          day: day.day,
+          slot: day.slots[0]!,
+          paymentOption: 'deposit_then_balance',
+          ...(rateCard ? { tier: 'pick_a_day' } : {}),
+          gift,
+        });
+        const answer: unknown = await response.json();
+        expect([response.status, answer]).toEqual([
+          200,
+          expect.objectContaining({ payUrl: expect.any(String) }),
+        ]);
+        const started = QuoteCheckoutStarted.parse(answer);
+        const reference = referenceOf(started.payUrl);
+        payments.settlePayment(reference, minutesOn(4));
+        now = minutesOn(5);
+        expect((await webhook(reference)).status).toBe(200);
+        const stored = (await withBusiness(t.db, seeded.first, (scope) =>
+          loadQuoteVersion(scope, versionId),
+        ))!;
+        const share = (stored.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent;
+        const grant = await one<{
+          welcome_gift: { minutes: number; listPricePence: number; vatPence: number; handymanPayBps: number };
+        }>('select welcome_gift from checkouts where job_id = $1', [jobId]);
+        const giftPay = giftPayOf(grant!.welcome_gift, share, payRateCardOf(stored.pricing));
+        const expected = payOf(stored, share) + giftPay;
+        expect(
+          (await withBusiness(t.db, seeded.first, (scope) => jobPay(scope, handyman, jobId)))
+            ?.approvedPayPence,
+        ).toBe(expected);
+        await withBusiness(t.db, seeded.first, async (scope) => {
+          const context = await loadEconomicsContext(scope, stored.pricing, share, jobId, versionId);
+          expect(context.committedGiftPayPence).toBe(giftPay);
+          const economics = await prepareEconomics(
+            context,
+            stored.lines,
+            null,
+            { depositMaterialsBps: 10_000, depositLabourBps: 3000, payInFullDiscountBps: 0 },
+            false,
+          );
+          expect(economics.outcomes.map((basis) => basis.agreedContractorPayPence)).toEqual([
+            expected,
+            expected,
+          ]);
+        });
+        const revision = await approveOrEditQuote(t.db, seeded.first, {
+          versionId,
+          byPartyId: handyman,
+          edit: { lines: [{ lineKey: stored.lines[0]!.lineKey, minutes: stored.lines[0]!.minutes + 15 }] },
+        });
+        const revised = (await withBusiness(t.db, seeded.first, (scope) =>
+          loadQuoteVersion(scope, revision.versionId),
+        ))!;
+        expect(revised.pricing).toMatchObject({
+          economics: { base: { agreedContractorPayPence: payOf(revised, share) + giftPay } },
+        });
+        for (const step of ['on_my_way', 'arrived'] as const)
+          await reportProgress(
+            t.db,
+            seeded.first,
+            { jobId, byPartyId: handyman, step },
+            { providers: texting, now: () => now },
+          );
+        const extra = await proposeExtraWork(
+          t.db,
+          seeded.first,
+          {
+            jobId,
+            byPartyId: handyman,
+            line: { title: 'Paint a small patch', category: 'painting', minutes: 20 },
+          },
+          {
+            providers: texting,
+            now: () => now,
+            quoteLinkUrl: (linkToken) => `${API}${quoteLinkPath(linkToken)}`,
+          },
+        );
+        expect(extra.status).toBe('proposed');
+        const offered = await one<{ id: string }>(
+          "select id from quote_versions where quote_id = $1 and status = 'offered'",
+          [stored.quoteId],
+        );
+        const version = (await withBusiness(t.db, seeded.first, (scope) =>
+          loadQuoteVersion(scope, offered!.id),
+        ))!;
+        expect(version.pricing).toMatchObject({
+          economics: { base: { agreedContractorPayPence: payOf(version, share) + giftPay } },
+        });
+        expect((await post(path('acceptExtraWork', token), { extraWorkId: extra.extraWorkId })).status).toBe(
+          200,
+        );
+        expect(
+          (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, offered!.id)))?.pricing,
+        ).toMatchObject({
+          economics: { base: { agreedContractorPayPence: payOf(version, share) + giftPay } },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('refuses a gift that is not on offer, or one the jobs kept no longer earn, and holds nothing', async () => {
     const { token, jobId } = await newcomer();

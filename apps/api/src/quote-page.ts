@@ -441,6 +441,7 @@ async function quoteOnPage(
     /** The welcome gift booked with the visit: a £0 line, and its minutes on site. */
     gift?: WelcomeGiftGrant | null;
     paid?: boolean;
+    commitment?: Awaited<ReturnType<typeof loadOpenCheckout>>;
   } = {},
 ): Promise<QuoteOnPage> {
   const { answers, answerable, accepted } = await answersOf(scope, choices, version);
@@ -451,6 +452,7 @@ async function quoteOnPage(
     accepted,
     gift: options.gift,
     historical: options.paid,
+    commitment: options.commitment,
   });
   const full = paymentPlan(lines, 'pay_in_full', terms);
   const messaging = version.messaging as Partial<QuoteMessaging> | null;
@@ -549,8 +551,17 @@ async function giftFor(
   version: QuoteVersionView,
   giftId: string | undefined,
   accepted: readonly string[],
+  commitment: Awaited<ReturnType<typeof loadOpenCheckout>> = null,
 ): Promise<WelcomeGiftGrant | null> {
   if (!giftId) return null;
+  const standingLines = version.lines.filter((line) => line.status !== 'declined');
+  if (
+    commitment?.quoteVersionId === version.id &&
+    commitment.welcomeGift?.skuId === giftId &&
+    accepted.length === standingLines.length &&
+    standingLines.every((line) => accepted.includes(line.lineKey))
+  )
+    return commitment.welcomeGift;
   try {
     return await grantWelcomeGift(scope, {
       version,
@@ -764,6 +775,7 @@ async function pageOf(
       quote: await quoteOnPage(scope, version, choices, {
         charged: open.lines as PricedLine[],
         gift: open.welcomeGift,
+        commitment: open,
       }),
       priceLockedUntil,
       checkout: {
@@ -937,7 +949,15 @@ async function startCheckout(
   const accepted = keptFor(version, request.declined ?? [], answers);
   // The welcome gift is done on the same visit: its minutes are booked with the work, as the
   // service options' are.
-  const gift = await giftFor(scope, standing, version, request.gift, accepted);
+  const inProgress = await loadOpenCheckout(scope, standing.jobId);
+  const gift = await giftFor(
+    scope,
+    standing,
+    version,
+    request.gift,
+    accepted,
+    inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
+  );
   const minutes =
     onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
     (gift?.minutes ?? 0) +
@@ -958,17 +978,7 @@ async function startCheckout(
   if (priority && request.startWithinCancellationPeriod !== true)
     throw new CheckoutRefused('early_start_required');
 
-  const checkedEconomics = await customerContribution(scope, version, choice.accepted, choice.charged.lines, {
-    paymentOption: request.paymentOption,
-    routeBandPence: choice.charged.routeBandPence,
-    gift,
-    extraLines: optionEconomicsLines(
-      choice.options,
-      serviceOptionVatRateBps(version.lines.filter((line) => choice.accepted.includes(line.lineKey))),
-    ),
-  });
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
-  const inProgress = await loadOpenCheckout(scope, standing.jobId);
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
     const same =
       booking?.id === inProgress.bookingId &&
@@ -978,6 +988,18 @@ async function startCheckout(
       (inProgress.welcomeGift?.skuId ?? null) === (gift?.skuId ?? null) &&
       sameCharge(inProgress.lines as PricedLine[], choice.charged.lines);
     if (!same) throw new CheckoutRefused('payment_in_progress');
+  }
+  const checkedEconomics = await customerContribution(scope, version, choice.accepted, choice.charged.lines, {
+    paymentOption: request.paymentOption,
+    commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
+    routeBandPence: choice.charged.routeBandPence,
+    gift,
+    extraLines: optionEconomicsLines(
+      choice.options,
+      serviceOptionVatRateBps(version.lines.filter((line) => choice.accepted.includes(line.lineKey))),
+    ),
+  });
+  if (inProgress?.payUrl && inProgress.expiresAt > now) {
     await recordCheckoutEconomics(scope, {
       versionId: version.id,
       jobId: standing.jobId,
@@ -1595,14 +1617,23 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           charged.lines,
           (await serviceOptionsOffered(scope, version)).map((o) => o.option),
         );
-        const gift = await giftFor(scope, standing, version, giftId, accepted);
+        const now = clock();
+        const open = await loadOpenCheckout(scope, standing.jobId);
+        const commitment = open?.payUrl && open.expiresAt > now ? open : null;
+        const gift = await giftFor(scope, standing, version, giftId, accepted, commitment);
         const totals = await totalsOf(
           scope,
           [...charged.lines, ...added.lines],
           await quotePaymentTerms(scope, version.pricing),
-          { version, accepted, options: added.priced, routeBandPence: charged.routeBandPence, gift },
+          {
+            version,
+            accepted,
+            options: added.priced,
+            routeBandPence: charged.routeBandPence,
+            gift,
+            commitment,
+          },
         );
-        const now = clock();
         const booking = await loadJobBooking(scope, standing.jobId);
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
         const minutes =

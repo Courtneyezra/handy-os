@@ -234,6 +234,7 @@ export {
   dateRouteChosenOf,
   dateRoutePayPence,
   payAtRateCard,
+  giftPayOf,
   payOf,
   payRateCardOf,
   type DateRouteChosen,

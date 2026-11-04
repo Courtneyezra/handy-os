@@ -45,6 +45,7 @@ import {
   quotePaymentTerms,
   QuoteEconomicsError,
   type EconomicsGift,
+  type EconomicsCommitment,
   type EconomicsLine,
   isServiceOptionLine,
   priceServiceOptions,
@@ -286,12 +287,18 @@ export async function totalsOf(
     routeBandPence?: number;
     gift?: EconomicsGift | null;
     historical?: boolean;
+    commitment?: EconomicsCommitment | null;
   },
 ) {
   terms = await quotePaymentTerms(scope, economics.version.pricing);
-  for (const paymentOption of economics.historical ? [] : (['deposit_then_balance', 'pay_in_full'] as const))
+  for (const paymentOption of economics.historical
+    ? []
+    : economics.commitment
+      ? [economics.commitment.paymentOption]
+      : (['deposit_then_balance', 'pay_in_full'] as const))
     await customerContribution(scope, economics.version, economics.accepted, lines, {
       paymentOption,
+      commitment: economics.commitment,
       routeBandPence: economics.routeBandPence,
       gift: economics.gift,
       extraLines: optionEconomicsLines(

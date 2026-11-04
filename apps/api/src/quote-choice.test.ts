@@ -1096,14 +1096,14 @@ it('checks newly selected gifts and loads agreed route pay at the shared boundar
     const charged = await recordedQuoteChoices.charge(scope, version, { accepted, tier: null });
     const passing = await customerContribution(scope, version, accepted, charged.lines, {
       paymentOption: 'deposit_then_balance',
-      gift: { listPricePence: 100, vatPence: 0, handymanPayBps: 10_000 },
+      gift: { minutes: 1, listPricePence: 100, vatPence: 0, handymanPayBps: 10_000 },
     });
     expect(passing.basis.passed).toBe(true);
     expect(passing.basis.grandfathered).not.toBe(true);
     await expect(
       customerContribution(scope, version, accepted, charged.lines, {
         paymentOption: 'deposit_then_balance',
-        gift: { listPricePence: 1_000_000, vatPence: 0, handymanPayBps: 10_000 },
+        gift: { minutes: 100_000, listPricePence: 1_000_000, vatPence: 0, handymanPayBps: 10_000 },
       }),
     ).rejects.toMatchObject({ name: 'QuoteEconomicsError', grandfathered: false });
     const pricing = {

@@ -15,7 +15,6 @@ import {
   checkContribution,
   contributionAllowances,
   vatWithin,
-  welcomeGiftPayPence,
   type ContributionResult,
 } from '@handy-os/domain';
 import {
@@ -25,6 +24,8 @@ import {
   getContractorTaxProfile,
   jobWithinCis,
   loadPaymentTerms,
+  loadPaidCheckout,
+  type CheckoutRow,
   loadVatAccounting,
   paymentPlan,
   pricedLinesOfQuote,
@@ -35,7 +36,7 @@ import {
 import { span } from '@handy-os/telemetry';
 import { and, eq, isNull } from 'drizzle-orm';
 import { loadPricingSettings } from './settings';
-import { dateRoutePayPence, handymanPayOf, payAtRateCard, payRateCardOf } from './pay';
+import { dateRoutePayPence, giftPayOf, handymanPayOf, payAtRateCard, payRateCardOf } from './pay';
 import type { PricedMaterial } from './engine-types';
 import type { FlexOptions } from './flex-options';
 import type { QuoteVersionView } from './quotes';
@@ -78,6 +79,7 @@ export interface EconomicsContext {
   costConfigurationValid?: boolean;
   commitmentHonored?: boolean;
   committedRoutePayPence?: number;
+  committedGiftPayPence?: number;
   businessId?: string;
   jobId?: string;
   versionId?: string | null;
@@ -203,9 +205,11 @@ export async function loadEconomicsContext(
           ),
         );
   const partyId = pricedFor?.startsWith('party:') ? pricedFor.slice(6) : assignment?.partyId;
+  const paid = await loadPaidCheckout(scope, jobId);
   const profile = partyId ? await getContractorTaxProfile(scope, partyId) : null;
   return {
     committedRoutePayPence: dateRoutePayPence(pricing),
+    committedGiftPayPence: giftPayOf(paid?.welcomeGift, sharePercent, payRateCardOf(pricing)),
     costConfigurationValid,
     commitmentHonored: committed,
     contractorVatRegistered: profile?.vatRegistered ?? null,
@@ -232,6 +236,7 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
       ? payAtRateCard(choice.costLines, context.payRateCard)
       : handymanPayOf(choice.costLines, context.sharePercent)) +
     (context.committedRoutePayPence ?? 0) +
+    (context.committedGiftPayPence ?? 0) +
     (choice.routePayPence ?? 0) +
     (choice.extraPayPence ?? 0);
   // Receipt reimbursement is already in contractorPayPence; count only price-list purchases here.
@@ -366,13 +371,16 @@ export async function quotePaymentTerms(scope: BusinessScope, pricing: unknown):
   return paymentTermsOfPricing(pricing, await loadPaymentTerms(scope));
 }
 export interface EconomicsGift {
+  skuId?: string;
+  minutes: number;
   listPricePence: number;
   vatPence: number;
   handymanPayBps: number;
 }
-export function giftPayForEconomics(gift: EconomicsGift | null | undefined, sharePercent: number): number {
-  return gift ? welcomeGiftPayPence({ ...gift, sharePercent, payBps: gift.handymanPayBps }) : 0;
-}
+export type EconomicsCommitment = Pick<
+  CheckoutRow,
+  'quoteVersionId' | 'lines' | 'paymentOption' | 'welcomeGift'
+>;
 export function routePayForEconomics(lines: readonly EconomicsLine[], bandPence: number): number {
   // Route bands use the work's own VAT treatment, as recordDateRouteChoice does.
   return bandPence - vatWithin(bandPence, Math.max(0, ...lines.map((line) => line.vatRateBps)));
@@ -479,18 +487,40 @@ export async function customerContribution(
     routeBandPence?: number;
     extraLines?: readonly EconomicsLine[];
     gift?: EconomicsGift | null;
+    commitment?: EconomicsCommitment | null;
   },
 ): Promise<{ basis: ContributionBasis; terms: PaymentTerms }> {
   const { settings } = await loadPricingSettings(scope);
   const pricing = version.pricing as { handymanLabourSharePercent?: number };
   const share = pricing.handymanLabourSharePercent ?? settings.handymanLabourSharePercent;
   const standingLines = version.lines.filter((line) => line.status !== 'declined');
+  const commitment = choice.commitment;
+  const sameGift = commitment
+    ? (commitment.welcomeGift?.skuId ?? null) === (choice.gift?.skuId ?? null) &&
+      (['minutes', 'listPricePence', 'vatPence', 'handymanPayBps'] as const).every(
+        (key) => (commitment.welcomeGift?.[key] ?? null) === (choice.gift?.[key] ?? null),
+      )
+    : !choice.gift;
   const committed =
     (version.status === 'approved' || version.status === 'offered') &&
     !choice.extraLines?.length &&
-    !choice.gift &&
+    sameGift &&
     accepted.length === standingLines.length &&
-    standingLines.every((line) => accepted.includes(line.lineKey));
+    standingLines.every((line) => accepted.includes(line.lineKey)) &&
+    (!commitment ||
+      (commitment.quoteVersionId === version.id &&
+        commitment.paymentOption === choice.paymentOption &&
+        commitment.lines.length === chargedLines.length &&
+        commitment.lines.every((line, index) => {
+          const charged = chargedLines[index]!;
+          return (
+            line.category === charged.category &&
+            line.kind === charged.kind &&
+            line.grossPence === charged.grossPence &&
+            line.vatRateBps === charged.vatRateBps &&
+            line.vatRate === charged.vatRate
+          );
+        })));
   const context = await loadEconomicsContext(
     scope,
     version.pricing,
@@ -506,14 +536,17 @@ export async function customerContribution(
   ];
   const terms = await quotePaymentTerms(scope, version.pricing);
   const basis = await checkQuoteEconomics(
-    { ...context, committedRoutePayPence: 0 },
+    { ...context, committedRoutePayPence: 0, committedGiftPayPence: 0 },
     {
       costLines,
       chargedLines,
       terms,
       paymentOption: choice.paymentOption,
-      routePayPence: routePayForEconomics(costLines, choice.routeBandPence ?? 0),
-      extraPayPence: giftPayForEconomics(choice.gift, share),
+      routePayPence:
+        choice.routeBandPence === undefined
+          ? context.committedRoutePayPence
+          : routePayForEconomics(costLines, choice.routeBandPence),
+      extraPayPence: giftPayOf(choice.gift, share, context.payRateCard),
     },
   );
   if (!basis.passed) {

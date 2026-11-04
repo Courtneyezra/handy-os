@@ -7,10 +7,10 @@ import {
   contributionBasis,
   economicsLinesAtTotal,
   prepareEconomics,
-  giftPayForEconomics,
   type EconomicsContext,
   type EconomicsLine,
 } from './economics';
+import { giftPayOf } from './pay';
 import { priceLinesAtPriceCard } from './rate-card-pricing';
 import { DEFAULT_PRICE_CARD } from './quote-agent-settings';
 
@@ -105,12 +105,28 @@ describe('final quote economics', () => {
     ).toBe(5167);
   });
 
+  it('uses the agreed gift pay rule for rate cards and shares with exact rounding', () => {
+    const gift = { minutes: 45, listPricePence: 2400, vatPence: 400, handymanPayBps: 10_000 };
+    expect(giftPayOf(gift, 50, { hourlyPence: 6000 })).toBe(4500);
+    expect(giftPayOf(gift, 50, null)).toBe(1000);
+    const cost = { ...context, payRateCard: { hourlyPence: 6000 } };
+    expect(
+      contributionBasis(cost, { ...choice(10_000), extraPayPence: giftPayOf(gift, 50, cost.payRateCard) }),
+    ).toMatchObject({ passed: false, agreedContractorPayPence: 10_500 });
+    expect(contributionBasis(cost, { ...choice(10_000), extraPayPence: 1000 }).passed).toBe(true);
+    expect(giftPayOf({ ...gift, minutes: 7, handymanPayBps: 5000 }, 50, { hourlyPence: 6000 })).toBe(400);
+  });
+
   it('uses FRS liability, includes route pay, and includes the cost of a free gift', () => {
     const ctx = { ...context, accounting: { scheme: 'flat_rate', flatRateBps: 950 } as const };
     const basis = contributionBasis(ctx, {
       ...choice(12_000),
       routePayPence: 1667,
-      extraPayPence: giftPayForEconomics({ listPricePence: 1200, vatPence: 200, handymanPayBps: 10_000 }, 50),
+      extraPayPence: giftPayOf(
+        { minutes: 45, listPricePence: 1200, vatPence: 200, handymanPayBps: 10_000 },
+        50,
+        null,
+      ),
     });
     expect(basis).toMatchObject({
       netSalesPence: 10_860,
