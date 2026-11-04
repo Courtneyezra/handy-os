@@ -9,6 +9,8 @@
  * here opens a table, names a provider or sends a message.
  */
 import type {
+  PresentationDirectives,
+  PictureStatement,
   AutonomyLevel,
   EscalationTarget,
   JobStage,
@@ -91,6 +93,9 @@ export type LeadChannel = 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
 
 /** The case as the lead agent reads it on one turn. */
 export interface LeadCase {
+  presentation?: PresentationDirectives;
+  presentationQuestion?: string;
+
   releasedQuestion?: {
     itemId: string;
     message: number | null;
@@ -201,6 +206,12 @@ export interface FactAnswer {
 
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
 export interface LeadPorts {
+  /** Desk validates the existing extraction before any writer round. No extra inference. */
+  readPresentation?(input: {
+    signals: { kind: string; quote: string; confidence: number; evidence_message: number }[];
+    picture: PictureStatement[];
+  }): Promise<PresentationDirectives> | PresentationDirectives;
+
   serviceArea?(postcode: string): Promise<boolean>;
   /** The honest line for a postcode outside the service area (`outOfAreaWords`); null when it is inside or no area is set. */
   outOfAreaLine?(postcode: string): Promise<string | null>;

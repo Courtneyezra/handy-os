@@ -44,6 +44,9 @@ import {
   readCaseContext,
   recordOffer,
   recordSaidContext,
+  recordCustomerPicture,
+  nextPictureQuestion,
+  recordPresentation,
   setStage,
   turnsAsRead,
   windowOf,
@@ -414,6 +417,7 @@ export async function leadDeskTurn(
   trigger: LeadTrigger = 'inbound',
 ): Promise<LeadDeskOutcome> {
   const flags: string[] = [];
+  recordCustomerPicture(file, [], hooks.fileDeps);
   const outcome = await leadTurn(file, turn, party, lead, hooks, trigger, flags);
   // The customer context is read afresh on each customer turn: the shadow version records it for Ben
   // and changes nothing the customer sees.
@@ -540,6 +544,30 @@ async function leadTurn(
       trigger,
       ports: {
         ...lead.ports(file, c),
+        readPresentation: async ({ signals, picture }) => {
+          const turns = turnsAsRead(file);
+          const said = signals.flatMap((s) =>
+            turns[s.evidence_message - 1] ? [{ ...s, turnId: turns[s.evidence_message - 1]!.id }] : [],
+          );
+          for (const why of recordSaidContext(file, said, hooks.fileDeps)) hooks.log(why);
+          const proposals = picture.flatMap((s) =>
+            turns[s.message - 1] ? [{ ...s, turnId: turns[s.message - 1]!.id }] : [],
+          );
+          for (const why of recordCustomerPicture(file, proposals, hooks.fileDeps)) {
+            hooks.log(why);
+            if (why.startsWith('picture dispute:') || why.startsWith('picture review:'))
+              await hooks.card?.(why);
+          }
+          readCaseContext(file, hooks.fileDeps);
+          const presentation = recordPresentation(
+            file,
+            { purpose: 'reply', sourceTurnId: turn.id, key: hooks.runId },
+            hooks.fileDeps,
+          );
+          c.presentation = presentation;
+          c.presentationQuestion = nextPictureQuestion(file) ?? undefined;
+          return presentation;
+        },
         escalate: async ({ target, reason, note }) => {
           if (target === 'handyman')
             return lead.escalateHandyman
@@ -881,6 +909,8 @@ async function leadTurn(
     hooks.hold('send_refused', `the lead agent's reply was not sent: ${sent.reason}`);
     return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
   }
+  const receipt = file.context?.presentations?.find((r) => r.id === `presentation:${hooks.runId}`);
+  if (receipt) receipt.replyTurnId = sent.turnId;
   if (hooks.nudge) {
     const outbound = file.turns.find((t) => t.id === sent.turnId);
     if (outbound) outbound.nudgeFromTurnId = hooks.nudge.fromTurnId;

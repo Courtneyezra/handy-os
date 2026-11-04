@@ -441,7 +441,13 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     );
   }
 
-  const extracting = extractionDue(leadCase, config.tools, input.trigger, false);
+  const extracting = extractionDue(
+    leadCase,
+    config.tools,
+    input.trigger,
+    false,
+    !!ctx.ports.readPresentation,
+  );
   // Each photo is described once a turn, for the loop's analyse_media and the extraction pass both.
   const analyse = input.ports.analyseMedia;
   if (analyse) {
@@ -482,9 +488,16 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       gaps: [],
       error: error instanceof Error ? error.message : String(error),
     }));
-  // The extraction pass reads the thread as the turn found it while the loop runs.
+  // Reuse the one extraction, validating presentation evidence before the first writer round.
   const startCategory = leadCase.brief.category;
   const extraction = extracting ? extract(leadCase) : null;
+  if (extraction && ctx.ports.readPresentation) {
+    const early = await extraction;
+    leadCase.presentation = await ctx.ports.readPresentation({
+      signals: early.error ? [] : (early.context ?? []),
+      picture: early.error ? [] : (early.picture ?? []),
+    });
+  }
   let drained = false;
   const drain = async () => {
     if (drained || !extraction) return null;
@@ -501,7 +514,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   // The extraction pass's brief, recorded through update_brief's guards after the loop's own updates.
   const recordBrief = async () => {
     let read = await drain();
-    if (!read || ctx.effects.some((e) => e.kind === 'escalate')) return;
+    if (!read || !config.tools.includes('update_brief') || ctx.effects.some((e) => e.kind === 'escalate'))
+      return;
     // The loop chose a category the pass did not read under, and the pass chose none or another:
     // the thread is read again under the loop's. A pass that failed is dropped, as ever.
     const category = ctx.leadCase.brief.category;
@@ -510,7 +524,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       calls.push(...read.calls);
     }
     // What the customer said about their situation goes to the case's customer context, not the brief.
-    if (!read.error && read.context) ctx.effects.push({ kind: 'context', signals: read.context });
+    if (!ctx.ports.readPresentation && !read.error && read.context)
+      ctx.effects.push({ kind: 'context', signals: read.context });
     if (read.args) {
       // A field the loop recorded this turn as one the customer cannot answer in our terms stands:
       // the pass reading their guess back in ("plasterboard I reckon") would only undo it and take

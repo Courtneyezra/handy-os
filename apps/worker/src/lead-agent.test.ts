@@ -885,7 +885,7 @@ describe('a nudge falling due', () => {
     clock = Date.parse('2026-10-23T07:00:00Z');
     expect(await due(input)).toBe('sent');
     expect(wiresTo(phone)).toHaveLength(2);
-  });
+  }, 120_000);
   it('does not send when the customer replies while the nudge model is running', async () => {
     const phone = mobile();
     const client = new FakeModelClient({

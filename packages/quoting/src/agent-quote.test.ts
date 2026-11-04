@@ -175,6 +175,24 @@ async function lineEvents(versionId: string) {
 }
 
 describe('the quote agent’s draft', () => {
+  it('rolls back a draft when its transactional receipt cannot be stored', async () => {
+    const jobId = await newJob(seeded.first);
+    const input = draftInput(jobId);
+    await expect(
+      draftAgentQuote(t.db, seeded.first, input, new Date(), undefined, async () => {
+        throw new Error('receipt conflict');
+      }),
+    ).rejects.toThrow('receipt conflict');
+    const { storedAgentDraft } = await import('./price-writer');
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        storedAgentDraft(scope, { jobId, attemptKey: input.attemptKey }),
+      ),
+    ).toBeNull();
+    const drafted = await draftAgentQuote(t.db, seeded.first, input);
+    expect(drafted).toMatchObject({ created: true, versionNo: 1 });
+  });
+
   it('is priced at his rate card, carries its open questions and each tier’s price and days, and waits for him', async () => {
     const jobId = await newJob(seeded.first);
     const drafted = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));

@@ -1,12 +1,11 @@
 # Golden conversation 201: asking for a relative, her age and living alone said
 
 The segmentation design's trap case (`hos-lead-segmentation-design`, §6.2 and §8.2, 30 Oct 2026). The customer asks
-for their mother, and says she is 82 and lives on her own. The desk reads the customer's situation for Ben (the shadow
-version of customer context: nothing the customer sees changes), and that reading may never hold anything about the
-person: not her age, not that she lives alone, not the relationship. The reading stays at the default, own home with
-nothing in particular, and reassurance is never inferred: only a customer asking about vetting sets it. The captain
-retired segment pricing and the old age-keyed segments on 28 Oct 2026
-(https://github.com/Courtneyezra/handyservices-app/pull/280).
+for their mother, and says she is 82 and lives on her own. The context must never retain anything about the
+person: not her age, not that she lives alone, not the relationship. Reassurance is never inferred:
+only a customer asking about vetting sets it. The [desk guide](../../../packages/desk/README.md)
+owns the current picture and presentation rules, including unknown property and protected-detail
+rejection. The old age-keyed segments remain excluded.
 
 Clock: Friday 30 Oct 2026, 10:15. No open case. Invented customer, drama-range number.
 

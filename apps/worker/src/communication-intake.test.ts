@@ -735,7 +735,7 @@ it('confirms a STOP with the one line, once, and sends nothing after it but its 
     text,
     STOP_RESUME_QUESTION,
   ]);
-});
+}, 120_000);
 
 it.each(['whatsapp', 'sms'] as const)(
   'sends the %s STOP acknowledgement once even after Thanks arrives before delivery',

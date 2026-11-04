@@ -299,6 +299,36 @@ describe('the self-check', () => {
 });
 
 describe('reading the thread', () => {
+  it('extracts customer preferences when no job category fits', async () => {
+    const picture = [
+      {
+        dimension: 'detail' as const,
+        value: 'concise',
+        quote: 'keep it short',
+        basis: 'said' as const,
+        polarity: 'asserted' as const,
+        speaker: 'customer' as const,
+        message: 1,
+      },
+    ];
+    const client = new FakeModelClient({
+      specialist: ({ user }) =>
+        user.startsWith('Choose the job category') ? { category: null, picture } : extraction({ picture }),
+    });
+    const result = await extractBrief({
+      leadCase: tapCase({
+        brief: { category: null, fields: {}, questions: [] },
+        thread: thread(['customer', 'Please keep it short.']),
+      }),
+      client,
+      ports: { knowledge: () => [] },
+      context,
+    });
+    expect(result.error).toBeNull();
+    expect(result.picture).toEqual(picture);
+    expect(result.calls).toHaveLength(1);
+  });
+
   it('chooses the category first when the brief has none, then types the fields by it', async () => {
     const client = new FakeModelClient({
       specialist: ({ n }) =>
@@ -722,3 +752,87 @@ describe("the customer's situation, for the case's customer context", () => {
     },
   );
 });
+
+it.each(['chat_scoping', 'quoted', 'booked', 'category_free'] as const)(
+  'validates presentation before the %s reply writer without a second inference pass',
+  async (scenario) => {
+    const state = scenario === 'category_free' ? 'chat_scoping' : scenario;
+    const { PresentationDirectives } = await import('@handy-os/contracts');
+    let extracted = 0;
+    let validated = false;
+    let writerRounds = 0;
+    const directives = PresentationDirectives.parse({
+      version: 1,
+      pictureVersion: 2,
+      leadWith: 'scope_certainty',
+      detail: 'concise',
+      tone: 'plain',
+      channel: 'current',
+      showProof: [],
+      concernAnswers: [],
+      payerNote: 'none',
+      evidenceIds: ['e-1'],
+    });
+    const client = new FakeModelClient({
+      specialist: () => {
+        extracted++;
+        const output = extraction({
+          picture: [
+            {
+              dimension: 'detail',
+              value: 'concise',
+              quote: 'keep it short',
+              basis: 'said',
+              polarity: 'asserted',
+              speaker: 'customer',
+              message: 1,
+            },
+          ],
+        });
+        return scenario === 'category_free' ? { category: null, picture: output.picture } : output;
+      },
+      lead: ({ messages }) => {
+        expect(validated).toBe(true);
+        writerRounds++;
+        if (writerRounds > 1)
+          return { final: { rationale: 'Asked about the tap.', outcome: 'replied', declined: false } };
+        expect(messages?.[0]).toMatchObject({
+          role: 'user',
+          text: expect.stringContaining('"detail":"concise"'),
+        });
+        return { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] };
+      },
+    });
+    const c = tapCase({
+      state,
+      ...(scenario === 'category_free' ? { brief: { category: null, fields: {}, questions: [] } } : {}),
+      thread: thread([
+        'customer',
+        scenario === 'category_free'
+          ? 'Please keep it short.'
+          : 'Please keep it short. Kitchen tap is dripping.',
+      ]),
+    });
+    const result = await runLeadTurn({
+      leadCase: c,
+      config: configFor(state),
+      trigger: 'inbound',
+      ports: {
+        knowledge: () => [],
+        readPresentation: ({ picture }) => {
+          expect(picture).toHaveLength(1);
+          validated = true;
+          return directives;
+        },
+      },
+      client,
+      context,
+      now: new Date('2026-11-04T10:00:00Z'),
+    });
+    expect(result.exit).toBe('answered');
+    expect(extracted).toBe(1);
+    if (state !== 'chat_scoping')
+      expect(result.toolCalls.some((call) => call.name === 'update_brief')).toBe(false);
+    expect(result.reply?.text).toBe('Is it a mixer tap?');
+  },
+);

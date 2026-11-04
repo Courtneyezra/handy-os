@@ -326,3 +326,44 @@ on big quotes), each read over its default and each write held to the rule's sha
 settings writer. The lead agent reads them every turn, and the quote message reads the call line and
 threshold when it is sent. The founder changes them on the settings page, previewing the rule the
 desk is told before and after. Proved by `business-policy.test.ts`.
+
+The case-specific customer picture extends `CaseFile.context` in `src/customer-picture.ts`.
+Independent dimensions keep explicit property, urgency, detail, price sensitivity, approval/payer,
+communication and concern evidence; unknown remains unknown. Commercial references require service
+verification, and are excluded from the presentation writer. Staff suggestions have no effect until
+customer agreement, and suggestion-only entries cannot erase disputed staff authority. Extraction
+carries asserted or negated polarity; source-quote grounding and bounded nearby-negation checks leave
+ambiguous facts supported and flagged for Ben. Only confirmed customer preference facts supersede
+staff presentation preferences, and only confirmed facts can move money. Factual conflicts retain
+the staff value as disputed and raise a desk notice. Lazy upgrade preserves
+explicit legacy staff property facts and their original temporal boundary, never weighted readings.
+Attributed customer call utterances count,
+Ben's suggestions and unattributed transcripts do not. Replaced source turns expire their old facts.
+Corrections and withdrawals retain their superseded evidence in the erasable case record.
+
+The existing lead extraction is awaited and validated before the reply writer; there is no second
+presentation inference. When category selection finds no job category, that same response carries
+context and picture statements without another extraction request. Writers receive
+`PresentationDirectives` with evidence ids. Quote copy selection happens after estimation, with the
+same estimate prompt, work, materials and price inputs.
+`case.picture_updated` and `case.presentation_selected` carry versions and receipt ids only. The
+case's receipts link the directive snapshot to its source turn and the resulting reply or draft.
+Quote receipts are bound to the persisted quote version; retries and later case saves preserve the
+original directives and their evidence rather than selecting from a newer picture.
+Ben's context panel shows the evidence and an optional gaps-only call checklist. Its read revision
+includes lazy migration without persisting a read; saving accepts that revision and refuses it after
+a successful write. Initial callers may also send zero for a case with no persisted picture. Chat
+receives at most one functional approval/payer question, only when it can affect the next action. It never
+collects a demographic profile or an unvolunteered deadline.
+
+The complete context block, including history and presentation receipts, is included by
+`customerPictureAccess` for subject-access handling and removed by case-file erasure/retention.
+The [picture tests](src/customer-picture.test.ts), [API tests](../../apps/api/src/ops/customer-context.test.ts),
+[turn tests](../agents/src/turn/extract.test.ts) and
+[quote parity test](../agents/src/quoting/quote-agent.test.ts) exercise these boundaries.
+`tools/evals/customer-picture-live.ts` runs an invented correction journey through the messaging
+bench under `beginGuard`, retaining pictures, writer inputs, model records and spans. It takes
+`--credentials`, `--max-run-gbp` and `--max-day-gbp`; it never bypasses a held eval lock.
+
+The [customer-context notice draft](../../docs/compliance/privacy-notice-customer-context-draft.md)
+owns the proposed public wording and its publication status.

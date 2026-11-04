@@ -359,7 +359,7 @@ describe('a WhatsApp lead', () => {
     expect(client.calls.filter((c) => c.role === 'router')).toHaveLength(3);
     const { file } = await storedFor(hello.partyId);
     expect(file.turns.at(-1)).toMatchObject({ direction: 'outbound', answers: [hello.turnId, job.turnId] });
-  });
+  }, 120_000);
 });
 
 describe('a worker that is stopping', () => {

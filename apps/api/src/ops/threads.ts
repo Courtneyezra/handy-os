@@ -15,6 +15,7 @@ import {
   partyActor,
   type Actor,
   type MarkContextBody,
+  type SetPictureBody,
   type StopLiftReason,
   type ThreadView,
 } from '@handy-os/contracts';
@@ -28,6 +29,9 @@ import {
   readDecisionLog,
   markCaseScoped,
   markCustomerContext,
+  pictureOf,
+  setStaffPicture,
+  saveCaseFile,
   threadHolds,
   type ThreadHoldState,
   type ThreadHolds,
@@ -236,6 +240,26 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
     if (!isUuid(params.jobId)) return null;
     const stored = await caseFileOfJob(scope, params.jobId!);
     return stored ? customerContextView(stored.file) : null;
+  });
+  opsWrite(ctx, 'deskSetPicture', async ({ scope, params, principal, now, body }) => {
+    if (!isUuid(params.jobId)) throw new OpsRefusal(404, 'not_found');
+    const held = await caseFileOfJob(scope, params.jobId!);
+    if (!held) throw new OpsRefusal(404, 'not_found');
+    const input = body as SetPictureBody;
+    const version = held.file.context?.picture?.version ?? 0;
+    const picture = pictureOf(held.file, { now: () => now });
+    // GET projects a lazy upgrade without persisting it. Initial callers may also send zero.
+    if (input.pictureVersion !== picture.version && !(version === 0 && input.pictureVersion === 0))
+      throw new OpsRefusal(409, 'picture_moved_on');
+    try {
+      setStaffPicture(held.file, input, { now: () => now });
+    } catch (error) {
+      if (error instanceof TypeError || (error instanceof Error && error.name === 'ZodError'))
+        throw new OpsRefusal(400, 'bad_request');
+      throw error;
+    }
+    await saveCaseFile(scope, held, { by: partyActor(principal.partyId), now });
+    return customerContextView(held.file);
   });
   opsWrite(ctx, 'deskMarkContext', async ({ scope, params, principal, now, body }) => {
     if (!isUuid(params.jobId)) throw new OpsRefusal(404, 'not_found');

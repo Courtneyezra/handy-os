@@ -328,3 +328,57 @@ describe('the quote agent', () => {
     expect(broken.error).toBe('a quote tool failed: no rate card');
   });
 });
+
+it('keeps estimation input, scope, materials, dates and money invariant under presentation swaps', async () => {
+  const { PresentationDirectives } = await import('@handy-os/contracts');
+  const prompts: string[] = [];
+  const client = new FakeModelClient({
+    specialist: ({ user }) => {
+      prompts.push(user);
+      return ANSWER;
+    },
+  });
+  const base = {
+    brief: { category: 'tap_replacement', tap_type: 'mixer' },
+    handyman: 'party:h',
+    address: 'NG9 1AA',
+  };
+  const standard = PresentationDirectives.parse({
+    version: 1,
+    pictureVersion: 0,
+    leadWith: 'standard',
+    detail: 'standard',
+    tone: 'plain',
+    channel: 'current',
+    showProof: [],
+    concernAnswers: [],
+    payerNote: 'none',
+    evidenceIds: [],
+  });
+  const a = (await runQuoteAgent({ ...base, presentation: standard }, tools(), client)).draft!;
+  const b = (
+    await runQuoteAgent(
+      {
+        ...base,
+        presentation: {
+          ...standard,
+          pictureVersion: 3,
+          leadWith: 'scope_certainty',
+          detail: 'concise',
+          tone: 'reassuring',
+          payerNote: 'confirm_payer',
+          evidenceIds: ['e1'],
+        },
+      },
+      tools(),
+      client,
+    )
+  ).draft!;
+  expect(prompts[0]).toBe(prompts[1]);
+  expect(b.headline).toBe('Your work, clearly set out');
+  expect(b.lines).toEqual(a.lines);
+  expect(b.openQuestions).toEqual(a.openQuestions);
+  expect(b.explanation).toEqual(a.explanation);
+  expect(b.flexDates).toEqual(a.flexDates);
+  expect(previewQuotePrice(b)).toEqual(previewQuotePrice(a));
+});

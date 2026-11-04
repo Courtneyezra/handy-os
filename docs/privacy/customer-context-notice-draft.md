@@ -69,8 +69,9 @@ entity/controller, contact details, purposes and lawful bases (and legitimate-in
 where relevant), recipients/processors, transfers, and how this section reaches customers before
 context collection and before presentation is tailored. Do not publish placeholders or the
 conditional pricing paragraph as a substitute for an accurate description of the released features.
-Use wording matched to each rollout: tailored presentation may launch once built with a suitable
-notice; commercial factors need their own truthful disclosure when released.
+The [presentation notice draft](../compliance/privacy-notice-customer-context-draft.md) owns
+the wording for the current presentation release and its publication status. Commercial factors
+need their own truthful disclosure when released.
 
 Assess automated pricing under the law in force at release, including whether its effects require
 additional safeguards. Confirm the promised explanation, objection and human-review route, the

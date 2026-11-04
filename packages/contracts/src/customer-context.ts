@@ -3,7 +3,7 @@
  * the shadow version). Two axes read from what the customer says about the job's situation and
  * their needs, and from what the system can see for itself:
  *
- *   property  whose property the job is in, and so who pays: their own home (the default), a
+ *   property  whose property the job is in, and so who pays: their own home (only when evidenced), a
  *             property they let, one they manage for others, or business premises.
  *   need      what matters most to them this time: nothing in particular (the default), hands-off,
  *             a list of small jobs, urgent (not danger), price, or reassurance (only when asked).
@@ -18,9 +18,16 @@
  * (`readCustomerContext`), and the block on the case file is @handy-os/desk's.
  */
 import { z } from 'zod';
+import { CustomerPicture, PictureGap, PresentationDirectives } from './customer-picture';
 
-/** Whose property the job is in, and so who pays. `own_home` is the default. */
-export const CONTEXT_PROPERTY = ['own_home', 'landlord', 'managing_agent', 'business_premises'] as const;
+/** Whose property the job is in, and so who pays. `unknown` is the default. */
+export const CONTEXT_PROPERTY = [
+  'unknown',
+  'own_home',
+  'landlord',
+  'managing_agent',
+  'business_premises',
+] as const;
 export type ContextProperty = (typeof CONTEXT_PROPERTY)[number];
 
 /** What matters most this time. `none` is the default; `reassurance` is only ever set by the customer asking. */
@@ -107,6 +114,23 @@ export const ContextEvidenceView = z.object({
 /** The case's customer context as Ben's case view reads it; null reading until one was made. */
 export const CustomerContextView = z.object({
   caseFileId: z.uuid(),
+  picture: CustomerPicture.optional(),
+  presentation: PresentationDirectives.optional(),
+  callChecklist: z.array(PictureGap).optional(),
+  presentationHistory: z
+    .array(
+      z.strictObject({
+        id: z.string(),
+        purpose: z.enum(['reply', 'quote']),
+        sourceTurnId: z.string().nullable(),
+        pictureVersion: z.number().int().nonnegative(),
+        directives: PresentationDirectives,
+        at: z.iso.datetime(),
+        replyTurnId: z.string().optional(),
+        quoteVersionId: z.string().optional(),
+      }),
+    )
+    .optional(),
   reading: z
     .object({
       n: z.number().int().min(1),

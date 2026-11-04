@@ -190,7 +190,10 @@ it('processes the five tone cases through intake and retains delivered responses
     router: routerScript,
     lead: leadScript(() => [leadSend('Thanks, I have your message. What needs doing?')]),
     // The lead agent's brief: no job category fits these messages.
-    specialist: () => ({ category: null }),
+    specialist: ({ user }) =>
+      user.startsWith('Choose the job category')
+        ? { category: null }
+        : { statements: [], fields: [], flags: [], counts: [], terms: [] },
     composer: () => composerWrites('Ben will review your enquiry.'),
   });
   const reports: QualityReport[] = [];
@@ -219,7 +222,10 @@ it('records the lead agent handing a vague enquiry to Ben and stops before askin
       leadSend('No problem, I will give you a ring.'),
     ]),
     // The lead agent's brief: no job category fits a few unnamed bits.
-    specialist: () => ({ category: null }),
+    specialist: ({ user }) =>
+      user.startsWith('Choose the job category')
+        ? { category: null }
+        : { statements: [], fields: [], flags: [], counts: [], terms: [] },
     composer: () => composerWrites('Ben will review your enquiry.'),
   });
   const client = metered(fake);

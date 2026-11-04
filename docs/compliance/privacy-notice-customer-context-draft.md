@@ -3,8 +3,8 @@
 > **DRAFT for the business's sign-off.** Nothing here is legal advice and nothing here is live. The
 > privacy notice is not in this repository (it is referenced from [the processor register](processors.md)),
 > so this document changes no page. The line below goes into the live notice only once the founder,
-> and an adviser if the founder wants one, have signed it off. Tailored presentation of a quote stays
-> switched off until then ([the DPIA, entry 5](dpia.md#5-customer-context-profiling)).
+> and an adviser if the founder wants one, have signed it off. Presentation is enabled in the product;
+> publishing this notice remains outstanding ([the DPIA, entry 5](dpia.md#5-customer-context-profiling)).
 
 ## Where it goes
 
@@ -13,11 +13,11 @@ and quoting a job.
 
 ## The wording
 
-> We use what you tell us about the job, such as whether it is your own home, a property you let or a
-> business, how many jobs there are and how soon you need them, to decide how to set out your quote and
-> what to mention first. It never changes the price, the dates on offer or the service you get. You can
-> ask us what we noted, ask us to correct it, or ask us to stop, and we will show you our standard
-> quote instead.
+> We use what you tell us about this job, including calls and messages, to keep its details accurate
+> and make our replies and quotes clearer. For example, you can ask for a short summary, more detail
+> or an invoice. These presentation preferences do not change your price. Tell us if anything is wrong
+> or if you want us to use the standard presentation. You can ask to see or correct the information
+> we hold about your enquiry through your usual Handy contact.
 
 ## What the wording commits us to
 
@@ -25,11 +25,10 @@ and quoting a job.
   any other protected characteristic (the closed signal vocabulary, `packages/contracts`).
 - **Never the price, the dates on offer or the service.** The price-parity tests and the lint fence on
   the price side hold this.
-- **"Ask us what we noted."** A subject-access answer includes the case's customer context: the words
-  quoted, the reading and Ben's marks.
-- **"Ask us to correct it."** Ben's mark sets the right values, which override the evidence.
-- **"Ask us to stop."** Objection handling must be built before tailored presentation and this line go
-  live. In the current shadow release every customer receives the standard quote.
+- **Access and corrections.** The [desk guide](../../packages/desk/README.md) owns the evidence,
+  history, receipts and correction rules used for subject access and rectification.
+- **Standard presentation requests.** The desk handles these through customer-context corrections;
+  this release has no dedicated blanket profiling-objection control.
 
 ## Sign-off
 

@@ -327,6 +327,7 @@ const STRUCTURAL_KEYS = new Set([
 ]);
 
 export function redactWords(value: unknown, key?: string): unknown {
+  if (key === 'context') return null;
   if (typeof value === 'string')
     return value === '' || (key !== undefined && STRUCTURAL_KEYS.has(key)) ? value : ERASED_WORDS;
   if (Array.isArray(value)) return value.map((item) => redactWords(item, key));

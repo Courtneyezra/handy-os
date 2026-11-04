@@ -1,12 +1,10 @@
 /**
- * The customer context block on the case file (the segmentation design, slice 1, the shadow
- * version): the evidence about the job's situation and the customer's stated needs, the reading the
- * rule made of it, and Ben's marks on that reading. It sits beside the brief, not in it: the brief is
- * what the job needs, the context is how a quote would be set out, and it never reaches a price.
+ * The customer context block on the case file retains the legacy evidence about the job's situation
+ * and the customer's stated needs, the rule's reading, and Ben's marks. It sits beside the brief:
+ * the brief is what the job needs; context guides presentation and never reaches a price.
  *
- * Nothing the customer sees changes yet: every reading is presented as the default. The reading is
- * recorded (`case.context_read`, written beside the save that changed it) so Ben can mark it right or
- * wrong, and tailored presentation is switched on only once his marks show it is precise.
+ * The compatibility reading is recorded for Ben. Independent picture dimensions drive bounded
+ * presentation directives; neither the reading nor the picture reaches price arithmetic.
  *
  *   said      the lead agent's extraction pass records what the customer said, quoted: each pass
  *             reads the whole thread, so each successful context read replaces the last pass's
@@ -28,6 +26,8 @@ import {
   GATE_TAXONOMY,
   SAID_CONTEXT_SIGNAL_KINDS,
   CustomerTimeframe,
+  type CustomerPicture,
+  type PresentationDirectives,
   type ContextNeed,
   type ContextProperty,
   type ContextSignalKind,
@@ -43,6 +43,7 @@ import {
   readCustomerContext,
   type ContextBand,
 } from '@handy-os/domain';
+import { pictureGaps, pictureOf, presentationOf } from './customer-picture';
 import { randomUUID } from 'node:crypto';
 import { customerVisibleFacts, type CaseFile, type CaseFileDeps, type FactSource } from './case-file';
 
@@ -86,6 +87,17 @@ export interface ContextMark {
 }
 
 export interface CustomerContextBlock {
+  picture?: CustomerPicture;
+  presentations?: {
+    id: string;
+    purpose: 'reply' | 'quote';
+    sourceTurnId: string | null;
+    pictureVersion: number;
+    directives: PresentationDirectives;
+    at: string;
+    replyTurnId?: string;
+    quoteVersionId?: string;
+  }[];
   signals: ContextSignal[];
   reading: ContextReadingRecord | null;
   marks: ContextMark[];
@@ -332,16 +344,21 @@ export function contextReadPayload(reading: ContextReadingRecord): {
 /** The case's context as Ben's case view shows it. */
 export function customerContextView(file: CaseFile): CustomerContextView {
   const block = file.context;
+  if (block) pictureOf(file);
   const reading = block?.reading ?? null;
   const mark = reading ? block!.marks.findLast((m) => m.reading === reading.n) : undefined;
   const supporting = new Set(reading?.signalIds ?? []);
   const signals = block?.signals ?? [];
   return {
     caseFileId: file.id,
+    ...(block?.picture ? { picture: block.picture } : {}),
+    presentation: presentationOf(file),
+    presentationHistory: block?.presentations?.slice(-10) ?? [],
+    callChecklist: pictureGaps(file),
     reading: reading
       ? {
           n: reading.n,
-          property: reading.property.value,
+          property: reading.property.decided ? reading.property.value : 'unknown',
           need: reading.need.value,
           ...bandsOf(reading),
           at: reading.at,

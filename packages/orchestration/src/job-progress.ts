@@ -869,7 +869,7 @@ export async function acceptExtraWork(
     const moved = await rewalkBooking(
       scope,
       { bookingId: booking.id, minutes: Math.max(1, minutes), by: actor, cause: open.id },
-      new Date(),
+      notices.now?.() ?? new Date(),
     ).catch((error: unknown) => {
       if (error instanceof NoDayError) throw new JobCommandError('no_day');
       if (error instanceof BookingNotConfirmedError) throw new JobCommandError('not_booked');

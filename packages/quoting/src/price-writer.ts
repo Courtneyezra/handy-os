@@ -1615,6 +1615,7 @@ export async function draftAgentQuote(
   input: AgentDraftInput,
   now: Date = new Date(),
   assertCurrent?: (scope: BusinessScope) => Promise<void>,
+  onDraft?: (scope: BusinessScope, draft: DraftedQuote) => Promise<void>,
 ): Promise<DraftedQuote> {
   if (!isUuid(input.jobId)) throw new JobNotFoundError(input.jobId);
   if (!input.lines.length) throw new QuoteEditRejectedError(['A draft needs at least one line.']);
@@ -1626,7 +1627,10 @@ export async function draftAgentQuote(
     const receipt = async (): Promise<DraftedQuote | null> =>
       quote ? storedAgentDraft(scope, { jobId: input.jobId, attemptKey: input.attemptKey }) : null;
     const previous = await receipt();
-    if (previous) return previous;
+    if (previous) {
+      await onDraft?.(scope, previous);
+      return previous;
+    }
     await assertCurrent?.(scope);
     const [job] = await scope.tx
       .select({
@@ -1645,7 +1649,10 @@ export async function draftAgentQuote(
       .from(quotes)
       .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
     const concurrent = await receipt();
-    if (concurrent) return concurrent;
+    if (concurrent) {
+      await onDraft?.(scope, concurrent);
+      return concurrent;
+    }
     if (input.expectedScopeVersion != null && job.scopeVersion !== input.expectedScopeVersion)
       throw new StaleQuoteScopeError(input.jobId);
     if (input.sourceVersionId) {
@@ -1814,6 +1821,7 @@ export async function draftAgentQuote(
       pricedFor: input.pricedForPartyId ? partyActor(input.pricedForPartyId) : null,
       flexDays: input.flexDays,
     });
+    await onDraft?.(scope, { quoteId: quote.id, versionId, versionNo, created: true });
     if (!input.awaitingAnswers) await notifyDraft(scope, input.jobId, versionId);
     return { quoteId: quote.id, versionId, versionNo, created: true };
   });

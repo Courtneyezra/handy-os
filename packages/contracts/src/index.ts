@@ -39,3 +39,5 @@ export * from './scoping';
 export * from './gate-taxonomy';
 
 export { CustomerTimeframe } from './customer-timeframe';
+
+export * from './customer-picture';

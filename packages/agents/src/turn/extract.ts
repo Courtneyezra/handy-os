@@ -26,6 +26,11 @@
  * brief updates as they were; the next turn reads the whole thread again.
  */
 import {
+  PictureStatement,
+  PICTURE_VALUES,
+  type PictureStatement as PictureProposal,
+} from '@handy-os/contracts';
+import {
   CONTEXT_QUOTE_MAX,
   GATE_TAXONOMY,
   SAID_CONTEXT_SIGNAL_KINDS,
@@ -145,7 +150,9 @@ Step 3, situation. Separately from the job, list in context what the customer sa
 - asks_best_price: a second ask for a better price, or a haggle. Asking the price once is not this.
 - says_needs_soon: they need it done soon (not danger).
 - asks_about_vetting: they ask whether we are checked, vetted, insured or safe to let in.
-quote is the customer's own words that say it, copied exactly from that message: a short phrase, never more than ${CONTEXT_QUOTE_MAX} characters. message is its number, from the customer or a call; basis as above. Record a kind only when the customer said it of themselves or this job: "the tenant upstairs is noisy" does not say they let a property. These are the same facts as the customer_role, someone_in, urgent and timing_preference notes: record those notes as before, and context holds the customer's words for them. Never record anything about the person: not their age, health, disability, family, who they live with or whether they live alone, religion, nationality or anything like it, and never quote words that say such a thing, even for a kind above. When nothing fits, context is empty.`;
+quote is the customer's own words that say it, copied exactly from that message: a short phrase, never more than ${CONTEXT_QUOTE_MAX} characters. message is its number, from the customer or a call; basis as above. Record a kind only when the customer said it of themselves or this job: "the tenant upstairs is noisy" does not say they let a property. These are the same facts as the customer_role, someone_in, urgent and timing_preference notes: record those notes as before, and context holds the customer's words for them. Never record anything about the person: not their age, health, disability, family, who they live with or whether they live alone, religion, nationality or anything like it, and never quote words that say such a thing, even for a kind above. When nothing fits, context is empty.
+
+Step 4, independent picture dimensions. In picture record explicit statements about this case. Allowed dimension values: ${JSON.stringify(PICTURE_VALUES)}. Do not extract commercialFacts; only services verify those. Each statement cites a message, exact short quote, speaker customer, basis said or hedged, and explicit polarity asserted or negated. Polarity describes whether the customer affirms or denies the dimension/value; never drop a negation from a quote to turn a denial into an assertion. Quote a short exact span around that assertion. Negation in or near the evidence is conservatively sent to Ben as supported only, not confirmed. These are independent: urgency does not erase concerns or detail preference. Concerns may have several entries. same means the enquirer explicitly says they approve/pay; distinct means someone else explicitly does. Absence is unknown: omit it. Asking how much once is not price sensitivity. Never infer from protected traits, income, spelling, voice, channel, family, health or vulnerability. Only a Customer: or Caller: (also [Customer]: or [Caller]:) utterance is customer evidence in a call transcript; Ben's questions, suggestions, quoted third parties and unlabeled speech are not customer facts. A suggestion followed only by silence is not agreement. For corrections include the final explicit statement and its polarity. If the customer withdraws a prior preference without replacing it, use operation retract, polarity negated, its old dimension/value, and the explicit withdrawal quote; never retract just because a later message omits it. Quotes containing protected details or proxies must be omitted, even for an otherwise allowed dimension.`;
 
 const Statement = z.strictObject({
   message: z.number().int(),
@@ -211,6 +218,7 @@ export function extractionSchema(_category: string, _jobType: unknown = null) {
     counts: z.array(noteOf(z.number())),
     terms: z.array(noteOf(z.string())),
     context: z.array(ContextStatement).default([]),
+    picture: z.array(PictureStatement).default([]),
   });
 }
 /** The extraction as the model answers it; `context` may be absent from an answer scripted before it existed. */
@@ -219,6 +227,8 @@ export type BriefExtraction = z.input<ReturnType<typeof extractionSchema>>;
 /** The category, chosen first when the brief has none, so the fields can be typed by it. */
 export const categoryPickSchema = z.strictObject({
   category: z.enum(GATE_TAXONOMY.categories.map((c) => c.id) as [string, ...string[]]).nullable(),
+  context: z.array(ContextStatement).default([]),
+  picture: z.array(PictureStatement).default([]),
 });
 
 const KIND_WORDS: Record<BriefFieldKind, string> = {
@@ -405,6 +415,7 @@ export interface ExtractionResult {
    * the whole thread's, in place of the last pass's. Null when the pass did not read the thread.
    */
   context?: ContextArg[] | null;
+  picture?: PictureProposal[] | null;
 }
 
 /** One said customer context signal: its kind, the customer's words and the message that says them. */
@@ -470,13 +481,26 @@ export async function extractBrief(input: ExtractionInput): Promise<ExtractionRe
       model,
       effort: 'low',
       system: EXTRACTION_SYSTEM,
-      user: `Choose the job category of this thread from: ${GATE_TAXONOMY.categories.map((c) => `${c.id} (${c.label})`).join('; ')}. Several jobs that do not share one category, and everyday handyman work no other category names, are odd_jobs. Null only when the thread names no work we do.\n\n${renderExtraction(input.leadCase, 'unknown', descriptions)}`,
+      user: `Choose the job category of this thread from: ${GATE_TAXONOMY.categories.map((c) => `${c.id} (${c.label})`).join('; ')}. Several jobs that do not share one category, and everyday handyman work no other category names, are odd_jobs. Null only when the thread names no work we do. When category is null, also record independent context and picture statements under steps 3 and 4; there will be no further extraction pass.\n\n${renderExtraction(input.leadCase, 'unknown', descriptions)}`,
       schema: categoryPickSchema,
       context: input.context,
     });
     calls.push(picked.record);
     if (!picked.output) return failed(picked.error ?? 'the category could not be read');
-    if (!picked.output.category) return { args: null, calls, gaps: [], error: null };
+    if (picked.output.category === null) {
+      const situation = contextArgs(
+        { ...picked.output, statements: [], fields: [], flags: [], counts: [], terms: [] },
+        input.leadCase,
+      );
+      return {
+        args: null,
+        calls,
+        gaps: situation.left,
+        error: null,
+        context: situation.context,
+        picture: picked.output.picture,
+      };
+    }
     category = picked.output.category;
   }
   const schema = extractionSchema(category, input.leadCase.brief.fields.job_type?.value);
@@ -511,8 +535,8 @@ export async function extractBrief(input: ExtractionInput): Promise<ExtractionRe
     ...situation.left,
   ];
   if (!args.fields.length && !args.typed_notes.length)
-    return { args: null, calls, gaps, error: null, context: situation.context };
-  return { args, calls, gaps, error: null, context: situation.context };
+    return { args: null, calls, gaps, error: null, context: situation.context, picture: out!.picture ?? [] };
+  return { args, calls, gaps, error: null, context: situation.context, picture: out!.picture ?? [] };
 }
 
 function repairNote(missing: z.infer<typeof Statement>[]): string {
@@ -528,11 +552,12 @@ export function extractionDue(
   mounted: readonly LeadTool[],
   trigger: LeadTrigger,
   escalated: boolean,
+  presentation = false,
 ): boolean {
   const last = leadCase.thread.at(-1);
   return (
     trigger === 'inbound' &&
-    mounted.includes('update_brief') &&
+    (mounted.includes('update_brief') || presentation) &&
     !escalated &&
     !!last &&
     (last.from === 'customer' || last.from === 'call' || last.from === 'ben')

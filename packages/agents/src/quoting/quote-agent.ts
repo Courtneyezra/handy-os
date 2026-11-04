@@ -1,3 +1,4 @@
+import { PresentationDirectives } from '@handy-os/contracts';
 /**
  * The quote agent (WP5, PRD requirements 13 and 14): one structured-generation step that drafts a
  * scoped job's quote for the handyman to approve. Its tools are read first, in the closed vocabulary
@@ -142,6 +143,8 @@ export interface QuoteAgentTools {
 // ---------------------------------------------------------------- what it is asked and answers
 
 export interface QuoteAgentInput {
+  /** Copy directives consumed only after estimation; excluded from the model estimate prompt. */
+  presentation?: PresentationDirectives;
   /** The scoped brief: the category and the fields the gate passed on. */
   brief: Record<string, unknown>;
   /** The lines the intake named, where it ran; the agent may refine them. */
@@ -190,6 +193,7 @@ export interface DraftOpenQuestion {
 }
 
 export interface QuoteAgentDraft {
+  presentation?: PresentationDirectives;
   lines: DraftLine[];
   openQuestions: DraftOpenQuestion[];
   explanation: string;
@@ -481,7 +485,7 @@ export async function runQuoteAgent(
       flexDates[tier] = slots.days.map((d) => ({ ...d }));
     }
     return {
-      draft: { ...settled, flexDates, rateCard, catalogue },
+      draft: presentQuoteDraft({ ...settled, flexDates, rateCard, catalogue }, input.presentation),
       toolCalls,
       record: res.record,
     };
@@ -570,4 +574,17 @@ export function assumeReopeningQuestions<
       reopening.includes(q) ? { ...q, impact: 'medium' as const } : q,
     ),
   };
+}
+
+/** Copy selection runs after estimation. No directive can change work, assumptions, questions or money. */
+export function presentQuoteDraft(draft: QuoteAgentDraft, input?: PresentationDirectives): QuoteAgentDraft {
+  if (!input) return draft;
+  const directives = PresentationDirectives.parse(input);
+  const headline = {
+    standard: draft.headline,
+    scope_certainty: 'Your work, clearly set out',
+    timing: 'Your work and timing options',
+    inclusions: "What's included in your quote",
+  }[directives.leadWith];
+  return { ...draft, headline, presentation: directives };
 }

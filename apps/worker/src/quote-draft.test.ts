@@ -18,7 +18,7 @@ import type { IntakeLine } from '@handy-os/quoting';
 import { loadQuoteVersion, setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { draftWithQuoteAgent } from './quote-agent-lane';
-import { draftScopedQuote } from './quote-draft';
+import { draftScopedQuote, storedScopedQuote } from './quote-draft';
 
 const TEST = systemActor('test');
 let t: TestDatabase;
@@ -145,8 +145,29 @@ describe('the worker drafts a scoped job', () => {
     );
     expect(hidden).toBeNull();
   });
-  it('keeps quote-agent review notes in handyman metadata and outside model/customer copy', async () => {
+  it.each([true, false])('keeps quote receipts and review notes with in-memory case %s', async (inMemory) => {
+    const { openConversation } = await import('@handy-os/desk/testing');
+    const { createCaseFile, caseFileOfJob, saveCaseFile, setStaffPicture } = await import('@handy-os/desk');
+    const { file } = openConversation(
+      { personId: seeded.first.parties.customer, text: 'Please repair my tap.' },
+      { newId: () => randomUUID() },
+    );
     const jobId = await newJob(seeded.first);
+    const heldBeforeDraft = await withBusiness(t.db, seeded.first, (scope) =>
+      createCaseFile(scope, {
+        file,
+        conversationId: seeded.first.conversationId,
+        partyId: seeded.first.parties.customer,
+        jobId,
+        by: TEST,
+      }),
+    );
+    const stale = structuredClone(heldBeforeDraft);
+    setStaffPicture(file, { dimension: 'detail', value: 'concise', basis: 'staff_set' });
+    if (!inMemory)
+      await withBusiness(t.db, seeded.first, (scope) =>
+        saveCaseFile(scope, { ...heldBeforeDraft, file }, { by: TEST }),
+      );
     const reviewNote = 'The desk read possibly excluded work; the assigned handyman must decide';
     const client = new FakeModelClient({
       specialist: () => ({
@@ -172,11 +193,21 @@ describe('the worker drafts a scoped job', () => {
       seeded.first,
       {
         jobId,
+        ...(inMemory ? { caseFile: file } : {}),
         intakeLines: [{ lineKey: 'line_1', title: 'Fix the dripping kitchen tap', reviewNote }],
       },
       { client },
     );
     expect(drafted.drafted).not.toBeNull();
+    const recorded = (await withBusiness(t.db, seeded.first, (scope) => caseFileOfJob(scope, jobId)))!.file;
+    expect(recorded.context?.presentations).toEqual([
+      expect.objectContaining({
+        purpose: 'quote',
+        sourceTurnId: file.turns.at(-1)!.id,
+        quoteVersionId: drafted.drafted!.versionId,
+        directives: expect.objectContaining({ detail: 'concise' }),
+      }),
+    ]);
     const view = await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, drafted.drafted!.versionId),
     );
@@ -189,6 +220,43 @@ describe('the worker drafts a scoped job', () => {
       ].join(' '),
     ).not.toContain(reviewNote);
     expect(client.calls.every((call) => !call.user.includes(reviewNote))).toBe(true);
+    {
+      const original = structuredClone(recorded.context!.presentations);
+      expect(recorded.context!.picture!.evidence).toEqual(
+        expect.arrayContaining(file.context!.picture!.evidence),
+      );
+      if (inMemory) {
+        await withBusiness(t.db, seeded.first, (scope) => saveCaseFile(scope, stale, { by: TEST }));
+        expect(stale.file.context!.presentations).toEqual(original);
+      }
+
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const held = (await caseFileOfJob(scope, jobId))!;
+        setStaffPicture(held.file, { dimension: 'detail', value: 'detailed', basis: 'staff_set' });
+        await saveCaseFile(scope, held, { by: TEST });
+      });
+      const retryFile = structuredClone(file);
+      retryFile.context!.presentations = [];
+      setStaffPicture(retryFile, { dimension: 'detail', value: 'detailed', basis: 'staff_set' });
+      const recovered = await storedScopedQuote(t.db, seeded.first, { jobId, caseFile: retryFile });
+      expect(recovered!.versionId).toBe(drafted.drafted!.versionId);
+      expect(retryFile.context!.presentations).toEqual(original);
+      retryFile.context!.presentations = [];
+      const retried = await draftWithQuoteAgent(
+        t.db,
+        seeded.first,
+        {
+          jobId,
+          ...(inMemory ? { caseFile: retryFile } : {}),
+          intakeLines: [{ lineKey: 'line_1', title: 'Fix the dripping kitchen tap' }],
+        },
+        { client },
+      );
+      expect(retried.drafted).toMatchObject({ versionId: drafted.drafted!.versionId, created: false });
+      const current = await withBusiness(t.db, seeded.first, (scope) => caseFileOfJob(scope, jobId));
+      expect(current!.file.context!.presentations).toEqual(original);
+      if (inMemory) expect(retryFile.context!.presentations).toEqual(original);
+    }
   });
 
   it('refuses an engine fallback when a gate redraft fails', async () => {

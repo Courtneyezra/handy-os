@@ -1,3 +1,4 @@
+import { presentationOf, nextPictureQuestion } from '@handy-os/desk';
 /**
  * The desk's conversation record as the lead agent reads it, and the agent's brief written back.
  *
@@ -288,6 +289,8 @@ export function leadCaseOf(
   const since = opts.now.getTime() - DAY_MS;
   return {
     caseId: file.id,
+    presentation: presentationOf(file),
+    presentationQuestion: nextPictureQuestion(file) ?? undefined,
     jobId: opts.jobId,
     coveredEmergencies: emergenciesCoveredByCall(
       file,

@@ -3,10 +3,11 @@
  * on a case into a reading on two axes, whose property the job is in and what matters most to the
  * customer this time. The AI only records evidence (the customer's words, quoted, with how sure it
  * is) and code adds what it can observe; this decides. A reading that is not confident falls back to
- * the default (`own_home`, `none`), so nothing goes wrong when the desk is unsure.
+ * the default (`unknown`, `none`), so nothing goes wrong when the desk is unsure.
  *
- * This shadow release records the reading without changing the quote. Nothing on the price side
- * may read it (the lint fence in eslint.config.mjs, and the price-parity tests).
+ * This legacy weighted reading remains for desk marking; presentation uses the independent picture
+ * (packages/desk/README.md). Nothing on the price side may read this reading (the lint fence in
+ * eslint.config.mjs, and the price-parity tests).
  *
  * Pure. The closed vocabularies are @handy-os/contracts' (`CONTEXT_SIGNAL_KINDS`, `CONTEXT_PROPERTY`,
  * `CONTEXT_NEED`); domain imports no package, so the rules name them as strings and a test in
@@ -53,12 +54,12 @@ export interface CustomerContextRules {
  * signal at all; reassurance is set only by the customer asking about vetting.
  */
 export const CUSTOMER_CONTEXT_RULES: CustomerContextRules = {
-  version: 1,
+  version: 2,
   threshold: 0.8,
   margin: 0.3,
-  property: ['own_home', 'landlord', 'managing_agent', 'business_premises'],
+  property: ['unknown', 'own_home', 'landlord', 'managing_agent', 'business_premises'],
   need: ['none', 'hands_off', 'list', 'urgent', 'price_focused', 'reassurance'],
-  defaults: { property: 'own_home', need: 'none' },
+  defaults: { property: 'unknown', need: 'none' },
   needOrder: ['urgent', 'list', 'hands_off', 'price_focused', 'reassurance'],
   override: 'staff_set',
   rules: [
