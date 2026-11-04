@@ -15,6 +15,8 @@ import {
   bandedDays,
   flexConfigForPricing,
   flexOptionsFor,
+  flexOptionsOf,
+  keptTierPrice,
 } from './flex-options';
 import { assertCommercialSelection, CommercialScopeError } from './commercial-policy';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
@@ -167,7 +169,7 @@ describe('commercial composition with the neutral date and extras comparator', (
           : rule,
       ),
     };
-    for (const hourlyPence of [10000, 20000, 100000]) {
+    for (const hourlyPence of [10000, 20000, 35000, 40000, 50000, 100000]) {
       const totals = [0, 5000, 10000].map((scale) => {
         const config = {
           ...NO_PRICE_FACTORS,
@@ -182,11 +184,6 @@ describe('commercial composition with the neutral date and extras comparator', (
         ];
         const pricing = { factorBasis: priceFactorBasis(lines, { ...card, hourlyPence }, config, inputs) };
         const tiers = flexConfigForPricing(DEFAULT_FLEX_CONFIG, pricing).config;
-        expect(tiers.tiers.find((t) => t.tier === 'priority')!.premium).toEqual({
-          labourBps: 1000 + (1500 * scale) / 10000,
-          minPence: 1000 + (1500 * scale) / 10000,
-          maxPence: 5000 + (4000 * scale) / 10000,
-        });
         const options = flexOptionsFor(
           tiers,
           { finalPricePence: hourlyPence, totalMaterialsWithMarginPence: 0 },
@@ -195,6 +192,17 @@ describe('commercial composition with the neutral date and extras comparator', (
           'labour',
         );
         expect(() => assertCommercialEnvelope(pricing, options, DEFAULT_FLEX_CONFIG, 30, {})).not.toThrow();
+        const stored = flexOptionsOf(JSON.parse(JSON.stringify(options)))!;
+        const priority = stored.tiers.find((t) => t.tier === 'priority')!;
+        for (const keptLabour of [4000, 10000, 20000, 35000, 40000].filter((p) => p < hourlyPence)) {
+          const neutralPremium = Math.min(5000, Math.max(1000, keptLabour * 0.1));
+          const fullPremium = Math.min(9000, Math.max(2500, keptLabour * 0.25));
+          const expected = neutralPremium + ((fullPremium - neutralPremium) * scale) / 10000;
+          const kept = keptTierPrice(stored, priority, keptLabour, keptLabour, false);
+          expect(kept.premiumPence).toBe(expected);
+          expect(kept.totalPence).toBe(keptLabour + expected);
+        }
+        if (hourlyPence === 40000 && scale === 5000) expect(priority.premiumPence).toBe(6500);
         return options.tiers.find((t) => t.tier === 'priority')!.totalPence;
       });
       expect(totals[1]! - totals[0]!).toBe((totals[2]! - totals[0]!) / 2);

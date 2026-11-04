@@ -220,11 +220,24 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
 /** A stored premium, when it is whole. */
 function premiumOf(stored: unknown): TierPremium | undefined {
   if (!stored || typeof stored !== 'object') return undefined;
-  const { labourBps, minPence, maxPence } = stored as Partial<TierPremium>;
-  return [labourBps, minPence, maxPence].every((n) => Number.isInteger(n) && n! >= 0) &&
-    minPence! <= maxPence!
-    ? { labourBps: labourBps!, minPence: minPence!, maxPence: maxPence! }
-    : undefined;
+  const { labourBps, minPence, maxPence, pullback } = stored as Partial<TierPremium>;
+  if (![labourBps, minPence, maxPence].every((n) => Number.isInteger(n) && n! >= 0) || minPence! > maxPence!)
+    return undefined;
+  const premium: TierPremium = { labourBps: labourBps!, minPence: minPence!, maxPence: maxPence! };
+  if (pullback !== undefined) {
+    if (
+      !pullback ||
+      typeof pullback !== 'object' ||
+      !Number.isInteger(pullback.scaleBps) ||
+      pullback.scaleBps < 0 ||
+      pullback.scaleBps > 10000
+    )
+      return undefined;
+    const neutral = premiumOf(pullback.neutral);
+    if (!neutral || neutral.pullback) return undefined;
+    premium.pullback = { neutral, scaleBps: pullback.scaleBps };
+  }
+  return premium;
 }
 
 const wholeAtLeastZero = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
@@ -409,9 +422,12 @@ export function flexConfigForPricing(
       return {
         ...rule,
         premium: {
-          labourBps: mix(rule.premium.labourBps, policy.priorityBps),
-          minPence: mix(rule.premium.minPence, 2500),
-          maxPence: mix(rule.premium.maxPence, 9000),
+          labourBps: policy.priorityBps,
+          minPence: 2500,
+          maxPence: 9000,
+          ...(scale < 1
+            ? { pullback: { neutral: rule.premium, scaleBps: policy.scalesBps.date_product } }
+            : {}),
         },
       };
     if (rule.tier === 'pick_a_day' && rule.routeBands)
@@ -491,7 +507,9 @@ export function priorityTierEntry(options: FlexOptions, settingsVersion: string)
     effectPence: 0,
     perLinePence: [] as number[],
     options: [{ tier: option.tier, effectPence: option.premiumPence, label: option.premiumLabel }],
-    label: `${option.label} ${option.premiumLabel}, at least ${formatPence(option.premium.minPence)} and at most ${formatPence(option.premium.maxPence)}`,
+    label: option.premium.pullback
+      ? `${option.label} ${option.premiumLabel}`
+      : `${option.label} ${option.premiumLabel}, at least ${formatPence(option.premium.minPence)} and at most ${formatPence(option.premium.maxPence)}`,
     settingsVersion,
   };
 }

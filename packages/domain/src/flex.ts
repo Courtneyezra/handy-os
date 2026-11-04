@@ -21,6 +21,10 @@ export interface TierPremium {
   labourBps: number;
   minPence: number;
   maxPence: number;
+  pullback?: {
+    neutral: Pick<TierPremium, 'labourBps' | 'minPence' | 'maxPence'>;
+    scaleBps: number;
+  };
 }
 
 /**
@@ -141,6 +145,7 @@ export function tierDiscountLabel(discountBps: number): string {
 /** How a tier's premium is shown to the customer. */
 export function tierPremiumLabel(premium: TierPremium | undefined): string {
   if (!premium) return '';
+  if (premium.pullback) return 'Priority service premium';
   const percent = premium.labourBps / 100;
   return `+${Number.isInteger(percent) ? percent : percent.toFixed(1)}% on labour`;
 }
@@ -156,7 +161,10 @@ export function tierPremiumPence(
 ): number {
   const share = Math.round((Math.max(0, labourPence) * premium.labourBps) / 10_000);
   const rounded = roundToWholePounds ? wholePounds(share) : share;
-  return Math.min(premium.maxPence, Math.max(premium.minPence, rounded));
+  const full = Math.min(premium.maxPence, Math.max(premium.minPence, rounded));
+  if (!premium.pullback) return full;
+  const neutral = tierPremiumPence(premium.pullback.neutral, labourPence, roundToWholePounds);
+  return neutral + Math.round(((full - neutral) * premium.pullback.scaleBps) / 10000);
 }
 
 /**
