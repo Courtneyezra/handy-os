@@ -426,11 +426,6 @@ async function extraWorkOnPage(
     : null;
 }
 
-/**
- * The quote as the page shows it. Its price is the lines the customer keeps: every line until they
- * answer, and once paid, what they were charged (`charged`), the tier's discount included. The
- * tiers are offered only while the quote is open (`dates` given).
- */
 /** Display only the typed public projection, never evidence, cohort or internal policy inputs. */
 function adjustmentsOnPage(version: QuoteVersionView, accepted: readonly string[]) {
   const pricing = version.pricing as {
@@ -453,6 +448,11 @@ function adjustmentsOnPage(version: QuoteVersionView, accepted: readonly string[
   });
 }
 
+/**
+ * The quote as the page shows it. Its price is the lines the customer keeps: every line until they
+ * answer, and once paid, what they were charged (`charged`), the tier's discount included. The
+ * tiers are offered only while the quote is open (`dates` given).
+ */
 async function quoteOnPage(
   scope: BusinessScope,
   version: QuoteVersionView,

@@ -446,14 +446,15 @@ status are recorded in [pricing provenance](../../docs/pricing-provenance.md#the
 Priority dates remain a [date tier](#the-quote-agents-draft-wp5), rather than an additional option.
 Contract account rate cards for landlords and agencies remain future work.
 
-- **One price, for everyone.** The prices are the `quoting.service_options` setting
+- **Shared option rules.** The prices are the `quoting.service_options` setting
   (`DEFAULT_SERVICE_OPTIONS` until a business sets its own; a row names only the options it
   changes, and an option switched off is not offered). An option's price is its fixed amount plus
   its percentage of what the work the customer keeps comes to at their date tier, including VAT
   and any Priority premium or charged Pick a Day route band
-  (`serviceOptionPence` in `@handy-os/domain`). Nothing reads who the customer is: no segment, no
-  account type, no history. Proved by `apps/api/src/service-options.test.ts`, which prices the same
-  work and options for a returning and a new customer.
+  (`serviceOptionPence` in `@handy-os/domain`). The option rules do not depend on customer type or
+  history; percentage charges reflect the work total, including any
+  [confirmed commercial adjustments](#confirmed-commercial-pricing-off-by-default).
+  `apps/api/src/service-options.test.ts` proves the shared rules for returning and new customers.
 - **Where they are offered.** On an approved version priced at Handy's price card
   (`pricing.factorBasis`): every quote agent draft and every edit of one. A version priced before
   the card, an engine draft or Ben's manual quote offers none, because its pay is a share of the
