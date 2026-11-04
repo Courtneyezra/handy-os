@@ -395,8 +395,11 @@ export function setStaffPicture(
       f.dimension === input.dimension &&
       (input.dimension !== 'concerns' || f.value === input.value || f.value === null),
   );
-  if (input.basis === 'staff_suggested' && previous?.status === 'confirmed')
-    throw new TypeError('A suggestion cannot replace a confirmed fact');
+  if (
+    input.basis === 'staff_suggested' &&
+    (previous?.status === 'confirmed' || (previous?.basis === 'staff_set' && previous.status === 'disputed'))
+  )
+    throw new TypeError('A suggestion cannot replace a confirmed fact or disputed staff fact');
   const id = `picture_${randomUUID()}`;
   const fact = PictureFact.parse({
     id,

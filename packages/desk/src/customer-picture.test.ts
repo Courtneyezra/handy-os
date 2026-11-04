@@ -690,3 +690,60 @@ describe('explicit picture polarity and bounded review', () => {
     expect(presentationOf(file).detail).toBe('detailed');
   });
 });
+
+it.each([
+  ['property', 'landlord', 'own_home', 'This is my own home', 'my own home'],
+  ['payer', 'same', 'distinct', 'The company will pay', 'The company will pay'],
+  ['decisionMaker', 'same', 'distinct', 'The company will approve', 'The company will approve'],
+] as const)(
+  'retains disputed %s staff authority through suggestions and customer assertions',
+  (dimension, original, corrected, text, quote) => {
+    const { file } = openConversation({ text: 'Please quote my repair.' }, deps);
+    setStaffPicture(file, { dimension, value: original, basis: 'staff_set' }, deps);
+    const confirmed = structuredClone(fact(file, dimension));
+    const beforeSuggestion = structuredClone(pictureOf(file));
+    for (const value of [corrected, 'unknown', original]) {
+      expect(() => setStaffPicture(file, { dimension, value, basis: 'staff_suggested' }, deps)).toThrow(
+        TypeError,
+      );
+      expect(pictureOf(file)).toEqual(beforeSuggestion);
+    }
+    const correction = customerSays(file, text, {}, deps);
+    expect(
+      recordCustomerPicture(file, [statement(correction.id, dimension, corrected, quote)], deps),
+    ).toEqual([`picture dispute: ${dimension}`]);
+    const disputed = structuredClone(fact(file, dimension));
+    expect(disputed).toMatchObject({
+      value: original,
+      basis: 'staff_set',
+      speaker: 'staff',
+      sourceType: 'staff',
+      status: 'disputed',
+      supersedes: confirmed.id,
+    });
+    expect(disputed.evidenceIds).toEqual(expect.arrayContaining(confirmed.evidenceIds));
+    expect(pictureGaps(file).map((gap) => gap.dimension)).toContain(dimension);
+    const beforeDisputedSuggestion = structuredClone(pictureOf(file));
+    for (const value of [corrected, 'unknown', original]) {
+      expect(() => setStaffPicture(file, { dimension, value, basis: 'staff_suggested' }, deps)).toThrow(
+        TypeError,
+      );
+      expect(pictureOf(file)).toEqual(beforeDisputedSuggestion);
+    }
+    const repeated = customerSays(file, text, {}, deps);
+    expect(recordCustomerPicture(file, [statement(repeated.id, dimension, corrected, quote)], deps)).toEqual([
+      `picture dispute: ${dimension}`,
+    ]);
+    const retained = structuredClone(fact(file, dimension));
+    expect(retained).toMatchObject({ value: original, basis: 'staff_set', status: 'disputed' });
+    expect(retained.evidenceIds).toEqual(expect.arrayContaining(disputed.evidenceIds));
+    setStaffPicture(file, { dimension, value: corrected, basis: 'staff_set' }, deps);
+    expect(fact(file, dimension)).toMatchObject({
+      value: corrected,
+      basis: 'staff_set',
+      status: 'confirmed',
+      supersedes: retained.id,
+    });
+    expect(pictureOf(file).history).toEqual(expect.arrayContaining([retained]));
+  },
+);
