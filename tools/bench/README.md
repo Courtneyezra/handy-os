@@ -31,8 +31,11 @@ For free-form live model chat, omit `--scripted` and supply a private credential
 pnpm bench:api --credentials /path/to/openrouter.env --max-day-gbp 100
 ```
 
-Every call goes through `beginGuard` and the existing provider spend meter. The default run cap is
-£5 (`BENCH_CAP_GBP`); the day cap is explicit (`BENCH_MAX_DAY_GBP`). Credential files must be mode 0600.
+Every live provider call goes through `beginGuard` and the existing provider spend meter. The default
+run cap is £5; set `--max-run-gbp` (or `BENCH_CAP_GBP`) to change it. The day cap is explicit via
+`--max-day-gbp` (or `BENCH_MAX_DAY_GBP`). Credential files must be mode 0600.
+On SIGINT or SIGTERM, the bench refuses new provider attempts and drains active work before finishing
+the guard and releasing its spend lock; let that shutdown finish before starting another live run.
 The bench is local tooling, excluded from production builds; do not expose its stub sign-ins publicly.
 `BENCH_API_PORT`, `BENCH_WEB_PORT` and `BENCH_ORIGIN` allow a second isolated bench without touching
 another running instance. `BENCH_ALLOWED_HOST` optionally allows a specific development hostname.

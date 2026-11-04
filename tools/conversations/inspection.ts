@@ -1,4 +1,4 @@
-/** Full synthetic journey evidence. This reader is used only by the local bench and scripted runners. */
+/** Full synthetic journey evidence for the local bench and scripted or live evaluation runners. */
 import { schema, withBusiness, type Database } from '@handy-os/db';
 import { loadCaseFile, readDecisionLog, type CaseFile, type DecisionLogEntry } from '@handy-os/desk';
 import { and, eq, inArray, or } from 'drizzle-orm';

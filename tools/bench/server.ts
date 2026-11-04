@@ -79,7 +79,7 @@ const HOST = process.env.BENCH_HOST ?? '127.0.0.1';
 const PORT = Number(process.env.BENCH_API_PORT ?? 4395);
 /** The one public origin: the Vite server that proxies API paths here. */
 const ORIGIN = process.env.BENCH_ORIGIN ?? 'http://127.0.0.1:4396';
-/** The session's £5 less what earlier bench processes in this session spent. */
+/** This process's run cap; the shared guard separately enforces the rolling day cap. */
 const CAP_GBP = Number(options['max-run-gbp'] ?? process.env.BENCH_CAP_GBP ?? 5);
 const TWILIO_TOKEN = 'bench-local-twilio-token';
 const TWILIO_ACCOUNT = 'AC' + '0'.repeat(32);
