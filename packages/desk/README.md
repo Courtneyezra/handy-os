@@ -339,12 +339,18 @@ Ben's suggestions and unattributed transcripts do not. Replaced source turns exp
 Corrections and withdrawals retain their superseded evidence in the erasable case record.
 
 The existing lead extraction is awaited and validated before the reply writer; there is no second
-presentation inference. Writers receive `PresentationDirectives` with evidence ids. Quote copy
-selection happens after estimation, with the same estimate prompt, work, materials and price inputs.
+presentation inference. When category selection finds no job category, that same response carries
+context and picture statements without another extraction request. Writers receive
+`PresentationDirectives` with evidence ids. Quote copy selection happens after estimation, with the
+same estimate prompt, work, materials and price inputs.
 `case.picture_updated` and `case.presentation_selected` carry versions and receipt ids only. The
 case's receipts link the directive snapshot to its source turn and the resulting reply or draft.
-Ben's context panel shows the evidence and an optional gaps-only call checklist. Chat receives at
-most one functional approval/payer question, only when it can affect the next action. It never
+Quote receipts are bound to the persisted quote version; retries and later case saves preserve the
+original directives and their evidence rather than selecting from a newer picture.
+Ben's context panel shows the evidence and an optional gaps-only call checklist. Its read revision
+includes lazy migration without persisting a read; saving accepts that revision and refuses it after
+a successful write. Initial callers may also send zero for a case with no persisted picture. Chat
+receives at most one functional approval/payer question, only when it can affect the next action. It never
 collects a demographic profile or an unvolunteered deadline.
 
 The complete context block, including history and presentation receipts, is included by
