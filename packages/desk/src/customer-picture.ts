@@ -40,8 +40,29 @@ export function customerPictureWords(file: CaseFile, turnId: string): string[] {
     : [];
 }
 
+function communicationPolarity(value: string, text: string): boolean {
+  if (!['text_only', 'call_requested', 'no_preference'].includes(value)) return true;
+  let assertion = plain(text);
+  if (value === 'text_only')
+    assertion = assertion.replace(/\b(?:don't|do not|never|no longer|stop) (?:call|ring)(?: me)?\b/g, '');
+  if (value === 'call_requested')
+    assertion = assertion.replace(
+      /\b(?:don't|do not|never|no longer|stop) (?:just |only )?(?:text|message)(?: me)?\b/g,
+      '',
+    );
+  return !/\b(?:not|don't|do not|never|isn't|is not|no longer|stop|can't|cannot|won't|will not)\b/.test(
+    assertion,
+  );
+}
+
 /** A brief yes counts only against one immediately preceding, attributed staff suggestion. */
-function agreesTo(file: CaseFile, turnId: string, quote: string, support: RegExp | undefined): boolean {
+function agreesTo(
+  file: CaseFile,
+  turnId: string,
+  quote: string,
+  support: RegExp | undefined,
+  value: string,
+): boolean {
   if (
     !support ||
     !/^(?:yes(?: please)?|yes,? that['’]s right|that['’]s right|agreed|correct|exactly)[.!]?$/i.test(
@@ -61,7 +82,8 @@ function agreesTo(file: CaseFile, turnId: string, quote: string, support: RegExp
       !!suggestion &&
       !forbidden(suggestion) &&
       !/\bor\b/i.test(suggestion) &&
-      support.test(suggestion)
+      support.test(suggestion) &&
+      communicationPolarity(value, suggestion)
     );
   });
 }
@@ -225,7 +247,8 @@ export function recordCustomerPicture(
       !quote ||
       quote.length > 120 ||
       forbidden(quote) ||
-      (!roleSupport?.test(quote) && !agreesTo(file, turnId, quote, roleSupport)) ||
+      (!retract && !communicationPolarity(value, quote)) ||
+      (!roleSupport?.test(quote) && !agreesTo(file, turnId, quote, roleSupport, value)) ||
       (!retract &&
         dimension !== 'communication' &&
         value !== 'none' &&
@@ -234,7 +257,7 @@ export function recordCustomerPicture(
         quote,
       ) ||
       (retract && !/\b(?:not|don't|do not|never|isn't|is not|no longer|stop)\b/i.test(quote)) ||
-      !words.some((s) => plain(s).includes(plain(quote)))
+      !words.some((s) => plain(s).includes(plain(quote)) && (retract || communicationPolarity(value, s)))
     ) {
       left.push(`${dimension}: unsupported customer evidence`);
       continue;

@@ -391,3 +391,94 @@ it('upgrades legacy staff property with its original temporal boundary', () => {
   setStaffPicture(restored, { dimension: 'property', value: 'business_premises', basis: 'staff_set' }, deps);
   expect(fact(restored, 'property').value).toBe('business_premises');
 });
+
+describe('communication evidence polarity', () => {
+  it.each([
+    ['Please call me', 'call_requested', 'call_requested'],
+    ['Please text me', 'text_only', 'text_only'],
+    ["Don't call me", 'text_only', 'text_only'],
+    ['Do not call me', 'text_only', 'text_only'],
+    ["Don't just text; please call me", 'call_requested', 'call_requested'],
+    ['No preference', 'no_preference', 'current'],
+  ])('accepts %s as %s', (text, value, channel) => {
+    const { file, turn } = openConversation({ text }, deps);
+    expect(recordCustomerPicture(file, [statement(turn.id, 'communication', value, text)], deps)).toEqual([]);
+    expect(fact(file, 'communication')).toMatchObject({ value, status: 'confirmed', sourceTurnId: turn.id });
+    expect(presentationOf(file).channel).toBe(channel);
+  });
+
+  it.each([
+    ["Don't call me", 'call_requested', "Don't call me"],
+    ['Do not call me', 'call_requested', 'call me'],
+    ["Don't just text", 'text_only', "Don't just text"],
+    ["Don't just text", 'text_only', 'just text'],
+    ['Do not text me', 'text_only', 'Do not text me'],
+    ['Not text only', 'text_only', 'text only'],
+    ['Not no preference', 'no_preference', 'no preference'],
+  ])('rejects %s as %s even with a shortened quote', (text, value, quote) => {
+    const { file, turn } = openConversation({ text }, deps);
+    expect(
+      recordCustomerPicture(file, [statement(turn.id, 'communication', value, quote)], deps),
+    ).toHaveLength(1);
+    expect(fact(file, 'communication').status).toBe('unknown');
+    expect(presentationOf(file).channel).toBe('current');
+  });
+
+  it.each([
+    ["Don't call me", 'call_requested', false],
+    ["Don't just text", 'text_only', false],
+    ["Don't call me", 'text_only', true],
+    ['Please call me', 'call_requested', true],
+  ])('checks the polarity of the agreed call suggestion %s', (suggestion, value, accepted) => {
+    const { file, turn } = openConversation(
+      { kind: 'call_transcript', channel: 'call', text: `Ben: ${suggestion}\nCustomer: Yes please.` },
+      deps,
+    );
+    expect(
+      recordCustomerPicture(file, [statement(turn.id, 'communication', value, 'Yes please.')], deps),
+    ).toHaveLength(accepted ? 0 : 1);
+    expect(presentationOf(file).channel).toBe(accepted ? value : 'current');
+  });
+
+  it('applies opposite requests and explicit withdrawals without reversing them', () => {
+    const { file, turn } = openConversation({ text: 'Please call me' }, deps);
+    recordCustomerPicture(
+      file,
+      [statement(turn.id, 'communication', 'call_requested', 'Please call me')],
+      deps,
+    );
+    setStaffPicture(file, { dimension: 'communication', value: 'call_requested', basis: 'staff_set' }, deps);
+    const correction = customerSays(file, "Don't call me", {}, deps);
+    expect(
+      recordCustomerPicture(
+        file,
+        [statement(correction.id, 'communication', 'text_only', "Don't call me")],
+        deps,
+      ),
+    ).toEqual([]);
+    expect(presentationOf(file).channel).toBe('text_only');
+    const withdrawn = customerSays(file, "Don't just text", {}, deps);
+    expect(
+      recordCustomerPicture(
+        file,
+        [
+          {
+            ...statement(withdrawn.id, 'communication', 'text_only', "Don't just text"),
+            operation: 'retract',
+          },
+        ],
+        deps,
+      ),
+    ).toEqual([]);
+    expect(presentationOf(file).channel).toBe('current');
+    const call = customerSays(file, 'Please call me', {}, deps);
+    expect(
+      recordCustomerPicture(
+        file,
+        [statement(call.id, 'communication', 'call_requested', 'Please call me')],
+        deps,
+      ),
+    ).toEqual([]);
+    expect(presentationOf(file).channel).toBe('call_requested');
+  });
+});
