@@ -11,7 +11,7 @@ import {
   type EconomicsLine,
 } from './economics';
 import { giftPayOf } from './pay';
-import { priceLinesAtPriceCard } from './rate-card-pricing';
+import { LEGACY_RATE_CARD_FACTORS, priceLinesAtPriceCard } from './rate-card-pricing';
 import { DEFAULT_PRICE_CARD } from './quote-agent-settings';
 
 const context: EconomicsContext = {
@@ -251,7 +251,7 @@ describe('final quote economics', () => {
     expect(result.paymentTerms.payInFullDiscountBps).toBe(500);
   });
 
-  it('rate-card margin is calculated when costs are known and never claims a pass without them', () => {
+  it.each([100, 10_000, 100_000])('keeps adapter margin unchecked at %i pence per hour', (hourlyPence) => {
     const input = [
       {
         lineId: 'line',
@@ -261,12 +261,10 @@ describe('final quote economics', () => {
         materials: [],
       },
     ];
-    const card = { ...DEFAULT_PRICE_CARD, hourlyPence: 10_000, minimumChargePence: 10_000 };
+    const card = { ...DEFAULT_PRICE_CARD, hourlyPence, minimumChargePence: hourlyPence };
     expect(priceLinesAtPriceCard(input, card).guardrails.marginCheckPassed).toBe(false);
-    expect(priceLinesAtPriceCard(input, card, undefined, context).guardrails.marginCheckPassed).toBe(true);
-    expect(
-      priceLinesAtPriceCard(input, card, undefined, { ...context, payRateCard: { hourlyPence: 9900 } })
-        .guardrails.marginCheckPassed,
-    ).toBe(false);
+    expect(priceLinesAtPriceCard(input, card, LEGACY_RATE_CARD_FACTORS).guardrails.marginCheckPassed).toBe(
+      false,
+    );
   });
 });

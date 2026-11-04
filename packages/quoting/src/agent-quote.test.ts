@@ -53,6 +53,7 @@ import {
   setCostAssumptions,
   loadCostAssumptions,
   QuoteEconomicsError,
+  type PreparedEconomics,
 } from './economics';
 import { recordQuoteOpened } from './quote-links';
 
@@ -1352,6 +1353,9 @@ it('falls back from an uneconomic draft bundle discount to its standard price an
     ))!;
     expect(version.totalPence).toBe(9000);
     expect(version.pricing).toMatchObject({ marginCheckPassed: true });
+    const economics = (version.pricing as { economics: PreparedEconomics }).economics;
+    expect(economics.outcomes.length).toBeGreaterThan(0);
+    expect(economics.outcomes.every((outcome) => outcome.passed)).toBe(true);
     const basis = (version.pricing as { factorBasis: PriceFactorBasis }).factorBasis;
     expect(basis.adjustments?.some((a) => a.name === 'economics_discount_limit')).toBe(true);
     expect(replayPriceFactors(basis).totalPence).toBe(version.totalPence);
