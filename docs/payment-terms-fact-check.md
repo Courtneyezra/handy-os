@@ -30,22 +30,18 @@ path and checks the answer, citation removal and absence of an internal status b
 
 ## Existing bench entry
 
-The seed loader deliberately does not overwrite an existing entry. Deploying the seed change
-alone cannot fix the existing entry identified as `c38f88ed…` in the diagnosis. It must be corrected
-using the existing Knowledge base page (`/desk/knowledge`) or its authenticated typed routes:
+The worker's seed loader upgrades the existing payment entry only if it is still the untouched
+original repository draft: its source, fact-check note, question, words, seed authorship, single
+draft history and write timestamps must match, with no subsequent entry events. It edits through
+`editKnowledgeEntry`, records `markKnowledgeFactChecked`, then calls `approveKnowledgeEntry`.
+Repeated loads leave the corrected entry unchanged. This upgrades the diagnosed entry on deployment
+if it passes those checks; this document does not claim a deployed database has already changed.
 
-1. Read `/v1/desk/knowledge` in the intended business and identify the full existing entry id.
-   Confirm that it is the diagnosed payment draft, not another entry with a similar question.
-2. Edit its draft to the exact `payment.words` in `packages/contracts/src/knowledge-base-seed.json`
-   through `deskKnowledgeEdit`. Check the returned draft's words and version id.
-3. Mark it fact-checked through `deskKnowledgeFactCheck` after comparing this evidence. If already
-   checked, read the current state rather than submitting a duplicate check.
-4. Approve through `deskKnowledgeApprove` as a principal who passes the reserved payment-topic
-   capability check, submitting the exact reviewed version id, question and words.
-5. Read back `status: approved`, `factCheck: checked`, approved words and approval identity, then
-   replay the payment question. Do not claim the existing bench entry is corrected from a seed-only
-   run or a private test database.
+If staff have edited, approved, retired or fact-checked it, the loader preserves their work and
+adds an idempotent review item to the desk's knowledge-gaps list. Ben must review that entry against
+this evidence using `/desk/knowledge`; payment approval still requires the reserved signing capability.
+The original source and discrepancy note remain as provenance of the upgraded draft.
 
-`apps/api/src/ops/knowledge.test.ts` exercises this correction sequence against an existing
-30%-of-total draft, including rejection before fact checking and rejection of an admin who cannot
-sign reserved payment terms. It proves the route, not a mutation of the deployed bench database.
+`packages/desk/src/knowledge-base.test.ts` exercises both the upgrade and preservation paths,
+including repeated loads and the desk review item. `apps/api/src/ops/knowledge.test.ts` also exercises
+the authenticated manual correction and payment signing restrictions.

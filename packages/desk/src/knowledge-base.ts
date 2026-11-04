@@ -623,12 +623,6 @@ export async function markKnowledgeFactChecked(
 /** Who the repository's seed is recorded as: its rows were written, and a ruling's signed, in review. */
 export const KNOWLEDGE_SEED_ACTOR = systemActor('knowledge-base-seed');
 
-/**
- * Bring the repository's seed (`KNOWLEDGE_BASE_SEED`, @handy-os/contracts) into the store, once:
- * each entry whose key the business does not hold yet is added as a draft, and approved only where a
- * ruling or dated captain decision signed its words (`approvedBy`). An entry already there, whatever Ben has made of
- * it since, edited, approved or retired, is left alone, so loading again changes nothing.
- */
 export async function loadKnowledgeBaseSeed(
   scope: BusinessScope,
   seed: KnowledgeBaseSeed,
@@ -645,7 +639,61 @@ export async function loadKnowledgeBaseSeed(
   );
   let added = 0;
   for (const item of parsed.entries) {
-    if (held.has(item.key)) continue;
+    if (held.has(item.key)) {
+      if (item.key !== 'payment' || item.factCheck !== 'checked' || !item.approvedBy) continue;
+      const existing = (await listKnowledgeBase(scope)).find((entry) => entry.key === item.key)!;
+      const row = await lockEntry(scope, existing.id);
+      const current = (await knowledgeEntry(scope, row.id))!;
+      if (current.approved?.words === item.words && current.factCheck === 'checked' && !current.draft)
+        continue;
+      const history = await versionsOf(scope, row.id);
+      const changes = await scope.tx
+        .select({ type: schema.events.type })
+        .from(schema.events)
+        .where(and(eq(schema.events.businessId, scope.businessId), eq(schema.events.subjectId, row.id)));
+      const draft = history[0];
+      const untouched =
+        row.status === 'draft' &&
+        row.topic === 'payment' &&
+        row.factCheck === 'needed' &&
+        row.question === 'How and when do I pay?' &&
+        row.source ===
+          "The quote page's book-and-pay (packages/money, packages/domain deposit.ts: the materials plus a share of the labour) and ruling 246 (the balance link)." &&
+        row.factCheckNote ===
+          'The website says the deposit is 30% of the quoted total; the quote page works it out as the materials plus a share of the labour.' &&
+        [KNOWLEDGE_SEED_ACTOR, systemActor('seed')].includes(row.createdBy as Actor) &&
+        row.changedBy === row.createdBy &&
+        history.length === 1 &&
+        draft?.status === 'draft' &&
+        draft.writtenBy === row.createdBy &&
+        draft.writtenAt.getTime() === row.createdAt.getTime() &&
+        draft.question === row.question &&
+        draft.words ===
+          "You pay a deposit by card to book your day when you accept your quote, and the balance once the job's done. The deposit covers the materials and part of the labour, and the exact figure is on your quote." &&
+        changes.every((event) => event.type === 'knowledge_base_entry.created');
+      if (!untouched) {
+        await recordKnowledgeGap(
+          scope,
+          {
+            question:
+              'Review the payment knowledge entry against the 4 November 2026 captain decision: all materials plus a share of labour upfront. Staff changes were preserved; see docs/payment-terms-fact-check.md.',
+          },
+          KNOWLEDGE_SEED_ACTOR,
+          at,
+        );
+        continue;
+      }
+      const updated = await editKnowledgeEntry(
+        scope,
+        row.id,
+        { words: item.words },
+        KNOWLEDGE_SEED_ACTOR,
+        at,
+      );
+      await markKnowledgeFactChecked(scope, row.id, KNOWLEDGE_SEED_ACTOR, at);
+      await approveKnowledgeEntry(scope, row.id, updated.draft!, KNOWLEDGE_SEED_ACTOR, () => true, at);
+      continue;
+    }
     const entry = await createKnowledgeEntry(
       scope,
       {

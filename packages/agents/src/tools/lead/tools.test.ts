@@ -173,15 +173,21 @@ describe('the guards', () => {
     expect(ctx.effects).toContainEqual(expect.objectContaining({ kind: 'reply', text }));
   });
 
-  it.each(['Morning!', 'Morning,', 'Good morning.', 'Good afternoon!', 'Evening 🙂'])(
-    'sends an opening greeting without a diary lookup: %s',
-    async (greeting) => {
-      const text = `${greeting} What needs doing with the fence?`;
-      const ctx = toolContext();
-      expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
-      expect(ctx.effects).toContainEqual(expect.objectContaining({ kind: 'reply', text }));
-    },
-  );
+  it.each([
+    'Morning!',
+    'Morning,',
+    'Good morning.',
+    'Good afternoon!',
+    'Evening 🙂',
+    'Morning Sam,',
+    'Good morning Sam!',
+    'Morning Mary-Jane,',
+  ])('sends an opening greeting without a diary lookup: %s', async (greeting) => {
+    const text = `${greeting} What needs doing with the fence?`;
+    const ctx = toolContext();
+    expect((await runLeadTool('send_message', { text, template: null }, ALL, ctx)).refused).toBeUndefined();
+    expect(ctx.effects).toContainEqual(expect.objectContaining({ kind: 'reply', text }));
+  });
 
   it.each([
     'We can come now.',
@@ -189,6 +195,9 @@ describe('the guards', () => {
     'Good to speak just now. We can come at 9am.',
     'Morning! We can come tomorrow.',
     'Good morning. We can come in the morning.',
+    'Morning Sam, we can come tomorrow.',
+    'Morning Sam! We can come in the morning.',
+    'Morning Sam, we can come at 9am.',
     'Morning works for us.',
     'Morning is available.',
     'We can come morning or afternoon.',
