@@ -193,7 +193,11 @@ export function recordCustomerPicture(
   const left: string[] = [];
   // A late/replaced transcript invalidates its old supported facts, even if extraction now fails.
   for (const fact of [...picture.facts]) {
-    if (!fact.sourceTurnId || fact.basis === 'staff_set' || !['supported', 'confirmed'].includes(fact.status))
+    if (
+      !fact.sourceTurnId ||
+      fact.basis === 'staff_set' ||
+      !['supported', 'confirmed', 'disputed'].includes(fact.status)
+    )
       continue;
     const evidence = picture.evidence.filter((e) => fact.evidenceIds.includes(e.id));
     if (
@@ -277,8 +281,9 @@ export function recordCustomerPicture(
       supersedes: null,
     });
     const sourceFingerprint = fingerprint(file, turnId);
+    const superseded = new Set([...picture.facts, ...picture.history].map((f) => f.supersedes));
     if (
-      [...picture.facts, ...picture.history].some(
+      [...picture.facts, ...picture.history.filter((f) => !superseded.has(f.id))].some(
         (f) =>
           f.dimension === dimension &&
           f.value === candidate.value &&

@@ -743,3 +743,134 @@ it.each([
     expect(pictureOf(file).history).toEqual(expect.arrayContaining([retained]));
   },
 );
+
+it.each([
+  ['property', 'landlord', 'own_home', 'My rental', 'my own home', 'My rental and my own home'],
+  [
+    'detail',
+    'concise',
+    'detailed',
+    'Keep it short',
+    'detailed breakdown',
+    'Keep it short with a detailed breakdown',
+  ],
+  [
+    'urgency',
+    'preferred_by',
+    'urgent',
+    'Ideally before Friday',
+    'urgent',
+    'Ideally before Friday, this is urgent',
+  ],
+  [
+    'communication',
+    'text_only',
+    'call_requested',
+    'Please text only',
+    'please call me',
+    'Please text only and please call me',
+  ],
+  ['payer', 'same', 'distinct', 'I will pay', 'the company will pay', 'I will pay and the company will pay'],
+  [
+    'decisionMaker',
+    'same',
+    'distinct',
+    'I approve',
+    'the company will approve',
+    'I approve and the company will approve',
+  ],
+  [
+    'priceSensitivity',
+    'explicitly_comparing',
+    'best_price_requested',
+    'comparing quotes',
+    'best price',
+    'I am comparing quotes and want your best price',
+  ],
+  [
+    'concerns',
+    'proof_of_work',
+    'invoice_records',
+    'proof of work',
+    'invoice',
+    'Please include proof of work and an invoice',
+  ],
+] as const)(
+  'recovers amended customer %s evidence and replays restored fingerprints',
+  (dimension, first, second, firstQuote, secondQuote, original) => {
+    const { file, turn } = openConversation(
+      { kind: 'call_transcript', channel: 'call', text: `Customer: ${original}` },
+      deps,
+    );
+    const input = [
+      statement(turn.id, dimension, first, firstQuote),
+      statement(turn.id, dimension, second, secondQuote),
+    ] as const;
+    expect(recordCustomerPicture(file, input, deps)).toEqual([]);
+    const current = (value: string) =>
+      pictureOf(file).facts.find((f) => f.dimension === dimension && f.value === value);
+    const expected = dimension === 'concerns' ? 'confirmed' : 'disputed';
+    expect(current(second)).toMatchObject({ status: expected, basis: 'said', sourceTurnId: turn.id });
+    const initial = structuredClone(pictureOf(file));
+    expect(recordCustomerPicture(file, input, deps)).toEqual([]);
+    expect(pictureOf(file)).toEqual(initial);
+    amendTurn(
+      file,
+      { turnId: turn.id, kind: 'transcript', body: `Customer: ${firstQuote}`, by: 'Ben' },
+      deps,
+    );
+    expect(recordCustomerPicture(file, [], deps)).toEqual([]);
+    expect(current(second)?.status).toBe('expired');
+    expect(recordCustomerPicture(file, [input[0]], deps)).toEqual([]);
+    expect(current(first)).toMatchObject({ status: 'confirmed', sourceTurnId: turn.id });
+    expect(pictureOf(file).facts.some((f) => f.dimension === dimension && f.status === 'disputed')).toBe(
+      false,
+    );
+    const corrected = structuredClone(pictureOf(file));
+    expect(recordCustomerPicture(file, [input[0]], deps)).toEqual([]);
+    expect(pictureOf(file)).toEqual(corrected);
+    amendTurn(file, { turnId: turn.id, kind: 'transcript', body: `Customer: ${original}`, by: 'Ben' }, deps);
+    expect(recordCustomerPicture(file, input, deps)).toEqual([]);
+    expect(current(second)?.status).toBe(expected);
+    const restored = structuredClone(pictureOf(file));
+    expect(recordCustomerPicture(file, input, deps)).toEqual([]);
+    expect(pictureOf(file)).toEqual(restored);
+    amendTurn(
+      file,
+      { turnId: turn.id, kind: 'transcript', body: `Customer: ${firstQuote}`, by: 'Ben' },
+      deps,
+    );
+    expect(recordCustomerPicture(file, [input[0]], deps)).toEqual([]);
+    expect(current(first)?.status).toBe('confirmed');
+    expect(customerPictureAccess(file)?.picture?.history).toEqual(
+      expect.arrayContaining(initial.facts.filter((f) => f.dimension === dimension)),
+    );
+    expect(pictureOf(file).evidence).toEqual(expect.arrayContaining(initial.evidence));
+  },
+);
+
+it.each([false, true])('preserves staff authority under transcript amendment with disputed=%s', (dispute) => {
+  const { file } = openConversation({ text: 'Please quote my repair' }, deps);
+  setStaffPicture(file, { dimension: 'property', value: 'landlord', basis: 'staff_set' }, deps);
+  const turn = customerSays(
+    file,
+    'Customer: My own home',
+    { kind: 'call_transcript', channel: 'call' },
+    deps,
+  );
+  const input = statement(turn.id, 'property', 'own_home', 'My own home');
+  if (dispute) expect(recordCustomerPicture(file, [input], deps)).toEqual(['picture dispute: property']);
+  const authority = structuredClone(fact(file, 'property'));
+  amendTurn(file, { turnId: turn.id, kind: 'transcript', body: 'Customer: My rental', by: 'Ben' }, deps);
+  expect(
+    recordCustomerPicture(file, [statement(turn.id, 'property', 'landlord', 'My rental')], deps),
+  ).toEqual([]);
+  expect(fact(file, 'property')).toEqual(authority);
+  amendTurn(file, { turnId: turn.id, kind: 'transcript', body: 'Customer: My own home', by: 'Ben' }, deps);
+  expect(recordCustomerPicture(file, [], deps)).toEqual([]);
+  expect(fact(file, 'property')).toEqual(authority);
+  if (dispute) {
+    expect(recordCustomerPicture(file, [input], deps)).toEqual([]);
+    expect(fact(file, 'property')).toEqual(authority);
+  }
+});
