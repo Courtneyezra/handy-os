@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PictureFact, type PictureStatement } from '@handy-os/contracts';
 import { amendTurn } from './case-file';
+import { customerContextView } from './customer-context';
 import { customerSays, openConversation } from './testing';
 import {
   customerPictureAccess,
@@ -317,4 +318,71 @@ it('keeps the original decision snapshot when a receipt key is reused', () => {
   expect(recordPresentation(file, input, deps)).toEqual(original);
   expect(file.context?.presentations).toHaveLength(1);
   expect(presentationOf(file).detail).toBe('detailed');
+});
+
+it('upgrades legacy staff property with its original temporal boundary', () => {
+  const { file, turn } = openConversation({ text: 'My own home' }, deps);
+  file.context = {
+    signals: [
+      {
+        id: 'legacy-property',
+        kind: 'staff_set',
+        value: 'landlord',
+        quote: null,
+        source: { kind: 'staff', markId: 'legacy-mark' },
+        confidence: 1,
+        by: 'party:ben',
+        at: '2026-11-04T11:00:00.000Z',
+      },
+    ],
+    reading: null,
+    marks: [
+      {
+        id: 'legacy-mark',
+        reading: 1,
+        verdict: 'wrong',
+        property: 'landlord',
+        by: 'party:ben',
+        at: '2026-11-04T11:00:00.000Z',
+      },
+    ],
+  };
+  const restored = JSON.parse(JSON.stringify(file));
+  for (const legacy of [
+    { ...file.context.signals[0], kind: 'says_lets_property', source: { kind: 'thread', turnId: turn.id } },
+    { ...file.context.signals[0], value: 'hands_off' },
+  ]) {
+    const untrusted = JSON.parse(JSON.stringify(file));
+    untrusted.context.signals = [legacy];
+    expect(pictureOf(untrusted).facts.every((f) => f.value === null)).toBe(true);
+  }
+  const viewed = JSON.parse(JSON.stringify(file));
+  expect(customerContextView(viewed).picture?.facts).toContainEqual(
+    expect.objectContaining({ value: 'landlord', basis: 'staff_set' }),
+  );
+  const accessed = JSON.parse(JSON.stringify(file));
+  expect(customerPictureAccess(accessed)?.picture?.facts).toContainEqual(
+    expect.objectContaining({ value: 'landlord', evidenceIds: ['legacy-property'] }),
+  );
+  const presented = JSON.parse(JSON.stringify(file));
+  expect(presentationOf(presented).leadWith).toBe('scope_certainty');
+  expect(pictureGaps(restored).map((g) => g.dimension)).not.toContain('property');
+  expect(fact(restored, 'property')).toMatchObject({
+    value: 'landlord',
+    basis: 'staff_set',
+    observedAt: '2026-11-04T11:00:00.000Z',
+  });
+  expect(
+    recordCustomerPicture(restored, [statement(turn.id, 'property', 'own_home', 'My own home')], deps),
+  ).toEqual([]);
+  expect(fact(restored, 'property').status).toBe('confirmed');
+  const later = customerSays(restored, 'My own home', {}, {
+    now: () => new Date('2026-11-04T12:00:00Z'),
+  });
+  expect(
+    recordCustomerPicture(restored, [statement(later.id, 'property', 'own_home', 'My own home')], deps),
+  ).toEqual(['picture dispute: property']);
+  expect(fact(restored, 'property')).toMatchObject({ value: 'landlord', status: 'disputed' });
+  setStaffPicture(restored, { dimension: 'property', value: 'business_premises', basis: 'staff_set' }, deps);
+  expect(fact(restored, 'property').value).toBe('business_premises');
 });

@@ -227,6 +227,8 @@ export type BriefExtraction = z.input<ReturnType<typeof extractionSchema>>;
 /** The category, chosen first when the brief has none, so the fields can be typed by it. */
 export const categoryPickSchema = z.strictObject({
   category: z.enum(GATE_TAXONOMY.categories.map((c) => c.id) as [string, ...string[]]).nullable(),
+  context: z.array(ContextStatement).default([]),
+  picture: z.array(PictureStatement).default([]),
 });
 
 const KIND_WORDS: Record<BriefFieldKind, string> = {
@@ -479,13 +481,27 @@ export async function extractBrief(input: ExtractionInput): Promise<ExtractionRe
       model,
       effort: 'low',
       system: EXTRACTION_SYSTEM,
-      user: `Choose the job category of this thread from: ${GATE_TAXONOMY.categories.map((c) => `${c.id} (${c.label})`).join('; ')}. Several jobs that do not share one category, and everyday handyman work no other category names, are odd_jobs. Null only when the thread names no work we do.\n\n${renderExtraction(input.leadCase, 'unknown', descriptions)}`,
+      user: `Choose the job category of this thread from: ${GATE_TAXONOMY.categories.map((c) => `${c.id} (${c.label})`).join('; ')}. Several jobs that do not share one category, and everyday handyman work no other category names, are odd_jobs. Null only when the thread names no work we do. When category is null, also record independent context and picture statements under steps 3 and 4; there will be no further extraction pass.\n\n${renderExtraction(input.leadCase, 'unknown', descriptions)}`,
       schema: categoryPickSchema,
       context: input.context,
     });
     calls.push(picked.record);
     if (!picked.output) return failed(picked.error ?? 'the category could not be read');
-    category = picked.output.category ?? 'unknown';
+    if (picked.output.category === null) {
+      const situation = contextArgs(
+        { ...picked.output, statements: [], fields: [], flags: [], counts: [], terms: [] },
+        input.leadCase,
+      );
+      return {
+        args: null,
+        calls,
+        gaps: situation.left,
+        error: null,
+        context: situation.context,
+        picture: picked.output.picture,
+      };
+    }
+    category = picked.output.category;
   }
   const schema = extractionSchema(category, input.leadCase.brief.fields.job_type?.value);
   const user = renderExtraction(input.leadCase, category, descriptions);

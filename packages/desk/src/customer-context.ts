@@ -44,7 +44,7 @@ import {
   readCustomerContext,
   type ContextBand,
 } from '@handy-os/domain';
-import { pictureGaps, presentationOf } from './customer-picture';
+import { pictureGaps, pictureOf, presentationOf } from './customer-picture';
 import { randomUUID } from 'node:crypto';
 import { customerVisibleFacts, type CaseFile, type CaseFileDeps, type FactSource } from './case-file';
 
@@ -345,6 +345,7 @@ export function contextReadPayload(reading: ContextReadingRecord): {
 /** The case's context as Ben's case view shows it. */
 export function customerContextView(file: CaseFile): CustomerContextView {
   const block = file.context;
+  if (block) pictureOf(file);
   const reading = block?.reading ?? null;
   const mark = reading ? block!.marks.findLast((m) => m.reading === reading.n) : undefined;
   const supporting = new Set(reading?.signalIds ?? []);

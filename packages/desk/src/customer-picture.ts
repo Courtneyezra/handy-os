@@ -119,6 +119,34 @@ export function pictureOf(file: CaseFile, deps: CaseFileDeps = {}): CustomerPict
       supersedes: null,
     })),
   };
+  // Only explicit staff property facts have an equivalent in the new vocabulary.
+  // Keep the legacy signal id so its staff mark and author remain available as provenance.
+  const staff = block.signals
+    .filter(
+      (signal) =>
+        signal.kind === 'staff_set' &&
+        signal.source.kind === 'staff' &&
+        (PICTURE_VALUES.property as readonly unknown[]).includes(signal.value),
+    )
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+    .at(-1);
+  if (staff) {
+    const previous = block.picture.facts.find((fact) => fact.dimension === 'property')!;
+    block.picture.evidence.push({ id: staff.id, turnId: null, quote: null });
+    replace(block.picture, previous, {
+      ...previous,
+      id: `picture_${randomUUID()}`,
+      value: staff.value as string,
+      evidenceIds: [staff.id],
+      sourceType: 'staff',
+      speaker: 'staff',
+      basis: 'staff_set',
+      confidenceBand: 'high',
+      status: 'confirmed',
+      observedAt: staff.at,
+      supersedes: previous.id,
+    });
+  }
   return block.picture;
 }
 
@@ -218,7 +246,18 @@ export function recordCustomerPicture(
       const boundary = picture.evidence.find((e) => previous.evidenceIds.includes(e.id))?.turnId;
       const cutoff = order.findIndex((t) => t.id === boundary);
       const position = order.findIndex((t) => t.id === turnId);
-      if (input.basis !== 'said' || position <= cutoff) continue;
+      const legacyStaff = file.context?.signals.find(
+        (signal) =>
+          signal.kind === 'staff_set' &&
+          signal.source.kind === 'staff' &&
+          previous.evidenceIds.includes(signal.id),
+      );
+      if (
+        input.basis !== 'said' ||
+        position <= cutoff ||
+        (legacyStaff && order[position] && Date.parse(order[position].at) <= Date.parse(legacyStaff.at))
+      )
+        continue;
       if (!['detail', 'communication', 'concerns', 'urgency', 'priceSensitivity'].includes(dimension)) {
         if (previous.value === value && !retract) continue;
         const id = `picture_${randomUUID()}`;
@@ -322,7 +361,7 @@ export function setStaffPicture(
 
 /** Writer sees only these directives. No picture labels enter scope estimation or money. */
 export function presentationOf(file: CaseFile): PresentationDirectives {
-  const picture = file.context?.picture;
+  const picture = file.context ? pictureOf(file) : undefined;
   const facts =
     picture?.facts.filter(
       (f) =>
@@ -379,7 +418,7 @@ const PROMPTS: Record<PictureDimension, string> = {
   commercialFacts: 'Are there verified account terms?',
 };
 export function pictureGaps(file: CaseFile): PictureGap[] {
-  const facts = file.context?.picture?.facts ?? [];
+  const facts = file.context ? pictureOf(file).facts : [];
   return PICTURE_DIMENSIONS.filter(
     (d) =>
       d !== 'commercialFacts' &&
@@ -424,6 +463,7 @@ export function recordPresentation(
 
 /** A subject-access copy includes current evidence, superseded facts and presentation derivatives. */
 export function customerPictureAccess(file: CaseFile) {
+  if (file.context) pictureOf(file);
   return structuredClone(file.context ?? null);
 }
 
@@ -478,7 +518,7 @@ export async function recordVerifiedCommercialPicture(
 /** Extra chat questions are functional, never a classification questionnaire. */
 export function nextPictureQuestion(file: CaseFile): string | null {
   if (!['ready', 'quoted'].includes(file.stage)) return null;
-  const facts = file.context?.picture?.facts ?? [];
+  const facts = file.context ? pictureOf(file).facts : [];
   const active = facts.filter(
     (f) => ['supported', 'confirmed'].includes(f.status) && f.basis !== 'staff_suggested',
   );

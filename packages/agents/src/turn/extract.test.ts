@@ -312,7 +312,7 @@ describe('reading the thread', () => {
     ];
     const client = new FakeModelClient({
       specialist: ({ user }) =>
-        user.startsWith('Choose the job category') ? { category: null } : extraction({ picture }),
+        user.startsWith('Choose the job category') ? { category: null, picture } : extraction({ picture }),
     });
     const result = await extractBrief({
       leadCase: tapCase({
@@ -325,7 +325,7 @@ describe('reading the thread', () => {
     });
     expect(result.error).toBeNull();
     expect(result.picture).toEqual(picture);
-    expect(result.calls).toHaveLength(2);
+    expect(result.calls).toHaveLength(1);
   });
 
   it('chooses the category first when the brief has none, then types the fields by it', async () => {
@@ -752,9 +752,10 @@ describe("the customer's situation, for the case's customer context", () => {
   );
 });
 
-it.each(['chat_scoping', 'quoted', 'booked'] as const)(
+it.each(['chat_scoping', 'quoted', 'booked', 'category_free'] as const)(
   'validates presentation before the %s reply writer without a second inference pass',
-  async (state) => {
+  async (scenario) => {
+    const state = scenario === 'category_free' ? 'chat_scoping' : scenario;
     const { PresentationDirectives } = await import('@handy-os/contracts');
     let extracted = 0;
     let validated = false;
@@ -774,7 +775,7 @@ it.each(['chat_scoping', 'quoted', 'booked'] as const)(
     const client = new FakeModelClient({
       specialist: () => {
         extracted++;
-        return extraction({
+        const output = extraction({
           picture: [
             {
               dimension: 'detail',
@@ -786,6 +787,7 @@ it.each(['chat_scoping', 'quoted', 'booked'] as const)(
             },
           ],
         });
+        return scenario === 'category_free' ? { category: null, picture: output.picture } : output;
       },
       lead: ({ messages }) => {
         expect(validated).toBe(true);
@@ -801,7 +803,13 @@ it.each(['chat_scoping', 'quoted', 'booked'] as const)(
     });
     const c = tapCase({
       state,
-      thread: thread(['customer', 'Please keep it short. Kitchen tap is dripping.']),
+      ...(scenario === 'category_free' ? { brief: { category: null, fields: {}, questions: [] } } : {}),
+      thread: thread([
+        'customer',
+        scenario === 'category_free'
+          ? 'Please keep it short.'
+          : 'Please keep it short. Kitchen tap is dripping.',
+      ]),
     });
     const result = await runLeadTurn({
       leadCase: c,
