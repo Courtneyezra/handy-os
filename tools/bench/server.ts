@@ -137,7 +137,7 @@ const guardLines: string[] = [];
 const guard = beginGuard({
   runId,
   kind: 'local-messaging-bench',
-  projectedPence: SCRIPTED ? 0 : 300,
+  projectedPence: SCRIPTED ? 0 : Math.min(300, CAP_GBP * 100),
   ...(SCRIPTED ? { dir: join(out, 'spend') } : {}),
   flags: {
     ...noSpendFlags(),
