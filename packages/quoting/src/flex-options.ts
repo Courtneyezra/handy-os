@@ -409,9 +409,9 @@ export function flexConfigForPricing(
       return {
         ...rule,
         premium: {
-          labourBps: mix(2000, policy.priorityBps),
-          minPence: mix(2000, 2500),
-          maxPence: mix(6000, 9000),
+          labourBps: mix(rule.premium.labourBps, policy.priorityBps),
+          minPence: mix(rule.premium.minPence, 2500),
+          maxPence: mix(rule.premium.maxPence, 9000),
         },
       };
     if (rule.tier === 'pick_a_day' && rule.routeBands)
@@ -427,7 +427,7 @@ export function flexConfigForPricing(
     if (busy && (rule.tier === 'flex' || rule.tier === 'relax'))
       return {
         ...rule,
-        discountBps: mix(rule.tier === 'flex' ? 1000 : 1500, rule.tier === 'flex' ? 500 : 1000),
+        discountBps: mix(rule.discountBps, rule.tier === 'flex' ? 500 : 1000),
       };
     return rule;
   });

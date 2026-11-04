@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_COMMERCIAL_POLICY,
+  DEFAULT_PRICE_FACTORS,
   NO_FACTOR_INPUTS,
   NO_PRICE_FACTORS,
   priceFactorBasis,
@@ -92,6 +93,112 @@ describe('commercial composition with the neutral date and extras comparator', (
     expect(() =>
       assertCommercialEnvelope(bounded.pricing, bounded.options, DEFAULT_FLEX_CONFIG, 30, {}),
     ).not.toThrow();
+  });
+  it('halves busy Flex and Relax movement from the frozen quiet legacy tariff', () => {
+    const workingDays = [480, 480, 480, 480, 480, 480, 480, 480, 120, 120];
+    const commercialUtilisation = Math.round(
+      (workingDays.reduce((sum, booked) => sum + booked, 0) * 10000) / (workingDays.length * 480),
+    );
+    const legacyDays = workingDays.filter((booked) => booked < 480);
+    const legacyUtilisation = Math.round(
+      (legacyDays.reduce((sum, booked) => sum + booked, 0) * 10000) / (legacyDays.length * 480),
+    );
+    expect(commercialUtilisation).toBe(8500);
+    expect(legacyUtilisation).toBe(2500);
+    const snapshot = {
+      ...snap,
+      serviceOptions: [],
+      demand: {
+        ...snap.demand!,
+        utilisationBps: commercialUtilisation,
+        bookedMinutes: workingDays.reduce((sum, booked) => sum + booked, 0),
+        availableMinutes: workingDays.length * 480,
+        offeredDays: workingDays.length,
+      },
+      neutralDateConfig: DEFAULT_FLEX_CONFIG,
+    };
+    const lines = [
+      { key: 'tap', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null },
+    ];
+    const outcomes = [0, 5000, 10000].map((scale) => {
+      const config = {
+        ...NO_PRICE_FACTORS,
+        tier_capacity: DEFAULT_PRICE_FACTORS.tier_capacity,
+        commercial: {
+          ...policy,
+          factors: { ...policy.factors, demand: false },
+          scalesBps: { ...policy.scalesBps, date_product: scale },
+        },
+      };
+      const inputs = {
+        ...NO_FACTOR_INPUTS,
+        diary: { utilisationBps: legacyUtilisation },
+        commercial: snapshot,
+      };
+      const pricing = { factorBasis: priceFactorBasis(lines, card, config, inputs) };
+      const tiers = flexConfigForPricing(DEFAULT_FLEX_CONFIG, pricing).config;
+      const options = flexOptionsFor(
+        tiers,
+        { finalPricePence: 40000, totalMaterialsWithMarginPence: 0 },
+        30,
+        {},
+        'labour',
+      );
+      expect(() => assertCommercialEnvelope(pricing, options, DEFAULT_FLEX_CONFIG, 30, {})).not.toThrow();
+      return options.tiers.filter((t) => t.tier === 'flex' || t.tier === 'relax');
+    });
+    expect(outcomes.map((tiers) => tiers.map((t) => t.discountBps))).toEqual([
+      [1500, 2000],
+      [1000, 1500],
+      [500, 1000],
+    ]);
+    for (let i = 0; i < 2; i++) {
+      expect(outcomes[1]![i]!.totalPence - outcomes[0]![i]!.totalPence).toBe(2000);
+      expect(outcomes[2]![i]!.totalPence - outcomes[0]![i]!.totalPence).toBe(4000);
+    }
+  });
+  it('halves Priority movement from every configured frozen neutral premium field', () => {
+    const neutral = {
+      ...DEFAULT_FLEX_CONFIG,
+      roundToWholePounds: false,
+      tiers: DEFAULT_FLEX_CONFIG.tiers.map((rule) =>
+        rule.tier === 'priority'
+          ? { ...rule, premium: { labourBps: 1000, minPence: 1000, maxPence: 5000 } }
+          : rule,
+      ),
+    };
+    for (const hourlyPence of [10000, 20000, 100000]) {
+      const totals = [0, 5000, 10000].map((scale) => {
+        const config = {
+          ...NO_PRICE_FACTORS,
+          commercial: { ...policy, scalesBps: { ...policy.scalesBps, date_product: scale } },
+        };
+        const inputs = {
+          ...NO_FACTOR_INPUTS,
+          commercial: { ...snap, demand: null, serviceOptions: [], neutralDateConfig: neutral },
+        };
+        const lines = [
+          { key: 'tap', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null },
+        ];
+        const pricing = { factorBasis: priceFactorBasis(lines, { ...card, hourlyPence }, config, inputs) };
+        const tiers = flexConfigForPricing(DEFAULT_FLEX_CONFIG, pricing).config;
+        expect(tiers.tiers.find((t) => t.tier === 'priority')!.premium).toEqual({
+          labourBps: 1000 + (1500 * scale) / 10000,
+          minPence: 1000 + (1500 * scale) / 10000,
+          maxPence: 5000 + (4000 * scale) / 10000,
+        });
+        const options = flexOptionsFor(
+          tiers,
+          { finalPricePence: hourlyPence, totalMaterialsWithMarginPence: 0 },
+          30,
+          {},
+          'labour',
+        );
+        expect(() => assertCommercialEnvelope(pricing, options, DEFAULT_FLEX_CONFIG, 30, {})).not.toThrow();
+        return options.tiers.find((t) => t.tier === 'priority')!.totalPence;
+      });
+      expect(totals[1]! - totals[0]!).toBe((totals[2]! - totals[0]!) / 2);
+    }
   });
   it('includes percentage extras in the combined cap, with exact pence rather than just checking the work total', () => {
     const snapshot: CommercialSnapshot = {
