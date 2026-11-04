@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PictureFact, type PictureStatement } from '@handy-os/contracts';
+import { amendTurn } from './case-file';
 import { customerSays, openConversation } from './testing';
 import {
   customerPictureAccess,
@@ -245,4 +246,59 @@ it('records explicit withdrawal as unknown without treating an omitted preferenc
     supersedes: expect.any(String),
   });
   expect(presentationOf(file).leadWith).toBe('standard');
+});
+
+it('validates late and replaced transcripts using their amended words', () => {
+  const { file, turn } = openConversation(
+    { kind: 'call_transcript', channel: 'call', text: 'Pending transcript' },
+    deps,
+  );
+  amendTurn(
+    file,
+    {
+      turnId: turn.id,
+      kind: 'transcript',
+      body: 'Ben: Shall we keep it short?\nCustomer: Yes please.',
+      by: 'Ben',
+    },
+    deps,
+  );
+  expect(recordCustomerPicture(file, [statement(turn.id, 'detail', 'concise', 'Yes please.')], deps)).toEqual(
+    [],
+  );
+  expect(presentationOf(file).detail).toBe('concise');
+  amendTurn(
+    file,
+    { turnId: turn.id, kind: 'transcript', body: 'Customer: I want a detailed breakdown.', by: 'Ben' },
+    deps,
+  );
+  recordCustomerPicture(file, [], deps);
+  expect(fact(file, 'detail').status).toBe('expired');
+  expect(
+    recordCustomerPicture(file, [statement(turn.id, 'detail', 'detailed', 'detailed breakdown')], deps),
+  ).toEqual([]);
+  expect(presentationOf(file).detail).toBe('detailed');
+});
+
+it('accepts later explicit preferences and disputes later factual corrections to staff values', () => {
+  const { file, turn } = openConversation({ text: 'My rental. Keep it short.' }, deps);
+  setStaffPicture(file, { dimension: 'detail', value: 'concise', basis: 'staff_set' }, deps);
+  setStaffPicture(file, { dimension: 'property', value: 'landlord', basis: 'staff_set' }, deps);
+  recordCustomerPicture(file, [statement(turn.id, 'detail', 'concise', 'Keep it short')], deps);
+  const correction = customerSays(file, 'My own home. I want a detailed breakdown.', {}, deps);
+  const detail = statement(correction.id, 'detail', 'detailed', 'detailed breakdown');
+  recordCustomerPicture(file, [{ ...detail, basis: 'hedged' }], deps);
+  expect(fact(file, 'detail').basis).toBe('staff_set');
+  expect(
+    recordCustomerPicture(
+      file,
+      [detail, statement(correction.id, 'property', 'own_home', 'My own home')],
+      deps,
+    ),
+  ).toEqual(['picture dispute: property']);
+  expect(fact(file, 'detail')).toMatchObject({ value: 'detailed', basis: 'said', status: 'confirmed' });
+  expect(fact(file, 'property')).toMatchObject({ value: 'landlord', basis: 'staff_set', status: 'disputed' });
+  expect(
+    recordCustomerPicture(file, [statement(correction.id, 'property', 'own_home', 'My own home')], deps),
+  ).toEqual([]);
 });

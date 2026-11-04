@@ -1,4 +1,3 @@
-import { recordPresentation } from '@handy-os/desk';
 /**
  * The worker's quoting lane: the job a conversation was opened for, and a draft of its quote.
  *
@@ -111,15 +110,7 @@ export async function draftScopedQuote(
           context,
           {
             jobId: input.jobId,
-            ...(input.caseFile
-              ? {
-                  presentation: recordPresentation(input.caseFile, {
-                    purpose: 'quote',
-                    sourceTurnId: input.caseFile.turns.at(-1)?.id ?? null,
-                    key: `quote:${input.jobId}:${input.caseFile.facts.length}`,
-                  }),
-                }
-              : {}),
+            caseFile: input.caseFile,
             briefFields: input.caseFile ? leadBriefOf(input.caseFile, new Map()).fields : {},
             intakeLines: input.lines.map((l) => ({ ...l, lineKey: l.lineId })),
             ...(input.gate
@@ -134,8 +125,6 @@ export async function draftScopedQuote(
           { ...deps.quoteAgent, assertCurrent: deps.assertCurrent },
         )
       : null;
-  const receipt = input.caseFile?.context?.presentations?.findLast((r) => r.purpose === 'quote');
-  if (receipt && agent?.drafted) receipt.quoteVersionId = agent.drafted.versionId;
   if (input.gate?.redraftOf && (!agent?.drafted || agent.drafted.versionId === input.gate.redraftOf))
     throw new Error('the quote agent did not produce a replacement draft');
   const drafted = agent?.drafted

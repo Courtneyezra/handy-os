@@ -146,6 +146,8 @@ describe('the worker drafts a scoped job', () => {
     expect(hidden).toBeNull();
   });
   it('keeps quote-agent review notes in handyman metadata and outside model/customer copy', async () => {
+    const { openConversation } = await import('@handy-os/desk/testing');
+    const { file } = openConversation({ text: 'Please repair my tap.' });
     const jobId = await newJob(seeded.first);
     const reviewNote = 'The desk read possibly excluded work; the assigned handyman must decide';
     const client = new FakeModelClient({
@@ -172,11 +174,20 @@ describe('the worker drafts a scoped job', () => {
       seeded.first,
       {
         jobId,
+        caseFile: file,
         intakeLines: [{ lineKey: 'line_1', title: 'Fix the dripping kitchen tap', reviewNote }],
       },
       { client },
     );
     expect(drafted.drafted).not.toBeNull();
+    expect(file.context?.presentations).toEqual([
+      expect.objectContaining({
+        purpose: 'quote',
+        sourceTurnId: file.turns.at(-1)!.id,
+        quoteVersionId: drafted.drafted!.versionId,
+        directives: expect.objectContaining({ detail: 'standard' }),
+      }),
+    ]);
     const view = await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, drafted.drafted!.versionId),
     );

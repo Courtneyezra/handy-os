@@ -544,7 +544,7 @@ async function leadTurn(
       trigger,
       ports: {
         ...lead.ports(file, c),
-        readPresentation: ({ signals, picture }) => {
+        readPresentation: async ({ signals, picture }) => {
           const turns = turnsAsRead(file);
           const said = signals.flatMap((s) =>
             turns[s.evidence_message - 1] ? [{ ...s, turnId: turns[s.evidence_message - 1]!.id }] : [],
@@ -553,7 +553,10 @@ async function leadTurn(
           const proposals = picture.flatMap((s) =>
             turns[s.message - 1] ? [{ ...s, turnId: turns[s.message - 1]!.id }] : [],
           );
-          for (const why of recordCustomerPicture(file, proposals, hooks.fileDeps)) hooks.log(why);
+          for (const why of recordCustomerPicture(file, proposals, hooks.fileDeps)) {
+            hooks.log(why);
+            if (why.startsWith('picture dispute:')) await hooks.card?.(why);
+          }
           readCaseContext(file, hooks.fileDeps);
           const presentation = recordPresentation(
             file,

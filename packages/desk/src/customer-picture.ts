@@ -22,13 +22,13 @@ const forbidden = (s: string) =>
   );
 const fingerprint = (file: CaseFile, id: string) =>
   createHash('sha256')
-    .update(file.turns.find((t) => t.id === id)?.body ?? '')
+    .update(turnsAsRead(file).find((t) => t.id === id)?.body ?? '')
     .digest('hex');
 const customerRoles = new Set(['known_customer', 'business_customer', 'new_person', 'tenant', 'landlord']);
 
 /** Calls must identify the customer's utterance; an unattributed transcript is never confirmation. */
 export function customerPictureWords(file: CaseFile, turnId: string): string[] {
-  const turn = file.turns.find((t) => t.id === turnId);
+  const turn = turnsAsRead(file).find((t) => t.id === turnId);
   if (!turn) return [];
   if (turn.kind === 'call_transcript')
     return turn.body
@@ -49,7 +49,7 @@ function agreesTo(file: CaseFile, turnId: string, quote: string, support: RegExp
     )
   )
     return false;
-  const turn = file.turns.find((t) => t.id === turnId);
+  const turn = turnsAsRead(file).find((t) => t.id === turnId);
   if (!turn || turn.kind !== 'call_transcript') return false;
   const lines = turn.body.split('\n');
   return lines.some((line, i) => {
@@ -208,8 +208,32 @@ export function recordCustomerPicture(
     const previous = picture.facts.find(
       (f) => f.dimension === dimension && (dimension !== 'concerns' || f.value === value || f.value === null),
     );
-    // Staff corrections stay authoritative. Older thread facts never overwrite later corrections.
-    if (previous?.basis === 'staff_set') continue;
+    if (previous?.basis === 'staff_set' && previous.value !== null) {
+      const boundary = picture.evidence.find((e) => previous.evidenceIds.includes(e.id))?.turnId;
+      const cutoff = order.findIndex((t) => t.id === boundary);
+      const position = order.findIndex((t) => t.id === turnId);
+      if (input.basis !== 'said' || position <= cutoff) continue;
+      if (!['detail', 'communication', 'concerns', 'urgency', 'priceSensitivity'].includes(dimension)) {
+        if (previous.value === value && !retract) continue;
+        const id = `picture_${randomUUID()}`;
+        if (
+          picture.evidence.some(
+            (e) => previous.evidenceIds.includes(e.id) && e.turnId === turnId && e.quote === quote,
+          )
+        )
+          continue;
+        picture.evidence.push({ id, turnId, quote, sourceFingerprint: fingerprint(file, turnId) });
+        replace(picture, previous, {
+          ...previous,
+          id: `picture_${randomUUID()}`,
+          status: 'disputed',
+          evidenceIds: [...previous.evidenceIds, id],
+          supersedes: previous.id,
+        });
+        left.push(`picture dispute: ${dimension}`);
+        continue;
+      }
+    }
     if (retract && previous?.value !== value) continue;
     const oldPosition = order.findIndex((t) => t.id === previous?.sourceTurnId);
     const position = order.findIndex((t) => t.id === turnId);
@@ -238,7 +262,8 @@ export function recordCustomerPicture(
       value: retract ? null : value,
       evidenceIds: [id],
       sourceTurnId: turnId,
-      sourceType: file.turns.find((t) => t.id === turnId)?.kind === 'call_transcript' ? 'call' : 'message',
+      sourceType:
+        turnsAsRead(file).find((t) => t.id === turnId)?.kind === 'call_transcript' ? 'call' : 'message',
       speaker: 'customer',
       basis,
       confidenceBand: basis === 'said' ? 'high' : 'medium',
@@ -285,7 +310,7 @@ export function setStaffPicture(
     observedAt: (deps.now ?? (() => new Date()))().toISOString(),
     supersedes: previous?.id ?? null,
   });
-  picture.evidence.push({ id, turnId: null, quote: null });
+  picture.evidence.push({ id, turnId: file.turns.at(-1)?.id ?? null, quote: null });
   replace(picture, previous, fact);
 }
 

@@ -29,13 +29,14 @@ import {
   type QuoteAgentTools,
 } from '@handy-os/agents';
 import { isOpenGateField, type FlexTierRule } from '@handy-os/domain';
-import { isJobCategory, isUuid, type JobCategory } from '@handy-os/contracts';
+import { systemActor, isJobCategory, isUuid, type JobCategory } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   approvedKnowledge,
   loadCaseFile,
   caseFileOfJob,
-  presentationOf,
+  recordPresentation,
+  saveCaseFile,
   CaseFileConflictError,
   type CaseFile,
 } from '@handy-os/desk';
@@ -77,7 +78,7 @@ export interface QuoteAgentLaneDeps {
 }
 
 export interface QuoteAgentLaneInput {
-  presentation?: QuoteAgentInput['presentation'];
+  caseFile?: CaseFile;
   jobId: string;
   /** The handyman the draft is for. Absent: whoever holds the job, else the first the matcher would offer it to. */
   handymanPartyId?: string | null;
@@ -396,6 +397,19 @@ export async function draftWithQuoteAgent(
 ): Promise<QuoteAgentLaneResult> {
   const now = (deps.now ?? (() => new Date()))();
   const pictureSnapshot = await withBusiness(db, context, (scope) => caseFileOfJob(scope, input.jobId));
+  const pictureFile = input.caseFile ?? pictureSnapshot?.file;
+  const receiptKey = `quote:${agentDraftAttemptKey(input.jobId, input.sourceVersionId)}`;
+  const presentation = pictureFile
+    ? recordPresentation(
+        pictureFile,
+        {
+          purpose: 'quote',
+          sourceTurnId: pictureFile.turns.at(-1)?.id ?? null,
+          key: receiptKey,
+        },
+        { now: () => now },
+      )
+    : undefined;
   const job = await readJob(db, context, input, now);
   const scopeLines = Array.isArray(job.scope.lines)
     ? (job.scope.lines as NonNullable<QuoteAgentLaneInput['intakeLines']>).filter(
@@ -423,12 +437,7 @@ export async function draftWithQuoteAgent(
       handyman: job.handyman ?? '',
       address: job.postcode,
       knowledge: await withBusiness(db, context, approvedKnowledge),
-      presentation:
-        input.presentation ??
-        (await withBusiness(db, context, async (scope) => {
-          const held = await caseFileOfJob(scope, input.jobId);
-          return held ? presentationOf(held.file) : undefined;
-        })),
+      presentation,
     },
     quoteAgentTools(
       db,
@@ -487,6 +496,14 @@ export async function draftWithQuoteAgent(
         throw new CaseFileConflictError(pictureSnapshot?.file.id ?? input.jobId);
     },
   );
+  if (pictureFile) {
+    const receipt = pictureFile.context!.presentations!.find((r) => r.id === `presentation:${receiptKey}`)!;
+    receipt.quoteVersionId = drafted.versionId;
+    if (!input.caseFile && pictureSnapshot)
+      await withBusiness(db, context, (scope) =>
+        saveCaseFile(scope, pictureSnapshot, { by: systemActor('quote-agent'), now }),
+      );
+  }
   const stored = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!stored) throw new Error('the draft was not stored');
   return {
