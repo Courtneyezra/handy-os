@@ -402,6 +402,8 @@ export function recordPresentation(
   const directives = presentationOf(file);
   const receipts = (file.context!.presentations ??= []);
   const id = `presentation:${input.key}`;
+  const previous = receipts.find((r) => r.id === id);
+  if (previous) return previous.directives;
   const receipt = {
     id,
     purpose: input.purpose,
@@ -410,9 +412,7 @@ export function recordPresentation(
     directives,
     at: (deps.now ?? (() => new Date()))().toISOString(),
   };
-  const previous = receipts.findIndex((r) => r.id === id);
-  if (previous >= 0) receipts[previous] = receipt;
-  else receipts.push(receipt);
+  receipts.push(receipt);
   return directives;
 }
 

@@ -189,7 +189,25 @@ describe('a retention pass', () => {
                 },
                 { id: 'message', channel: 'sms', at: at.toISOString(), body: 'message words' },
               ],
-              amendments: [{ turnId: history.callTurnId, kind: 'transcript', body: 'amended words' }],
+              amendments: [
+                { turnId: history.callTurnId, kind: 'transcript', body: index === 1 ? '' : 'amended words' },
+              ],
+              context: {
+                picture: {
+                  facts: [{ evidenceIds: ['current'] }],
+                  history: [{ evidenceIds: ['historical'] }],
+                  evidence: [
+                    {
+                      id: 'current',
+                      turnId: history.callTurnId,
+                      quote: 'call words',
+                      sourceFingerprint: 'digest',
+                    },
+                    { id: 'historical', turnId: history.callTurnId, quote: 'old call words' },
+                    { id: 'message', turnId: 'message', quote: 'message words' },
+                  ],
+                },
+              },
             },
           })
           .where(eq(schema.caseFiles.id, history.caseFileId));
@@ -209,12 +227,20 @@ describe('a retention pass', () => {
     for (const [index, history] of histories.entries()) {
       const [file] = await t.admin<{
         is_open: boolean;
-        record: { turns: Array<{ body: string }>; amendments: Array<{ body: string }> };
+        record: {
+          turns: Array<{ body: string }>;
+          amendments: Array<{ body: string }>;
+          context: { picture: { evidence: Array<{ quote: string | null; sourceFingerprint?: string }> } };
+        };
       }>('select is_open, record from case_files where id = $1', [history.caseFileId]);
       expect(file?.is_open).toBe(true);
       expect(file?.record.turns[0]?.body).toBe(index === 2 ? 'call words' : '');
       expect(file?.record.amendments[0]?.body).toBe(index === 2 ? 'amended words' : '');
       expect(file?.record.turns[1]?.body).toBe('message words');
+      expect(file?.record.context.picture.evidence.map((e) => e.quote)).toEqual(
+        index === 2 ? ['call words', 'old call words', 'message words'] : [null, null, 'message words'],
+      );
+      if (index !== 2) expect(file?.record.context.picture.evidence[0]?.sourceFingerprint).toBeUndefined();
     }
   });
 

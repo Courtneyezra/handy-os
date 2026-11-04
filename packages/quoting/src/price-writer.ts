@@ -1615,6 +1615,7 @@ export async function draftAgentQuote(
   input: AgentDraftInput,
   now: Date = new Date(),
   assertCurrent?: (scope: BusinessScope) => Promise<void>,
+  onDraft?: (scope: BusinessScope, draft: DraftedQuote) => Promise<void>,
 ): Promise<DraftedQuote> {
   if (!isUuid(input.jobId)) throw new JobNotFoundError(input.jobId);
   if (!input.lines.length) throw new QuoteEditRejectedError(['A draft needs at least one line.']);
@@ -1814,6 +1815,7 @@ export async function draftAgentQuote(
       pricedFor: input.pricedForPartyId ? partyActor(input.pricedForPartyId) : null,
       flexDays: input.flexDays,
     });
+    await onDraft?.(scope, { quoteId: quote.id, versionId, versionNo, created: true });
     if (!input.awaitingAnswers) await notifyDraft(scope, input.jobId, versionId);
     return { quoteId: quote.id, versionId, versionNo, created: true };
   });

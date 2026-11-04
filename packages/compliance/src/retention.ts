@@ -93,6 +93,10 @@ export async function sweepRetention(
         and (
           coalesce(t->>'body', '') <> '' or coalesce(t->>'text', '') <> '' or coalesce(t->>'summary', '') <> ''
           or exists (
+            select 1 from jsonb_array_elements(coalesce(${caseFiles.record}->'context'->'picture'->'evidence', '[]'::jsonb)) as e
+            where e->>'turnId' = t->>'id' and coalesce(e->>'quote', '') <> ''
+          )
+          or exists (
             select 1 from jsonb_array_elements(coalesce(${caseFiles.record}->'amendments', '[]'::jsonb)) as a
             where a->>'turnId' = t->>'id' and (
               coalesce(a->>'body', '') <> '' or coalesce(a->>'text', '') <> '' or coalesce(a->>'summary', '') <> ''
@@ -133,6 +137,21 @@ export async function sweepRetention(
           return next;
         });
       }
+      const context = data.context as
+        | {
+            picture?: {
+              evidence?: { turnId: string | null; quote: string | null; sourceFingerprint?: string }[];
+            };
+          }
+        | undefined;
+      const evidence = context?.picture?.evidence;
+      if (Array.isArray(evidence))
+        for (const item of evidence)
+          if (item.turnId && expired.has(item.turnId) && item.quote != null) {
+            item.quote = null;
+            delete item.sourceFingerprint;
+            changed = true;
+          }
       if (!changed) continue;
       count += 1;
       await scope.tx

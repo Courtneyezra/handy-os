@@ -495,15 +495,14 @@ export async function draftWithQuoteAgent(
       if (current?.file.id !== pictureSnapshot?.file.id || current?.revision !== pictureSnapshot?.revision)
         throw new CaseFileConflictError(pictureSnapshot?.file.id ?? input.jobId);
     },
+    async (scope, draft) => {
+      if (!pictureFile) return;
+      const receipt = pictureFile.context!.presentations!.find((r) => r.id === `presentation:${receiptKey}`)!;
+      receipt.quoteVersionId = draft.versionId;
+      if (!input.caseFile && pictureSnapshot)
+        await saveCaseFile(scope, pictureSnapshot, { by: systemActor('quote-agent'), now });
+    },
   );
-  if (pictureFile) {
-    const receipt = pictureFile.context!.presentations!.find((r) => r.id === `presentation:${receiptKey}`)!;
-    receipt.quoteVersionId = drafted.versionId;
-    if (!input.caseFile && pictureSnapshot)
-      await withBusiness(db, context, (scope) =>
-        saveCaseFile(scope, pictureSnapshot, { by: systemActor('quote-agent'), now }),
-      );
-  }
   const stored = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!stored) throw new Error('the draft was not stored');
   return {

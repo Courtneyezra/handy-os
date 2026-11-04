@@ -302,3 +302,14 @@ it('accepts later explicit preferences and disputes later factual corrections to
     recordCustomerPicture(file, [statement(correction.id, 'property', 'own_home', 'My own home')], deps),
   ).toEqual([]);
 });
+
+it('keeps the original decision snapshot when a receipt key is reused', () => {
+  const { file, turn } = openConversation({ text: 'Keep it short.' }, deps);
+  recordCustomerPicture(file, [statement(turn.id, 'detail', 'concise', 'Keep it short')], deps);
+  const input = { purpose: 'quote' as const, sourceTurnId: turn.id, key: 'same-attempt' };
+  const original = recordPresentation(file, input, deps);
+  setStaffPicture(file, { dimension: 'detail', value: 'detailed', basis: 'staff_set' }, deps);
+  expect(recordPresentation(file, input, deps)).toEqual(original);
+  expect(file.context?.presentations).toHaveLength(1);
+  expect(presentationOf(file).detail).toBe('detailed');
+});

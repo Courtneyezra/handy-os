@@ -723,69 +723,77 @@ describe("the customer's situation, for the case's customer context", () => {
   );
 });
 
-it('validates the existing extraction before the first reply writer without a second inference pass', async () => {
-  const { PresentationDirectives } = await import('@handy-os/contracts');
-  let extracted = 0;
-  let validated = false;
-  let writerRounds = 0;
-  const directives = PresentationDirectives.parse({
-    version: 1,
-    pictureVersion: 2,
-    leadWith: 'scope_certainty',
-    detail: 'concise',
-    tone: 'plain',
-    channel: 'current',
-    showProof: [],
-    concernAnswers: [],
-    payerNote: 'none',
-    evidenceIds: ['e-1'],
-  });
-  const client = new FakeModelClient({
-    specialist: () => {
-      extracted++;
-      return extraction({
-        picture: [
-          {
-            dimension: 'detail',
-            value: 'concise',
-            quote: 'keep it short',
-            basis: 'said',
-            speaker: 'customer',
-            message: 1,
-          },
-        ],
-      });
-    },
-    lead: ({ messages }) => {
-      expect(validated).toBe(true);
-      writerRounds++;
-      if (writerRounds > 1)
-        return { final: { rationale: 'Asked about the tap.', outcome: 'replied', declined: false } };
-      expect(messages?.[0]).toMatchObject({
-        role: 'user',
-        text: expect.stringContaining('"detail":"concise"'),
-      });
-      return { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] };
-    },
-  });
-  const c = tapCase({ thread: thread(['customer', 'Please keep it short. Kitchen tap is dripping.']) });
-  const result = await runLeadTurn({
-    leadCase: c,
-    config: configFor('chat_scoping'),
-    trigger: 'inbound',
-    ports: {
-      knowledge: () => [],
-      readPresentation: ({ picture }) => {
-        expect(picture).toHaveLength(1);
-        validated = true;
-        return directives;
+it.each(['chat_scoping', 'quoted', 'booked'] as const)(
+  'validates presentation before the %s reply writer without a second inference pass',
+  async (state) => {
+    const { PresentationDirectives } = await import('@handy-os/contracts');
+    let extracted = 0;
+    let validated = false;
+    let writerRounds = 0;
+    const directives = PresentationDirectives.parse({
+      version: 1,
+      pictureVersion: 2,
+      leadWith: 'scope_certainty',
+      detail: 'concise',
+      tone: 'plain',
+      channel: 'current',
+      showProof: [],
+      concernAnswers: [],
+      payerNote: 'none',
+      evidenceIds: ['e-1'],
+    });
+    const client = new FakeModelClient({
+      specialist: () => {
+        extracted++;
+        return extraction({
+          picture: [
+            {
+              dimension: 'detail',
+              value: 'concise',
+              quote: 'keep it short',
+              basis: 'said',
+              speaker: 'customer',
+              message: 1,
+            },
+          ],
+        });
       },
-    },
-    client,
-    context,
-    now: new Date('2026-11-04T10:00:00Z'),
-  });
-  expect(result.exit).toBe('answered');
-  expect(extracted).toBe(1);
-  expect(result.reply?.text).toBe('Is it a mixer tap?');
-});
+      lead: ({ messages }) => {
+        expect(validated).toBe(true);
+        writerRounds++;
+        if (writerRounds > 1)
+          return { final: { rationale: 'Asked about the tap.', outcome: 'replied', declined: false } };
+        expect(messages?.[0]).toMatchObject({
+          role: 'user',
+          text: expect.stringContaining('"detail":"concise"'),
+        });
+        return { tools: [{ name: 'send_message', input: { text: 'Is it a mixer tap?', template: null } }] };
+      },
+    });
+    const c = tapCase({
+      state,
+      thread: thread(['customer', 'Please keep it short. Kitchen tap is dripping.']),
+    });
+    const result = await runLeadTurn({
+      leadCase: c,
+      config: configFor(state),
+      trigger: 'inbound',
+      ports: {
+        knowledge: () => [],
+        readPresentation: ({ picture }) => {
+          expect(picture).toHaveLength(1);
+          validated = true;
+          return directives;
+        },
+      },
+      client,
+      context,
+      now: new Date('2026-11-04T10:00:00Z'),
+    });
+    expect(result.exit).toBe('answered');
+    expect(extracted).toBe(1);
+    if (state !== 'chat_scoping')
+      expect(result.toolCalls.some((call) => call.name === 'update_brief')).toBe(false);
+    expect(result.reply?.text).toBe('Is it a mixer tap?');
+  },
+);

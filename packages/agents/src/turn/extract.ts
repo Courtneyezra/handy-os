@@ -536,11 +536,12 @@ export function extractionDue(
   mounted: readonly LeadTool[],
   trigger: LeadTrigger,
   escalated: boolean,
+  presentation = false,
 ): boolean {
   const last = leadCase.thread.at(-1);
   return (
     trigger === 'inbound' &&
-    mounted.includes('update_brief') &&
+    (mounted.includes('update_brief') || presentation) &&
     !escalated &&
     !!last &&
     (last.from === 'customer' || last.from === 'call' || last.from === 'ben')
