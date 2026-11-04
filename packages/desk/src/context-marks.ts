@@ -1,3 +1,4 @@
+import { setStaffPicture } from './customer-picture';
 /**
  * Ben's mark on a case's customer context reading (./customer-context.ts): right, or wrong with what
  * it should have read. The marks are the reading's precision measure, and tailored presentation is
@@ -80,6 +81,12 @@ export async function markCustomerContext(
       at,
     });
   }
+  if (mark.property)
+    setStaffPicture(
+      file,
+      { dimension: 'property', value: mark.property, basis: 'staff_set' },
+      { now: () => input.at },
+    );
   if (mark.property || mark.need) readCaseContext(file, { now: () => input.at });
   const saved = await saveCaseFile(scope, held, { by: input.by, now: input.at });
   await appendEvent(scope, {

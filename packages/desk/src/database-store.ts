@@ -211,6 +211,34 @@ export async function saveCaseFile(
     }).catch((error: unknown) => {
       if (!(error instanceof DuplicateEventError)) throw error;
     });
+  if (file.context?.picture) {
+    await appendEvent(scope, {
+      type: 'case.picture_updated',
+      actor: about.by,
+      subjectId: file.id,
+      payload: { schemaVersion: 1, pictureVersion: file.context.picture.version },
+      idempotencyKey: `case.picture_updated:${file.id}:${file.context.picture.version}`,
+      partyId: held.partyId,
+      ...(held.jobId ? { jobId: held.jobId } : {}),
+      ...(about.runId ? { runId: about.runId } : {}),
+    }).catch((error: unknown) => {
+      if (!(error instanceof DuplicateEventError)) throw error;
+    });
+  }
+  for (const receipt of file.context?.presentations ?? []) {
+    await appendEvent(scope, {
+      type: 'case.presentation_selected',
+      actor: about.by,
+      subjectId: file.id,
+      payload: { pictureVersion: receipt.pictureVersion, receiptId: receipt.id, purpose: receipt.purpose },
+      idempotencyKey: `case.presentation_selected:${file.id}:${receipt.id}:${receipt.pictureVersion}`,
+      partyId: held.partyId,
+      ...(held.jobId ? { jobId: held.jobId } : {}),
+      ...(about.runId ? { runId: about.runId } : {}),
+    }).catch((error: unknown) => {
+      if (!(error instanceof DuplicateEventError)) throw error;
+    });
+  }
   if (held.jobId) await projectEnquiry(scope, { jobId: held.jobId, file, by: about.by });
   const fact = file.facts.findLast((f) => f.key === 'customer_timeframe');
   if (held.jobId && fact) await recordJobCustomerTimeframe(scope, { jobId: held.jobId, fact, by: about.by });

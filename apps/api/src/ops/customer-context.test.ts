@@ -5,7 +5,7 @@
  * reading that has moved on is refused, and a handyman can do neither.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { API_ROUTES, BUSINESS_HEADER, systemActor } from '@handy-os/contracts';
+import { API_ROUTES, BUSINESS_HEADER, CustomerContextView, systemActor } from '@handy-os/contracts';
 import { ensureConversation } from '@handy-os/comms';
 import { withBusiness } from '@handy-os/db';
 import {
@@ -165,4 +165,34 @@ describe("Ben's mark on the customer context", () => {
       (await route('deskMarkContext', randomUUID(), 'operator', { reading: 1, verdict: 'right' })).status,
     ).toBe(404);
   });
+});
+
+it('records optional staff facts with revision checks, keeps suggestions inactive and refuses handyman writes', async () => {
+  const { jobId } = await readCase();
+  const post = (body: unknown, as = 'operator') =>
+    createApp({ auth }).request(`${ORIGIN}${API_ROUTES.deskSetPicture.path.replace(':jobId', jobId)}`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${as}`,
+        [BUSINESS_HEADER]: seeded.first.businessId,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  const body = { pictureVersion: 0, dimension: 'detail', value: 'concise', basis: 'staff_suggested' };
+  expect((await post(body, 'handyman')).status).toBe(403);
+  const suggested = await post(body);
+  expect(suggested.status).toBe(200);
+  const view = CustomerContextView.parse(await suggested.json());
+  expect(view.presentation!.detail).toBe('standard');
+  expect(view.callChecklist!.map((g: { dimension: string }) => g.dimension)).toContain('detail');
+  expect((await post({ ...body, basis: 'staff_set' })).status).toBe(409);
+  const confirmed = await post({ ...body, pictureVersion: view.picture!.version, basis: 'staff_set' });
+  expect(confirmed.status).toBe(200);
+  const saved = CustomerContextView.parse(await confirmed.json());
+  expect(saved.presentation!.detail).toBe('concise');
+  expect(saved.callChecklist!.map((g: { dimension: string }) => g.dimension)).not.toContain('detail');
+  expect((await post({ ...body, pictureVersion: saved.picture!.version, value: 'older_woman' })).status).toBe(
+    400,
+  );
 });

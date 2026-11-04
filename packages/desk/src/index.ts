@@ -138,3 +138,5 @@ export { isInServiceArea } from './business-policy';
 
 export * from './transcription';
 export { emergencyDelivery } from './emergency-delivery';
+
+export * from './customer-picture';

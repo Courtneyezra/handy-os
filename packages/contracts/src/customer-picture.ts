@@ -1,0 +1,109 @@
+/** Case-specific context. No demographic labels, free text values or monetary authority. */
+import { z } from 'zod';
+
+export const PICTURE_VALUES = {
+  property: ['own_home', 'landlord', 'managing_agent', 'business_premises'],
+  urgency: ['none', 'preferred_by', 'urgent', 'danger'],
+  priceSensitivity: ['explicitly_comparing', 'explicitly_budget_limited', 'best_price_requested'],
+  detail: ['concise', 'standard', 'detailed'],
+  decisionMaker: ['same', 'distinct'],
+  payer: ['same', 'distinct'],
+  concerns: [
+    'scope_certainty',
+    'disruption',
+    'timing',
+    'invoice_records',
+    'proof_of_work',
+    'vetting',
+    'materials',
+  ],
+  communication: ['text_only', 'call_requested', 'no_preference'],
+  commercialFacts: ['verified_account', 'approved_terms', 'volume_commitment', 'published_offer'],
+} as const;
+export const PICTURE_DIMENSIONS = Object.keys(PICTURE_VALUES) as [
+  keyof typeof PICTURE_VALUES,
+  ...(keyof typeof PICTURE_VALUES)[],
+];
+export type PictureDimension = keyof typeof PICTURE_VALUES;
+export const PictureDimension = z.enum(PICTURE_DIMENSIONS);
+export const PictureStatus = z.enum(['unknown', 'supported', 'confirmed', 'disputed', 'expired']);
+export const PictureBasis = z.enum(['said', 'hedged', 'staff_set', 'staff_suggested', 'verified_record']);
+export const PictureFact = z
+  .strictObject({
+    id: z.string(),
+    dimension: PictureDimension,
+    value: z.string().nullable(),
+    evidenceIds: z.array(z.string()),
+    sourceTurnId: z.string().nullable(),
+    sourceType: z.enum(['message', 'call', 'staff', 'record', 'none']),
+    speaker: z.enum(['customer', 'staff', 'service', 'unknown']),
+    basis: PictureBasis,
+    confidenceBand: z.enum(['low', 'medium', 'high']),
+    status: PictureStatus,
+    observedAt: z.iso.datetime(),
+    supersedes: z.string().nullable(),
+  })
+  .superRefine((fact, ctx) => {
+    if (fact.value !== null && !(PICTURE_VALUES[fact.dimension] as readonly string[]).includes(fact.value))
+      ctx.addIssue({ code: 'custom', message: 'Value is not valid for the dimension' });
+    if ((fact.status === 'unknown') !== (fact.value === null))
+      ctx.addIssue({ code: 'custom', message: 'Unknown has no value' });
+  });
+export type PictureFact = z.infer<typeof PictureFact>;
+export const CustomerPicture = z.strictObject({
+  schemaVersion: z.literal(1),
+  version: z.number().int().positive(),
+  facts: z.array(PictureFact),
+  history: z.array(PictureFact),
+  evidence: z.array(
+    z.strictObject({
+      id: z.string(),
+      turnId: z.string().nullable(),
+      quote: z.string().max(120).nullable(),
+      sourceFingerprint: z.string().optional(),
+    }),
+  ),
+});
+export type CustomerPicture = z.infer<typeof CustomerPicture>;
+
+/** The complete, bounded interface to a reply/copy writer. Never a price or scope input. */
+export const PresentationDirectives = z.strictObject({
+  version: z.literal(1),
+  pictureVersion: z.number().int().nonnegative(),
+  leadWith: z.enum(['standard', 'scope_certainty', 'timing', 'inclusions']),
+  detail: z.enum(['concise', 'standard', 'detailed']),
+  tone: z.enum(['plain', 'reassuring']),
+  channel: z.enum(['current', 'text_only', 'call_requested']),
+  showProof: z.array(z.enum(['invoice_records', 'proof_of_work', 'vetting'])),
+  concernAnswers: z.array(z.enum(PICTURE_VALUES.concerns)),
+  payerNote: z.enum(['none', 'confirm_approval', 'confirm_payer', 'confirm_both']),
+  evidenceIds: z.array(z.string()),
+});
+export type PresentationDirectives = z.infer<typeof PresentationDirectives>;
+
+/** One optional call prompt; choices are closed and unknown is always an option. */
+export const PictureGap = z.strictObject({
+  dimension: PictureDimension,
+  prompt: z.string(),
+  options: z.array(z.string()),
+});
+export type PictureGap = z.infer<typeof PictureGap>;
+export const SetPictureBody = z.strictObject({
+  pictureVersion: z.number().int().nonnegative(),
+  dimension: PictureDimension,
+  value: z.string(),
+  basis: z.enum(['staff_set', 'staff_suggested']),
+});
+export type SetPictureBody = z.infer<typeof SetPictureBody>;
+
+/** The existing extraction proposes explicit customer statements, never verified commercial facts. */
+export const PictureStatement = z.strictObject({
+  dimension: PictureDimension.exclude(['commercialFacts']),
+  value: z.string(),
+  quote: z.string().max(120),
+  basis: z.enum(['said', 'hedged']),
+  speaker: z.literal('customer'),
+  operation: z.enum(['set', 'retract']).optional(),
+  message: z.number().int().positive(),
+});
+export type PictureStatement = z.infer<typeof PictureStatement>;

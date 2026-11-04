@@ -214,6 +214,9 @@ export function renderCase(
   });
   const step = nextStep(c, trigger, config);
   return [
+    `Presentation directives (validated by the desk): ${JSON.stringify(c.presentation ?? null)}. Change wording and emphasis only. Keep every scope fact, term and figure. Answer concerns only from approved facts; a request for proof is not an included extra. Never infer protected traits or financial circumstances. Channel preferences do not override the outbound gate.`,
+    `Optional context question: ${JSON.stringify(c.presentationQuestion ?? null)}. Only ask this if it changes the next useful action and has not already been answered or refused. Ask at most this one context dimension; null means no extra context question. Never ask to classify someone, collect protected traits or ask an unvolunteered deadline. Existing scoping budgets and question limits still apply. Unknown uses the standard option.`,
+
     ...(step ? [nextStepLine(step)] : []),
     'The case',
     `Individual requests to serve (report requestOutcomes by id in your closing answer; leave genuinely unanswered asks out): ${JSON.stringify(c.requests ?? [])}`,

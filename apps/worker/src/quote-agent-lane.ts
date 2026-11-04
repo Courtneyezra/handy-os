@@ -31,7 +31,14 @@ import {
 import { isOpenGateField, type FlexTierRule } from '@handy-os/domain';
 import { isJobCategory, isUuid, type JobCategory } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { approvedKnowledge, loadCaseFile, type CaseFile } from '@handy-os/desk';
+import {
+  approvedKnowledge,
+  loadCaseFile,
+  caseFileOfJob,
+  presentationOf,
+  CaseFileConflictError,
+  type CaseFile,
+} from '@handy-os/desk';
 import {
   distanceMiles,
   matchJob,
@@ -70,6 +77,7 @@ export interface QuoteAgentLaneDeps {
 }
 
 export interface QuoteAgentLaneInput {
+  presentation?: QuoteAgentInput['presentation'];
   jobId: string;
   /** The handyman the draft is for. Absent: whoever holds the job, else the first the matcher would offer it to. */
   handymanPartyId?: string | null;
@@ -387,6 +395,7 @@ export async function draftWithQuoteAgent(
   deps: QuoteAgentLaneDeps,
 ): Promise<QuoteAgentLaneResult> {
   const now = (deps.now ?? (() => new Date()))();
+  const pictureSnapshot = await withBusiness(db, context, (scope) => caseFileOfJob(scope, input.jobId));
   const job = await readJob(db, context, input, now);
   const scopeLines = Array.isArray(job.scope.lines)
     ? (job.scope.lines as NonNullable<QuoteAgentLaneInput['intakeLines']>).filter(
@@ -414,6 +423,12 @@ export async function draftWithQuoteAgent(
       handyman: job.handyman ?? '',
       address: job.postcode,
       knowledge: await withBusiness(db, context, approvedKnowledge),
+      presentation:
+        input.presentation ??
+        (await withBusiness(db, context, async (scope) => {
+          const held = await caseFileOfJob(scope, input.jobId);
+          return held ? presentationOf(held.file) : undefined;
+        })),
     },
     quoteAgentTools(
       db,
@@ -465,7 +480,12 @@ export async function draftWithQuoteAgent(
       awaitingAnswers,
     },
     now,
-    deps.assertCurrent,
+    async (scope) => {
+      await deps.assertCurrent?.(scope);
+      const current = await caseFileOfJob(scope, input.jobId);
+      if (current?.file.id !== pictureSnapshot?.file.id || current?.revision !== pictureSnapshot?.revision)
+        throw new CaseFileConflictError(pictureSnapshot?.file.id ?? input.jobId);
+    },
   );
   const stored = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
   if (!stored) throw new Error('the draft was not stored');

@@ -125,8 +125,8 @@ describe('a said signal', () => {
     expect(left.join(' ')).toMatch(/says something about the person/);
     expect(file.context!.signals).toEqual([]);
     const reading = readCaseContext(file, deps)!;
-    expect([reading.property.value, reading.need.value]).toEqual(['own_home', 'none']);
-    expect(JSON.stringify(file.context)).not.toMatch(/82|mum|own\b/);
+    expect([reading.property.value, reading.need.value]).toEqual(['unknown', 'none']);
+    expect(JSON.stringify(file.context)).not.toMatch(/82|mum|\bown\b/);
   });
 
   it("is replaced by the next pass, so a customer's correction is read at once", () => {
@@ -158,7 +158,7 @@ describe('a said signal', () => {
     customerSays(file, "Sorry, I pasted someone else's enquiry", {}, deps);
     recordSaidContext(file, [], deps);
     const reading = readCaseContext(file, deps)!;
-    expect(reading.property).toEqual({ value: 'own_home', confidence: 0, decided: false });
+    expect(reading.property).toEqual({ value: 'unknown', confidence: 0, decided: false });
     expect(reading.n).toBe(2);
     expect(file.context!.signals).toEqual([]);
   });
@@ -222,7 +222,7 @@ describe('what code observes', () => {
     const reading = readCaseContext(file, deps)!;
     expect(reading).toMatchObject({
       n: 1,
-      property: { value: 'own_home', decided: false },
+      property: { value: 'unknown', decided: false },
     });
   });
 });
@@ -252,7 +252,7 @@ describe('the reading', () => {
     );
     readCaseContext(file, deps);
     const view = customerContextView(file);
-    expect(view.reading).toMatchObject({ n: 1, property: 'own_home' });
+    expect(view.reading).toMatchObject({ n: 1, property: 'unknown' });
     expect(view.evidence.map((e) => e.kind).sort()).toEqual([
       'company_name_given',
       'says_tenant_will_give_access',
@@ -321,7 +321,7 @@ describe('recorded', () => {
         propertyBand: 'high',
         need: 'none',
         needBand: 'low',
-        rulesVersion: 1,
+        rulesVersion: 2,
       },
     ]);
     expect(JSON.stringify(read)).not.toMatch(/tenant says/);

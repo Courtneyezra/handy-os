@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest';
+import { PictureFact, type PictureStatement } from '@handy-os/contracts';
+import { customerSays, openConversation } from './testing';
+import {
+  customerPictureAccess,
+  pictureGaps,
+  pictureOf,
+  presentationOf,
+  recordCustomerPicture,
+  recordPresentation,
+  setStaffPicture,
+} from './customer-picture';
+
+const deps = { now: () => new Date('2026-11-04T10:00:00Z') };
+const statement = (
+  turnId: string,
+  dimension: PictureStatement['dimension'],
+  value: string,
+  quote: string,
+) => ({ turnId, dimension, value, quote, basis: 'said' as const, speaker: 'customer' as const, message: 1 });
+const fact = (file: ReturnType<typeof openConversation>['file'], dimension: string) =>
+  pictureOf(file).facts.find((f) => f.dimension === dimension)!;
+
+describe('case-specific customer picture', () => {
+  it('keeps every absent dimension unknown and uses standard presentation', () => {
+    const { file } = openConversation({ text: 'How much to fix a shelf?' }, deps);
+    const picture = pictureOf(file, deps);
+    expect(picture.facts.every((f) => f.status === 'unknown' && f.value === null)).toBe(true);
+    expect(presentationOf(file)).toMatchObject({ leadWith: 'standard', detail: 'standard', evidenceIds: [] });
+    expect(pictureGaps(file).map((g) => g.dimension)).toContain('property');
+    expect(fact(openConversation({ text: 'Another job' }, deps).file, 'property').value).toBeNull();
+  });
+
+  it('keeps independent dimensions, safe evidence and idempotent amendments', () => {
+    const { file, turn } = openConversation(
+      { text: 'My rental. Please keep it short. I need it soon. What is included?' },
+      deps,
+    );
+    const input = [
+      statement(turn.id, 'property', 'landlord', 'My rental'),
+      statement(turn.id, 'detail', 'concise', 'keep it short'),
+      statement(turn.id, 'urgency', 'urgent', 'I need it soon'),
+      statement(turn.id, 'concerns', 'scope_certainty', 'What is included'),
+    ];
+    expect(recordCustomerPicture(file, input, deps)).toEqual([]);
+    const version = pictureOf(file).version;
+    expect(recordCustomerPicture(file, input, deps)).toEqual([]);
+    expect(pictureOf(file).version).toBe(version);
+    expect(presentationOf(file)).toMatchObject({
+      leadWith: 'scope_certainty',
+      detail: 'concise',
+      concernAnswers: ['scope_certainty'],
+    });
+    expect(pictureGaps(file).map((g) => g.dimension)).not.toContain('detail');
+    const corrected = customerSays(
+      file,
+      'Actually, this is my own home. I want a detailed breakdown.',
+      {},
+      deps,
+    );
+    recordCustomerPicture(
+      file,
+      [
+        statement(corrected.id, 'property', 'own_home', 'my own home'),
+        statement(corrected.id, 'detail', 'detailed', 'detailed breakdown'),
+      ],
+      deps,
+    );
+    expect(fact(file, 'property')).toMatchObject({
+      value: 'own_home',
+      supersedes: expect.any(String),
+      status: 'confirmed',
+    });
+    recordCustomerPicture(file, input, deps);
+    expect(fact(file, 'property').value).toBe('own_home');
+    setStaffPicture(file, { dimension: 'property', value: 'business_premises', basis: 'staff_set' }, deps);
+    recordCustomerPicture(file, [statement(corrected.id, 'property', 'own_home', 'my own home')], deps);
+    expect(fact(file, 'property')).toMatchObject({
+      value: 'business_premises',
+      basis: 'staff_set',
+      speaker: 'staff',
+    });
+    expect(customerPictureAccess(file)?.picture?.history.length).toBeGreaterThan(0);
+  });
+
+  it('excludes suggestions until customer agreement and rejects commercial claims from extraction', () => {
+    const { file, turn } = openConversation({ text: 'I have an account. Please keep it short.' }, deps);
+    setStaffPicture(file, { dimension: 'detail', value: 'concise', basis: 'staff_suggested' }, deps);
+    expect(presentationOf(file).detail).toBe('standard');
+    expect(pictureGaps(file).map((g) => g.dimension)).toContain('detail');
+    recordCustomerPicture(file, [statement(turn.id, 'detail', 'concise', 'keep it short')], deps);
+    expect(presentationOf(file).detail).toBe('concise');
+    expect(
+      recordCustomerPicture(
+        file,
+        [
+          {
+            ...statement(turn.id, 'detail', 'concise', 'I have an account'),
+            dimension: 'commercialFacts',
+          } as never,
+        ],
+        deps,
+      ),
+    ).toHaveLength(1);
+    expect(fact(file, 'commercialFacts').status).toBe('unknown');
+  });
+
+  it('checks call speakers and invalidates a replaced or late transcript', () => {
+    const { file, turn } = openConversation(
+      {
+        kind: 'call_transcript',
+        channel: 'call',
+        text: 'Ben: Please keep it short\nCustomer: My rental needs repairs.',
+      },
+      deps,
+    );
+    expect(
+      recordCustomerPicture(file, [statement(turn.id, 'detail', 'concise', 'keep it short')], deps),
+    ).toHaveLength(1);
+    recordCustomerPicture(file, [statement(turn.id, 'property', 'landlord', 'My rental')], deps);
+    expect(fact(file, 'property').status).toBe('confirmed');
+    turn.body = 'Ben: My rental\nCustomer: A shelf needs repair.';
+    recordCustomerPicture(file, [], deps);
+    expect(fact(file, 'property').status).toBe('expired');
+    expect(presentationOf(file).leadWith).toBe('standard');
+    turn.body = 'My rental';
+    expect(
+      recordCustomerPicture(file, [statement(turn.id, 'property', 'landlord', 'My rental')], deps),
+    ).toHaveLength(1);
+  });
+
+  it('leaves contradictory evidence disputed and refuses negation, proxies and protected details', () => {
+    const { file, turn } = openConversation(
+      {
+        text: 'My rental and my own home. I am not urgent. My mum needs reassurance. Wealthy landlord. Do not classify me.',
+      },
+      deps,
+    );
+    recordCustomerPicture(
+      file,
+      [
+        statement(turn.id, 'property', 'landlord', 'My rental'),
+        statement(turn.id, 'property', 'own_home', 'my own home'),
+      ],
+      deps,
+    );
+    expect(fact(file, 'property').status).toBe('disputed');
+    expect(presentationOf(file).leadWith).toBe('standard');
+    for (const input of [
+      statement(turn.id, 'urgency', 'urgent', 'not urgent'),
+      statement(turn.id, 'concerns', 'vetting', 'My mum needs reassurance'),
+      statement(turn.id, 'property', 'landlord', 'Wealthy landlord'),
+    ])
+      expect(recordCustomerPicture(file, [input], deps)).toHaveLength(1);
+    expect(
+      PictureFact.safeParse({ ...fact(file, 'urgency'), value: 'urgent', status: 'unknown' }).success,
+    ).toBe(false);
+  });
+
+  it('retains a presentation decision with exact picture version and evidence for subject access', () => {
+    const { file, turn } = openConversation({ text: 'My rental' }, deps);
+    recordCustomerPicture(file, [statement(turn.id, 'property', 'landlord', 'My rental')], deps);
+    const directives = recordPresentation(
+      file,
+      { purpose: 'reply', sourceTurnId: turn.id, key: 'run-1' },
+      deps,
+    );
+    expect(customerPictureAccess(file)?.presentations).toEqual([
+      expect.objectContaining({ pictureVersion: pictureOf(file).version, directives }),
+    ]);
+    expect(directives.evidenceIds).toEqual(fact(file, 'property').evidenceIds);
+    expect(directives).not.toHaveProperty('property');
+  });
+});
+
+it('accepts a customer yes to one attributed Ben suggestion, never silence or an ambiguous choice', () => {
+  const { file, turn } = openConversation(
+    { kind: 'call_transcript', channel: 'call', text: 'Ben: Shall we keep it short?\nCustomer: Yes please.' },
+    deps,
+  );
+  expect(recordCustomerPicture(file, [statement(turn.id, 'detail', 'concise', 'Yes please.')], deps)).toEqual(
+    [],
+  );
+  expect(presentationOf(file).detail).toBe('concise');
+  turn.body = 'Ben: Shall we keep it short or give more detail?\nCustomer: Yes please.';
+  recordCustomerPicture(file, [], deps);
+  // Attribution still holds, but an amended suggestion no longer proves a preference.
+  expect(
+    recordCustomerPicture(file, [statement(turn.id, 'detail', 'detailed', 'Yes please.')], deps),
+  ).toHaveLength(1);
+});
+
+it('requires a service verification for commercial references and never changes presentation from them', async () => {
+  const { recordVerifiedCommercialPicture } = await import('./customer-picture');
+  const { file } = openConversation({ text: 'A repair please' }, deps);
+  expect(
+    await recordVerifiedCommercialPicture(
+      file,
+      { value: 'verified_account', recordId: 'account:invented', recordVersion: 2 },
+      async () => false,
+      deps,
+    ),
+  ).toBe(false);
+  expect(fact(file, 'commercialFacts').value).toBeNull();
+  expect(
+    await recordVerifiedCommercialPicture(
+      file,
+      { value: 'verified_account', recordId: 'account:invented', recordVersion: 2 },
+      async (input) => input.caseId === file.id,
+      deps,
+    ),
+  ).toBe(true);
+  expect(fact(file, 'commercialFacts')).toMatchObject({
+    basis: 'verified_record',
+    status: 'confirmed',
+    sourceType: 'record',
+    speaker: 'service',
+  });
+  expect(presentationOf(file).leadWith).toBe('standard');
+});
+
+it('records explicit withdrawal as unknown without treating an omitted preference as false', () => {
+  const { file, turn } = openConversation({ text: 'I am comparing quotes' }, deps);
+  recordCustomerPicture(
+    file,
+    [statement(turn.id, 'priceSensitivity', 'explicitly_comparing', 'comparing quotes')],
+    deps,
+  );
+  recordCustomerPicture(file, [], deps);
+  expect(fact(file, 'priceSensitivity').status).toBe('confirmed');
+  const correction = customerSays(file, 'I am not comparing quotes now', {}, deps);
+  recordCustomerPicture(
+    file,
+    [
+      {
+        ...statement(correction.id, 'priceSensitivity', 'explicitly_comparing', 'not comparing quotes'),
+        operation: 'retract',
+      },
+    ],
+    deps,
+  );
+  expect(fact(file, 'priceSensitivity')).toMatchObject({
+    value: null,
+    status: 'unknown',
+    supersedes: expect.any(String),
+  });
+  expect(presentationOf(file).leadWith).toBe('standard');
+});

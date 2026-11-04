@@ -1,3 +1,4 @@
+import { SetPictureBody } from './customer-picture';
 /**
  * Thread takeover and release from the ops console (WP9, PRD 11, non-negotiable 7), Ben's mark
  * that a case is scoped (PRD 12), and his mark on the case's customer context reading.
@@ -168,6 +169,13 @@ export const OPS_THREAD_ROUTES = {
    * 404 when the job has no case, 409 `reading_moved_on` when the reading he marked is no longer
    * the current one, 409 `no_reading` before there is one.
    */
+  deskSetPicture: {
+    path: '/v1/desk/jobs/:jobId/context/picture',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: SetPictureBody,
+    response: CustomerContextView,
+  },
   deskMarkContext: {
     path: '/v1/desk/jobs/:jobId/context/mark',
     method: 'POST',

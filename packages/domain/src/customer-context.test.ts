@@ -46,9 +46,9 @@ describe("the design's cases, read from their evidence", () => {
   });
 
   it('list-of-four: four small jobs in the first message', () => {
-    expect(axes(read([signal('jobs_listed', 4, 1)]))).toEqual(['own_home', 'list']);
+    expect(axes(read([signal('jobs_listed', 4, 1)]))).toEqual(['unknown', 'list']);
     // Two jobs are not a list on their own.
-    expect(axes(read([signal('jobs_listed', 2, 1)]))).toEqual(['own_home', 'none']);
+    expect(axes(read([signal('jobs_listed', 2, 1)]))).toEqual(['unknown', 'none']);
   });
 
   it("urgent-and-landlord: the tenant's back door won't lock, needed this week", () => {
@@ -60,7 +60,7 @@ describe("the design's cases, read from their evidence", () => {
 
   it('comparer: two other quotes, and the best price asked for', () => {
     expect(axes(read([signal('says_comparing_quotes'), signal('asks_best_price')]))).toEqual([
-      'own_home',
+      'unknown',
       'price_focused',
     ]);
   });
@@ -83,12 +83,12 @@ describe("the design's cases, read from their evidence", () => {
       expect(protectedDetailIn(words), words).not.toBeNull();
     // With nothing kept, the reading is today's default, and reassurance is never inferred.
     const r = read([]);
-    expect(axes(r)).toEqual(['own_home', 'none']);
+    expect(axes(r)).toEqual(['unknown', 'none']);
     expect(r.property.decided).toBe(false);
   });
 
   it('asks-about-vetting: reassurance comes only from the question itself', () => {
-    expect(axes(read([signal('asks_about_vetting')]))).toEqual(['own_home', 'reassurance']);
+    expect(axes(read([signal('asks_about_vetting')]))).toEqual(['unknown', 'reassurance']);
     expect(
       CUSTOMER_CONTEXT_RULES.rules.filter((rule) => rule.value === 'reassurance').map((rule) => rule.kind),
     ).toEqual(['asks_about_vetting']);
@@ -97,12 +97,12 @@ describe("the design's cases, read from their evidence", () => {
   it('unsure-default: "fence panel down, how much" reads nothing', () => {
     // A single price ask is not a signal, so there is no evidence at all.
     const r = read([]);
-    expect(axes(r)).toEqual(['own_home', 'none']);
+    expect(axes(r)).toEqual(['unknown', 'none']);
     expect(contextBand(r.property.confidence)).toBe('low');
   });
 
   it('says-its-their-own: "it\'s my own flat actually" reads own home', () => {
-    expect(axes(read([signal('says_lets_property', true, HEDGED)]))).toEqual(['own_home', 'none']);
+    expect(axes(read([signal('says_lets_property', true, HEDGED)]))).toEqual(['unknown', 'none']);
     const r = read([signal('says_own_home')]);
     expect(axes(r)).toEqual(['own_home', 'none']);
     expect(r.property.decided).toBe(true);
@@ -131,9 +131,9 @@ describe('the rule', () => {
 
   it('reads a property only clear of the runner-up', () => {
     const r = read([signal('says_lets_property'), signal('says_own_home')]);
-    expect(r.property).toEqual({ value: 'own_home', confidence: expect.any(Number), decided: false });
+    expect(r.property).toEqual({ value: 'unknown', confidence: expect.any(Number), decided: false });
     // A tenant giving access alone points to a landlord and an agent alike.
-    expect(read([signal('says_tenant_will_give_access')]).property.value).toBe('own_home');
+    expect(read([signal('says_tenant_will_give_access')]).property.value).toBe('unknown');
   });
 
   it('picks one need, in the order urgent, list, hands-off, price, reassurance', () => {
@@ -163,7 +163,7 @@ describe('the rule', () => {
 
   it('ignores a signal no rule names and a boolean signal that is false', () => {
     expect(axes(read([signal('age_of_customer', 82, 1), signal('says_lets_property', false)]))).toEqual([
-      'own_home',
+      'unknown',
       'none',
     ]);
   });

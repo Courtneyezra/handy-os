@@ -607,6 +607,20 @@ export const EVENT_REGISTRY = {
    * evidence quotes stay in the case file's record, where erasure reaches them. In the shadow version
    * `presented` is always `default`.
    */
+  'case.picture_updated': {
+    subject: 'case_files',
+    version: 1,
+    payload: z.strictObject({ schemaVersion: z.literal(1), pictureVersion: z.number().int().positive() }),
+  },
+  'case.presentation_selected': {
+    subject: 'case_files',
+    version: 1,
+    payload: z.strictObject({
+      pictureVersion: z.number().int().nonnegative(),
+      receiptId: z.string(),
+      purpose: z.enum(['reply', 'quote']),
+    }),
+  },
   'case.context_read': {
     subject: 'case_files',
     version: 1,

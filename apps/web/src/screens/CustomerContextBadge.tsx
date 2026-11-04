@@ -18,6 +18,7 @@ import { LIVE_REFRESH_MS, refusalOf, usePost, useRoute } from '../api/hooks';
 import { Muted } from '../ui/chrome';
 
 const PROPERTY_WORDS: Record<ContextProperty, string> = {
+  unknown: 'Property not known',
   own_home: 'Own home',
   landlord: 'Landlord',
   managing_agent: 'Letting agent or manager',
@@ -72,7 +73,13 @@ export function CustomerContextBadge({ jobId }: { jobId: string }) {
     need: ContextNeed;
   } | null>(null);
   const reading = current.data?.reading;
-  if (!reading) return null;
+  if (!reading)
+    return current.data?.picture || current.data?.callChecklist?.length ? (
+      <div className="hs-stack" aria-label="Customer context">
+        <PictureDetails view={current.data ?? null} />
+        <CallPictureChecklist jobId={jobId} view={current.data ?? null} />
+      </div>
+    ) : null;
   const marked = current.data?.mark;
   const refused = mark.isError
     ? (REFUSED[refusalOf(mark.error) ?? ''] ?? 'That did not go through. Try again.')
@@ -81,7 +88,9 @@ export function CustomerContextBadge({ jobId }: { jobId: string }) {
     mark.mutate({ reading: reading.n, ...body }, { onSuccess: () => setDraft(null) });
   return (
     <div className="hs-stack" aria-label="Customer context">
-      <Muted>How we read them. Shown to nobody else, and it never changes the price.</Muted>
+      <Muted>Context for clear replies and quotes. It never changes the price.</Muted>
+      <PictureDetails view={current.data ?? null} />
+      <CallPictureChecklist jobId={jobId} view={current.data ?? null} />
       <div className="hs-row">
         <Chip tone={reading.propertyBand === 'high' ? 'a' : 's'}>{PROPERTY_WORDS[reading.property]}</Chip>
         {reading.need !== 'none' && (
@@ -168,6 +177,115 @@ export function CustomerContextBadge({ jobId }: { jobId: string }) {
         </div>
       )}
       {refused && <span role="alert">{refused}</span>}
+    </div>
+  );
+}
+
+function CallPictureChecklist({ jobId, view }: { jobId: string; view: CustomerContextView | null }) {
+  const save = usePost('deskSetPicture', { jobId }, ['deskJobContext']);
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  if (!view?.callChecklist?.length) return null;
+  return (
+    <details className="hs-stack">
+      <summary>Optional call checklist</summary>
+      <Muted>
+        Only gaps are shown. Capture what they tell you if it comes up naturally. Leave anything unknown. A
+        suggestion counts after the customer agrees.
+      </Muted>
+      {view.callChecklist.map((gap) => (
+        <div className="hs-stack" key={gap.dimension}>
+          <label>
+            {gap.prompt}
+            <select
+              className="hs-field"
+              aria-label={gap.prompt}
+              value={choices[gap.dimension] ?? 'unknown'}
+              onChange={(e) => setChoices({ ...choices, [gap.dimension]: e.target.value })}
+            >
+              {gap.options.map((value) => (
+                <option key={value} value={value}>
+                  {value.replaceAll('_', ' ')}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="hs-row">
+            <Button
+              size="sm"
+              block={false}
+              busy={save.isPending}
+              disabled={!choices[gap.dimension] || choices[gap.dimension] === 'unknown'}
+              onClick={() =>
+                save.mutate({
+                  pictureVersion: view.picture?.version ?? 0,
+                  dimension: gap.dimension,
+                  value: choices[gap.dimension],
+                  basis: 'staff_set',
+                })
+              }
+            >
+              Record customer fact
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              block={false}
+              busy={save.isPending}
+              disabled={!choices[gap.dimension] || choices[gap.dimension] === 'unknown'}
+              onClick={() =>
+                save.mutate({
+                  pictureVersion: view.picture?.version ?? 0,
+                  dimension: gap.dimension,
+                  value: choices[gap.dimension],
+                  basis: 'staff_suggested',
+                })
+              }
+            >
+              Suggestion only
+            </Button>
+          </div>
+        </div>
+      ))}
+      {save.isError && (
+        <span role="alert">The picture may have changed. Refresh and check before saving.</span>
+      )}
+    </details>
+  );
+}
+
+function PictureDetails({ view }: { view: CustomerContextView | null }) {
+  if (!view?.picture) return null;
+  const picture = view.picture;
+  const known = picture.facts.filter((f) => f.value !== null);
+  const latest = view.presentationHistory?.at(-1);
+  return (
+    <div className="hs-stack">
+      {known.length > 0 && (
+        <ul className="hs-tiny" aria-label="Customer facts">
+          {known.map((fact) => (
+            <li key={fact.id}>
+              {fact.dimension.replaceAll(/([a-z])([A-Z])/g, '$1 $2')}: {fact.value!.replaceAll('_', ' ')} (
+              {fact.basis === 'staff_suggested' ? 'suggestion, awaiting customer agreement' : fact.status})
+              {picture.evidence
+                .filter((e) => fact.evidenceIds.includes(e.id) && e.quote)
+                .map((e) => (
+                  <span key={e.id}> — “{e.quote}”</span>
+                ))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {view.presentation && (
+        <Muted>
+          Quote focus: {view.presentation.leadWith.replaceAll('_', ' ')}. Detail: {view.presentation.detail}.
+        </Muted>
+      )}
+      {latest && (
+        <Muted>
+          Latest {latest.purpose} used picture {latest.pictureVersion}
+          {latest.replyTurnId ? ' and was sent' : latest.quoteVersionId ? ' and was drafted' : ''}.
+        </Muted>
+      )}
     </div>
   );
 }

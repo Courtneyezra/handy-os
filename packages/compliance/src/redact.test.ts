@@ -16,3 +16,19 @@ it('erases lowercase free text in nested case-file fields while retaining struct
     extra: '[erased]',
   });
 });
+
+it('removes the entire customer picture, evidence history and presentation derivatives on erasure', () => {
+  const redacted = redactWords({
+    id: 'case-1',
+    context: {
+      picture: {
+        version: 4,
+        facts: [{ value: 'landlord' }],
+        history: [{ value: 'concise' }],
+        evidence: [{ quote: 'My rental' }],
+      },
+      presentations: [{ directives: { leadWith: 'scope_certainty' } }],
+    },
+  });
+  expect(redacted).toEqual({ id: 'case-1', context: null });
+});

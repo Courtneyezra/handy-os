@@ -482,9 +482,17 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       gaps: [],
       error: error instanceof Error ? error.message : String(error),
     }));
-  // The extraction pass reads the thread as the turn found it while the loop runs.
+  // Reuse the one extraction, validating presentation evidence before the first writer round.
   const startCategory = leadCase.brief.category;
   const extraction = extracting ? extract(leadCase) : null;
+  if (extraction && ctx.ports.readPresentation) {
+    const early = await extraction;
+    if (!early.error)
+      leadCase.presentation = await ctx.ports.readPresentation({
+        signals: early.context ?? [],
+        picture: early.picture ?? [],
+      });
+  }
   let drained = false;
   const drain = async () => {
     if (drained || !extraction) return null;
@@ -510,7 +518,8 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       calls.push(...read.calls);
     }
     // What the customer said about their situation goes to the case's customer context, not the brief.
-    if (!read.error && read.context) ctx.effects.push({ kind: 'context', signals: read.context });
+    if (!ctx.ports.readPresentation && !read.error && read.context)
+      ctx.effects.push({ kind: 'context', signals: read.context });
     if (read.args) {
       // A field the loop recorded this turn as one the customer cannot answer in our terms stands:
       // the pass reading their guess back in ("plasterboard I reckon") would only undo it and take
