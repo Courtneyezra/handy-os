@@ -22,6 +22,19 @@ proves the collector keeps the shape the runners read. Credential-bearing quote 
 segments are replaced with `:token` at the exporter boundary, including automatic HTTP spans;
 `src/http.test.ts` proves incoming requests export redacted URLs while ordinary paths stay unchanged.
 
+## Collector retention
+
+Collected spans retain the external OpenTelemetry trace ID and span/parent IDs, with complete
+input/output text inside `withTrace`. `TraceCollector` is bounded by default; `coverage` reports
+dropped spans and whether retention is complete. Synthetic journey inspectors use unbounded
+retention. See the [bench guide](../../tools/bench/README.md) for inspection and persistence.
+
+`since(seq)` returns only finished spans, ordered by their start sequence. `cursor` advances when
+a span starts, so polling only after that cursor can miss an earlier span that finishes later.
+Readers needing complete live evidence must refresh finished spans independently of state changes
+and deduplicate by span identity, as the conversation inspector does. Retention coverage does not
+mean all in-flight work has finished.
+
 ## Destinations
 
 Traces go to Railway's receiver and logs and metrics to Grafana Cloud or Axiom; which is

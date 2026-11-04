@@ -88,7 +88,7 @@ export interface SpanHandle {
 
 const NOOP: SpanHandle = { set() {} };
 
-/** The longest string a span keeps, so a system prompt or a transcript cannot make a trace unreadable. */
+/** Default traceValue string limit; collector input/output bypasses it to preserve complete evidence. */
 export const SPAN_TEXT_MAX = 12_000;
 
 /** The tracer every span here is started from. */

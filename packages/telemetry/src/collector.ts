@@ -119,11 +119,11 @@ export class TraceCollector {
       this.dropped += removed.length;
     }
   }
-  /** Every span that began after `seq`, in the order they began. */
+  /** Finished spans that began after `seq`, in start order; earlier in-flight spans are absent. */
   since(seq = 0): TraceSpan[] {
     return this.spans.filter((s) => s.seq > seq).sort((a, b) => a.seq - b.seq);
   }
-  /** The highest `seq` handed out, for a reader's next `since`. */
+  /** Highest start sequence; not a completion watermark for live polling. */
   get cursor(): number {
     return this.seq;
   }

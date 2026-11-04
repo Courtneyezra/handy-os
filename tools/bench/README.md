@@ -39,8 +39,8 @@ another running instance. `BENCH_ALLOWED_HOST` optionally allows a specific deve
 
 `BENCH_PERSIST=1` keeps the synthetic database, objects, chat, complete trace history and inspection
 checkpoints under ignored `eval-results/bench-data`. Give each bench its own `BENCH_DATA_DIR`.
-The normal collector remains bounded and reports dropped spans; conversation inspectors opt into
-full retention. Older persisted sessions that predate trace persistence cannot recover old spans.
+See [collector retention](../../packages/telemetry/README.md#collector-retention) for coverage limits.
+Older persisted sessions that predate trace persistence cannot recover old spans.
 Keep exports before discarding the local data directory.
 
 `pnpm test` runs `journeys.test.ts`: each curated case plays the production path with scripted models,
@@ -48,9 +48,8 @@ then checks messages, execution lineage, decision reasons, context, quotes, call
 The existing CI harness also retains golden `report.json`, both call ledgers and sweep persona JSON,
 including their inspection evidence, as artifacts. CI makes no live call for these journeys.
 
-Ben's conversation panel has a compact **Why the desk chose this** view. It reads the stored decision
-log, context reading and selected business price factors through the existing permission-checked
-thread route. It exposes no model prompt or tool input. It also works for real conversations.
+For real conversations, use Ben's compact
+[conversation explanation view](../../apps/web/README.md#conversation-explanations).
 
 ## Source classification
 
