@@ -1,3 +1,4 @@
+import { CommercialScopeError } from '@handy-os/quoting';
 /**
  * The customer's choice on the quote page, in order (PRD requirements 20 and 21):
  *
@@ -253,6 +254,7 @@ export async function chargeFor(
   try {
     return await choices.charge(scope, version, { accepted, tier, day });
   } catch (error) {
+    if (error instanceof CommercialScopeError) throw new ChoiceRefused('scope_requote_needed');
     if (error instanceof TierUnavailableError) throw new ChoiceRefused('tier_unavailable');
     // A banded Pick a Day day the version holds no band for: the day is no longer on offer.
     if (error instanceof DayUnpricedError) throw new ChoiceRefused('slot_unavailable');
@@ -550,6 +552,7 @@ export async function recordAnswers(
   try {
     await choices.answerLines(scope, input);
   } catch (error) {
+    if (error instanceof CommercialScopeError) throw new ChoiceRefused('scope_requote_needed');
     if (error instanceof LinesFixedError) throw new ChoiceRefused('lines_fixed');
     throw error;
   }

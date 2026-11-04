@@ -1,3 +1,4 @@
+import { assertCommercialSelection } from '@handy-os/quoting';
 /**
  * What the customer chooses on the quote page, and where each choice is kept: the seam between the
  * page (WP7) and the quote's own records (WP5).
@@ -195,6 +196,7 @@ export const recordedQuoteChoices: QuoteChoices = {
       })),
     })),
   charge: async (scope, version, { accepted, tier, day }) => {
+    assertCommercialSelection(version, accepted);
     const kept = keptLines(version, accepted);
     const added = pricedLinesOfQuote(kept.filter(isServiceOptionLine));
     const work = kept.filter((line) => !isServiceOptionLine(line));

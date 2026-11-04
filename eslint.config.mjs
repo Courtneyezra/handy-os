@@ -44,9 +44,8 @@ const ONE_LEDGER = {
     'Money moves only as postings written by postEntry (@handy-os/money). Call it instead of inserting into the ledger.',
 };
 
-// The customer context never reaches a price (the segmentation design, §6.1; the captain retired
-// segment pricing on 28 Oct 2026): nothing that drafts, prices or offers a quote imports the reading,
-// its rules, its vocabulary or the block on the case file. The price-parity tests prove the rest.
+// Pricing accepts only the typed commercial projection of confirmed operational facts (4 Nov 2026).
+// Raw readings, presentation bands and proxy-bearing signals stay outside the pricing boundary.
 const PRICE_SIDE = [
   'packages/quoting/src/**/*.ts',
   'apps/worker/src/quote-*.ts',
@@ -84,17 +83,17 @@ const CUSTOMER_CONTEXT_NAMES = [
   'customerContextView',
   'markCustomerContext',
 ];
-const NO_CUSTOMER_CONTEXT_ON_PRICE = {
+const ONLY_COMMERCIAL_PROJECTION_ON_PRICE = {
   paths: ['@handy-os/contracts', '@handy-os/domain', '@handy-os/desk'].map((name) => ({
     name,
     importNames: CUSTOMER_CONTEXT_NAMES,
     message:
-      'The customer context never reaches a price: nothing that drafts, prices or offers a quote reads the reading (the segmentation design, §6.1).',
+      'Pricing accepts only the typed commercial projection; raw customer context and protected/proxy signals are forbidden.',
   })),
   patterns: [
     {
       group: ['**/customer-context', '**/customer-context.ts', '**/context-marks', '**/context-marks.ts'],
-      message: 'The customer context never reaches a price (the segmentation design, §6.1).',
+      message: 'Pricing accepts only the typed commercial projection, never raw customer context.',
     },
   ],
 };
@@ -182,7 +181,7 @@ export default tseslint.config(
   {
     files: PRICE_SIDE,
     ignores: ['**/*.test.ts'],
-    rules: { 'no-restricted-imports': ['error', NO_CUSTOMER_CONTEXT_ON_PRICE] },
+    rules: { 'no-restricted-imports': ['error', ONLY_COMMERCIAL_PROJECTION_ON_PRICE] },
   },
   {
     files: ['**/*.mjs'],

@@ -52,6 +52,9 @@ export const EXCEPTION_KINDS = [
 ] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
 
+/** Business notices visible at the desk that do not hold completion or invoicing. */
+export const INFORMATIONAL_EXCEPTION_REASONS = ['commercial_acceptance_pullback'] as const;
+
 /**
  * Why a job is unassigned: everyone offered it said no or did not answer, there was nobody to offer it
  * to, or its offers ran out of time unanswered as many times as the business allows.
@@ -313,6 +316,16 @@ export const EXCEPTION_CONTEXT = {
         netSalesPence: pence.optional(),
         variableCostsPence: pence.optional(),
         contributionPence: z.number().int().optional(),
+      })
+      .optional(),
+    commercialPullback: z
+      .strictObject({
+        factor: z.enum(['bundle', 'portfolio', 'demand', 'date_product']),
+        scaleBps: z.number().int().min(0).max(10000),
+        treatmentViewed: z.number().int().nonnegative(),
+        treatmentPaid: z.number().int().nonnegative(),
+        controlViewed: z.number().int().nonnegative(),
+        controlPaid: z.number().int().nonnegative(),
       })
       .optional(),
     recovery: CommunicationRecovery.optional(),

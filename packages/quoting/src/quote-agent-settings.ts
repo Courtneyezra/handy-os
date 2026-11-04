@@ -31,6 +31,8 @@ import {
   PRICE_FACTOR_NAMES,
   type FlexConfig,
   type PriceCard,
+  COMMERCIAL_FACTORS,
+  DEFAULT_COMMERCIAL_POLICY,
   type PriceFactorInputs,
   type PriceFactorsConfig,
   type RateCard,
@@ -217,8 +219,87 @@ export const DEFAULT_SERVICE_OPTIONS: ServiceOptionsConfig = {
   },
 };
 
+const factorFlags = z.strictObject({
+  bundle: z.boolean(),
+  portfolio: z.boolean(),
+  demand: z.boolean(),
+  date_product: z.boolean(),
+});
+const factorScales = z.strictObject({ bundle: bps, portfolio: bps, demand: bps, date_product: bps });
+export const CommercialPolicySchema = z.strictObject({
+  enabled: z.boolean(),
+  version: z.literal(1),
+  startedAt: z.iso.datetime().nullable(),
+  promotedAt: z.iso.datetime().nullable(),
+  stretchAfterDays: z.number().int().min(14).max(28),
+  minTreatmentViews: z.number().int().min(100),
+  minControlViews: z.number().int().min(20),
+  observationDays: z.number().int().min(7).max(28),
+  holdoutBps: z.number().int().min(100).max(2000),
+  assignmentSalt: z.string().regex(/^[a-z0-9_-]{1,80}$/),
+  factors: factorFlags,
+  scalesBps: factorScales,
+  measuredSince: z.partialRecord(z.enum(COMMERCIAL_FACTORS), z.iso.datetime()),
+  priorityBps: z.number().int().min(2500).max(3000),
+  weekendPence: z.number().int().min(0).max(4000),
+  eveningPence: z.number().int().min(0).max(4000),
+});
+const AcceptanceSampleSchema = z
+  .strictObject({ viewed: pence, paid: pence })
+  .refine((s) => s.paid <= s.viewed);
+export const CommercialSnapshotSchema = z.strictObject({
+  version: z.literal(1),
+  profile: z.enum(['initial', 'stretch']),
+  cohort: z.enum(['standard', 'treatment']),
+  capturedAt: z.iso.datetime(),
+  projection: z.strictObject({
+    bundle: z
+      .strictObject({
+        evidenceId: z.uuid(),
+        lineKeys: z.array(z.string().min(1).max(80)).min(2),
+        visitCount: z.literal(1),
+      })
+      .nullable(),
+    portfolio: z.strictObject({ evidenceId: z.uuid() }).nullable(),
+  }),
+  demand: z
+    .strictObject({
+      utilisationBps: bps.nullable(),
+      availableMinutes: pence,
+      bookedMinutes: pence,
+      offeredDays: pence,
+      quality: z.enum(['confirmed', 'unknown']),
+      from: z.iso.date(),
+      days: z.number().int().min(1).max(92),
+      measuredAt: z.iso.datetime(),
+    })
+    .nullable(),
+  comparison: z.strictObject({
+    treatment: AcceptanceSampleSchema,
+    control: AcceptanceSampleSchema,
+    maturedDays: pence,
+  }),
+  envelopeScaleBps: bps.optional(),
+  neutralDateConfig: FlexConfigSchema.optional(),
+  serviceOptions: z
+    .array(
+      z.strictObject({
+        option: z.enum(SERVICE_OPTIONS),
+        label: z.string(),
+        summary: z.string(),
+        fixedPence: pence,
+        percentBps: bps,
+        minutes: pence,
+      }),
+    )
+    .max(SERVICE_OPTIONS.length)
+    .optional(),
+  fallbackReason: z.literal('combined_envelope').optional(),
+});
+
 /** Each rule's own figures; `enabled` and `version` on every one. Unknown keys are refused. */
 const FACTOR_SCHEMAS = {
+  commercial: CommercialPolicySchema,
   category_floor: z.strictObject({ enabled: z.boolean(), version }),
   minimum_margin: z.strictObject({ enabled: z.boolean(), version, pencePerHour: pence }),
   job_context: z.strictObject({
@@ -275,7 +356,10 @@ const FACTOR_SCHEMAS = {
 
 /** The whole configuration, as a version records it. */
 export const PriceFactorsConfigSchema = z
-  .strictObject(FACTOR_SCHEMAS)
+  .strictObject({ ...FACTOR_SCHEMAS, commercial: CommercialPolicySchema.default(DEFAULT_COMMERCIAL_POLICY) })
+  .refine((c) => !c.commercial.enabled || (!c.job_context.enabled && !c.returning_cap.enabled), {
+    message: 'commercial pricing uses confirmed facts; legacy account and spend hooks must be off',
+  })
   .refine((c) => c.tier_capacity.lowUtilisationBps <= c.tier_capacity.highUtilisationBps, {
     message: 'the tier capacity low mark is under its high mark',
   })
@@ -312,6 +396,7 @@ export const PriceFactorsSettingSchema = z
 
 /** The inputs a version records for its rules, so an edit prices under the same conditions. */
 export const PriceFactorInputsSchema: z.ZodType<PriceFactorInputs> = z.strictObject({
+  commercial: CommercialSnapshotSchema.optional(),
   area: z.string().min(1).max(40).nullable(),
   visitCount: z.number().int().min(1).max(20),
   travelDistanceMiles: z.number().min(0).nullable(),
@@ -468,6 +553,21 @@ export async function setQuotingSetting<K extends QuotingSettingKey>(
   by: Actor,
   reason?: string | null,
 ): Promise<{ changed: boolean }> {
+  if (key === 'quoting.price_factors') {
+    await scope.tx
+      .select({ id: settings.id })
+      .from(settings)
+      .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, key)))
+      .for('update');
+    const prior = (await loadPriceFactors(scope)).commercial;
+    if (prior?.startedAt) {
+      const requested = value as Record<string, unknown>;
+      value = {
+        ...requested,
+        commercial: { ...prior, ...((requested.commercial as object) ?? {}) },
+      } as Value<K>;
+    }
+  }
   const parsed = QUOTING_SETTINGS[key].safeParse(value);
   if (!parsed.success)
     throw new QuotingSettingError(key, parsed.error.issues.map((i) => i.message).join('; '));
@@ -479,6 +579,26 @@ export async function setQuotingSetting<K extends QuotingSettingKey>(
       key,
       "the materials markup is the business's one markup: set pricing.materials_margin_percent",
     );
+  if (key === 'quoting.price_factors') {
+    const prior = (await loadPriceFactors(scope)).commercial;
+    const next = (parsed.data as PriceFactorsConfig).commercial;
+    if (next?.promotedAt !== (prior?.promotedAt ?? null) && by !== 'system:commercial-monitor')
+      throw new QuotingSettingError(key, 'stretch promotion is decided by the acceptance monitor');
+    if (next?.enabled && !next.startedAt)
+      throw new QuotingSettingError(key, 'commercial launch needs an explicit startedAt');
+    if (
+      prior?.startedAt &&
+      next &&
+      (prior.assignmentSalt !== next.assignmentSalt ||
+        prior.holdoutBps !== next.holdoutBps ||
+        prior.startedAt !== next.startedAt ||
+        prior.observationDays !== next.observationDays)
+    )
+      throw new QuotingSettingError(
+        key,
+        'an exposed experiment keeps its assignment, launch date and acceptance denominator',
+      );
+  }
   // The row keeps what was asked for, so the file's note and the tier order survive a round trip.
   const { changed } = await writeSetting(scope, { key, value, by, reason });
   return { changed };

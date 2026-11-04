@@ -1,0 +1,81 @@
+{
+  "id": "quote-verified-portfolio-initial",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-11-04",
+  "category": "door_repair",
+  "notes": "Invented initial-profile commercial proof: a confirmed portfolio discount of 5% of labour; production remains default-off. No protected traits or inferred signals.",
+  "brief": {
+    "category": "door_repair",
+    "job_type": "replace rear door lever handle",
+    "door_type": "upvc",
+    "handle_type": "lever"
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Replace back door lever handle",
+        "hours": 1,
+        "materials": ["lever handle pair"],
+        "price_pence": 6345,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 1,
+        "category": "carpentry"
+      }
+    ],
+    "total_pence": 6345,
+    "total_tolerance": 0.1,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": ["sku:door-handle-lever"]
+  },
+  "price_factors": {
+    "config": {
+      "category_floor": {
+        "enabled": false
+      },
+      "commercial": {
+        "enabled": true,
+        "startedAt": "2026-11-01T00:00:00Z"
+      }
+    },
+    "inputs": {
+      "area": null,
+      "visitCount": 1,
+      "travelDistanceMiles": null,
+      "materialCollection": false,
+      "returning": null,
+      "diary": null,
+      "jobContext": null,
+      "commercial": {
+        "version": 1,
+        "profile": "initial",
+        "cohort": "treatment",
+        "capturedAt": "2026-11-04T09:00:00Z",
+        "projection": {
+          "bundle": null,
+          "portfolio": {
+            "evidenceId": "00000000-0000-4000-8000-000000000001"
+          }
+        },
+        "demand": null,
+        "comparison": {
+          "treatment": {
+            "viewed": 0,
+            "paid": 0
+          },
+          "control": {
+            "viewed": 0,
+            "paid": 0
+          },
+          "maturedDays": 0
+        }
+      }
+    }
+  }
+}

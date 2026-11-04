@@ -431,6 +431,28 @@ async function extraWorkOnPage(
  * answer, and once paid, what they were charged (`charged`), the tier's discount included. The
  * tiers are offered only while the quote is open (`dates` given).
  */
+/** Display only the typed public projection, never evidence, cohort or internal policy inputs. */
+function adjustmentsOnPage(version: QuoteVersionView, accepted: readonly string[]) {
+  const pricing = version.pricing as {
+    factors?: { name?: string; label?: string; perLinePence?: number[] }[];
+  };
+  const labels: Record<string, string> = {
+    commercial_bundle: 'Several jobs in one visit',
+    commercial_portfolio: 'Portfolio discount',
+    commercial_demand: 'Busy week',
+    commercial_limit: 'Combined adjustment limit',
+  };
+  return (pricing.factors ?? []).flatMap((factor) => {
+    if (!factor.name || !labels[factor.name] || !factor.label || !Array.isArray(factor.perLinePence))
+      return [];
+    const pence = version.lines.reduce(
+      (sum, line, index) => sum + (accepted.includes(line.lineKey) ? (factor.perLinePence![index] ?? 0) : 0),
+      0,
+    );
+    return pence ? [{ label: labels[factor.name]!, pence, reason: factor.label }] : [];
+  });
+}
+
 async function quoteOnPage(
   scope: BusinessScope,
   version: QuoteVersionView,
@@ -461,6 +483,7 @@ async function quoteOnPage(
   const kept = version.lines.filter((line) => accepted.includes(line.lineKey));
   return {
     versionId: version.id,
+    adjustments: adjustmentsOnPage(version, accepted),
     explanation: words(choices.explanationOf(version)),
     answerable: answerable && !options.charged,
     dateTiers: options.dates

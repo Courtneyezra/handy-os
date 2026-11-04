@@ -632,3 +632,58 @@ configuration returns `false` without sending or undoing approval. Within the Wh
 link goes as free text; outside it the outbound gate resolves the approved `quote_ready_link` template.
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.
+
+### Confirmed commercial pricing (off by default)
+
+`quoting.price_factors.commercial` enables the version-1 commercial policy. Production defaults to
+`enabled: false`; the invented `quote-verified-portfolio-initial` eval fixture explicitly enables the
+initial profile. Enabling needs an explicit `startedAt`. The original launch tariff and old replay
+bases retain their arithmetic when the switch is off.
+
+Only `confirmCommercialFact` can project bundle/portfolio eligibility. It checks the staff member's
+`approvals.decide` capability and records a business/job/customer-scoped confirmation event. This
+verifies a fact, rather than approving a non-standard price. Neither inferred customer context nor
+protected traits/proxies are price inputs. A bundle names at least two scope lines on one visit;
+changing those lines needs a replacement quote, rather than retaining a vanished bundle discount.
+An individual portfolio discount is 5% of eligible labour, capped at £20. The matching one-visit
+bundle discount uses the same limit. These are alternative eligibility reasons for one customer-type discount, sharing the segment
+ceiling of 5%/£20. When both apply, the larger enabled discount is used once (bundle wins a tie).
+
+Demand uses the resolver's confirmed booked minutes divided by its published available minutes
+for the next 14 complete UK dates, including fully booked days. Temporary checkout holds are excluded.
+No vouched capacity, inconsistent counts or stale measurements mean no demand premium. Initial busy
+pricing is +5% at 85% utilisation, capped at £20. Stretch steps to +10% at 90% and +15% at 95%, capped
+at £45. Baseline labour is after deterministic card/category/time-block rules, before commercial
+movements. Materials and the agreed handyman pay are unchanged.
+
+Service-option rules are frozen with the commercial snapshot; percentage extras consume the same
+combined envelope, with exact rounding for every offered option.
+
+The default 5% standard-price holdout is a stable hash of business/customer identity and an immutable
+experiment salt. Fresh snapshots start at the initial profile. After 21 days (configurable from 14
+to 28), at least 100 eligible treatment views and 20 eligible control views with paid observations in both arms permit
+stretch. The metric is paid offers within seven days per first viewed quote, comparing the latest 28 days
+of equally matured first exposures. Renewed versions never count the same quote twice. Maturation is equal
+in both arms, one observation per quote, and 14 days of matured exposure coverage in each arm.
+A late burst of views cannot substitute for observed weeks. Quotes with no commercial movement
+eligibility do not supply promotion evidence. Counts and uncertainty can be replayed from the frozen
+comparison. `monitorCommercialPricing` runs before fresh drafts and can be called by a daily worker
+pass. A relative acceptance decline of at least 10% halves only the affected factor and raises an
+informational desk card. A fresh observation window is required for another pullback. Promotion and
+factor scales are written through the settings writer and its history, with the notice in the same
+transaction. Each of bundle, portfolio, demand and date-product changes has a kill switch.
+
+Stretch offers Priority at the configured 25–30% (default 25%), £25–£90; Flex/Relax at −5%/−10% when
+busy; ordinary −10%/−15% and quiet −15%/−20% remain. Pick a Day's far route band grows to £40 and an
+actually offered weekend may add the configured service premium (default £10). Evening premium
+configuration is reserved for a future diary service; it does not manufacture evening availability.
+The proposer reduces coefficients before advertising, so every exact rounded date outcome fits
+−5%/+10%, £30 initially, or −5%/+20%, £60 at stretch, against the neutral same-scope/date comparator.
+Route/service changes also consume this envelope. The actual percentage and pence are displayed,
+including a combined-limit line if needed; no larger discount is advertised and silently reduced.
+
+The draft freezes policy, facts, diary quality/denominator, cohort, coefficients and the neutral date
+configuration in `pricing.factorBasis`. The price record explains every movement and replays it.
+Edits reuse that basis; route refreshes preserve stored prices; page visits never resample. The
+customer receives only `{label, pence, reason}` adjustment lines. These bounds supplement the final
+contribution validator; they do not replace its £20 AND 20% check.

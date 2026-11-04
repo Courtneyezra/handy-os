@@ -68,6 +68,8 @@ export interface CapacityQuery {
   days: number;
   /** A place in the diary to read past: what the days could take if it were not there. */
   ignoreBookingId?: string;
+  /** Pricing demand counts confirmed bookings, excluding temporary checkout holds. */
+  bookedOnly?: boolean;
 }
 
 /**
@@ -76,7 +78,13 @@ export interface CapacityQuery {
  */
 export async function takenMinutes(
   scope: BusinessScope,
-  query: { contractorPartyId: string; from: string; to: string; ignoreBookingId?: string },
+  query: {
+    contractorPartyId: string;
+    from: string;
+    to: string;
+    ignoreBookingId?: string;
+    bookedOnly?: boolean;
+  },
   now: Date,
 ): Promise<Map<string, Record<HalfDay, number>>> {
   const rows = await scope.tx
@@ -88,10 +96,12 @@ export async function takenMinutes(
         eq(bookings.contractorPartyId, query.contractorPartyId),
         lte(bookings.firstDay, query.to),
         gte(bookings.lastDay, query.from),
-        or(
-          eq(bookings.status, 'confirmed'),
-          and(eq(bookings.status, 'held'), gt(bookings.holdExpiresAt, now)),
-        ),
+        query.bookedOnly
+          ? eq(bookings.status, 'confirmed')
+          : or(
+              eq(bookings.status, 'confirmed'),
+              and(eq(bookings.status, 'held'), gt(bookings.holdExpiresAt, now)),
+            ),
         ...(query.ignoreBookingId
           ? [
               ne(bookings.id, query.ignoreBookingId),
@@ -168,7 +178,7 @@ export async function capacityOverDays(
 
   const taken = await takenMinutes(
     scope,
-    { contractorPartyId, from, to, ignoreBookingId: query.ignoreBookingId },
+    { contractorPartyId, from, to, ignoreBookingId: query.ignoreBookingId, bookedOnly: query.bookedOnly },
     now,
   );
 

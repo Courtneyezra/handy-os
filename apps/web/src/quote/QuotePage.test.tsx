@@ -1186,3 +1186,14 @@ it.each([false, true])('uses the active pay-in-full checkout on reopen or refetc
   expect(price).not.toHaveTextContent('to reserve today');
   expect(price).not.toHaveTextContent('£191.94');
 });
+
+it('shows the frozen commercial movement with its amount and plain reason', async () => {
+  renderQuote([
+    view({
+      quote: { ...OPEN.quote!, adjustments: [{ label: 'Busy week', pence: 600, reason: 'Busy week +5%' }] },
+    }),
+  ]);
+  const list = await screen.findByRole('list', { name: 'Price adjustments' });
+  expect(list).toHaveTextContent('Busy week +5%');
+  expect(list).toHaveTextContent('+£6');
+});

@@ -12,20 +12,23 @@
  *   job context   the account and contract the caller names, when the account hook is on
  *   visits, travel and collection   from the caller, which measured them
  *
- * Nothing here is about who the customer is: no age, sex, circumstance, property type or segment, and
- * nothing the customer wrote. The timeframe they gave moves the diary, never the price.
+ * Only the typed commercial projection of confirmed operational facts reaches commercial pricing.
+ * No demographic context, inferred segment, proxy or customer-authored text reaches this boundary.
  */
 import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   areaOf,
+  type DemandMeasurement,
+  type CommercialComparison,
   type JobAccountType,
   type PriceCard,
   type PriceFactorInputs,
   type PriceFactorsConfig,
 } from '@handy-os/domain';
-import { capacityOverDays } from '@handy-os/scheduling';
+import { addDays, ukDay, capacityOverDays } from '@handy-os/scheduling';
 import { and, eq, inArray, ne } from 'drizzle-orm';
+import { commercialCohort, commercialProjectionFor, snapshotProfile } from './commercial-policy';
 
 const { jobs, properties, quotes, quoteVersions } = schema;
 
@@ -45,15 +48,6 @@ const PRICED_STAGES = ['accepted', 'scheduled', 'in_progress', 'verifying', 'don
 
 /** How far ahead the tier-capacity hook reads the diary. */
 export const DIARY_HORIZON_DAYS = 14;
-/** A day with no published hours counts as this much capacity. */
-const NOMINAL_DAY_MINUTES = 8 * 60;
-
-const isoDay = (d: Date) => d.toISOString().slice(0, 10);
-const minutesOf = (time: string | null | undefined) => {
-  const m = /^(\d{2}):(\d{2})/.exec(time ?? '');
-  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
-};
-
 async function returningOf(
   scope: BusinessScope,
   job: { id: string; customerPartyId: string },
@@ -85,29 +79,42 @@ async function returningOf(
 }
 
 /** The handyman's booked share of his offered hours over the coming fortnight, in basis points. */
-async function utilisationOf(
+export async function demandMeasurementFor(
   scope: BusinessScope,
   handyman: string | null,
   now: Date,
-): Promise<number | null> {
+): Promise<DemandMeasurement | null> {
   if (!handyman || !isUuid(handyman)) return null;
+  const from = addDays(ukDay(now), 1);
   const days = await capacityOverDays(
     scope,
-    { contractorPartyId: handyman, from: isoDay(now), days: DIARY_HORIZON_DAYS },
+    {
+      contractorPartyId: handyman,
+      from,
+      days: DIARY_HORIZON_DAYS,
+      bookedOnly: true,
+    },
     now,
   );
-  let capacity = 0;
-  let free = 0;
+  let availableMinutes = 0;
+  let bookedMinutes = 0;
+  let offeredDays = 0;
   for (const day of days) {
-    if (!day.offered) continue;
-    const start = minutesOf(day.window?.startTime);
-    const end = minutesOf(day.window?.endTime);
-    capacity += start != null && end != null && end > start ? end - start : NOMINAL_DAY_MINUTES;
-    free += day.freeMinutes.am + day.freeMinutes.pm;
+    // The resolver's denominator survives a full diary. No invented nominal working hours.
+    availableMinutes += day.availableMinutes ?? 0;
+    bookedMinutes += day.bookedMinutes ?? 0;
+    if ((day.availableMinutes ?? 0) > 0) offeredDays++;
   }
-  return capacity > 0
-    ? Math.min(10_000, Math.max(0, Math.round(((capacity - free) / capacity) * 10_000)))
-    : null;
+  return {
+    utilisationBps: availableMinutes > 0 ? Math.round((bookedMinutes * 10000) / availableMinutes) : null,
+    availableMinutes,
+    bookedMinutes,
+    offeredDays,
+    quality: availableMinutes > 0 ? 'confirmed' : 'unknown',
+    from,
+    days: DIARY_HORIZON_DAYS,
+    measuredAt: now.toISOString(),
+  };
 }
 
 async function postcodeOf(scope: BusinessScope, propertyId: string | null): Promise<string | null> {
@@ -124,14 +131,39 @@ export async function priceFactorInputsFor(
   args: {
     card: PriceCard;
     config: PriceFactorsConfig;
-    job: { id: string; customerPartyId: string; propertyId: string | null };
+    job: { id: string; customerPartyId: string; propertyId: string | null; scopeVersion?: number };
+    lineKeys?: readonly string[];
     handyman: string | null;
     context?: PricingContext;
     now: Date;
+    comparison?: CommercialComparison;
   },
 ): Promise<PriceFactorInputs> {
   const { card, config, job, context } = args;
+  const policy = config.commercial;
+  const demand =
+    config.tier_capacity.enabled || policy?.enabled
+      ? await demandMeasurementFor(scope, args.handyman, args.now)
+      : null;
+  const comparison = args.comparison ?? {
+    treatment: { viewed: 0, paid: 0 },
+    control: { viewed: 0, paid: 0 },
+    maturedDays: 0,
+  };
   return {
+    ...(policy?.enabled
+      ? {
+          commercial: {
+            version: 1 as const,
+            profile: snapshotProfile(policy, comparison, args.now),
+            cohort: commercialCohort(scope.businessId, job.customerPartyId, policy),
+            capturedAt: args.now.toISOString(),
+            projection: await commercialProjectionFor(scope, job, args.lineKeys),
+            demand,
+            comparison,
+          },
+        }
+      : {}),
     // Only the area's name is kept: never the postcode itself.
     area: card.areas.enabled ? areaOf(card, await postcodeOf(scope, job.propertyId)) : null,
     visitCount: Math.max(1, Math.round(context?.visitCount ?? 1)),
@@ -141,9 +173,7 @@ export async function priceFactorInputsFor(
         : null,
     materialCollection: context?.materialCollection ?? false,
     returning: config.returning_cap.enabled ? await returningOf(scope, job) : null,
-    diary: config.tier_capacity.enabled
-      ? { utilisationBps: await utilisationOf(scope, args.handyman, args.now) }
-      : null,
+    diary: config.tier_capacity.enabled ? { utilisationBps: demand?.utilisationBps ?? null } : null,
     jobContext: config.job_context.enabled
       ? { accountType: context?.accountType ?? null, underContract: context?.underContract ?? false }
       : null,

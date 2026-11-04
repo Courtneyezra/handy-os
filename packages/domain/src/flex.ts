@@ -62,6 +62,9 @@ export interface FlexTierRule {
  * Set by route cost alone: the same for everyone, never moved by demand or by who the customer is.
  */
 export interface RouteBands {
+  /** Charged only on an offered weekend/evening service, frozen with the date. */
+  weekendPence?: number;
+  eveningPence?: number;
   /** A day he works where the job adds at most this much driving is nearby, at `nearbyPence`. */
   nearbyMaxAddedMinutes: number;
   nearbyPence: number;

@@ -1212,6 +1212,17 @@ export const EVENT_REGISTRY = {
       skipped: z.number().int().min(0),
     }),
   },
+  'pricing.fact_confirmed': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({
+      customerPartyId: id,
+      fact: z.enum(['bundle', 'portfolio']),
+      lineCount: z.number().int().min(0).max(100),
+      scopeVersion: z.number().int().nonnegative(),
+      visitCount: z.literal(1).optional(),
+    }),
+  },
   'quote.opened': { subject: 'quotes', version: 1, payload: z.strictObject({ jobId: id }) },
   'quote.version_drafted': {
     subject: 'quote_versions',

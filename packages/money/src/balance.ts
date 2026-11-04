@@ -21,6 +21,7 @@ import { serviceAddressOf, transitionJobStage } from '@handy-os/desk';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   INVOICE_REMINDER_STEPS,
+  INFORMATIONAL_EXCEPTION_REASONS,
   invoicePdfPath,
   systemActor,
   type Actor,
@@ -40,7 +41,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
-import { and, asc, eq, isNotNull, isNull, ne, like } from 'drizzle-orm';
+import { notInArray, and, asc, eq, isNotNull, isNull, ne, like } from 'drizzle-orm';
 import { balanceInvoice, type BalanceInvoiceView } from './balance-view';
 import { addDays, formatDate, ukDate } from './dates';
 import {
@@ -416,6 +417,7 @@ async function completableInvoice(scope: BusinessScope, jobId: string) {
       and(
         eq(schema.exceptions.businessId, scope.businessId),
         eq(schema.exceptions.jobId, job.id),
+        notInArray(schema.exceptions.reason, [...INFORMATIONAL_EXCEPTION_REASONS]),
         isNull(schema.exceptions.resolvedAt),
       ),
     )

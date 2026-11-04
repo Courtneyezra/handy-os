@@ -1,7 +1,6 @@
 /**
- * The priced service options (the pricing-strategy calls of 22 Oct 2026, all (a)): segments are
- * retired from pricing for good, and what EVE tried to guess, that different customers value
- * different things, is sold to anyone who wants it. A photo report, tenant liaison and access, a
+ * The priced service options remain available to anyone who chooses them. Confirmed commercial
+ * adjustments are separate from these published option rules. A photo report, tenant liaison and access, a
  * guaranteed two-hour arrival window, key collection.
  *
  * Each one's price is the business's setting (`quoting.service_options`): a fixed amount, plus a
@@ -18,7 +17,11 @@
 import { SERVICE_OPTIONS, type ServiceOption } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
 import { serviceOptionPence, type ChosenServiceOption } from '@handy-os/domain';
-import { loadServiceOptionsConfig, type ServiceOptionsConfig } from './quote-agent-settings';
+import {
+  CommercialSnapshotSchema,
+  loadServiceOptionsConfig,
+  type ServiceOptionsConfig,
+} from './quote-agent-settings';
 import type { QuoteLineView, QuoteVersionView } from './quotes';
 import { settingsVersionOf } from './rate-card-pricing';
 
@@ -98,12 +101,24 @@ export async function serviceOptionsOffered(
 ): Promise<ServiceOptionOffered[]> {
   if (version.status !== 'approved' || !pricedAtPriceCard(version)) return [];
   if (version.lines.some(isServiceOptionLine)) return [];
+  const frozen = CommercialSnapshotSchema.safeParse(
+    (version.pricing as { factorBasis?: { inputs?: { commercial?: unknown } } }).factorBasis?.inputs
+      ?.commercial,
+  );
+  if (frozen.success && frozen.data.serviceOptions) return frozen.data.serviceOptions;
   return enabledOf(await loadServiceOptionsConfig(scope));
 }
 
 /** The settings version the options were priced at, for the price record. */
-export async function serviceOptionsSettingsVersion(scope: BusinessScope): Promise<string> {
-  return `service_option:${settingsVersionOf(await loadServiceOptionsConfig(scope))}`;
+export async function serviceOptionsSettingsVersion(
+  scope: BusinessScope,
+  pricing?: unknown,
+): Promise<string> {
+  const frozen = CommercialSnapshotSchema.safeParse(
+    (pricing as { factorBasis?: { inputs?: { commercial?: unknown } } } | undefined)?.factorBasis?.inputs
+      ?.commercial,
+  );
+  return `service_option:${settingsVersionOf(frozen.success && frozen.data.serviceOptions ? frozen.data.serviceOptions : await loadServiceOptionsConfig(scope))}`;
 }
 
 /**
