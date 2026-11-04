@@ -55,7 +55,7 @@ export interface LeadToolCall {
   result: unknown;
 }
 
-/** Run one call: unknown or unmounted tools, bad arguments and an unmet precondition are refused before the guard. */
+/** Links an executed tool to its model request, or identifies a code-originated call. */
 export interface ToolExecution {
   toolUseId?: string;
   round?: number;
@@ -107,6 +107,7 @@ export function traceLeadTool(
   );
 }
 
+/** Run one call: unknown or unmounted tools, bad arguments and an unmet precondition are refused before the guard. */
 export function runLeadTool(
   name: string,
   input: Record<string, unknown>,

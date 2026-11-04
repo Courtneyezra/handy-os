@@ -113,9 +113,8 @@ log(
   `model route: ${DIRECT ? 'direct (Anthropic; Gemini if its key is loaded)' : 'gateway (OpenRouter for every model call)'}`,
 );
 log(`photo and video description: ${DESCRIBING ? 'on' : 'off (no key for the describer)'}`);
-// Deepgram, as production's DEEPGRAM_API_KEY, read from firstmate's file inside the process only. Main
-// uses Deepgram for recorded calls (fake on the bench) and does not yet transcribe WhatsApp voice notes,
-// so a voice note still gets the product's "type it out" reply.
+// Optional bench voice-note transcription uses a private Deepgram credential file. Without a key,
+// voice notes follow the product's "type it out" fallback; recorded-call transcription stays fake.
 const DEEPGRAM_CREDENTIALS = process.env.BENCH_DEEPGRAM_CREDENTIALS ?? '.env.deepgram';
 if (!SCRIPTED && existsSync(DEEPGRAM_CREDENTIALS))
   loadEvalCredentials(DEEPGRAM_CREDENTIALS, ['DEEPGRAM_API_KEY']);
@@ -621,7 +620,7 @@ const server = serve({
           ),
           calls: voice.placed,
           spend: spend(),
-          // The product describes photos and videos only with a Gemini key; it never transcribes voice notes.
+          // Report the enabled bench media routes so the chat can explain attachment support.
           media: { describing: DESCRIBING, transcribing: DEEPGRAM_LOADED },
           trace: inspection.spans,
           inspection,
