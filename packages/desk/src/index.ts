@@ -140,10 +140,7 @@ export { isInServiceArea } from './business-policy';
 export * from './transcription';
 export { emergencyDelivery } from './emergency-delivery';
 
-<<<<<<< HEAD
 export * from './customer-picture';
-=======
 export * from './sku-auto-send-policy';
 
 export { readJobEvents, eventPayloadIds } from './job-events';
->>>>>>> d9a4dcf1 (Add gated SKU quote auto-send and job event timeline)

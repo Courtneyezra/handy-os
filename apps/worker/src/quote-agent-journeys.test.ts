@@ -12,7 +12,7 @@ import { createCaseFile, recordFact } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { loadPrincipal } from '@handy-os/identity';

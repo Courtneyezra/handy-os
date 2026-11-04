@@ -276,10 +276,11 @@ describe('the engine’s draft', () => {
     });
     expect(draft.lines.reduce((sum, l) => sum + l.linePence, 0)).toBe(draft.totalPence);
 
-    // Every row was written with its event, by the engine.
+    // Every row has its event, including the auto-send decision on the draft.
     expect(await eventsAbout(quoteId)).toEqual([{ type: 'quote.opened', actor: 'agent:pricing-engine' }]);
     expect(await eventsAbout(versionId)).toEqual([
       { type: 'quote.version_drafted', actor: 'agent:pricing-engine' },
+      { type: 'quote.auto_send_decided', actor: 'agent:sku-auto-send' },
     ]);
     for (const line of draft.lines)
       expect(await eventsAbout(line.id)).toEqual([
@@ -446,6 +447,7 @@ describe('the handyman approves or edits', () => {
     });
     expect((await eventsAbout(versionId)).map((e) => e.type)).toEqual([
       'quote.version_drafted',
+      'quote.auto_send_decided',
       'quote.version_approved',
     ]);
     // There is nothing left to approve.
@@ -529,6 +531,7 @@ describe('the handyman approves or edits', () => {
     expect((await jobQuote(seeded.first, jobId))?.current?.id).toBe(decision.versionId);
     expect((await eventsAbout(versionId)).map((e) => e.type)).toEqual([
       'quote.version_drafted',
+      'quote.auto_send_decided',
       'quote.version_superseded',
     ]);
     expect(await eventsAbout(decision.versionId)).toEqual([
