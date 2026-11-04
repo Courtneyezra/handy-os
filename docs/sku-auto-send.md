@@ -27,7 +27,9 @@ The worker authorizes a current draft through the one price writer, then starts 
 chain and sends through `deliverApprovedQuote` and `sendMessage`. Retries reuse the same decision and
 outbound idempotency keys. The gate is rechecked before an unsent authorized quote leaves, including
 the kill switch and current ladder evidence. The handyman accepts or declines the fixed pay and
-scope; he cannot edit an auto-authorized quote. An operator can still handle exceptions. Booking
+scope; he cannot edit an auto-authorized quote. Acceptance of an offer covering that exact current
+version satisfies the accepted-assignment review boundary without a human price check.
+An operator can still handle exceptions. Booking
 continues to require a live accepted lead assignment. New drafts on an already assigned job
 remain handyman-checked; an earlier assignment does not accept a replacement version. Three unanswered offers still escalate to Ben.
 

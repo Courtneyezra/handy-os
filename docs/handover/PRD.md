@@ -4,6 +4,9 @@ As of 18 October 2026. This file is the PRD of record for the first release; the
 
 ## 1. Summary
 
+The later [catalogue auto-send policy](../sku-auto-send.md) supersedes this document's universal
+handyman price-check requirement. References below to that check describe the default flow.
+
 The first release takes a customer from first contact on WhatsApp, phone or the website to a sent quote, a paid booking and a weekly payout to the handyman, with Ben calling under the [current call policy](../../README.md#notification-and-message-tone) and the handyman approving one quote per job, and nothing else passing through a human unless something goes wrong. It is measured by one number: time from first contact to quote sent, in working hours.
 
 Handy Services sells the job as principal and pays a handful of known handymen as CIS subcontractors. The AI runs scoping and quote drafting end to end; typed tools, a gate and the handyman's approval bound what it can do. Flex pricing with route-aware dates is in scope from the start. Per-line quote approval lets the customer accept part of a quote. All handyman-to-customer contact runs through masked numbers so the case holds the whole conversation.
@@ -16,7 +19,7 @@ This PRD specifies the deterministic system in prose and the agents as evals (`E
 | --- | --- |
 | Business model | Handy sells the job as principal; handymen are self-employed CIS subcontractors (pending the tax adviser) |
 | First contact | See the [current call policy](../../README.md#notification-and-message-tone) |
-| Launch autonomy | The AI runs scoping and quoting; the handyman is the only approver, on the quote |
+| Launch autonomy | The AI runs scoping and quoting; see the [quote authorization policy](../sku-auto-send.md) for the exception to the default handyman check |
 | Quotes | Customers approve or decline each line; the job is built from approved lines |
 | WhatsApp transport | Twilio, as in the current code |
 | Masked numbers | Mandatory from day one for every handyman-to-customer call and message |
@@ -150,7 +153,7 @@ Enforced in code or the database, never by a prompt.
 
 1. No model sets, changes or discounts a price.
 2. Nothing leaves outside the 24-hour window except an approved template; marketing consent is a separate flag from service contact.
-3. A quote reaches a customer only with the assigned handyman's approval recorded on it.
+3. A quote reaches a customer only with recorded authorization; the [catalogue auto-send policy](../sku-auto-send.md) owns the exception to human approval.
 4. State changes are validated against the state machine before they commit, and every change writes an event in the same transaction.
 5. A contact can read only their own quotes and cases; a message that arrives on any channel other than the case's phone number must be matched to the case contact before any quote is read back (applies to email when it becomes a channel).
 6. Personal phone numbers are never exposed between handyman and customer.
