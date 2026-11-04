@@ -145,6 +145,12 @@ import {
   loadQuoteVersion,
   onSiteMinutes,
   QuoteAlreadyAcceptedError,
+  QuoteEconomicsError,
+  withQuoteEconomics,
+  customerContribution,
+  quotePaymentTerms,
+  recordCheckoutEconomics,
+  serviceOptionVatRateBps,
   QuoteNotLapsedError,
   recordQuoteOpened,
   reissueQuote,
@@ -187,6 +193,7 @@ import {
   chargeFor,
   chargeOptions,
   ChoiceRefused,
+  optionEconomicsLines,
   keptFor,
   linesOnPage,
   optionMinutes,
@@ -433,12 +440,20 @@ async function quoteOnPage(
     dates?: { dates: DiaryDate[]; firstDay: string; nextWorkingDay: string | null };
     /** The welcome gift booked with the visit: a £0 line, and its minutes on site. */
     gift?: WelcomeGiftGrant | null;
+    paid?: boolean;
+    commitment?: Awaited<ReturnType<typeof loadOpenCheckout>>;
   } = {},
 ): Promise<QuoteOnPage> {
   const { answers, answerable, accepted } = await answersOf(scope, choices, version);
-  const terms = await loadPaymentTerms(scope);
+  const terms = await quotePaymentTerms(scope, version.pricing);
   const lines = options.charged ?? (await chargeFor(scope, choices, version, accepted, null)).lines;
-  const totals = await totalsOf(scope, lines, terms);
+  const totals = await totalsOf(scope, lines, terms, {
+    version,
+    accepted,
+    gift: options.gift,
+    historical: options.paid,
+    commitment: options.commitment,
+  });
   const full = paymentPlan(lines, 'pay_in_full', terms);
   const messaging = version.messaging as Partial<QuoteMessaging> | null;
   const words = (value: unknown): string | null =>
@@ -536,8 +551,17 @@ async function giftFor(
   version: QuoteVersionView,
   giftId: string | undefined,
   accepted: readonly string[],
+  commitment: Awaited<ReturnType<typeof loadOpenCheckout>> = null,
 ): Promise<WelcomeGiftGrant | null> {
   if (!giftId) return null;
+  const standingLines = version.lines.filter((line) => line.status !== 'declined');
+  if (
+    commitment?.quoteVersionId === version.id &&
+    commitment.welcomeGift?.skuId === giftId &&
+    accepted.length === standingLines.length &&
+    standingLines.every((line) => accepted.includes(line.lineKey))
+  )
+    return commitment.welcomeGift;
   try {
     return await grantWelcomeGift(scope, {
       version,
@@ -699,6 +723,7 @@ async function pageOf(
       // What they were charged is the price: the lines they kept, at their tier. Extra work is the whole job as it now stands.
       quote: agreed
         ? await quoteOnPage(scope, agreed, choices, {
+            paid: true,
             ...(extended ? {} : { charged: paid.lines as PricedLine[] }),
             gift: paid.welcomeGift,
           })
@@ -750,6 +775,7 @@ async function pageOf(
       quote: await quoteOnPage(scope, version, choices, {
         charged: open.lines as PricedLine[],
         gift: open.welcomeGift,
+        commitment: open,
       }),
       priceLockedUntil,
       checkout: {
@@ -923,7 +949,15 @@ async function startCheckout(
   const accepted = keptFor(version, request.declined ?? [], answers);
   // The welcome gift is done on the same visit: its minutes are booked with the work, as the
   // service options' are.
-  const gift = await giftFor(scope, standing, version, request.gift, accepted);
+  const inProgress = await loadOpenCheckout(scope, standing.jobId);
+  const gift = await giftFor(
+    scope,
+    standing,
+    version,
+    request.gift,
+    accepted,
+    inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
+  );
   const minutes =
     onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
     (gift?.minutes ?? 0) +
@@ -945,7 +979,6 @@ async function startCheckout(
     throw new CheckoutRefused('early_start_required');
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
-  const inProgress = await loadOpenCheckout(scope, standing.jobId);
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
     const same =
       booking?.id === inProgress.bookingId &&
@@ -955,6 +988,25 @@ async function startCheckout(
       (inProgress.welcomeGift?.skuId ?? null) === (gift?.skuId ?? null) &&
       sameCharge(inProgress.lines as PricedLine[], choice.charged.lines);
     if (!same) throw new CheckoutRefused('payment_in_progress');
+  }
+  const checkedEconomics = await customerContribution(scope, version, choice.accepted, choice.charged.lines, {
+    paymentOption: request.paymentOption,
+    commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
+    routeBandPence: choice.charged.routeBandPence,
+    gift,
+    extraLines: optionEconomicsLines(
+      choice.options,
+      serviceOptionVatRateBps(version.lines.filter((line) => choice.accepted.includes(line.lineKey))),
+    ),
+  });
+  if (inProgress?.payUrl && inProgress.expiresAt > now) {
+    await recordCheckoutEconomics(scope, {
+      versionId: version.id,
+      jobId: standing.jobId,
+      checkoutId: inProgress.id,
+      basis: checkedEconomics.basis,
+      by,
+    });
     return { standing, checkout: inProgress, holdExpiresAt: inProgress.expiresAt, by };
   }
 
@@ -1001,11 +1053,18 @@ async function startCheckout(
         paymentOption: request.paymentOption,
         expiresAt: held.holdExpiresAt,
         by,
-        terms: await loadPaymentTerms(scope),
+        terms: checkedEconomics.terms,
         welcomeGift: gift,
       },
       now,
     );
+    await recordCheckoutEconomics(scope, {
+      versionId: version.id,
+      jobId: standing.jobId,
+      checkoutId: opened.checkout.id,
+      basis: checkedEconomics.basis,
+      by,
+    });
     // The lines kept are the job: their answers go on the record with the hold (PRD requirement 20),
     // and the service options chosen become lines of it, as charged.
     await recordAnswers(scope, choices, { version, declined: choice.declined, by });
@@ -1099,7 +1158,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
   /** Run a read or a command in the token's own business. Null when the token is not one. */
   const inBusinessOf = async <T>(token: string, work: (scope: BusinessScope) => Promise<T | null>) => {
     const businessId = businessOfQuoteLinkToken(token);
-    return businessId ? withBusiness(deps.db, { businessId }, work) : null;
+    return businessId ? withQuoteEconomics(deps.db, { businessId }, work) : null;
   };
 
   async function view(token: string, opening: boolean): Promise<Response> {
@@ -1558,15 +1617,25 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           charged.lines,
           (await serviceOptionsOffered(scope, version)).map((o) => o.option),
         );
+        const now = clock();
+        const open = await loadOpenCheckout(scope, standing.jobId);
+        const commitment = open?.payUrl && open.expiresAt > now ? open : null;
+        const gift = await giftFor(scope, standing, version, giftId, accepted, commitment);
         const totals = await totalsOf(
           scope,
           [...charged.lines, ...added.lines],
-          await loadPaymentTerms(scope),
+          await quotePaymentTerms(scope, version.pricing),
+          {
+            version,
+            accepted,
+            options: added.priced,
+            routeBandPence: charged.routeBandPence,
+            gift,
+            commitment,
+          },
         );
-        const now = clock();
         const booking = await loadJobBooking(scope, standing.jobId);
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
-        const gift = await giftFor(scope, standing, version, giftId, accepted);
         const minutes =
           onSiteMinutes(version.lines.filter((line) => accepted.includes(line.lineKey))) +
           (gift?.minutes ?? 0) +
@@ -1973,6 +2042,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       }
       return json(404, NOT_FOUND);
     } catch (error) {
+      if (error instanceof QuoteEconomicsError)
+        return name === 'quotes/price' || name === 'quotes/checkout'
+          ? json(200, { needsConfirmation: true }, cors)
+          : json(409, { error: 'quote_changed' }, cors);
       // Each command is one transaction: nothing was half-written. A 500 lets a provider try again.
       deps.onError?.(error, name);
       return json(500, { error: 'internal' }, name.startsWith('quotes/') ? cors : {});

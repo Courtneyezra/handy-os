@@ -8,8 +8,15 @@
  * the labour net of VAT, as before. Either way he keeps Pick a Day's route band the booking charged,
  * net of its VAT (`pricing.dateRouteChosen`; the captain's Q1 of 27 Oct 2026, "handyman keeps premium").
  */
-import { handymanPayPence, labourAtRate, roundToWholePounds, vatWithin } from '@handy-os/domain';
+import {
+  handymanPayPence,
+  labourAtRate,
+  roundToWholePounds,
+  vatWithin,
+  welcomeGiftPayPence,
+} from '@handy-os/domain';
 import { z } from 'zod';
+import type { WelcomeGiftGrant } from '@handy-os/contracts';
 import type { QuoteVersionView } from './quotes';
 
 const PayRateCard = z.object({ hourlyPence: z.number().int().positive() });
@@ -117,4 +124,18 @@ export function labourShareOf(
     return snapshot;
   }
   return sharePercent;
+}
+
+export function giftPayOf(
+  gift:
+    Pick<WelcomeGiftGrant, 'minutes' | 'listPricePence' | 'vatPence' | 'handymanPayBps'> | null | undefined,
+  sharePercent: number,
+  card: { hourlyPence: number } | null,
+): number {
+  if (!gift) return 0;
+  return card
+    ? roundToWholePounds(
+        (payAtRateCard([{ minutes: gift.minutes, materials: [] }], card) * gift.handymanPayBps) / 10_000,
+      )
+    : welcomeGiftPayPence({ ...gift, sharePercent, payBps: gift.handymanPayBps });
 }

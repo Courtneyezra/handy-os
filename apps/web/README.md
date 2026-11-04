@@ -267,7 +267,9 @@ tracker and the web form:
   - Selection previews refresh dates for the kept work and cache prices by quote version. While a
     decline, option or gift reloads choice pricing, the previous grid and selection stay visible;
     selections are reconciled when the response arrives. Day pricing updates amounts separately
-    from the grid. Payment stays disabled while either required price is loading. A refreshed
+    from the grid. Payment stays disabled while either required price is loading or has failed.
+    An economics refusal says the choice needs confirmation from the team before payment; the
+    [API guide](../api/README.md#the-customers-choices-wp7) owns that refusal contract. A refreshed
     quote drops selected keys that no longer exist; a refused checkout refreshes partial prices and
     availability. Proved by `QuoteChoice.test.tsx`.
   - The price shown is the API's for the lines kept at that tier. The customer chooses deposit then

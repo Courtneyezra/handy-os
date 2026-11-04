@@ -41,6 +41,12 @@ import {
 } from '@handy-os/money';
 import {
   addServiceOptionLines,
+  customerContribution,
+  quotePaymentTerms,
+  QuoteEconomicsError,
+  type EconomicsGift,
+  type EconomicsCommitment,
+  type EconomicsLine,
   isServiceOptionLine,
   priceServiceOptions,
   priorityReachEnds,
@@ -254,8 +260,54 @@ export async function chargeFor(
   }
 }
 
+export function optionEconomicsLines(
+  options: readonly PricedServiceOption[],
+  vatRateBps: number,
+): EconomicsLine[] {
+  return options.map((option) => ({
+    category: 'other',
+    minutes: option.minutes,
+    materials: [],
+    labourPence: option.pricePence,
+    materialsPence: 0,
+    adjustmentPence: 0,
+    vatRateBps,
+  }));
+}
+
 /** The totals of charged lines: what they come to, the VAT inside, and the deposit and balance. */
-export async function totalsOf(scope: BusinessScope, lines: ChargedChoice['lines'], terms: PaymentTerms) {
+export async function totalsOf(
+  scope: BusinessScope,
+  lines: ChargedChoice['lines'],
+  terms: PaymentTerms,
+  economics: {
+    version: QuoteVersionView;
+    accepted: readonly string[];
+    options?: readonly PricedServiceOption[];
+    routeBandPence?: number;
+    gift?: EconomicsGift | null;
+    historical?: boolean;
+    commitment?: EconomicsCommitment | null;
+  },
+) {
+  terms = await quotePaymentTerms(scope, economics.version.pricing);
+  for (const paymentOption of economics.historical
+    ? []
+    : economics.commitment
+      ? [economics.commitment.paymentOption]
+      : (['deposit_then_balance', 'pay_in_full'] as const))
+    await customerContribution(scope, economics.version, economics.accepted, lines, {
+      paymentOption,
+      commitment: economics.commitment,
+      routeBandPence: economics.routeBandPence,
+      gift: economics.gift,
+      extraLines: optionEconomicsLines(
+        economics.options ?? [],
+        serviceOptionVatRateBps(
+          economics.version.lines.filter((line) => economics.accepted.includes(line.lineKey)),
+        ),
+      ),
+    });
   const plan = paymentPlan(lines, 'deposit_then_balance', terms);
   const full = paymentPlan(lines, 'pay_in_full', terms);
   return {
@@ -324,7 +376,18 @@ export async function tiersOnPage(
     if (rule.premium && days.length === 0) continue;
     const charged = await choices.charge(scope, version, { accepted, tier: rule.tier });
     const added = await chargeOptions(scope, version, accepted, charged.lines, options);
-    const totals = await totalsOf(scope, [...charged.lines, ...added.lines], terms);
+    let totals;
+    try {
+      totals = await totalsOf(scope, [...charged.lines, ...added.lines], terms, {
+        version,
+        accepted,
+        options: added.priced,
+        routeBandPence: charged.routeBandPence,
+      });
+    } catch (error) {
+      if (error instanceof QuoteEconomicsError) continue;
+      throw error;
+    }
     tiers.push({
       tier: rule.tier,
       label: rule.label,

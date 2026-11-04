@@ -8,7 +8,7 @@ import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
 import type { SeededBusiness } from '@handy-os/db/testing';
 import { routedDayMatch, startOfferChain } from '@handy-os/orchestration';
 import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
-import { draftAgentQuote } from '@handy-os/quoting';
+import { draftAgentQuote, setHandymanRateCard } from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 
 /** Sherwood, NG5: about two miles north of his base in the middle of Nottingham. */
@@ -39,6 +39,14 @@ export async function seedHandymanJourney(
     now,
   });
   await withBusiness(db, business, async (scope) => {
+    // This journey exercises approval and booking with viable synthetic contractor costs.
+    await setHandymanRateCard(scope, {
+      partyId,
+      hourlyPence: 1200,
+      minimumChargePence: 1200,
+      materialsMarkupBps: 1500,
+      by: fixtures,
+    });
     for (const dayOfWeek of [1, 2, 3, 4, 5])
       await setStandingDay(
         scope,

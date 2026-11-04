@@ -199,6 +199,7 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
     const numbered = () => play!.transcript.map((l, i) => line(i + 1, l));
     let approved = 0;
     const seenHeld = new Set<string>();
+    const economicsCards = new Map<number, string[]>();
     /** New held items and cards since the last look, in words, for reading back why Ben was given them. */
     const heldSince = async (): Promise<string[]> => {
       const party = play!.partyId();
@@ -218,7 +219,7 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
           );
         }
       const cards = await play!.peek<{ id: string; reason: string; context: unknown }>(
-        `select e.id, e.reason, e.context from exceptions e where e.business_id=$1 and (
+        `select e.id, e.reason, e.context from exceptions e where e.business_id=$1 and e.resolved_at is null and (
            e.conversation_id in (select id from conversations where business_id=$1 and party_id=$2)
            or e.job_id in (select id from jobs where business_id=$1 and customer_party_id=$2))`,
         [play!.businessId, party],
@@ -227,6 +228,10 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
         const id = `card:${c.id}`;
         if (seenHeld.has(id)) continue;
         seenHeld.add(id);
+        if (c.reason === 'quote_economics') {
+          const turn = result.turns.length;
+          economicsCards.set(turn, [...(economicsCards.get(turn) ?? []), c.id]);
+        }
         out.push(`card: ${c.reason} ${JSON.stringify(c.context).slice(0, 400)}`);
       }
       return out;
@@ -434,6 +439,32 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
     }
     if (result.turns.length >= hooks.maxTurns && result.outcome === 'turn_limit')
       end('turn_limit', `${hooks.maxTurns} customer turns without an end`);
+    // Automatic handyman approval can clear a draft economics card during the same play.
+    // Keep the audit detail, but count only an economics hold that still requires Ben.
+    if (economicsCards.size) {
+      const active = new Set(
+        (
+          await play.peek<{ id: string }>(
+            `select id from exceptions where business_id=$1 and reason='quote_economics'
+         and resolved_at is null and coalesce(context->'economics'->>'grandfathered', 'false') <> 'true'`,
+            [play.businessId],
+          )
+        ).map((row) => row.id),
+      );
+      for (const [index, ids] of economicsCards) {
+        const turn = result.turns[index];
+        if (turn && !ids.some((id) => active.has(id)))
+          turn.cards = turn.cards.filter((reason) => reason !== 'quote_economics');
+      }
+      result.toBen = null;
+      for (const turn of result.turns) {
+        const reasons = handedIn(turn);
+        if (reasons.length) {
+          if (!result.toBen) result.toBen = { at: turn.n, reasons };
+          else result.toBen.reasons.push(...reasons);
+        }
+      }
+    }
     result.transcript = numbered();
   } catch (e) {
     end('error', e instanceof Error ? e.message : String(e));

@@ -41,7 +41,7 @@ export interface PricingSettings {
   depositSplitThresholdPence: number;
   /** The most the labour may be discounted for several jobs in one visit. */
   maxBatchDiscountPercent: number;
-  /** The least a line may earn an hour. */
+  /** Legacy hourly revenue guard; the final contribution validator separately subtracts all costs. */
   minMarginPencePerHour: number;
 
   /** Whether the structural cost buckets are added. Off, the engine prices exactly as without them. */

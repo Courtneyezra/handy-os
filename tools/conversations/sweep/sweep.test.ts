@@ -378,7 +378,10 @@ describe('the fake sweep: the scripted desk through the production path', () => 
 
   it('reaches a quote link for a customer a good desk quotes, the same way twice', async () => {
     const first = await play(quoted);
-    expect({ outcome: first.outcome, misses: finishLineMisses(first), errors: first.errors }).toEqual({
+    expect(
+      { outcome: first.outcome, misses: finishLineMisses(first), errors: first.errors },
+      JSON.stringify(first.turns.map((t) => t.heldDetail)),
+    ).toEqual({
       outcome: 'quote_sent',
       misses: [],
       errors: [],
@@ -388,6 +391,9 @@ describe('the fake sweep: the scripted desk through the production path', () => 
     const again = await play(quoted);
     const words = (r: PersonaResult) =>
       r.turns.map((t) => t.replies.map((x) => x.body.replace(/\/q\/[A-Za-z0-9_-]+/g, '/q/<token>')));
+    expect(again.errors).toEqual([]);
+    expect(finishLineMisses(again)).toEqual([]);
+    expect(again.toBen).toBeNull();
     expect([again.outcome, words(again)]).toEqual([first.outcome, words(first)]);
   }, 180_000);
 

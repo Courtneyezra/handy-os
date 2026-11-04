@@ -1486,3 +1486,43 @@ it.each([
     }),
   );
 });
+
+it('shows the hard contribution floor and a cost review for an economics exception', async () => {
+  const item: ExceptionItem = {
+    id: 'quote_economics:quote-1',
+    kind: 'held',
+    reason: 'quote_economics',
+    job: job(7),
+    customerName: 'Test Customer',
+    since: minutesAgo(5),
+    urgency: 30,
+    assignee: 'desk',
+    economics: { contributionPence: 1500, netSalesPence: 10_000, variableCostsPence: 8500 },
+  };
+  renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+  expect(await screen.findByText('Contribution: £15.00 after expected variable costs.')).toBeVisible();
+  expect(screen.getByText(/both £20 and 20% contribution/)).toBeVisible();
+  expect(screen.getByText('Review the scope, agreed costs and pricing configuration')).toBeVisible();
+});
+
+it('explains an economics notice that honors an existing commitment', async () => {
+  const item: ExceptionItem = {
+    id: 'quote_economics:legacy',
+    kind: 'held',
+    reason: 'quote_economics',
+    job: job(7),
+    customerName: 'Test Customer',
+    since: minutesAgo(5),
+    urgency: 30,
+    assignee: 'desk',
+    economics: {
+      contributionPence: 1500,
+      netSalesPence: 10_000,
+      variableCostsPence: 8500,
+      grandfathered: true,
+    },
+  };
+  renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+  expect(await screen.findByText(/existing price and agreed pay are being honored/)).toBeVisible();
+  expect(screen.queryByText(/quote cannot be issued or paid/)).toBeNull();
+});

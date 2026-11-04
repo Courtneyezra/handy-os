@@ -18,6 +18,8 @@ import {
 } from '@handy-os/db/testing';
 import { and, eq } from 'drizzle-orm';
 import { openException, resolveException } from '@handy-os/desk';
+import { contributionSales, loadVatAccounting, pricedLine } from '@handy-os/money';
+import { replayPriceFactors, type PriceFactorBasis } from '@handy-os/domain';
 import { setTypedDay } from '@handy-os/scheduling';
 import { materialsCatalogue, priorAttempt, similarPastQuotes } from './agent-reads';
 import { deliverApprovedQuote } from './deliver-quote';
@@ -37,10 +39,22 @@ import {
   StaleQuoteVersionError,
   type AgentDraftInput,
 } from './price-writer';
-import { DEFAULT_FLEX_CONFIG, QuotingSettingError, setQuotingSetting } from './quote-agent-settings';
+import {
+  DEFAULT_FLEX_CONFIG,
+  QuotingSettingError,
+  setQuotingSetting,
+  loadPriceFactors,
+} from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
 import { rateCardFor, setHandymanRateCard } from './rate-cards';
 import { payOf } from './pay';
+import {
+  DEFAULT_COST_ASSUMPTIONS,
+  setCostAssumptions,
+  loadCostAssumptions,
+  QuoteEconomicsError,
+  type PreparedEconomics,
+} from './economics';
 import { recordQuoteOpened } from './quote-links';
 
 const TEST = systemActor('test');
@@ -493,7 +507,7 @@ describe('the quote agent’s draft', () => {
     await withBusiness(t.db, seeded.first, (scope) =>
       setHandymanRateCard(scope, {
         partyId: seeded.first.parties.contractor,
-        hourlyPence: 6000,
+        hourlyPence: 2000,
         minimumChargePence: 6000,
         materialsMarkupBps: 2000,
         by: TEST,
@@ -511,11 +525,11 @@ describe('the quote agent’s draft', () => {
       expect(version.totalPence).toBe(7892);
       expect(version.pricedFor).toBe(partyActor(seeded.first.parties.contractor));
       expect((version.pricing as { payRateCard: { hourlyPence: number } }).payRateCard.hourlyPence).toBe(
-        6000,
+        2000,
       );
       expect(preview.status).toBe('approved');
-      // 90 minutes at his £60 an hour.
-      expect(preview.payPence).toBe(9000);
+      // 90 minutes at his own £20 an hour; a viable pay basis independent of the customer price.
+      expect(preview.payPence).toBe(3000);
       expect(preview.payPence).toBe(payOf(version, 0));
       const days = (version.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!.days;
       expect(days.some((d) => d.date === '2026-11-05')).toBe(false);
@@ -529,7 +543,7 @@ describe('the quote agent’s draft', () => {
       await withBusiness(t.db, seeded.first, (scope) =>
         setHandymanRateCard(scope, {
           partyId: seeded.first.parties.contractor,
-          hourlyPence: 4500,
+          hourlyPence: 1000,
           minimumChargePence: 6000,
           materialsMarkupBps: 1500,
           by: TEST,
@@ -542,7 +556,7 @@ describe('the quote agent’s draft', () => {
     await withBusiness(t.db, seeded.first, (scope) =>
       setHandymanRateCard(scope, {
         partyId: seeded.first.parties.vatContractor,
-        hourlyPence: 6000,
+        hourlyPence: 2000,
         minimumChargePence: 6000,
         materialsMarkupBps: 2000,
         by: TEST,
@@ -611,7 +625,7 @@ describe('the quote agent’s draft', () => {
       // Two hours at Handy's £45 and the cartridge at its 27%: the new handyman's card is his pay only.
       expect(version.totalPence).toBe(9000 + 1142);
       expect((version.pricing as { payRateCard: { hourlyPence: number } }).payRateCard.hourlyPence).toBe(
-        6000,
+        2000,
       );
       const predecessor = (await withBusiness(t.db, seeded.first, (scope) =>
         loadQuoteVersion(scope, held.versionId),
@@ -1105,10 +1119,19 @@ describe('the rate card, the tiers and the agent’s reads', () => {
       });
       return { before, set, same, after: await rateCardFor(scope, seeded.second.parties.contractor) };
     });
-    expect(result.before.hourlyPence).toBe(4500);
+    expect(result.before.hourlyPence).toBe(1000);
     expect(result.set.changed).toBe(true);
     expect(result.same.changed).toBe(false);
     expect(result.after).toMatchObject({ hourlyPence: 5000, materialsMarkupBps: 2000 });
+    await withBusiness(t.db, seeded.second, (scope) =>
+      setHandymanRateCard(scope, {
+        partyId: seeded.second.parties.contractor,
+        hourlyPence: 1000,
+        minimumChargePence: 6000,
+        materialsMarkupBps: 1500,
+        by: TEST,
+      }),
+    );
   });
 
   it('takes the tiers from the business setting over the repository file, and refuses a tier list without Pick a Day at full price', async () => {
@@ -1181,4 +1204,238 @@ describe('the rate card, the tiers and the agent’s reads', () => {
     expect(JSON.stringify(past)).not.toMatch(/Pence/);
     expect(other).toEqual([]);
   });
+});
+
+describe('the final economic issue gate', () => {
+  it('keeps an uneconomic configured base unsent, preserves its price/pay and commits the desk exception', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setHandymanRateCard(scope, {
+        partyId: seeded.first.parties.contractor,
+        hourlyPence: 4500,
+        minimumChargePence: 6000,
+        materialsMarkupBps: 2700,
+        by: TEST,
+      }),
+    );
+    try {
+      const jobId = await newJob(seeded.first);
+      const draft = await draftAgentQuote(t.db, seeded.first, draftInput(jobId));
+      const before = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, draft.versionId),
+      ))!;
+      expect(before.pricing).toMatchObject({
+        marginCheckPassed: false,
+        economics: { base: { passed: false, assumptions: DEFAULT_COST_ASSUMPTIONS } },
+      });
+      const held = await approveOrEditQuote(t.db, seeded.first, {
+        versionId: draft.versionId,
+        byPartyId: seeded.first.parties.contractor,
+      });
+      expect(held.status).toBe('held');
+      const unsent = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, held.versionId),
+      ))!;
+      expect(unsent.status).toBe('held');
+      expect(unsent.totalPence).toBe(before.totalPence);
+      const after = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, draft.versionId),
+      ))!;
+      expect(after.totalPence).toBe(before.totalPence);
+      expect(after.status).toBe('draft');
+      expect(payOf(after, 50)).toBe(payOf(before, 50));
+      const exception = await withBusiness(t.db, seeded.first, (scope) =>
+        openException(scope, `quote_economics:${draft.versionId}`),
+      );
+      expect(exception).toMatchObject({
+        reason: 'quote_economics',
+        context: {
+          economics: { versionId: draft.versionId, accountingAssumptionVersion: expect.any(String) },
+        },
+      });
+    } finally {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setHandymanRateCard(scope, {
+          partyId: seeded.first.parties.contractor,
+          hourlyPence: 1000,
+          minimumChargePence: 6000,
+          materialsMarkupBps: 2700,
+          by: TEST,
+        }),
+      );
+    }
+  });
+
+  it('versions cost settings by business and snapshots the exact assumptions used by each draft', async () => {
+    const draft = await draftAgentQuote(t.db, seeded.first, draftInput(await newJob(seeded.first)));
+    const before = (await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, draft.versionId),
+    ))!;
+    const changed = { ...DEFAULT_COST_ASSUMPTIONS, version: 2, providerFeeBps: 200, reserveBps: 100 };
+    try {
+      await withBusiness(t.db, seeded.first, (scope) => setCostAssumptions(scope, changed, TEST));
+      expect(await withBusiness(t.db, seeded.second, loadCostAssumptions)).toEqual(DEFAULT_COST_ASSUMPTIONS);
+      const next = await draftAgentQuote(t.db, seeded.first, draftInput(await newJob(seeded.first)));
+      const after = (await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, next.versionId),
+      ))!;
+      expect(after.pricing).toMatchObject({ economics: { base: { assumptions: changed } } });
+      const basisOf = (v: typeof after) =>
+        (v.pricing as { economics: { base: { accountingAssumptionVersion: string } } }).economics.base;
+      expect(basisOf(after).accountingAssumptionVersion).not.toBe(
+        basisOf(before).accountingAssumptionVersion,
+      );
+      expect(
+        (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, draft.versionId)))!
+          .pricing,
+      ).toEqual(before.pricing);
+      await expect(
+        withBusiness(t.db, seeded.first, (scope) =>
+          setCostAssumptions(scope, { ...changed, reserveBps: -1 }, TEST),
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await withBusiness(t.db, seeded.first, (scope) =>
+        setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, TEST),
+      );
+    }
+  });
+});
+
+it('falls back from an uneconomic draft bundle discount to its standard price and replays the movement', async () => {
+  const beforeFactors = await withBusiness(t.db, seeded.first, loadPriceFactors);
+  const netSales = await withBusiness(
+    t.db,
+    seeded.first,
+    async (scope) =>
+      contributionSales([pricedLine('general_repairs', 'labour', 9000)], await loadVatAccounting(scope))
+        .netSalesPence,
+  );
+  const payRate = Math.floor((netSales - 175 - 2200) / 200) * 100;
+  try {
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await setHandymanRateCard(scope, {
+        partyId: seeded.first.parties.contractor,
+        hourlyPence: payRate,
+        minimumChargePence: 6000,
+        materialsMarkupBps: 2700,
+        by: TEST,
+      });
+      await setQuotingSetting(
+        scope,
+        'quoting.price_factors',
+        {
+          ...beforeFactors,
+          time_block: { enabled: true, version: 1, maxPercent: 15, blocks: [{ minMinutes: 1, percent: 15 }] },
+        },
+        TEST,
+      );
+    });
+    const draft = await draftAgentQuote(
+      t.db,
+      seeded.first,
+      draftInput(await newJob(seeded.first), {
+        lines: [
+          {
+            lineKey: 'bundle',
+            description: 'Invented two-hour job',
+            category: 'other',
+            minutes: 120,
+            materials: [],
+            confidence: 0.9,
+            assumptions: [],
+          },
+        ],
+        flexDays: undefined,
+      }),
+    );
+    const version = (await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, draft.versionId),
+    ))!;
+    expect(version.totalPence).toBe(9000);
+    expect(version.pricing).toMatchObject({ marginCheckPassed: true });
+    const economics = (version.pricing as { economics: PreparedEconomics }).economics;
+    expect(economics.outcomes.length).toBeGreaterThan(0);
+    expect(economics.outcomes.every((outcome) => outcome.passed)).toBe(true);
+    const basis = (version.pricing as { factorBasis: PriceFactorBasis }).factorBasis;
+    expect(basis.adjustments?.some((a) => a.name === 'economics_discount_limit')).toBe(true);
+    expect(replayPriceFactors(basis).totalPence).toBe(version.totalPence);
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, {
+        versionId: draft.versionId,
+        byPartyId: seeded.first.parties.contractor,
+      }),
+    ).resolves.toMatchObject({ status: 'approved' });
+  } finally {
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await setQuotingSetting(scope, 'quoting.price_factors', beforeFactors, TEST);
+      await setHandymanRateCard(scope, {
+        partyId: seeded.first.parties.contractor,
+        hourlyPence: 1000,
+        minimumChargePence: 6000,
+        materialsMarkupBps: 2700,
+        by: TEST,
+      });
+    });
+  }
+});
+
+it('holds a non-viable newly priced extra-work offer for the desk without replacing the agreed quote', async () => {
+  const draft = await draftAgentQuote(t.db, seeded.first, draftInput(await newJob(seeded.first)));
+  const approved = await approveOrEditQuote(t.db, seeded.first, {
+    versionId: draft.versionId,
+    byPartyId: seeded.first.parties.contractor,
+  });
+  const original = (await withBusiness(t.db, seeded.first, (scope) =>
+    loadQuoteVersion(scope, approved.versionId),
+  ))!;
+  try {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setCostAssumptions(
+        scope,
+        { ...DEFAULT_COST_ASSUMPTIONS, version: 2, providerFixedPence: 100_000 },
+        TEST,
+      ),
+    );
+    const held = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: approved.versionId,
+      byPartyId: seeded.first.parties.contractor,
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          {
+            lineKey: 'new-work',
+            add: { title: 'Invented additional work', category: 'general_fixing', minutes: 60 },
+          },
+        ],
+      },
+    });
+    expect(held.status).toBe('held');
+    const candidate = (await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, held.versionId),
+    ))!;
+    expect(candidate.pricing).toMatchObject({
+      marginCheckPassed: false,
+      economics: { grandfathered: false },
+    });
+    await expect(
+      decideHeldQuote(t.db, seeded.first, {
+        versionId: held.versionId,
+        byPartyId: seeded.first.parties.operator,
+        decision: 'approve',
+      }),
+    ).rejects.toBeInstanceOf(QuoteEconomicsError);
+    const stillAgreed = (await withBusiness(t.db, seeded.first, (scope) =>
+      loadQuoteVersion(scope, approved.versionId),
+    ))!;
+    expect(stillAgreed.status).toBe('approved');
+    expect(stillAgreed.totalPence).toBe(original.totalPence);
+    const notice = await withBusiness(t.db, seeded.first, (scope) =>
+      openException(scope, `quote_economics:${held.versionId}`),
+    );
+    expect(notice).toMatchObject({ reason: 'quote_economics' });
+  } finally {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, TEST),
+    );
+  }
 });

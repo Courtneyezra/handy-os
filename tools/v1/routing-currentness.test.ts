@@ -44,6 +44,28 @@ import {
   readCommunicationRecovery,
 } from '@handy-os/desk';
 
+// Checkout may append an economics audit, but cannot rewrite the quoted scope, price or pay.
+function expectQuoteHistory(actual: Record<string, unknown>[], prior: Record<string, unknown>[]) {
+  const immutable = (rows: Record<string, unknown>[]) =>
+    [...rows]
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+      .map((row) => {
+        const { checkoutEconomics, economicsRevision, ...pricing } = row.pricing as Record<string, unknown>;
+        if (checkoutEconomics !== undefined) {
+          expect(checkoutEconomics).toEqual(
+            expect.objectContaining({
+              passed: true,
+              accountingAssumptionVersion: expect.any(String),
+              contributionPence: expect.any(Number),
+            }),
+          );
+          expect(economicsRevision).toBeGreaterThan(0);
+        } else expect(economicsRevision).toBeUndefined();
+        return { ...row, pricing };
+      });
+  expect(immutable(actual)).toEqual(immutable(prior));
+}
+
 // Restore the seeded fixture between cases while keeping production guards active.
 let client: PGlite;
 let seeded: SeededBusinesses;
@@ -352,7 +374,10 @@ it.each(['route', 'close'] as const)(
         expect(await resolve(other)).toBe(false);
         expect(await pending()).toEqual({ A: false, B: false, C: false });
         expect(await (await pay()).json()).toEqual({ ok: true, outcome: 'already_settled' });
-        expect(await t.admin('select * from quote_versions where quote_id=$1', [B.quoteId])).toEqual(history);
+        expectQuoteHistory(
+          await t.admin('select * from quote_versions where quote_id=$1', [B.quoteId]),
+          history,
+        );
       }
       expect(refunds).not.toHaveBeenCalled();
       expect(await t.admin('select id from turns where direction=$1', ['outbound'])).toEqual(outboundBefore);
@@ -650,7 +675,7 @@ it('keeps a selected quoted quantity correction fenced until owner disposition',
     expect(
       await withBusiness(t.db, business, (scope) => hasPendingQuoteInput(scope, B.jobId, B.versionId)),
     ).toBe(false);
-    expect(await t.admin('select * from quote_versions where quote_id=$1', [B.quoteId])).toEqual(history);
+    expectQuoteHistory(await t.admin('select * from quote_versions where quote_id=$1', [B.quoteId]), history);
     expect(await t.admin('select * from jobs where id=$1', [A.jobId])).toEqual(unrelated);
     expect(models).not.toHaveBeenCalled();
     expect(providers.messaging.sent).toHaveLength(0);
@@ -1071,9 +1096,10 @@ it.each([
       ]);
     expect((await checkout(action === 'promote-a' ? B.token : A.token)).status).toBe(200);
     expect(providers.messaging.sent).toHaveLength(0);
-    expect(
+    expectQuoteHistory(
       await t.admin('select * from quote_versions where quote_id=any($1)', [[A.quoteId, B.quoteId]]),
-    ).toEqual(history);
+      history,
+    );
   } finally {
     await t.close();
   }

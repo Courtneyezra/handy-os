@@ -160,7 +160,7 @@ export function priceLinesAtPriceCard(
     guardrails: {
       floorTriggered: price.entries.some((e) => e.name === 'category_floor' && e.effectPence > 0),
       ceilingTriggered: false,
-      marginCheckPassed: true,
+      marginCheckPassed: false,
       returningCapTriggered: price.returningCapTriggered,
       adjustments: moved.map((entry) => entry.label),
       originalPricePence: price.totalPence - price.minimumTopUpPence - (capped?.effectPence ?? 0),

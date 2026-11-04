@@ -125,6 +125,53 @@ adding more labour, so the minimum is charged once.
 Proved by `ben-manual-quote-to-deposit` in `packages/evals/v1`, played through production API routes
 in `apps/api/src/manual-quote.test.ts`.
 
+## Final contribution floor
+
+Every draft and proposed revision records its final economics; new offers below the floor stay held for the desk.
+Customer choice preview and checkout recheck the kept work after date-tier pricing, route charges,
+service options, gifts and payment discounts. Contribution must be at least £20 **and** 20% of
+positive net sales. `domain/checkContribution` compares exact integers; `money/contributionSales`
+uses the VAT actually due on the planned receipts, including FRS rounding for deposit and balance.
+Costs include agreed contractor pay (including receipt reimbursements and route pay), price-list
+materials once, additional travel, card fees and reserve. Contractor VAT follows money's payout
+cost treatment: recoverable VAT and CIS withholding are never mistaken for cost reductions. An absent
+contractor tax profile uses the VAT-registered upper bound, recorded as unknown in the basis.
+Customer discounts never reduce agreed pay. Gift pay uses the shared `giftPayOf` rule: recorded
+hourly pay and gift minutes for rate-card quotes, or the labour share for share quotes, scaled by
+the gift's pay basis points. Paid-job revisions carry the existing gift and committed route pay
+once. They model existing receipts plus the remaining invoice balance, retaining invoice fees
+and applying no second pay-in-full discount or new date-tier choice.
+
+`quoting.cost_assumptions`, changed through `setCostAssumptions`, defaults to version 1:
+1.5% plus 20p per actual card charge, £0 additional travel beyond agreed pay/route, and a 0% reserve
+(of retained net sales). These defaults were approved on 4 November 2026 and **await accountant
+review**. An absent settings row uses those approved defaults; an invalid stored configuration refuses the
+price. Each basis stores the full assumptions, VAT treatment, accounting version, charges and costs;
+`quoting.contribution` spans expose the version and result. Checkout stores its recheck through the
+one price writer with `quote.economics_checked`.
+
+Before issue, an infeasible discount falls back to the standard price, with the reason recorded in
+`economics.discountLimits` or the replayable `economics_discount_limit` factor. An issued price is
+never raised to meet the floor. Grandfathering honors the exact offered or accepted scope and gift,
+including an unchanged open checkout's recorded payment choice and charged lines. A different
+partial scope, added service option or new gift must pass its own recheck. Honored commitments
+still have contribution calculated, stored and traced; a shortfall raises a desk notice while
+the customer flow continues. A frozen re-timing with no newly priced work keeps
+its advertised tier and payment prices. New revision and extra-work prices must pass before issue;
+an invalid new proposal is stored held, and the prior agreed quote keeps standing.
+A configured base that fails, or an invalid cost configuration on a new offer, stays unsent and raises `held/quote_economics` on the desk, including when the refused command rolls back.
+Ben cannot waive the floor for new money. A committed quote with an invalid cost configuration uses
+the approved default as an explicitly labelled, failing forecast and raises a notice. The default customer and contractor hourly cards currently match; an
+unconfigured base offer can therefore fail economics and needs a valid business configuration.
+Synthetic journey fixtures use a distinct, viable pay card rather than bypassing the gate.
+
+Operator or customer decline, and terminal withdrawal of unanswered extra work, resolve only the
+closing proposal's version-keyed economics exception. Notices for other versions or still-active
+commitments remain open. The terminal-path regressions are in `src/price-writer.test.ts`.
+
+Behavior is covered by `economics.test.ts`, the economic issue-gate tests in `agent-quote.test.ts`,
+and the preview/checkout cost-change regression in `apps/api/src/quote-choice.test.ts`.
+
 ## The handyman's envelope
 
 The assigned handyman may change, on his own job's quote, two things only (PRD requirement 17):
@@ -155,7 +202,8 @@ old 25% band. A time that is not on a step is outside.
 
 The operator's edit (`approveOrEditQuote` by Ben) may also add a piece of work or a service from the
 catalogue, remove a line, and reword assumptions and what is not included; what the operator approves
-is approved wherever it sits.
+is approved wherever it sits within the time envelope, subject to the
+[final contribution floor](#final-contribution-floor).
 
 He may also add or remove price-list materials, and add an off-list material with a receipt or price
 photo already stored on the job and its entered unit cost. It is flagged for the operator to check
@@ -167,7 +215,8 @@ he buys it.
 Otherwise it is **outside**: stored as a `held` version that nothing sends, with the reasons on it,
 while the version that stood goes on standing. `listHeldQuoteVersions` is the operator's list. The
 operator approves it, declines it, or edits the quote, and what the operator approves is approved
-wherever it sits, except extra work (below).
+wherever it sits within the time envelope, subject to the
+[final contribution floor](#final-contribution-floor) and extra-work rules below.
 
 `previewQuoteEdit` uses the decision's validation, edit plan, engine and envelope to return pay and
 whether the edit would be approved, held or offered. It writes no version, row or event. An unchanged
@@ -244,10 +293,12 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     rate per category where it differs, and a per-area hook that is off.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
     time block (4 hours on site 5% off labour, 8 hours 10%) and the tier-capacity hook are on; the
-    minimum margin, the structural costs, the returning-customer cap, whole pounds and the
+    legacy hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, whole pounds and the
     account-terms hook are off. The tier-capacity hook is Flex while thin (hos-day-packer-strategy):
     under 60% forward utilisation Flex is 15% off labour and Relax 20%, from there the published 10%
     and 15%. No rule reads who the customer is, and none is a surge.
+  - The [final contribution floor](#final-contribution-floor) runs after these factors. The
+    price-card adapter leaves `marginCheckPassed` false until that validator passes.
   - The arithmetic is `priceWithFactors` in `@handy-os/domain`. No model sees a figure.
   - The version keeps every rule as an entry of `pricing.factors` (name, version, stage, what it
     applies to, its inputs, its effect, its effect on each line, the version of the settings it ran

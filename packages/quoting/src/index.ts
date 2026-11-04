@@ -234,6 +234,7 @@ export {
   dateRouteChosenOf,
   dateRoutePayPence,
   payAtRateCard,
+  giftPayOf,
   payOf,
   payRateCardOf,
   type DateRouteChosen,
@@ -417,3 +418,7 @@ export {
 export { priceFactorInputsFor, type PricingContext } from './price-factor-inputs';
 
 export { emergencyChargeLines } from './emergency-charge';
+
+export * from './economics';
+
+export { recordCheckoutEconomics } from './price-writer';

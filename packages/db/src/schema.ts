@@ -1538,10 +1538,10 @@ export const quoteVersions = pgTable(
       'quote_versions_status_approver_check',
       sql`(${t.status} <> 'approved' or ${t.approvedBy} is not null) and (${t.status} <> 'declined' or ${t.declinedBy} is not null) and (${t.status} not in ('draft', 'held') or ${t.approvedBy} is null)`,
     ),
-    // What is waiting for the operator is outside the envelope, and says why.
+    // A held quote records either a time-envelope breach or a failed final contribution check.
     check(
       'quote_versions_held_check',
-      sql`${t.status} <> 'held' or (${t.envelopeCheck} = 'outside' and jsonb_array_length(${t.envelopeBreaches}) > 0)`,
+      sql`${t.status} <> 'held' or (${t.envelopeCheck} = 'outside' and jsonb_array_length(${t.envelopeBreaches}) > 0) or coalesce((${t.pricing}->'economics' is not null and ${t.pricing}->'marginCheckPassed' = 'false'::jsonb), false)`,
     ),
     // An offer has somebody behind it: the handyman inside his time steps, or the operator outside them.
     check('quote_versions_offered_check', sql`${t.status} <> 'offered' or ${t.approvedBy} is not null`),

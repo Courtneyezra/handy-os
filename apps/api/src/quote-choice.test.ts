@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   EARLY_START_REQUEST,
+  systemActor,
   QUOTE_PAGE_ROUTES,
   QuoteChoicePrice,
   QuoteCheckoutStarted,
@@ -33,6 +34,12 @@ import {
   payAtRateCard,
   payRateCardOf,
   previewQuoteEdit,
+  DEFAULT_COST_ASSUMPTIONS,
+  setCostAssumptions,
+  customerContribution,
+  loadEconomicsContext,
+  contributionBasis,
+  economicsLinesAtTotal,
 } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
 import { proposeExtraWork, reportProgress } from '@handy-os/orchestration';
@@ -962,5 +969,202 @@ it('reconciles selected emergency labour before both null and date-tier charges'
         expect(carry.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(9000);
       }
     }
+  });
+});
+
+it('rechecks costs but honors the issued price at preview and checkout, with a desk notice', async () => {
+  const fixture = await quoted();
+  const before = await page(fixture.token);
+  const day = past(before.dates)[0]!;
+  const version = (await withBusiness(t.db, business, (scope) =>
+    loadQuoteVersion(scope, fixture.versionId),
+  ))!;
+  try {
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(
+        scope,
+        { ...DEFAULT_COST_ASSUMPTIONS, version: 2, providerFixedPence: 100_000 },
+        systemActor('test'),
+      ),
+    );
+    const preview = await post(routes, path('price', fixture.token), { declined: [], options: [] });
+    expect(preview.status).toBe(200);
+    const checkout = await post(routes, path('checkout', fixture.token), {
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(checkout.status).toBe(200);
+    expect((await bookingOf(fixture.jobId))?.status).toBe('held');
+    const after = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, fixture.versionId),
+    ))!;
+    expect(after.totalPence).toBe(version.totalPence);
+    expect(after.pricing).toMatchObject({ checkoutEconomics: { passed: false, grandfathered: true } });
+    const rows = await t.admin<{ reason: string }>(
+      'select reason from exceptions where business_id = $1 and job_id = $2',
+      [business.businessId, fixture.jobId],
+    );
+    expect(rows.some((row) => row.reason === 'quote_economics')).toBe(true);
+  } finally {
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, systemActor('test')),
+    );
+  }
+});
+
+it('holds a newly selected partial scope at preview and checkout without starting payment', async () => {
+  const fixture = await quoted();
+  const view = await page(fixture.token);
+  const day = past(view.dates)[0]!;
+  const declined = [keyOf(view, /back door/)];
+  const passing = await post(routes, path('price', fixture.token), { declined });
+  expect(passing.status).toBe(200);
+  expect(QuoteChoicePrice.safeParse(await passing.json()).success).toBe(true);
+  try {
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(
+        scope,
+        { ...DEFAULT_COST_ASSUMPTIONS, version: 2, providerFixedPence: 100_000 },
+        systemActor('test'),
+      ),
+    );
+    for (const route of ['price', 'checkout'] as const) {
+      const response = await post(routes, path(route, fixture.token), {
+        declined,
+        ...(route === 'checkout'
+          ? { day: day.day, slot: day.slots[0], paymentOption: 'deposit_then_balance' }
+          : {}),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ needsConfirmation: true });
+    }
+    expect(await bookingOf(fixture.jobId)).toBeNull();
+    const rows = await t.admin<{ reason: string; context: { economics: { grandfathered: boolean } } }>(
+      'select reason, context from exceptions where business_id = $1 and job_id = $2',
+      [business.businessId, fixture.jobId],
+    );
+    expect(rows).toContainEqual(
+      expect.objectContaining({
+        reason: 'quote_economics',
+        context: expect.objectContaining({ economics: expect.objectContaining({ grandfathered: false }) }),
+      }),
+    );
+  } finally {
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, systemActor('test')),
+    );
+  }
+});
+
+it('keeps an accepted quote readable when cost assumptions later change', async () => {
+  const fixture = await quoted();
+  const view = await page(fixture.token);
+  const day = past(view.dates)[0]!;
+  const response = await post(routes, path('checkout', fixture.token), {
+    day: day.day,
+    slot: day.slots[0],
+    paymentOption: 'deposit_then_balance',
+  });
+  const started = QuoteCheckoutStarted.parse(await response.json());
+  await pay(started.payUrl);
+  const accepted = await page(fixture.token);
+  expect(accepted.state).toBe('accepted');
+  try {
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(
+        scope,
+        { ...DEFAULT_COST_ASSUMPTIONS, version: 2, providerFixedPence: 100_000 },
+        systemActor('test'),
+      ),
+    );
+    const historical = await page(fixture.token);
+    expect(historical.state).toBe('accepted');
+    expect(historical.quote!.totalPence).toBe(accepted.quote!.totalPence);
+  } finally {
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, systemActor('test')),
+    );
+  }
+});
+
+it('checks newly selected gifts and loads agreed route pay at the shared boundary', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const version = (await loadQuoteVersion(scope, fixture.versionId))!;
+    const accepted = version.lines.map((line) => line.lineKey);
+    const charged = await recordedQuoteChoices.charge(scope, version, { accepted, tier: null });
+    const passing = await customerContribution(scope, version, accepted, charged.lines, {
+      paymentOption: 'deposit_then_balance',
+      gift: { minutes: 1, listPricePence: 100, vatPence: 0, handymanPayBps: 10_000 },
+    });
+    expect(passing.basis.passed).toBe(true);
+    expect(passing.basis.grandfathered).not.toBe(true);
+    await expect(
+      customerContribution(scope, version, accepted, charged.lines, {
+        paymentOption: 'deposit_then_balance',
+        gift: { minutes: 100_000, listPricePence: 1_000_000, vatPence: 0, handymanPayBps: 10_000 },
+      }),
+    ).rejects.toMatchObject({ name: 'QuoteEconomicsError', grandfathered: false });
+    const pricing = {
+      ...(version.pricing as object),
+      dateRouteChosen: {
+        day: '2026-10-07',
+        band: 'new_day',
+        bandPence: 2000,
+        vatPence: 333,
+      },
+    };
+    const base = await loadEconomicsContext(scope, version.pricing, 50, version.jobId, version.id);
+    const route = await loadEconomicsContext(scope, pricing, 50, version.jobId, version.id);
+    const choice = {
+      costLines: version.lines,
+      chargedLines: economicsLinesAtTotal(version.lines, version.totalPence),
+      terms: paymentTermsOf(30, 0),
+      paymentOption: 'deposit_then_balance' as const,
+    };
+    expect(
+      contributionBasis(route, choice).agreedContractorPayPence -
+        contributionBasis(base, choice).agreedContractorPayPence,
+    ).toBe(1667);
+  });
+});
+
+it('holds the reviewer partial-scope example: two £30 lines pass but one cannot cover £20 contribution', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const current = (await loadQuoteVersion(scope, fixture.versionId))!;
+    const lines = current.lines.slice(0, 2).map((line) => ({
+      ...line,
+      minutes: 30,
+      allowanceMinutes: 0,
+      labourPence: 3000,
+      materialsPence: 0,
+      adjustmentPence: 0,
+      materials: [],
+      vatRateBps: 2000,
+    }));
+    const version = {
+      ...current,
+      lines,
+      pricing: { ...(current.pricing as object), payRateCard: { hourlyPence: 1000 } },
+    };
+    const full = await customerContribution(
+      scope,
+      version,
+      lines.map((line) => line.lineKey),
+      economicsLinesAtTotal(lines, 6000),
+      { paymentOption: 'deposit_then_balance' },
+    );
+    expect(full.basis.passed).toBe(true);
+    await expect(
+      customerContribution(scope, version, [lines[0]!.lineKey], economicsLinesAtTotal([lines[0]!], 3000), {
+        paymentOption: 'deposit_then_balance',
+      }),
+    ).rejects.toMatchObject({
+      name: 'QuoteEconomicsError',
+      grandfathered: false,
+      basis: { passed: false, agreedContractorPayPence: 500, contributionPence: expect.any(Number) },
+    });
   });
 });

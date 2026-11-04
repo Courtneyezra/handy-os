@@ -99,6 +99,7 @@ import {
   sendQuoteBack,
   flagVisitNeeded,
   QuoteEditRejectedError,
+  QuoteEconomicsError,
   QuoteVersionNotFoundError,
   StaleQuoteVersionError,
   StaleQuoteScopeError,
@@ -312,6 +313,7 @@ class RouteRefusal extends Error {
 
 function refusalOf(error: unknown): Response | null {
   if (error instanceof RouteRefusal) return refuse(error.status, error.code);
+  if (error instanceof QuoteEconomicsError) return refuse(409, 'quote_economics');
   if (error instanceof QuoteEditRejectedError || error instanceof ReceiptPhotoError)
     return refuse(400, 'rejected');
   if (error instanceof ReceiptNotUploadedError) return refuse(409, 'not_uploaded');

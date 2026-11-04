@@ -54,10 +54,11 @@ import {
   loadCurrentQuoteVersions,
   loadQuoteForJob,
   payAtRateCard,
+  giftPayOf,
   payRateCardOf,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { handymanPayPence, roundToWholePounds, vatWithin, welcomeGiftPayPence } from '@handy-os/domain';
+import { handymanPayPence, vatWithin } from '@handy-os/domain';
 import { loadJobs } from './views/jobs';
 import { and, asc, eq, inArray, isNull, ne, notInArray, or } from 'drizzle-orm';
 
@@ -99,30 +100,14 @@ function payAmounts(
             materials: [],
           })),
           payCard,
-        ) +
-        // The gift at his own card's rate on its minutes, at the share of it the business pays for gifts.
-        (gift
-          ? roundToWholePounds(
-              (payAtRateCard([{ minutes: gift.minutes, materials: [] }], payCard) * gift.handymanPayBps) /
-                10_000,
-            )
-          : 0)
+        ) + giftPayOf(gift, 0, payCard)
       : version?.status === 'approved' && typeof share === 'number' && split
         ? handymanPayPence({
             labourPence: split.labourPence,
             vatPence: kept.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0),
             sharePercent: share,
             receiptCostPence: 0,
-          }) +
-          // The welcome gift is work like any other: the business funds his pay for it, never the line's £0.
-          (gift
-            ? welcomeGiftPayPence({
-                listPricePence: gift.listPricePence,
-                vatPence: gift.vatPence,
-                sharePercent: share,
-                payBps: gift.handymanPayBps,
-              })
-            : 0)
+          }) + giftPayOf(gift, share, null)
         : null;
   const approvedLabour = workLabour === null ? null : workLabour + band;
   const receiptCosts = new Map<string, number>();

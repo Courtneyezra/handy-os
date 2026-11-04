@@ -320,13 +320,13 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { partyId: parties.contractor },
     );
 
-    // His rates: £45 an hour, a £60 minimum, 15% on price-list materials (invented, WP5).
+    // Invented pay rates, separate from the customer card, so synthetic offers meet the contribution floor.
     const rateCardId = randomUUID();
     await tx.insert(s.contractorRateCards).values({
       id: rateCardId,
       businessId,
       partyId: parties.contractor,
-      hourlyPence: 4500,
+      hourlyPence: 1000,
       minimumChargePence: 6000,
       materialsMarkupBps: 1500,
       updatedBy: SEED,
@@ -334,7 +334,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     await record(
       'contractor.rate_card_set',
       rateCardId,
-      { partyId: parties.contractor, hourlyPence: 4500, minimumChargePence: 6000, materialsMarkupBps: 1500 },
+      { partyId: parties.contractor, hourlyPence: 1000, minimumChargePence: 6000, materialsMarkupBps: 1500 },
       { partyId: parties.contractor },
     );
 

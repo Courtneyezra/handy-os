@@ -167,3 +167,15 @@ describe('the quote page’s client', () => {
     expect([unreachable.status, unreachable.code]).toEqual([0, 'unreachable']);
   });
 });
+
+it('recognises a successful needs-confirmation response before parsing payment or price', async () => {
+  const api = answering(() => Response.json({ needsConfirmation: true }));
+  const client = clientFor(api.fetch);
+  expect(
+    await failure(client.checkout({ day: '2026-10-07', slot: 'am', paymentOption: 'deposit_then_balance' })),
+  ).toMatchObject({ status: 200, code: 'needs_confirmation' });
+  expect(await failure(client.price!({ declined: [] }))).toMatchObject({
+    status: 200,
+    code: 'needs_confirmation',
+  });
+});

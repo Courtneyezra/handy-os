@@ -4,6 +4,7 @@ import {
   ANOMALY_CHECKS,
   EXCEPTION_ASSIGNEES,
   EXCEPTION_KINDS,
+  EXCEPTION_CONTEXT,
   EXCEPTION_RESOLUTIONS,
   CommunicationRecovery,
   FAILED_PAYMENT_STAGES,
@@ -753,6 +754,7 @@ export const HeldException = z.object({
   /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed. */
   callWords: z.string().optional(),
   leadFlagNotes: z.array(z.string()).optional(),
+  economics: EXCEPTION_CONTEXT.held.shape.economics,
   /** The customer's message a `which_job` item holds: read it with `deskHeldTurn`, route it with `deskRouteHeldTurn`. */
   turnId: id.optional(),
   recovery: z
@@ -1864,6 +1866,8 @@ export const QuoteMessageUsSent = z.object({
 export type QuoteMessageUsSent = z.infer<typeof QuoteMessageUsSent>;
 
 /** Where the customer pays, what for, and until when their date is kept. */
+export const QuoteNeedsConfirmation = z.object({ needsConfirmation: z.literal(true) });
+
 export const QuoteCheckoutStarted = z.object({ payUrl: z.string(), amountPence: pence, holdExpiresAt: at });
 export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
 

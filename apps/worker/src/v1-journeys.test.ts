@@ -62,10 +62,12 @@ const PLAYED = [
 
 let t: TestDatabase;
 let business: SeededBusiness;
+let door: ReturnType<typeof createV1Door>;
 
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
+  door = createV1Door(t.db, business, t.admin);
 }, 120_000);
 afterAll(() => t.close());
 
@@ -256,24 +258,20 @@ describe('the V1 journeys on the stub door', () => {
         journey.fixture !== 'quote-choice',
     );
     expect(workerJourneys.map((journey) => journey.id).sort()).toEqual([...PLAYED].sort());
+  });
 
-    const door = createV1Door(t.db, business, t.admin);
-    const failures: string[] = [];
-    for (const journey of workerJourneys) {
+  it.each(
+    loadV1Journeys()
+      .journeys.filter((journey) => PLAYED.includes(journey.id))
+      .map((journey) => journey.id),
+  )(
+    'plays the desk journey %s',
+    async (id) => {
+      const journey = loadV1Journeys().journeys.find((item) => item.id === id)!;
       const report = await playJourney(door, journey);
-      expect(report.pending).toBe(journey.pending ?? null);
-      if (!journey.pending) failures.push(...report.failures);
-    }
-    const held = failures.length
-      ? await t.admin(
-          `select record->'held' as held from case_files
-       where business_id = $1 and exists (
-         select 1 from jsonb_array_elements(record->'turns') turn
-         where turn->>'body' = $2
-       )`,
-          [business.businessId, 'What does the quote cover and how much is the deposit?'],
-        )
-      : [];
-    expect(failures, JSON.stringify(held)).toEqual([]);
-  }, 180_000);
+      expect(report.pending).toBeNull();
+      expect(report.failures).toEqual([]);
+    },
+    60_000,
+  );
 });

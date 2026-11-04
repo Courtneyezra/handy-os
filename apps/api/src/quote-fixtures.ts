@@ -20,6 +20,7 @@ import {
   draftQuoteFromIntake,
   loadQuoteVersion,
   setQuoteFlexDays,
+  setHandymanRateCard,
   type FlexDays,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
@@ -50,6 +51,13 @@ export async function seedFixtureHandyman(
       payload: { kind: 'person', createdFrom: 'seed' },
       idempotencyKey: `fixtures:party.created:${partyId}`,
       partyId,
+    });
+    await setHandymanRateCard(scope, {
+      partyId,
+      hourlyPence: 1000,
+      minimumChargePence: 6000,
+      materialsMarkupBps: 2700,
+      by: FIXTURES,
     });
     await assignRole(scope, { partyId, role: 'contractor', by: FIXTURES });
     await setContractorProfile(

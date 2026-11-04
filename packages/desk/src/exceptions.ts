@@ -194,6 +194,9 @@ export async function raiseException<K extends ExceptionKind>(
       ((input.kind === 'payout_failed' || input.kind === 'anomaly') &&
         (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))) ||
       (input.kind === 'held' &&
+        input.reason === 'quote_economics' &&
+        (open.reason !== input.reason || !isDeepStrictEqual(open.context, context))) ||
+      (input.kind === 'held' &&
         input.reason === 'call_on_handyman_job' &&
         open.reason === input.reason &&
         open.jobId !== jobId)

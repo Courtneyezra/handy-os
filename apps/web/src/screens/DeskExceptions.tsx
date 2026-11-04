@@ -321,6 +321,26 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Talk to the customer and the handyman', 'Mark it done once it is settled'],
       };
     case 'held':
+      if (item.reason === 'quote_economics')
+        return {
+          happened: (
+            <div>
+              <p>The quote does not meet the contribution floor, or its cost assumptions are invalid.</p>
+              {item.economics?.contributionPence !== undefined && (
+                <p>
+                  Contribution: {poundsLabel(item.economics.contributionPence)} after expected variable costs.
+                </p>
+              )}
+            </div>
+          ),
+          stopped: item.economics?.grandfathered
+            ? 'The existing price and agreed pay are being honored. Review the shortfall; new prices still require £20 and 20% contribution.'
+            : 'The quote cannot be issued or paid until it meets both £20 and 20% contribution. An issued price stays fixed.',
+          options: [
+            'Review the scope, agreed costs and pricing configuration',
+            'Prepare an explicit replacement offer if needed',
+          ],
+        };
       if (item.recovery)
         return {
           happened: (

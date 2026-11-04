@@ -10,6 +10,7 @@
  * price. Slot composition, fees and pay tiers are later changes.
  * Imports no workspace package and no node builtin.
  */
+export * from './contribution';
 export {
   allocateBucketsToLines,
   computeStructuralBuckets,

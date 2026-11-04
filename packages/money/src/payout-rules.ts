@@ -1,7 +1,7 @@
 import type { CisStatus, InvoiceStatus, PricedLine } from '@handy-os/contracts';
 import { cisDeduction } from './cis';
 import { pence, portion } from './pence';
-import { TODAYS_VAT_RATE_BPS } from './vat';
+import { TODAYS_VAT_RATE_BPS, type VatAccounting } from './vat';
 
 /**
  * What a handyman is paid for a job, and when. Pure rules.
@@ -122,4 +122,27 @@ export function payoutLines(lines: readonly PricedLine[]): {
     labourPence: split.reduce((sum, line) => sum + line.labourPence, 0),
     materialsPence: split.reduce((sum, line) => sum + line.materialsPence, 0),
   };
+}
+
+/** Contractor expense as the ledger treats it: CIS withholding is owed to HMRC, not a saving;
+ * charged input VAT is recoverable under standard accounting and an expense otherwise. */
+export function contractorContributionCost(
+  input: {
+    agreedPayPence: number;
+    receiptMaterialsPence: number;
+    cisInScope: boolean;
+    contractorVatRegistered: boolean;
+  },
+  accounting: VatAccounting,
+): { costPence: number; irrecoverableVatPence: number } {
+  const amounts = payoutAmounts({
+    labourPence: input.agreedPayPence - input.receiptMaterialsPence,
+    materialsPence: input.receiptMaterialsPence,
+    cisInScope: input.cisInScope,
+    cisStatus: 'registered_gross',
+    contractorVatRegistered: input.contractorVatRegistered,
+    businessVatRegistered: accounting.scheme !== 'not_registered',
+  });
+  const irrecoverableVatPence = accounting.scheme === 'standard' ? 0 : amounts.vatPence;
+  return { costPence: input.agreedPayPence + irrecoverableVatPence, irrecoverableVatPence };
 }
