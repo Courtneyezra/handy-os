@@ -1,7 +1,7 @@
 /** V1 customer journeys through the real quote routes and job services, with fake providers only. */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
@@ -71,12 +71,18 @@ let t: TestDatabase;
 let business: SeededBusiness;
 let otherBusiness: SeededBusiness;
 beforeAll(async () => {
+  // Extra-work acceptance reads Date when it re-walks the October diary.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
   t = await createTestDatabase();
   const seeded = await seedTestBusinesses(t.db);
   business = seeded.first;
   otherBusiness = seeded.second;
 }, 120_000);
-afterAll(() => t.close());
+afterAll(async () => {
+  vi.useRealTimers();
+  await t.close();
+});
 
 /** What this door reads back: the customer's messages and their quote page. Any other checkpoint is refused. */
 const OBSERVED = new Set<string>([

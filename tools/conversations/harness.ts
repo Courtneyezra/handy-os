@@ -68,6 +68,7 @@ import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { configuredVroom, setContractorProfile } from '@handy-os/orchestration';
+import { setQuotingSetting } from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 import {
   createHandymanNotifier,
@@ -211,6 +212,8 @@ async function preparePlay(
   // the messaging, not the matching.
   await withBusiness(database.db, context, async (scope) => {
     const by = systemActor('conversations');
+    // Before matching, draft economics forecasts pay from the business card.
+    await setQuotingSetting(scope, 'quoting.rate_card', { hourlyPence: 1200, minimumChargePence: 1200 }, by);
     const partyId = business.parties.contractor;
     await setContractorProfile(
       scope,
