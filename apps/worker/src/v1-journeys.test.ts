@@ -261,7 +261,9 @@ describe('the V1 journeys on the stub door', () => {
   });
 
   it.each(
-    loadV1Journeys().journeys.filter((journey) => PLAYED.includes(journey.id)).map((journey) => journey.id),
+    loadV1Journeys()
+      .journeys.filter((journey) => PLAYED.includes(journey.id))
+      .map((journey) => journey.id),
   )(
     'plays the desk journey %s',
     async (id) => {

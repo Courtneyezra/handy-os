@@ -1134,18 +1134,16 @@ it('holds the reviewer partial-scope example: two £30 lines pass but one cannot
   const fixture = await quoted();
   await withBusiness(t.db, business, async (scope) => {
     const current = (await loadQuoteVersion(scope, fixture.versionId))!;
-    const lines = current.lines
-      .slice(0, 2)
-      .map((line) => ({
-        ...line,
-        minutes: 30,
-        allowanceMinutes: 0,
-        labourPence: 3000,
-        materialsPence: 0,
-        adjustmentPence: 0,
-        materials: [],
-        vatRateBps: 2000,
-      }));
+    const lines = current.lines.slice(0, 2).map((line) => ({
+      ...line,
+      minutes: 30,
+      allowanceMinutes: 0,
+      labourPence: 3000,
+      materialsPence: 0,
+      adjustmentPence: 0,
+      materials: [],
+      vatRateBps: 2000,
+    }));
     const version = {
       ...current,
       lines,

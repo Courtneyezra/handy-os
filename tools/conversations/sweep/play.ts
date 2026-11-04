@@ -442,11 +442,15 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
     // Automatic handyman approval can clear a draft economics card during the same play.
     // Keep the audit detail, but count only an economics hold that still requires Ben.
     if (economicsCards.size) {
-      const active = new Set((await play.peek<{ id: string }>(
-        `select id from exceptions where business_id=$1 and reason='quote_economics'
+      const active = new Set(
+        (
+          await play.peek<{ id: string }>(
+            `select id from exceptions where business_id=$1 and reason='quote_economics'
          and resolved_at is null and coalesce(context->'economics'->>'grandfathered', 'false') <> 'true'`,
-        [play.businessId],
-      )).map((row) => row.id));
+            [play.businessId],
+          )
+        ).map((row) => row.id),
+      );
       for (const [index, ids] of economicsCards) {
         const turn = result.turns[index];
         if (turn && !ids.some((id) => active.has(id)))

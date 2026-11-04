@@ -52,11 +52,13 @@ function expectQuoteHistory(actual: Record<string, unknown>[], prior: Record<str
       .map((row) => {
         const { checkoutEconomics, economicsRevision, ...pricing } = row.pricing as Record<string, unknown>;
         if (checkoutEconomics !== undefined) {
-          expect(checkoutEconomics).toEqual(expect.objectContaining({
-            passed: true,
-            accountingAssumptionVersion: expect.any(String),
-            contributionPence: expect.any(Number),
-          }));
+          expect(checkoutEconomics).toEqual(
+            expect.objectContaining({
+              passed: true,
+              accountingAssumptionVersion: expect.any(String),
+              contributionPence: expect.any(Number),
+            }),
+          );
           expect(economicsRevision).toBeGreaterThan(0);
         } else expect(economicsRevision).toBeUndefined();
         return { ...row, pricing };
@@ -372,7 +374,10 @@ it.each(['route', 'close'] as const)(
         expect(await resolve(other)).toBe(false);
         expect(await pending()).toEqual({ A: false, B: false, C: false });
         expect(await (await pay()).json()).toEqual({ ok: true, outcome: 'already_settled' });
-        expectQuoteHistory(await t.admin('select * from quote_versions where quote_id=$1', [B.quoteId]), history);
+        expectQuoteHistory(
+          await t.admin('select * from quote_versions where quote_id=$1', [B.quoteId]),
+          history,
+        );
       }
       expect(refunds).not.toHaveBeenCalled();
       expect(await t.admin('select id from turns where direction=$1', ['outbound'])).toEqual(outboundBefore);
