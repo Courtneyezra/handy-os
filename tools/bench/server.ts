@@ -201,7 +201,7 @@ function saveChat(now = false) {
     now,
   );
 }
-const database = await startBenchDatabase(() =>
+const database = await startBenchDatabase(async () =>
   PERSIST ? benchPostgres('handy_bench') : realPostgres('handy_bench'),
 );
 const kept = PERSIST && !(database as { fresh?: boolean }).fresh ? chat.load() : null;
