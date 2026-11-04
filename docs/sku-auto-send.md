@@ -36,6 +36,12 @@ An operator can still handle exceptions. Booking
 continues to require a live accepted lead assignment. New drafts on an already assigned job
 remain handyman-checked; an earlier assignment does not accept a replacement version. Three unanswered offers still escalate to Ben.
 
+Reissuing a lapsed auto-authorized quote runs the complete gate again on the new version before
+authorizing it, including the current cap, SKU confidence, ladder evidence and profit floor. The new
+version gets its own decision event and review-sample evidence. If it no longer qualifies, it returns
+to the handyman check and the customer page shows the existing updating state. For example, a £290
+quote uplifted to £305 cannot retain agent authorization.
+
 Explicit service SKU intake uses the catalogue pricing path. Catalogue recognition does not override the configured quote drafter. The agent's prompts and tool contracts are unchanged.
 
 `quote.auto_send_decided` records eligibility, closed reason codes, SKU ids and review selection.
