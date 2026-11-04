@@ -302,7 +302,7 @@ export function recordCustomerPicture(
     const position = order.findIndex((t) => t.id === turnId);
     if (oldPosition > position) continue;
     if (previous?.status === 'disputed' && oldPosition === position && !review) continue;
-    if (previous?.basis === 'staff_set' && previous.value !== null && !review) {
+    if (previous?.basis === 'staff_set' && !review) {
       const boundary = picture.evidence.find((e) => previous.evidenceIds.includes(e.id))?.turnId;
       const cutoff = order.findIndex((t) => t.id === boundary);
       const legacyStaff = file.context?.signals.find(
@@ -345,7 +345,9 @@ export function recordCustomerPicture(
     if (
       (retract && !withdrawal) ||
       (!retract && polarity === 'negated') ||
-      (!confirmed && previous && ['confirmed', 'disputed'].includes(previous.status))
+      (!confirmed &&
+        previous &&
+        (previous.basis === 'staff_set' || ['confirmed', 'disputed'].includes(previous.status)))
     ) {
       picture.history.push(candidate);
       picture.version++;
@@ -402,9 +404,9 @@ export function setStaffPicture(
   );
   if (
     input.basis === 'staff_suggested' &&
-    (previous?.status === 'confirmed' || (previous?.basis === 'staff_set' && previous.status === 'disputed'))
+    (previous?.status === 'confirmed' || previous?.basis === 'staff_set')
   )
-    throw new TypeError('A suggestion cannot replace a confirmed fact or disputed staff fact');
+    throw new TypeError('A suggestion cannot replace a confirmed fact or authoritative staff fact');
   const id = `picture_${randomUUID()}`;
   const fact = PictureFact.parse({
     id,

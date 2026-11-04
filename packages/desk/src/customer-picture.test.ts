@@ -874,3 +874,66 @@ it.each([false, true])('preserves staff authority under transcript amendment wit
     expect(fact(file, 'property')).toEqual(authority);
   }
 });
+
+it.each([
+  ['property', 'landlord', 'My rental'],
+  ['detail', 'detailed', 'Please give me a detailed breakdown'],
+  ['communication', 'call_requested', 'Please call me'],
+  ['urgency', 'urgent', 'I need it soon'],
+  ['priceSensitivity', 'explicitly_comparing', 'I am comparing quotes'],
+  ['payer', 'same', 'I will pay'],
+  ['decisionMaker', 'same', 'I decide'],
+] as const)(
+  'preserves an unknown staff %s correction against replay and suggestions',
+  (dimension, value, text) => {
+    const { file, turn } = openConversation({ text }, deps);
+    const proposal = statement(turn.id, dimension, value, text);
+    recordCustomerPicture(file, [proposal], deps);
+    expect(fact(file, dimension)).toMatchObject({ value, status: 'confirmed' });
+    setStaffPicture(file, { dimension, value: 'unknown', basis: 'staff_set' }, deps);
+    const unknown = structuredClone(fact(file, dimension));
+    expect(unknown).toMatchObject({ value: null, basis: 'staff_set', status: 'unknown' });
+    expect(pictureGaps(file).map((gap) => gap.dimension)).toContain(dimension);
+    for (const suggestion of [value, 'unknown']) {
+      expect(() =>
+        setStaffPicture(file, { dimension, value: suggestion, basis: 'staff_suggested' }, deps),
+      ).toThrow();
+      expect(fact(file, dimension)).toEqual(unknown);
+    }
+    customerSays(file, 'Thanks for checking', {}, deps);
+    const before = structuredClone(pictureOf(file));
+    recordCustomerPicture(file, [proposal], deps);
+    recordCustomerPicture(file, [proposal], deps);
+    expect(pictureOf(file)).toEqual(before);
+    const later = customerSays(file, text, {}, deps);
+    recordCustomerPicture(file, [{ ...statement(later.id, dimension, value, text), basis: 'hedged' }], deps);
+    expect(fact(file, dimension)).toEqual(unknown);
+    recordCustomerPicture(file, [statement(later.id, dimension, value, text)], deps);
+    expect(fact(file, dimension)).toMatchObject({
+      value,
+      basis: 'said',
+      status: 'confirmed',
+      sourceTurnId: later.id,
+    });
+  },
+);
+
+it('keeps an unknown staff concern slot authoritative against unconfirmed input', () => {
+  const { file, turn } = openConversation({ text: 'Please include proof of work' }, deps);
+  setStaffPicture(file, { dimension: 'concerns', value: 'unknown', basis: 'staff_set' }, deps);
+  const unknown = structuredClone(fact(file, 'concerns'));
+  recordCustomerPicture(file, [statement(turn.id, 'concerns', 'proof_of_work', 'proof of work')], deps);
+  expect(fact(file, 'concerns')).toEqual(unknown);
+  const later = customerSays(file, 'Please include proof of work', {}, deps);
+  recordCustomerPicture(
+    file,
+    [{ ...statement(later.id, 'concerns', 'proof_of_work', 'proof of work'), basis: 'hedged' }],
+    deps,
+  );
+  expect(fact(file, 'concerns')).toEqual(unknown);
+  expect(() =>
+    setStaffPicture(file, { dimension: 'concerns', value: 'proof_of_work', basis: 'staff_suggested' }, deps),
+  ).toThrow();
+  recordCustomerPicture(file, [statement(later.id, 'concerns', 'proof_of_work', 'proof of work')], deps);
+  expect(fact(file, 'concerns')).toMatchObject({ value: 'proof_of_work', status: 'confirmed' });
+});

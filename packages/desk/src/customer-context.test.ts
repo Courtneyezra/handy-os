@@ -24,6 +24,7 @@ import {
 import { CUSTOMER_CONTEXT_RULES } from '@handy-os/domain';
 import { recordFact, recordRoute, type CaseFile } from './case-file';
 import { markCustomerContext } from './context-marks';
+import { pictureOf, recordCustomerPicture } from './customer-picture';
 import {
   customerContextView,
   observedContextSignals,
@@ -360,6 +361,63 @@ describe('recorded', () => {
       { reading: 1, verdict: 'wrong', property: 'own_home' },
     ]);
     expect((await events(file.id, 'case.context_read')).map((e) => e.payload.reading)).toEqual([1, 2]);
+  });
+
+  it('retains a wrong/property-not-known mark when old customer evidence is replayed', async () => {
+    const { stored, turn } = await keptCase('My rental', seeded.first.parties.customer);
+    const proposal = {
+      turnId: turn.id,
+      dimension: 'property' as const,
+      value: 'landlord',
+      quote: 'My rental',
+      basis: 'said' as const,
+      polarity: 'asserted' as const,
+      speaker: 'customer' as const,
+      message: 1,
+    };
+    recordSaidContext(
+      stored.file,
+      [{ kind: 'says_lets_property', quote: 'My rental', confidence: 1, turnId: turn.id }],
+      deps,
+    );
+    recordCustomerPicture(stored.file, [proposal], deps);
+    readCaseContext(stored.file, deps);
+    await save(stored.file);
+    const reading = customerContextView(stored.file).reading!.n;
+    expect(
+      await inBusiness((scope) =>
+        markCustomerContext(scope, {
+          jobId: stored.jobId!,
+          reading,
+          verdict: 'wrong',
+          property: 'unknown',
+          by: partyActor(seeded.first.parties.operator),
+          at: NOW,
+        }),
+      ),
+    ).toMatchObject({ ok: true });
+    const held = (await inBusiness((scope) => loadCaseFile(scope, stored.file.id)))!;
+    const unknown = structuredClone(pictureOf(held.file));
+    expect(unknown.facts.find((fact) => fact.dimension === 'property')).toMatchObject({
+      value: null,
+      status: 'unknown',
+      basis: 'staff_set',
+    });
+    customerSays(held.file, 'Thanks', {}, deps);
+    recordCustomerPicture(held.file, [proposal], deps);
+    recordCustomerPicture(held.file, [proposal], deps);
+    expect(pictureOf(held.file)).toEqual(unknown);
+    const later = customerSays(held.file, 'This is my own home', {}, deps);
+    recordCustomerPicture(
+      held.file,
+      [{ ...proposal, turnId: later.id, value: 'own_home', quote: 'my own home' }],
+      deps,
+    );
+    expect(pictureOf(held.file).facts.find((fact) => fact.dimension === 'property')).toMatchObject({
+      value: 'own_home',
+      status: 'confirmed',
+      basis: 'said',
+    });
   });
 
   it('refuses a mark before there is a reading, and has nothing to mark on a job with no case', async () => {
