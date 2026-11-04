@@ -5,7 +5,7 @@
  * network.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   receiveMessage,
   linkConversationJob,
@@ -1655,6 +1655,13 @@ describe('a receipt he adds on the day', () => {
 });
 
 describe('extra work found on site, answered on the quote page', () => {
+  beforeEach(() => {
+    // Acceptance re-walks the diary using Date: keep the October booking in the future.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
   it('texts the link, shows the extra work behind it, and takes the customer’s answer with no login', async () => {
     const { token, jobId, handyman } = await quoted();
     const providers = texting;
