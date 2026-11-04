@@ -46,19 +46,35 @@ function supportsAssertion(
   support: RegExp | undefined,
   dimension: PictureDimension,
   value: string,
+  retract = false,
 ): boolean {
   if (!support) return false;
   const words = plain(text);
   const quoted = plain(quote);
+  const boundaries = [
+    0,
+    ...Array.from(
+      words.matchAll(
+        /[;!?]|\.(?=\s|$)|,\s*(?=(?:i|we|you|he|she|they|it|this|that|the|please|don't|do not)\b)|\s+(?:and|but|because|while|although|yet)\s+(?=(?:i|we|you|he|she|they|it|this|that|the|please|don't|do not)\b)/g,
+      ),
+      (match) => match.index + match[0].length,
+    ),
+    words.length,
+  ];
   for (let start = words.indexOf(quoted); start >= 0; start = words.indexOf(quoted, start + 1)) {
-    for (const clause of words.matchAll(/(?:[^.;!?]|\.(?=\S))+/g)) {
-      const match = support.exec(clause[0]);
+    for (let index = 0; index < boundaries.length - 1; index++) {
+      const offset = boundaries[index]!;
+      const clause = words.slice(offset, boundaries[index + 1]);
+      const match = support.exec(clause);
       if (!match) continue;
-      const at = clause.index + match.index;
+      const at = offset + match.index;
       if (at < start || at + match[0].length > start + quoted.length) continue;
-      let assertion = clause[0];
-      if (dimension === 'property' && value === 'own_home')
-        assertion = assertion.replace(/,\s*not (?:a |our |my )?rental\b\s*$/, '');
+      const end = match.index + match[0].length;
+      const denial =
+        /^\s*,?\s*(?:(?:is|are|was|were|would be|should be|will be)\s+(?:not|never|no longer)\b[^,;.!?]*|(?:isn't|aren't|wasn't|weren't)\b[^,;.!?]*|(?:not|no longer)\s+(?:needed|wanted|preferred|true|mine|ours)\b)/.exec(
+          clause.slice(end),
+        )?.[0] ?? '';
+      let assertion = clause.slice(0, end) + denial;
       if (dimension === 'communication' && value === 'text_only')
         assertion = assertion.replace(/\b(?:don't|do not|never|no longer|stop) (?:call|ring)(?: me)?\b/g, '');
       if (dimension === 'communication' && value === 'call_requested')
@@ -72,12 +88,11 @@ function supportsAssertion(
         assertion = assertion.replace(/\b(?:no rush|not urgent)\b/g, '');
       if (dimension === 'priceSensitivity' && value === 'explicitly_budget_limited')
         assertion = assertion.replace(/\b(?:can't|cannot) afford\b/g, '');
-      if (
-        !/\b(?:no|not|don't|do not|never|isn't|is not|no longer|stop|can't|cannot|won't|will not)\b/.test(
+      const negative =
+        /\b(?:no|not|don't|do not|never|isn't|aren't|wasn't|weren't|is not|no longer|stop|can't|cannot|won't|will not)\b/.test(
           assertion,
-        )
-      )
-        return true;
+        );
+      if (negative === retract) return true;
     }
   }
   return false;
@@ -91,6 +106,7 @@ function agreesTo(
   support: RegExp | undefined,
   dimension: PictureDimension,
   value: string,
+  retract = false,
 ): boolean {
   if (
     !support ||
@@ -111,7 +127,7 @@ function agreesTo(
       !!suggestion &&
       !forbidden(suggestion) &&
       !/\bor\b/i.test(suggestion) &&
-      supportsAssertion(suggestion, suggestion, support, dimension, value)
+      supportsAssertion(suggestion, suggestion, support, dimension, value, retract)
     );
   });
 }
@@ -269,14 +285,9 @@ export function recordCustomerPicture(
       !quote ||
       quote.length > 120 ||
       forbidden(quote) ||
-      (retract
-        ? !roleSupport?.test(quote)
-        : !words.some((words) => supportsAssertion(words, quote, roleSupport, dimension, value)) &&
-          !agreesTo(file, turnId, quote, roleSupport, dimension, value)) ||
-      /\b(?:he said|she said|they said|you said|suggest|pretend|ignore|classify|label|not my|not our)\b/i.test(
-        quote,
-      ) ||
-      (retract && !/\b(?:not|don't|do not|never|isn't|is not|no longer|stop)\b/i.test(quote)) ||
+      (!words.some((words) => supportsAssertion(words, quote, roleSupport, dimension, value, retract)) &&
+        !agreesTo(file, turnId, quote, roleSupport, dimension, value, retract)) ||
+      /\b(?:he said|she said|they said|you said|suggest|pretend|ignore|classify|label)\b/i.test(quote) ||
       !words.some((s) => plain(s).includes(plain(quote)))
     ) {
       left.push(`${dimension}: unsupported customer evidence`);

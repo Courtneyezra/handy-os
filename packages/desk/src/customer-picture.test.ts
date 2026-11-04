@@ -614,3 +614,151 @@ describe('assertion-scoped evidence validation', () => {
     );
   });
 });
+
+describe('independent assertions and withdrawals', () => {
+  const independent = [
+    [
+      'detail',
+      'detailed',
+      'Please give me a detailed breakdown, I cannot send a video',
+      'detailed breakdown',
+    ],
+    [
+      'detail',
+      'detailed',
+      'Please give me a detailed breakdown and I cannot send a video',
+      'detailed breakdown',
+    ],
+    [
+      'detail',
+      'detailed',
+      'Please give me a detailed breakdown and cannot send a video',
+      'detailed breakdown',
+    ],
+    ['communication', 'call_requested', 'Please call me, the door is not a fire door', 'Please call me'],
+    ['communication', 'call_requested', 'Please call me and the door is not a fire door', 'Please call me'],
+    ['communication', 'text_only', 'Please text only, I cannot send a video', 'Please text only'],
+    ['communication', 'text_only', 'Please text only and I cannot send a video', 'Please text only'],
+    ['payer', 'same', 'I will pay, please do not call', 'I will pay'],
+    ['payer', 'same', 'I will pay and please do not call', 'I will pay'],
+    ['property', 'own_home', 'This is my own home, I cannot send a video', 'my own home'],
+    ['property', 'own_home', 'This is my own home and I cannot send a video', 'my own home'],
+    [
+      'detail',
+      'detailed',
+      'I cannot send a video, please give me a detailed breakdown',
+      'detailed breakdown',
+    ],
+    [
+      'detail',
+      'detailed',
+      'I cannot send a video but please give me a detailed breakdown',
+      'detailed breakdown',
+    ],
+  ] as const;
+
+  it.each(independent)('keeps independent affirmative %s evidence in %s', (dimension, value, text, quote) => {
+    const { file, turn } = openConversation({ text }, deps);
+    expect(recordCustomerPicture(file, [statement(turn.id, dimension, value, quote)], deps)).toEqual([]);
+    expect(fact(file, dimension)).toMatchObject({ value, status: 'confirmed' });
+    const later = customerSays(file, text, {}, deps);
+    const version = pictureOf(file).version;
+    expect(
+      recordCustomerPicture(
+        file,
+        [{ ...statement(later.id, dimension, value, text), operation: 'retract' }],
+        deps,
+      ),
+    ).toHaveLength(1);
+    expect(pictureOf(file).version).toBe(version);
+    expect(fact(file, dimension)).toMatchObject({ value, status: 'confirmed' });
+  });
+
+  it.each(independent)('keeps independent agreed %s evidence in %s', (dimension, value, suggestion) => {
+    const { file, turn } = openConversation(
+      { kind: 'call_transcript', channel: 'call', text: `Ben: ${suggestion}\nCustomer: Yes please.` },
+      deps,
+    );
+    expect(recordCustomerPicture(file, [statement(turn.id, dimension, value, 'Yes please.')], deps)).toEqual(
+      [],
+    );
+    expect(fact(file, dimension)).toMatchObject({ value, status: 'confirmed' });
+    const later = customerSays(
+      file,
+      `Ben: ${suggestion}\nCustomer: Yes please.`,
+      { kind: 'call_transcript', channel: 'call' },
+      deps,
+    );
+    expect(
+      recordCustomerPicture(
+        file,
+        [{ ...statement(later.id, dimension, value, 'Yes please.'), operation: 'retract' }],
+        deps,
+      ),
+    ).toHaveLength(1);
+    expect(fact(file, dimension)).toMatchObject({ value, status: 'confirmed' });
+  });
+
+  it.each(['direct', 'agreed'] as const)(
+    'supersedes staff concise through %s evidence without a false withdrawal',
+    (mode) => {
+      const { file } = openConversation({ text: 'Please quote the repair.' }, deps);
+      setStaffPicture(file, { dimension: 'detail', value: 'concise', basis: 'staff_set' }, deps);
+      const assertion = 'Please give me a detailed breakdown, I cannot send a video';
+      const turn = customerSays(
+        file,
+        mode === 'direct' ? assertion : `Ben: ${assertion}\nCustomer: Yes please.`,
+        mode === 'direct' ? {} : { kind: 'call_transcript', channel: 'call' },
+        deps,
+      );
+      const quote = mode === 'direct' ? 'detailed breakdown' : 'Yes please.';
+      expect(recordCustomerPicture(file, [statement(turn.id, 'detail', 'detailed', quote)], deps)).toEqual(
+        [],
+      );
+      expect(presentationOf(file).detail).toBe('detailed');
+      const withdrawal = customerSays(
+        file,
+        mode === 'direct'
+          ? "Don't give me a detailed breakdown, I can send a video"
+          : "Ben: Don't give me a detailed breakdown, I can send a video\nCustomer: Yes please.",
+        mode === 'direct' ? {} : { kind: 'call_transcript', channel: 'call' },
+        deps,
+      );
+      const withdrawalQuote = mode === 'direct' ? "Don't give me a detailed breakdown" : 'Yes please.';
+      expect(
+        recordCustomerPicture(
+          file,
+          [{ ...statement(withdrawal.id, 'detail', 'detailed', withdrawalQuote), operation: 'retract' }],
+          deps,
+        ),
+      ).toEqual([]);
+      expect(fact(file, 'detail')).toMatchObject({ value: null, status: 'unknown' });
+      expect(presentationOf(file).detail).toBe('standard');
+    },
+  );
+});
+
+it('recognizes a denial attached after the supported assertion', () => {
+  const { file, turn } = openConversation(
+    { text: 'A detailed breakdown is not needed, I can send a video' },
+    deps,
+  );
+  expect(
+    recordCustomerPicture(file, [statement(turn.id, 'detail', 'detailed', 'detailed breakdown')], deps),
+  ).toHaveLength(1);
+  setStaffPicture(file, { dimension: 'detail', value: 'detailed', basis: 'staff_set' }, deps);
+  const later = customerSays(file, 'A detailed breakdown is not needed, I can send a video', {}, deps);
+  expect(
+    recordCustomerPicture(
+      file,
+      [
+        {
+          ...statement(later.id, 'detail', 'detailed', 'A detailed breakdown is not needed'),
+          operation: 'retract',
+        },
+      ],
+      deps,
+    ),
+  ).toEqual([]);
+  expect(fact(file, 'detail').status).toBe('unknown');
+});
