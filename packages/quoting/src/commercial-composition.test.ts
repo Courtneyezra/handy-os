@@ -8,7 +8,13 @@ import {
   type CommercialSnapshot,
   type PriceCard,
 } from '@handy-os/domain';
-import { assertCommercialEnvelope, bandedDays, flexConfigForPricing, flexOptionsFor } from './flex-options';
+import {
+  assertAcceptedCommercialEnvelope,
+  assertCommercialEnvelope,
+  bandedDays,
+  flexConfigForPricing,
+  flexOptionsFor,
+} from './flex-options';
 import { assertCommercialSelection, CommercialScopeError } from './commercial-policy';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
 const policy = { ...DEFAULT_COMMERCIAL_POLICY, enabled: true, startedAt: '2026-10-01T00:00:00Z' };
@@ -130,6 +136,45 @@ describe('commercial composition with the neutral date and extras comparator', (
       expect(bandedDays({ ...bands, eveningPence: 4000 }, offered)).toEqual(days);
       expect(bandedDays({ ...bands, eveningPence: 4000 }, days)).toEqual(days);
     }
+  });
+  it('checks the retained scope against its neutral route price, including percentage extras', () => {
+    const lines = [
+      { key: 'large', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null },
+      { key: 'small', category: 'plumbing_minor', minutes: 9, materials: [], categoryMinimumPence: null },
+    ];
+    const basis = priceFactorBasis(
+      lines,
+      card,
+      { ...NO_PRICE_FACTORS, commercial: policy },
+      { ...NO_FACTOR_INPUTS, commercial: { ...snap, demand: null, serviceOptions: [] } },
+    );
+    const pricing = { factorBasis: basis };
+    expect(() =>
+      assertAcceptedCommercialEnvelope(pricing, ['large', 'small'], 51000, 'pick_a_day', 'new_day_far'),
+    ).not.toThrow();
+    expect(() =>
+      assertAcceptedCommercialEnvelope(pricing, ['small'], 11000, 'pick_a_day', 'new_day_far'),
+    ).toThrow('combined envelope');
+    expect(() => assertAcceptedCommercialEnvelope(pricing, ['small'], 6000)).not.toThrow();
+    expect(() =>
+      assertAcceptedCommercialEnvelope(pricing, ['small'], 10200, 'pick_a_day', 'new_day_far'),
+    ).not.toThrow();
+    const extras = {
+      factorBasis: { ...basis, inputs: { ...basis.inputs, commercial: { ...snap, demand: null } } },
+    };
+    expect(() =>
+      assertAcceptedCommercialEnvelope(extras, ['small'], 10200, 'pick_a_day', 'new_day_far'),
+    ).toThrow('combined envelope');
+    const off = {
+      factorBasis: { ...basis, config: { ...basis.config, commercial: { ...policy, enabled: false } } },
+    };
+    expect(() =>
+      assertAcceptedCommercialEnvelope(off, ['small'], 11000, 'pick_a_day', 'new_day_far'),
+    ).not.toThrow();
+    const reissued = { factorBasis: { ...basis, adjustments: [{ name: 'reissue_uplift' }] } };
+    expect(() =>
+      assertAcceptedCommercialEnvelope(reissued, ['small'], 11000, 'pick_a_day', 'new_day_far'),
+    ).not.toThrow();
   });
   it('requires a revised scope when a qualifying bundle line is removed', () => {
     const version = {

@@ -158,6 +158,7 @@ import {
   dateRouteEntry,
   dateTierEntry,
   flexConfigForPricing,
+  assertAcceptedCommercialEnvelope,
   assertCommercialEnvelope,
   flexDaysOf,
   bandedDays,
@@ -3797,6 +3798,14 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
   assertCommercialSelection(
     version,
     version.lines.filter((line) => !input.declined.includes(line.lineKey)).map((line) => line.lineKey),
+  );
+  const keptWork = version.lines.filter(
+    (line) => !isServiceOptionLine(line) && !input.declined.includes(line.lineKey),
+  );
+  assertAcceptedCommercialEnvelope(
+    version.pricing,
+    keptWork.map((line) => line.lineKey),
+    keptWork.reduce((sum, line) => sum + line.linePence, 0),
   );
   // Held until this transaction ends, so two answers given at once cannot both be written.
   const rows = await scope.tx

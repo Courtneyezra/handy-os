@@ -9,7 +9,11 @@
  */
 import { FLEX_TIERS, type FlexTier } from '@handy-os/contracts';
 import { z } from 'zod';
-import { PriceFactorsConfigSchema, PriceFactorInputsSchema } from './quote-agent-settings';
+import {
+  DEFAULT_FLEX_CONFIG,
+  PriceFactorsConfigSchema,
+  PriceFactorInputsSchema,
+} from './quote-agent-settings';
 import {
   commercialBounds,
   commercialIsActive,
@@ -599,4 +603,65 @@ export function assertCommercialEnvelope(
       if (band) check(option.tier, option.totalPence + day.band.pence, control.totalPence + band.pence);
     }
   }
+}
+
+export function assertAcceptedCommercialEnvelope(
+  pricing: unknown,
+  accepted: readonly string[],
+  proposedWorkPence: number,
+  tier: FlexTier | null = null,
+  bandKind?: RouteBandKind,
+): void {
+  const parsed = PricedWithBasis.safeParse(pricing);
+  if (!parsed.success) return;
+  const { config, inputs } = parsed.data.factorBasis;
+  if (!commercialIsActive(config.commercial, inputs.commercial)) return;
+  const basis = (pricing as { factorBasis: PriceFactorBasis }).factorBasis;
+  if (basis.adjustments?.some((a) => a.name === 'reissue_uplift')) return;
+  const neutralBasis = {
+    ...basis,
+    config: { ...basis.config, commercial: { ...basis.config.commercial!, enabled: false } },
+  };
+  const neutral = replayPriceFactors(neutralBasis);
+  const kept = neutral.lines.filter((line) => accepted.includes(line.key));
+  const base = kept.reduce((sum, line) => sum + line.totalPence, 0);
+  const labour = kept.reduce((sum, line) => sum + line.totalPence - line.materialsPence, 0);
+  const dateConfig = inputs.commercial?.neutralDateConfig ?? DEFAULT_FLEX_CONFIG;
+  const options = flexOptionsFor(
+    flexConfigForPricing(dateConfig, { factorBasis: neutralBasis }).config,
+    { finalPricePence: neutral.totalPence, totalMaterialsWithMarginPence: neutral.materialsPence },
+    0,
+    {},
+    'labour',
+  );
+  let control = base;
+  const option = options.tiers.find((o) => o.tier === tier);
+  if (option) {
+    control = keptTierPrice(options, option, base, labour, dateConfig.roundToWholePounds).totalPence;
+    if (tier === 'pick_a_day' && bandKind && option.routeBands) {
+      const key = {
+        nearby: 'nearbyPence',
+        worked: 'workedPence',
+        new_day: 'newDayPence',
+        new_day_far: 'farNewDayPence',
+      } as const;
+      control += option.routeBands[key[bandKind]];
+    }
+  }
+  const bounds = commercialBounds(Math.max(0, labour), inputs.commercial!.profile);
+  const movement = proposedWorkPence - control;
+  const extras = (inputs.commercial?.serviceOptions ?? []).reduce(
+    (sum, option) =>
+      sum +
+      Math.round((proposedWorkPence * option.percentBps) / 10000) -
+      Math.round((control * option.percentBps) / 10000),
+    0,
+  );
+  if (
+    movement < bounds.minPence ||
+    movement > bounds.maxPence ||
+    movement + extras < bounds.minPence ||
+    movement + extras > bounds.maxPence
+  )
+    throw new CommercialEnvelopeError(tier ?? 'base', movement + extras);
 }

@@ -28,6 +28,7 @@ import type { BusinessScope } from '@handy-os/db';
 import { routeBandLabel, type RouteBand, type RouteBands, type TierPremium } from '@handy-os/domain';
 import { allocate, pricedLinesOfQuote, sumPence } from '@handy-os/money';
 import {
+  assertAcceptedCommercialEnvelope,
   decideQuoteLines,
   emergencyChargeLines,
   flexOptionsOf,
@@ -203,6 +204,15 @@ export const recordedQuoteChoices: QuoteChoices = {
     const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);
     const lines = pricedLinesOfQuote(emergency ?? work);
     const charged = await chargeWork(scope, version, lines, tier, emergency !== null, day ?? null);
+    const option = flexOptionsOf(version.flexOptions)?.tiers.find((o) => o.tier === tier);
+    const band = option && day ? routeBandFor(option, day) : null;
+    assertAcceptedCommercialEnvelope(
+      version.pricing,
+      accepted,
+      sumPence(charged.lines.map((line) => line.grossPence)),
+      tier,
+      band && band !== 'unpriced' ? band.kind : undefined,
+    );
     return { ...charged, lines: [...charged.lines, ...added] };
   },
 };

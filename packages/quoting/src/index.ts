@@ -271,6 +271,7 @@ export {
   type PriorAttemptRead,
 } from './agent-reads';
 export {
+  assertAcceptedCommercialEnvelope,
   bandedDays,
   dateRouteEntry,
   dateTierEntry,
