@@ -145,3 +145,22 @@ export function vatDueOnPayment(
       return portion(amountPence, accounting.flatRateBps);
   }
 }
+
+/**
+ * Sales retained after the business's VAT liability, for a final contribution check. These are the
+ * actual discounted customer lines. Under FRS the difference between invoice VAT and the scheme
+ * liability stays with the business; invoice net alone would discard that retained revenue.
+ */
+export function contributionSales(
+  lines: readonly PricedLine[],
+  accounting: VatAccounting,
+): { grossPence: number; invoiceVatPence: number; vatDuePence: number; netSalesPence: number } {
+  const totals = lineTotals(lines, accounting);
+  const vatDuePence = vatDueOnPayment(accounting, totals.grossPence, totals.vatPence);
+  return {
+    grossPence: totals.grossPence,
+    invoiceVatPence: totals.vatPence,
+    vatDuePence,
+    netSalesPence: totals.grossPence - vatDuePence,
+  };
+}
