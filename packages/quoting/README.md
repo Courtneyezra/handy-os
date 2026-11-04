@@ -165,6 +165,10 @@ the approved default as an explicitly labelled, failing forecast and raises a no
 unconfigured base offer can therefore fail economics and needs a valid business configuration.
 Synthetic journey fixtures use a distinct, viable pay card rather than bypassing the gate.
 
+Operator or customer decline, and terminal withdrawal of unanswered extra work, resolve only the
+closing proposal's version-keyed economics exception. Notices for other versions or still-active
+commitments remain open. The terminal-path regressions are in `src/price-writer.test.ts`.
+
 Behavior is covered by `economics.test.ts`, the economic issue-gate tests in `agent-quote.test.ts`,
 and the preview/checkout cost-change regression in `apps/api/src/quote-choice.test.ts`.
 

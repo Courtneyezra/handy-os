@@ -81,6 +81,9 @@ customer's paperwork still shows VAT at the lines' rates.
 business's discount off (3% until it sets `pricing.pay_in_full_discount_percent`), spread over every
 line so each keeps its own VAT rate. `loadPaymentTerms` is the one place the terms are read; a
 checkout opened without terms takes them from there and keeps them (`checkout.test.ts`).
+Quote-specific terms may remove an infeasible discount before issue; the
+[quoting guide](../quoting/README.md#final-contribution-floor) owns that contribution check
+and the recorded terms used by customer preview and checkout.
 
 **The Construction Industry Scheme is applied per job.** A job with any construction operation in it
 is wholly within the scheme; a job with none is wholly outside. The flag is derived from the line
