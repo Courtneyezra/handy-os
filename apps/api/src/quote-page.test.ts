@@ -1663,21 +1663,13 @@ describe('a receipt he adds on the day', () => {
 });
 
 describe('extra work found on site, answered on the quote page', () => {
-<<<<<<< HEAD
   beforeEach(() => {
     // Acceptance re-walks the diary using Date: keep the October booking in the future.
-=======
-  // The accept command re-walks from wall-clock time: keep it at this fixture's booking date.
-  beforeEach(() => {
->>>>>>> d754cb60 (Enforce final contribution economics across quote outcomes)
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
   });
   afterEach(() => vi.useRealTimers());
-<<<<<<< HEAD
 
-=======
->>>>>>> d754cb60 (Enforce final contribution economics across quote outcomes)
   it('texts the link, shows the extra work behind it, and takes the customer’s answer with no login', async () => {
     const { token, jobId, handyman } = await quoted();
     const providers = texting;

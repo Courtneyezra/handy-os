@@ -28,6 +28,7 @@ import {
   decideHeldQuote,
   decideQuoteLines,
   declineOfferedQuote,
+  withdrawOfferWithin,
   JobNotFoundError,
   previewQuoteEdit,
   QuoteEditRejectedError,
@@ -35,6 +36,7 @@ import {
   recordImportedQuote,
   StaleQuoteVersionError,
 } from './price-writer';
+import { QuoteEconomicsError, raiseQuoteEconomics } from './economics';
 import { handymanPayOf, payOf } from './pay';
 import { listHeldQuoteVersions, loadQuoteForJob, loadQuoteVersion } from './quotes';
 import { draftQuoteFromIntake } from './route';
@@ -1199,6 +1201,72 @@ describe('extra work found on site', () => {
   const found = (lineKey: string, minutes: number) => ({
     lines: [{ lineKey, add: { title: 'Board over the hole', category: 'general_fixing' as const, minutes } }],
   });
+
+  it.each(['operator', 'customer', 'withdraw-held', 'withdraw-offered'] as const)(
+    'closes only the terminal proposal economics exception on %s',
+    async (path) => {
+      const { versionId, jobId } = await draftedJob();
+      const initial = (await withBusiness(t.db, seeded.first, loadPricingSettings)).settings;
+      const held = path === 'operator' || path === 'withdraw-held';
+      let proposal;
+      try {
+        if (held) await setPricingSetting(seeded.first, 'handymanLabourSharePercent', 100);
+        proposal = await approveOrEditQuote(t.db, seeded.first, {
+          versionId,
+          byPartyId: handyman(),
+          kind: 'extra_work',
+          edit: found('extra-terminal', 30),
+        });
+      } finally {
+        await setPricingSetting(
+          seeded.first,
+          'handymanLabourSharePercent',
+          initial.handymanLabourSharePercent,
+        );
+      }
+      expect(proposal.status).toBe(held ? 'held' : 'offered');
+      const before = await version(seeded.first, proposal.versionId);
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        if (!held)
+          await raiseQuoteEconomics(
+            scope,
+            new QuoteEconomicsError(jobId, proposal.versionId, null, 'contribution_floor', true),
+          );
+        await raiseQuoteEconomics(
+          scope,
+          new QuoteEconomicsError(jobId, versionId, null, 'contribution_floor', true),
+        );
+        await raiseQuoteEconomics(scope, new QuoteEconomicsError(jobId, null, null));
+        expect(await openException(scope, `quote_economics:${proposal.versionId}`)).not.toBeNull();
+      });
+      if (path === 'operator')
+        await decideHeldQuote(t.db, seeded.first, {
+          versionId: proposal.versionId,
+          byPartyId: operator(),
+          decision: 'decline',
+        });
+      else if (path === 'customer')
+        await declineOfferedQuote(t.db, seeded.first, {
+          versionId: proposal.versionId,
+          byPartyId: customer(),
+        });
+      else
+        await withBusiness(t.db, seeded.first, (scope) =>
+          withdrawOfferWithin(scope, { versionId: proposal.versionId, byPartyId: handyman() }),
+        );
+      const after = await version(seeded.first, proposal.versionId);
+      expect(after.status).toBe('declined');
+      expect(after.pricing).toEqual(before.pricing);
+      expect(after.totalPence).toBe(before.totalPence);
+      expect(after.lines).toEqual(before.lines);
+      expect((await version(seeded.first, versionId)).status).toBe('draft');
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        expect(await openException(scope, `quote_economics:${proposal.versionId}`)).toBeNull();
+        expect(await openException(scope, `quote_economics:${versionId}`)).not.toBeNull();
+        expect(await openException(scope, `quote_economics:${jobId}`)).not.toBeNull();
+      });
+    },
+  );
 
   it('offers a new line inside his time steps and leaves the quote that stands', async () => {
     const { versionId, jobId } = await draftedJob();

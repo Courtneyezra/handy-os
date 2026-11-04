@@ -3188,6 +3188,11 @@ export async function decideHeldQuote(
         resolution: 'declined',
         by,
       });
+      await resolveException(scope, {
+        key: `quote_economics:${held.id}`,
+        resolution: 'declined',
+        by,
+      });
       await closeExtraWorkOf(scope, held.id, 'declined', { actor: by, jobId: held.jobId });
       return { ...summary, jobId: held.jobId, versionId: held.id, status: 'declined' };
     }
@@ -3484,6 +3489,11 @@ export async function declineOfferedWithin(
     idempotencyKey: `quote.version_declined:${version.id}`,
     jobId: version.jobId,
   });
+  await resolveException(scope, {
+    key: `quote_economics:${version.id}`,
+    resolution: 'declined',
+    by,
+  });
   return offeredDecision(version, 'declined');
 }
 
@@ -3519,6 +3529,11 @@ export async function withdrawOfferWithin(scope: BusinessScope, input: OfferedDe
     payload: { quoteId: version.quoteId, versionNo: version.versionNo },
     idempotencyKey: `quote.version_declined:${version.id}`,
     jobId: version.jobId,
+  });
+  await resolveException(scope, {
+    key: `quote_economics:${version.id}`,
+    resolution: 'cleared',
+    by,
   });
   await closeExtraWorkOf(scope, version.id, 'withdrawn', { actor: by, jobId: version.jobId });
   // Held work that is withdrawn leaves Ben's queue with it.
