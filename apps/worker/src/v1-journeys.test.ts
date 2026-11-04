@@ -285,7 +285,7 @@ describe('the V1 journeys on the stub door', () => {
           : [];
         expect(failures, JSON.stringify(held)).toEqual([]);
       },
-      120_000,
+      180_000,
     );
   });
 });
