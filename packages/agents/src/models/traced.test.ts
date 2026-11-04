@@ -156,3 +156,39 @@ it('keeps transcription attributes on failed results and thrown recording errors
     expect(span.metadata).toMatchObject({ 'gen_ai.request.model': 'nova-2' });
   }
 });
+
+it('retains the requested model and provider attribution when a structured call or lead round throws', async () => {
+  const trace = new TraceCollector();
+  const inner = {
+    structured: async () => {
+      throw new Error('synthetic transport failed');
+    },
+    step: async () => {
+      throw new Error('synthetic step failed');
+    },
+  };
+  await withTrace(trace, async () => {
+    const client = tracedModelClient(inner);
+    await expect(client.structured(call)).rejects.toThrow('synthetic transport failed');
+    await expect(
+      client.step!({
+        role: 'lead',
+        model: call.model,
+        effort: 'medium',
+        system: 'S',
+        messages: [],
+        tools: [],
+        final: schema,
+      }),
+    ).rejects.toThrow('synthetic step failed');
+  });
+  expect(trace.since()).toHaveLength(2);
+  for (const s of trace.since()) {
+    expect(s.error).toContain('failed');
+    expect(s.metadata).toMatchObject({
+      'gen_ai.operation.name': 'chat',
+      'gen_ai.provider.name': 'unknown',
+      'gen_ai.request.model': call.model,
+    });
+  }
+});

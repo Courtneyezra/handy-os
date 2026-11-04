@@ -44,7 +44,38 @@ export type ThreadView = z.infer<typeof ThreadView>;
 export const ThreadChangeResult = ThreadView.extend({ changed: z.boolean() });
 export type ThreadChangeResult = z.infer<typeof ThreadChangeResult>;
 
+/** A deliberate projection of stored decisions and business pricing; no prompts or model inputs. */
+export const ThreadWhy = z.object({
+  cases: z.array(
+    z.object({
+      caseFileId: z.uuid(),
+      context: CustomerContextView,
+      decisions: z.array(
+        z.object({
+          id: z.uuid(),
+          at: z.iso.datetime(),
+          agent: z.string(),
+          action: z.string(),
+          reason: z.string().nullable(),
+        }),
+      ),
+    }),
+  ),
+  quotes: z.array(
+    z.object({
+      versionId: z.uuid(),
+      version: z.number().int(),
+      status: z.string(),
+      totalPence: z.number().int(),
+      depositPence: z.number().int(),
+      factors: z.array(z.object({ name: z.string(), value: z.string() })),
+    }),
+  ),
+});
+export type ThreadWhy = z.infer<typeof ThreadWhy>;
+
 export const ConversationThreadView = ThreadView.extend({
+  why: ThreadWhy.optional(),
   messages: z.array(
     z.object({
       id: z.string(),

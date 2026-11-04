@@ -25,13 +25,14 @@ import {
   loadCaseFile,
   caseFileOfJob,
   customerContextView,
+  readDecisionLog,
   markCaseScoped,
   markCustomerContext,
   threadHolds,
   type ThreadHoldState,
   type ThreadHolds,
 } from '@handy-os/desk';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { OpsRefusal, opsRead, opsWrite, type OpsContext } from './serve';
 
 const { conversations, jobs, parties, caseFiles } = schema;
@@ -116,7 +117,69 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
         ].map((turn) => [turn.id, { id: turn.id, at: turn.at, direction: turn.direction, body: turn.body }]),
       ).values(),
     ].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
-    return { ...(await viewOf(scope, state)), messages };
+    const whyCases = [];
+    for (const file of stored) {
+      if (!file) continue;
+      whyCases.push({
+        caseFileId: file.file.id,
+        context: customerContextView(file.file),
+        decisions: (await readDecisionLog(scope, file.file.id)).map((d) => ({
+          id: d.decisionId,
+          at: d.decidedAt,
+          agent: d.agent,
+          action: d.action,
+          reason: d.rationale,
+        })),
+      });
+    }
+    const jobIds = stored.flatMap((file) => (file?.jobId ? [file.jobId] : []));
+    const versions = jobIds.length
+      ? await scope.tx
+          .select({ version: schema.quoteVersions })
+          .from(schema.quoteVersions)
+          .innerJoin(
+            schema.quotes,
+            and(
+              eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+              eq(schema.quotes.id, schema.quoteVersions.quoteId),
+            ),
+          )
+          .where(
+            and(eq(schema.quoteVersions.businessId, scope.businessId), inArray(schema.quotes.jobId, jobIds)),
+          )
+          .orderBy(schema.quoteVersions.createdAt, schema.quoteVersions.versionNo)
+      : [];
+    return {
+      ...(await viewOf(scope, state)),
+      messages,
+      why: {
+        cases: whyCases,
+        quotes: versions.map(({ version }) => {
+          const pricing = version.pricing as Record<string, unknown>;
+          // Only these business records are projected; raw model content is never exposed here.
+          const keys = [
+            'factors',
+            'signals',
+            'allowance',
+            'adjustments',
+            'priceBuckets',
+            'batchDiscountReasoning',
+            'visitCount',
+            'travelDistanceMiles',
+          ];
+          return {
+            versionId: version.id,
+            version: version.versionNo,
+            status: version.status,
+            totalPence: version.totalPence,
+            depositPence: version.depositPence,
+            factors: keys
+              .filter((key) => pricing[key] !== undefined)
+              .map((key) => ({ name: key, value: JSON.stringify(pricing[key]) })),
+          };
+        }),
+      },
+    };
   });
   opsRead(ctx, 'deskJobThread', async ({ scope, params }) => {
     if (!isUuid(params.jobId)) return null;

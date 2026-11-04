@@ -19,6 +19,7 @@ import {
   ATTR_OUTPUT,
   ATTR_SEQ,
   ATTR_BUSINESS_ID,
+  ATTR_CASE_ID,
   ATTR_EVENT_ID,
   META_PREFIX,
   markTracingInstalled,
@@ -68,6 +69,7 @@ export function toTraceSpan(span: ReadableSpan, seq: number): TraceSpan {
   }
   const kind = attributes[ATTR_KIND];
   const out: TraceSpan = {
+    traceId: span.spanContext().traceId,
     id: span.spanContext().spanId,
     parentId: span.parentSpanContext?.spanId ?? null,
     seq,
@@ -78,6 +80,13 @@ export function toTraceSpan(span: ReadableSpan, seq: number): TraceSpan {
     error: typeof attributes[ATTR_ERROR] === 'string' ? attributes[ATTR_ERROR] : null,
     flag: typeof attributes[ATTR_FLAG] === 'string' ? attributes[ATTR_FLAG] : null,
   };
+  for (const [field, key] of [
+    ['businessId', ATTR_BUSINESS_ID],
+    ['eventId', ATTR_EVENT_ID],
+    ['caseId', ATTR_CASE_ID],
+  ] as const) {
+    if (typeof attributes[key] === 'string') out[field] = attributes[key];
+  }
   if (ATTR_INPUT in attributes) out.input = parseJson(attributes[ATTR_INPUT]);
   if (ATTR_OUTPUT in attributes) out.output = parseJson(attributes[ATTR_OUTPUT]);
   if (Object.keys(metadata).length) out.metadata = metadata;
@@ -88,13 +97,27 @@ export function toTraceSpan(span: ReadableSpan, seq: number): TraceSpan {
 export class TraceCollector {
   private spans: TraceSpan[] = [];
   private seq = 0;
+  private dropped = 0;
+
+  /** A synthetic conversation may retain all spans; long-lived collectors stay bounded by default. */
+  constructor(private readonly maxSpans = TRACE_SPANS_MAX) {
+    if (!(maxSpans > 0)) throw new RangeError('maxSpans must be positive');
+  }
+
+  get coverage(): { droppedSpans: number; complete: boolean } {
+    return { droppedSpans: this.dropped, complete: this.dropped === 0 };
+  }
 
   nextSeq(): number {
     return ++this.seq;
   }
   add(span: TraceSpan): void {
+    this.seq = Math.max(this.seq, span.seq);
     this.spans.push(span);
-    if (this.spans.length > TRACE_SPANS_MAX) this.spans.splice(0, this.spans.length - TRACE_SPANS_MAX);
+    if (this.spans.length > this.maxSpans) {
+      const removed = this.spans.splice(0, this.spans.length - this.maxSpans);
+      this.dropped += removed.length;
+    }
   }
   /** Every span that began after `seq`, in the order they began. */
   since(seq = 0): TraceSpan[] {
@@ -106,6 +129,7 @@ export class TraceCollector {
   }
   clear(): void {
     this.spans = [];
+    this.dropped = 0;
   }
 }
 

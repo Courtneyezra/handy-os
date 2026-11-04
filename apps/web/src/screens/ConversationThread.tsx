@@ -1,3 +1,4 @@
+import type { ThreadWhy } from '@handy-os/contracts';
 import { Message } from '@handy-os/ui';
 import { useRoute } from '../api/hooks';
 import { Empty, Failed, Loading } from '../ui/states';
@@ -8,6 +9,7 @@ export function ConversationThread({ conversationId }: { conversationId: string 
   if (thread.isError) return <Failed what="the conversation" onRetry={() => void thread.refetch()} />;
   return (
     <section className="hs-stack" aria-label="Conversation">
+      {thread.data.why && <ConversationWhy why={thread.data.why} />}
       {thread.data.messages.length ? (
         thread.data.messages.map((message) => (
           <Message key={message.id} from={message.direction === 'inbound' ? 'them' : 'ai'} meta={message.at}>
@@ -18,5 +20,56 @@ export function ConversationThread({ conversationId }: { conversationId: string 
         <Empty title="No messages on this conversation" />
       )}
     </section>
+  );
+}
+
+/** Stored reasons and pricing only: prompts stay in the synthetic inspector. */
+export function ConversationWhy({ why }: { why: ThreadWhy }) {
+  return (
+    <details className="hs-card" aria-label="Why the desk chose this">
+      <summary>Why the desk chose this</summary>
+      {!why.cases.length && !why.quotes.length && <p>No decisions recorded yet.</p>}
+      {why.cases.map((item) => (
+        <div key={item.caseFileId}>
+          {item.context.reading ? (
+            <p>
+              Context reading {item.context.reading.n}: {item.context.reading.property} ·{' '}
+              {item.context.reading.need}
+            </p>
+          ) : (
+            <p>Context: unknown</p>
+          )}
+          {item.context.evidence.map((e, i) => (
+            <p key={i}>
+              {e.kind}: {String(e.value)} ({Math.round(e.confidence * 100)}%){e.quote ? ` — ${e.quote}` : ''}
+            </p>
+          ))}
+          {item.decisions.map((d) => (
+            <p key={d.id}>
+              <strong>
+                {d.agent}: {d.action}
+              </strong>
+              <br />
+              {d.reason ?? 'Reason no longer retained'}
+            </p>
+          ))}
+        </div>
+      ))}
+      {why.quotes.map((quote) => (
+        <div key={quote.versionId}>
+          <p>
+            <strong>
+              Quote {quote.version} · {quote.status}
+            </strong>{' '}
+            · £{(quote.totalPence / 100).toFixed(2)} · upfront £{(quote.depositPence / 100).toFixed(2)}
+          </p>
+          {quote.factors.map((factor) => (
+            <p key={factor.name}>
+              {factor.name}: {factor.value}
+            </p>
+          ))}
+        </div>
+      ))}
+    </details>
   );
 }

@@ -91,6 +91,7 @@ import {
   reconcileOutOfAreaReply,
   rulesOf,
   runLeadTool,
+  traceLeadTool,
   type LeadToolCall,
 } from '../tools/lead';
 import type { LeadCase, LeadEffect, LeadPorts, LeadToolContext, LeadTrigger } from '../tools/lead/types';
@@ -736,6 +737,19 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     const results: AgentToolResult[] = [];
     for (const use of res.toolUses) {
       if (toolCalls.length >= config.toolBudget) {
+        await traceLeadTool(
+          use.name,
+          use.input,
+          ctx,
+          () => ({
+            name: use.name,
+            args: use.input,
+            preconditions: [],
+            result: null,
+            refused: `the tool-call budget of ${config.toolBudget} for this turn is spent; give your closing answer`,
+          }),
+          { toolUseId: use.id, round, origin: 'model' },
+        );
         results.push({
           toolUseId: use.id,
           content: `refused: the tool-call budget of ${config.toolBudget} for this turn is spent; give your closing answer`,
@@ -760,14 +774,9 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       const lateCall =
         replyLocked && use.name !== 'flag_human' && !(use.name === 'escalate' && use.input.target === 'ben');
       if (lateCall) closeAfterRefusal = true;
-      const call: LeadToolCall = lateCall
-        ? {
-            name: use.name,
-            args: use.input,
-            preconditions: [],
-            refused: replyLockedReason,
-            result: null,
-          }
+      const execution = { toolUseId: use.id, round, origin: 'model' as const };
+      const shortcut: LeadToolCall | null = lateCall
+        ? { name: use.name, args: use.input, preconditions: [], refused: replyLockedReason, result: null }
         : again
           ? {
               name: use.name,
@@ -785,7 +794,10 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
                   preconditions: [],
                   result: { recorded: [], note: `nothing new to record, and nothing was: ${next}` },
                 }
-              : await runLeadTool(use.name, use.input, config.tools, ctx);
+              : null;
+      const call = shortcut
+        ? await traceLeadTool(use.name, use.input, ctx, () => shortcut, execution)
+        : await runLeadTool(use.name, use.input, config.tools, ctx, execution);
       made.set(said, progress());
       // A locked reply is complete; scoping guidance would invite another customer bubble.
       if (!lateCall) namingStep(call);

@@ -672,10 +672,12 @@ export function cannotSearch(call: SearchCall): SearchResult {
 /** Our shape in, the route that serves it out. The only thing a call site holds. */
 class TranslatingModelLayer implements ModelLayer {
   private readonly text: ModelClient;
+  private readonly requestProvider: string;
   constructor(
     env: NodeJS.ProcessEnv,
     private readonly routes: ModelLayerRoutes,
   ) {
+    this.requestProvider = routes.text ? 'unknown' : gatewayEnabled(env) ? 'openrouter' : 'anthropic';
     this.text =
       routes.text ??
       (gatewayEnabled(env)
@@ -684,11 +686,15 @@ class TranslatingModelLayer implements ModelLayer {
   }
   // Each route is a span of the desk's trace where one is being taken (./traced.ts); otherwise the call goes straight through.
   structured<T>(call: StructuredCall<T>): Promise<StructuredResult<T>> {
-    return tracedStructured(call, () => this.text.structured(call));
+    return tracedStructured(call, () => this.text.structured(call), this.requestProvider);
   }
   step<T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> {
     const text = this.text;
-    return tracedStep(call, async () => (text.step ? text.step(call) : cannotRunToolLoop(call)));
+    return tracedStep(
+      call,
+      async () => (text.step ? text.step(call) : cannotRunToolLoop(call)),
+      this.requestProvider,
+    );
   }
   async search(call: SearchCall): Promise<SearchResult> {
     return this.text.search ? this.text.search(call) : cannotSearch(call);

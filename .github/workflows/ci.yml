@@ -105,6 +105,10 @@ jobs:
           path: |
             eval-results/harness/part/results.json
             eval-results/harness/part/golden/report.md
+            eval-results/harness/part/golden/report.json
+            eval-results/harness/part/golden/calls.json
+            eval-results/harness/part/sweep/calls.json
+            eval-results/harness/part/sweep/personas/
             eval-results/harness/part/sweep/summary.md
           if-no-files-found: error
           retention-days: 14

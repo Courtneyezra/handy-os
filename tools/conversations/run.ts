@@ -3,6 +3,7 @@
  * reads the checks off what each turn produced (./checks.ts).
  */
 import type { ModelClient } from '@handy-os/agents';
+import type { JourneyInspection } from './inspection';
 import { evaluate, plainAcknowledgementTurn, type CheckResult } from './checks';
 import { answeredWithTheNext, openPlay, UnplayableTurn, type Play, type TranscriptLine } from './harness';
 import { judgeReply } from './judge';
@@ -64,6 +65,7 @@ export const ALWAYS_CRITICAL = new Set<Check['kind']>([
 ]);
 
 export interface PathResult {
+  inspection?: JourneyInspection;
   name: string;
   turns: TurnResult[];
   transcript: TranscriptLine[];
@@ -244,6 +246,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
     try {
       play = await openPlay(path.scenario, hooks.client);
       hooks.onPlay?.(play);
+      out.inspection = play.inspection;
       out.setup = [...play.setupNotes];
       // The turn before asked its one question after the postcode in place of the quote (ruling 268).
       let asked = false;

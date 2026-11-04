@@ -427,3 +427,63 @@ it("shows a customer's all-contact stop on the thread, and Ben lifts it only ful
   expect((await view()).stop).toBeNull();
   expect(await (await lift({ ...named, confirmed: true })).json()).toEqual({ outcome: 'no_stop' });
 });
+
+it('projects stored decision reasons into the why view behind the existing thread permission', async () => {
+  const { recordAgentDecision } = await import('@handy-os/desk');
+  const result = await receiveMessage(
+    t.db,
+    seeded.first,
+    {
+      channel: 'whatsapp',
+      from: '+447700900948',
+      to: seeded.first.businessPhone,
+      providerMessageId: `why-${randomUUID()}`,
+      body: 'Two shelves to fit, please.',
+    },
+    { now: () => NOW },
+  );
+  if (result.outcome !== 'recorded') throw new Error('turn not recorded');
+  const caseFileId = randomUUID();
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    const { file } = openConversation(
+      { personId: result.partyId, text: 'Two shelves to fit, please.', at: NOW.toISOString() },
+      { newId: (prefix) => (prefix === 'turn' ? result.turnId : randomUUID()) },
+    );
+    file.id = caseFileId;
+    await createCaseFile(scope, {
+      file,
+      conversationId: result.conversationId,
+      partyId: result.partyId,
+      jobId: null,
+      by,
+    });
+    await recordAgentDecision(scope, {
+      caseFileId,
+      turnId: result.turnId,
+      agent: 'lead',
+      action: 'send_message',
+      rationale: 'The shelf count is confirmed; ask about the wall.',
+      autonomy: 'auto',
+      idempotencyKey: `why-${caseFileId}`,
+      at: NOW,
+    });
+  });
+  const response = await ask('deskThread', { conversationId: result.conversationId });
+  expect(response.status).toBe(200);
+  const view = API_ROUTES.deskThread.response.parse(await response.json());
+  expect(view.why?.cases).toEqual([
+    expect.objectContaining({
+      caseFileId,
+      context: expect.objectContaining({ reading: null }),
+      decisions: [
+        expect.objectContaining({
+          action: 'send_message',
+          reason: 'The shelf count is confirmed; ask about the wall.',
+        }),
+      ],
+    }),
+  ]);
+  expect(view.why?.quotes).toEqual([]);
+  expect((await ask('deskThread', { conversationId: result.conversationId }, 'handyman')).status).toBe(403);
+  expect((await ask('deskThread', { conversationId: seeded.second.conversationId })).status).toBe(404);
+});

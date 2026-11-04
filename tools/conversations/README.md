@@ -164,3 +164,9 @@ including a scenario that is `failed`, `incomplete` (a path stopped at a turn th
 yet), `not_runnable`, `invalid` (the file does not read as a scenario) or `error`.
 An action or judge error makes the scenario `error`, even if its checks pass; errors on replayed
 turns count too.
+
+Every played path now carries a `handy.journey.v1` inspection: complete execution spans with external
+trace identity, per-turn case/context and quote-version checkpoints, and stored decisions. The
+scripted and live runners use the same inspector reader; only synthetic drama-range customers are
+accepted. The [local test chat](../bench/README.md) renders and exports these records. Scripted call
+costs are simulated and have provider `scripted`; they are not billed provider spend.

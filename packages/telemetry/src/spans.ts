@@ -51,6 +51,11 @@ export const SPAN_KINDS = [
 export type SpanKind = (typeof SPAN_KINDS)[number];
 
 export interface TraceSpan {
+  /** OpenTelemetry identity, retained for external trace links. */
+  traceId: string;
+  businessId?: string;
+  eventId?: string;
+  caseId?: string;
   id: string;
   parentId: string | null;
   /** The order spans BEGAN in, across the collector: a parent's is lower than its children's. */
@@ -170,13 +175,13 @@ export function withTraceAttributes<T>(attributes: TraceAttributes, fn: () => T)
 }
 
 /** A value as a span keeps it: a plain copy, long strings cut. Anything that cannot be copied is named, never thrown. */
-export function traceValue(value: unknown): unknown {
+export function traceValue(value: unknown, textMax = SPAN_TEXT_MAX): unknown {
   if (value === undefined) return undefined;
   try {
     return JSON.parse(
       JSON.stringify(value, (_k, v) =>
-        typeof v === 'string' && v.length > SPAN_TEXT_MAX
-          ? `${v.slice(0, SPAN_TEXT_MAX)}... [${v.length - SPAN_TEXT_MAX} more characters]`
+        typeof v === 'string' && v.length > textMax
+          ? `${v.slice(0, textMax)}... [${v.length - textMax} more characters]`
           : v,
       ),
     );
@@ -194,10 +199,10 @@ function merge(into: SpanFields, fields: SpanFields): void {
 }
 
 /** A metadata value as an attribute: a scalar as itself, anything else as JSON, nothing for null. */
-function attributeValue(value: unknown): AttributeValue | undefined {
+function attributeValue(value: unknown, full = false): AttributeValue | undefined {
   if (value === null || value === undefined) return undefined;
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
-  const copied = traceValue(value);
+  const copied = traceValue(value, full ? Infinity : SPAN_TEXT_MAX);
   return copied === undefined ? undefined : JSON.stringify(copied);
 }
 
@@ -220,8 +225,8 @@ function attributesOf(kind: SpanKind, fields: SpanFields, words: boolean): Attri
   if (fields.error) out[ATTR_ERROR] = words ? fields.error : 'error';
   if (fields.flag) out[ATTR_FLAG] = words ? fields.flag : 'flagged';
   if (words) {
-    const input = attributeValue(fields.input);
-    const output = attributeValue(fields.output);
+    const input = attributeValue(fields.input, true);
+    const output = attributeValue(fields.output, true);
     if (input !== undefined) out[ATTR_INPUT] = typeof input === 'string' ? input : JSON.stringify(input);
     if (output !== undefined) out[ATTR_OUTPUT] = typeof output === 'string' ? output : JSON.stringify(output);
   }
