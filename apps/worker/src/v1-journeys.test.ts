@@ -62,12 +62,11 @@ const PLAYED = [
 
 let t: TestDatabase;
 let business: SeededBusiness;
-let door: ReturnType<typeof createV1Door>;
 
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
-  door = createV1Door(t.db, business, t.admin);
+  createV1Door(t.db, business, t.admin);
 }, 120_000);
 afterAll(() => t.close());
 
