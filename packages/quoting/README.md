@@ -663,7 +663,9 @@ pricing is +5% at 85% utilisation, capped at £20. Stretch steps to +10% at 90% 
 at £45. Baseline labour is after deterministic card/category/time-block rules, before commercial
 movements. Materials and the agreed handyman pay are unchanged.
 
-Service-option rules are frozen with the commercial snapshot; percentage extras consume the same
+Service-option rules and date rounding are frozen with the commercial snapshot, including for
+partial acceptance; historical quotes without that snapshot retain the live-settings fallback.
+Percentage extras consume the same
 combined envelope, with exact rounding for every offered option.
 
 The default 5% standard-price holdout is a stable hash of business/customer identity and an immutable
@@ -680,6 +682,11 @@ informational desk card. A fresh observation window of snapshots captured after 
 required for another pullback. Promotion and
 factor scales are written through the settings writer and its history, with the notice in the same
 transaction. Each of bundle, portfolio, demand and date-product changes has a kill switch.
+
+Date-product pullbacks scale movement from the frozen neutral tariff. Flex/Relax interpolate from
+each neutral discount; Priority scales the difference between the two computed premiums after
+each tariff applies its own rounding and caps, on the same accepted-labour basis. These rules also
+apply when the customer keeps only part of the scope (`src/commercial-composition.test.ts`).
 
 Stretch offers Priority at the configured 25–30% (default 25%), £25–£90; Flex/Relax at −5%/−10% when
 busy; ordinary −10%/−15% and quiet −15%/−20% remain. Pick a Day's far route band grows to £40 and an

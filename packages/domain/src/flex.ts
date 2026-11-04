@@ -63,10 +63,10 @@ export interface FlexTierRule {
  * Pick a Day's route bands (hos-day-packer-strategy; the captain's Q1 of 27 Oct 2026, "handyman keeps
  * premium"): a chosen date costs nothing extra on a day he already works near the job, and a
  * published sum more when it takes him further on a day he works, or opens a day he has no work on.
- * Set by route cost alone: the same for everyone, never moved by demand or by who the customer is.
+ * Commercial overrides are owned by packages/quoting/README.md#confirmed-commercial-pricing-off-by-default.
  */
 export interface RouteBands {
-  /** Charged only on an offered weekend/evening service, frozen with the date. */
+  /** Weekend service premium, frozen with the date. Evening pricing is deferred; see the quoting guide. */
   weekendPence?: number;
   eveningPence?: number;
   /** A day he works where the job adds at most this much driving is nearby, at `nearbyPence`. */

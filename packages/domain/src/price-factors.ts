@@ -883,7 +883,7 @@ export function tierCapacityDiscounts<T extends { tier: string; discountBps: num
   let moved = false;
   const next = tiers.map((t) => {
     const bound = hook.bounds.find((b) => b.tier === t.tier);
-    // Pick a Day and Priority are never bounded: neither price moves with the diary.
+    // This capacity hook bounds only Flex/Relax; commercial date pricing is applied separately.
     if (!bound || t.tier === 'pick_a_day' || t.tier === 'priority') return { ...t };
     const bps =
       utilisationBps < hook.lowUtilisationBps

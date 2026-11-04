@@ -54,7 +54,7 @@ const FlexTierRuleSchema = z.strictObject({
   maxDates: z.number().int().min(1).max(7),
   confirmNoticeHours: z.number().int().min(0).max(168),
   popular: z.boolean(),
-  /** Priority's published premium on labour (call C3a): the same for everyone, never moved by demand. */
+  /** Neutral Priority premium; commercial overrides are applied by flexConfigForPricing. */
   premium: z
     .strictObject({
       labourBps: z.number().int().min(0).max(5_000),
@@ -63,7 +63,7 @@ const FlexTierRuleSchema = z.strictObject({
     })
     .refine((p) => p.minPence <= p.maxPence, { message: "the premium's least is under its most" })
     .optional(),
-  /** Pick a Day's published route bands (hos-day-packer-strategy): set by route cost, the same for everyone. */
+  /** Neutral Pick a Day route bands; commercial overrides are applied by flexConfigForPricing. */
   routeBands: z
     .strictObject({
       nearbyMaxAddedMinutes: z.number().int().min(0).max(60),
