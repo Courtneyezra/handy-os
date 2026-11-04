@@ -490,6 +490,7 @@ describe('assertion-scoped evidence validation', () => {
     ['urgency', 'urgent', 'This is not urgent', 'urgent'],
     ['urgency', 'none', 'I am not flexible', 'flexible'],
     ['priceSensitivity', 'explicitly_comparing', 'I am not comparing quotes', 'comparing quotes'],
+    ['priceSensitivity', 'explicitly_budget_limited', 'I am not working to a £20.00 budget', 'budget'],
     ['detail', 'detailed', "Don't give me a detailed breakdown", 'detailed breakdown'],
     ['payer', 'same', "Don't assume I will pay", 'I will pay'],
     ['decisionMaker', 'same', 'It is not true that I approve', 'I approve'],

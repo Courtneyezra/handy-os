@@ -51,7 +51,7 @@ function supportsAssertion(
   const words = plain(text);
   const quoted = plain(quote);
   for (let start = words.indexOf(quoted); start >= 0; start = words.indexOf(quoted, start + 1)) {
-    for (const clause of words.matchAll(/[^.;!?]+/g)) {
+    for (const clause of words.matchAll(/(?:[^.;!?]|\.(?=\S))+/g)) {
       const match = support.exec(clause[0]);
       if (!match) continue;
       const at = clause.index + match.index;
