@@ -116,7 +116,7 @@ export function OpsReview() {
       <DeskTabs />
       <PageTitle
         title="Review"
-        about={`The first ${sample.data.sample} threads the agents worked. Read them after the fact; nothing waits on you.`}
+        about={`The first ${sample.data.sample} threads the agents worked, plus the ongoing sample of SKU auto-sent quotes. Read them after the fact; nothing waits on you.`}
       />
       {threads.length ? (
         <Section title="Threads" count={threads.length} about={`${done} fully reviewed`}>

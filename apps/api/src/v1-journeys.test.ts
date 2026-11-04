@@ -603,7 +603,7 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             expect(extraWorkId).not.toBeNull();
             const before = await page();
             const response = await post(path('acceptExtraWork'), { extraWorkId });
-            expect(response.status).toBe(200);
+            expect(response.status, `${journey.id}: ${await response.clone().text()}`).toBe(200);
             const after = await page();
             expect(after.extraWork).toBeNull();
             expect(after.quote?.totalPence).toBe(before.extraWork?.totalPence);

@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
+import { DEFAULT_SKU_AUTO_SEND_POLICY, setSkuAutoSendPolicy } from '@handy-os/desk';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -95,6 +96,54 @@ const intake: IntakeLine[] = [
 ];
 
 describe('the worker drafts a scoped job', () => {
+  it.each([false, true])(
+    'keeps the configured quote agent for an assigned catalogue job with auto enabled=%s',
+    async (enabled) => {
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        await setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', TEST);
+        await setSkuAutoSendPolicy(scope, { ...DEFAULT_SKU_AUTO_SEND_POLICY, enabled }, TEST);
+      });
+      const jobId = await newJob(seeded.first);
+      const client = new FakeModelClient({
+        specialist: () => ({
+          lines: [
+            {
+              line_key: 'line_1',
+              description: 'Replace a tap cartridge',
+              hours: 1,
+              materials: [],
+              confidence: 0.9,
+              category: 'plumbing_minor',
+              not_included: [],
+              assumptions: [],
+            },
+          ],
+          open_questions: [],
+          no_catalogue_match: [],
+          explanation: 'Replace the cartridge.',
+        }),
+      });
+      const drafted = await draftScopedQuote(
+        t.db,
+        seeded.first,
+        {
+          jobId,
+          lines: [{ lineId: 'line_1', title: 'Replace a tap cartridge', category: 'plumbing_minor' }],
+        },
+        {
+          llm: createFakeModel(),
+          runner: createFakeRunner(async () => {}),
+          quoteAgent: { client },
+        },
+      );
+      expect(client.calls.length).toBeGreaterThan(0);
+      const view = await withBusiness(t.db, seeded.first, (scope) =>
+        loadQuoteVersion(scope, drafted.versionId),
+      );
+      expect(view?.createdBy).toBe('agent:quote-agent');
+    },
+  );
+
   it('stores a draft the pricing engine priced, and the other business cannot read it', async () => {
     const jobId = await newJob(seeded.first);
     const drafted = await draftScopedQuote(

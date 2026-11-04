@@ -27,6 +27,7 @@ import { Muted, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 import { CallButton } from './CallButton';
 import { JobDay } from './JobDay';
+import { JobEventTimeline } from './JobEventTimeline';
 import { JobFacts } from './JobFacts';
 import { RefundReasonPicker } from './PayoutReversal';
 import { DeskJobMoney, JobPay } from './JobMoney';
@@ -372,6 +373,7 @@ export function JobSheet({
               <Muted>Nobody has been offered it.</Muted>
             )}
           </Section>
+          <JobEventTimeline jobId={jobId} />
           <Section title="What has happened" count={timeline.length}>
             <Card>
               <ol className="hs-stack">

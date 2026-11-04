@@ -85,11 +85,13 @@ export const PROMOTION = { uneditedRate: 0.9, consecutiveReviewed: 100 } as cons
  */
 export function promotionHolds(
   decisions: readonly LadderDecision[],
-  o: { action: string; segment: string },
+  o: { action: string; segment: string; consecutiveReviewed?: number },
 ): {
   holds: boolean;
   reason: string;
 } {
+  const window = o.consecutiveReviewed ?? PROMOTION.consecutiveReviewed;
+  if (!Number.isInteger(window) || window < 1) throw new RangeError('review window must be positive');
   const cases = new Map<
     string,
     { caseId: string; reviewedAt: string; verdict: LadderVerdict; highSeverity: boolean }
@@ -107,11 +109,11 @@ export function promotionHolds(
   }
   const reviewed = [...cases.values()]
     .sort((a, b) => a.reviewedAt.localeCompare(b.reviewedAt) || a.caseId.localeCompare(b.caseId))
-    .slice(-PROMOTION.consecutiveReviewed);
-  if (reviewed.length < PROMOTION.consecutiveReviewed)
+    .slice(-window);
+  if (reviewed.length < window)
     return {
       holds: false,
-      reason: `${reviewed.length} of ${PROMOTION.consecutiveReviewed} consecutive reviewed cases`,
+      reason: `${reviewed.length} of ${window} consecutive reviewed cases`,
     };
   const severe = reviewed.filter((d) => d.highSeverity).length;
   if (severe) return { holds: false, reason: `${severe} high-severity failures in the window` };

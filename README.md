@@ -31,11 +31,12 @@ The captain's words for V1, 5 October 2026:
 > handyman can message manually etc.
 
 End to end, in those terms: a lead comes in on any channel, the desk scopes it on its own, a handyman is
-matched and notified, he and Ben both see it, he approves or edits the draft quote inside the limits,
+matched and notified, he and Ben both see it, he normally approves or edits the draft quote inside the limits,
 he can call and message the customer through the [contact paths](packages/comms/README.md), the customer accepts, pays a deposit
 and books a date from that handyman's diary, the job is tracked (on the way, arrived, a change of
 scope, complete, photos), the balance and the invoice are settled, and the finished job is recorded on
-the property.
+the property. The [catalogue auto-send guide](docs/sku-auto-send.md) owns the gated exception to the
+handyman's price check; the human-check screens below describe the default flow.
 
 Also in V1, from the same definition and the 6 October additions:
 
@@ -855,7 +856,8 @@ A tab on [S10](docs/design/v1-screens.html#S10A).
 #### Assign by hand — not drawn
 
 From an unassigned card on S10, or an accepted-offer review card. Accepted work without a human
-quote approval or edit reaches Ben after two working hours, counted Monday–Friday, 08:00–18:00 UK
+quote approval or edit reaches Ben after two working hours, except an accepted offer covering the exact
+[catalogue auto-authorized version](docs/sku-auto-send.md). The clock counts Monday–Friday, 08:00–18:00 UK
 time. Customer acceptance also ends eligibility. This is assistance on Ben's queue: no general
 nudge or penalty. Ben can choose an eligible handyman and Assign, offer it round again, or mark
 it Done with a note; quote review or release clears the reminder.
@@ -1169,7 +1171,8 @@ so the work can land in an order, and which journey proves each slice. A journey
 named by the build plan and is not yet a file in `packages/evals/journeys/`. Every other id is a file
 there today. Some of those files still describe Ben pricing every quote, because they were written
 before ruling 261. The behaviour they lock (what the customer hears, what is asked, what is never
-invented) still holds. The person who approves the draft is the assigned handyman, with Ben on the exceptions.
+invented) still holds. The assigned handyman normally approves the draft, with Ben on exceptions;
+see the [catalogue auto-send guide](docs/sku-auto-send.md) for the gated price-check exception.
 
 ### Phase 0 — Foundations
 

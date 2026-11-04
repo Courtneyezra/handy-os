@@ -62,6 +62,9 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.flex_tiers': value('quoting'),
   'quoting.rate_card': value('quoting'),
   'quoting.drafter': value('quoting'),
+  'quoting.auto_send.enabled': flag('desk'),
+  'quoting.auto_send.max_value_pence': value('desk'),
+  'quoting.auto_send.review_every': value('desk'),
   'quoting.welcome_gift': value('quoting'),
   'quoting.price_factors': value('quoting'),
   'quoting.price_card': value('quoting'),
@@ -481,3 +484,11 @@ export function houseRulesWords(rules: HouseRules): string {
     '- An address outside the area we cover gets the honest line the tools give, as written: no call, no promise to check, no quote.',
   ].join('\n');
 }
+
+/** SKU quote autonomy policy. These bounds keep the launch's £300 / 50-case limits. */
+export const SkuAutoSendPolicy = z.strictObject({
+  enabled: z.boolean(),
+  maxValuePence: z.number().int().min(1).max(30_000),
+  reviewEvery: z.number().int().min(1).max(5),
+});
+export type SkuAutoSendPolicy = z.infer<typeof SkuAutoSendPolicy>;

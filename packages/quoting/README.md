@@ -65,6 +65,9 @@ booking capability.
 
 ## From a scoped job to an approved quote
 
+The flow below describes human price checks. The [catalogue auto-send guide](../../docs/sku-auto-send.md)
+owns the gated alternative, its fixed offers, delivery rechecks and review evidence.
+
 ```
 draftQuoteFromIntake      scoped lines -> estimator -> engine -> version 1, status draft
 approveOrEditQuote        the assigned handyman approves it, or changes the inputs
@@ -249,7 +252,7 @@ insertion. An unpriced job stops the offer chain without matching or escalation.
 API reports `pricing_required` in that case. Offer API pay is required and uses `payOf`, the same
 calculation as the handyman's quote check; an offer whose pay cannot be loaded is omitted.
 
-On approval, by the handyman or by Ben from his queue, `deliverApprovedQuote` attempts to send the
+On approval, by the handyman, Ben or the [catalogue gate](../../docs/sku-auto-send.md), `deliverApprovedQuote` attempts to send the
 quote link through the outbound gate. A failed or blocked send leaves the approval intact.
 `quoteLinkWasSent` reads the gate's `sent` or `delivered` record for that version's link;
 approval alone is not evidence of a send. For the resulting review messages and Work groups, see
@@ -327,7 +330,9 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   list is refused. Proved by `src/agent-quote.test.ts`.
 - **Every line has a status.** A draft's lines are `proposed`. They become `approved_by_handyman`
   with the version, whether he approves it as it stands, edits it, or the operator approves it from
-  his queue. Each approval writes a `quote.line_status_set` event. Proved by `src/agent-quote.test.ts`.
+  his queue. Each human approval writes a `quote.line_status_set` event. Auto-authorized versions
+  retain proposed lines until the customer answers; see the [auto-send guide](../../docs/sku-auto-send.md).
+  Proved by `src/agent-quote.test.ts`.
 - **The customer answers each line once (WP7).** `decideQuoteLines` takes the approved version's
   lines to `accepted`, or `declined` for the lines left out, each with its `quote.line_status_set`
   event, in the caller's transaction. Revisions preserve recorded answers; newly added lines can
@@ -419,7 +424,8 @@ recompute tier prices from the reissued total, and record the diff. Proved by
 `src/agent-quote.test.ts`.
 
 - **No send without an approver.** `deliverApprovedQuote` sends nothing for a version that is not
-  `approved` with its `approved_by` recorded, whoever calls it (PRD section 7, non-negotiable 3).
+  `approved` with its `approved_by` recorded, whoever calls it. The
+  [catalogue gate](../../docs/sku-auto-send.md) can supply authorization instead of a human.
   Proved by `src/price-writer.test.ts` and `src/agent-quote.test.ts`.
 
 The tier defaults, booking-choice rules, legacy provenance and unsigned assumptions are owned by

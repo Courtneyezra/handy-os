@@ -11,6 +11,7 @@ import {
 } from '@handy-os/contracts';
 import { Button, Chip, KeyValue } from '@handy-os/ui';
 import { useState } from 'react';
+import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
 import { dayTimeLabel } from '../lib/format';
 import { PageTitle } from '../ui/chrome';
@@ -78,6 +79,9 @@ function SettingRow({
                 ? 'Becomes a setting you can change in a later release.'
                 : 'Never changed.'}
           </p>
+          {setting.id === 'autonomy' && (
+            <Link href="/desk/ladder">Open autonomy and catalogue quote policy</Link>
+          )}
           {setting.pending ? <SettingProposalCard proposal={setting.pending} /> : null}
           {editable && isFounderSettingEditId(setting.id) ? (
             editing ? (

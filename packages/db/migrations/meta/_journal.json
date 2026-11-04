@@ -617,6 +617,20 @@
       "when": 1793777851794,
       "tag": "0087_calm_preak",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1793785988178,
+      "tag": "0088_sticky_silver_fox",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1793822942012,
+      "tag": "0089_lowly_jetstream",
+      "breakpoints": true
     }
   ]
 }

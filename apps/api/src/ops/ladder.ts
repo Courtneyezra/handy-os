@@ -6,8 +6,10 @@
  * the action on its own. Proved by packages/desk/src/ladder.test.ts and
  * apps/api/src/ops/ladder.test.ts.
  */
-import { isUuid, partyActor, REVIEW_TAGS, type ReviewTag } from '@handy-os/contracts';
+import { isUuid, partyActor, REVIEW_TAGS, type ReviewTag, type SkuAutoSendPolicy } from '@handy-os/contracts';
 import {
+  readSkuAutoSendPolicy,
+  setSkuAutoSendPolicy,
   AutonomyChangeRefusedError,
   demoteAction,
   promoteAction,
@@ -23,7 +25,15 @@ import { OpsRefusal, opsRead, opsWrite, type OpsContext } from './serve';
 const isTag = (tag: string): tag is ReviewTag => (REVIEW_TAGS as readonly string[]).includes(tag);
 
 export function mountLadder(ctx: OpsContext): void {
-  opsRead(ctx, 'opsLadder', async ({ scope }) => ({ rungs: await readLadder(scope) }));
+  opsRead(ctx, 'opsLadder', async ({ scope }) => ({
+    rungs: await readLadder(scope),
+    skuAutoSend: await readSkuAutoSendPolicy(scope),
+  }));
+  opsWrite(ctx, 'opsSkuAutoSendPolicyChange', async ({ scope, principal, now, body }) => {
+    const policy = body as SkuAutoSendPolicy;
+    await setSkuAutoSendPolicy(scope, policy, partyActor(principal.partyId), now);
+    return readSkuAutoSendPolicy(scope);
+  });
 
   opsWrite(ctx, 'opsLadderChange', async ({ scope, principal, now, body }) => {
     const { action, segment, direction } = body as {

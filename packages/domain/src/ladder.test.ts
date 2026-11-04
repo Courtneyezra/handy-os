@@ -44,3 +44,12 @@ it('keeps older failing segment cases separate from newer passing cases', () => 
   expect(promotionHolds(rows, { action: 'send', segment: 'fencing' }).holds).toBe(false);
   expect(promotionHolds(rows, { action: 'send', segment: 'plumbing' }).holds).toBe(true);
 });
+
+it('allows a separate action window without changing the default 100-case policy', () => {
+  const rows = Array.from({ length: 50 }, (_, i) => decision(i));
+  expect(promotionHolds(rows, { action: 'send', segment: 'tap', consecutiveReviewed: 50 }).holds).toBe(true);
+  expect(check(rows).holds).toBe(false);
+  expect(() => promotionHolds(rows, { action: 'send', segment: 'tap', consecutiveReviewed: 0 })).toThrow(
+    RangeError,
+  );
+});

@@ -207,3 +207,34 @@ it('refuses a promotion blocked by the global cap and reports disabled eligibili
     { level: 'never', canPromote: false, promotion: { reason: 'Capped by the business-wide level' } },
   );
 });
+
+it('serves ordered job events to the desk without prose or cross-business access', async () => {
+  const res = await ask('deskJobEvents', { jobId: seeded.first.jobId }, 'operator');
+  expect(res.status).toBe(200);
+  const view = API_ROUTES.deskJobEvents.response.parse(await res.json());
+  expect(view.events.length).toBeGreaterThan(0);
+  expect(view.events.some((e) => e.type === 'agent.decided')).toBe(true);
+  expect(JSON.stringify(view.events.map((e) => e.payload))).not.toContain('Test Customer');
+  expect((await ask('deskJobEvents', { jobId: seeded.second.jobId }, 'operator')).status).toBe(404);
+  expect((await ask('deskJobEvents', { jobId: seeded.first.jobId }, 'handyman')).status).toBe(403);
+});
+
+it('lets only the founder configure the default-off SKU policy within the launch limits', async () => {
+  const res = await ask('opsLadder', {}, 'founder');
+  expect(API_ROUTES.opsLadder.response.parse(await res.json()).skuAutoSend).toEqual({
+    enabled: false,
+    maxValuePence: 30_000,
+    reviewEvery: 5,
+  });
+  const policy = { enabled: true, maxValuePence: 25_000, reviewEvery: 3 };
+  expect((await ask('opsSkuAutoSendPolicyChange', {}, 'operator', policy)).status).toBe(403);
+  expect(
+    (await ask('opsSkuAutoSendPolicyChange', {}, 'founder', { ...policy, maxValuePence: 30_001 })).status,
+  ).toBe(400);
+  expect(
+    (await ask('opsSkuAutoSendPolicyChange', {}, 'founder', { ...policy, reviewedCases: 60 })).status,
+  ).toBe(400);
+  expect((await ask('opsSkuAutoSendPolicyChange', {}, 'founder', policy)).status).toBe(200);
+  const reread = await ask('opsLadder', {}, 'operator');
+  expect(API_ROUTES.opsLadder.response.parse(await reread.json()).skuAutoSend).toEqual(policy);
+});

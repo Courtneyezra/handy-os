@@ -1,0 +1,2 @@
+ALTER TABLE "quote_versions" DROP CONSTRAINT "quote_versions_reissue_check";--> statement-breakpoint
+ALTER TABLE "quote_versions" ADD CONSTRAINT "quote_versions_reissue_check" CHECK ("quote_versions"."reissue_kind" is null or "quote_versions"."supersedes_version_id" is not null);

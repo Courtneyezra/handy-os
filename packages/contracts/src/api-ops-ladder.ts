@@ -12,6 +12,7 @@
 import { z } from 'zod';
 import { AGENT_TOOLS, AUTONOMY_LEVELS, DECISION_VERDICTS, REVIEW_TAGS } from './agent-tools';
 import type { ApiRoute } from './api';
+import { SkuAutoSendPolicy } from './settings';
 import { AGENT_NAMES } from './vocabulary';
 
 const id = z.uuid();
@@ -32,6 +33,7 @@ const action = z
 export const LadderRungView = z.object({
   action: z.string(),
   segment: z.string().nullable(),
+  segmentLabel: z.string().optional(),
   level: z.enum(AUTONOMY_LEVELS),
   launchLevel: z.enum(AUTONOMY_LEVELS),
   decisions: count,
@@ -48,7 +50,10 @@ export const LadderRungView = z.object({
 });
 export type LadderRungView = z.infer<typeof LadderRungView>;
 
-export const LadderView = z.object({ rungs: z.array(LadderRungView) });
+export const LadderView = z.object({
+  rungs: z.array(LadderRungView),
+  skuAutoSend: SkuAutoSendPolicy.optional(),
+});
 export type LadderView = z.infer<typeof LadderView>;
 
 export const LadderChangeRequest = z.strictObject({
@@ -117,6 +122,13 @@ export const ReviewDecisionResult = z.object({ reviewEventId: id, demoted: z.boo
 export type ReviewDecisionResult = z.infer<typeof ReviewDecisionResult>;
 
 export const OPS_LADDER_ROUTES = {
+  opsSkuAutoSendPolicyChange: {
+    path: '/v1/ops/ladder/sku-auto-send',
+    method: 'POST',
+    anyOf: ['business.manage'],
+    body: SkuAutoSendPolicy,
+    response: SkuAutoSendPolicy,
+  },
   opsLadder: { path: '/v1/ops/ladder', anyOf: ['desk.view_all'], response: LadderView },
   opsLadderChange: {
     path: '/v1/ops/ladder/change',

@@ -422,3 +422,4 @@ export { emergencyChargeLines } from './emergency-charge';
 export * from './economics';
 
 export { recordCheckoutEconomics } from './price-writer';
+export { authorizeSkuAutoSend } from './price-writer';
