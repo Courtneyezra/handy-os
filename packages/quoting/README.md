@@ -675,7 +675,9 @@ transaction. Each of bundle, portfolio, demand and date-product changes has a ki
 
 Stretch offers Priority at the configured 25–30% (default 25%), £25–£90; Flex/Relax at −5%/−10% when
 busy; ordinary −10%/−15% and quiet −15%/−20% remain. Pick a Day's far route band grows to £40 and an
-actually offered weekend or evening slot adds its configured service premium (default £10 each).
+actually offered weekend adds its configured service premium (default £10). By the firstmate
+decision, evening premiums are deferred: `eveningPence` remains configured and will apply once
+evening service windows are offered. Current offers and their envelope use only the weekend premium.
 The proposer reduces coefficients before advertising, so every exact rounded date outcome fits
 −5%/+10%, £30 initially, or −5%/+20%, £60 at stretch, against the neutral same-scope/date comparator.
 Route/service changes also consume this envelope. The actual percentage and pence are displayed,
