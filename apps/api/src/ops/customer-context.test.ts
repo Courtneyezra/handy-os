@@ -66,7 +66,7 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(() => t.close());
 
-const route = (key: 'deskJobContext' | 'deskMarkContext', jobId: string, as = 'operator', body?: unknown) =>
+const route = (key: 'deskJobContext' | 'deskMarkContext' | 'deskSetPicture', jobId: string, as = 'operator', body?: unknown) =>
   createApp({ auth }).request(`${ORIGIN}${API_ROUTES[key].path.replace(':jobId', jobId)}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
@@ -78,7 +78,7 @@ const route = (key: 'deskJobContext' | 'deskMarkContext', jobId: string, as = 'o
   });
 
 /** A customer's enquiry and its case, read as a landlord's from their own words. */
-async function readCase(): Promise<{ jobId: string; caseFileId: string }> {
+async function readCase(legacyStaff = false): Promise<{ jobId: string; caseFileId: string }> {
   return withBusiness(t.db, seeded.first, async (scope) => {
     const partyId = await createParty(scope, { displayName: 'Robin Example', createdFrom: 'staff', by });
     const { conversationId } = await ensureConversation(scope, partyId, by);
@@ -97,6 +97,26 @@ async function readCase(): Promise<{ jobId: string; caseFileId: string }> {
       deps,
     );
     readCaseContext(file, deps);
+    if (legacyStaff) {
+      file.context!.signals.push({
+        id: 'legacy_property',
+        kind: 'staff_set',
+        value: 'landlord',
+        quote: null,
+        source: { kind: 'staff', markId: 'legacy_mark' },
+        confidence: 1,
+        by,
+        at: NOW.toISOString(),
+      });
+      file.context!.marks.push({
+        id: 'legacy_mark',
+        reading: 1,
+        verdict: 'wrong',
+        property: 'landlord',
+        by,
+        at: NOW.toISOString(),
+      });
+    }
     await createCaseFile(scope, { file, conversationId, partyId, jobId, by });
     return { jobId, caseFileId: file.id };
   });
@@ -195,4 +215,30 @@ it('records optional staff facts with revision checks, keeps suggestions inactiv
   expect((await post({ ...body, pictureVersion: saved.picture!.version, value: 'older_woman' })).status).toBe(
     400,
   );
+});
+
+it.each([false, true])('saves the displayed lazy-upgrade revision (legacy staff: %s)', async (legacyStaff) => {
+  const { jobId, caseFileId } = await readCase(legacyStaff);
+  const read = await route('deskJobContext', jobId);
+  expect(read.status).toBe(200);
+  const view = CustomerContextView.parse(await read.json());
+  const stored = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, caseFileId));
+  expect(stored!.file.context?.picture).toBeUndefined();
+  const body = {
+    pictureVersion: view.picture!.version,
+    dimension: 'detail',
+    value: 'concise',
+    basis: 'staff_set',
+  };
+  const saved = await route('deskSetPicture', jobId, 'operator', body);
+  expect(saved.status).toBe(200);
+  const updated = CustomerContextView.parse(await saved.json());
+  expect(updated.presentation!.detail).toBe('concise');
+  if (legacyStaff) {
+    expect(updated.picture!.facts).toContainEqual(expect.objectContaining({
+      dimension: 'property', value: 'landlord', basis: 'staff_set', status: 'confirmed',
+      evidenceIds: ['legacy_property'], observedAt: NOW.toISOString(),
+    }));
+  }
+  expect((await route('deskSetPicture', jobId, 'operator', body)).status).toBe(409);
 });

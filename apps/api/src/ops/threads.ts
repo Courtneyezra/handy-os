@@ -247,9 +247,11 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
     if (!held) throw new OpsRefusal(404, 'not_found');
     const input = body as SetPictureBody;
     const version = held.file.context?.picture?.version ?? 0;
-    if (input.pictureVersion !== version) throw new OpsRefusal(409, 'picture_moved_on');
+    const picture = pictureOf(held.file, { now: () => now });
+    // GET projects a lazy upgrade without persisting it. Initial callers may also send zero.
+    if (input.pictureVersion !== picture.version && !(version === 0 && input.pictureVersion === 0))
+      throw new OpsRefusal(409, 'picture_moved_on');
     try {
-      pictureOf(held.file, { now: () => now });
       setStaffPicture(held.file, input, { now: () => now });
     } catch (error) {
       if (error instanceof TypeError || (error instanceof Error && error.name === 'ZodError'))
