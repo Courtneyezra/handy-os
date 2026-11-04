@@ -414,6 +414,18 @@ describe('the knowledge base store', () => {
         scope.tx.select().from(schema.events).where(eq(schema.events.subjectId, payment.id)),
       );
       expect(events.map((event) => event.type)).toContain('knowledge_base_entry.fact_checked');
+      const retired = await run((scope) => retireKnowledgeEntry(scope, payment.id, BEN));
+      await run((scope) => loadKnowledgeBaseSeed(scope, seed));
+      const afterRetirement = await run(listKnowledgeBase);
+      expect(afterRetirement.find((entry) => entry.id === payment.id)).toEqual(retired);
+      expect(afterRetirement).toHaveLength(2);
+      expect(afterRetirement.find((entry) => entry.id !== payment.id)).toMatchObject({
+        status: 'draft',
+        source: KNOWLEDGE_GAP_SOURCE,
+      });
+      expect(await run(approvedKnowledge)).toEqual([]);
+      await run((scope) => loadKnowledgeBaseSeed(scope, seed));
+      expect(await run(listKnowledgeBase)).toEqual(afterRetirement);
     }
   });
 

@@ -644,7 +644,12 @@ export async function loadKnowledgeBaseSeed(
       const existing = (await listKnowledgeBase(scope)).find((entry) => entry.key === item.key)!;
       const row = await lockEntry(scope, existing.id);
       const current = (await knowledgeEntry(scope, row.id))!;
-      if (current.approved?.words === item.words && current.factCheck === 'checked' && !current.draft)
+      if (
+        current.status === 'approved' &&
+        current.approved?.words === item.words &&
+        current.factCheck === 'checked' &&
+        !current.draft
+      )
         continue;
       const history = await versionsOf(scope, row.id);
       const changes = await scope.tx
