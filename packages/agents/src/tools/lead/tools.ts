@@ -687,7 +687,11 @@ export function undiariedDate(text: string, ctx: LeadToolContext): string | null
     'twelve',
   ];
   const normalized = text
+    .replace(/^\s*(?:[Gg]ood\s+)?(?:[Mm]orning|[Aa]fternoon|[Ee]vening)(?=\s+\p{Lu}[\p{L}’'-]*\s*[,!.])/u, '')
     .toLowerCase()
+    // An opening salutation is not a visit time (bench 714). Remove only the greeting:
+    // "Morning works for us" and any scheduling claim after "Morning!" still face the guard.
+    .replace(/^\s*(?:good\s+)?(?:morning|afternoon|evening)(?=\s*(?:[!,.]|\p{Extended_Pictographic}|$))/u, '')
     .replace(/\b([ap])\.\s*m\./g, '$1m')
     .replace(/[\p{Dash_Punctuation}\u2212]/gu, '-')
     .replace(new RegExp(`\\b(?:${words.join('|')})\\b`, 'g'), (word) => String(words.indexOf(word) + 1))

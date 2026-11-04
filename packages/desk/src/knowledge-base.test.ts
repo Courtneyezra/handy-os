@@ -5,9 +5,10 @@
  * checked; who signs is the topic's; a retired entry reaches no agent; each business reads its own;
  * and the repository's seed loads once.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { KNOWLEDGE_BASE_SEED, systemActor, type KbSigner } from '@handy-os/contracts';
-import { schema, withBusiness, writeSetting } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
@@ -294,7 +295,7 @@ describe('the knowledge base store', () => {
     expect(second.map((e) => e.question)).not.toContain('Do you work Saturdays?');
   });
 
-  it('loads the repository seed once: every draft needs its facts checked, and only a ruling-signed entry is approved', async () => {
+  it('loads the repository seed once: drafts need fact checking and signed entries are approved', async () => {
     // The dev seed already wrote the repository seed: loading it over the seeded business adds nothing.
     expect(await inFirst((scope) => loadKnowledgeBaseSeed(scope, KNOWLEDGE_BASE_SEED))).toEqual({ added: 0 });
     const rows = await withBusiness(t.db, seeded.second, listKnowledgeBase);
@@ -305,7 +306,10 @@ describe('the knowledge base store', () => {
       expect(row.status).toBe(item.approvedBy ? 'approved' : 'draft');
       if (!item.approvedBy) expect(row.factCheck).toBe('needed');
     }
-    expect(KNOWLEDGE_BASE_SEED.entries.filter((e) => e.approvedBy).map((e) => e.key)).toEqual(['materials']);
+    expect(KNOWLEDGE_BASE_SEED.entries.filter((e) => e.approvedBy).map((e) => e.key)).toEqual([
+      'payment',
+      'materials',
+    ]);
 
     // A new key in the seed is added once, as a draft needing a check; a second load adds nothing.
     const grown = {
@@ -326,6 +330,103 @@ describe('the knowledge base store', () => {
     expect(await inFirst((scope) => loadKnowledgeBaseSeed(scope, grown))).toEqual({ added: 0 });
     const parking = (await inFirst(listKnowledgeBase)).find((e) => e.key === 'parking');
     expect(parking).toMatchObject({ status: 'draft', factCheck: 'needed', source: 'test' });
+  });
+
+  it('fact-checks and approves the captain-signed payment answer through the seed loader', async () => {
+    const payment = KNOWLEDGE_BASE_SEED.entries.find((e) => e.key === 'payment')!;
+    const key = 'verified_payment_test';
+    await inFirst((scope) =>
+      loadKnowledgeBaseSeed(scope, {
+        ...KNOWLEDGE_BASE_SEED,
+        entries: [{ ...payment, key }],
+      }),
+    );
+    const entry = (await inFirst(listKnowledgeBase)).find((e) => e.key === key)!;
+    expect(entry).toMatchObject({ status: 'approved', factCheck: 'checked', draft: null });
+    expect(await inFirst(approvedKnowledge)).toContainEqual(
+      expect.objectContaining({ key, words: payment.words }),
+    );
+    const events = await inFirst((scope) =>
+      scope.tx
+        .select()
+        .from(schema.events)
+        .where(and(eq(schema.events.businessId, scope.businessId), eq(schema.events.subjectId, entry.id))),
+    );
+    expect(events.map((e) => e.type)).toContain('knowledge_base_entry.fact_checked');
+  });
+
+  it.each([false, true])('upgrades only an untouched payment seed (staff edit: %s)', async (edited) => {
+    const businessId = randomUUID();
+    const run = <T>(fn: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, { businessId }, fn);
+    await run(async (scope) => {
+      const slug = `payment-upgrade-${edited}`;
+      await scope.tx
+        .insert(schema.businesses)
+        .values({ id: businessId, slug, tradingName: 'Invented upgrade test', isTest: true });
+      await appendEvent(scope, {
+        type: 'business.created',
+        subjectId: businessId,
+        actor: BEN,
+        payload: { slug },
+        idempotencyKey: `business.created:${businessId}`,
+      });
+    });
+    const old = {
+      key: 'payment',
+      topic: 'payment' as const,
+      question: 'How and when do I pay?',
+      words:
+        "You pay a deposit by card to book your day when you accept your quote, and the balance once the job's done. The deposit covers the materials and part of the labour, and the exact figure is on your quote.",
+      source:
+        "The quote page's book-and-pay (packages/money, packages/domain deposit.ts: the materials plus a share of the labour) and ruling 246 (the balance link).",
+      factCheck: 'needed' as const,
+      factCheckNote:
+        'The website says the deposit is 30% of the quoted total; the quote page works it out as the materials plus a share of the labour.',
+    };
+    await run((scope) => loadKnowledgeBaseSeed(scope, { version: 1, note: 'test', entries: [old] }));
+    const original = (await run(listKnowledgeBase))[0]!;
+    if (edited)
+      await run((scope) => editKnowledgeEntry(scope, original.id, { words: 'Staff payment wording.' }, BEN));
+    const seed = {
+      ...KNOWLEDGE_BASE_SEED,
+      entries: KNOWLEDGE_BASE_SEED.entries.filter((entry) => entry.key === 'payment'),
+    };
+    await run((scope) => loadKnowledgeBaseSeed(scope, seed));
+    const once = await run(listKnowledgeBase);
+    await run((scope) => loadKnowledgeBaseSeed(scope, seed));
+    expect(await run(listKnowledgeBase)).toEqual(once);
+    const payment = once.find((entry) => entry.key === 'payment')!;
+    if (edited) {
+      expect(payment.draft?.words).toBe('Staff payment wording.');
+      expect(payment.factCheck).toBe('needed');
+      expect(once).toHaveLength(2);
+      expect(once.find((entry) => entry.id !== payment.id)).toMatchObject({
+        status: 'draft',
+        source: KNOWLEDGE_GAP_SOURCE,
+      });
+      expect(await run(approvedKnowledge)).toEqual([]);
+    } else {
+      expect(payment).toMatchObject({ status: 'approved', factCheck: 'checked', draft: null });
+      expect(await run(approvedKnowledge)).toContainEqual(
+        expect.objectContaining({ key: 'payment', words: seed.entries[0]!.words }),
+      );
+      const events = await run((scope) =>
+        scope.tx.select().from(schema.events).where(eq(schema.events.subjectId, payment.id)),
+      );
+      expect(events.map((event) => event.type)).toContain('knowledge_base_entry.fact_checked');
+      const retired = await run((scope) => retireKnowledgeEntry(scope, payment.id, BEN));
+      await run((scope) => loadKnowledgeBaseSeed(scope, seed));
+      const afterRetirement = await run(listKnowledgeBase);
+      expect(afterRetirement.find((entry) => entry.id === payment.id)).toEqual(retired);
+      expect(afterRetirement).toHaveLength(2);
+      expect(afterRetirement.find((entry) => entry.id !== payment.id)).toMatchObject({
+        status: 'draft',
+        source: KNOWLEDGE_GAP_SOURCE,
+      });
+      expect(await run(approvedKnowledge)).toEqual([]);
+      await run((scope) => loadKnowledgeBaseSeed(scope, seed));
+      expect(await run(listKnowledgeBase)).toEqual(afterRetirement);
+    }
   });
 
   it('fills an entry’s tokens from the current values, and keeps it from the agents while one has none', async () => {

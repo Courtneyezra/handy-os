@@ -106,8 +106,11 @@ or after it lapses, reaches no agent; an unknown token is refused when the words
 The repository's seed (`knowledge-base-seed.json` in @handy-os/contracts) holds entries from the
 business facts the rulings record and the old website's public copy, never past conversations.
 Entries with `approvedBy` load as approved; the others remain drafts needing a fact check.
-`loadKnowledgeBaseSeed` adds each key once, so an entry Ben has edited, approved or retired is never
-touched again; the worker loads it with the state config, and the dev seed writes the same rows. Ben
+Checked seed entries pass through `markKnowledgeFactChecked` before `approveKnowledgeEntry`
+when the service loader adds them. `loadKnowledgeBaseSeed` adds each key once, with the payment
+upgrade exception documented in [the payment fact check](../../docs/payment-terms-fact-check.md#existing-bench-entry).
+The [money guide](../money/README.md#the-rules) owns the deposit terms.
+The worker loads the seed with the state config, and the dev seed writes the same rows. Ben
 works it on the desk's Knowledge base page (`/desk/knowledge`, routes in
 [`apps/api/src/ops/knowledge.ts`](../../apps/api/src/ops/knowledge.ts)). Proved by
 [`knowledge-base.test.ts`](src/knowledge-base.test.ts).

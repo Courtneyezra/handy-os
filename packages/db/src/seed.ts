@@ -666,7 +666,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
 
     // The knowledge base's repository seed, so Ben's page shows its drafts on a dev database and the
     // bench. The same rows @handy-os/desk `loadKnowledgeBaseSeed` writes: a draft each, approved only
-    // where a ruling signed the words; a loader run over the seeded business adds nothing.
+    // where a ruling or dated captain decision signed the words; a loader run over the seeded business adds nothing.
     for (const item of KNOWLEDGE_BASE_SEED.entries) {
       const entryId = randomUUID();
       const versionId = randomUUID();

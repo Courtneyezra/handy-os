@@ -115,7 +115,7 @@ export const KB_QUESTION_MAX = 160;
 /**
  * The seed the store is filled from (`knowledge-base-seed.json`): draft entries for Ben to review,
  * from the business facts the rulings record and the public website's copy. An entry carries
- * `approvedBy` only where a ruling already signed its words, which names the ruling.
+ * `approvedBy` only where a ruling or dated captain decision signed its words, naming that authority.
  */
 export const KnowledgeBaseSeed = z.strictObject({
   version: z.literal(1),
@@ -137,7 +137,7 @@ export const KnowledgeBaseSeed = z.strictObject({
       factCheckNote: z.string().min(1).max(KB_WORDS_MAX).optional(),
       approvedBy: z
         .string()
-        .regex(/^ruling:\d+$/)
+        .regex(/^(?:ruling:\d+|captain:\d{4}-\d{2}-\d{2})$/)
         .optional(),
     }),
   ),

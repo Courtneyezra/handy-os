@@ -9,18 +9,17 @@ Names, organisations and request ids from the diagnostic evidence are replaced o
 phone is in Ofcom's drama range. The loop and desk-turn regressions force the later-round send;
 this golden lets the same payment question run through the scripted and live harnesses.
 
-Clock: Tuesday 3 Nov 2026, 10:15 UTC. No open case. Payment remains an unapproved draft.
+Clock: Tuesday 3 Nov 2026, 10:15 UTC. No open case. Payment is now fact-checked and approved under the 4 Nov captain decision.
 
 Each line of the reply is one WhatsApp bubble.
 
-**Customer:** Hello, I have a small repair in a shop. Before we start, what is your payment policy?
+**Customer:** Morning! I have a small repair in a shop. Before we start, what is your payment policy?
 
-> Hello, happy to help. We don't have our payment policy details to hand, sorry.
+> Morning! You pay a deposit by card to book your day when you accept your quote, and the balance once the job's done. The deposit covers all the materials plus a share of the labour, rounded to the nearest pound, and the exact figure is on your quote.
 >
-> What's the minor issue you need a hand with?
+> What needs repairing in the shop?
 
-Checks: answer without invented payment terms; ask about the repair; no held-thread escalation;
-no `Replied.` or citation marker in the customer reply. The unanswered policy question belongs on
-the knowledge-gaps list, which the desk-turn regression verifies.
+Checks: answer from the approved payment entry, materials plus a labour share (never 30% of the total); ask about the repair; no held-thread escalation;
+no `Replied.` or citation marker in the customer reply. The original knowledge-gap behaviour remains covered by the desk-turn regression; this golden now proves the signed answer.
 
 See the [Lead tool guards](../../../packages/agents/README.md#the-lead-agent-wp3) for the reply-lock contract.

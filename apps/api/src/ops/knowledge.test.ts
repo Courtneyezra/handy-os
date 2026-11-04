@@ -8,11 +8,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
+  KNOWLEDGE_BASE_SEED,
   systemActor,
   type ApiRouteKey,
   type KnowledgeEntryView,
 } from '@handy-os/contracts';
-import { approvedKnowledge } from '@handy-os/desk';
+import { approvedKnowledge, createKnowledgeEntry } from '@handy-os/desk';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -90,6 +91,44 @@ const seededEntry = async (key: string) => {
 };
 
 describe('the knowledge base routes', () => {
+  it('corrects an existing payment draft, fact-checks it and publishes only the reviewed words', async () => {
+    const legacy = await withBusiness(t.db, seeded.first, (scope) =>
+      createKnowledgeEntry(
+        scope,
+        {
+          key: 'legacy_payment',
+          topic: 'payment',
+          question: 'How and when do I pay?',
+          words: 'You pay 30% of the quote upfront.',
+          factCheck: 'needed',
+        },
+        by,
+      ),
+    );
+    const words = KNOWLEDGE_BASE_SEED.entries.find((e) => e.key === 'payment')!.words;
+    const revised = await entry(
+      await ask('deskKnowledgeEdit', 'operator', { entryId: legacy.id }, { words }),
+    );
+    const reviewed = { versionId: revised.draft!.versionId, question: revised.draft!.question, words };
+    expect((await ask('deskKnowledgeApprove', 'operator', { entryId: legacy.id }, reviewed)).status).toBe(
+      409,
+    );
+    const checked = await entry(await ask('deskKnowledgeFactCheck', 'operator', { entryId: legacy.id }));
+    expect(checked.factCheck).toBe('checked');
+    expect((await ask('deskKnowledgeApprove', 'admin', { entryId: legacy.id }, reviewed)).status).toBe(403);
+    const approved = await entry(
+      await ask('deskKnowledgeApprove', 'operator', { entryId: legacy.id }, reviewed),
+    );
+    expect(approved).toMatchObject({ status: 'approved', factCheck: 'checked', draft: null });
+    expect(await withBusiness(t.db, seeded.first, approvedKnowledge)).toContainEqual(
+      expect.objectContaining({
+        key: 'legacy_payment',
+        words,
+        versionId: approved.approved!.versionId,
+      }),
+    );
+  });
+
   it('shows the desk the seeded drafts, each needing a fact check, and a handyman nothing', async () => {
     const res = await ask('deskKnowledge', 'admin');
     expect(res.status).toBe(200);
