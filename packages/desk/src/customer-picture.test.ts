@@ -133,7 +133,7 @@ describe('case-specific customer picture', () => {
   it('leaves contradictory evidence disputed and refuses negation, proxies and protected details', () => {
     const { file, turn } = openConversation(
       {
-        text: 'My rental and my own home. I am not urgent. My mum needs reassurance. Wealthy landlord. Do not classify me.',
+        text: 'My rental and my own home. I am not urgent. My mum needs reassurance. Wealthy landlord. Do not classify me. This is not my own home, not a rental. My own home, not a rental, wealthy.',
       },
       deps,
     );
@@ -151,6 +151,8 @@ describe('case-specific customer picture', () => {
       statement(turn.id, 'urgency', 'urgent', 'not urgent'),
       statement(turn.id, 'concerns', 'vetting', 'My mum needs reassurance'),
       statement(turn.id, 'property', 'landlord', 'Wealthy landlord'),
+      statement(turn.id, 'property', 'own_home', 'This is not my own home, not a rental.'),
+      statement(turn.id, 'property', 'own_home', 'My own home, not a rental, wealthy.'),
     ])
       expect(recordCustomerPicture(file, [input], deps)).toHaveLength(1);
     expect(
