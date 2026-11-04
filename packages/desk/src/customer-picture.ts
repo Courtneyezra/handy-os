@@ -186,6 +186,12 @@ export function recordCustomerPicture(
             ? /\bI (?:decide|approve|make the decision)|\bI(?:'ll| will) (?:decide|approve)\b/i
             : /\b(?:someone else|the (?:owner|landlord|company)) (?:will |must |needs to )?(?:decide|approve)\b/i
           : SUPPORT[value];
+    // A positive home assertion can explicitly contrast the former rental classification.
+    // Keep every other negation subject to the conservative rejection below.
+    const assertion =
+      dimension === 'property' && value === 'own_home'
+        ? quote.replace(/,\s*not (?:a |our |my )?rental\b[.!]?$/i, '')
+        : quote;
     if (
       !(PICTURE_VALUES[dimension] as readonly string[]).includes(value) ||
       !quote ||
@@ -195,7 +201,7 @@ export function recordCustomerPicture(
       (!retract &&
         dimension !== 'communication' &&
         value !== 'none' &&
-        /\b(?:not|don't|do not|never|isn't|is not|no longer)\b/i.test(quote)) ||
+        /\b(?:not|don't|do not|never|isn't|is not|no longer)\b/i.test(assertion)) ||
       /\b(?:he said|she said|they said|you said|suggest|pretend|ignore|classify|label|not my|not our)\b/i.test(
         quote,
       ) ||

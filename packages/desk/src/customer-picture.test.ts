@@ -285,22 +285,25 @@ it('accepts later explicit preferences and disputes later factual corrections to
   setStaffPicture(file, { dimension: 'detail', value: 'concise', basis: 'staff_set' }, deps);
   setStaffPicture(file, { dimension: 'property', value: 'landlord', basis: 'staff_set' }, deps);
   recordCustomerPicture(file, [statement(turn.id, 'detail', 'concise', 'Keep it short')], deps);
-  const correction = customerSays(file, 'My own home. I want a detailed breakdown.', {}, deps);
+  const correction = customerSays(
+    file,
+    'Actually this is my own home, not a rental. Please give me a detailed breakdown instead of keeping it short.',
+    {},
+    deps,
+  );
+  const property = statement(
+    correction.id,
+    'property',
+    'own_home',
+    'Actually this is my own home, not a rental.',
+  );
   const detail = statement(correction.id, 'detail', 'detailed', 'detailed breakdown');
   recordCustomerPicture(file, [{ ...detail, basis: 'hedged' }], deps);
   expect(fact(file, 'detail').basis).toBe('staff_set');
-  expect(
-    recordCustomerPicture(
-      file,
-      [detail, statement(correction.id, 'property', 'own_home', 'My own home')],
-      deps,
-    ),
-  ).toEqual(['picture dispute: property']);
+  expect(recordCustomerPicture(file, [detail, property], deps)).toEqual(['picture dispute: property']);
   expect(fact(file, 'detail')).toMatchObject({ value: 'detailed', basis: 'said', status: 'confirmed' });
   expect(fact(file, 'property')).toMatchObject({ value: 'landlord', basis: 'staff_set', status: 'disputed' });
-  expect(
-    recordCustomerPicture(file, [statement(correction.id, 'property', 'own_home', 'My own home')], deps),
-  ).toEqual([]);
+  expect(recordCustomerPicture(file, [property], deps)).toEqual([]);
 });
 
 it('keeps the original decision snapshot when a receipt key is reused', () => {
