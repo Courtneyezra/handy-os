@@ -641,7 +641,9 @@ Where the engine came from, and what changed on the way: `docs/pricing-provenanc
 `quoting.price_factors.commercial` enables the version-1 commercial policy. Production defaults to
 `enabled: false`; the invented `quote-verified-portfolio-initial` eval fixture explicitly enables the
 initial profile. Enabling needs an explicit `startedAt`. The original launch tariff and old replay
-bases retain their arithmetic when the switch is off.
+bases retain their arithmetic when the switch is off. The tier-capacity hook keeps its original
+14-day horizon starting today and includes active checkout holds; only the commercial demand factor
+uses booked-only utilisation starting tomorrow.
 
 Only `confirmCommercialFact` can project bundle/portfolio eligibility. It checks the staff member's
 `approvals.decide` capability and records a business/job/customer-scoped confirmation event. This
