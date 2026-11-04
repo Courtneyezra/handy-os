@@ -71,7 +71,7 @@ let t: TestDatabase;
 let business: SeededBusiness;
 let otherBusiness: SeededBusiness;
 beforeAll(async () => {
-  // Extra-work acceptance reads Date when it re-walks the October diary.
+  // Booking re-walks also read Date: keep them on the quote door's October clock.
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   t = await createTestDatabase();
@@ -80,8 +80,11 @@ beforeAll(async () => {
   otherBusiness = seeded.second;
 }, 120_000);
 afterAll(async () => {
-  vi.useRealTimers();
-  await t.close();
+  try {
+    await t?.close();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 /** What this door reads back: the customer's messages and their quote page. Any other checkpoint is refused. */
