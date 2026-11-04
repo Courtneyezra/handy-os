@@ -244,37 +244,6 @@ describe('the V1 journeys on the stub door', () => {
     }
   }, 120_000);
 
-<<<<<<< HEAD
-  it('plays the journeys the desk can run and leaves the rest pending', async () => {
-    const loaded = loadV1Journeys();
-    expect(loaded.problems).toEqual([]);
-    const workerJourneys = loaded.journeys.filter(
-      (journey) =>
-        !journey.pending &&
-        journey.fixture !== 'quote-page' &&
-        journey.fixture !== 'rebooking' &&
-        journey.fixture !== 'manual-quote' &&
-        journey.fixture !== 'compliance' &&
-        journey.fixture !== 'scoped-job' &&
-        journey.fixture !== 'quote-choice',
-    );
-    expect(workerJourneys.map((journey) => journey.id).sort()).toEqual([...PLAYED].sort());
-  });
-
-  it.each(
-    loadV1Journeys()
-      .journeys.filter((journey) => PLAYED.includes(journey.id))
-      .map((journey) => journey.id),
-  )(
-    'plays the desk journey %s',
-    async (id) => {
-      const journey = loadV1Journeys().journeys.find((item) => item.id === id)!;
-      const report = await playJourney(door, journey);
-      expect(report.pending).toBeNull();
-      expect(report.failures).toEqual([]);
-    },
-    60_000,
-=======
   const loaded = loadV1Journeys();
   const workerJourneys = loaded.journeys.filter(
     (journey) =>
@@ -293,36 +262,31 @@ describe('the V1 journeys on the stub door', () => {
   });
 
   // Preserve the shared fixture and catalogue order, but give each journey its own deadline.
-  describe(
-    'plays the journeys the desk can run and leaves the rest pending',
-    { concurrent: false },
-    () => {
-      let door: ReturnType<typeof createV1Door>;
-      beforeAll(() => {
-        door = createV1Door(t.db, business, t.admin);
-      });
+  describe('plays the journeys the desk can run and leaves the rest pending', { concurrent: false }, () => {
+    let door: ReturnType<typeof createV1Door>;
+    beforeAll(() => {
+      door = createV1Door(t.db, business, t.admin);
+    });
 
-      it.each(workerJourneys)(
-        '$id',
-        async (journey) => {
-          const report = await playJourney(door, journey);
-          expect(report.pending).toBe(journey.pending ?? null);
-          const failures = journey.pending ? [] : report.failures;
-          const held = failures.length
-            ? await t.admin(
-                `select record->'held' as held from case_files
+    it.each(workerJourneys)(
+      '$id',
+      async (journey) => {
+        const report = await playJourney(door, journey);
+        expect(report.pending).toBe(journey.pending ?? null);
+        const failures = journey.pending ? [] : report.failures;
+        const held = failures.length
+          ? await t.admin(
+              `select record->'held' as held from case_files
          where business_id = $1 and exists (
            select 1 from jsonb_array_elements(record->'turns') turn
            where turn->>'body' = $2
          )`,
-                [business.businessId, 'What does the quote cover and how much is the deposit?'],
-              )
-            : [];
-          expect(failures, JSON.stringify(held)).toEqual([]);
-        },
-        120_000,
-      );
-    },
->>>>>>> 6a0e3df2 (no-mistakes(test): Bound scripted journeys individually to prevent aggregate timeouts)
-  );
+              [business.businessId, 'What does the quote cover and how much is the deposit?'],
+            )
+          : [];
+        expect(failures, JSON.stringify(held)).toEqual([]);
+      },
+      120_000,
+    );
+  });
 });
