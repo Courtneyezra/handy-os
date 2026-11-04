@@ -136,7 +136,11 @@ Costs include agreed contractor pay (including receipt reimbursements and route 
 materials once, additional travel, card fees and reserve. Contractor VAT follows money's payout
 cost treatment: recoverable VAT and CIS withholding are never mistaken for cost reductions. An absent
 contractor tax profile uses the VAT-registered upper bound, recorded as unknown in the basis.
-Customer discounts never reduce agreed pay.
+Customer discounts never reduce agreed pay. Gift pay uses the shared `giftPayOf` rule: recorded
+hourly pay and gift minutes for rate-card quotes, or the labour share for share quotes, scaled by
+the gift's pay basis points. Paid-job revisions carry the existing gift and committed route pay
+once. They model existing receipts plus the remaining invoice balance, retaining invoice fees
+and applying no second pay-in-full discount or new date-tier choice.
 
 `quoting.cost_assumptions`, changed through `setCostAssumptions`, defaults to version 1:
 1.5% plus 20p per actual card charge, £0 additional travel beyond agreed pay/route, and a 0% reserve
@@ -148,9 +152,11 @@ one price writer with `quote.economics_checked`.
 
 Before issue, an infeasible discount falls back to the standard price, with the reason recorded in
 `economics.discountLimits` or the replayable `economics_discount_limit` factor. An issued price is
-never raised to meet the floor. Existing issued, accepted or paid prices and preserved pay snapshots
-are grandfathered: their contribution is still calculated, stored and traced, and a shortfall raises a
-desk notice while the customer flow continues. A frozen re-timing with no newly priced work keeps
+never raised to meet the floor. Grandfathering honors the exact offered or accepted scope and gift,
+including an unchanged open checkout's recorded payment choice and charged lines. A different
+partial scope, added service option or new gift must pass its own recheck. Honored commitments
+still have contribution calculated, stored and traced; a shortfall raises a desk notice while
+the customer flow continues. A frozen re-timing with no newly priced work keeps
 its advertised tier and payment prices. New revision and extra-work prices must pass before issue;
 an invalid new proposal is stored held, and the prior agreed quote keeps standing.
 A configured base that fails, or an invalid cost configuration on a new offer, stays unsent and raises `held/quote_economics` on the desk, including when the refused command rolls back.
@@ -192,7 +198,8 @@ old 25% band. A time that is not on a step is outside.
 
 The operator's edit (`approveOrEditQuote` by Ben) may also add a piece of work or a service from the
 catalogue, remove a line, and reword assumptions and what is not included; what the operator approves
-is approved wherever it sits.
+is approved wherever it sits within the time envelope, subject to the
+[final contribution floor](#final-contribution-floor).
 
 He may also add or remove price-list materials, and add an off-list material with a receipt or price
 photo already stored on the job and its entered unit cost. It is flagged for the operator to check
@@ -204,7 +211,8 @@ he buys it.
 Otherwise it is **outside**: stored as a `held` version that nothing sends, with the reasons on it,
 while the version that stood goes on standing. `listHeldQuoteVersions` is the operator's list. The
 operator approves it, declines it, or edits the quote, and what the operator approves is approved
-wherever it sits, except extra work (below).
+wherever it sits within the time envelope, subject to the
+[final contribution floor](#final-contribution-floor) and extra-work rules below.
 
 `previewQuoteEdit` uses the decision's validation, edit plan, engine and envelope to return pay and
 whether the edit would be approved, held or offered. It writes no version, row or event. An unchanged
@@ -281,10 +289,12 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     rate per category where it differs, and a per-area hook that is off.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
     time block (4 hours on site 5% off labour, 8 hours 10%) and the tier-capacity hook are on; the
-    minimum margin, the structural costs, the returning-customer cap, whole pounds and the
+    legacy hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, whole pounds and the
     account-terms hook are off. The tier-capacity hook is Flex while thin (hos-day-packer-strategy):
     under 60% forward utilisation Flex is 15% off labour and Relax 20%, from there the published 10%
     and 15%. No rule reads who the customer is, and none is a surge.
+  - The [final contribution floor](#final-contribution-floor) runs after these factors. The
+    price-card adapter leaves `marginCheckPassed` false until that validator passes.
   - The arithmetic is `priceWithFactors` in `@handy-os/domain`. No model sees a figure.
   - The version keeps every rule as an entry of `pricing.factors` (name, version, stage, what it
     applies to, its inputs, its effect, its effect on each line, the version of the settings it ran
