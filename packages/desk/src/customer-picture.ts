@@ -40,19 +40,47 @@ export function customerPictureWords(file: CaseFile, turnId: string): string[] {
     : [];
 }
 
-function communicationPolarity(value: string, text: string): boolean {
-  if (!['text_only', 'call_requested', 'no_preference'].includes(value)) return true;
-  let assertion = plain(text);
-  if (value === 'text_only')
-    assertion = assertion.replace(/\b(?:don't|do not|never|no longer|stop) (?:call|ring)(?: me)?\b/g, '');
-  if (value === 'call_requested')
-    assertion = assertion.replace(
-      /\b(?:don't|do not|never|no longer|stop) (?:just |only )?(?:text|message)(?: me)?\b/g,
-      '',
-    );
-  return !/\b(?:not|don't|do not|never|isn't|is not|no longer|stop|can't|cannot|won't|will not)\b/.test(
-    assertion,
-  );
+function supportsAssertion(
+  text: string,
+  quote: string,
+  support: RegExp | undefined,
+  dimension: PictureDimension,
+  value: string,
+): boolean {
+  if (!support) return false;
+  const words = plain(text);
+  const quoted = plain(quote);
+  for (let start = words.indexOf(quoted); start >= 0; start = words.indexOf(quoted, start + 1)) {
+    for (const clause of words.matchAll(/[^.;!?]+/g)) {
+      const match = support.exec(clause[0]);
+      if (!match) continue;
+      const at = clause.index + match.index;
+      if (at < start || at + match[0].length > start + quoted.length) continue;
+      let assertion = clause[0];
+      if (dimension === 'property' && value === 'own_home')
+        assertion = assertion.replace(/,\s*not (?:a |our |my )?rental\b\s*$/, '');
+      if (dimension === 'communication' && value === 'text_only')
+        assertion = assertion.replace(/\b(?:don't|do not|never|no longer|stop) (?:call|ring)(?: me)?\b/g, '');
+      if (dimension === 'communication' && value === 'call_requested')
+        assertion = assertion.replace(
+          /\b(?:don't|do not|never|no longer|stop) (?:just |only )?(?:text|message)(?: me)?\b/g,
+          '',
+        );
+      if (dimension === 'communication' && value === 'no_preference')
+        assertion = assertion.replace(/\bno preference\b/g, '');
+      if (dimension === 'urgency' && value === 'none')
+        assertion = assertion.replace(/\b(?:no rush|not urgent)\b/g, '');
+      if (dimension === 'priceSensitivity' && value === 'explicitly_budget_limited')
+        assertion = assertion.replace(/\b(?:can't|cannot) afford\b/g, '');
+      if (
+        !/\b(?:no|not|don't|do not|never|isn't|is not|no longer|stop|can't|cannot|won't|will not)\b/.test(
+          assertion,
+        )
+      )
+        return true;
+    }
+  }
+  return false;
 }
 
 /** A brief yes counts only against one immediately preceding, attributed staff suggestion. */
@@ -61,6 +89,7 @@ function agreesTo(
   turnId: string,
   quote: string,
   support: RegExp | undefined,
+  dimension: PictureDimension,
   value: string,
 ): boolean {
   if (
@@ -82,8 +111,7 @@ function agreesTo(
       !!suggestion &&
       !forbidden(suggestion) &&
       !/\bor\b/i.test(suggestion) &&
-      support.test(suggestion) &&
-      communicationPolarity(value, suggestion)
+      supportsAssertion(suggestion, suggestion, support, dimension, value)
     );
   });
 }
@@ -236,28 +264,20 @@ export function recordCustomerPicture(
             ? /\bI (?:decide|approve|make the decision)|\bI(?:'ll| will) (?:decide|approve)\b/i
             : /\b(?:someone else|the (?:owner|landlord|company)) (?:will |must |needs to )?(?:decide|approve)\b/i
           : SUPPORT[value];
-    // A positive home assertion can explicitly contrast the former rental classification.
-    // Keep every other negation subject to the conservative rejection below.
-    const assertion =
-      dimension === 'property' && value === 'own_home'
-        ? quote.replace(/,\s*not (?:a |our |my )?rental\b[.!]?$/i, '')
-        : quote;
     if (
       !(PICTURE_VALUES[dimension] as readonly string[]).includes(value) ||
       !quote ||
       quote.length > 120 ||
       forbidden(quote) ||
-      (!retract && !communicationPolarity(value, quote)) ||
-      (!roleSupport?.test(quote) && !agreesTo(file, turnId, quote, roleSupport, value)) ||
-      (!retract &&
-        dimension !== 'communication' &&
-        value !== 'none' &&
-        /\b(?:not|don't|do not|never|isn't|is not|no longer)\b/i.test(assertion)) ||
+      (retract
+        ? !roleSupport?.test(quote)
+        : !words.some((words) => supportsAssertion(words, quote, roleSupport, dimension, value)) &&
+          !agreesTo(file, turnId, quote, roleSupport, dimension, value)) ||
       /\b(?:he said|she said|they said|you said|suggest|pretend|ignore|classify|label|not my|not our)\b/i.test(
         quote,
       ) ||
       (retract && !/\b(?:not|don't|do not|never|isn't|is not|no longer|stop)\b/i.test(quote)) ||
-      !words.some((s) => plain(s).includes(plain(quote)) && (retract || communicationPolarity(value, s)))
+      !words.some((s) => plain(s).includes(plain(quote)))
     ) {
       left.push(`${dimension}: unsupported customer evidence`);
       continue;
