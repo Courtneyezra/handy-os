@@ -66,6 +66,81 @@ describe('final quote economics', () => {
     expect(changed.costs.reservePence).toBe(100);
   });
 
+  it('checks only actual receipts and remaining balance for paid revisions without another discount or tier', async () => {
+    const revised = [{ ...lines[0]!, labourPence: 14_500 }];
+    const options = flexOptionsFor(
+      DEFAULT_FLEX_CONFIG,
+      { finalPricePence: 14_500, totalMaterialsWithMarginPence: 0 },
+      30,
+      {},
+      'labour',
+    );
+    const paid = {
+      ...context,
+      payRateCard: { hourlyPence: 11_000 },
+      paidInvoice: { paymentOption: 'pay_in_full' as const, receiptsPence: [9500], feeLines: [] },
+    };
+    const result = await prepareEconomics(paid, revised, options, paymentTermsOf(30, 5), true);
+    expect(result.outcomes).toHaveLength(1);
+    expect(result.base).toMatchObject({
+      passed: true,
+      grossPence: 14_500,
+      netSalesPence: 14_500,
+      chargesPence: [9500, 5000],
+      paymentOption: 'pay_in_full',
+      costs: { contractorPayPence: 11_000, providerFeesPence: 258 },
+      contributionPence: 3242,
+    });
+    expect(result.discountLimits).toEqual([]);
+    const withoutPaymentState = await prepareEconomics(
+      { ...context, payRateCard: paid.payRateCard },
+      revised,
+      options,
+      paymentTermsOf(30, 5),
+      false,
+    );
+    expect(withoutPaymentState.outcomes.some((basis) => !basis.passed)).toBe(true);
+  });
+
+  it('uses every receipt and retained invoice fee once for deposit revisions and already paid balances', async () => {
+    const paidInvoice = {
+      paymentOption: 'deposit_then_balance' as const,
+      receiptsPence: [3000, 2000],
+      feeLines: [
+        {
+          category: 'other' as const,
+          kind: 'fee' as const,
+          grossPence: 500,
+          vatRate: 'zero' as const,
+          vatRateBps: 0,
+        },
+      ],
+    };
+    const revised = [{ ...lines[0]!, labourPence: 14_500 }];
+    const result = await prepareEconomics(
+      { ...context, paidInvoice },
+      revised,
+      null,
+      paymentTermsOf(30, 5),
+      false,
+    );
+    expect(result.outcomes).toHaveLength(1);
+    expect(result.base).toMatchObject({
+      grossPence: 15_000,
+      chargesPence: [3000, 2000, 10_000],
+      costs: { providerFeesPence: 285 },
+    });
+    const settled = await prepareEconomics(
+      { ...context, paidInvoice: { ...paidInvoice, receiptsPence: [3000, 12_000] } },
+      revised,
+      null,
+      paymentTermsOf(30, 5),
+      false,
+    );
+    expect(settled.base.chargesPence).toEqual([3000, 12_000]);
+    expect(settled.base.costs.providerFeesPence).toBe(265);
+  });
+
   it('counts contractor receipts once, adds catalogued materials once, and never discounts his agreed pay', () => {
     const costLines = [
       {

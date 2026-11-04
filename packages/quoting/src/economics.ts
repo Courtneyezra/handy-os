@@ -80,6 +80,11 @@ export interface EconomicsContext {
   commitmentHonored?: boolean;
   committedRoutePayPence?: number;
   committedGiftPayPence?: number;
+  paidInvoice?: {
+    paymentOption: PaymentOption;
+    receiptsPence: readonly number[];
+    feeLines: readonly PricedLine[];
+  };
   businessId?: string;
   jobId?: string;
   versionId?: string | null;
@@ -206,8 +211,28 @@ export async function loadEconomicsContext(
         );
   const partyId = pricedFor?.startsWith('party:') ? pricedFor.slice(6) : assignment?.partyId;
   const paid = await loadPaidCheckout(scope, jobId);
+  let paidInvoice: EconomicsContext['paidInvoice'];
+  if (paid?.invoiceId) {
+    const [invoice] = await scope.tx
+      .select({ lines: schema.invoices.lines })
+      .from(schema.invoices)
+      .where(and(eq(schema.invoices.businessId, scope.businessId), eq(schema.invoices.id, paid.invoiceId)));
+    const receipts = await scope.tx
+      .select({ amountPence: schema.payments.amountPence })
+      .from(schema.payments)
+      .where(
+        and(eq(schema.payments.businessId, scope.businessId), eq(schema.payments.invoiceId, paid.invoiceId)),
+      )
+      .orderBy(schema.payments.receivedAt, schema.payments.id);
+    paidInvoice = {
+      paymentOption: paid.paymentOption,
+      receiptsPence: receipts.map((receipt) => receipt.amountPence),
+      feeLines: invoice!.lines.filter((line) => line.kind === 'fee'),
+    };
+  }
   const profile = partyId ? await getContractorTaxProfile(scope, partyId) : null;
   return {
+    paidInvoice,
     committedRoutePayPence: dateRoutePayPence(pricing),
     committedGiftPayPence: giftPayOf(paid?.welcomeGift, sharePercent, payRateCardOf(pricing)),
     costConfigurationValid,
@@ -223,9 +248,19 @@ export async function loadEconomicsContext(
   };
 }
 export function contributionBasis(context: EconomicsContext, choice: EconomicsChoice): ContributionBasis {
-  const plan = paymentPlan(choice.chargedLines, choice.paymentOption, choice.terms);
-  const chargesPence = [plan.dueOnAcceptancePence, plan.balancePence].filter((n) => n > 0);
-  const sales = contributionSales(plan.lines, context.accounting, chargesPence);
+  const paid = context.paidInvoice;
+  const plan = paid ? null : paymentPlan(choice.chargedLines, choice.paymentOption, choice.terms);
+  const chargedLines = paid ? [...choice.chargedLines, ...paid.feeLines] : plan!.lines;
+  const total = chargedLines.reduce((sum, line) => sum + line.grossPence, 0);
+  const chargesPence = (
+    paid
+      ? [
+          ...paid.receiptsPence,
+          Math.max(0, total - paid.receiptsPence.reduce((sum, amount) => sum + amount, 0)),
+        ]
+      : [plan!.dueOnAcceptancePence, plan!.balancePence]
+  ).filter((n) => n > 0);
+  const sales = contributionSales(chargedLines, context.accounting, chargesPence);
   const { providerFeesPence, reservePence } = contributionAllowances({
     chargesPence,
     netSalesPence: sales.netSalesPence,
@@ -292,7 +327,7 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
     ...(context.costConfigurationValid === false ? { passed: false } : {}),
     assumptions: context.assumptions,
     accounting: context.accounting,
-    paymentOption: choice.paymentOption,
+    paymentOption: paid?.paymentOption ?? choice.paymentOption,
     chargesPence,
   };
 }
@@ -421,7 +456,8 @@ export async function prepareEconomics(
     (sum, line) => sum + line.labourPence + line.materialsPence + line.adjustmentPence,
     0,
   );
-  const base = await at(total, 'deposit_then_balance');
+  const base = await at(total, context.paidInvoice?.paymentOption ?? 'deposit_then_balance');
+  if (context.paidInvoice) return { paymentTerms: terms, base, outcomes: [base], discountLimits };
   if (fresh && terms.payInFullDiscountBps > 0 && !(await at(total, 'pay_in_full')).passed) {
     discountLimits.push({
       source: 'pay_in_full',

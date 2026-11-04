@@ -62,7 +62,7 @@ import {
   setCostAssumptions,
   DEFAULT_COST_ASSUMPTIONS,
   loadEconomicsContext,
-  prepareEconomics,
+  contributionBasis,
   giftPayOf,
   payRateCardOf,
 } from '@handy-os/quoting';
@@ -2542,9 +2542,12 @@ describe('the welcome gift', () => {
     },
   );
 
-  it.each([false, true])(
-    'includes the paid gift in revision and extra-work economics (rate card: %s)',
-    async (rateCard) => {
+  it.each([
+    { rateCard: false, paymentOption: 'deposit_then_balance' as const },
+    { rateCard: true, paymentOption: 'pay_in_full' as const },
+  ])(
+    'includes the paid gift in revision and extra-work economics ($rateCard, $paymentOption)',
+    async ({ rateCard, paymentOption }) => {
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(NOW);
       try {
@@ -2587,7 +2590,7 @@ describe('the welcome gift', () => {
         const response = await post(path('checkout', token), {
           day: day.day,
           slot: day.slots[0]!,
-          paymentOption: 'deposit_then_balance',
+          paymentOption,
           ...(rateCard ? { tier: 'pick_a_day' } : {}),
           gift,
         });
@@ -2617,17 +2620,25 @@ describe('the welcome gift', () => {
         await withBusiness(t.db, seeded.first, async (scope) => {
           const context = await loadEconomicsContext(scope, stored.pricing, share, jobId, versionId);
           expect(context.committedGiftPayPence).toBe(giftPay);
-          const economics = await prepareEconomics(
-            context,
-            stored.lines,
-            null,
-            { depositMaterialsBps: 10_000, depositLabourBps: 3000, payInFullDiscountBps: 0 },
-            false,
+          const [invoice] = await scope.tx
+            .select({ lines: schema.invoices.lines })
+            .from(schema.invoices)
+            .where(and(eq(schema.invoices.businessId, scope.businessId), eq(schema.invoices.jobId, jobId)));
+          const economics = contributionBasis(context, {
+            costLines: stored.lines,
+            chargedLines: invoice!.lines,
+            terms: { depositMaterialsBps: 10_000, depositLabourBps: 3000, payInFullDiscountBps: 0 },
+            paymentOption,
+          });
+          expect(context.paidInvoice).toMatchObject({
+            paymentOption,
+            receiptsPence: [started.amountPence],
+            feeLines: [],
+          });
+          expect(economics.agreedContractorPayPence).toBe(expected);
+          expect(economics.chargesPence).toEqual(
+            [started.amountPence, economics.grossPence - started.amountPence].filter((amount) => amount > 0),
           );
-          expect(economics.outcomes.map((basis) => basis.agreedContractorPayPence)).toEqual([
-            expected,
-            expected,
-          ]);
         });
         const revision = await approveOrEditQuote(t.db, seeded.first, {
           versionId,
@@ -2675,10 +2686,21 @@ describe('the welcome gift', () => {
         expect((await post(path('acceptExtraWork', token), { extraWorkId: extra.extraWorkId })).status).toBe(
           200,
         );
+        const invoice = await one<{ total_gross_pence: number }>(
+          "select total_gross_pence from invoices where job_id = $1 and status <> 'void'",
+          [jobId],
+        );
         expect(
           (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, offered!.id)))?.pricing,
         ).toMatchObject({
-          economics: { base: { agreedContractorPayPence: payOf(version, share) + giftPay } },
+          economics: {
+            base: {
+              agreedContractorPayPence: payOf(version, share) + giftPay,
+              paymentOption,
+              grossPence: invoice!.total_gross_pence,
+              chargesPence: [started.amountPence, invoice!.total_gross_pence - started.amountPence],
+            },
+          },
         });
       } finally {
         vi.useRealTimers();

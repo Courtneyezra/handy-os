@@ -1129,3 +1129,44 @@ it('checks newly selected gifts and loads agreed route pay at the shared boundar
     ).toBe(1667);
   });
 });
+
+it('holds the reviewer partial-scope example: two £30 lines pass but one cannot cover £20 contribution', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const current = (await loadQuoteVersion(scope, fixture.versionId))!;
+    const lines = current.lines
+      .slice(0, 2)
+      .map((line) => ({
+        ...line,
+        minutes: 30,
+        allowanceMinutes: 0,
+        labourPence: 3000,
+        materialsPence: 0,
+        adjustmentPence: 0,
+        materials: [],
+        vatRateBps: 2000,
+      }));
+    const version = {
+      ...current,
+      lines,
+      pricing: { ...(current.pricing as object), payRateCard: { hourlyPence: 1000 } },
+    };
+    const full = await customerContribution(
+      scope,
+      version,
+      lines.map((line) => line.lineKey),
+      economicsLinesAtTotal(lines, 6000),
+      { paymentOption: 'deposit_then_balance' },
+    );
+    expect(full.basis.passed).toBe(true);
+    await expect(
+      customerContribution(scope, version, [lines[0]!.lineKey], economicsLinesAtTotal([lines[0]!], 3000), {
+        paymentOption: 'deposit_then_balance',
+      }),
+    ).rejects.toMatchObject({
+      name: 'QuoteEconomicsError',
+      grandfathered: false,
+      basis: { passed: false, agreedContractorPayPence: 500, contributionPence: expect.any(Number) },
+    });
+  });
+});
