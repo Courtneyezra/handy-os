@@ -219,6 +219,43 @@ it('defaults off, records the refusal, and leaves the ordinary approval path wor
   expect(events!.events.some((e) => e.type === 'quote.auto_send_decided')).toBe(true);
 });
 
+it('keeps a new draft on an assigned job handyman-checked with auto enabled', async () => {
+  await within((scope) => setSkuAutoSendPolicy(scope, policy, ben()));
+  const q = await draft({ assigned: true });
+  expect(await within((scope) => authorizeSkuAutoSend(scope, q.versionId, at))).toBe(false);
+  const providers = createFakeProviders();
+  const handlers = queueHandlers({
+    db: db.db,
+    providers,
+    notifier: createFakeNotifier(),
+    payments: createFakePaymentProvider(),
+    webBaseUrl: 'https://handy.example.invalid',
+  });
+  await handlers['offer.start'](
+    {
+      id: randomUUID(),
+      businessId: seed.first.businessId,
+      type: 'offer.start',
+      payload: { jobId: q.jobId, versionId: q.versionId },
+      attempt: 1,
+    },
+    at,
+  );
+  expect((await within((scope) => loadQuoteVersion(scope, q.versionId)))?.status).toBe('draft');
+  expect(providers.messaging.sent).toEqual([]);
+  expect(providers.email.sent).toEqual([]);
+  const events = await within((scope) => readJobEvents(scope, q.jobId));
+  expect(events!.events.find((e) => e.type === 'quote.auto_send_decided')?.decision).toMatchObject({
+    eligible: false,
+    reasons: expect.arrayContaining(['flagged']),
+  });
+  await approveOrEditQuote(db.db, seed.first, {
+    versionId: q.versionId,
+    byPartyId: seed.first.parties.contractor,
+  });
+  expect((await within((scope) => loadQuoteVersion(scope, q.versionId)))?.status).toBe('approved');
+});
+
 it('requires media about the actual scope even after the SKU earned auto', async () => {
   await within((scope) => setSkuAutoSendPolicy(scope, policy, ben()));
   const q = await draft({ media: false });
@@ -340,6 +377,7 @@ it('authorizes once, sends through the outbound gate, samples beyond the first 5
       await respondToOffer(scope, { offerId: offer.id, response: 'accepted', by: principal! }, at),
     ).toMatchObject({ response: 'accepted', changed: true });
   });
+  expect(await deliverApprovedQuote(db.db, seed.first, delivery)).toBe(true);
   await expect(
     approveOrEditQuote(db.db, seed.first, {
       versionId: q.versionId,

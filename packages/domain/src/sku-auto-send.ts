@@ -1,5 +1,6 @@
 import { promotionHolds, type LadderDecision } from './ladder';
 
+export const SKU_AUTO_SEND_REVIEWED_CASES = 50;
 export const SKU_AUTO_SEND_ACTION = 'quote.auto_send';
 export const skuSegment = (skuId: string): string => `sku_${skuId.replaceAll('-', '')}`;
 
@@ -35,7 +36,7 @@ export type SkuAutoSendReason =
 /** No IO: every line must qualify independently, including its own SKU's reviewed evidence. */
 export function skuAutoSendEligibility(
   draft: SkuAutoSendDraft,
-  policy: { enabled: boolean; maxValuePence: number; reviewedCases: number },
+  policy: { enabled: boolean; maxValuePence: number },
   ladder: { levels: Readonly<Record<string, string>>; decisions: readonly LadderDecision[] },
 ): { eligible: boolean; reasons: SkuAutoSendReason[] } {
   const reasons = new Set<SkuAutoSendReason>();
@@ -63,7 +64,7 @@ export function skuAutoSendEligibility(
       !promotionHolds(ladder.decisions, {
         action: SKU_AUTO_SEND_ACTION,
         segment,
-        consecutiveReviewed: policy.reviewedCases,
+        consecutiveReviewed: SKU_AUTO_SEND_REVIEWED_CASES,
       }).holds
     )
       reasons.add('ladder_evidence');

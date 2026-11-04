@@ -4,13 +4,11 @@ import { and, eq, inArray } from 'drizzle-orm';
 export const DEFAULT_SKU_AUTO_SEND_POLICY: SkuAutoSendPolicy = {
   enabled: false,
   maxValuePence: 30_000,
-  reviewedCases: 50,
   reviewEvery: 5,
 };
 const keys = {
   enabled: 'quoting.auto_send.enabled',
   maxValuePence: 'quoting.auto_send.max_value_pence',
-  reviewedCases: 'quoting.auto_send.reviewed_cases',
   reviewEvery: 'quoting.auto_send.review_every',
 } as const;
 

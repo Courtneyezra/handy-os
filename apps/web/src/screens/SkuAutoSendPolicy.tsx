@@ -34,16 +34,6 @@ export function SkuAutoSendPolicy({ policy }: { policy: Policy }) {
           />
         </label>
         <label>
-          Reviewed cases per SKU
-          <input
-            type="number"
-            min={50}
-            max={1000}
-            value={draft.reviewedCases}
-            onChange={(e) => setDraft({ ...draft, reviewedCases: Number(e.target.value) })}
-          />
-        </label>
-        <label>
           Review one in every
           <input
             type="number"

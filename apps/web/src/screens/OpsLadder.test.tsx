@@ -146,7 +146,7 @@ it('disables promotion with the business-wide cap reason', async () => {
 });
 
 it('shows the founder the SKU policy and saves the kill switch through its route', async () => {
-  const policy = { enabled: false, maxValuePence: 30_000, reviewedCases: 50, reviewEvery: 5 };
+  const policy = { enabled: false, maxValuePence: 30_000, reviewEvery: 5 };
   const { calls } = renderApp({
     at: '/desk/ladder',
     answers: {

@@ -34,6 +34,20 @@ export async function assessSkuAutoSend(scope: BusinessScope, version: QuoteVers
     .select()
     .from(schema.jobs)
     .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, version.jobId)));
+  const [existingLead] =
+    version.status === 'draft'
+      ? await scope.tx
+          .select({ id: schema.assignments.id })
+          .from(schema.assignments)
+          .where(
+            and(
+              eq(schema.assignments.businessId, scope.businessId),
+              eq(schema.assignments.jobId, version.jobId),
+              eq(schema.assignments.role, 'lead'),
+              isNull(schema.assignments.releasedAt),
+            ),
+          )
+      : [];
   const exceptions = await scope.tx
     .select({ id: schema.exceptions.id })
     .from(schema.exceptions)
@@ -131,6 +145,7 @@ export async function assessSkuAutoSend(scope: BusinessScope, version: QuoteVers
             (l.ceilingPence === null || l.labourPence <= l.ceilingPence),
         ),
       flagged:
+        !!existingLead ||
         !stored ||
         !job ||
         job.closedAt !== null ||

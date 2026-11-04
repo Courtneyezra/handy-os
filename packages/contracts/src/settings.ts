@@ -64,7 +64,6 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.drafter': value('quoting'),
   'quoting.auto_send.enabled': flag('desk'),
   'quoting.auto_send.max_value_pence': value('desk'),
-  'quoting.auto_send.reviewed_cases': value('desk'),
   'quoting.auto_send.review_every': value('desk'),
   'quoting.welcome_gift': value('quoting'),
   'quoting.price_factors': value('quoting'),
@@ -490,7 +489,6 @@ export function houseRulesWords(rules: HouseRules): string {
 export const SkuAutoSendPolicy = z.strictObject({
   enabled: z.boolean(),
   maxValuePence: z.number().int().min(1).max(30_000),
-  reviewedCases: z.number().int().min(50).max(1000),
   reviewEvery: z.number().int().min(1).max(5),
 });
 export type SkuAutoSendPolicy = z.infer<typeof SkuAutoSendPolicy>;

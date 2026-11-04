@@ -36,12 +36,11 @@ import {
   type LadderDecision,
   type LadderMetrics,
   SKU_AUTO_SEND_ACTION,
+  SKU_AUTO_SEND_REVIEWED_CASES,
   skuSegment,
 } from '@handy-os/domain';
 import { appendEvent, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, inArray, like, sql } from 'drizzle-orm';
-
-import { readSkuAutoSendPolicy } from './sku-auto-send-policy';
 
 const { caseFiles, events, quoteLines, quoteVersions, quotes, settings } = schema;
 
@@ -320,7 +319,7 @@ export async function promoteAction(
       action: change.action,
       segment: change.segment,
       ...(change.action === SKU_AUTO_SEND_ACTION
-        ? { consecutiveReviewed: (await readSkuAutoSendPolicy(scope)).reviewedCases }
+        ? { consecutiveReviewed: SKU_AUTO_SEND_REVIEWED_CASES }
         : {}),
     });
     if (!check.holds) throw new AutonomyChangeRefusedError('promotion_not_held', check.reason);
@@ -359,7 +358,7 @@ export async function demoteOnRegression(
     !promotionHolds(await readLadderDecisions(scope), {
       action: decision.action,
       segment: decision.segment,
-      consecutiveReviewed: (await readSkuAutoSendPolicy(scope)).reviewedCases,
+      consecutiveReviewed: SKU_AUTO_SEND_REVIEWED_CASES,
     }).holds;
   if (!isRegression(decision) && !rollingRegression) return false;
   await lockAutonomy(scope, decision.action, decision.segment);
@@ -393,7 +392,6 @@ export interface LadderRung extends LadderMetrics {
  */
 export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
   const decisions = await readLadderDecisions(scope);
-  const autoPolicy = await readSkuAutoSendPolicy(scope);
   const skus = await scope.tx
     .select({ id: schema.skus.id, name: schema.skus.name })
     .from(schema.skus)
@@ -439,7 +437,9 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
             : promotionHolds(decisions, {
                 action,
                 segment,
-                ...(action === SKU_AUTO_SEND_ACTION ? { consecutiveReviewed: autoPolicy.reviewedCases } : {}),
+                ...(action === SKU_AUTO_SEND_ACTION
+                  ? { consecutiveReviewed: SKU_AUTO_SEND_REVIEWED_CASES }
+                  : {}),
               });
       return {
         ...ladderMetrics(decisions, { action, ...scoped }),

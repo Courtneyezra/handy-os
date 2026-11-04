@@ -9,7 +9,7 @@ import type { LadderDecision } from './ladder';
 
 const sku = '11111111-1111-4111-8111-111111111111';
 const segment = skuSegment(sku);
-const policy = { enabled: true, maxValuePence: 30_000, reviewedCases: 50 };
+const policy = { enabled: true, maxValuePence: 30_000 };
 const draft: SkuAutoSendDraft = {
   lines: [{ skuId: sku, confidence: 'high', mediaSupportsScope: true, needsReview: false }],
   openQuestions: 0,
@@ -65,6 +65,13 @@ describe('SKU auto-send eligibility', () => {
       ).eligible,
     ).toBe(false);
   });
+  it('ignores older approvals outside the last 50 reviewed cases', () => {
+    const evidence = cases(60).map((d, i) => ({
+      ...d,
+      verdict: i >= 54 ? ('edited' as const) : ('approved' as const),
+    }));
+    expect(check(draft, evidence).reasons).toContain('ladder_evidence');
+  });
   it.each([
     [{ ...draft, openQuestions: 1 }, 'open_questions'],
     [{ ...draft, flagged: true }, 'flagged'],
@@ -86,12 +93,9 @@ describe('SKU auto-send eligibility', () => {
       reason,
     );
   });
-  it('honours the kill switch and larger evidence windows', () => {
+  it('honours the kill switch', () => {
     expect(check(draft, cases(50), { [segment]: 'auto' }, { ...policy, enabled: false }).reasons).toContain(
       'disabled',
-    );
-    expect(check(draft, cases(50), { [segment]: 'auto' }, { ...policy, reviewedCases: 100 }).eligible).toBe(
-      false,
     );
   });
 });
