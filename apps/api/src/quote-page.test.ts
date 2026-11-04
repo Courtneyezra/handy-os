@@ -1664,7 +1664,7 @@ describe('a receipt he adds on the day', () => {
 
 describe('extra work found on site, answered on the quote page', () => {
   beforeEach(() => {
-    // Acceptance re-walks the diary using Date: keep the October booking in the future.
+    // Booking re-walks use the system clock as well as the route's injected clock.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
   });
