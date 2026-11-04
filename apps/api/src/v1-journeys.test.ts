@@ -2,7 +2,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-
 import { sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
@@ -87,7 +86,6 @@ afterAll(async () => {
     vi.useRealTimers();
   }
 });
-
 
 /** What this door reads back: the customer's messages and their quote page. Any other checkpoint is refused. */
 const OBSERVED = new Set<string>([
