@@ -1051,8 +1051,8 @@ describe('the operator decides', () => {
     async (standing) => {
       const initial = (await withBusiness(t.db, seeded.first, loadPricingSettings)).settings;
       try {
-        const drafted = standing === 'held' ? await heldJob() : await draftedJob();
-        const versionId = 'heldVersionId' in drafted ? drafted.heldVersionId : drafted.versionId;
+        const versionId =
+          standing === 'held' ? (await heldJob()).heldVersionId : (await draftedJob()).versionId;
         await setPricingSetting(seeded.first, 'handymanLabourSharePercent', 100);
         const decision =
           standing === 'held'

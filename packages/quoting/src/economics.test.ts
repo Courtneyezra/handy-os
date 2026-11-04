@@ -108,7 +108,7 @@ describe('final quote economics', () => {
       receiptsPence: [3000, 2000],
       feeLines: [
         {
-          category: 'other' as const,
+          category: 'reschedule_fee' as const,
           kind: 'fee' as const,
           grossPence: 500,
           vatRate: 'zero' as const,

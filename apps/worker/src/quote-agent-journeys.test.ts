@@ -1,4 +1,4 @@
-import { jobFieldKey } from '@handy-os/domain';
+import { jobFieldKey, replayPriceFactors, type PriceFactorBasis } from '@handy-os/domain';
 /**
  * The WP5 journeys on a quote agent door: `draft-quote-flex-dates-reach-handyman` and
  * `handyman-clarifies-and-redraft` (packages/evals/v1, fixture `scoped-job`). Scripted beats, fakes
@@ -47,8 +47,10 @@ import {
   decideHeldQuote,
   deliverApprovedQuote,
   loadQuoteVersion,
+  loadPriceFactors,
   quoteLinkWasSent,
   recordQuoteClarification,
+  sendQuoteBack,
   setHandymanRateCard,
   setQuotingSetting,
   type FlexOptions,
@@ -56,7 +58,7 @@ import {
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import recorded from './fixtures/vroom-quote-journeys.json' with { type: 'json' };
 import { queueHandlers } from './handlers';
-import { quoteAgentTools } from './quote-agent-lane';
+import { draftWithQuoteAgent, quoteAgentTools } from './quote-agent-lane';
 import { holdSlot, confirmBooking } from '@handy-os/scheduling';
 import { draftScopedQuote } from './quote-draft';
 import { createWorker, type QueueWork } from './queue';
@@ -374,6 +376,143 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe('the WP5 journeys on the quote agent door', () => {
+  it('recovers an infeasible bundle discount before storing a queued redraft and approving it', async () => {
+    const proofDb = await createTestDatabase();
+    try {
+      const proofBusiness = (await seedTestBusinesses(proofDb.db)).first;
+      const by = systemActor('test');
+      const contractor = proofBusiness.parties.contractor;
+      const factors = await withBusiness(proofDb.db, proofBusiness, loadPriceFactors);
+      const setBundle = (enabled: boolean) =>
+        withBusiness(proofDb.db, proofBusiness, (scope) =>
+          setQuotingSetting(
+            scope,
+            'quoting.price_factors',
+            {
+              ...factors,
+              time_block: { enabled, version: 1, maxPercent: 15, blocks: [{ minMinutes: 1, percent: 15 }] },
+            },
+            by,
+          ),
+        );
+      await setBundle(false);
+      const jobId = await addTestJob(proofDb.db, proofBusiness, {
+        customerPartyId: proofBusiness.parties.customer,
+        postcode: 'NG9 1AA',
+        skills: ['general'],
+        priced: false,
+      });
+      await withBusiness(proofDb.db, proofBusiness, async (scope) => {
+        await setHandymanRateCard(scope, {
+          partyId: contractor,
+          hourlyPence: 2500,
+          minimumChargePence: 6000,
+          materialsMarkupBps: 2700,
+          by,
+        });
+        const id = randomUUID();
+        await scope.tx.insert(schema.assignments).values({
+          id,
+          businessId: scope.businessId,
+          jobId,
+          contractorPartyId: contractor,
+          role: 'lead',
+        });
+        await appendEvent(scope, {
+          type: 'assignment.made',
+          actor: by,
+          subjectId: id,
+          payload: { jobId, contractorPartyId: contractor, role: 'lead' },
+          idempotencyKey: `test:assignment:${id}`,
+          jobId,
+        });
+      });
+      const client = new FakeModelClient({
+        specialist: () => ({
+          lines: [
+            {
+              line_key: null,
+              description: 'Invented two-hour fixing job',
+              hours: 2,
+              category: 'other',
+              materials: [],
+              confidence: 0.95,
+              assumptions: [],
+              not_included: [],
+            },
+          ],
+          open_questions: [],
+          no_catalogue_match: [],
+          explanation: 'Complete the invented fixing work.',
+        }),
+      });
+      const initial = await draftWithQuoteAgent(
+        proofDb.db,
+        proofBusiness,
+        { jobId },
+        { client, vroom: null, now: () => NOW },
+      );
+      const sourceId = initial.drafted!.versionId;
+      const load = (id: string) =>
+        withBusiness(proofDb.db, proofBusiness, (scope) => loadQuoteVersion(scope, id));
+      expect((await load(sourceId))!.totalPence).toBe(9000);
+      await setBundle(true);
+      await sendQuoteBack(proofDb.db, proofBusiness, {
+        versionId: sourceId,
+        byPartyId: contractor,
+        reason: 'other',
+        note: 'Please redraft this same invented two-hour scope.',
+      });
+      const queued = await proofDb.admin<{ id: string; payload: { jobId: string; versionId: string } }>(
+        "select id,payload from queue.jobs where type='quote.redraft' and payload->>'versionId'=$1",
+        [sourceId],
+      );
+      expect(queued).toHaveLength(1);
+      const handler = queueHandlers({
+        db: proofDb.db,
+        notifier: createFakeNotifier(),
+        payments: createFakePaymentProvider(),
+        quoteAgent: { client, vroom: null },
+      })['quote.redraft'];
+      const result = (await handler(
+        {
+          id: queued[0]!.id,
+          businessId: proofBusiness.businessId,
+          type: 'quote.redraft',
+          payload: queued[0]!.payload,
+          attempt: 1,
+        },
+        NOW,
+      )) as { versionId: string };
+      const redraft = (await load(result.versionId))!;
+      // The configured 15% discount rounds to £14 off: £76 leaves only £11.78 contribution.
+      expect(redraft.totalPence).toBe(9000);
+      expect(redraft.pricing).toMatchObject({ marginCheckPassed: true, payRateCard: { hourlyPence: 2500 } });
+      const basis = (redraft.pricing as { factorBasis: PriceFactorBasis }).factorBasis;
+      expect(basis.adjustments).toContainEqual(
+        expect.objectContaining({
+          name: 'economics_discount_limit',
+          amountPence: 1400,
+        }),
+      );
+      expect(replayPriceFactors(basis).totalPence).toBe(redraft.totalPence);
+      expect(await load(sourceId)).toMatchObject({ status: 'superseded', totalPence: 9000 });
+      await expect(
+        approveOrEditQuote(
+          proofDb.db,
+          proofBusiness,
+          {
+            versionId: redraft.id,
+            byPartyId: contractor,
+          },
+          NOW,
+        ),
+      ).resolves.toMatchObject({ status: 'approved' });
+    } finally {
+      await proofDb.close();
+    }
+  });
+
   it('plays the scoped-job journeys green against recorded vroom-express answers', async () => {
     const loaded = loadV1Journeys();
     expect(loaded.problems).toEqual([]);

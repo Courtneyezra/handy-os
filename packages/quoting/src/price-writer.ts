@@ -731,7 +731,13 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       v.lines.every((line) => v.preservedLines!.some((old) => old.lineKey === line.facts.lineKey)));
   const economicsVersionId =
     v.status === 'draft' || v.status === 'held' || grandfathered ? v.id : v.supersedesVersionId;
-  if (!v.pricing.imported && (!base || base.status === 'draft') && !v.preservedLines?.length) {
+  // A redraft supersedes its source before this writer runs. Its new draft is still unissued,
+  // so discount recovery must not depend on the source retaining its old 'draft' status.
+  if (
+    !v.pricing.imported &&
+    (v.status === 'draft' || !base || base.status === 'draft') &&
+    !v.preservedLines?.length
+  ) {
     try {
       const context = await loadEconomicsContext(
         scope,
