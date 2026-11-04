@@ -130,7 +130,11 @@ describe('the worker drafts a scoped job', () => {
           jobId,
           lines: [{ lineId: 'line_1', title: 'Replace a tap cartridge', category: 'plumbing_minor' }],
         },
-        { llm: createFakeModel(), quoteAgent: { client } },
+        {
+          llm: createFakeModel(),
+          runner: createFakeRunner(async () => {}),
+          quoteAgent: { client },
+        },
       );
       expect(client.calls.length).toBeGreaterThan(0);
       const view = await withBusiness(t.db, seeded.first, (scope) =>
