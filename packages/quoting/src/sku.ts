@@ -5,6 +5,7 @@
  * The resolver is lifted from handyservices-app `resolveLineItemFromSku`
  * (server/contextual-pricing/sku-resolver.ts); see docs/pricing-provenance.md.
  */
+import type { IntakeLine } from './estimator';
 import type { JobCategory, SkuShape } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
@@ -199,4 +200,38 @@ export async function loadSkuLookup(scope: BusinessScope): Promise<SkuLookup> {
     .from(schema.skus)
     .where(and(eq(schema.skus.businessId, scope.businessId), eq(schema.skus.isActive, true)));
   return createSkuLookupFrom(rows);
+}
+
+/** Exact, unique service names are a high-confidence match; fuzzy or qualified scope stays custom. */
+export async function matchCatalogueIntake(
+  scope: BusinessScope,
+  lines: readonly IntakeLine[],
+): Promise<IntakeLine[]> {
+  const services = await scope.tx
+    .select()
+    .from(schema.skus)
+    .where(
+      and(
+        eq(schema.skus.businessId, scope.businessId),
+        eq(schema.skus.kind, 'service'),
+        eq(schema.skus.isActive, true),
+      ),
+    );
+  const normalize = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
+  return lines.map((line) => {
+    if (
+      line.sku ||
+      line.reviewNote ||
+      line.addedFromThread ||
+      (line.detail && normalize(line.detail) !== normalize(line.title))
+    )
+      return { ...line };
+    const matches = services.filter(
+      (s) =>
+        s.shape === 'fixed' &&
+        normalize(s.name) === normalize(line.title) &&
+        (!line.category || s.category === line.category),
+    );
+    return matches.length === 1 ? { ...line, sku: { code: matches[0]!.code } } : { ...line };
+  });
 }

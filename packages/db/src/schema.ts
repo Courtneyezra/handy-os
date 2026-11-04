@@ -1441,7 +1441,7 @@ export const quoteVersions = pgTable(
     scopeVersion: integer('scope_version').notNull(),
     /** Who caused this version: the engine's draft names the agent, an edit names the person. */
     createdBy: text('created_by').notNull(),
-    /** Who stood behind it: the assigned handyman inside the envelope, the operator outside it. Never an agent. */
+    /** The handyman, operator, or the narrowly authorized SKU auto-send actor. */
     approvedBy: text('approved_by'),
     approvedAt: at('approved_at'),
     declinedBy: text('declined_by'),
@@ -1532,8 +1532,11 @@ export const quoteVersions = pgTable(
     check('quote_versions_number_check', sql`${t.versionNo} >= 1`),
     check('quote_versions_approved_check', sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
     check('quote_versions_declined_check', sql`(${t.declinedAt} is null) = (${t.declinedBy} is null)`),
-    // A person approves a price. An agent never does.
-    check('quote_versions_approver_check', sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%'`),
+    // Only the SKU auto-send actor may bypass a person, with its recorded authorization.
+    check(
+      'quote_versions_approver_check',
+      sql`${t.approvedBy} is null or ${t.approvedBy} like 'party:%' or (${t.approvedBy} = 'agent:sku-auto-send' and coalesce(${t.pricing}->>'autoSend', 'false') = 'true')`,
+    ),
     check(
       'quote_versions_status_approver_check',
       sql`(${t.status} <> 'approved' or ${t.approvedBy} is not null) and (${t.status} <> 'declined' or ${t.declinedBy} is not null) and (${t.status} not in ('draft', 'held') or ${t.approvedBy} is null)`,

@@ -1227,6 +1227,33 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ quoteId: id, versionNo, totalPence: pence, depositPence: pence }),
   },
+  'quote.auto_send_decided': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: z.strictObject({
+      quoteId: id,
+      eligible: z.boolean(),
+      reviewSample: z.boolean(),
+      skuIds: z.array(id),
+      reasons: z.array(
+        z.enum([
+          'disabled',
+          'no_lines',
+          'not_catalogue',
+          'low_confidence',
+          'open_questions',
+          'unsupported_scope',
+          'needs_review',
+          'ladder_not_auto',
+          'ladder_evidence',
+          'over_cap',
+          'profit_floor',
+          'pricing_limits',
+          'flagged',
+        ]),
+      ),
+    }),
+  },
   'quote.version_approved': {
     subject: 'quote_versions',
     version: 1,

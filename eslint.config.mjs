@@ -108,6 +108,7 @@ export default tseslint.config(
       'docs/design-system/**',
       'playwright-report/**',
       'test-results/**',
+      'eval-results/**',
     ],
   },
   js.configs.recommended,

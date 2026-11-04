@@ -99,7 +99,30 @@ export const MarkScopedResult = z.object({
 });
 export type MarkScopedResult = z.infer<typeof MarkScopedResult>;
 
+export const JobEventTimeline = z.object({
+  events: z.array(
+    z.object({
+      id: z.uuid(),
+      type: z.string(),
+      actor: z.string(),
+      subject: z.string(),
+      subjectId: z.uuid(),
+      at: z.iso.datetime(),
+      payload: z.record(z.string(), z.unknown()),
+      decision: z
+        .object({ eligible: z.boolean(), reasons: z.array(z.string()), reviewSample: z.boolean() })
+        .optional(),
+    }),
+  ),
+});
+export type JobEventTimeline = z.infer<typeof JobEventTimeline>;
+
 export const OPS_THREAD_ROUTES = {
+  deskJobEvents: {
+    path: '/v1/desk/jobs/:jobId/events',
+    anyOf: ['desk.view_all'],
+    response: JobEventTimeline,
+  },
   deskThread: {
     path: '/v1/desk/threads/:conversationId',
     anyOf: ['approvals.decide'],

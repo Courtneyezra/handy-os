@@ -144,3 +144,44 @@ it('disables promotion with the business-wide cap reason', async () => {
   expect(within(row).getByRole('button', { name: 'Promote' })).toBeDisabled();
   expect(row).toHaveTextContent('Promotion: Capped by the business-wide level');
 });
+
+it('shows the founder the SKU policy and saves the kill switch through its route', async () => {
+  const policy = { enabled: false, maxValuePence: 30_000, reviewedCases: 50, reviewEvery: 5 };
+  const { calls } = renderApp({
+    at: '/desk/ladder',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsLadder', { ...ladder, skuAutoSend: policy }),
+      ...answer('opsSkuAutoSendPolicyChange', { ...policy, enabled: true }),
+    },
+  });
+  const control = await screen.findByRole('checkbox', { name: 'Enable auto-send' });
+  expect(control).not.toBeChecked();
+  await userEvent.click(control);
+  await userEvent.click(screen.getByRole('button', { name: 'Save auto-send policy' }));
+  expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ ...policy, enabled: true });
+});
+
+it('shows an actual service name beside its per-SKU effective state', async () => {
+  renderApp({
+    at: '/desk/ladder',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('opsLadder', {
+        rungs: [
+          rung({
+            action: 'quote.auto_send',
+            segment: 'sku_123',
+            segmentLabel: 'Replace a tap cartridge',
+            level: 'auto',
+            promotion: { holds: true, reason: 'unedited 90% over the last 50 reviewed cases' },
+          }),
+        ],
+      }),
+    },
+  });
+  const row = await screen.findByRole('listitem', { name: 'quote.auto_send in sku_123' });
+  expect(row).toHaveTextContent('Replace a tap cartridge');
+  expect(row).toHaveTextContent('Auto recorded');
+  expect(row).toHaveTextContent('last 50 reviewed cases');
+});

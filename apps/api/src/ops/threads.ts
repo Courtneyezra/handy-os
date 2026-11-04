@@ -21,6 +21,7 @@ import {
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
+  readJobEvents,
   allContactStops,
   liftStop,
   loadCaseFile,
@@ -185,6 +186,9 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
       },
     };
   });
+  opsRead(ctx, 'deskJobEvents', async ({ scope, params }) =>
+    isUuid(params.jobId) ? readJobEvents(scope, params.jobId!) : null,
+  );
   opsRead(ctx, 'deskJobThread', async ({ scope, params }) => {
     if (!isUuid(params.jobId)) return null;
     const conversationId = await conversationOfJob(scope, params.jobId!);

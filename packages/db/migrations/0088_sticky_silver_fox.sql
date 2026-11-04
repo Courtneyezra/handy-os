@@ -1,0 +1,2 @@
+ALTER TABLE "quote_versions" DROP CONSTRAINT "quote_versions_approver_check";--> statement-breakpoint
+ALTER TABLE "quote_versions" ADD CONSTRAINT "quote_versions_approver_check" CHECK ("quote_versions"."approved_by" is null or "quote_versions"."approved_by" like 'party:%' or ("quote_versions"."approved_by" = 'agent:sku-auto-send' and coalesce("quote_versions"."pricing"->>'autoSend', 'false') = 'true'));

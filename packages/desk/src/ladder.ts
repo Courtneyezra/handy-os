@@ -35,9 +35,13 @@ import {
   promotionHolds,
   type LadderDecision,
   type LadderMetrics,
+  SKU_AUTO_SEND_ACTION,
+  skuSegment,
 } from '@handy-os/domain';
 import { appendEvent, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, inArray, like, sql } from 'drizzle-orm';
+
+import { readSkuAutoSendPolicy } from './sku-auto-send-policy';
 
 const { caseFiles, events, quoteLines, quoteVersions, quotes, settings } = schema;
 
@@ -49,6 +53,7 @@ export interface LadderEntry extends LadderDecision {
   agent: string;
   autonomyLevel: AutonomyLevel;
   tags: string[];
+  reviewSample: boolean;
 }
 
 /** A segment is a category word, or none. */
@@ -107,6 +112,7 @@ export async function readLadderDecisions(
       reviewedAt: review ? review.at.toISOString() : null,
       highSeverity: review?.payload.highSeverity ?? false,
       tags: review?.payload.tags ?? [],
+      reviewSample: payload.action === SKU_AUTO_SEND_ACTION && payload.arguments.reviewSample === true,
     };
   });
 }
@@ -313,6 +319,9 @@ export async function promoteAction(
     const check = promotionHolds(await readLadderDecisions(scope), {
       action: change.action,
       segment: change.segment,
+      ...(change.action === SKU_AUTO_SEND_ACTION
+        ? { consecutiveReviewed: (await readSkuAutoSendPolicy(scope)).reviewedCases }
+        : {}),
     });
     if (!check.holds) throw new AutonomyChangeRefusedError('promotion_not_held', check.reason);
   }
@@ -344,7 +353,15 @@ export async function demoteOnRegression(
   by: Actor,
   at?: Date,
 ): Promise<boolean> {
-  if (!isRegression(decision)) return false;
+  const rollingRegression =
+    decision.action === SKU_AUTO_SEND_ACTION &&
+    decision.segment !== null &&
+    !promotionHolds(await readLadderDecisions(scope), {
+      action: decision.action,
+      segment: decision.segment,
+      consecutiveReviewed: (await readSkuAutoSendPolicy(scope)).reviewedCases,
+    }).holds;
+  if (!isRegression(decision) && !rollingRegression) return false;
   await lockAutonomy(scope, decision.action, decision.segment);
   const from = await autonomyLevel(scope, decision.action, decision.segment);
   if (from !== 'auto') return false;
@@ -361,6 +378,7 @@ export async function demoteOnRegression(
 }
 
 export interface LadderRung extends LadderMetrics {
+  segmentLabel?: string;
   level: AutonomyLevel;
   launchLevel: AutonomyLevel;
   promotion: { holds: boolean; reason: string };
@@ -375,6 +393,12 @@ export interface LadderRung extends LadderMetrics {
  */
 export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
   const decisions = await readLadderDecisions(scope);
+  const autoPolicy = await readSkuAutoSendPolicy(scope);
+  const skus = await scope.tx
+    .select({ id: schema.skus.id, name: schema.skus.name })
+    .from(schema.skus)
+    .where(and(eq(schema.skus.businessId, scope.businessId), eq(schema.skus.kind, 'service')));
+  const skuLabels = new Map(skus.map((s) => [skuSegment(s.id), s.name]));
   const levels = await setLevels(scope);
   const pairs = new Map<string, { action: string; segment: string | null }>();
   const add = (action: string, segment: string | null) =>
@@ -412,10 +436,17 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
           ? { holds: false, reason: 'Promotion requires a concrete segment' }
           : capReason
             ? { holds: false, reason: capReason }
-            : promotionHolds(decisions, { action, segment });
+            : promotionHolds(decisions, {
+                action,
+                segment,
+                ...(action === SKU_AUTO_SEND_ACTION ? { consecutiveReviewed: autoPolicy.reviewedCases } : {}),
+              });
       return {
         ...ladderMetrics(decisions, { action, ...scoped }),
         segment,
+        ...(action === SKU_AUTO_SEND_ACTION && segment && skuLabels.has(segment)
+          ? { segmentLabel: skuLabels.get(segment)! }
+          : {}),
         level,
         launchLevel,
         promotion,

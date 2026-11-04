@@ -50,11 +50,11 @@ export async function readReviewSample(scope: BusinessScope): Promise<ReviewThre
     if (d.verdict === 'rejected' || d.highSeverity) thread.failures += 1;
     byCase.set(d.caseId, thread);
   }
-  const sample = [...byCase.values()]
-    .sort(
-      (a, b) => a.firstDecidedAt.localeCompare(b.firstDecidedAt) || a.caseFileId.localeCompare(b.caseFileId),
-    )
-    .slice(0, REVIEW_SAMPLE);
+  const ongoing = new Set(decisions.filter((d) => d.reviewSample).map((d) => d.caseId));
+  const ordered = [...byCase.values()].sort(
+    (a, b) => a.firstDecidedAt.localeCompare(b.firstDecidedAt) || a.caseFileId.localeCompare(b.caseFileId),
+  );
+  const sample = ordered.filter((t, index) => index < REVIEW_SAMPLE || ongoing.has(t.caseFileId));
   if (!sample.length) return sample;
   const files = await scope.tx
     .select({ id: caseFiles.id, jobId: caseFiles.jobId })

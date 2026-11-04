@@ -94,6 +94,7 @@ export const LAUNCH_AUTONOMY = {
   nudge: 'auto',
   business_facts: 'auto',
   draft_quote: 'auto',
+  'quote.auto_send': 'approve',
   'transition.not_serviceable': 'approve',
   send_outside_window: 'never',
   'price.set': 'never',

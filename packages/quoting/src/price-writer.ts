@@ -1,3 +1,4 @@
+import { assessSkuAutoSend, reviewSkuDraft } from './sku-auto-send';
 /**
  * THE ONE PRICE WRITER. A price is stored in exactly this file. Every price it stores is one the
  * engine computed, or the reissue rule's fixed step from one, except `recordImportedQuote`, which
@@ -1023,7 +1024,10 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       position,
       lineKey: facts.lineKey,
       // A line of a version someone stood behind is his; a draft's or a held version's waits (WP5).
-      status: v.status === 'approved' || v.status === 'offered' ? 'approved_by_handyman' : 'proposed',
+      status:
+        (v.status === 'approved' || v.status === 'offered') && v.approvedBy !== agentActor('sku-auto-send')
+          ? 'approved_by_handyman'
+          : 'proposed',
       description: priced.description,
       category: priced.category,
       priceBasis: priced.priceBasis,
@@ -2233,8 +2237,9 @@ export async function startManualQuote(
 }
 
 async function notifyDraft(scope: BusinessScope, jobId: string, versionId: string) {
+  const auto = await authorizeSkuAutoSend(scope, versionId);
   const leadId = await liveLeadPartyId(scope, jobId);
-  if (leadId)
+  if (leadId && !auto)
     await enqueueJob(scope, {
       type: 'handyman.notify',
       payload: { jobId, contractorPartyId: leadId, kind: 'quote_to_approve', subjectId: versionId },
@@ -2457,6 +2462,8 @@ async function priceEdit(
   const base = await loadDecisionVersion(scope, input.versionId);
   const editor = await authorise(scope, input.byPartyId, base.jobId);
   await assertQuoteScopeCurrent(scope, base);
+  if (base.approvedBy === 'agent:sku-auto-send' && editor === 'handyman')
+    throw new QuoteEditRejectedError(['This is a fixed-scope, fixed-pay offer. Accept or decline the job.']);
   if (base.status === 'draft' && base.clarification != null)
     throw new QuoteEditRejectedError(['This draft is waiting for a redraft.']);
   if (
@@ -3004,6 +3011,7 @@ async function approveOrEditInScope(
       jobId: base.jobId,
     });
     await markLinesApproved(scope, base.id, by, base.jobId);
+    await reviewSkuDraft(scope, base, 'approved', by, now);
     const { held } = await liveVersions(scope, base.quoteId);
     if (held) {
       await supersede(scope, held, { versionId: base.id, actor: by, jobId: base.jobId });
@@ -3110,6 +3118,7 @@ async function approveOrEditInScope(
       });
     }
   }
+  await reviewSkuDraft(scope, base, 'edited', by, now);
   await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
   return {
     quoteId: base.quoteId,
@@ -3121,6 +3130,82 @@ async function approveOrEditInScope(
     totalPence: totals.finalPricePence,
     depositPence,
   };
+}
+
+/** Authorize only the stored, current catalogue draft that passes the complete SKU gate. */
+export async function authorizeSkuAutoSend(
+  scope: BusinessScope,
+  versionId: string,
+  now = new Date(),
+): Promise<boolean> {
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version) return false;
+  // Same job lock as the offer and quote edit paths; never authorize a superseded scope.
+  await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, version.jobId)))
+    .for('update');
+  const current = await loadQuoteVersion(scope, versionId);
+  if (!current) return false;
+  const [prior] = await scope.tx
+    .select({ payload: schema.events.payload })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'quote.auto_send_decided'),
+        eq(schema.events.subjectId, versionId),
+      ),
+    );
+  if (prior) return (prior.payload as { eligible: boolean }).eligible && current.status === 'approved';
+  if (current.status !== 'draft') return false;
+  await assertQuoteScopeCurrent(scope, current);
+  const decision = await assessSkuAutoSend(scope, current);
+  const by = agentActor('sku-auto-send');
+  await appendEvent(scope, {
+    type: 'quote.auto_send_decided',
+    actor: by,
+    subjectId: versionId,
+    jobId: current.jobId,
+    payload: { quoteId: current.quoteId, ...decision },
+    idempotencyKey: `quote.auto_send_decided:${versionId}`,
+    occurredAt: now,
+  });
+  if (!decision.eligible) return false;
+  const { settings } = await loadPricingSettings(scope);
+  await scope.tx
+    .update(quoteVersions)
+    .set({
+      status: 'approved',
+      approvedBy: by,
+      approvedAt: now,
+      envelopeCheck: 'inside',
+      envelopeBreaches: [],
+      pricing: {
+        ...(current.pricing as Record<string, unknown>),
+        autoSend: true,
+        handymanLabourSharePercent: settings.handymanLabourSharePercent,
+      },
+    })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, versionId)));
+  await appendEvent(scope, {
+    type: 'quote.version_approved',
+    actor: by,
+    subjectId: versionId,
+    jobId: current.jobId,
+    payload: {
+      quoteId: current.quoteId,
+      versionNo: current.versionNo,
+      totalPence: current.totalPence,
+      depositPence: current.depositPence,
+      envelope: 'inside',
+    },
+    idempotencyKey: `quote.version_approved:${versionId}`,
+    occurredAt: now,
+  });
+  // Its lines remain proposed until the customer accepts: no handyman price check took place.
+  return true;
 }
 
 // ---------------------------------------------------------------- the operator's decision

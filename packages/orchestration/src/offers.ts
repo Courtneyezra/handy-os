@@ -481,7 +481,11 @@ export async function startDraftOfferChain(
   const job = await lockJob(scope, input.jobId);
   if (!isJobOpen(job)) return null;
   const [draft] = await scope.tx
-    .select({ id: schema.quoteVersions.id })
+    .select({
+      id: schema.quoteVersions.id,
+      status: schema.quoteVersions.status,
+      approvedBy: schema.quoteVersions.approvedBy,
+    })
     .from(schema.quoteVersions)
     .innerJoin(
       schema.quotes,
@@ -494,14 +498,20 @@ export async function startDraftOfferChain(
       and(
         eq(schema.quoteVersions.businessId, scope.businessId),
         eq(schema.quoteVersions.id, input.versionId),
-        eq(schema.quoteVersions.status, 'draft'),
+        inArray(schema.quoteVersions.status, ['draft', 'approved']),
         eq(schema.quoteVersions.scopeVersion, job.scopeVersion),
         eq(schema.quotes.jobId, input.jobId),
       ),
     );
-  if (!draft || (await hasPendingQuoteInput(scope, input.jobId, input.versionId))) return null;
+  if (
+    !draft ||
+    (draft.status === 'approved' && draft.approvedBy !== 'agent:sku-auto-send') ||
+    (await hasPendingQuoteInput(scope, input.jobId, input.versionId))
+  )
+    return null;
   const lead = await liveLead(scope, job.id);
   if (lead) {
+    if (draft.status === 'approved') return null;
     await queueQuoteToApprove(scope, { jobId: job.id, contractorPartyId: lead, versionId: draft.id }, now);
     return null;
   }

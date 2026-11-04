@@ -214,6 +214,7 @@ describe('the job sheet', () => {
       [pathOf('jobSheet', { jobId: JOB_ID }), undefined],
       [pathOf('deskJobThread', { jobId: JOB_ID }), undefined],
       [pathOf('deskJobContext', { jobId: JOB_ID }), undefined],
+      [pathOf('deskJobEvents', { jobId: JOB_ID }), undefined],
       [pathOf('raiseJobComplaint', { jobId: JOB_ID }), {}],
       [pathOf('raiseJobRefund', { jobId: JOB_ID }), { amountPence: 30_000, reason: 'work_not_done' }],
     ]);
@@ -482,4 +483,49 @@ describe('the job sheet', () => {
     });
     expect(within(day).getByRole('textbox', { name: 'Material name' })).toHaveValue('');
   });
+});
+
+it('shows Ben the exact event record and filters by event type and actor', async () => {
+  const ids = ['00000000-0000-4000-8000-000000000881', '00000000-0000-4000-8000-000000000882'];
+  renderApp({
+    at,
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('jobSheet', sheet({ viewer: 'desk' }), { jobId: JOB_ID }),
+      ...answer(
+        'deskJobEvents',
+        {
+          events: [
+            {
+              id: ids[0]!,
+              type: 'job.created',
+              actor: 'system:intake',
+              subject: 'jobs',
+              subjectId: JOB_ID,
+              at: '2026-11-04T10:00:00.000Z',
+              payload: {},
+            },
+            {
+              id: ids[1]!,
+              type: 'quote.auto_send_decided',
+              actor: 'agent:sku-auto-send',
+              subject: 'quote_versions',
+              subjectId: ids[1]!,
+              at: '2026-11-04T10:01:00.000Z',
+              payload: { quoteId: ids[0]! },
+            },
+          ],
+        },
+        { jobId: JOB_ID },
+      ),
+    },
+  });
+  const record = await screen.findByRole('region', { name: 'Why: event record' });
+  expect(within(record).getAllByRole('listitem')).toHaveLength(2);
+  expect(record).toHaveTextContent('agent:sku-auto-send');
+  expect(record).toHaveTextContent('2026-11-04T10:01:00.000Z');
+  await userEvent.selectOptions(within(record).getByLabelText('Event type'), 'quote.auto_send_decided');
+  expect(within(record).getAllByRole('listitem')).toHaveLength(1);
+  await userEvent.selectOptions(within(record).getByLabelText('Actor'), 'system:intake');
+  expect(record).toHaveTextContent('No matching events');
 });

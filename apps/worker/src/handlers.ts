@@ -36,6 +36,8 @@ import {
 import { startApprovedReplyNudges } from './lead-agent';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
+  authorizeSkuAutoSend,
+  deliverApprovedQuote,
   assertQuoteScopeCurrent,
   findQuoteLinkForJob,
   loadQuoteVersion,
@@ -147,10 +149,37 @@ export function queueHandlers({
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
     'call.ben_missed': (work, now) =>
       benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
-    'offer.start': (work, now) =>
-      withBusiness(db, { businessId: work.businessId }, (scope) =>
-        startDraftOfferChain(scope, work.payload, now, offerChain),
-      ),
+    'offer.start': async (work, now) => {
+      const context = { businessId: work.businessId };
+      const auto = await withBusiness(db, context, async (scope) => {
+        const version = await loadQuoteVersion(scope, work.payload.versionId);
+        if (!version || version.jobId !== work.payload.jobId) return null;
+        try {
+          await assertQuoteScopeCurrent(scope, version);
+        } catch (error) {
+          if (error instanceof StaleQuoteScopeError) return null;
+          throw error;
+        }
+        const authorized = await authorizeSkuAutoSend(scope, version.id, now);
+        await startDraftOfferChain(scope, work.payload, now, offerChain);
+        return authorized ? version : null;
+      });
+      if (auto) {
+        const transport = providers ?? comms?.providers;
+        if (
+          !transport ||
+          !(await deliverApprovedQuote(db, context, {
+            providers: transport,
+            jobId: auto.jobId,
+            quoteId: auto.quoteId,
+            versionId: auto.id,
+            now,
+            ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+          }))
+        )
+          throw new Error('auto-send quote delivery awaits a successful outbound gate send');
+      }
+    },
     'quote.refresh_flex': (work, now) =>
       refreshQuoteFlex(db, { businessId: work.businessId }, work.payload.versionId, quoteAgent ?? {}, now),
     'quote.flex_refresh': (work, now) =>

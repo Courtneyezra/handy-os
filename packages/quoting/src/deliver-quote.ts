@@ -1,3 +1,4 @@
+import { assessSkuAutoSend } from './sku-auto-send';
 import { assertQuoteScopeCurrent, StaleQuoteScopeError } from './price-writer';
 import { loadQuoteVersion } from './quotes';
 /**
@@ -77,6 +78,11 @@ export async function deliverApprovedQuote(
       )
         return null;
       await assertQuoteScopeCurrent(scope, version);
+      if (
+        version.approvedBy === 'agent:sku-auto-send' &&
+        !(await assessSkuAutoSend(scope, version, false)).eligible
+      )
+        return null;
       const [setting] = await scope.tx
         .select({ value: schema.settings.value })
         .from(schema.settings)
@@ -132,6 +138,11 @@ export async function deliverApprovedQuote(
         const version = await loadQuoteVersion(scope, input.versionId);
         if (!version || version.status !== 'approved') throw new StaleQuoteScopeError(input.versionId);
         await assertQuoteScopeCurrent(scope, version);
+        if (
+          version.approvedBy === 'agent:sku-auto-send' &&
+          !(await assessSkuAutoSend(scope, version, false)).eligible
+        )
+          throw new StaleQuoteScopeError(input.versionId);
       },
     };
     const approver = systemActor('quote');

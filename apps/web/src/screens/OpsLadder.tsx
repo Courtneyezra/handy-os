@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
+import { SkuAutoSendPolicy } from './SkuAutoSendPolicy';
 import { DeskTabs } from './DeskTabs';
 
 const LEVEL_WORDS: Record<LadderRungView['level'], string> = {
@@ -41,7 +42,7 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
   return (
     <li className="hs-stack" aria-label={label}>
       <p>
-        <strong>{rung.segment ?? 'Every segment'}</strong>{' '}
+        <strong>{rung.segmentLabel ?? rung.segment ?? 'Every segment'}</strong>{' '}
         <Chip tone={rung.level === 'auto' ? undefined : 'a'}>{LEVEL_WORDS[rung.level]}</Chip>
         {rung.level !== rung.launchLevel ? (
           <span className="hs-tiny hs-mut"> (initially {LEVEL_WORDS[rung.launchLevel]})</span>
@@ -94,8 +95,9 @@ export function OpsLadder() {
       <DeskTabs />
       <PageTitle
         title="Autonomy"
-        about="Recorded levels — enforced once the lead agent reads them. Promotion needs 90% unedited over 100 reviewed in a row."
+        about="Recorded levels — enforced once the lead agent reads them. Promotion needs 90% unedited: catalogue quote auto-send uses its configured window (50 by default); other actions use 100."
       />
+      {canChange && ladder.data.skuAutoSend && <SkuAutoSendPolicy policy={ladder.data.skuAutoSend} />}
       {byAction.size ? (
         [...byAction].map(([action, rungs]) => (
           <Section key={action} title={action}>

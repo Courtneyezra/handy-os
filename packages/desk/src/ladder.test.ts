@@ -514,3 +514,31 @@ it.each(['never', 'approve'] as const)(
     });
   },
 );
+
+it('demotes SKU auto-send when edits push its last 50 reviewed cases below 90%', async () => {
+  const action = 'quote.auto_send';
+  const segment = 'sku_regression';
+  await inFirst((scope) =>
+    decide(scope, {
+      count: 50,
+      action,
+      segment,
+      distinct: true,
+      verdicts: (i) => (i >= 45 ? 'edited' : 'approved'),
+    }),
+  );
+  await inFirst((scope) => promoteAction(scope, { action, segment, by: founder() }));
+  const ids = await inFirst((scope) =>
+    decide(scope, { count: 1, action, segment, distinct: true, verdicts: () => 'unreviewed' }),
+  );
+  const result = await inFirst((scope) =>
+    recordReview(scope, {
+      decisionEventId: ids[0]!,
+      verdict: 'edited',
+      by: ben(),
+      at: new Date(start + (n + 1) * 2 * minute),
+    }),
+  );
+  expect(result.demoted).toBe(true);
+  expect(await inFirst((scope) => autonomyLevel(scope, action, segment))).toBe('approve');
+});
