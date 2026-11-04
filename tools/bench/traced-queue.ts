@@ -4,6 +4,13 @@ import { span, withTrace, withTraceAttributes, type TraceCollector } from '@hand
 import type { QueueHandlers, QueueWork } from '@handy-os/worker';
 import { and, eq } from 'drizzle-orm';
 
+export function tracedDeskPass<Args extends unknown[], Result>(
+  trace: TraceCollector,
+  pass: (...args: Args) => Result,
+): (...args: Args) => Result {
+  return (...args) => withTrace(trace, () => pass(...args));
+}
+
 export function tracedQueue(handlers: QueueHandlers, db: Database, trace: TraceCollector): QueueHandlers {
   return Object.fromEntries(
     Object.entries(handlers).map(([name, handler]) => [
@@ -11,9 +18,46 @@ export function tracedQueue(handlers: QueueHandlers, db: Database, trace: TraceC
       async (work: QueueWork, now: Date) => {
         const payload = work.payload as Record<string, unknown>;
         let caseId = typeof payload.caseFileId === 'string' ? payload.caseFileId : undefined;
-        if (!caseId && typeof payload.jobId === 'string') {
-          const jobId = payload.jobId;
+        if (
+          !caseId &&
+          ['jobId', 'versionId', 'checkoutId', 'assignmentId'].some((key) => typeof payload[key] === 'string')
+        ) {
           caseId = await withBusiness(db, { businessId: work.businessId }, async (scope) => {
+            let jobId = typeof payload.jobId === 'string' ? payload.jobId : undefined;
+            if (!jobId && typeof payload.versionId === 'string') {
+              const [quote] = await scope.tx
+                .select({ jobId: schema.quotes.jobId })
+                .from(schema.quoteVersions)
+                .innerJoin(
+                  schema.quotes,
+                  and(
+                    eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+                    eq(schema.quotes.id, schema.quoteVersions.quoteId),
+                  ),
+                )
+                .where(
+                  and(
+                    eq(schema.quoteVersions.businessId, scope.businessId),
+                    eq(schema.quoteVersions.id, payload.versionId),
+                  ),
+                )
+                .limit(1);
+              jobId = quote?.jobId;
+            }
+            for (const [key, table] of [
+              ['checkoutId', schema.checkouts],
+              ['assignmentId', schema.assignments],
+            ] as const) {
+              const reference = payload[key];
+              if (jobId || typeof reference !== 'string') continue;
+              const [row] = await scope.tx
+                .select({ jobId: table.jobId })
+                .from(table)
+                .where(and(eq(table.businessId, scope.businessId), eq(table.id, reference)))
+                .limit(1);
+              jobId = row?.jobId;
+            }
+            if (!jobId) return undefined;
             const [file] = await scope.tx
               .select({ id: schema.caseFiles.id })
               .from(schema.caseFiles)

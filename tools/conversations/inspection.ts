@@ -271,12 +271,7 @@ export function inspectionTimeline(inspection: JourneyInspection): TimelineRow[]
         detail: {
           caseId: c.id,
           revision: c.revision,
-          stage: c.file.stage,
-          facts: c.file.facts,
-          context: c.file.context ?? null,
-          held: c.file.held,
-          flags: c.file.flags,
-          runs: c.file.runs ?? [],
+          file: c.file,
         },
       });
     }

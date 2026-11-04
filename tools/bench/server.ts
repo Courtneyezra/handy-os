@@ -50,7 +50,7 @@ import {
   inspectionTimeline,
   type JourneyInspection,
 } from '../conversations/inspection';
-import { tracedQueue } from './traced-queue';
+import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
 import type { ScenarioResult } from '../conversations/run';
 import { beginGuard, noSpendFlags, type SpendGuard } from '@handy-os/evals';
@@ -561,22 +561,25 @@ worker.start();
 const passes: { at: string; turns: unknown }[] = [];
 // The stall watch on its own clock, as production.ts runs it: a customer left waiting is caught.
 const stallWatch = startDeskLoop(
-  () =>
+  tracedDeskPass(trace, () =>
     watchCustomerWaiting(database.db, context).then(
       () => undefined,
       (error: unknown) => log(`stall watch error: ${String(error)}`),
     ),
+  ),
   STALL_WATCH_INTERVAL_MS,
 );
-const desk = startDeskLoop((draining) =>
-  workDeskQueue(database.db, context, { ...deskDeps, draining }).then(
-    (pass) => {
-      if (pass.turns.length) {
-        passes.push({ at: new Date().toISOString(), turns: redact(pass.turns) });
-        writeFileSync(join(out, 'passes.json'), JSON.stringify(passes, null, 2));
-      }
-    },
-    (error: unknown) => log(`desk queue error: ${String(error)}`),
+const desk = startDeskLoop(
+  tracedDeskPass(trace, (draining: () => boolean) =>
+    workDeskQueue(database.db, context, { ...deskDeps, draining }).then(
+      (pass) => {
+        if (pass.turns.length) {
+          passes.push({ at: new Date().toISOString(), turns: redact(pass.turns) });
+          writeFileSync(join(out, 'passes.json'), JSON.stringify(passes, null, 2));
+        }
+      },
+      (error: unknown) => log(`desk queue error: ${String(error)}`),
+    ),
   ),
 );
 
