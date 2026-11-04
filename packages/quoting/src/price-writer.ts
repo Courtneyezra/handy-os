@@ -1627,7 +1627,10 @@ export async function draftAgentQuote(
     const receipt = async (): Promise<DraftedQuote | null> =>
       quote ? storedAgentDraft(scope, { jobId: input.jobId, attemptKey: input.attemptKey }) : null;
     const previous = await receipt();
-    if (previous) return previous;
+    if (previous) {
+      await onDraft?.(scope, previous);
+      return previous;
+    }
     await assertCurrent?.(scope);
     const [job] = await scope.tx
       .select({
@@ -1646,7 +1649,10 @@ export async function draftAgentQuote(
       .from(quotes)
       .where(and(eq(quotes.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
     const concurrent = await receipt();
-    if (concurrent) return concurrent;
+    if (concurrent) {
+      await onDraft?.(scope, concurrent);
+      return concurrent;
+    }
     if (input.expectedScopeVersion != null && job.scopeVersion !== input.expectedScopeVersion)
       throw new StaleQuoteScopeError(input.jobId);
     if (input.sourceVersionId) {

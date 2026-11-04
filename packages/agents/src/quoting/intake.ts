@@ -205,7 +205,7 @@ export interface QuoteDrafter {
    * The draft already stored for this job in these terms, read back with no model called: an earlier
    * attempt of a retried turn stored it and then failed. Absent, or null, and the turn drafts.
    */
-  stored?(input: Pick<DraftInput, 'jobId' | 'gate'>): Promise<DraftedLines | null>;
+  stored?(input: Pick<DraftInput, 'jobId' | 'gate' | 'caseFile'>): Promise<DraftedLines | null>;
 }
 
 export interface QuotingLane {
@@ -451,7 +451,7 @@ async function quoteThrough(
     });
   };
   // A retried turn's earlier attempt may have stored the draft before it failed: that draft stands.
-  const stored = await deps.lane.draft.stored?.({ jobId, ...(gate ? { gate } : {}) });
+  const stored = await deps.lane.draft.stored?.({ jobId, caseFile: file, ...(gate ? { gate } : {}) });
   if (stored)
     return landed(
       stored,

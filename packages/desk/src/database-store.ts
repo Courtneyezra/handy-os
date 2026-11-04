@@ -20,7 +20,8 @@ import { CustomerTimeframe, isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
-import { contextReadPayload } from './customer-context';
+import { contextReadPayload, type CustomerContextBlock } from './customer-context';
+import { pictureOf } from './customer-picture';
 import { projectEnquiry } from './enquiry-projection';
 import { raiseConversationHolds, resolveException } from './exceptions';
 import { transitionJobStage } from './transition';
@@ -155,6 +156,69 @@ export async function createCaseFile(scope: BusinessScope, opened: NewCaseFile):
   };
 }
 
+export function restoreQuotePresentations(file: CaseFile, stored: CaseFile, versionId?: string): void {
+  const receipts =
+    stored.context?.presentations?.filter(
+      (r) => r.purpose === 'quote' && r.quoteVersionId && (!versionId || r.quoteVersionId === versionId),
+    ) ?? [];
+  if (!receipts.length) return;
+  const block = (file.context ??= { signals: [], reading: null, marks: [] });
+  const ids = new Set(receipts.map((r) => r.id));
+  block.presentations = [
+    ...(block.presentations ?? []).filter((r) => !ids.has(r.id)),
+    ...structuredClone(receipts),
+  ];
+  const evidenceIds = new Set(receipts.flatMap((r) => r.directives.evidenceIds));
+  const evidence = stored.context?.picture?.evidence.filter((e) => evidenceIds.has(e.id)) ?? [];
+  if (evidence.length) {
+    const picture = pictureOf(file);
+    const kept = new Set(evidence.map((e) => e.id));
+    picture.evidence = [...picture.evidence.filter((e) => !kept.has(e.id)), ...structuredClone(evidence)];
+  }
+}
+
+export async function saveQuotePresentation(
+  scope: BusinessScope,
+  held: StoredCaseFile,
+  source: CaseFile,
+  receipt: NonNullable<CustomerContextBlock['presentations']>[number],
+  by: Actor,
+): Promise<void> {
+  const [row] = await scope.tx
+    .select()
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.id, held.file.id)))
+    .for('update');
+  if (!row || row.revision !== held.revision) throw new CaseFileConflictError(held.file.id);
+  const file = stored(row).file;
+  const block = (file.context ??= { signals: [], reading: null, marks: [] });
+  const receipts = (block.presentations ??= []);
+  const previous = receipts.findIndex((r) => r.id === receipt.id);
+  if (previous >= 0 && receipts[previous]!.quoteVersionId) return;
+  if (previous >= 0) receipts[previous] = structuredClone(receipt);
+  else receipts.push(structuredClone(receipt));
+  const evidenceIds = new Set(receipt.directives.evidenceIds);
+  const evidence = source.context?.picture?.evidence.filter((e) => evidenceIds.has(e.id)) ?? [];
+  if (evidence.length) {
+    const picture = pictureOf(file);
+    const existing = new Set(picture.evidence.map((e) => e.id));
+    picture.evidence.push(...structuredClone(evidence.filter((e) => !existing.has(e.id))));
+  }
+  await scope.tx
+    .update(caseFiles)
+    .set({ record: snapshot(file) as unknown as Record<string, unknown> })
+    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.id, file.id)));
+  await appendEvent(scope, {
+    type: 'case.presentation_selected',
+    actor: by,
+    subjectId: file.id,
+    payload: { pictureVersion: receipt.pictureVersion, receiptId: receipt.id, purpose: receipt.purpose },
+    idempotencyKey: `case.presentation_selected:${file.id}:${receipt.id}:${receipt.pictureVersion}:quote:${receipt.quoteVersionId}`,
+    partyId: held.partyId,
+    ...(held.jobId ? { jobId: held.jobId } : {}),
+  });
+}
+
 /**
  * Put a conversation back as it now stands. `runId` is the desk run that changed it, when one did.
  * Throws `CaseFileConflictError`, having written nothing, when the row has moved past the revision
@@ -166,6 +230,13 @@ export async function saveCaseFile(
   about: { by: Actor; runId?: string; now?: Date },
 ): Promise<StoredCaseFile> {
   const { file } = held;
+  const [current] = await scope.tx
+    .select()
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.id, file.id)))
+    .for('update');
+  if (!current || current.revision !== held.revision) throw new CaseFileConflictError(file.id);
+  restoreQuotePresentations(file, stored(current).file);
   const revision = held.revision + 1;
   const open = !isClosed(file.stage);
   const written = await scope.tx

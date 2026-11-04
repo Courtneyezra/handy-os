@@ -17,6 +17,9 @@ import {
   recordJobCustomerTimeframe,
   type EnquiryLocation,
   type CaseFile,
+  restoreQuotePresentations,
+  CaseFileConflictError,
+  caseFileOfJob,
   type Fact,
 } from '@handy-os/desk';
 import { systemActor } from '@handy-os/contracts';
@@ -165,7 +168,7 @@ async function readDraft(
 export async function storedScopedQuote(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; gate?: DraftInput['gate'] },
+  input: { jobId: string; gate?: DraftInput['gate']; caseFile?: CaseFile },
 ): Promise<DraftedLines | null> {
   const stored = await withBusiness(db, context, (scope) =>
     storedAgentDraft(scope, {
@@ -173,6 +176,11 @@ export async function storedScopedQuote(
       attemptKey: agentDraftAttemptKey(input.jobId, input.gate?.redraftOf),
     }),
   );
+  if (stored && input.caseFile) {
+    const held = await withBusiness(db, context, (scope) => caseFileOfJob(scope, input.jobId));
+    if (held && held.file.id !== input.caseFile.id) throw new CaseFileConflictError(input.caseFile.id);
+    if (held) restoreQuotePresentations(input.caseFile, held.file, stored.versionId);
+  }
   return stored ? readDraft(db, context, { ...stored, estimatorFailed: null }, !!input.gate) : null;
 }
 

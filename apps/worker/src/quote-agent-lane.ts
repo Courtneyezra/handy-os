@@ -36,7 +36,8 @@ import {
   loadCaseFile,
   caseFileOfJob,
   recordPresentation,
-  saveCaseFile,
+  saveQuotePresentation,
+  restoreQuotePresentations,
   CaseFileConflictError,
   type CaseFile,
 } from '@handy-os/desk';
@@ -398,6 +399,9 @@ export async function draftWithQuoteAgent(
   const now = (deps.now ?? (() => new Date()))();
   const pictureSnapshot = await withBusiness(db, context, (scope) => caseFileOfJob(scope, input.jobId));
   const pictureFile = input.caseFile ?? pictureSnapshot?.file;
+  if (input.caseFile && input.caseFile.id !== pictureSnapshot?.file.id)
+    throw new CaseFileConflictError(input.caseFile.id);
+  if (pictureFile && pictureSnapshot) restoreQuotePresentations(pictureFile, pictureSnapshot.file);
   const receiptKey = `quote:${agentDraftAttemptKey(input.jobId, input.sourceVersionId)}`;
   const presentation = pictureFile
     ? recordPresentation(
@@ -497,10 +501,18 @@ export async function draftWithQuoteAgent(
     },
     async (scope, draft) => {
       if (!pictureFile) return;
+      if (!draft.created) {
+        pictureFile.context!.presentations = pictureFile.context!.presentations!.filter(
+          (r) => r.id !== `presentation:${receiptKey}`,
+        );
+        const current = await caseFileOfJob(scope, input.jobId);
+        if (current) restoreQuotePresentations(pictureFile, current.file, draft.versionId);
+        return;
+      }
       const receipt = pictureFile.context!.presentations!.find((r) => r.id === `presentation:${receiptKey}`)!;
       receipt.quoteVersionId = draft.versionId;
-      if (!input.caseFile && pictureSnapshot)
-        await saveCaseFile(scope, pictureSnapshot, { by: systemActor('quote-agent'), now });
+      if (pictureSnapshot)
+        await saveQuotePresentation(scope, pictureSnapshot, pictureFile, receipt, systemActor('quote-agent'));
     },
   );
   const stored = await withBusiness(db, context, (scope) => loadQuoteVersion(scope, drafted.versionId));
