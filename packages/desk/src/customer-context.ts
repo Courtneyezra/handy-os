@@ -1,8 +1,7 @@
 /**
- * The customer context block on the case file (the segmentation design, slice 1, the shadow
- * version): the evidence about the job's situation and the customer's stated needs, the reading the
- * rule made of it, and Ben's marks on that reading. It sits beside the brief, not in it: the brief is
- * what the job needs, the context is how a quote would be set out, and it never reaches a price.
+ * The customer context block on the case file retains the legacy evidence about the job's situation
+ * and the customer's stated needs, the rule's reading, and Ben's marks. It sits beside the brief:
+ * the brief is what the job needs; context guides presentation and never reaches a price.
  *
  * The compatibility reading is recorded for Ben. Independent picture dimensions drive bounded
  * presentation directives; neither the reading nor the picture reaches price arithmetic.

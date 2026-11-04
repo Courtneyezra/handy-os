@@ -5,8 +5,9 @@
  * is) and code adds what it can observe; this decides. A reading that is not confident falls back to
  * the default (`unknown`, `none`), so nothing goes wrong when the desk is unsure.
  *
- * This shadow release records the reading without changing the quote. Nothing on the price side
- * may read it (the lint fence in eslint.config.mjs, and the price-parity tests).
+ * This legacy weighted reading remains for desk marking; presentation uses the independent picture
+ * (packages/desk/README.md). Nothing on the price side may read this reading (the lint fence in
+ * eslint.config.mjs, and the price-parity tests).
  *
  * Pure. The closed vocabularies are @handy-os/contracts' (`CONTEXT_SIGNAL_KINDS`, `CONTEXT_PROPERTY`,
  * `CONTEXT_NEED`); domain imports no package, so the rules name them as strings and a test in
