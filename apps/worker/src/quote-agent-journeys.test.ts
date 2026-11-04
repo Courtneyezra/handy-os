@@ -8,7 +8,7 @@ import { jobFieldKey, replayPriceFactors, type PriceFactorBasis } from '@handy-o
  * business switched to the quote agent, the queue's offer chain and redraft, the price writer, the
  * offer answer and the quote link through the outbound gate.
  */
-import { recordFact } from '@handy-os/desk';
+import { createCaseFile, recordFact } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -654,10 +654,14 @@ describe('the WP5 journeys on the quote agent door', () => {
         location: milesNorth(2),
         priced: false,
       });
-      const { file, turn } = openConversation({
-        text: 'Please put up shelves, I cannot tell the wall type',
-        at: NOW.toISOString(),
-      });
+      const { file, turn } = openConversation(
+        {
+          personId: business.parties.customer,
+          text: 'Please put up shelves, I cannot tell the wall type',
+          at: NOW.toISOString(),
+        },
+        { newId: () => randomUUID() },
+      );
       for (const [key, factValue] of [
         ['category', multiple ? 'odd_jobs' : 'shelving'],
         ...(multiple ? [['job_type', 'fit shelves; fit door']] : []),
@@ -672,6 +676,15 @@ describe('the WP5 journeys on the quote agent door', () => {
             confidence: 0.95,
           }).ok,
         ).toBe(true);
+      await withBusiness(t.db, business, (scope) =>
+        createCaseFile(scope, {
+          file,
+          conversationId: business.conversationId,
+          partyId: business.parties.customer,
+          jobId,
+          by: systemActor('test'),
+        }),
+      );
       await withBusiness(t.db, business, (scope) =>
         setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', systemActor('test')),
       );
