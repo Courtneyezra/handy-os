@@ -19,11 +19,7 @@ import {
   modelLayer,
   spendSince,
   withProviderSpendGuard,
-  type AgentStepCall,
-  type AgentStepResult,
   type ModelClient,
-  type StructuredCall,
-  type StructuredResult,
   type DescribeCall,
   type DescribeResult,
 } from '@handy-os/agents';
@@ -50,6 +46,7 @@ import {
   inspectionTimeline,
   type JourneyInspection,
 } from '../conversations/inspection';
+import { benchClient } from './model-client';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
 import type { ScenarioResult } from '../conversations/run';
@@ -156,104 +153,33 @@ const guard = beginGuard({
 });
 if (!guard) throw new Error(`spend guard refused: ${guardLines.join(' | ')}`);
 const calls: unknown[] = [];
-let accountingFailure: string | null = null;
+const accounting: { failure: string | null } = { failure: null };
 const keep = (value: unknown) => {
   calls.push({ at: new Date().toISOString(), ...(redact(value) as object) });
   writeFileSync(join(out, 'calls.json'), JSON.stringify(calls, null, 2));
 };
-/**
- * guardedClient (tools/v1/quality-live.ts) without the quality runner's latch on a failed output,
- * and with the lead agent's tool-loop round (`step`) booked the same way as `structured`.
- */
-function benchClient(inner: ModelClient, spend: SpendGuard): ModelClient {
-  const guarded = async <R extends { output: unknown; error: string | null }>(
-    call: { role: string; model: string },
-    run: () => Promise<R>,
-    extra: (r: R) => object = () => ({}),
-  ): Promise<R> => {
-    if (accountingFailure || spend.add(0).stop)
-      throw new Error(accountingFailure ?? 'Bench spend cap reached');
-    const cursor = spendSince()?.cursor ?? 0;
-    let pending = false;
-    let result: R | null = null;
-    let thrown: string | null = null;
-    try {
-      result = await withProviderSpendGuard(
-        {
-          before: () => {
-            if (pending) accountingFailure ??= 'Unaccounted provider request';
-            if (accountingFailure || spend.add(0).stop)
-              throw new Error(accountingFailure ?? 'Bench spend cap reached');
-            pending = true;
-          },
-          after: (measured) => {
-            pending = false;
-            spend.add(measured.costPence ?? 0);
-            if (measured.costPence === null) accountingFailure = 'Unpriced model call';
-            keep({ role: call.role, model: measured.model, measured });
-          },
-        },
-        run,
-      );
-      keep({
-        role: call.role,
-        model: call.model,
-        output: result.output,
-        error: result.error,
-        ...extra(result),
-      });
-    } catch (error) {
-      thrown = String(error);
-      keep({ role: call.role, model: call.model, output: null, error: thrown });
-      throw error;
-    } finally {
-      // A request the provider refused as invalid (HTTP 400 invalid_request_error) generated nothing
-      // and is not billed: it is not an unaccounted call, so it does not stop the bench.
-      const rejected = /^400 .*invalid_request_error/.test(result?.error ?? thrown ?? '');
-      const measured = spendSince(cursor);
-      if (!measured) accountingFailure = 'Missing spend meter';
-      else if (!rejected && (pending || measured.total.unpricedCalls))
-        accountingFailure = 'Unpriced model call';
-    }
-    return result;
-  };
-  return {
-    structured: <T>(call: StructuredCall<T>): Promise<StructuredResult<T>> =>
-      guarded(call, () => inner.structured(call)),
-    ...(inner.step
-      ? {
-          step: <T>(call: AgentStepCall<T>): Promise<AgentStepResult<T>> =>
-            guarded(
-              call,
-              () => inner.step!(call),
-              (r) => ({ toolUses: r.toolUses, text: r.text, refused: r.refused }),
-            ),
-        }
-      : {}),
-  };
-}
 const client: ModelClient = SCRIPTED
   ? {
       structured: async () => {
         throw new Error('Use a scripted golden journey in this mode');
       },
     }
-  : benchClient(modelLayer(), guard);
+  : benchClient(modelLayer(), guard, keep, accounting);
 
 /** The product's photo and video description, booked through the same guard as every model call. */
 function guardedDescribe(describe: (call: DescribeCall) => Promise<DescribeResult>, spend: SpendGuard) {
   return async (call: DescribeCall): Promise<DescribeResult> => {
-    if (accountingFailure || spend.add(0).stop)
-      return { ok: false, reason: accountingFailure ?? 'bench spend cap reached' };
+    if (accounting.failure || spend.add(0).stop)
+      return { ok: false, reason: accounting.failure ?? 'bench spend cap reached' };
     const result = await withProviderSpendGuard(
       {
         before: () => {
-          if (accountingFailure || spend.add(0).stop)
-            throw new Error(accountingFailure ?? 'Bench spend cap reached');
+          if (accounting.failure || spend.add(0).stop)
+            throw new Error(accounting.failure ?? 'Bench spend cap reached');
         },
         after: (measured) => {
           spend.add(measured.costPence ?? 0);
-          if (measured.costPence === null) accountingFailure = 'Unpriced model call';
+          if (measured.costPence === null) accounting.failure = 'Unpriced model call';
           keep({ role: 'media', model: measured.model, measured });
         },
       },
@@ -476,7 +402,7 @@ const locatePostcode = postcodeLocations(
 /** A customer's voice note, as production.ts transcribes it, with each one booked into the guard by its length. */
 function guardedTranscribe(transcribe: VoiceNoteTranscriber, spend: SpendGuard): VoiceNoteTranscriber {
   return async (audio) => {
-    if (accountingFailure || spend.add(0).stop) return { ok: false, reason: 'bench spend cap reached' };
+    if (accounting.failure || spend.add(0).stop) return { ok: false, reason: 'bench spend cap reached' };
     const result = await transcribe(audio);
     if (result.ok) {
       const pence = transcriptionCostPence(result.seconds);
@@ -647,8 +573,8 @@ function spend() {
   return {
     spentPence: Math.round(guard!.spentPence * 100) / 100,
     capPence: CAP_GBP * 100,
-    stopped: guard!.add(0).stop || !!accountingFailure,
-    accountingFailure,
+    stopped: guard!.add(0).stop || !!accounting.failure,
+    accountingFailure: accounting.failure,
     calls: reading?.total.calls ?? 0,
     guard: guardLines,
   };
