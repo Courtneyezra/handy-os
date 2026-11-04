@@ -523,6 +523,7 @@ describe('the WP5 journeys on the quote agent door', () => {
     }
   });
 
+<<<<<<< HEAD
   it('plays the scoped-job journeys green against recorded vroom-express answers', async (context) => {
     // Queue writes and the worker must share a clock, even after the fixture's date has passed.
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -539,21 +540,32 @@ describe('the WP5 journeys on the quote agent door', () => {
     // Queue creation and the worker must share the journey's clock.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
+=======
+  it('plays the scoped-job journeys green against recorded vroom-express answers', async () => {
+    // Queue work defaults to Date; keep it on the same clock as this scripted door.
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+>>>>>>> 23cc5ab5 (no-mistakes(test): Align journey clocks and bound V1 tests individually)
     try {
+      const loaded = loadV1Journeys();
+      expect(loaded.problems).toEqual([]);
+      const journeys = loaded.journeys.filter((j) => j.fixture === 'scoped-job');
+      expect(journeys.map((j) => j.id).sort()).toEqual([...PLAYED].sort());
+      const door = createQuoteAgentDoor(t, business);
+      const failures: string[] = [];
       for (const journey of journeys) failures.push(...(await playJourney(door, journey)).failures);
+      expect(failures).toEqual([]);
+      // Every tier's days came from the recorded sidecar, never the estimate.
+      expect(door.asked.length).toBeGreaterThanOrEqual(6);
+      const stored = await t.admin<{ flex_options: FlexOptions | null }>(
+        'select flex_options from quote_versions where business_id = $1 and flex_options is not null',
+        [business.businessId],
+      );
+      const days = stored.flatMap((row) => row.flex_options!.tiers.flatMap((tier) => tier.days));
+      expect(days.length).toBeGreaterThan(0);
+      expect(days.every((day) => day.source === 'vroom')).toBe(true);
     } finally {
       vi.useRealTimers();
     }
-    expect(failures).toEqual([]);
-    // Every tier's days came from the recorded sidecar, never the estimate.
-    expect(door.asked.length).toBeGreaterThanOrEqual(6);
-    const stored = await t.admin<{ flex_options: FlexOptions | null }>(
-      'select flex_options from quote_versions where business_id = $1 and flex_options is not null',
-      [business.businessId],
-    );
-    const days = stored.flatMap((row) => row.flex_options!.tiers.flatMap((tier) => tier.days));
-    expect(days.length).toBeGreaterThan(0);
-    expect(days.every((day) => day.source === 'vroom')).toBe(true);
   }, 180_000);
   it.each([true, false])('uses stored questions on a replayed gate draft (held: %s)', async (held) => {
     const jobId = await addTestJob(t.db, business, {
