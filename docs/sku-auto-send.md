@@ -31,9 +31,7 @@ scope; he cannot edit an auto-authorized quote. An operator can still handle exc
 continues to require a live accepted lead assignment. New drafts on an already assigned job
 remain handyman-checked; an earlier assignment does not accept a replacement version. Three unanswered offers still escalate to Ben.
 
-Explicit service SKU intake uses the catalogue pricing path. The worker also recognizes an exact,
-unique, unqualified active fixed-service name; fuzzy matches, extra detail and ambiguous names remain
-custom quotes. The agent's prompts and tool contracts are unchanged.
+Explicit service SKU intake uses the catalogue pricing path. Catalogue recognition does not override the configured quote drafter. The agent's prompts and tool contracts are unchanged.
 
 `quote.auto_send_decided` records eligibility, closed reason codes, SKU ids and review selection.
 The existing `agent.decided` / `agent.decision_reviewed` events hold per-SKU ladder evidence; rationale

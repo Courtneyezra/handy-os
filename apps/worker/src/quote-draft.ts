@@ -28,7 +28,6 @@ import { configuredVroom } from '@handy-os/orchestration';
 import {
   draftQuoteFromIntake,
   loadQuoteDrafter,
-  matchCatalogueIntake,
   loadQuoteVersion,
   storedAgentDraft,
   type DraftFromIntakeDeps,
@@ -104,16 +103,9 @@ export async function draftScopedQuote(
         by: systemActor('desk-intake'),
       });
     });
-  const lines = await withBusiness(db, context, (scope) => matchCatalogueIntake(scope, input.lines));
-  const catalogue =
-    !input.gate?.redraftOf &&
-    !input.gate?.reopenSpent &&
-    lines.length > 0 &&
-    lines.every((line) => !!line.sku);
-  const drafter =
-    deps.quoteAgent && !catalogue
-      ? await withBusiness(db, context, (scope) => loadQuoteDrafter(scope))
-      : 'engine';
+  const drafter = deps.quoteAgent
+    ? await withBusiness(db, context, (scope) => loadQuoteDrafter(scope))
+    : 'engine';
   const agent =
     drafter === 'quote_agent' && deps.quoteAgent
       ? await draftWithQuoteAgent(
@@ -123,7 +115,7 @@ export async function draftScopedQuote(
             jobId: input.jobId,
             caseFile: input.caseFile,
             briefFields: input.caseFile ? leadBriefOf(input.caseFile, new Map()).fields : {},
-            intakeLines: lines.map((l) => ({ ...l, lineKey: l.lineId })),
+            intakeLines: input.lines.map((l) => ({ ...l, lineKey: l.lineId })),
             ...(input.gate
               ? {
                   holdForAnswers: !input.gate.reopenSpent,
@@ -140,7 +132,7 @@ export async function draftScopedQuote(
     throw new Error('the quote agent did not produce a replacement draft');
   const drafted = agent?.drafted
     ? { ...agent.drafted, estimatorFailed: null }
-    : await draftQuoteFromIntake(db, context, { jobId: input.jobId, intakeLines: lines }, deps);
+    : await draftQuoteFromIntake(db, context, { jobId: input.jobId, intakeLines: input.lines }, deps);
   return readDraft(db, context, drafted, !!input.gate);
 }
 

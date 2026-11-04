@@ -105,7 +105,7 @@ export async function assessSkuAutoSend(scope: BusinessScope, version: QuoteVers
   const mediaSupports = (title: string, skuName: string | undefined) =>
     stored?.file.facts.some((f) => {
       const source = f.source;
-      if (source.kind !== 'media_description' || (f.confidence ?? 0) < 0.9) return false;
+      if (source.kind !== 'media_description') return false;
       if (![title, skuName].some((text) => text && normal(text) === normal(f.value))) return false;
       const turn = stored.file.turns.find((t) => t.id === source.turnId && t.direction === 'inbound');
       return (

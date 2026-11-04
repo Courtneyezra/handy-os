@@ -1,6 +1,6 @@
 import { queueHandlers } from './handlers';
 import { createFakeNotifier } from '@handy-os/orchestration/testing';
-import { respondToOffer } from '@handy-os/orchestration';
+import { respondToOffer, reviewAcceptedAssignment } from '@handy-os/orchestration';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { loadPrincipal } from '@handy-os/identity';
 import { randomUUID } from 'node:crypto';
@@ -34,7 +34,6 @@ import { createFakeModel } from '@handy-os/quoting/testing';
 import { loadQuoteVersion } from '@handy-os/quoting';
 import { deliverApprovedQuote } from '@handy-os/quoting';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { matchCatalogueIntake } from '@handy-os/quoting';
 
 let db: TestDatabase;
 let seed: SeededBusinesses;
@@ -132,7 +131,6 @@ async function draft(options: { media?: boolean; assigned?: boolean; title?: str
         key: 'job_type',
         value: `${options.title ?? 'Take away rubbish'}: Full van load`,
         source: { kind: 'media_description', turnId: turn.id, mediaId },
-        confidence: 0.95,
         at: at.toISOString(),
         by: 'fixture',
       });
@@ -371,12 +369,22 @@ it('authorizes once, sends through the outbound gate, samples beyond the first 5
     versionId: q.versionId,
   };
   expect(await deliverApprovedQuote(db.db, seed.first, delivery)).toBe(true);
-  await within(async (scope) => {
+  const accepted = await within(async (scope) => {
     const principal = await loadPrincipal(scope, seed.first.parties.contractor);
-    expect(
-      await respondToOffer(scope, { offerId: offer.id, response: 'accepted', by: principal! }, at),
-    ).toMatchObject({ response: 'accepted', changed: true });
+    const result = await respondToOffer(
+      scope,
+      { offerId: offer.id, response: 'accepted', by: principal! },
+      at,
+    );
+    expect(result).toMatchObject({ response: 'accepted', changed: true });
+    if (result.response !== 'accepted') throw new Error('offer not accepted');
+    return result;
   });
+  expect(
+    await within((scope) =>
+      reviewAcceptedAssignment(scope, accepted.assignmentId, new Date('2026-11-04T12:00:00Z')),
+    ),
+  ).toBe('skipped');
   expect(await deliverApprovedQuote(db.db, seed.first, delivery)).toBe(true);
   await expect(
     approveOrEditQuote(db.db, seed.first, {
@@ -405,17 +413,4 @@ it('authorizes once, sends through the outbound gate, samples beyond the first 5
   expect(await withBusiness(db.db, seed.second, (scope) => authorizeSkuAutoSend(scope, q.versionId))).toBe(
     false,
   );
-});
-
-it('matches only a unique, unqualified active catalogue service name', async () => {
-  const matched = await within((scope) =>
-    matchCatalogueIntake(scope, [
-      { lineId: 'exact', title: 'Replace a tap cartridge' },
-      { lineId: 'qualified', title: 'Replace a tap cartridge', detail: 'Also replace the basin' },
-      { lineId: 'fuzzy', title: 'Fix a tap' },
-    ]),
-  );
-  expect(matched[0]!.sku?.code).toBe('TAP-CARTRIDGE-01');
-  expect(matched[1]!.sku).toBeUndefined();
-  expect(matched[2]!.sku).toBeUndefined();
 });
