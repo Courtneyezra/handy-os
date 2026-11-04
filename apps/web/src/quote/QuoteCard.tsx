@@ -733,10 +733,6 @@ export function QuoteCard({
   );
 }
 
-/**
- * The agreed price once the quote is booked or has lapsed: the old card's price column, in its
- * dark theme, with the jobs as they were answered. Nothing on it can be changed.
- */
 function PriceAdjustments({ quote }: { quote: Quote }) {
   if (!quote.adjustments?.length) return null;
   return (
@@ -757,6 +753,10 @@ function PriceAdjustments({ quote }: { quote: Quote }) {
   );
 }
 
+/**
+ * The agreed price once the quote is booked or has lapsed: the old card's price column, in its
+ * dark theme, with the jobs as they were answered. Nothing on it can be changed.
+ */
 export function AgreedPrice({ view, quote }: { view: QuotePageView; quote: Quote }) {
   return (
     <section

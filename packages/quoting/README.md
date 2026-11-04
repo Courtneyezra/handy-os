@@ -698,5 +698,6 @@ including a combined-limit line if needed; no larger discount is advertised and 
 The draft freezes policy, facts, diary quality/denominator, cohort, coefficients and the neutral date
 configuration in `pricing.factorBasis`. The price record explains every movement and replays it.
 Edits reuse that basis; route refreshes preserve stored prices; page visits never resample. The
-customer receives only `{label, pence, reason}` adjustment lines. Commercial pricing remains default-off pending the separate `hos-profit-floor` contribution
-validator, which owns the £20 AND 20% check; these bounds do not implement that check.
+customer receives only `{label, pence, reason}` adjustment lines. Commercial pricing remains
+default-off. The separate [final contribution floor](#final-contribution-floor) (`hos-profit-floor`)
+owns the contribution check; commercial movement bounds do not replace it.
