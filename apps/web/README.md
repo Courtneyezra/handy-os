@@ -331,8 +331,8 @@ eligible signer can select **Co-sign and make it live** or **Decline**.
 
 Price-card previews replay recent eligible quotes, using a worked quote when none can be replayed,
 and include an emergency labour example when an emergency rate is set. Date and service options
-use worked prices. Sent quotes retain their base price and date options; changed service options
-and their prices apply to every quote not yet booked, including sent quotes. Welcome-gift previews
+use worked prices. Sent quotes retain their base price and date options; service-option settings
+follow the [quoting guide's snapshot and fallback rules](../../packages/quoting/README.md#confirmed-commercial-pricing-off-by-default). Welcome-gift previews
 count recent quotes meeting the amount threshold, rather than simulating full eligibility. Refund
 previews compare requests from the last 90 days under each limit, including earlier refunds on each
 job; they describe what would have needed the founder.
