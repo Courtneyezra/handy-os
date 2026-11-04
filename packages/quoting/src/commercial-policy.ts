@@ -72,7 +72,7 @@ export async function confirmCommercialFact(
       fact: input.fact,
       lineCount: lineKeys.length,
       scopeVersion: job.scopeVersion,
-      ...(input.fact === 'bundle' ? { visitCount: 1 as const } : {}),
+      ...(input.fact === 'bundle' ? { visitCount: 1 as const, lineKeys } : {}),
     },
     idempotencyKey: `pricing.fact_confirmed:${input.jobId}:${input.fact}:${input.attemptKey}`,
   });
@@ -100,6 +100,7 @@ export async function commercialProjectionFor(
       customerPartyId: string;
       fact: string;
       lineCount: number;
+      lineKeys?: string[];
       scopeVersion: number;
       visitCount?: number;
     };
@@ -109,9 +110,10 @@ export async function commercialProjectionFor(
       p.visitCount === 1 &&
       p.scopeVersion === job.scopeVersion &&
       p.lineCount >= 2 &&
-      lineKeys.length >= p.lineCount
+      lineKeys.length >= p.lineCount &&
+      (!p.lineKeys || p.lineKeys.every((key) => lineKeys.includes(key)))
     )
-      projection.bundle = { evidenceId: row.id, lineKeys: [...lineKeys], visitCount: 1 };
+      projection.bundle = { evidenceId: row.id, lineKeys: [...(p.lineKeys ?? lineKeys)], visitCount: 1 };
     if (p.fact === 'portfolio') projection.portfolio = { evidenceId: row.id };
   }
   return projection;
@@ -262,9 +264,11 @@ function comparisonOf(
   now: Date,
   factor?: CommercialFactor,
 ): CommercialComparison {
-  const since = factor ? policy.measuredSince[factor] : policy.startedAt;
+  const since = factor ? (policy.measuredSince[factor] ?? policy.startedAt) : policy.startedAt;
   const eligible = rows.filter(
-    (r) => (!since || r.viewedAt >= new Date(since)) && (factor ? r.active.has(factor) : r.active.size > 0),
+    (r) =>
+      (!since || Date.parse(r.snapshot.capturedAt) >= Date.parse(since)) &&
+      (factor ? r.active.has(factor) : r.active.size > 0),
   );
   const sample = (cohort: 'standard' | 'treatment') => {
     const arm = eligible.filter((r) => r.snapshot.cohort === cohort);

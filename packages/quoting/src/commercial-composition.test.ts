@@ -116,6 +116,19 @@ describe('commercial composition with the neutral date and extras comparator', (
     });
     expect(refreshed[0]?.band).toEqual(days[0]?.band);
   });
+  it('adds evening and weekend premiums only to offered slots and freezes them', () => {
+    const { tiers } = offer({ ...snap, envelopeScaleBps: 5000 });
+    const bands = tiers.tiers.find((t) => t.tier === 'pick_a_day')!.routeBands!;
+    const days = bandedDays(bands, [
+      { date: '2026-11-06', slot: 'evening', routeReason: 'Route', jobsThatDay: 0, addedDriveMinutes: 50 },
+      { date: '2026-11-07', slot: 'evening', routeReason: 'Route', jobsThatDay: 0, addedDriveMinutes: 50 },
+      { date: '2026-11-06', slot: 'pm', routeReason: 'Route', jobsThatDay: 0, addedDriveMinutes: 50 },
+    ]);
+    expect(days.map((d) => d.band?.pence)).toEqual([4000, 4500, 3500]);
+    expect(days[0]?.routeReason).toContain('Evening service +£5');
+    expect(days[1]?.routeReason).toContain('Weekend service +£5.00. Evening service +£5.00');
+    expect(bandedDays({ ...bands, eveningPence: 4000 }, days)).toEqual(days);
+  });
   it('requires a revised scope when a qualifying bundle line is removed', () => {
     const version = {
       pricing: {
@@ -131,6 +144,7 @@ describe('commercial composition with the neutral date and extras comparator', (
       },
     };
     expect(() => assertCommercialSelection(version, ['a', 'b'])).not.toThrow();
+    expect(() => assertCommercialSelection(version, ['a', 'b', 'c'])).not.toThrow();
     expect(() => assertCommercialSelection(version, ['a'])).toThrow(CommercialScopeError);
   });
 });

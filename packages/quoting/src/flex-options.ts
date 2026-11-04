@@ -288,23 +288,22 @@ export function bandedDays(
     if (kept) return { ...d, band: { ...kept } };
     if (d.addedDriveMinutes === undefined || d.jobsThatDay === undefined) return { ...d };
     const weekend = [0, 6].includes(new Date(`${d.date}T12:00:00Z`).getUTCDay());
-    const premiumPence = weekend ? (bands.weekendPence ?? 0) : 0;
+    const evening = d.slot === 'evening';
+    const weekendPence = weekend ? (bands.weekendPence ?? 0) : 0;
+    const eveningPence = evening ? (bands.eveningPence ?? 0) : 0;
+    const reasons = [
+      d.routeReason,
+      ...(weekendPence ? [`Weekend service +${formatPence(weekendPence)}`] : []),
+      ...(eveningPence ? [`Evening service +${formatPence(eveningPence)}`] : []),
+    ];
+    const band = routeBandOf(bands, {
+      jobsThatDay: d.jobsThatDay,
+      addedDriveMinutes: d.addedDriveMinutes,
+    });
     return {
       ...d,
-      routeReason: premiumPence
-        ? `${d.routeReason}. Weekend service +${formatPence(premiumPence)}`
-        : d.routeReason,
-      band: (() => {
-        const band = routeBandOf(bands, {
-          jobsThatDay: d.jobsThatDay!,
-          addedDriveMinutes: d.addedDriveMinutes!,
-        });
-        const weekday = new Date(`${d.date}T12:00:00Z`).getUTCDay();
-        return {
-          ...band,
-          pence: band.pence + (weekday === 0 || weekday === 6 ? (bands.weekendPence ?? 0) : 0),
-        };
-      })(),
+      routeReason: reasons.join('. '),
+      band: { ...band, pence: band.pence + weekendPence + eveningPence },
     };
   });
 }
@@ -597,7 +596,7 @@ export function assertCommercialEnvelope(
       for (const key of ['nearbyPence', 'workedPence', 'newDayPence', 'farNewDayPence'] as const)
         check(
           option.tier,
-          option.totalPence + c[key] + Math.max(c.weekendPence ?? 0, c.eveningPence ?? 0),
+          option.totalPence + c[key] + (c.weekendPence ?? 0) + (c.eveningPence ?? 0),
           control.totalPence + n[key],
         );
     }

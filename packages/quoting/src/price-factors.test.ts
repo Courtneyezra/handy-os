@@ -6,6 +6,7 @@
  * lists. The draft's steps and headline are kept too. An embedded Postgres; no model.
  */
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -604,6 +605,20 @@ describe('confirmed commercial pricing through the one writer', () => {
       expect(
         await commercialProjectionFor(scope, { id: jobId, customerPartyId: seeded.first.parties.customer }),
       ).toEqual({ bundle: null, portfolio: null });
+      const bundleId = await confirmCommercialFact(scope, {
+        jobId,
+        byPartyId: business.parties.operator,
+        fact: 'bundle',
+        lineKeys: ['a', 'b'],
+        attemptKey: 'bundle-1',
+      });
+      const [job] = await scope.tx.select().from(schema.jobs).where(eq(schema.jobs.id, jobId));
+      const projected = await commercialProjectionFor(
+        scope,
+        { id: jobId, customerPartyId: business.parties.customer, scopeVersion: job!.scopeVersion },
+        ['a', 'b', 'c'],
+      );
+      expect(projected.bundle).toEqual({ evidenceId: bundleId, lineKeys: ['a', 'b'], visitCount: 1 });
       const first = await monitorCommercialPricing(scope, jobId, now);
       expect(first.config.commercial?.promotedAt).toBeNull();
       expect(first.comparison.treatment.viewed).toBe(0);

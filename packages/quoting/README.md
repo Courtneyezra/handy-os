@@ -675,8 +675,7 @@ transaction. Each of bundle, portfolio, demand and date-product changes has a ki
 
 Stretch offers Priority at the configured 25–30% (default 25%), £25–£90; Flex/Relax at −5%/−10% when
 busy; ordinary −10%/−15% and quiet −15%/−20% remain. Pick a Day's far route band grows to £40 and an
-actually offered weekend may add the configured service premium (default £10). Evening premium
-configuration is reserved for a future diary service; it does not manufacture evening availability.
+actually offered weekend or evening slot adds its configured service premium (default £10 each).
 The proposer reduces coefficients before advertising, so every exact rounded date outcome fits
 −5%/+10%, £30 initially, or −5%/+20%, £60 at stretch, against the neutral same-scope/date comparator.
 Route/service changes also consume this envelope. The actual percentage and pence are displayed,
@@ -685,5 +684,5 @@ including a combined-limit line if needed; no larger discount is advertised and 
 The draft freezes policy, facts, diary quality/denominator, cohort, coefficients and the neutral date
 configuration in `pricing.factorBasis`. The price record explains every movement and replays it.
 Edits reuse that basis; route refreshes preserve stored prices; page visits never resample. The
-customer receives only `{label, pence, reason}` adjustment lines. These bounds supplement the final
-contribution validator; they do not replace its £20 AND 20% check.
+customer receives only `{label, pence, reason}` adjustment lines. Commercial pricing remains default-off pending the separate `hos-profit-floor` contribution
+validator, which owns the £20 AND 20% check; these bounds do not implement that check.

@@ -1219,6 +1219,7 @@ export const EVENT_REGISTRY = {
       customerPartyId: id,
       fact: z.enum(['bundle', 'portfolio']),
       lineCount: z.number().int().min(0).max(100),
+      lineKeys: z.array(z.string().min(1).max(80)).max(100).optional(),
       scopeVersion: z.number().int().nonnegative(),
       visitCount: z.literal(1).optional(),
     }),
