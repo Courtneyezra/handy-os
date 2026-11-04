@@ -2236,8 +2236,8 @@ export async function startManualQuote(
   });
 }
 
-async function notifyDraft(scope: BusinessScope, jobId: string, versionId: string) {
-  const auto = await authorizeSkuAutoSend(scope, versionId);
+async function notifyDraft(scope: BusinessScope, jobId: string, versionId: string, now = new Date()) {
+  const auto = await authorizeSkuAutoSend(scope, versionId, now);
   const leadId = await liveLeadPartyId(scope, jobId);
   if (leadId && !auto)
     await enqueueJob(scope, {
@@ -4049,6 +4049,7 @@ export async function reissueQuote(
       null,
       totalPence !== base.totalPence,
     );
+    const needsAutoCheck = base.approvedBy === agentActor('sku-auto-send');
     const versionId = randomUUID();
     const versionNo = await nextVersionNo(scope, base.quoteId);
     await supersede(scope, base, { versionId, actor: input.by, jobId: base.jobId, at: now });
@@ -4103,13 +4104,12 @@ export async function reissueQuote(
       businessId: scope.businessId,
       quoteId: base.quoteId,
       versionNo,
-      status: 'approved',
+      status: needsAutoCheck ? 'draft' : 'approved',
       supersedesVersionId: base.id,
       scopeVersion: base.scopeVersion,
       createdBy: input.by,
-      // The person who stood behind the price still does: the step from it is the rule's.
-      approvedBy: base.approvedBy,
-      approvedAt: base.approvedAt,
+      approvedBy: needsAutoCheck ? null : base.approvedBy,
+      approvedAt: needsAutoCheck ? null : base.approvedAt,
       envelopeCheck: base.envelopeCheck,
       envelopeBreaches: base.envelopeBreaches,
       engineTotalPence: base.engineTotalPence,
@@ -4124,6 +4124,7 @@ export async function reissueQuote(
       bandHighPence: null,
       pricing: {
         ...pricing,
+        ...(needsAutoCheck ? { autoSend: false } : {}),
         economics: reissueEconomics,
         marginCheckPassed: reissueEconomics.outcomes.every((basis) => basis.passed),
         reissue: { kind, fromVersionId: base.id, fromTotalPence: base.totalPence },
@@ -4235,6 +4236,7 @@ export async function reissueQuote(
         payload: { versionId },
         dedupeKey: `quote.refresh_flex:${versionId}`,
       });
+    if (needsAutoCheck) await notifyDraft(scope, base.jobId, versionId, now);
     return {
       quoteId: base.quoteId,
       versionId,

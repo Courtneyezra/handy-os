@@ -22,6 +22,7 @@ import {
 } from '@handy-os/db/testing';
 import {
   createCaseFile,
+  caseFileOfJob,
   openEnquiryJob,
   recordAgentDecision,
   recordReview,
@@ -41,6 +42,8 @@ import {
   approveOrEditQuote,
   draftQuote,
   previewQuoteEdit,
+  reissueQuote,
+  recordQuoteOpened,
   loadQuoteForJob,
 } from '@handy-os/quoting';
 import { createFakeModel } from '@handy-os/quoting/testing';
@@ -309,6 +312,121 @@ it('refuses a supplied catalogue SKU that does not match the described scope', a
   expect(decision!.payload).toMatchObject({ reasons: expect.arrayContaining(['low_confidence']) });
 });
 
+it.each([
+  { pricePence: 29_000, refreshedPence: 30_500, enabled: true, eligible: false, reason: 'over_cap' },
+  { pricePence: 28_000, refreshedPence: 29_400, enabled: true, eligible: true, reason: null },
+  { pricePence: 28_000, refreshedPence: 29_400, enabled: false, eligible: false, reason: 'disabled' },
+])(
+  'reassesses a $pricePence quote on refresh with enabled=$enabled',
+  async ({ pricePence, refreshedPence, enabled, eligible, reason }) => {
+    const tiers = await within(async (scope) => {
+      const [sku] = await scope.tx
+        .select()
+        .from(schema.skus)
+        .where(and(eq(schema.skus.businessId, scope.businessId), eq(schema.skus.id, skuId)));
+      await scope.tx
+        .update(schema.skus)
+        .set({
+          tiers: sku!.tiers!.map((tier) => (tier.label === 'Full van load' ? { ...tier, pricePence } : tier)),
+        })
+        .where(and(eq(schema.skus.businessId, scope.businessId), eq(schema.skus.id, skuId)));
+      await appendEvent(scope, {
+        type: 'sku.added',
+        actor: by,
+        subjectId: skuId,
+        payload: { code: sku!.code, kind: sku!.kind, category: sku!.category },
+        idempotencyKey: `test:sku-price:${randomUUID()}`,
+      });
+      return sku!.tiers;
+    });
+    try {
+      await within((scope) => setSkuAutoSendPolicy(scope, policy, ben()));
+      const q = await draft();
+      const original = await within((scope) => loadQuoteVersion(scope, q.versionId));
+      expect(original).toMatchObject({
+        totalPence: pricePence,
+        status: 'approved',
+        approvedBy: 'agent:sku-auto-send',
+      });
+      const lock = await within((scope) => recordQuoteOpened(scope, original!, at));
+      await within((scope) => setSkuAutoSendPolicy(scope, { ...policy, enabled }, ben()));
+      const later = new Date(lock.lockedUntil!.getTime() + 1);
+      const refreshed = await reissueQuote(
+        db.db,
+        seed.first,
+        { versionId: q.versionId, by: partyActor(seed.first.parties.customer) },
+        later,
+      );
+      expect(refreshed.totalPence).toBe(refreshedPence);
+      const current = await within((scope) => loadQuoteVersion(scope, refreshed.versionId));
+      expect(current).toMatchObject({
+        status: eligible ? 'approved' : 'draft',
+        approvedBy: eligible ? 'agent:sku-auto-send' : null,
+      });
+      expect((await within((scope) => loadQuoteVersion(scope, q.versionId)))?.status).toBe('superseded');
+      const events = await within((scope) => readJobEvents(scope, q.jobId));
+      const assessment = events!.events.filter(
+        (e) => e.type === 'quote.auto_send_decided' && e.subjectId === refreshed.versionId,
+      );
+      expect(assessment).toHaveLength(1);
+      expect(assessment[0]!.decision).toMatchObject({ eligible, reviewSample: eligible });
+      if (reason) expect(assessment[0]!.decision?.reasons).toContain(reason);
+      const decisions = await within((scope) =>
+        scope.tx
+          .select({ payload: schema.events.payload })
+          .from(schema.events)
+          .where(
+            and(
+              eq(schema.events.businessId, scope.businessId),
+              eq(schema.events.jobId, q.jobId),
+              eq(schema.events.type, 'agent.decided'),
+            ),
+          ),
+      );
+      expect(decisions.map((row) => row.payload)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: SKU_AUTO_SEND_ACTION,
+            autonomy: eligible ? 'auto' : 'approve',
+            arguments: expect.objectContaining({ versionId: refreshed.versionId, reviewSample: eligible }),
+          }),
+        ]),
+      );
+      const queued = await db.admin(
+        "select payload from queue.jobs where business_id=$1 and type='offer.start' and payload->>'versionId'=$2",
+        [seed.first.businessId, refreshed.versionId],
+      );
+      expect(queued).toHaveLength(1);
+      if (!eligible)
+        expect(
+          await deliverApprovedQuote(db.db, seed.first, {
+            providers: createFakeProviders(),
+            now: later,
+            publicSiteOrigin: 'https://handy.example.invalid',
+            jobId: q.jobId,
+            quoteId: q.quoteId,
+            versionId: refreshed.versionId,
+          }),
+        ).toBe(false);
+    } finally {
+      await within(async (scope) => {
+        await scope.tx
+          .update(schema.skus)
+          .set({ tiers })
+          .where(and(eq(schema.skus.businessId, scope.businessId), eq(schema.skus.id, skuId)));
+        await appendEvent(scope, {
+          type: 'sku.added',
+          actor: by,
+          subjectId: skuId,
+          payload: { code: 'WASTE-LOAD-01', kind: 'service', category: 'waste_removal' },
+          idempotencyKey: `test:sku-restore:${randomUUID()}`,
+        });
+      });
+      await within((scope) => setSkuAutoSendPolicy(scope, policy, ben()));
+    }
+  },
+);
+
 it('auto-sends, accepts fixed work, books, accepts on-site extra work, and demotes on review', async () => {
   const q = await draft();
   const providers = createFakeProviders();
@@ -411,10 +529,13 @@ it('auto-sends, accepts fixed work, books, accepts on-site extra work, and demot
       edit: { lines: [{ lineKey: 'line_1', minutes: 75 }] },
     }),
   ).rejects.toThrow('fixed-scope');
+  const originalCaseId = (await within((scope) => caseFileOfJob(scope, q.jobId)))!.file.id;
   const originalEvidence = (await within(readLadderDecisions)).filter(
     (d) => d.action === SKU_AUTO_SEND_ACTION && d.segment === skuSegment(skuId),
   );
-  expect(originalEvidence.find((d) => d.autonomyLevel === 'auto')?.verdict).toBe('unreviewed');
+  expect(
+    originalEvidence.find((d) => d.caseId === originalCaseId && d.autonomyLevel === 'auto')?.verdict,
+  ).toBe('unreviewed');
   expect(await within((scope) => autonomyLevel(scope, SKU_AUTO_SEND_ACTION, skuSegment(skuId)))).toBe('auto');
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(at);
@@ -537,7 +658,7 @@ it('auto-sends, accepts fixed work, books, accepts on-site extra work, and demot
     vi.useRealTimers();
   }
   const decision = (await within(readLadderDecisions)).find(
-    (d) => d.action === SKU_AUTO_SEND_ACTION && d.autonomyLevel === 'auto',
+    (d) => d.caseId === originalCaseId && d.action === SKU_AUTO_SEND_ACTION && d.autonomyLevel === 'auto',
   )!;
   expect(decision.reviewSample).toBe(true);
   expect((await within(readReviewSample)).some((t) => t.caseFileId === decision.caseId)).toBe(true);

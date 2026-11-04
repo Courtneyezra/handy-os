@@ -1518,10 +1518,9 @@ export const quoteVersions = pgTable(
     oneOf('quote_versions_status_check', t.status, QUOTE_VERSION_STATUSES),
     oneOf('quote_versions_envelope_check', t.envelopeCheck, ENVELOPE_CHECKS),
     oneOf('quote_versions_reissue_kind_check', t.reissueKind, QUOTE_REISSUE_KINDS),
-    // A reissue stands in for the version that lapsed, and is approved as that one was.
     check(
       'quote_versions_reissue_check',
-      sql`${t.reissueKind} is null or (${t.supersedesVersionId} is not null and ${t.status} in ('approved', 'superseded'))`,
+      sql`${t.reissueKind} is null or ${t.supersedesVersionId} is not null`,
     ),
     isActor('quote_versions_created_by_check', t.createdBy),
     isActor('quote_versions_approved_by_check', t.approvedBy),
