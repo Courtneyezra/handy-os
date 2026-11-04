@@ -204,17 +204,16 @@ export async function captureInspection(
   const state = await inspectState(db, businessId, inspection.customer);
   const last = inspection.checkpoints.at(-1);
   if (
-    last?.spanCursor === trace.cursor &&
-    last.error === error &&
-    JSON.stringify(last.state) === JSON.stringify(state)
+    last?.spanCursor !== trace.cursor ||
+    last.error !== error ||
+    JSON.stringify(last.state) !== JSON.stringify(state)
   )
-    return;
-  inspection.checkpoints.push({
-    n: inspection.checkpoints.length + 1,
-    spanCursor: trace.cursor,
-    state,
-    error,
-  });
+    inspection.checkpoints.push({
+      n: inspection.checkpoints.length + 1,
+      spanCursor: trace.cursor,
+      state,
+      error,
+    });
   inspection.spans = conversationSpans(trace.since(), state, inspection.customer);
   const ids = new Set(inspection.spans.map((s) => s.id));
   const missingParentIds = [
