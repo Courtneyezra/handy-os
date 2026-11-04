@@ -376,9 +376,14 @@ it('upgrades legacy staff property with its original temporal boundary', () => {
     recordCustomerPicture(restored, [statement(turn.id, 'property', 'own_home', 'My own home')], deps),
   ).toEqual([]);
   expect(fact(restored, 'property').status).toBe('confirmed');
-  const later = customerSays(restored, 'My own home', {}, {
-    now: () => new Date('2026-11-04T12:00:00Z'),
-  });
+  const later = customerSays(
+    restored,
+    'My own home',
+    {},
+    {
+      now: () => new Date('2026-11-04T12:00:00Z'),
+    },
+  );
   expect(
     recordCustomerPicture(restored, [statement(later.id, 'property', 'own_home', 'My own home')], deps),
   ).toEqual(['picture dispute: property']);

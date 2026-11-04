@@ -527,7 +527,9 @@ describe('the WP5 journeys on the quote agent door', () => {
     // Queue writes and the worker must share a clock, even after the fixture's date has passed.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
-    context.onTestFinished(() => vi.useRealTimers());
+    context.onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const loaded = loadV1Journeys();
     expect(loaded.problems).toEqual([]);
     const journeys = loaded.journeys.filter((j) => j.fixture === 'scoped-job');

@@ -66,7 +66,12 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(() => t.close());
 
-const route = (key: 'deskJobContext' | 'deskMarkContext' | 'deskSetPicture', jobId: string, as = 'operator', body?: unknown) =>
+const route = (
+  key: 'deskJobContext' | 'deskMarkContext' | 'deskSetPicture',
+  jobId: string,
+  as = 'operator',
+  body?: unknown,
+) =>
   createApp({ auth }).request(`${ORIGIN}${API_ROUTES[key].path.replace(':jobId', jobId)}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
@@ -217,28 +222,37 @@ it('records optional staff facts with revision checks, keeps suggestions inactiv
   );
 });
 
-it.each([false, true])('saves the displayed lazy-upgrade revision (legacy staff: %s)', async (legacyStaff) => {
-  const { jobId, caseFileId } = await readCase(legacyStaff);
-  const read = await route('deskJobContext', jobId);
-  expect(read.status).toBe(200);
-  const view = CustomerContextView.parse(await read.json());
-  const stored = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, caseFileId));
-  expect(stored!.file.context?.picture).toBeUndefined();
-  const body = {
-    pictureVersion: view.picture!.version,
-    dimension: 'detail',
-    value: 'concise',
-    basis: 'staff_set',
-  };
-  const saved = await route('deskSetPicture', jobId, 'operator', body);
-  expect(saved.status).toBe(200);
-  const updated = CustomerContextView.parse(await saved.json());
-  expect(updated.presentation!.detail).toBe('concise');
-  if (legacyStaff) {
-    expect(updated.picture!.facts).toContainEqual(expect.objectContaining({
-      dimension: 'property', value: 'landlord', basis: 'staff_set', status: 'confirmed',
-      evidenceIds: ['legacy_property'], observedAt: NOW.toISOString(),
-    }));
-  }
-  expect((await route('deskSetPicture', jobId, 'operator', body)).status).toBe(409);
-});
+it.each([false, true])(
+  'saves the displayed lazy-upgrade revision (legacy staff: %s)',
+  async (legacyStaff) => {
+    const { jobId, caseFileId } = await readCase(legacyStaff);
+    const read = await route('deskJobContext', jobId);
+    expect(read.status).toBe(200);
+    const view = CustomerContextView.parse(await read.json());
+    const stored = await withBusiness(t.db, seeded.first, (scope) => loadCaseFile(scope, caseFileId));
+    expect(stored!.file.context?.picture).toBeUndefined();
+    const body = {
+      pictureVersion: view.picture!.version,
+      dimension: 'detail',
+      value: 'concise',
+      basis: 'staff_set',
+    };
+    const saved = await route('deskSetPicture', jobId, 'operator', body);
+    expect(saved.status).toBe(200);
+    const updated = CustomerContextView.parse(await saved.json());
+    expect(updated.presentation!.detail).toBe('concise');
+    if (legacyStaff) {
+      expect(updated.picture!.facts).toContainEqual(
+        expect.objectContaining({
+          dimension: 'property',
+          value: 'landlord',
+          basis: 'staff_set',
+          status: 'confirmed',
+          evidenceIds: ['legacy_property'],
+          observedAt: NOW.toISOString(),
+        }),
+      );
+    }
+    expect((await route('deskSetPicture', jobId, 'operator', body)).status).toBe(409);
+  },
+);
