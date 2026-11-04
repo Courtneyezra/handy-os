@@ -331,8 +331,11 @@ The case-specific customer picture extends `CaseFile.context` in `src/customer-p
 Independent dimensions keep explicit property, urgency, detail, price sensitivity, approval/payer,
 communication and concern evidence; unknown remains unknown. Commercial references require service
 verification, and are excluded from the presentation writer. Staff suggestions have no effect until
-customer agreement. Later explicit customer preferences supersede staff presentation preferences;
-factual conflicts retain the staff value as disputed and raise a desk notice. Lazy upgrade preserves
+customer agreement, and suggestion-only entries cannot erase disputed staff authority. Extraction
+carries asserted or negated polarity; source-quote grounding and bounded nearby-negation checks leave
+ambiguous facts supported and flagged for Ben. Only confirmed customer preference facts supersede
+staff presentation preferences, and only confirmed facts can move money. Factual conflicts retain
+the staff value as disputed and raise a desk notice. Lazy upgrade preserves
 explicit legacy staff property facts and their original temporal boundary, never weighted readings.
 Attributed customer call utterances count,
 Ben's suggestions and unattributed transcripts do not. Replaced source turns expire their old facts.

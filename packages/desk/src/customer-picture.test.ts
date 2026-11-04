@@ -549,12 +549,8 @@ describe('explicit picture polarity and bounded review', () => {
 
   it('requires explicit extraction polarity and exact attributed source evidence', () => {
     const { file, turn } = openConversation({ text: 'Please give me a detailed breakdown' }, deps);
-    const { polarity: _polarity, ...missing } = statement(
-      turn.id,
-      'detail',
-      'detailed',
-      'detailed breakdown',
-    );
+    const missing = { ...statement(turn.id, 'detail', 'detailed', 'detailed breakdown') };
+    Reflect.deleteProperty(missing, 'polarity');
     expect(recordCustomerPicture(file, [missing as never], deps)).toEqual(['picture: invalid statement']);
     expect(
       recordCustomerPicture(file, [statement(turn.id, 'detail', 'detailed', 'invented breakdown')], deps),
