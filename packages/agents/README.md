@@ -965,8 +965,10 @@ content; [tool tests](src/tools/lead/tools.test.ts) verify refusal before stagin
 
 The date guard checks numbers next to temporal markers rather than rejecting quantities merely
 because a reply also names a diary day. A retrospective “Good to speak just now” needs no diary
-lookup; unsupported visit dates or times elsewhere in the same reply still cause refusal.
-[Lead tool tests](src/tools/lead/tools.test.ts) cover that greeting, unsupported visit times,
+lookup. Opening morning, afternoon and evening salutations also need no diary lookup, including
+personalized forms such as “Morning Sam.”; unsupported visit dates or times elsewhere in the same
+reply still cause refusal. “Morning works for us” remains a scheduling claim.
+[Lead tool tests](src/tools/lead/tools.test.ts) cover these greetings, unsupported visit times,
 shelves, measurements and postcodes.
 
 Required extra facts use `typed_notes` entries with a fact name, scalar value, supplied confidence

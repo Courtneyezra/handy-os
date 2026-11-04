@@ -620,7 +620,7 @@ export async function markKnowledgeFactChecked(
   return (await knowledgeEntry(scope, entryId))!;
 }
 
-/** Who the repository's seed is recorded as: its rows were written, and a ruling's signed, in review. */
+/** Records repository seed writes; signed wording derives from the seed's named approval authority. */
 export const KNOWLEDGE_SEED_ACTOR = systemActor('knowledge-base-seed');
 
 export async function loadKnowledgeBaseSeed(
