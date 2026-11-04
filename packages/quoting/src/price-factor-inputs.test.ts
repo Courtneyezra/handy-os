@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BusinessScope } from '@handy-os/db';
 import { DEFAULT_PRICE_FACTORS, tierCapacityDiscounts, type PriceCard } from '@handy-os/domain';
 import { capacityOverDays } from '@handy-os/scheduling';
+import type * as Scheduling from '@handy-os/scheduling';
 import { priceFactorInputsFor } from './price-factor-inputs';
 
 vi.mock('@handy-os/scheduling', () => ({
@@ -13,8 +14,7 @@ vi.mock('@handy-os/scheduling', () => ({
 
 describe('legacy tier-capacity inputs', () => {
   it('keeps normal Flex and Relax discounts with commercial off and 70% checkout holds', async () => {
-    const { resolveDay } =
-      await vi.importActual<typeof import('@handy-os/scheduling')>('@handy-os/scheduling');
+    const { resolveDay } = await vi.importActual<typeof Scheduling>('@handy-os/scheduling');
     const now = new Date('2026-10-12T08:00:00Z');
     const handyman = randomUUID();
     vi.mocked(capacityOverDays).mockImplementation(async (_scope, query) => {
