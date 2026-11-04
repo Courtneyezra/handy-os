@@ -13,23 +13,15 @@ import { serve } from '@hono/node-server';
 import {
   createMediaDescriber,
   transcribeRoute,
-  transcriptionCostPence,
   voiceNotesThroughTheLayer,
   enableSpendMeter,
   modelLayer,
   spendSince,
-  withProviderSpendGuard,
   type ModelClient,
-  type DescribeCall,
-  type DescribeResult,
 } from '@handy-os/agents';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { seedStaging } from '@handy-os/api/testing';
-import {
-  createDeepgramVoiceNoteTranscriber,
-  createTwilioCustomerMediaProvider,
-  type VoiceNoteTranscriber,
-} from '@handy-os/comms';
+import { createDeepgramVoiceNoteTranscriber, createTwilioCustomerMediaProvider } from '@handy-os/comms';
 import {
   createFakeProviders,
   createFakeVoiceProvider,
@@ -46,11 +38,12 @@ import {
   inspectionTimeline,
   type JourneyInspection,
 } from '../conversations/inspection';
-import { benchClient } from './model-client';
+import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting } from './model-client';
+import { drainBench, startBenchDatabase } from './shutdown';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
 import type { ScenarioResult } from '../conversations/run';
-import { beginGuard, noSpendFlags, type SpendGuard } from '@handy-os/evals';
+import { beginGuard, noSpendFlags } from '@handy-os/evals';
 import { createStubAuthProvider } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { configuredVroom } from '@handy-os/orchestration';
@@ -153,7 +146,7 @@ const guard = beginGuard({
 });
 if (!guard) throw new Error(`spend guard refused: ${guardLines.join(' | ')}`);
 const calls: unknown[] = [];
-const accounting: { failure: string | null } = { failure: null };
+const accounting: BenchAccounting = { failure: null, stopping: false };
 const keep = (value: unknown) => {
   calls.push({ at: new Date().toISOString(), ...(redact(value) as object) });
   writeFileSync(join(out, 'calls.json'), JSON.stringify(calls, null, 2));
@@ -165,35 +158,6 @@ const client: ModelClient = SCRIPTED
       },
     }
   : benchClient(modelLayer(), guard, keep, accounting);
-
-/** The product's photo and video description, booked through the same guard as every model call. */
-function guardedDescribe(describe: (call: DescribeCall) => Promise<DescribeResult>, spend: SpendGuard) {
-  return async (call: DescribeCall): Promise<DescribeResult> => {
-    if (accounting.failure || spend.add(0).stop)
-      return { ok: false, reason: accounting.failure ?? 'bench spend cap reached' };
-    const result = await withProviderSpendGuard(
-      {
-        before: () => {
-          if (accounting.failure || spend.add(0).stop)
-            throw new Error(accounting.failure ?? 'Bench spend cap reached');
-        },
-        after: (measured) => {
-          spend.add(measured.costPence ?? 0);
-          if (measured.costPence === null) accounting.failure = 'Unpriced model call';
-          keep({ role: 'media', model: measured.model, measured });
-        },
-      },
-      () => describe(call),
-    );
-    keep({
-      role: 'media',
-      model: result.ok ? result.model : 'media',
-      output: result.ok ? { confidence: result.confidence } : null,
-      error: result.ok ? null : result.reason,
-    });
-    return result;
-  };
-}
 
 // ---- database and seed -------------------------------------------------------------------------
 // With BENCH_PERSIST=1 the cluster, the files and the chat page's record outlive the process
@@ -237,7 +201,9 @@ function saveChat(now = false) {
     now,
   );
 }
-const database = PERSIST ? await benchPostgres('handy_bench') : await realPostgres('handy_bench');
+const database = await startBenchDatabase(() =>
+  PERSIST ? benchPostgres('handy_bench') : realPostgres('handy_bench'),
+);
 const kept = PERSIST && !(database as { fresh?: boolean }).fresh ? chat.load() : null;
 if (PERSIST && !(database as { fresh?: boolean }).fresh && !kept)
   throw new Error(`a kept database without its chat record: remove ${DATA_DIR} to start afresh`);
@@ -399,19 +365,6 @@ const locatePostcode = postcodeLocations(
     'NG9 1AB': { latitude: 52.9257, longitude: -1.2185 },
   }),
 );
-/** A customer's voice note, as production.ts transcribes it, with each one booked into the guard by its length. */
-function guardedTranscribe(transcribe: VoiceNoteTranscriber, spend: SpendGuard): VoiceNoteTranscriber {
-  return async (audio) => {
-    if (accounting.failure || spend.add(0).stop) return { ok: false, reason: 'bench spend cap reached' };
-    const result = await transcribe(audio);
-    if (result.ok) {
-      const pence = transcriptionCostPence(result.seconds);
-      spend.add(pence);
-      keep({ role: 'voice-note', model: result.model, seconds: result.seconds, pence });
-    } else keep({ role: 'voice-note', error: result.reason });
-    return result;
-  };
-}
 const voiceNotes = DEEPGRAM_LOADED
   ? {
       provider: twilioMedia,
@@ -424,6 +377,8 @@ const voiceNotes = DEEPGRAM_LOADED
           }),
         ),
         guard!,
+        keep,
+        accounting,
       ),
       onFailure: (about: { turnId: string; stage: string; status?: number; reason?: string }) =>
         log(`voice note not transcribed ${JSON.stringify(about)}`),
@@ -447,6 +402,8 @@ const deskDeps: DeskWorkerDeps = {
             : { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY },
         }),
         guard!,
+        keep,
+        accounting,
       ),
     },
   },
@@ -732,17 +689,21 @@ const server = serve({
 });
 log(`bench API on http://${HOST}:${PORT}, public origin ${ORIGIN}, evidence ${out}`);
 
-let stopping = false;
 const stop = async (signal: string) => {
-  if (stopping) return;
-  stopping = true;
-  log(`stopping on ${signal}`);
-  // The embedded Postgres stops on the same signal and its pool error can end the process, so the
-  // spend run and the machine's run lock are finished first.
-  guard!.finish('stopped');
+  if (accounting.stopping) return;
+  await drainBench(
+    accounting,
+    [
+      () =>
+        new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
+      () => desk.stop(),
+      () => worker.stop(),
+      () => stallWatch.stop(),
+    ],
+    () => guard!.finish('stopped'),
+  );
+  log(`stopped on ${signal}`);
   saveChat(true);
-  server.close();
-  await Promise.allSettled([desk.stop(), worker.stop(), stallWatch.stop()]);
   await database.close();
   process.exit(0);
 };

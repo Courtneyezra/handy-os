@@ -1,5 +1,8 @@
 import {
   spendSince,
+  transcriptionCostPence,
+  type DescribeCall,
+  type DescribeResult,
   withProviderSpendGuard,
   type AgentStepCall,
   type AgentStepResult,
@@ -9,20 +12,27 @@ import {
   type SearchCall,
   type SearchResult,
 } from '@handy-os/agents';
+import type { VoiceNoteTranscriber } from '@handy-os/comms';
 import type { SpendGuard } from '@handy-os/evals';
 import { modelCallAttributes, span } from '@handy-os/telemetry';
+
+export interface BenchAccounting {
+  failure: string | null;
+  stopping?: boolean;
+}
 
 export function benchClient(
   inner: ModelClient,
   spend: Pick<SpendGuard, 'add'>,
   keep: (value: unknown) => void,
-  accounting: { failure: string | null },
+  accounting: BenchAccounting,
 ): ModelClient {
   const guarded = async <R extends { output?: unknown; error: string | null }>(
     call: { role: string; model: string; query?: string },
     run: () => Promise<R>,
     extra: (r: R) => object = () => ({}),
   ): Promise<R> => {
+    if (accounting.stopping) throw new Error('Bench stopping');
     if (accounting.failure || spend.add(0).stop)
       throw new Error(accounting.failure ?? 'Bench spend cap reached');
     const cursor = spendSince()?.cursor ?? 0;
@@ -33,6 +43,7 @@ export function benchClient(
       result = await withProviderSpendGuard(
         {
           before: () => {
+            if (accounting.stopping) throw new Error('Bench stopping');
             if (pending) accounting.failure ??= 'Unaccounted provider request';
             if (accounting.failure || spend.add(0).stop)
               throw new Error(accounting.failure ?? 'Bench spend cap reached');
@@ -136,5 +147,59 @@ export function benchClient(
             ),
         }
       : {}),
+  };
+}
+
+export function guardedDescribe(
+  describe: (call: DescribeCall) => Promise<DescribeResult>,
+  spend: Pick<SpendGuard, 'add'>,
+  keep: (value: unknown) => void,
+  accounting: BenchAccounting,
+) {
+  return async (call: DescribeCall): Promise<DescribeResult> => {
+    if (accounting.stopping) return { ok: false, reason: 'Bench stopping' };
+    if (accounting.failure || spend.add(0).stop)
+      return { ok: false, reason: accounting.failure ?? 'bench spend cap reached' };
+    const result = await withProviderSpendGuard(
+      {
+        before: () => {
+          if (accounting.stopping) throw new Error('Bench stopping');
+          if (accounting.failure || spend.add(0).stop)
+            throw new Error(accounting.failure ?? 'Bench spend cap reached');
+        },
+        after: (measured) => {
+          spend.add(measured.costPence ?? 0);
+          if (measured.costPence === null) accounting.failure = 'Unpriced model call';
+          keep({ role: 'media', model: measured.model, measured });
+        },
+      },
+      () => describe(call),
+    );
+    keep({
+      role: 'media',
+      model: result.ok ? result.model : 'media',
+      output: result.ok ? { confidence: result.confidence } : null,
+      error: result.ok ? null : result.reason,
+    });
+    return result;
+  };
+}
+
+export function guardedTranscribe(
+  transcribe: VoiceNoteTranscriber,
+  spend: Pick<SpendGuard, 'add'>,
+  keep: (value: unknown) => void,
+  accounting: BenchAccounting,
+): VoiceNoteTranscriber {
+  return async (audio) => {
+    if (accounting.stopping) return { ok: false, reason: 'Bench stopping' };
+    if (accounting.failure || spend.add(0).stop) return { ok: false, reason: 'bench spend cap reached' };
+    const result = await transcribe(audio);
+    if (result.ok) {
+      const pence = transcriptionCostPence(result.seconds);
+      spend.add(pence);
+      keep({ role: 'voice-note', model: result.model, seconds: result.seconds, pence });
+    } else keep({ role: 'voice-note', error: result.reason });
+    return result;
   };
 }
