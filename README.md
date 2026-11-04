@@ -229,12 +229,12 @@ going fine, gather one decision from several screens, or do the scoping, matchin
 A qualifying job (a large quote, a complex job, a business customer) gets a badge on the desk and no
 notification (ruling 251). It is not a queue item.
 
-The job sheet also shows Ben the customer-context reading and its evidence. Mark it **Right**, or
-choose **Wrong**, correct the property and need, then save. If the reading changes while a correction
-is open, check the new reading and start again. Corrections override the evidence. This is a shadow
-release: nothing the customer sees changes, including prices and service. The
-[DPIA](docs/compliance/dpia.md#5-customer-context-profiling) owns the privacy safeguards and the
-conditions for any future tailored presentation.
+The job sheet shows Ben the customer-context evidence and an optional call checklist of gaps.
+Record a customer fact or a suggestion, or leave it unknown; refresh if the picture changes before
+saving. The legacy reading can still be marked **Right** or **Wrong**. Confirmed context now guides
+reply style and quote emphasis without changing prices or scope. The
+[desk guide](packages/desk/README.md) owns the picture, corrections and presentation rules; the
+[DPIA](docs/compliance/dpia.md#5-customer-context-profiling) owns its privacy safeguards.
 
 ### Founder
 

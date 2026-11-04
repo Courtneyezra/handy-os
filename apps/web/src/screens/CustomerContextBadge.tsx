@@ -1,9 +1,6 @@
 /**
- * What the desk read of the customer's situation (the segmentation design, slice 1, the shadow
- * version), for Ben: whose property the job is in and what matters most to them, with the evidence
- * it read, the customer's own words first. He marks it right, or wrong with what it should have read;
- * his marks are how precise the reading is, and nothing the customer sees changes until they show it
- * is. It never changes a price.
+ * The legacy reading remains markable alongside the evidence-backed picture and optional call
+ * checklist. Presentation rules and correction authority live in packages/desk/src/customer-picture.ts.
  */
 import {
   CONTEXT_NEED,
