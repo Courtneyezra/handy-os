@@ -45,17 +45,27 @@ const providerOf = (route: string | null | undefined): string =>
 export function tracedStructured<T>(
   call: StructuredCall<T>,
   run: () => Promise<StructuredResult<T>>,
+  requestProvider = 'unknown',
 ): Promise<StructuredResult<T>> {
   if (!tracing()) return run();
   return span(
     'model',
     modelSpanName('chat', call.model),
     async (s) => {
+      s.set({
+        metadata: modelCallAttributes({
+          operation: 'chat',
+          provider: requestProvider,
+          requestModel: call.model,
+          role: call.role,
+          effort: call.effort,
+        }),
+      });
       const res = await run();
       const r = res.record;
       const attributes: ModelCallAttributes = {
         operation: 'chat',
-        provider: providerOf(r?.route),
+        provider: requestProvider === 'scripted' ? 'scripted' : providerOf(r?.route),
         requestModel: call.model,
         responseModel: (r as { reportedModel?: string | null } | undefined)?.reportedModel ?? null,
         inputTokens: r?.inputTokens ?? 0,
@@ -77,7 +87,7 @@ export function tracedStructured<T>(
       });
       return res;
     },
-    { input: { system: call.system, user: call.user } },
+    { input: { system: call.system, user: call.user }, metadata: { ...call.context } },
   );
 }
 
@@ -90,17 +100,27 @@ export function tracedStructured<T>(
 export function tracedStep<T>(
   call: AgentStepCall<T>,
   run: () => Promise<AgentStepResult<T>>,
+  requestProvider = 'unknown',
 ): Promise<AgentStepResult<T>> {
   if (!tracing()) return run();
   return span(
     'model',
     modelSpanName('chat', call.model),
     async (s) => {
+      s.set({
+        metadata: modelCallAttributes({
+          operation: 'chat',
+          provider: requestProvider,
+          requestModel: call.model,
+          role: call.role,
+          effort: call.effort,
+        }),
+      });
       const res = await run();
       const r = res.record;
       const attributes: ModelCallAttributes = {
         operation: 'chat',
-        provider: providerOf(r?.route),
+        provider: requestProvider === 'scripted' ? 'scripted' : providerOf(r?.route),
         requestModel: call.model,
         responseModel: (r as { reportedModel?: string | null } | undefined)?.reportedModel ?? null,
         inputTokens: r?.inputTokens ?? 0,
@@ -125,17 +145,23 @@ export function tracedStep<T>(
       });
       return res;
     },
-    { input: { system: call.system, messages: call.messages, tools: call.tools.map((t) => t.name) } },
+    {
+      input: { system: call.system, messages: call.messages, tools: call.tools.map((t) => t.name) },
+      metadata: { ...call.context },
+    },
   );
 }
 
 /** A client whose structured calls are traced; the door wraps a scripted client in it, the layer traces its own. */
-export function tracedModelClient(inner: ModelClient): ModelClient {
+export function tracedModelClient(inner: ModelClient, requestProvider = 'unknown'): ModelClient {
   const step = inner.step?.bind(inner);
   return {
-    structured: (call) => tracedStructured(call, () => inner.structured(call)),
+    ...(inner.search ? { search: inner.search.bind(inner) } : {}),
+    structured: (call) => tracedStructured(call, () => inner.structured(call), requestProvider),
     // A client with no tool loop is handed on without one, so the lead agent's caller can tell.
-    ...(step ? { step: <T>(call: AgentStepCall<T>) => tracedStep(call, () => step(call)) } : {}),
+    ...(step
+      ? { step: <T>(call: AgentStepCall<T>) => tracedStep(call, () => step(call), requestProvider) }
+      : {}),
   };
 }
 

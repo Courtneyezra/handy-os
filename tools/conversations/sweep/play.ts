@@ -6,6 +6,7 @@
  * silent twice running (a stall), or the turn bound is reached. Then the judge reads it.
  */
 import type { ModelClient } from '@handy-os/agents';
+import type { JourneyInspection } from '../inspection';
 import { POSTCODE_DISTRICT_POINTS } from '@handy-os/contracts';
 import { evaluate, plainAcknowledgementTurn, type TurnObservation } from '../checks';
 import { openPlay, type Play, type TranscriptLine } from '../harness';
@@ -82,6 +83,7 @@ export function handedIn(t: Pick<SweepTurn, 'cards' | 'held' | 'heldDetail'>): s
 }
 
 export interface PersonaResult {
+  inspection?: JourneyInspection;
   id: string;
   twist: string;
   persona: Persona;
@@ -232,7 +234,7 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
           const turn = result.turns.length;
           economicsCards.set(turn, [...(economicsCards.get(turn) ?? []), c.id]);
         }
-        out.push(`card: ${c.reason} ${JSON.stringify(c.context).slice(0, 400)}`);
+        out.push(`card: ${c.reason} ${JSON.stringify(c.context)}`);
       }
       return out;
     };
@@ -470,6 +472,7 @@ export async function playPersona(p: Persona, hooks: PlayHooks): Promise<Persona
     end('error', e instanceof Error ? e.message : String(e));
     if (play) result.transcript = play.transcript.map((l, i) => line(i + 1, l));
   } finally {
+    if (play) result.inspection = play.inspection;
     hooks.onPlay?.(null);
     await play?.close().catch(() => {});
   }

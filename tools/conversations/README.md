@@ -153,10 +153,12 @@ for the run: the critical checks against 100% (naming every one that failed), th
 - `report.md`: the tiers, then per scenario and path, every turn with what the customer said, each bubble Ben
   sent, the judge's score and reason, each check with its tier, pass or fail and what decided it,
   plus per-turn tool refusal reasons and details of new cards or held items for Ben;
-- `report.json`: the same, with each path's full transcript and the run's `tiers`;
+- `report.json`: the same, with each path's full transcript, inspection record (described below)
+  and the run's `tiers`;
 - `calls.json`: every model call, its role, model and cost, and any error; after each round of the lead
   agent's tool loop, a `lead.trace` entry with the refusals its previous tools got, the tools it asked
-  for and its closing answer.
+  for and its closing answer. These entries summarize model rounds; executed tools, refusals and
+  outcomes are recorded as spans in the inspection, rather than inferred from requested tools.
 
 The report is written before the first scenario and after each one. The exit code is 0 when every
 scenario passed or waits on the captain (`pending_captain`, not played), 3 when the spend guard or the budget refused or stopped the run, and 1 otherwise,
@@ -164,3 +166,12 @@ including a scenario that is `failed`, `incomplete` (a path stopped at a turn th
 yet), `not_runnable`, `invalid` (the file does not read as a scenario) or `error`.
 An action or judge error makes the scenario `error`, even if its checks pass; errors on replayed
 turns count too.
+
+Every path that opens a play carries a `handy.journey.v1` inspection: finished execution spans with external
+trace identity, per-turn case/context and quote-version checkpoints, and stored decisions. The
+record is retained on success and failure, including in sweep persona JSON. Coverage also lists
+missing parent IDs; see [collector retention](../../packages/telemetry/README.md#collector-retention)
+for retention and in-flight work semantics. The scripted and
+live runners use the same inspector reader; only synthetic drama-range customers are accepted.
+The [local test chat](../bench/README.md) renders and exports these records. Scripted call
+costs are simulated and have provider `scripted`; they are not billed provider spend.

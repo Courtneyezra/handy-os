@@ -372,8 +372,18 @@ beforeAll(async () => {
   } finally {
     vi.useRealTimers();
   }
+  // Fixture writes and queue defaults must share the quote agent and worker's clock.
+  // Otherwise work queued after wall time passes NOW is never due in this door.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
 }, 120_000);
-afterAll(() => t.close());
+afterAll(async () => {
+  try {
+    await t.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 describe('the WP5 journeys on the quote agent door', () => {
   it('recovers an infeasible bundle discount before storing a queued redraft and approving it', async () => {

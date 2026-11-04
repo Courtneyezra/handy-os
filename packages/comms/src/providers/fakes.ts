@@ -32,7 +32,10 @@ export interface FakeMessagingProvider extends MessagingProvider {
   readonly paced: number[];
 }
 
-export function createFakeMessagingProvider(idPrefix = ''): FakeMessagingProvider {
+export function createFakeMessagingProvider(
+  idPrefix = '',
+  onSent?: (message: FakeMessagingProvider['sent'][number]) => void,
+): FakeMessagingProvider {
   refuseProductionHost('the fake messaging provider');
   const sent: FakeMessagingProvider['sent'] = [];
   const failures = new Map<string, number | null>();
@@ -65,13 +68,17 @@ export function createFakeMessagingProvider(idPrefix = ''): FakeMessagingProvide
     async sendWhatsApp(message) {
       refuse('whatsapp', message.to);
       const id = `SMfake${idPrefix}${String(++n).padStart(4, '0')}`;
-      sent.push({ channel: 'whatsapp', ...message, id });
+      const receipt = { channel: 'whatsapp' as const, ...message, id };
+      sent.push(receipt);
+      onSent?.(receipt);
       return { id };
     },
     async sendSms(message) {
       refuse('sms', message.to);
       const id = `SMfake${idPrefix}${String(++n).padStart(4, '0')}`;
-      sent.push({ channel: 'sms', ...message, id });
+      const receipt = { channel: 'sms' as const, ...message, id };
+      sent.push(receipt);
+      onSent?.(receipt);
       return { id };
     },
   };
@@ -117,7 +124,10 @@ export interface FakeProviders extends Providers {
 }
 
 /** `idPrefix` keeps two fakes in one business from reusing the same delivery id. */
-export const createFakeProviders = (idPrefix = ''): FakeProviders => ({
-  messaging: createFakeMessagingProvider(idPrefix),
+export const createFakeProviders = (
+  idPrefix = '',
+  onSent?: (message: FakeMessagingProvider['sent'][number]) => void,
+): FakeProviders => ({
+  messaging: createFakeMessagingProvider(idPrefix, onSent),
   email: createFakeEmailProvider(idPrefix),
 });

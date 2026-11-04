@@ -478,3 +478,13 @@ Exception thread coverage (PRD 26): the shared thread control resolves job-backe
 anomalies and held cards are covered by `DeskExceptions.test.tsx`.
 The read-only discount tier viewer shows the effective configuration from the API;
 `OpsConfig.test.tsx` covers its values and absence of editing controls.
+
+## Conversation explanations
+
+Ben's conversation panel includes an expandable **Why the desk chose this** view for synthetic
+and real conversations. The existing permission-checked `deskThread` route supplies stored case
+decisions and their reasons, context readings and supporting evidence, and quote versions with
+their status, total, upfront amount and selected business pricing factors. Unknown context and
+reasons no longer retained are labelled explicitly. Raw model prompts and tool inputs stay out
+of this view; synthetic execution evidence belongs in the [journey inspector](../../tools/bench/README.md).
+`ConversationWhy.test.tsx` and the API's `ops/threads.test.ts` cover the projection and access boundary.

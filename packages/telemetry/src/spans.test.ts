@@ -69,6 +69,8 @@ describe('the span API', () => {
     ]);
     const [turn, router, specialist, tool, hold] = spans;
     if (!turn || !router || !specialist || !tool || !hold) throw new Error('five spans were expected');
+    expect(turn.traceId).toMatch(/^[a-f0-9]{32}$/);
+    expect(spans.every((s) => s.traceId === turn.traceId)).toBe(true);
     expect(turn.parentId).toBeNull();
     expect(router.parentId).toBe(turn.id);
     expect(specialist.parentId).toBe(turn.id);
@@ -128,7 +130,7 @@ describe('the span API', () => {
     expect(trace.since().map((s) => s.name)).toEqual(['turn', 'chat']);
   });
 
-  it('long strings are cut and a value that cannot be copied is named, never thrown', async () => {
+  it('collected words are complete and a value that cannot be copied is named, never thrown', async () => {
     const trace = new TraceCollector();
     const loop: Record<string, unknown> = {};
     loop.self = loop;
@@ -138,9 +140,7 @@ describe('the span API', () => {
       }),
     );
     const s = trace.since()[0]!;
-    expect((s.input as { system: string }).system).toHaveLength(
-      SPAN_TEXT_MAX + '... [50 more characters]'.length,
-    );
+    expect((s.input as { system: string }).system).toHaveLength(SPAN_TEXT_MAX + 50);
     expect(s.output).toBe('[a value that could not be copied]');
   });
 
@@ -154,5 +154,6 @@ describe('the span API', () => {
     expect(kept[0]!.name).toBe('step 3');
     expect(kept[kept.length - 1]!.name).toBe(`step ${TRACE_SPANS_MAX + 2}`);
     expect(trace.cursor).toBe(TRACE_SPANS_MAX + 3);
+    expect(trace.coverage).toEqual({ complete: false, droppedSpans: 3 });
   });
 });

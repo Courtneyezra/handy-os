@@ -4,6 +4,7 @@ import { rethrowObsoleteWork } from '../../currentness';
  * the tools a state mounts, and one call run through its schema, its precondition and its guard.
  */
 import { LEAD_TOOLS, type LeadTool } from '@handy-os/contracts';
+import { note, span, toolExecutionAttributes } from '@handy-os/telemetry';
 import { z } from 'zod';
 import { providerToolDefinition, type ProviderToolDefinition } from '../../models/provider-tools';
 import type { ToolInputSchema } from '../servers';
@@ -54,8 +55,70 @@ export interface LeadToolCall {
   result: unknown;
 }
 
+/** Links an executed tool to its model request, or identifies a code-originated call. */
+export interface ToolExecution {
+  toolUseId?: string;
+  round?: number;
+  origin?: 'model' | 'code';
+}
+
+/** Trace the execution receipt, including refusals made by the loop before dispatch. */
+export function traceLeadTool(
+  name: string,
+  input: Record<string, unknown>,
+  ctx: LeadToolContext,
+  run: () => Promise<LeadToolCall> | LeadToolCall,
+  execution: ToolExecution = {},
+): Promise<LeadToolCall> {
+  return span(
+    'tool',
+    name,
+    async (s) => {
+      const started = performance.now();
+      const result = await run();
+      note('guards', `lead tool checks: ${name}`, {
+        output: {
+          accepted: !result.refused,
+          preconditions: result.preconditions,
+          reason: result.refused ?? null,
+        },
+        error: result.refused ?? null,
+        metadata: { caseId: ctx.leadCase.caseId, ...execution, tool: name },
+      });
+      s.set({
+        output: result,
+        error: result.refused ?? null,
+        metadata: {
+          durationMs: performance.now() - started,
+          outcome: result.refused ? 'refused' : 'accepted',
+        },
+      });
+      return result;
+    },
+    {
+      input,
+      metadata: {
+        ...toolExecutionAttributes({ name }),
+        caseId: ctx.leadCase.caseId,
+        ...execution,
+        origin: execution.origin ?? 'code',
+      },
+    },
+  );
+}
+
 /** Run one call: unknown or unmounted tools, bad arguments and an unmet precondition are refused before the guard. */
-export async function runLeadTool(
+export function runLeadTool(
+  name: string,
+  input: Record<string, unknown>,
+  mounted: readonly LeadTool[],
+  ctx: LeadToolContext,
+  execution: ToolExecution = {},
+): Promise<LeadToolCall> {
+  return traceLeadTool(name, input, ctx, () => executeLeadTool(name, input, mounted, ctx), execution);
+}
+
+async function executeLeadTool(
   name: string,
   input: Record<string, unknown>,
   mounted: readonly LeadTool[],

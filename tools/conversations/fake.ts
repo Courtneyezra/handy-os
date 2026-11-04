@@ -26,6 +26,7 @@ import {
   EXTRACTION_SYSTEM,
   QUOTE_AGENT_SYSTEM,
   emptyRecord,
+  tracedModelClient,
   jobWords,
   noteModelCall,
   type AgentMessage,
@@ -586,7 +587,7 @@ export function scriptedClient(scenario?: Scenario): {
     };
   };
   return {
-    client,
+    client: tracedModelClient(client, 'scripted'),
     fake,
     beforeTurn: (next) => {
       // The critical checks are the turn's expectations as much as the others.

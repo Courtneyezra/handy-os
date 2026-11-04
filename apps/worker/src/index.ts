@@ -56,3 +56,7 @@ export {
   watchCustomerWaiting,
   type StallWatchPass,
 } from './customer-waiting';
+
+/** Production clocks and postcode configuration shared by the local messaging bench. */
+export { startDeskLoop } from './desk-loop';
+export { postcodeLocations } from './postcode-locations';

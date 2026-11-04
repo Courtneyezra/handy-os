@@ -18,6 +18,9 @@ import {
   type ModelClient,
 } from '@handy-os/agents';
 import { createApp } from '@handy-os/api';
+import { TraceCollector, span, withTrace, withTraceAttributes } from '@handy-os/telemetry';
+import { tracedQueue } from '../bench/traced-queue';
+import { captureInspection, emptyInspection, type JourneyInspection } from './inspection';
 import {
   beginInboundCall,
   createTwilioCustomerMediaProvider,
@@ -169,6 +172,7 @@ export interface Play {
     next?: Turn,
   ): Promise<{ observation: Omit<TurnObservation, 'judge'>; error: string | null }>;
   transcript: TranscriptLine[];
+  inspection: JourneyInspection;
   /** What the setup put on record before the scenario's clock, in words. */
   setupNotes: string[];
   /** For the sweep's reading of a turn: a read on the play's database, and the customer's party. */
@@ -199,6 +203,8 @@ async function preparePlay(
   advance: (ms: number) => void,
   phone: string,
 ): Promise<Play> {
+  const trace = new TraceCollector(Infinity);
+  const inspection = emptyInspection(phone);
   const business: SeededBusiness = (await seedTestBusinesses(database.db)).first;
   const context = { businessId: business.businessId };
   // The seed's own outbox is fixture setup, not a customer action (as tools/v1/comms-baseline.ts).
@@ -386,25 +392,29 @@ async function preparePlay(
   const worker: Worker = createWorker({
     db: database.db,
     clock: now,
-    handlers: queueHandlers({
-      db: database.db,
-      scopedCase: () => (context, caseFileId, releasedItemId) =>
-        leadScopedTurn(
-          database.db,
-          context,
-          (assertCurrent) => deskFor(database.db, context, { ...deskDeps, assertCurrent }),
-          now,
-        )(caseFileId, releasedItemId),
-      notifier: createHandymanNotifier(database.db, providers),
-      providers,
-      payments,
-      comms: { providers, now },
-      invoicePdf: { documents, publicBaseUrl: ORIGIN },
-      completionEvidence: documents,
-      bridge,
-      recordings,
-      quoteAgent: { client: routed, vroom: configuredVroom() },
-    }),
+    handlers: tracedQueue(
+      queueHandlers({
+        db: database.db,
+        scopedCase: () => (context, caseFileId, releasedItemId) =>
+          leadScopedTurn(
+            database.db,
+            context,
+            (assertCurrent) => deskFor(database.db, context, { ...deskDeps, assertCurrent }),
+            now,
+          )(caseFileId, releasedItemId),
+        notifier: createHandymanNotifier(database.db, providers),
+        providers,
+        payments,
+        comms: { providers, now },
+        invoicePdf: { documents, publicBaseUrl: ORIGIN },
+        completionEvidence: documents,
+        bridge,
+        recordings,
+        quoteAgent: { client: routed, vroom: configuredVroom() },
+      }),
+      database.db,
+      trace,
+    ),
     onError: (error) => errors.push(`queue: ${String(error)}`),
     onDead: (job) => errors.push(`queue job dead: ${job.type}: ${job.error}`),
   });
@@ -796,7 +806,7 @@ async function preparePlay(
         (r.reason === 'quote_economics' && r.context?.economics?.grandfathered === true);
       const key = `${notice ? 'op' : 'card'}:${r.id}`;
       out.set(key, r.reason);
-      handedDetail.set(key, `card: ${r.reason} ${JSON.stringify(r.context ?? {}).slice(0, 400)}`);
+      handedDetail.set(key, `card: ${r.reason} ${JSON.stringify(r.context ?? {})}`);
     }
     const files = await database.admin<{
       record: {
@@ -1166,87 +1176,119 @@ async function preparePlay(
       database.admin<T>(sql, params),
     businessId: business.businessId,
     partyId: () => partyId,
+    inspection,
     async turn(turn, next) {
-      if ('unsupported' in turn) throw new UnplayableTurn(turn.unsupported);
-      if ('customer' in turn) {
-        const channel = channelOf(turn);
-        if (channel !== 'whatsapp' && channel !== 'sms')
-          throw new UnplayableTurn(`a message on the ${channel} channel is not playable yet`);
-      }
-      applyNote(turn.note);
-      const before = await handedToBen();
-      const burst: string[] = [];
-      let error: string | null = null;
-      const errorsBefore = errors.length;
-      // The customer's next message comes this soon after this turn's last one, before any answer.
-      const nextAfter = next && 'customer' in next ? next.afterSeconds : null;
-      try {
-        if ('action' in turn) {
-          const words = turn.expect.sample.join('\n\n');
-          if (turn.action === 'handyman_approves_quote') await handymanApprovesQuote();
-          else if (turn.action === 'web_form_submitted') {
-            const form = WebForm.safeParse(scenario.setup.form);
-            if (!form.success) throw new UnplayableTurn('a web form needs setup.form with its message');
-            await formSubmitted(form.data);
-          } else if (turn.action === 'ben_replies') {
-            await benReplies(words);
-            transcript.push({ at: now().toISOString(), from: 'ben', text: `[typed by Ben] ${words}` });
-          } else if (turn.action === 'handyman_replies') {
-            await api(
-              'handymanMessage',
-              'handyman',
-              { jobId: await latestJob() },
-              {
-                text: words,
-                idempotencyKey: `conversations:${randomUUID()}`,
-              },
-            );
-            transcript.push({ at: now().toISOString(), from: 'handyman', text: words });
-          } else if (turn.action === 'ben_lifts_stop') {
-            await benLiftsStop();
-            transcript.push({ at: now().toISOString(), from: 'event', text: '[Ben lifts the stop]' });
-          } else {
-            await benReleasesHeld(words || 'Answered by Ben');
-            transcript.push({
-              at: now().toISOString(),
-              from: 'event',
-              text: '[Ben releases the held question]',
-            });
-          }
-          await settle();
-        } else if ('inboundCall' in turn) {
-          await inboundCallAnswered(turn.inboundCall);
-        } else if ('advanceMs' in turn) {
-          advance(turn.advanceMs);
-          transcript.push({ at: now().toISOString(), from: 'event', text: `[${turn.event}]` });
-          await settle();
-        } else {
-          const channel = channelOf(turn) as 'whatsapp' | 'sms';
-          const messages = turn.customer.length ? turn.customer : [''];
-          for (const [i, text] of messages.entries()) {
-            if (i > 0) advance(BURST_GAP_MS);
-            burst.push(await customerSends(text, i === messages.length - 1 ? turn.media : [], channel));
-          }
-          // A next message after the quiet window has closed comes once this turn is answered.
-          if (nextAfter !== null && !answeredWithTheNext(nextAfter)) {
-            advance(CUSTOMER_TURN_QUIET_MS + 1_000);
-            await settle();
-            advance(Math.max(0, nextAfter * 1_000 - CUSTOMER_TURN_QUIET_MS - 1_000));
-          } else if (nextAfter !== null) advance(nextAfter * 1_000);
-          else {
-            // The person has stopped typing: the quiet window closes.
-            advance(CUSTOMER_TURN_QUIET_MS + 1_000);
-            await settle();
-          }
-        }
-      } catch (e) {
-        if (e instanceof UnplayableTurn) throw e;
-        error = e instanceof Error ? e.message : String(e);
-      }
-      const observation = await observe(burst, before);
-      const more = errors.slice(errorsBefore);
-      if (nextAfter === null) advance(TURN_GAP_MS);
-      return { observation, error: [error, ...more].filter(Boolean).join('; ') || null };
+      return withTrace(trace, () =>
+        withTraceAttributes({ businessId: business.businessId }, () =>
+          span(
+            'door',
+            'synthetic customer turn',
+            async () => {
+              if ('unsupported' in turn) throw new UnplayableTurn(turn.unsupported);
+              if ('customer' in turn) {
+                const channel = channelOf(turn);
+                if (channel !== 'whatsapp' && channel !== 'sms')
+                  throw new UnplayableTurn(`a message on the ${channel} channel is not playable yet`);
+              }
+              applyNote(turn.note);
+              const before = await handedToBen();
+              const burst: string[] = [];
+              let error: string | null = null;
+              const errorsBefore = errors.length;
+              // The customer's next message comes this soon after this turn's last one, before any answer.
+              const nextAfter = next && 'customer' in next ? next.afterSeconds : null;
+              try {
+                if ('action' in turn) {
+                  const words = turn.expect.sample.join('\n\n');
+                  if (turn.action === 'handyman_approves_quote') await handymanApprovesQuote();
+                  else if (turn.action === 'web_form_submitted') {
+                    const form = WebForm.safeParse(scenario.setup.form);
+                    if (!form.success)
+                      throw new UnplayableTurn('a web form needs setup.form with its message');
+                    await formSubmitted(form.data);
+                  } else if (turn.action === 'ben_replies') {
+                    await benReplies(words);
+                    transcript.push({
+                      at: now().toISOString(),
+                      from: 'ben',
+                      text: `[typed by Ben] ${words}`,
+                    });
+                  } else if (turn.action === 'handyman_replies') {
+                    await api(
+                      'handymanMessage',
+                      'handyman',
+                      { jobId: await latestJob() },
+                      {
+                        text: words,
+                        idempotencyKey: `conversations:${randomUUID()}`,
+                      },
+                    );
+                    transcript.push({ at: now().toISOString(), from: 'handyman', text: words });
+                  } else if (turn.action === 'ben_lifts_stop') {
+                    await benLiftsStop();
+                    transcript.push({ at: now().toISOString(), from: 'event', text: '[Ben lifts the stop]' });
+                  } else {
+                    await benReleasesHeld(words || 'Answered by Ben');
+                    transcript.push({
+                      at: now().toISOString(),
+                      from: 'event',
+                      text: '[Ben releases the held question]',
+                    });
+                  }
+                  await settle();
+                } else if ('inboundCall' in turn) {
+                  await inboundCallAnswered(turn.inboundCall);
+                } else if ('advanceMs' in turn) {
+                  advance(turn.advanceMs);
+                  transcript.push({ at: now().toISOString(), from: 'event', text: `[${turn.event}]` });
+                  await settle();
+                } else {
+                  const channel = channelOf(turn) as 'whatsapp' | 'sms';
+                  const messages = turn.customer.length ? turn.customer : [''];
+                  for (const [i, text] of messages.entries()) {
+                    if (i > 0) advance(BURST_GAP_MS);
+                    burst.push(
+                      await customerSends(text, i === messages.length - 1 ? turn.media : [], channel),
+                    );
+                  }
+                  // A next message after the quiet window has closed comes once this turn is answered.
+                  if (nextAfter !== null && !answeredWithTheNext(nextAfter)) {
+                    advance(CUSTOMER_TURN_QUIET_MS + 1_000);
+                    await settle();
+                    advance(Math.max(0, nextAfter * 1_000 - CUSTOMER_TURN_QUIET_MS - 1_000));
+                  } else if (nextAfter !== null) advance(nextAfter * 1_000);
+                  else {
+                    // The person has stopped typing: the quiet window closes.
+                    advance(CUSTOMER_TURN_QUIET_MS + 1_000);
+                    await settle();
+                  }
+                }
+              } catch (e) {
+                if (e instanceof UnplayableTurn) throw e;
+                error = e instanceof Error ? e.message : String(e);
+              }
+              const observation = await observe(burst, before);
+              const more = errors.slice(errorsBefore);
+              if (nextAfter === null) advance(TURN_GAP_MS);
+              const failure = [error, ...more].filter(Boolean).join('; ') || null;
+              return { observation, error: failure };
+            },
+            {
+              metadata: { syntheticCustomer: phone },
+              input: 'customer' in turn ? { messages: turn.customer, media: turn.media } : turn,
+            },
+          ),
+        ),
+      ).then(
+        async (result) => {
+          await captureInspection(inspection, database.db, business.businessId, trace, result.error);
+          return result;
+        },
+        async (error: unknown) => {
+          await captureInspection(inspection, database.db, business.businessId, trace, String(error));
+          throw error;
+        },
+      );
     },
     async close() {
       await worker.stop();

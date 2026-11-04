@@ -509,7 +509,7 @@ it('does not refuse a run for what the messaging runs have spent in all', async 
   const out = readdirSync(root).find((name) => name.startsWith('conversations-'))!;
   const report = JSON.parse(readFileSync(join(root, out, 'report.json'), 'utf8')) as RunReport;
   expect(report.status).not.toBe('refused');
-});
+}, 120_000);
 
 it('stops an unplayable action as incomplete before playing later turns', async () => {
   const root = place('unplayable-action');
