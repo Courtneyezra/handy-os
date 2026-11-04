@@ -1,4 +1,5 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
+import { mock } from 'node:test';
 import { seedOfferQuote, seedQuoteReviewFixtures } from './quote-review-fixtures';
 import { seedScopingCase } from './scoping-fixtures';
 import { seedErasableCustomer, seedWeeklyRun } from './money-fixtures';
@@ -31,6 +32,8 @@ import {
 import { refreshQuoteFlex } from '@handy-os/worker';
 
 // Distinct instants for diary writes, including repeated saves in one browser journey.
+// Commands that read Date directly (including extra-work diary checks) share the fixture clock.
+mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-07T10:00:00Z') });
 let clockTick = 0;
 const now = () => new Date(Date.parse('2026-10-07T10:00:00Z') + clockTick++);
 const secret = 'iphone_synthetic_webhook_only';
