@@ -3118,7 +3118,7 @@ async function approveOrEditInScope(
       });
     }
   }
-  await reviewSkuDraft(scope, base, 'edited', by, now);
+  if (!extra) await reviewSkuDraft(scope, base, 'edited', by, now);
   await resolveAcceptedReviews(scope, { jobId: base.jobId, by, at: now });
   return {
     quoteId: base.quoteId,

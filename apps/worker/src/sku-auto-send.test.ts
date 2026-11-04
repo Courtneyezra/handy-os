@@ -214,22 +214,26 @@ async function draft(options: { media?: boolean; assigned?: boolean; title?: str
   return { ...quote, jobId };
 }
 
-it('defaults off, records the refusal, and leaves the ordinary approval path working', async () => {
-  const q = await draft({ assigned: true });
-  expect(await within((scope) => authorizeSkuAutoSend(scope, q.versionId, at))).toBe(false);
-  expect((await within((scope) => loadQuoteVersion(scope, q.versionId)))?.status).toBe('draft');
-  await approveOrEditQuote(db.db, seed.first, {
-    versionId: q.versionId,
-    byPartyId: seed.first.parties.contractor,
-  });
-  const evidence = await within(readLadderDecisions);
-  expect(
-    evidence.filter((d) => d.caseId === evidence.at(-1)!.caseId && d.action === SKU_AUTO_SEND_ACTION).at(-1)
-      ?.verdict,
-  ).toBe('approved');
-  const events = await within((scope) => readJobEvents(scope, q.jobId));
-  expect(events!.events.some((e) => e.type === 'quote.auto_send_decided')).toBe(true);
-});
+it.each(['approved', 'edited'] as const)(
+  'defaults off and records an ordinary initial quote as %s',
+  async (verdict) => {
+    const q = await draft({ assigned: true });
+    expect(await within((scope) => authorizeSkuAutoSend(scope, q.versionId, at))).toBe(false);
+    expect((await within((scope) => loadQuoteVersion(scope, q.versionId)))?.status).toBe('draft');
+    await approveOrEditQuote(db.db, seed.first, {
+      versionId: q.versionId,
+      byPartyId: seed.first.parties.contractor,
+      ...(verdict === 'edited' ? { edit: { lines: [{ lineKey: 'line_1', minutes: 75 }] } } : {}),
+    });
+    const evidence = await within(readLadderDecisions);
+    expect(
+      evidence.filter((d) => d.caseId === evidence.at(-1)!.caseId && d.action === SKU_AUTO_SEND_ACTION).at(-1)
+        ?.verdict,
+    ).toBe(verdict);
+    const events = await within((scope) => readJobEvents(scope, q.jobId));
+    expect(events!.events.some((e) => e.type === 'quote.auto_send_decided')).toBe(true);
+  },
+);
 
 it('keeps a new draft on an assigned job handyman-checked with auto enabled', async () => {
   await within((scope) => setSkuAutoSendPolicy(scope, policy, ben()));
@@ -407,6 +411,11 @@ it('auto-sends, accepts fixed work, books, accepts on-site extra work, and demot
       edit: { lines: [{ lineKey: 'line_1', minutes: 75 }] },
     }),
   ).rejects.toThrow('fixed-scope');
+  const originalEvidence = (await within(readLadderDecisions)).filter(
+    (d) => d.action === SKU_AUTO_SEND_ACTION && d.segment === skuSegment(skuId),
+  );
+  expect(originalEvidence.find((d) => d.autonomyLevel === 'auto')?.verdict).toBe('unreviewed');
+  expect(await within((scope) => autonomyLevel(scope, SKU_AUTO_SEND_ACTION, skuSegment(skuId)))).toBe('auto');
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(at);
   try {
@@ -476,6 +485,14 @@ it('auto-sends, accepts fixed work, books, accepts on-site extra work, and demot
       notices,
     );
     expect(proposed.status).toBe('proposed');
+    expect(
+      (await within(readLadderDecisions)).filter(
+        (d) => d.action === SKU_AUTO_SEND_ACTION && d.segment === skuSegment(skuId),
+      ),
+    ).toEqual(originalEvidence);
+    expect(await within((scope) => autonomyLevel(scope, SKU_AUTO_SEND_ACTION, skuSegment(skuId)))).toBe(
+      'auto',
+    );
     const pending = await within((scope) => loadQuoteForJob(scope, q.jobId));
     expect(pending?.current?.id).toBe(q.versionId);
     const offeredExtra = await within((scope) => pendingExtraWork(scope, q.jobId));
@@ -487,6 +504,14 @@ it('auto-sends, accepts fixed work, books, accepts on-site extra work, and demot
       notices,
     );
     expect(acceptedExtra).toMatchObject({ status: 'accepted', extraWorkId: proposed.extraWorkId });
+    expect(
+      (await within(readLadderDecisions)).filter(
+        (d) => d.action === SKU_AUTO_SEND_ACTION && d.segment === skuSegment(skuId),
+      ),
+    ).toEqual(originalEvidence);
+    expect(await within((scope) => autonomyLevel(scope, SKU_AUTO_SEND_ACTION, skuSegment(skuId)))).toBe(
+      'auto',
+    );
     const standing = await within((scope) => loadQuoteForJob(scope, q.jobId));
     expect(standing?.current).toMatchObject({ status: 'approved', id: offeredExtra?.version.id });
     expect(standing!.current!.totalPence).toBeGreaterThan(v!.totalPence);
