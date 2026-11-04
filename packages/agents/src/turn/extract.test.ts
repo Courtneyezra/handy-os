@@ -299,6 +299,35 @@ describe('the self-check', () => {
 });
 
 describe('reading the thread', () => {
+  it('extracts customer preferences when no job category fits', async () => {
+    const picture = [
+      {
+        dimension: 'detail' as const,
+        value: 'concise',
+        quote: 'keep it short',
+        basis: 'said' as const,
+        speaker: 'customer' as const,
+        message: 1,
+      },
+    ];
+    const client = new FakeModelClient({
+      specialist: ({ user }) =>
+        user.startsWith('Choose the job category') ? { category: null } : extraction({ picture }),
+    });
+    const result = await extractBrief({
+      leadCase: tapCase({
+        brief: { category: null, fields: {}, questions: [] },
+        thread: thread(['customer', 'Please keep it short.']),
+      }),
+      client,
+      ports: { knowledge: () => [] },
+      context,
+    });
+    expect(result.error).toBeNull();
+    expect(result.picture).toEqual(picture);
+    expect(result.calls).toHaveLength(2);
+  });
+
   it('chooses the category first when the brief has none, then types the fields by it', async () => {
     const client = new FakeModelClient({
       specialist: ({ n }) =>
