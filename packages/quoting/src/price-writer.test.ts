@@ -1046,6 +1046,39 @@ describe('the operator decides', () => {
     ).rejects.toBeInstanceOf(StaleQuoteVersionError);
   });
 
+  it.each(['draft', 'held'] as const)(
+    'checks the final labour share before approving a %s',
+    async (standing) => {
+      const initial = (await withBusiness(t.db, seeded.first, loadPricingSettings)).settings;
+      try {
+        const drafted = standing === 'held' ? await heldJob() : await draftedJob();
+        const versionId = 'heldVersionId' in drafted ? drafted.heldVersionId : drafted.versionId;
+        await setPricingSetting(seeded.first, 'handymanLabourSharePercent', 100);
+        const decision =
+          standing === 'held'
+            ? decideHeldQuote(t.db, seeded.first, { versionId, byPartyId: operator(), decision: 'approve' })
+            : approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+        if (standing === 'held') {
+          await expect(decision).rejects.toMatchObject({ name: 'QuoteEconomicsError' });
+          expect((await version(seeded.first, versionId)).status).toBe('held');
+        } else {
+          const result = await decision;
+          expect(result.status).toBe('held');
+          expect((await version(seeded.first, result.versionId)).pricing).toMatchObject({
+            handymanLabourSharePercent: 100,
+            marginCheckPassed: false,
+          });
+        }
+      } finally {
+        await setPricingSetting(
+          seeded.first,
+          'handymanLabourSharePercent',
+          initial.handymanLabourSharePercent,
+        );
+      }
+    },
+  );
+
   it('declines a held version, and the version that stood goes on standing', async () => {
     const { jobId, versionId, heldVersionId } = await heldJob();
     const decision = await decideHeldQuote(t.db, seeded.first, {

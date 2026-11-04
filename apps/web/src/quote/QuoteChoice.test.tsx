@@ -802,3 +802,22 @@ describe('the job status page', () => {
     );
   });
 });
+
+it('shows a confirmation hold for an uneconomic scope without offering payment', async () => {
+  const user = userEvent.setup();
+  const asked = renderPage(CHOOSING, {
+    client: {
+      price: async () => {
+        throw new QuoteFailure(200, 'needs_confirmation');
+      },
+    },
+  });
+  await user.click(await cross('Ease the sticking back door'));
+  expect(
+    await screen.findByText(/This choice needs confirmation from our team before you can pay/),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/We could not work out that price/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Hold my.*pay/ })).not.toBeInTheDocument();
+  expect(asked.checkouts).toEqual([]);
+  expect(asked.paid).toEqual([]);
+});

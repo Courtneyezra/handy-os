@@ -1866,6 +1866,8 @@ export const QuoteMessageUsSent = z.object({
 export type QuoteMessageUsSent = z.infer<typeof QuoteMessageUsSent>;
 
 /** Where the customer pays, what for, and until when their date is kept. */
+export const QuoteNeedsConfirmation = z.object({ needsConfirmation: z.literal(true) });
+
 export const QuoteCheckoutStarted = z.object({ payUrl: z.string(), amountPence: pence, holdExpiresAt: at });
 export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
 

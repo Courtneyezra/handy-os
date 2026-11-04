@@ -61,6 +61,7 @@ type Day =
   Tier['days'][number] | { day: string; slots: DiarySlot[]; reason?: string | null; band?: undefined };
 
 const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
+  needs_confirmation: 'This choice needs confirmation from our team before you can pay. We will be in touch.',
   service_address_required: 'Please message us with the full service address before booking and paying.',
   slot_unavailable: 'That time was just taken. Please pick another date or time.',
   quote_changed: 'Your quote has just been updated. Please check it again before you book.',
@@ -293,7 +294,7 @@ export function QuoteCard({
   const ready =
     due !== null &&
     !(repriced && (choicePrice.isPending || choicePrice.isPlaceholderData || choicePrice.isError)) &&
-    !(banded && dayPrice.isPending) &&
+    !(banded && (dayPrice.isPending || dayPrice.isError)) &&
     (!priority || earlyStart) &&
     (chooser === 'exact_date'
       ? Boolean(day && slot)
@@ -635,7 +636,11 @@ export function QuoteCard({
                   {problem && <Alert>{problem}</Alert>}
                   {(choicePrice.isError || (banded && dayPrice.isError)) &&
                     !giftRefused &&
-                    !optionRefused && <Alert>{COULD_NOT_PRICE}</Alert>}
+                    !optionRefused && (
+                      <Alert>
+                        {refusedCode === 'needs_confirmation' ? REFUSALS.needs_confirmation : COULD_NOT_PRICE}
+                      </Alert>
+                    )}
                   {ready && due ? (
                     <motion.div
                       initial={{ opacity: 0 }}

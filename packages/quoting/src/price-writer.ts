@@ -679,13 +679,15 @@ async function checkStoredEconomics(
   version: QuoteVersionView,
   options = flexOptionsOf(version.flexOptions),
   fresh = false,
+  finalShare?: number,
 ) {
   const { settings } = await loadPricingSettings(scope);
   const pricing = version.pricing as Record<string, unknown>;
   const share =
-    typeof pricing.handymanLabourSharePercent === 'number'
+    finalShare ??
+    (typeof pricing.handymanLabourSharePercent === 'number'
       ? pricing.handymanLabourSharePercent
-      : settings.handymanLabourSharePercent;
+      : settings.handymanLabourSharePercent);
   const grandfathered =
     !fresh &&
     (version.status === 'approved' ||
@@ -2943,7 +2945,16 @@ async function approveOrEditInScope(
   // Nothing changed and it is his to approve: the version that stands is approved as it stands.
   if (!plan.changed && approves) {
     const approvedOptions = flexOptionsOf(base.flexOptions);
-    const economics = await checkStoredEconomics(scope, base, approvedOptions, base.status === 'draft');
+    const finalShare = preservedLines.length
+      ? (base.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
+      : settings.handymanLabourSharePercent;
+    const economics = await checkStoredEconomics(
+      scope,
+      base,
+      approvedOptions,
+      base.status === 'draft',
+      finalShare,
+    );
     if (base.status === 'approved')
       throw new QuoteEditRejectedError(['Nothing was changed, and this version is already approved.']);
     await clearQuoteEconomics(scope, base.jobId, base.id, by);
@@ -2958,7 +2969,7 @@ async function approveOrEditInScope(
           ...(base.pricing as Record<string, unknown>),
           economics,
           marginCheckPassed: true,
-          handymanLabourSharePercent: settings.handymanLabourSharePercent,
+          handymanLabourSharePercent: finalShare,
         },
         envelopeCheck: envelope.check,
         envelopeBreaches: envelope.breaches,
@@ -3200,19 +3211,18 @@ export async function decideHeldQuote(
         status: decision.status as 'approved' | 'offered',
       };
     }
-    const economics = await checkStoredEconomics(scope, held);
+    const { settings } = await loadPricingSettings(scope);
+    const finalShare = held.lines.some((line) => line.status === 'accepted' || line.status === 'declined')
+      ? (held.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
+      : settings.handymanLabourSharePercent;
+    const economics = await checkStoredEconomics(scope, held, undefined, false, finalShare);
     if (economics.outcomes.every((basis) => basis.passed))
       await clearQuoteEconomics(scope, held.jobId, held.id, by);
-    const { settings } = await loadPricingSettings(scope);
     const pricing = {
       ...(held.pricing as Record<string, unknown>),
       economics,
       marginCheckPassed: economics.outcomes.every((basis) => basis.passed),
-      handymanLabourSharePercent: held.lines.some(
-        (line) => line.status === 'accepted' || line.status === 'declined',
-      )
-        ? (held.pricing as { handymanLabourSharePercent: number }).handymanLabourSharePercent
-        : settings.handymanLabourSharePercent,
+      handymanLabourSharePercent: finalShare,
     };
     if ((held.pricing as { extraWork?: unknown }).extraWork === true) {
       await scope.tx

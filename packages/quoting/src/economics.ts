@@ -35,7 +35,7 @@ import {
 import { span } from '@handy-os/telemetry';
 import { and, eq, isNull } from 'drizzle-orm';
 import { loadPricingSettings } from './settings';
-import { handymanPayOf, payAtRateCard, payRateCardOf } from './pay';
+import { dateRoutePayPence, handymanPayOf, payAtRateCard, payRateCardOf } from './pay';
 import type { PricedMaterial } from './engine-types';
 import type { FlexOptions } from './flex-options';
 import type { QuoteVersionView } from './quotes';
@@ -77,6 +77,7 @@ export interface EconomicsContext {
   contractorVatRegistered?: boolean | null;
   costConfigurationValid?: boolean;
   commitmentHonored?: boolean;
+  committedRoutePayPence?: number;
   businessId?: string;
   jobId?: string;
   versionId?: string | null;
@@ -204,6 +205,7 @@ export async function loadEconomicsContext(
   const partyId = pricedFor?.startsWith('party:') ? pricedFor.slice(6) : assignment?.partyId;
   const profile = partyId ? await getContractorTaxProfile(scope, partyId) : null;
   return {
+    committedRoutePayPence: dateRoutePayPence(pricing),
     costConfigurationValid,
     commitmentHonored: committed,
     contractorVatRegistered: profile?.vatRegistered ?? null,
@@ -229,6 +231,7 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
     (context.payRateCard
       ? payAtRateCard(choice.costLines, context.payRateCard)
       : handymanPayOf(choice.costLines, context.sharePercent)) +
+    (context.committedRoutePayPence ?? 0) +
     (choice.routePayPence ?? 0) +
     (choice.extraPayPence ?? 0);
   // Receipt reimbursement is already in contractorPayPence; count only price-list purchases here.
@@ -481,8 +484,13 @@ export async function customerContribution(
   const { settings } = await loadPricingSettings(scope);
   const pricing = version.pricing as { handymanLabourSharePercent?: number };
   const share = pricing.handymanLabourSharePercent ?? settings.handymanLabourSharePercent;
+  const standingLines = version.lines.filter((line) => line.status !== 'declined');
   const committed =
-    (version.status === 'approved' || version.status === 'offered') && !choice.extraLines?.length;
+    (version.status === 'approved' || version.status === 'offered') &&
+    !choice.extraLines?.length &&
+    !choice.gift &&
+    accepted.length === standingLines.length &&
+    standingLines.every((line) => accepted.includes(line.lineKey));
   const context = await loadEconomicsContext(
     scope,
     version.pricing,
@@ -497,14 +505,17 @@ export async function customerContribution(
     ...(choice.extraLines ?? []),
   ];
   const terms = await quotePaymentTerms(scope, version.pricing);
-  const basis = await checkQuoteEconomics(context, {
-    costLines,
-    chargedLines,
-    terms,
-    paymentOption: choice.paymentOption,
-    routePayPence: routePayForEconomics(costLines, choice.routeBandPence ?? 0),
-    extraPayPence: giftPayForEconomics(choice.gift, share),
-  });
+  const basis = await checkQuoteEconomics(
+    { ...context, committedRoutePayPence: 0 },
+    {
+      costLines,
+      chargedLines,
+      terms,
+      paymentOption: choice.paymentOption,
+      routePayPence: routePayForEconomics(costLines, choice.routeBandPence ?? 0),
+      extraPayPence: giftPayForEconomics(choice.gift, share),
+    },
+  );
   if (!basis.passed) {
     const error = new QuoteEconomicsError(version.jobId, version.id, basis);
     if (!committed) throw error;

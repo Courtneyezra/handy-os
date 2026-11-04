@@ -85,6 +85,26 @@ describe('final quote economics', () => {
     ).toBe(5500);
   });
 
+  it('carries committed route pay into every newly priced outcome exactly once', async () => {
+    const result = await prepareEconomics(
+      { ...context, committedRoutePayPence: 1667 },
+      lines,
+      null,
+      paymentTermsOf(30, 0),
+      true,
+    );
+    expect(result.outcomes.map((basis) => basis.agreedContractorPayPence)).toEqual([4667, 4667]);
+    expect(
+      contributionBasis(
+        { ...context, committedRoutePayPence: 1667 },
+        {
+          ...choice(12_000),
+          routePayPence: 500,
+        },
+      ).agreedContractorPayPence,
+    ).toBe(5167);
+  });
+
   it('uses FRS liability, includes route pay, and includes the cost of a free gift', () => {
     const ctx = { ...context, accounting: { scheme: 'flat_rate', flatRateBps: 950 } as const };
     const basis = contributionBasis(ctx, {

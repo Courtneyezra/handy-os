@@ -10,6 +10,7 @@ import {
   ApiError,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
+  QuoteNeedsConfirmation,
   QuoteChoicePrice,
   QuoteMessageUsSent,
   QuotePageView,
@@ -96,6 +97,8 @@ export function createQuoteClient({
       const refusal = ApiError.safeParse(body);
       throw new QuoteFailure(response.status, refusal.success ? refusal.data.error : 'error');
     }
+    if ((route === 'price' || route === 'checkout') && QuoteNeedsConfirmation.safeParse(body).success)
+      throw new QuoteFailure(200, 'needs_confirmation');
     const parsed = answer.safeParse(body);
     if (!parsed.success) throw new QuoteFailure(0, 'unexpected_answer');
     return parsed.data;

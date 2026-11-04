@@ -2011,7 +2011,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       }
       return json(404, NOT_FOUND);
     } catch (error) {
-      if (error instanceof QuoteEconomicsError) return json(409, { error: 'quote_changed' }, cors);
+      if (error instanceof QuoteEconomicsError)
+        return name === 'quotes/price' || name === 'quotes/checkout'
+          ? json(200, { needsConfirmation: true }, cors)
+          : json(409, { error: 'quote_changed' }, cors);
       // Each command is one transaction: nothing was half-written. A 500 lets a provider try again.
       deps.onError?.(error, name);
       return json(500, { error: 'internal' }, name.startsWith('quotes/') ? cors : {});
