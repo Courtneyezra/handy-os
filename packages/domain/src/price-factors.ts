@@ -20,6 +20,7 @@
  *   line         materials_markup   price-list materials at the card's markup; a receipt at cost
  *   structural   structural_costs   attendance per visit, one collection trip, travel by distance
  *   bundle       time_block         a percentage off labour for a long job: 4 hours, 8 hours
+ *   bundle       commercial        confirmed discounts and demand, bounded by the frozen policy
  *   base         minimum_charge     the card's least a job is charged
  *   protection   returning_cap      at most a set percentage above what the customer paid before
  *   rounding     whole_pounds       the total in whole pounds
@@ -27,7 +28,7 @@
  * The date tier (Flex, Relax) is the customer's choice, applied after this to labour only
  * (`flexTierPrices` in ./flex.ts) and recorded beside these entries by the price writer. So is the
  * Priority tier's premium (`priority_tier`): a published share of labour within a least and a most,
- * the same for everyone, offered only when the diary has room and never moved by demand.
+ * offered only when the diary has room. Commercial date-product overrides are composed by quoting.
  * Also recorded are the
  * service options the customer adds (`serviceOptionPence` in ./service-options.ts): lines of their
  * own at the business's one price for each, after the tier.

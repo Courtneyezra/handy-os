@@ -299,7 +299,8 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     legacy hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, whole pounds and the
     account-terms hook are off. The tier-capacity hook is Flex while thin (hos-day-packer-strategy):
     under 60% forward utilisation Flex is 15% off labour and Relax 20%, from there the published 10%
-    and 15%. No rule reads who the customer is, and none is a surge.
+    and 15%. Optional customer-type discounts and demand pricing are governed by the
+    [confirmed commercial policy](#confirmed-commercial-pricing-off-by-default).
   - The [final contribution floor](#final-contribution-floor) runs after these factors. The
     price-card adapter leaves `marginCheckPassed` false until that validator passes.
   - The arithmetic is `priceWithFactors` in `@handy-os/domain`. No model sees a figure.
@@ -365,8 +366,9 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     the route measured (`addedDriveMinutes`, `jobsThatDay`). Pick a Day gets every day of its reach;
   - for Pick a Day, its published `routeBands` and each day's `band` (hos-day-packer-strategy; the
     captain's Q1 of 27 Oct 2026, "handyman keeps premium"). The published amounts and route
-    thresholds belong to [`flex-tiers.json`](flex-tiers.json). Set by route cost only, the same for
-    everyone, never moved by demand. The band is priced when the day is stored and held from then:
+    thresholds belong to [`flex-tiers.json`](flex-tiers.json), with optional overrides owned by the
+    [confirmed commercial policy](#confirmed-commercial-pricing-off-by-default). The band is priced when the day is
+    stored and held from then:
     set, retain and renewal writes merge every priced date into the version's `pricedBands`
     history, never replacing an existing band. A date that leaves the suggestions and returns
     keeps its original price (`bandedDays`). Once banded, the version stays banded even with no
@@ -379,11 +381,11 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     A choice charged no band, including emergency-rate work, clears any previous band record.
     The handyman keeps the charged band net of its VAT (`dateRoutePayPence`, `src/pay.ts`). Proved
     by `src/route-bands.test.ts` and `apps/api/src/quote-choice.test.ts`;
-  - for Priority (call C3a, 22 Oct 2026): its published `premium` on labour (20% of it, at least £20
-    and at most £60, rounded to the pound when configured), the total with it (`premiumPence`,
-    "+20% on labour"), and no days, since its days are the diary's when the customer looks. The
-    premium is the same for everyone and never moves with the diary: the tier-capacity hook never
-    touches it. The version records it as its own `pricing.factors` entry, `priority_tier@v1`.
+  - for Priority (call C3a, 22 Oct 2026): its published `premium` on labour, the total with it
+    (`premiumPence`) and its label, and no days, since its days are the diary's when the customer
+    looks. The tier-capacity hook never touches it; optional commercial overrides are owned by the
+    [confirmed commercial policy](#confirmed-commercial-pricing-off-by-default). The version records
+    it as its own `pricing.factors` entry, `priority_tier@v1`.
     Only Priority may carry a premium, with no discount, on a day the customer picks.
 
   Legacy options without a labour basis retain their whole-price discount and bare percentage
@@ -434,9 +436,9 @@ a business can override them through `quoting.flex_tiers`.
 
 ## The service options
 
-The pricing-strategy calls of 22 Oct 2026 (all (a)) retire pricing by segment for good. What EVE's
-segments tried to guess, that different customers value different things, is sold instead as
-priced service options anyone can add to their quote (`SERVICE_OPTIONS` in `packages/contracts`):
+Priced service options are available to anyone who chooses them (`SERVICE_OPTIONS` in
+`packages/contracts`). Confirmed customer-type adjustments are governed separately by the
+[commercial policy](#confirmed-commercial-pricing-off-by-default).
 
 The [settings schema and `DEFAULT_SERVICE_OPTIONS`](src/quote-agent-settings.ts) own the
 available options, default prices, labels and minutes. Their legacy-price provenance and draft
@@ -644,7 +646,9 @@ Only `confirmCommercialFact` can project bundle/portfolio eligibility. It checks
 `approvals.decide` capability and records a business/job/customer-scoped confirmation event. This
 verifies a fact, rather than approving a non-standard price. Neither inferred customer context nor
 protected traits/proxies are price inputs. A bundle names at least two scope lines on one visit;
-changing those lines needs a replacement quote, rather than retaining a vanished bundle discount.
+declining a confirmed member needs a replacement quote, rather than retaining a vanished bundle
+discount. Confirmation events retain the exact member keys; legacy count-only events fall back to
+the current scope keys.
 An individual portfolio discount is 5% of eligible labour, capped at £20. The matching one-visit
 bundle discount uses the same limit. These are alternative eligibility reasons for one customer-type discount, sharing the segment
 ceiling of 5%/£20. When both apply, the larger enabled discount is used once (bundle wins a tie).
@@ -669,7 +673,8 @@ A late burst of views cannot substitute for observed weeks. Quotes with no comme
 eligibility do not supply promotion evidence. Counts and uncertainty can be replayed from the frozen
 comparison. `monitorCommercialPricing` runs before fresh drafts and can be called by a daily worker
 pass. A relative acceptance decline of at least 10% halves only the affected factor and raises an
-informational desk card. A fresh observation window is required for another pullback. Promotion and
+informational desk card. A fresh observation window of snapshots captured after that pullback is
+required for another pullback. Promotion and
 factor scales are written through the settings writer and its history, with the notice in the same
 transaction. Each of bundle, portfolio, demand and date-product changes has a kill switch.
 
@@ -680,7 +685,11 @@ decision, evening premiums are deferred: `eveningPence` remains configured and w
 evening service windows are offered. Current offers and their envelope use only the weekend premium.
 The proposer reduces coefficients before advertising, so every exact rounded date outcome fits
 −5%/+10%, £30 initially, or −5%/+20%, £60 at stretch, against the neutral same-scope/date comparator.
-Route/service changes also consume this envelope. The actual percentage and pence are displayed,
+The same envelope is enforced for the lines actually accepted, using neutral labour after its
+allocated time-block discount; structural fees, minimum-charge top-ups and other adjustments do not
+increase its bounds. Tier pricing keeps its inclusive basis. Existing reissue-uplift price locks
+retain their separate policy. Route/service changes also consume this envelope. The actual percentage
+and pence are displayed,
 including a combined-limit line if needed; no larger discount is advertised and silently reduced.
 
 The draft freezes policy, facts, diary quality/denominator, cohort, coefficients and the neutral date
