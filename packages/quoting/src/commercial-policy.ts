@@ -236,15 +236,17 @@ async function observations(
       observedPolicy.scalesBps.date_product > 0
     )
       active.add('date_product');
-    if (snapshot.cohort === 'treatment')
-      for (const f of COMMERCIAL_FACTORS) {
-        if (
+    for (const f of COMMERCIAL_FACTORS) {
+      if (
+        !observedPolicy.factors[f] ||
+        observedPolicy.scalesBps[f] <= 0 ||
+        snapshot.fallbackReason ||
+        (snapshot.cohort === 'treatment' &&
           f !== 'date_product' &&
-          !pricing.factors?.some((e) => e.name === `commercial_${f}` && e.effectPence !== 0)
-        )
-          active.delete(f);
-        if (!policy.factors[f] || snapshot.fallbackReason) active.delete(f);
-      }
+          !pricing.factors?.some((e) => e.name === `commercial_${f}` && e.effectPence !== 0))
+      )
+        active.delete(f);
+    }
     result.push({
       snapshot,
       viewedAt: row.openedAt,

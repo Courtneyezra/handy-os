@@ -731,3 +731,103 @@ it('keeps the commercial basis through a pre-issue agent redraft after the live 
     expect(sample.comparison.treatment.viewed).toBe(1);
   });
 });
+
+it.each([false, true])(
+  'excludes ineligible busy holdouts from portfolio promotion (zero scale: %s)',
+  async (zeroScale) => {
+    const { DEFAULT_COMMERCIAL_POLICY } = await import('@handy-os/domain');
+    const { monitorCommercialPricing } = await import('./commercial-policy');
+    const business = seeded.first;
+    const jobId = await newJob(business);
+    const policy = {
+      ...structuredClone(DEFAULT_COMMERCIAL_POLICY),
+      enabled: true,
+      startedAt: '2026-10-01T09:00:00Z',
+      factors: { ...DEFAULT_COMMERCIAL_POLICY.factors, demand: zeroScale },
+      scalesBps: { ...DEFAULT_COMMERCIAL_POLICY.scalesBps, demand: zeroScale ? 0 : 10000 },
+    };
+    const openedAt = new Date('2026-10-02T09:00:00Z');
+    const paidAt = new Date('2026-10-03T09:00:00Z');
+    const evidenceId = '00000000-0000-4000-8000-000000000001';
+    const rows = Array.from({ length: 200 }, (_, i) => ({
+      quoteId: `observation-${i}`,
+      openedAt,
+      pricing: {
+        factorBasis: {
+          config: { commercial: policy },
+          inputs: {
+            commercial: {
+              version: 1,
+              profile: 'initial',
+              cohort: i < 100 ? 'treatment' : 'standard',
+              capturedAt: openedAt.toISOString(),
+              projection: { bundle: null, portfolio: i < 120 ? { evidenceId } : null },
+              comparison: {
+                treatment: { viewed: 0, paid: 0 },
+                control: { viewed: 0, paid: 0 },
+                maturedDays: 0,
+              },
+              demand:
+                i < 120
+                  ? null
+                  : {
+                      utilisationBps: 9000,
+                      availableMinutes: 1000,
+                      bookedMinutes: 900,
+                      offeredDays: 10,
+                      quality: 'confirmed',
+                      from: '2026-10-03',
+                      days: 14,
+                      measuredAt: openedAt.toISOString(),
+                    },
+            },
+          },
+        },
+        factors: i < 100 ? [{ name: 'commercial_portfolio', effectPence: -500 }] : [],
+      },
+    }));
+    const payments = rows
+      .filter((_, i) => i < 40 || (i >= 100 && i < 108) || i >= 120)
+      .map((row) => ({ quoteId: row.quoteId, paidAt }));
+    const query = (values: unknown[]) => {
+      const promise = Promise.resolve(values);
+      const chain = {
+        from: () => chain,
+        innerJoin: () => chain,
+        where: () => chain,
+        orderBy: () => chain,
+        then: promise.then.bind(promise),
+      };
+      return chain;
+    };
+    const rollback = new Error('rollback monitor fixture');
+    await expect(
+      withBusiness(t.db, business, async (scope) => {
+        await setQuotingSetting(scope, 'quoting.price_factors', { commercial: policy }, TEST);
+        const tx = new Proxy(scope.tx, {
+          get(target, property) {
+            if (property === 'selectDistinct') return () => query([]);
+            if (property === 'select')
+              return (fields: Record<string, unknown>) => {
+                if ('pricing' in fields && 'openedAt' in fields) return query(rows);
+                if ('paidAt' in fields) return query(payments);
+                return target.select(fields as never);
+              };
+            const value = Reflect.get(target, property);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        const result = await monitorCommercialPricing(
+          { ...scope, tx },
+          jobId,
+          new Date('2026-11-01T09:00:00Z'),
+        );
+        expect(result.comparison.treatment).toEqual({ viewed: 100, paid: 40 });
+        expect(result.comparison.control).toEqual({ viewed: 20, paid: 8 });
+        expect(result.config.commercial?.promotedAt).toBe('2026-11-01T09:00:00.000Z');
+        expect((await loadPriceFactors(scope)).commercial?.promotedAt).toBe('2026-11-01T09:00:00.000Z');
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  },
+);
