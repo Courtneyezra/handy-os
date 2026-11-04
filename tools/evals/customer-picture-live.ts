@@ -90,8 +90,8 @@ try {
       const [row] = await play!.peek<{
         context: { picture?: unknown; presentations?: { directives: PresentationDirectives }[] };
       }>(
-        "select record->'context' as context from case_files where business_id=$1 order by updated_at desc limit 1",
-        [play!.businessId],
+        "select record->'context' as context from case_files where business_id=$1 and party_id=$2 order by updated_at desc limit 1",
+        [play!.businessId, play!.partyId()],
       );
       const picture = CustomerPicture.parse(row?.context?.picture);
       pictures.push(row!.context);
@@ -141,4 +141,4 @@ try {
     }),
   );
 }
-if (status !== 'passed') process.exitCode = status === 'live-proof-credit' ? 3 : 1;
+if (status !== 'passed') process.exit(status === 'live-proof-credit' ? 3 : 1);
