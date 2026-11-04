@@ -32,6 +32,7 @@ import {
   decideQuoteLines,
   emergencyChargeLines,
   flexOptionsOf,
+  flexConfigForPricing,
   isServiceOptionLine,
   keptTierPrice,
   loadFlexConfig,
@@ -252,7 +253,7 @@ async function chargeWork(
   }
   const base = sumPence(lines.map((line) => line.grossPence));
   const labourPence = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
-  const { roundToWholePounds } = await loadFlexConfig(scope);
+  const { roundToWholePounds } = flexConfigForPricing(await loadFlexConfig(scope), version.pricing).config;
   const { discountPence, premiumPence } = keptTierPrice(
     options,
     option,
