@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PictureFact, type PictureStatement } from '@handy-os/contracts';
+import { PictureFact, PictureStatement } from '@handy-os/contracts';
 import { amendTurn } from './case-file';
 import { customerContextView } from './customer-context';
 import { customerSays, openConversation } from './testing';
@@ -19,7 +19,16 @@ const statement = (
   dimension: PictureStatement['dimension'],
   value: string,
   quote: string,
-) => ({ turnId, dimension, value, quote, basis: 'said' as const, speaker: 'customer' as const, message: 1 });
+) => ({
+  turnId,
+  dimension,
+  value,
+  quote,
+  basis: 'said' as const,
+  polarity: 'asserted' as const,
+  speaker: 'customer' as const,
+  message: 1,
+});
 const fact = (file: ReturnType<typeof openConversation>['file'], dimension: string) =>
   pictureOf(file).facts.find((f) => f.dimension === dimension)!;
 
@@ -131,10 +140,10 @@ describe('case-specific customer picture', () => {
     ).toHaveLength(1);
   });
 
-  it('leaves contradictory evidence disputed and refuses negation, proxies and protected details', () => {
+  it('leaves contradictory evidence disputed and keeps unsafe evidence out of presentation', () => {
     const { file, turn } = openConversation(
       {
-        text: 'My rental and my own home. I am not urgent. My mum needs reassurance. Wealthy landlord. Do not classify me. This is not my own home, not a rental. My own home, not a rental, wealthy.',
+        text: 'My rental and my own home.',
       },
       deps,
     );
@@ -148,12 +157,18 @@ describe('case-specific customer picture', () => {
     );
     expect(fact(file, 'property').status).toBe('disputed');
     expect(presentationOf(file).leadWith).toBe('standard');
+    const unsafe = customerSays(
+      file,
+      'I am not urgent. My mum needs reassurance. Wealthy landlord. Do not classify me. This is not my own home, not a rental. My own home, not a rental, wealthy.',
+      {},
+      deps,
+    );
     for (const input of [
-      statement(turn.id, 'urgency', 'urgent', 'not urgent'),
-      statement(turn.id, 'concerns', 'vetting', 'My mum needs reassurance'),
-      statement(turn.id, 'property', 'landlord', 'Wealthy landlord'),
-      statement(turn.id, 'property', 'own_home', 'This is not my own home, not a rental.'),
-      statement(turn.id, 'property', 'own_home', 'My own home, not a rental, wealthy.'),
+      statement(unsafe.id, 'urgency', 'urgent', 'not urgent'),
+      statement(unsafe.id, 'concerns', 'vetting', 'My mum needs reassurance'),
+      statement(unsafe.id, 'property', 'landlord', 'Wealthy landlord'),
+      statement(unsafe.id, 'property', 'own_home', 'This is not my own home, not a rental.'),
+      statement(unsafe.id, 'property', 'own_home', 'My own home, not a rental, wealthy.'),
     ])
       expect(recordCustomerPicture(file, [input], deps)).toHaveLength(1);
     expect(
@@ -239,10 +254,31 @@ it('records explicit withdrawal as unknown without treating an omitted preferenc
       {
         ...statement(correction.id, 'priceSensitivity', 'explicitly_comparing', 'not comparing quotes'),
         operation: 'retract',
+        polarity: 'negated',
       },
     ],
     deps,
   );
+  expect(fact(file, 'priceSensitivity').status).toBe('confirmed');
+  const withdrawn = customerSays(file, 'Withdraw my comparing quotes preference', {}, deps);
+  expect(
+    recordCustomerPicture(
+      file,
+      [
+        {
+          ...statement(
+            withdrawn.id,
+            'priceSensitivity',
+            'explicitly_comparing',
+            'Withdraw my comparing quotes preference',
+          ),
+          polarity: 'negated',
+          operation: 'retract',
+        },
+      ],
+      deps,
+    ),
+  ).toEqual([]);
   expect(fact(file, 'priceSensitivity')).toMatchObject({
     value: null,
     status: 'unknown',
@@ -290,16 +326,11 @@ it('accepts later explicit preferences and disputes later factual corrections to
   recordCustomerPicture(file, [statement(turn.id, 'detail', 'concise', 'Keep it short')], deps);
   const correction = customerSays(
     file,
-    'Actually this is my own home, not a rental. Please give me a detailed breakdown instead of keeping it short.',
+    'Actually this is my own home. Please give me a detailed breakdown.',
     {},
     deps,
   );
-  const property = statement(
-    correction.id,
-    'property',
-    'own_home',
-    'Actually this is my own home, not a rental.',
-  );
+  const property = statement(correction.id, 'property', 'own_home', 'Actually this is my own home.');
   const detail = statement(correction.id, 'detail', 'detailed', 'detailed breakdown');
   recordCustomerPicture(file, [{ ...detail, basis: 'hedged' }], deps);
   expect(fact(file, 'detail').basis).toBe('staff_set');
@@ -392,194 +423,231 @@ it('upgrades legacy staff property with its original temporal boundary', () => {
   expect(fact(restored, 'property').value).toBe('business_premises');
 });
 
-describe('communication evidence polarity', () => {
-  it.each([
-    ['Please call me', 'call_requested', 'call_requested'],
-    ['Please text me', 'text_only', 'text_only'],
-    ["Don't call me", 'text_only', 'text_only'],
-    ['Do not call me', 'text_only', 'text_only'],
-    ["Don't just text; please call me", 'call_requested', 'call_requested'],
-    ['No preference', 'no_preference', 'current'],
-  ])('accepts %s as %s', (text, value, channel) => {
-    const { file, turn } = openConversation({ text }, deps);
-    expect(recordCustomerPicture(file, [statement(turn.id, 'communication', value, text)], deps)).toEqual([]);
-    expect(fact(file, 'communication')).toMatchObject({ value, status: 'confirmed', sourceTurnId: turn.id });
-    expect(presentationOf(file).channel).toBe(channel);
-  });
-
-  it.each([
-    ["Don't call me", 'call_requested', "Don't call me"],
-    ['Do not call me', 'call_requested', 'call me'],
-    ["Don't just text", 'text_only', "Don't just text"],
-    ["Don't just text", 'text_only', 'just text'],
-    ['Do not text me', 'text_only', 'Do not text me'],
-    ['Not text only', 'text_only', 'text only'],
-    ['Not no preference', 'no_preference', 'no preference'],
-  ])('rejects %s as %s even with a shortened quote', (text, value, quote) => {
-    const { file, turn } = openConversation({ text }, deps);
-    expect(
-      recordCustomerPicture(file, [statement(turn.id, 'communication', value, quote)], deps),
-    ).toHaveLength(1);
-    expect(fact(file, 'communication').status).toBe('unknown');
-    expect(presentationOf(file).channel).toBe('current');
-  });
-
-  it.each([
-    ["Don't call me", 'call_requested', false],
-    ["Don't just text", 'text_only', false],
-    ["Don't call me", 'text_only', true],
-    ['Please call me', 'call_requested', true],
-  ])('checks the polarity of the agreed call suggestion %s', (suggestion, value, accepted) => {
-    const { file, turn } = openConversation(
-      { kind: 'call_transcript', channel: 'call', text: `Ben: ${suggestion}\nCustomer: Yes please.` },
-      deps,
-    );
-    expect(
-      recordCustomerPicture(file, [statement(turn.id, 'communication', value, 'Yes please.')], deps),
-    ).toHaveLength(accepted ? 0 : 1);
-    expect(presentationOf(file).channel).toBe(accepted ? value : 'current');
-  });
-
-  it('applies opposite requests and explicit withdrawals without reversing them', () => {
-    const { file, turn } = openConversation({ text: 'Please call me' }, deps);
-    recordCustomerPicture(
-      file,
-      [statement(turn.id, 'communication', 'call_requested', 'Please call me')],
-      deps,
-    );
-    setStaffPicture(file, { dimension: 'communication', value: 'call_requested', basis: 'staff_set' }, deps);
-    const correction = customerSays(file, "Don't call me", {}, deps);
-    expect(
-      recordCustomerPicture(
-        file,
-        [statement(correction.id, 'communication', 'text_only', "Don't call me")],
-        deps,
-      ),
-    ).toEqual([]);
-    expect(presentationOf(file).channel).toBe('text_only');
-    const withdrawn = customerSays(file, "Don't just text", {}, deps);
-    expect(
-      recordCustomerPicture(
-        file,
-        [
-          {
-            ...statement(withdrawn.id, 'communication', 'text_only', "Don't just text"),
-            operation: 'retract',
-          },
-        ],
-        deps,
-      ),
-    ).toEqual([]);
-    expect(presentationOf(file).channel).toBe('current');
-    const call = customerSays(file, 'Please call me', {}, deps);
-    expect(
-      recordCustomerPicture(
-        file,
-        [statement(call.id, 'communication', 'call_requested', 'Please call me')],
-        deps,
-      ),
-    ).toEqual([]);
-    expect(presentationOf(file).channel).toBe('call_requested');
-  });
-});
-
-describe('assertion-scoped evidence validation', () => {
-  const negatives = [
-    ['property', 'own_home', 'This is not my own home', 'my own home'],
-    ['property', 'landlord', 'This is not my rental', 'my rental'],
-    ['urgency', 'urgent', 'This is not urgent', 'urgent'],
-    ['urgency', 'none', 'I am not flexible', 'flexible'],
-    ['priceSensitivity', 'explicitly_comparing', 'I am not comparing quotes', 'comparing quotes'],
-    ['priceSensitivity', 'explicitly_budget_limited', 'I am not working to a £20.00 budget', 'budget'],
-    ['detail', 'detailed', "Don't give me a detailed breakdown", 'detailed breakdown'],
-    ['payer', 'same', "Don't assume I will pay", 'I will pay'],
-    ['decisionMaker', 'same', 'It is not true that I approve', 'I approve'],
-    ['concerns', 'proof_of_work', 'I do not need proof of work', 'proof of work'],
-    ['communication', 'call_requested', "Don't call me", 'call me'],
-    ['communication', 'text_only', "Don't just text", 'just text'],
-  ] as const;
-
-  it.each(negatives)('rejects shortened negative %s evidence: %s', (dimension, value, text, quote) => {
-    const { file, turn } = openConversation({ text }, deps);
-    expect(recordCustomerPicture(file, [statement(turn.id, dimension, value, quote)], deps)).toHaveLength(1);
-    expect(fact(file, dimension).status).toBe('unknown');
-    expect(presentationOf(file)).toMatchObject({ channel: 'current', detail: 'standard', evidenceIds: [] });
-  });
-
-  it.each(negatives)('rejects agreement to a negative %s assertion: %s', (dimension, value, suggestion) => {
-    const { file, turn } = openConversation(
-      { kind: 'call_transcript', channel: 'call', text: `Ben: ${suggestion}\nCustomer: Yes please.` },
-      deps,
-    );
-    expect(
-      recordCustomerPicture(file, [statement(turn.id, dimension, value, 'Yes please.')], deps),
-    ).toHaveLength(1);
-    expect(fact(file, dimension).status).toBe('unknown');
-  });
-
-  it.each([
+describe('explicit picture polarity and bounded review', () => {
+  const candidates = (file: ReturnType<typeof openConversation>['file']) => [
+    ...pictureOf(file).facts,
+    ...pictureOf(file).history,
+  ];
+  const ambiguous = [
+    ['communication', 'call_requested', "Don't call me", 'call me', 'negated'],
+    ['communication', 'text_only', "Don't just text", 'just text', 'negated'],
+    ['communication', 'text_only', "Don't call me", "Don't call me", 'asserted'],
+    ['property', 'own_home', 'This is not my own home', 'my own home', 'negated'],
+    [
+      'detail',
+      'detailed',
+      'I cannot send a video and would like a detailed breakdown',
+      'detailed breakdown',
+      'asserted',
+    ],
+    ['detail', 'detailed', 'A detailed breakdown is absolutely not needed', 'detailed breakdown', 'negated'],
+    [
+      'detail',
+      'detailed',
+      'Please give me a detailed breakdown, I cannot send a video',
+      'detailed breakdown',
+      'asserted',
+    ],
+    ['payer', 'same', "Don't assume I will pay", 'I will pay', 'negated'],
+    ['payer', 'same', 'I will pay, please do not call', 'I will pay', 'asserted'],
+    ['property', 'own_home', 'This is my own home and I cannot send a video', 'my own home', 'asserted'],
     [
       'communication',
       'call_requested',
       'Please call me; the door is not a fire door',
       'Please call me',
-      { channel: 'call_requested' },
+      'asserted',
     ],
-    [
-      'communication',
-      'text_only',
-      'Please text only; I cannot send a video',
-      'Please text only',
-      { channel: 'text_only' },
-    ],
-    ['payer', 'same', 'I will pay; please do not call', 'I will pay', { payerNote: 'none' }],
-    [
-      'detail',
-      'detailed',
-      'Please give me a detailed breakdown. I cannot send a video.',
-      'detailed breakdown',
-      { detail: 'detailed' },
-    ],
-    ['urgency', 'none', 'No rush; I cannot send a video', 'No rush', { leadWith: 'standard' }],
+    ['communication', 'text_only', 'Please text only, I cannot send a video', 'Please text only', 'asserted'],
+    ['decisionMaker', 'same', 'It is not true that I approve', 'I approve', 'negated'],
+    ['urgency', 'urgent', 'This is not urgent', 'urgent', 'negated'],
+    ['urgency', 'none', 'No rush', 'No rush', 'asserted'],
+    ['priceSensitivity', 'explicitly_comparing', 'I am not comparing quotes', 'comparing quotes', 'negated'],
     [
       'priceSensitivity',
       'explicitly_budget_limited',
-      "I can't afford this; please do not call",
       "I can't afford this",
-      { leadWith: 'inclusions' },
+      "I can't afford this",
+      'asserted',
     ],
-  ] as const)(
-    'keeps a positive %s assertion despite unrelated negation',
-    (dimension, value, text, quote, directives) => {
-      const { file, turn } = openConversation({ text }, deps);
-      expect(recordCustomerPicture(file, [statement(turn.id, dimension, value, quote)], deps)).toEqual([]);
-      expect(fact(file, dimension)).toMatchObject({ value, status: 'confirmed' });
-      expect(presentationOf(file)).toMatchObject(directives);
+    ['concerns', 'proof_of_work', 'I do not need proof of work', 'proof of work', 'negated'],
+    ['communication', 'no_preference', 'No preference', 'No preference', 'asserted'],
+  ] as const;
+
+  it.each(ambiguous)('keeps %s / %s supported and flagged', (dimension, value, text, quote, polarity) => {
+    const { file, turn } = openConversation({ text }, deps);
+    const input = { ...statement(turn.id, dimension, value, quote), polarity };
+    expect(recordCustomerPicture(file, [input], deps)).toEqual([`picture review: ${dimension}`]);
+    expect(candidates(file)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          dimension,
+          value,
+          polarity,
+          status: 'supported',
+          sourceTurnId: turn.id,
+          confidenceBand: 'low',
+        }),
+      ]),
+    );
+    expect(presentationOf(file)).toMatchObject({ detail: 'standard', channel: 'current', evidenceIds: [] });
+    expect(pictureGaps(file).map((gap) => gap.dimension)).toContain(dimension);
+    const version = pictureOf(file).version;
+    expect(recordCustomerPicture(file, [input], deps)).toEqual([]);
+    expect(pictureOf(file).version).toBe(version);
+  });
+
+  it.each(ambiguous)(
+    'reviews the immediately agreed %s / %s suggestion',
+    (dimension, value, suggestion, _quote, polarity) => {
+      const { file, turn } = openConversation(
+        { kind: 'call_transcript', channel: 'call', text: `Ben: ${suggestion}\nCustomer: Yes please.` },
+        deps,
+      );
+      expect(
+        recordCustomerPicture(
+          file,
+          [{ ...statement(turn.id, dimension, value, 'Yes please.'), polarity }],
+          deps,
+        ),
+      ).toEqual([`picture review: ${dimension}`]);
+      expect(candidates(file)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ dimension, value, polarity, status: 'supported', sourceTurnId: turn.id }),
+        ]),
+      );
+      expect(presentationOf(file).evidenceIds).toEqual([]);
     },
   );
 
-  it('validates a broad quote and an agreed suggestion clause by clause', () => {
-    const text = 'Please call me; the door is not a fire door';
-    const { file, turn } = openConversation({ text }, deps);
-    expect(
-      recordCustomerPicture(file, [statement(turn.id, 'communication', 'call_requested', text)], deps),
-    ).toEqual([]);
-    const call = openConversation(
-      {
-        kind: 'call_transcript',
-        channel: 'call',
-        text: 'Ben: Please give me a detailed breakdown; I cannot send a video.\nCustomer: Yes please.',
-      },
-      deps,
-    );
-    expect(
-      recordCustomerPicture(call.file, [statement(call.turn.id, 'detail', 'detailed', 'Yes please.')], deps),
-    ).toEqual([]);
-    expect(presentationOf(call.file).detail).toBe('detailed');
+  it.each([
+    ['communication', 'call_requested', 'Please call me', { channel: 'call_requested' }],
+    ['communication', 'text_only', 'Please text only', { channel: 'text_only' }],
+    ['communication', 'no_preference', 'Either is fine', { channel: 'current' }],
+    ['property', 'own_home', 'This is my own home', { leadWith: 'standard' }],
+    ['payer', 'same', 'I will pay', { payerNote: 'none' }],
+    ['decisionMaker', 'same', 'I approve', { payerNote: 'none' }],
+    ['urgency', 'urgent', 'I need this urgently', { leadWith: 'timing' }],
+    ['detail', 'detailed', 'Please give me a detailed breakdown', { detail: 'detailed' }],
+    ['concerns', 'proof_of_work', 'Please include proof of work', { showProof: ['proof_of_work'] }],
+    ['priceSensitivity', 'explicitly_comparing', 'I am comparing quotes', { leadWith: 'inclusions' }],
+  ] as const)('confirms an asserted %s fact without nearby cues', (dimension, value, quote, directives) => {
+    const { file, turn } = openConversation({ text: quote }, deps);
+    expect(recordCustomerPicture(file, [statement(turn.id, dimension, value, quote)], deps)).toEqual([]);
+    expect(fact(file, dimension)).toMatchObject({ value, polarity: 'asserted', status: 'confirmed' });
+    expect(presentationOf(file)).toMatchObject(directives);
   });
 
-  it('keeps the exact live correction usable while unrelated work and media assertions remain separate', () => {
-    const { file } = openConversation({ text: 'Please quote the door repair.' }, deps);
+  it('bounds the cue check rather than classifying sentences or conjunctions', () => {
+    const text = `I cannot send a video. ${'The repair description is already recorded. '.repeat(4)}Please give me a detailed breakdown.`;
+    const { file, turn } = openConversation({ text }, deps);
+    expect(
+      recordCustomerPicture(file, [statement(turn.id, 'detail', 'detailed', 'detailed breakdown')], deps),
+    ).toEqual([]);
+    expect(fact(file, 'detail').status).toBe('confirmed');
+  });
+
+  it('requires explicit extraction polarity and exact attributed source evidence', () => {
+    const { file, turn } = openConversation({ text: 'Please give me a detailed breakdown' }, deps);
+    const { polarity: _polarity, ...missing } = statement(
+      turn.id,
+      'detail',
+      'detailed',
+      'detailed breakdown',
+    );
+    expect(recordCustomerPicture(file, [missing as never], deps)).toEqual(['picture: invalid statement']);
+    expect(
+      recordCustomerPicture(file, [statement(turn.id, 'detail', 'detailed', 'invented breakdown')], deps),
+    ).toHaveLength(1);
+    expect(fact(file, 'detail').status).toBe('unknown');
+    expect(PictureStatement.safeParse({ ...missing, polarity: 'inferred' }).success).toBe(false);
+  });
+
+  it.each(['direct', 'agreed'] as const)(
+    'preserves authority and limits %s retractions to negated confirmed evidence',
+    (mode) => {
+      const { file } = openConversation({ text: 'Please quote my repair' }, deps);
+      setStaffPicture(file, { dimension: 'detail', value: 'concise', basis: 'staff_set' }, deps);
+      const add = (text: string) =>
+        customerSays(
+          file,
+          mode === 'direct' ? text : `Ben: ${text}\nCustomer: Yes please.`,
+          mode === 'direct' ? {} : { kind: 'call_transcript', channel: 'call' },
+          deps,
+        );
+      const quote = (text: string) => (mode === 'direct' ? text : 'Yes please.');
+      const text = 'I cannot send a video and would like a detailed breakdown';
+      const ambiguousTurn = add(text);
+      expect(
+        recordCustomerPicture(
+          file,
+          [{ ...statement(ambiguousTurn.id, 'detail', 'detailed', quote(text)), polarity: 'asserted' }],
+          deps,
+        ),
+      ).toEqual(['picture review: detail']);
+      expect(fact(file, 'detail')).toMatchObject({
+        value: 'concise',
+        basis: 'staff_set',
+        status: 'confirmed',
+      });
+      const affirmed = add('Please give me a detailed breakdown');
+      expect(
+        recordCustomerPicture(
+          file,
+          [statement(affirmed.id, 'detail', 'detailed', quote('Please give me a detailed breakdown'))],
+          deps,
+        ),
+      ).toEqual([]);
+      expect(fact(file, 'detail')).toMatchObject({ value: 'detailed', status: 'confirmed' });
+      for (const [text, polarity, basis] of [
+        ['Please give me a detailed breakdown, I cannot send a video', 'asserted', 'said'],
+        ["Don't give me a detailed breakdown", 'negated', 'said'],
+        ['Withdraw my detailed breakdown preference', 'negated', 'hedged'],
+        ['Withdraw my detailed breakdown preference', 'asserted', 'said'],
+      ] as const) {
+        const turn = add(text);
+        expect(
+          recordCustomerPicture(
+            file,
+            [
+              {
+                ...statement(turn.id, 'detail', 'detailed', quote(text)),
+                polarity,
+                basis,
+                operation: 'retract',
+              },
+            ],
+            deps,
+          ),
+        ).toEqual(['picture review: detail']);
+        expect(fact(file, 'detail')).toMatchObject({ value: 'detailed', status: 'confirmed' });
+      }
+      const withdrawn = add('Withdraw my detailed breakdown preference');
+      expect(
+        recordCustomerPicture(
+          file,
+          [
+            {
+              ...statement(
+                withdrawn.id,
+                'detail',
+                'detailed',
+                quote('Withdraw my detailed breakdown preference'),
+              ),
+              polarity: 'negated',
+              operation: 'retract',
+            },
+          ],
+          deps,
+        ),
+      ).toEqual([]);
+      expect(fact(file, 'detail')).toMatchObject({ value: null, status: 'unknown', polarity: 'negated' });
+      expect(presentationOf(file).detail).toBe('standard');
+    },
+  );
+
+  it('keeps staff facts while the exact live correction awaits confirmation', () => {
+    const { file } = openConversation({ text: 'Please quote the door repair' }, deps);
     setStaffPicture(file, { dimension: 'property', value: 'landlord', basis: 'staff_set' }, deps);
     setStaffPicture(file, { dimension: 'detail', value: 'concise', basis: 'staff_set' }, deps);
     const text =
@@ -589,176 +657,36 @@ describe('assertion-scoped evidence validation', () => {
       recordCustomerPicture(
         file,
         [
-          statement(turn.id, 'property', 'own_home', 'Actually this is my own home, not a rental.'),
-          statement(
-            turn.id,
-            'detail',
-            'detailed',
-            'Please give me a detailed breakdown instead of keeping it short.',
-          ),
+          statement(turn.id, 'property', 'own_home', 'my own home'),
+          statement(turn.id, 'detail', 'detailed', 'detailed breakdown'),
+        ],
+        deps,
+      ),
+    ).toEqual(['picture review: property', 'picture review: detail']);
+    expect(fact(file, 'property')).toMatchObject({
+      value: 'landlord',
+      basis: 'staff_set',
+      status: 'confirmed',
+    });
+    expect(fact(file, 'detail')).toMatchObject({ value: 'concise', basis: 'staff_set', status: 'confirmed' });
+    expect(customerPictureAccess(file)?.picture?.history).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ dimension: 'property', value: 'own_home', status: 'supported' }),
+        expect.objectContaining({ dimension: 'detail', value: 'detailed', status: 'supported' }),
+      ]),
+    );
+    const clean = customerSays(file, 'This is my own home. Please give me a detailed breakdown.', {}, deps);
+    expect(
+      recordCustomerPicture(
+        file,
+        [
+          statement(clean.id, 'property', 'own_home', 'my own home'),
+          statement(clean.id, 'detail', 'detailed', 'detailed breakdown'),
         ],
         deps,
       ),
     ).toEqual(['picture dispute: property']);
-    expect(fact(file, 'property')).toMatchObject({
-      value: 'landlord',
-      basis: 'staff_set',
-      status: 'disputed',
-    });
-    expect(fact(file, 'detail')).toMatchObject({ value: 'detailed', basis: 'said', status: 'confirmed' });
+    expect(fact(file, 'property')).toMatchObject({ value: 'landlord', status: 'disputed' });
     expect(presentationOf(file).detail).toBe('detailed');
-    expect(customerPictureAccess(file)?.picture?.evidence).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ turnId: turn.id, quote: 'Actually this is my own home, not a rental.' }),
-      ]),
-    );
   });
-});
-
-describe('independent assertions and withdrawals', () => {
-  const independent = [
-    [
-      'detail',
-      'detailed',
-      'Please give me a detailed breakdown, I cannot send a video',
-      'detailed breakdown',
-    ],
-    [
-      'detail',
-      'detailed',
-      'Please give me a detailed breakdown and I cannot send a video',
-      'detailed breakdown',
-    ],
-    [
-      'detail',
-      'detailed',
-      'Please give me a detailed breakdown and cannot send a video',
-      'detailed breakdown',
-    ],
-    ['communication', 'call_requested', 'Please call me, the door is not a fire door', 'Please call me'],
-    ['communication', 'call_requested', 'Please call me and the door is not a fire door', 'Please call me'],
-    ['communication', 'text_only', 'Please text only, I cannot send a video', 'Please text only'],
-    ['communication', 'text_only', 'Please text only and I cannot send a video', 'Please text only'],
-    ['payer', 'same', 'I will pay, please do not call', 'I will pay'],
-    ['payer', 'same', 'I will pay and please do not call', 'I will pay'],
-    ['property', 'own_home', 'This is my own home, I cannot send a video', 'my own home'],
-    ['property', 'own_home', 'This is my own home and I cannot send a video', 'my own home'],
-    [
-      'detail',
-      'detailed',
-      'I cannot send a video, please give me a detailed breakdown',
-      'detailed breakdown',
-    ],
-    [
-      'detail',
-      'detailed',
-      'I cannot send a video but please give me a detailed breakdown',
-      'detailed breakdown',
-    ],
-  ] as const;
-
-  it.each(independent)('keeps independent affirmative %s evidence in %s', (dimension, value, text, quote) => {
-    const { file, turn } = openConversation({ text }, deps);
-    expect(recordCustomerPicture(file, [statement(turn.id, dimension, value, quote)], deps)).toEqual([]);
-    expect(fact(file, dimension)).toMatchObject({ value, status: 'confirmed' });
-    const later = customerSays(file, text, {}, deps);
-    const version = pictureOf(file).version;
-    expect(
-      recordCustomerPicture(
-        file,
-        [{ ...statement(later.id, dimension, value, text), operation: 'retract' }],
-        deps,
-      ),
-    ).toHaveLength(1);
-    expect(pictureOf(file).version).toBe(version);
-    expect(fact(file, dimension)).toMatchObject({ value, status: 'confirmed' });
-  });
-
-  it.each(independent)('keeps independent agreed %s evidence in %s', (dimension, value, suggestion) => {
-    const { file, turn } = openConversation(
-      { kind: 'call_transcript', channel: 'call', text: `Ben: ${suggestion}\nCustomer: Yes please.` },
-      deps,
-    );
-    expect(recordCustomerPicture(file, [statement(turn.id, dimension, value, 'Yes please.')], deps)).toEqual(
-      [],
-    );
-    expect(fact(file, dimension)).toMatchObject({ value, status: 'confirmed' });
-    const later = customerSays(
-      file,
-      `Ben: ${suggestion}\nCustomer: Yes please.`,
-      { kind: 'call_transcript', channel: 'call' },
-      deps,
-    );
-    expect(
-      recordCustomerPicture(
-        file,
-        [{ ...statement(later.id, dimension, value, 'Yes please.'), operation: 'retract' }],
-        deps,
-      ),
-    ).toHaveLength(1);
-    expect(fact(file, dimension)).toMatchObject({ value, status: 'confirmed' });
-  });
-
-  it.each(['direct', 'agreed'] as const)(
-    'supersedes staff concise through %s evidence without a false withdrawal',
-    (mode) => {
-      const { file } = openConversation({ text: 'Please quote the repair.' }, deps);
-      setStaffPicture(file, { dimension: 'detail', value: 'concise', basis: 'staff_set' }, deps);
-      const assertion = 'Please give me a detailed breakdown, I cannot send a video';
-      const turn = customerSays(
-        file,
-        mode === 'direct' ? assertion : `Ben: ${assertion}\nCustomer: Yes please.`,
-        mode === 'direct' ? {} : { kind: 'call_transcript', channel: 'call' },
-        deps,
-      );
-      const quote = mode === 'direct' ? 'detailed breakdown' : 'Yes please.';
-      expect(recordCustomerPicture(file, [statement(turn.id, 'detail', 'detailed', quote)], deps)).toEqual(
-        [],
-      );
-      expect(presentationOf(file).detail).toBe('detailed');
-      const withdrawal = customerSays(
-        file,
-        mode === 'direct'
-          ? "Don't give me a detailed breakdown, I can send a video"
-          : "Ben: Don't give me a detailed breakdown, I can send a video\nCustomer: Yes please.",
-        mode === 'direct' ? {} : { kind: 'call_transcript', channel: 'call' },
-        deps,
-      );
-      const withdrawalQuote = mode === 'direct' ? "Don't give me a detailed breakdown" : 'Yes please.';
-      expect(
-        recordCustomerPicture(
-          file,
-          [{ ...statement(withdrawal.id, 'detail', 'detailed', withdrawalQuote), operation: 'retract' }],
-          deps,
-        ),
-      ).toEqual([]);
-      expect(fact(file, 'detail')).toMatchObject({ value: null, status: 'unknown' });
-      expect(presentationOf(file).detail).toBe('standard');
-    },
-  );
-});
-
-it('recognizes a denial attached after the supported assertion', () => {
-  const { file, turn } = openConversation(
-    { text: 'A detailed breakdown is not needed, I can send a video' },
-    deps,
-  );
-  expect(
-    recordCustomerPicture(file, [statement(turn.id, 'detail', 'detailed', 'detailed breakdown')], deps),
-  ).toHaveLength(1);
-  setStaffPicture(file, { dimension: 'detail', value: 'detailed', basis: 'staff_set' }, deps);
-  const later = customerSays(file, 'A detailed breakdown is not needed, I can send a video', {}, deps);
-  expect(
-    recordCustomerPicture(
-      file,
-      [
-        {
-          ...statement(later.id, 'detail', 'detailed', 'A detailed breakdown is not needed'),
-          operation: 'retract',
-        },
-      ],
-      deps,
-    ),
-  ).toEqual([]);
-  expect(fact(file, 'detail').status).toBe('unknown');
 });

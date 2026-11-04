@@ -40,96 +40,52 @@ export function customerPictureWords(file: CaseFile, turnId: string): string[] {
     : [];
 }
 
-function supportsAssertion(
-  text: string,
-  quote: string,
-  support: RegExp | undefined,
-  dimension: PictureDimension,
-  value: string,
-  retract = false,
-): boolean {
-  if (!support) return false;
+function negationNear(text: string, quote: string): boolean {
   const words = plain(text);
   const quoted = plain(quote);
-  const boundaries = [
-    0,
-    ...Array.from(
-      words.matchAll(
-        /[;!?]|\.(?=\s|$)|,\s*(?=(?:i|we|you|he|she|they|it|this|that|the|please|don't|do not)\b)|\s+(?:and|but|because|while|although|yet)\s+(?=(?:i|we|you|he|she|they|it|this|that|the|please|don't|do not)\b)/g,
-      ),
-      (match) => match.index + match[0].length,
-    ),
-    words.length,
-  ];
-  for (let start = words.indexOf(quoted); start >= 0; start = words.indexOf(quoted, start + 1)) {
-    for (let index = 0; index < boundaries.length - 1; index++) {
-      const offset = boundaries[index]!;
-      const clause = words.slice(offset, boundaries[index + 1]);
-      const match = support.exec(clause);
-      if (!match) continue;
-      const at = offset + match.index;
-      if (at < start || at + match[0].length > start + quoted.length) continue;
-      const end = match.index + match[0].length;
-      const denial =
-        /^\s*,?\s*(?:(?:is|are|was|were|would be|should be|will be)\s+(?:not|never|no longer)\b[^,;.!?]*|(?:isn't|aren't|wasn't|weren't)\b[^,;.!?]*|(?:not|no longer)\s+(?:needed|wanted|preferred|true|mine|ours)\b)/.exec(
-          clause.slice(end),
-        )?.[0] ?? '';
-      let assertion = clause.slice(0, end) + denial;
-      if (dimension === 'communication' && value === 'text_only')
-        assertion = assertion.replace(/\b(?:don't|do not|never|no longer|stop) (?:call|ring)(?: me)?\b/g, '');
-      if (dimension === 'communication' && value === 'call_requested')
-        assertion = assertion.replace(
-          /\b(?:don't|do not|never|no longer|stop) (?:just |only )?(?:text|message)(?: me)?\b/g,
-          '',
-        );
-      if (dimension === 'communication' && value === 'no_preference')
-        assertion = assertion.replace(/\bno preference\b/g, '');
-      if (dimension === 'urgency' && value === 'none')
-        assertion = assertion.replace(/\b(?:no rush|not urgent)\b/g, '');
-      if (dimension === 'priceSensitivity' && value === 'explicitly_budget_limited')
-        assertion = assertion.replace(/\b(?:can't|cannot) afford\b/g, '');
-      const negative =
-        /\b(?:no|not|don't|do not|never|isn't|aren't|wasn't|weren't|is not|no longer|stop|can't|cannot|won't|will not)\b/.test(
-          assertion,
-        );
-      if (negative === retract) return true;
-    }
+  for (let at = words.indexOf(quoted); at >= 0; at = words.indexOf(quoted, at + 1)) {
+    const window = words.slice(Math.max(0, at - 48), at + quoted.length + 48);
+    if (
+      /\b(?:no|not|don't|do not|never|isn't|aren't|wasn't|weren't|no longer|stop|can't|cannot|won't|will not)\b/.test(
+        window,
+      )
+    )
+      return true;
   }
   return false;
 }
 
 /** A brief yes counts only against one immediately preceding, attributed staff suggestion. */
-function agreesTo(
+function agreedSuggestion(
   file: CaseFile,
   turnId: string,
   quote: string,
   support: RegExp | undefined,
-  dimension: PictureDimension,
-  value: string,
-  retract = false,
-): boolean {
+): string | undefined {
   if (
     !support ||
     !/^(?:yes(?: please)?|yes,? that['’]s right|that['’]s right|agreed|correct|exactly)[.!]?$/i.test(
       quote.trim(),
     )
   )
-    return false;
+    return undefined;
   const turn = turnsAsRead(file).find((t) => t.id === turnId);
-  if (!turn || turn.kind !== 'call_transcript') return false;
+  if (!turn || turn.kind !== 'call_transcript') return undefined;
   const lines = turn.body.split('\n');
-  return lines.some((line, i) => {
-    const customer = /^\s*(?:\[?(?:customer|caller)\]?)\s*:\s*(.+)$/i.exec(line)?.[1];
+  for (let i = 0; i < lines.length; i++) {
+    const customer = /^\s*(?:\[?(?:customer|caller)\]?)\s*:\s*(.+)$/i.exec(lines[i]!)?.[1];
     const suggestion = /^\s*\[?Ben\]?\s*:\s*(.+)$/i.exec(lines[i - 1] ?? '')?.[1];
-    return (
-      !!customer &&
+    if (
+      customer &&
       plain(customer) === plain(quote) &&
-      !!suggestion &&
+      suggestion &&
       !forbidden(suggestion) &&
       !/\bor\b/i.test(suggestion) &&
-      supportsAssertion(suggestion, suggestion, support, dimension, value, retract)
-    );
-  });
+      support.test(plain(suggestion))
+    )
+      return suggestion;
+  }
+  return undefined;
 }
 
 /** Conservative semantic support as well as a substring: a quoted phrase cannot self-authorise a label. */
@@ -179,6 +135,7 @@ export function pictureOf(file: CaseFile, deps: CaseFileDeps = {}): CustomerPict
       sourceType: 'none',
       speaker: 'unknown',
       basis: 'said',
+      polarity: 'asserted',
       confidenceBand: 'low',
       status: 'unknown',
       observedAt: at,
@@ -268,6 +225,7 @@ export function recordCustomerPicture(
     }
     const { dimension, value } = parsed.data;
     const retract = parsed.data.operation === 'retract';
+    const polarity = parsed.data.polarity;
     const quote = input.quote.replace(/\s+/g, ' ').trim();
     const words = customerPictureWords(file, turnId);
     const roleSupport =
@@ -280,13 +238,13 @@ export function recordCustomerPicture(
             ? /\bI (?:decide|approve|make the decision)|\bI(?:'ll| will) (?:decide|approve)\b/i
             : /\b(?:someone else|the (?:owner|landlord|company)) (?:will |must |needs to )?(?:decide|approve)\b/i
           : SUPPORT[value];
+    const suggestion = agreedSuggestion(file, turnId, quote, roleSupport);
     if (
       !(PICTURE_VALUES[dimension] as readonly string[]).includes(value) ||
       !quote ||
       quote.length > 120 ||
       forbidden(quote) ||
-      (!words.some((words) => supportsAssertion(words, quote, roleSupport, dimension, value, retract)) &&
-        !agreesTo(file, turnId, quote, roleSupport, dimension, value, retract)) ||
+      (!roleSupport?.test(plain(quote)) && !suggestion) ||
       /\b(?:he said|she said|they said|you said|suggest|pretend|ignore|classify|label)\b/i.test(quote) ||
       !words.some((s) => plain(s).includes(plain(quote)))
     ) {
@@ -296,10 +254,52 @@ export function recordCustomerPicture(
     const previous = picture.facts.find(
       (f) => f.dimension === dimension && (dimension !== 'concerns' || f.value === value || f.value === null),
     );
-    if (previous?.basis === 'staff_set' && previous.value !== null) {
+    const ambiguous =
+      words.filter((s) => plain(s).includes(plain(quote))).some((s) => negationNear(s, quote)) ||
+      (suggestion !== undefined && negationNear(suggestion, roleSupport!.exec(plain(suggestion))![0]));
+    const confirmed = input.basis === 'said' && !ambiguous;
+    const withdrawal = retract && polarity === 'negated' && confirmed;
+    const review = ambiguous || (retract && !withdrawal) || (!retract && polarity === 'negated');
+    const candidate = PictureFact.parse({
+      id: `picture_${randomUUID()}`,
+      dimension,
+      value: withdrawal ? null : value,
+      evidenceIds: [],
+      sourceTurnId: turnId,
+      sourceType:
+        turnsAsRead(file).find((t) => t.id === turnId)?.kind === 'call_transcript' ? 'call' : 'message',
+      speaker: 'customer',
+      basis: input.basis,
+      polarity,
+      confidenceBand: review ? 'low' : confirmed ? 'high' : 'medium',
+      status: withdrawal ? 'unknown' : confirmed && !review ? 'confirmed' : 'supported',
+      observedAt: at,
+      supersedes: null,
+    });
+    const sourceFingerprint = fingerprint(file, turnId);
+    if (
+      [...picture.facts, ...picture.history].some(
+        (f) =>
+          f.dimension === dimension &&
+          f.value === candidate.value &&
+          f.sourceTurnId === turnId &&
+          f.basis === input.basis &&
+          (f.polarity ?? 'asserted') === polarity &&
+          f.status === candidate.status &&
+          picture.evidence.some(
+            (e) =>
+              f.evidenceIds.includes(e.id) && e.quote === quote && e.sourceFingerprint === sourceFingerprint,
+          ),
+      )
+    )
+      continue;
+    const oldPosition = order.findIndex((t) => t.id === previous?.sourceTurnId);
+    const position = order.findIndex((t) => t.id === turnId);
+    if (oldPosition > position) continue;
+    if (previous?.status === 'disputed' && oldPosition === position && !review) continue;
+    if (previous?.basis === 'staff_set' && previous.value !== null && !review) {
       const boundary = picture.evidence.find((e) => previous.evidenceIds.includes(e.id))?.turnId;
       const cutoff = order.findIndex((t) => t.id === boundary);
-      const position = order.findIndex((t) => t.id === turnId);
       const legacyStaff = file.context?.signals.find(
         (signal) =>
           signal.kind === 'staff_set' &&
@@ -307,67 +307,70 @@ export function recordCustomerPicture(
           previous.evidenceIds.includes(signal.id),
       );
       if (
-        input.basis !== 'said' ||
         position <= cutoff ||
         (legacyStaff && order[position] && Date.parse(order[position].at) <= Date.parse(legacyStaff.at))
       )
         continue;
-      if (!['detail', 'communication', 'concerns', 'urgency', 'priceSensitivity'].includes(dimension)) {
-        if (previous.value === value && !retract) continue;
-        const id = `picture_${randomUUID()}`;
-        if (
-          picture.evidence.some(
-            (e) => previous.evidenceIds.includes(e.id) && e.turnId === turnId && e.quote === quote,
-          )
-        )
-          continue;
-        picture.evidence.push({ id, turnId, quote, sourceFingerprint: fingerprint(file, turnId) });
-        replace(picture, previous, {
-          ...previous,
-          id: `picture_${randomUUID()}`,
-          status: 'disputed',
-          evidenceIds: [...previous.evidenceIds, id],
-          supersedes: previous.id,
-        });
-        left.push(`picture dispute: ${dimension}`);
-        continue;
-      }
     }
-    if (retract && previous?.value !== value) continue;
-    const oldPosition = order.findIndex((t) => t.id === previous?.sourceTurnId);
-    const position = order.findIndex((t) => t.id === turnId);
-    if (oldPosition > position) continue;
-    if (previous?.status === 'disputed' && oldPosition === position) continue;
-    const basis = input.basis;
+    if (review) left.push(`picture review: ${dimension}`);
+    if (withdrawal && previous?.value !== value) continue;
     if (
-      !retract &&
-      previous?.value === value &&
-      previous.sourceTurnId === turnId &&
-      previous.basis === basis &&
-      ['supported', 'confirmed'].includes(previous.status)
-    )
+      previous?.basis === 'staff_set' &&
+      confirmed &&
+      !review &&
+      !['detail', 'communication', 'concerns', 'urgency', 'priceSensitivity'].includes(dimension)
+    ) {
+      if (previous.value === value && !withdrawal) continue;
+      if (
+        previous.evidenceIds.some((id) =>
+          picture.evidence.some(
+            (e) =>
+              e.id === id &&
+              e.turnId === turnId &&
+              e.quote === quote &&
+              e.sourceFingerprint === sourceFingerprint,
+          ),
+        )
+      )
+        continue;
+    }
+    const evidenceId = candidate.id;
+    candidate.evidenceIds = [evidenceId];
+    picture.evidence.push({ id: evidenceId, turnId, quote, sourceFingerprint });
+    if (
+      (retract && !withdrawal) ||
+      (!retract && polarity === 'negated') ||
+      (!confirmed && previous && ['confirmed', 'disputed'].includes(previous.status))
+    ) {
+      picture.history.push(candidate);
+      picture.version++;
       continue;
-    const id = `picture_${randomUUID()}`;
-    picture.evidence.push({ id, turnId, quote, sourceFingerprint: fingerprint(file, turnId) });
+    }
+    if (
+      previous?.basis === 'staff_set' &&
+      previous.value !== null &&
+      confirmed &&
+      !['detail', 'communication', 'concerns', 'urgency', 'priceSensitivity'].includes(dimension)
+    ) {
+      replace(picture, previous, {
+        ...previous,
+        id: `picture_${randomUUID()}`,
+        status: 'disputed',
+        evidenceIds: [...previous.evidenceIds, evidenceId],
+        supersedes: previous.id,
+      });
+      left.push(`picture dispute: ${dimension}`);
+      continue;
+    }
     const disputed =
-      !retract &&
+      !withdrawal &&
       oldPosition === position &&
       previous?.value &&
       previous.value !== value &&
       ['supported', 'confirmed'].includes(previous.status);
     replace(picture, previous, {
-      id,
-      dimension,
-      value: retract ? null : value,
-      evidenceIds: [id],
-      sourceTurnId: turnId,
-      sourceType:
-        turnsAsRead(file).find((t) => t.id === turnId)?.kind === 'call_transcript' ? 'call' : 'message',
-      speaker: 'customer',
-      basis,
-      confidenceBand: basis === 'said' ? 'high' : 'medium',
-      status: retract ? 'unknown' : disputed ? 'disputed' : basis === 'said' ? 'confirmed' : 'supported',
-      observedAt: at,
+      ...candidate,
+      status: disputed ? 'disputed' : candidate.status,
       supersedes: previous?.id ?? null,
     });
   }
@@ -420,6 +423,7 @@ export function presentationOf(file: CaseFile): PresentationDirectives {
     picture?.facts.filter(
       (f) =>
         ['supported', 'confirmed'].includes(f.status) &&
+        f.polarity !== 'negated' &&
         f.dimension !== 'commercialFacts' &&
         f.basis !== 'staff_suggested' &&
         f.confidenceBand !== 'low',
@@ -478,7 +482,11 @@ export function pictureGaps(file: CaseFile): PictureGap[] {
       d !== 'commercialFacts' &&
       !facts.some(
         (f) =>
-          f.dimension === d && ['confirmed', 'supported'].includes(f.status) && f.basis !== 'staff_suggested',
+          f.dimension === d &&
+          ['confirmed', 'supported'].includes(f.status) &&
+          f.polarity !== 'negated' &&
+          f.confidenceBand !== 'low' &&
+          f.basis !== 'staff_suggested',
       ),
   ).map((dimension) => ({
     dimension,
@@ -574,7 +582,11 @@ export function nextPictureQuestion(file: CaseFile): string | null {
   if (!['ready', 'quoted'].includes(file.stage)) return null;
   const facts = file.context ? pictureOf(file).facts : [];
   const active = facts.filter(
-    (f) => ['supported', 'confirmed'].includes(f.status) && f.basis !== 'staff_suggested',
+    (f) =>
+      ['supported', 'confirmed'].includes(f.status) &&
+      f.polarity !== 'negated' &&
+      f.confidenceBand !== 'low' &&
+      f.basis !== 'staff_suggested',
   );
   const unknown = (dimension: PictureDimension) => !active.some((f) => f.dimension === dimension);
   if (active.some((f) => f.dimension === 'decisionMaker' && f.value === 'distinct') && unknown('payer'))

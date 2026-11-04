@@ -555,7 +555,8 @@ async function leadTurn(
           );
           for (const why of recordCustomerPicture(file, proposals, hooks.fileDeps)) {
             hooks.log(why);
-            if (why.startsWith('picture dispute:')) await hooks.card?.(why);
+            if (why.startsWith('picture dispute:') || why.startsWith('picture review:'))
+              await hooks.card?.(why);
           }
           readCaseContext(file, hooks.fileDeps);
           const presentation = recordPresentation(
