@@ -14,6 +14,7 @@
  */
 import {
   QUOTE_CHECKOUT_REFUSALS,
+  type QuoteCheckoutRequest,
   type QuotePageVariation,
   type QuotePageView,
   type ServiceOption,
@@ -110,6 +111,11 @@ export interface ExpressPageProps {
   pace?: typeof EXPRESS_PACE;
 }
 
+type WalletSelection = Pick<VisitOption, 'choice' | 'due' | 'rows'> & {
+  request: QuoteCheckoutRequest;
+  when: string;
+};
+
 export function ExpressPage({
   view,
   quote,
@@ -134,9 +140,8 @@ export function ExpressPage({
   const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
   const [toast, setToast] = useState(false);
   const [nudge, setNudge] = useState(false);
-  /** The visit picked inside the wallet sheet, until the sheet is approved or closed. */
-  const sheetOption = useRef<VisitOption | null>(null);
-  const sheetOptions = useRef<VisitOption[]>([]);
+  const sheetOption = useRef<WalletSelection | null>(null);
+  const sheetOptions = useRef<(VisitOption & WalletSelection)[]>([]);
   /** What the customer had chosen when the wallet took the payment. */
   const paidFor = useRef<PaidFor | null>(null);
 
@@ -309,13 +314,28 @@ export function ExpressPage({
     onReady: setWalletKind,
     onClick: (kind) => {
       track({ name: 'book_tapped' });
-      if (!state.ready || !due) {
+      if (sheetOption.current) {
+        const selected = sheetOption.current;
+        return {
+          lineItems: walletLineItems(selected.rows, selected.due, selected.request.paymentOption),
+          ...(wallet?.visitDays ? { visitDays: sheetOptions.current } : {}),
+        };
+      }
+      if (!state.ready || !due || !state.request) {
         openPanel();
         return null;
       }
       setProblem(null);
       setOpen(false);
-      sheetOption.current = null;
+      sheetOption.current = structuredClone({
+        request: state.request,
+        choice,
+        due,
+        rows: state.rows,
+        when: choiceLong(choice, who),
+      });
+      sheetOptions.current = [];
+      paidFor.current = null;
       track({ name: 'wallet_shown', wallet: kind });
       const lineItems = walletLineItems(state.rows, due, state.paymentOption);
       if (!wallet?.visitDays) return { lineItems };
@@ -327,41 +347,45 @@ export function ExpressPage({
         paymentOption: state.paymentOption,
         handymanName: who,
         rowsFor: (c, tier) => rowsAtTier(state.parts, c, tier),
+      }).flatMap((option) => {
+        const request = checkoutRequestFor(option.choice, tiers, state.extras);
+        return request ? [structuredClone({ ...option, request, when: choiceLong(option.choice, who) })] : [];
       });
       return { lineItems, visitDays: sheetOptions.current };
     },
     onVisitDayChange: (id) => {
       const option = sheetOptions.current.find((o) => o.id === id);
-      if (!option) return null;
+      if (!sheetOption.current || !option) return null;
       sheetOption.current = option;
       track({ name: 'wallet_day_changed' });
       track({ name: 'day_changed', source: 'wallet' });
       return {
         amountPence: option.due.todayPence,
-        lineItems: walletLineItems(option.rows, option.due, state.paymentOption),
+        lineItems: walletLineItems(option.rows, option.due, option.request.paymentOption),
       };
     },
     onCancel: () => {
       sheetOption.current = null;
+      sheetOptions.current = [];
+      paidFor.current = null;
     },
     onApprove: async () => {
-      const option = sheetOption.current;
-      const booked = option?.choice ?? choice;
-      const expected = option?.due.todayPence ?? due?.todayPence;
-      const request = option ? checkoutRequestFor(option.choice, tiers, state.extras) : state.request;
-      if (!request || expected === undefined) return { kind: 'unhandled' };
+      const selected = sheetOption.current;
+      if (!selected) return { kind: 'unhandled' };
       try {
-        const started = await client.checkoutWallet!(request);
+        const started = await client.checkoutWallet!(selected.request);
         // The payment is for what the sheet showed, or it is not confirmed at all.
-        if (started.amountPence !== expected) {
+        if (started.amountPence !== selected.due.todayPence) {
           await client.cancel().catch(() => undefined);
+          sheetOption.current = null;
+          sheetOptions.current = [];
           setProblem(PRICE_MOVED);
           state.refresh();
           onChanged();
           return { kind: 'refused-and-explained' };
         }
-        if (option) state.choose(option.choice);
-        paidFor.current = { when: choiceLong(booked, who) };
+        state.choose(selected.choice);
+        paidFor.current = { when: selected.when };
         return {
           kind: 'started',
           clientSecret: started.clientSecret,
@@ -374,14 +398,25 @@ export function ExpressPage({
           error.status < 500 &&
           QUOTE_CHECKOUT_REFUSALS.some((code) => code === error.code)
         ) {
+          sheetOption.current = null;
+          sheetOptions.current = [];
           refused(error, COULD_NOT_START);
           return { kind: 'refused-and-explained' };
         }
         return { kind: 'unhandled' };
       }
     },
-    onPaid: () => onWalletPaid(paidFor.current ?? { when: choiceLong(choice, who) }),
+    onPaid: () => {
+      const chosen = paidFor.current ?? { when: sheetOption.current?.when ?? choiceLong(choice, who) };
+      sheetOption.current = null;
+      sheetOptions.current = [];
+      paidFor.current = null;
+      onWalletPaid(chosen);
+    },
     onFailed: (message) => {
+      sheetOption.current = null;
+      sheetOptions.current = [];
+      paidFor.current = null;
       setProblem(message ? `${message} Nothing was taken.` : NOT_TAKEN);
       // The date held for the payment goes back: choosing again holds it afresh.
       void client

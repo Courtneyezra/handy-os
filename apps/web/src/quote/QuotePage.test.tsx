@@ -787,7 +787,7 @@ describe('the customer’s quote', () => {
   it('comes back from paying through the address, and follows the payment the API started', async () => {
     // Through the app the link opens the Express page, whose booked screen waits for the API.
     const harness = renderQuote([OPEN], { app: { search: '?paid=1' } });
-    expect(await screen.findByRole('dialog', { name: 'Confirming your booking' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'No payment received yet' })).toBeInTheDocument();
     expect(harness.opens).toBe(1);
     expect(harness.views).toBe(0);
   });

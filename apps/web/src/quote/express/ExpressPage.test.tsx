@@ -44,6 +44,7 @@ const SLOW = { toastAfterMs: 60_000, toastForMs: 60_000, nudgeAfterMs: 600_000 }
 
 interface Shown {
   api: FakeApi;
+  queries: QueryClient;
   paid: string[];
   gifts: (string | null)[];
   user: ReturnType<typeof userEvent.setup>;
@@ -93,7 +94,7 @@ function show(
       </ClockProvider>
     </QueryClientProvider>,
   );
-  return { api, paid, gifts, user: userEvent.setup() };
+  return { api, queries, paid, gifts, user: userEvent.setup() };
 }
 
 afterEach(() => cleanup());
@@ -670,6 +671,78 @@ describe('one tap to pay (section 9)', () => {
     });
     expect(sheet).not.toBeNull();
     expect(screen.queryByRole('heading', { name: 'When suits you?' })).toBeNull();
+  });
+
+  it.each([false, true])(
+    'approves the wallet snapshot after the default day moves, in-sheet choice: %s',
+    async (alternative) => {
+      const wallet = fakeWallet('apple');
+      const page = expressView({ welcomeGift: undefined }, { wallet: { visitDays: true } });
+      const { api, queries } = show(page, { wallet });
+      await ready('£54');
+      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      act(() => {
+        wallet.handlers!.onClick('apple');
+      });
+      api.page = expressView({
+        ...page,
+        quote: {
+          ...page.quote!,
+          dateTiers: page.quote!.dateTiers.map((tier) => ({
+            ...tier,
+            days: tier.days.filter((day) => day.day !== '2026-10-14'),
+          })),
+        },
+      });
+      await act(async () => {
+        await queries.refetchQueries({ queryKey: ['quote'] });
+      });
+      await waitFor(() => expect(within(bar()).getByText('Fri 16')).toBeInTheDocument());
+      if (alternative)
+        act(() => {
+          wallet.handlers!.onVisitDayChange('nearby:2026-10-20');
+        });
+      await act(async () => {
+        await wallet.handlers!.onApprove(undefined);
+      });
+      expect(api.walletCheckouts).toEqual([
+        {
+          paymentOption: 'deposit_then_balance',
+          tier: 'flex',
+          days: [alternative ? '2026-10-20' : '2026-10-14'],
+        },
+      ]);
+    },
+  );
+
+  it.each([false, true])('keeps sheet payment until cancellation, cancelled: %s', async (cancelled) => {
+    const wallet = fakeWallet('apple');
+    const { api, user } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    act(() => {
+      wallet.handlers!.onClick('apple');
+    });
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('radio', { name: /in full/ }));
+    expect(today()).toBe('£175');
+    expect(wallet.amounts.at(-1) ?? wallet.starts.at(-1)!.amountPence).toBe(5400);
+    if (cancelled) {
+      act(() => wallet.handlers!.onCancel());
+      expect(wallet.amounts.at(-1)).toBe(17500);
+      act(() => {
+        wallet.handlers!.onClick('apple');
+      });
+    }
+    await act(async () => {
+      await wallet.handlers!.onApprove(undefined);
+    });
+    expect(api.walletCheckouts[0]).toEqual({
+      paymentOption: cancelled ? 'pay_in_full' : 'deposit_then_balance',
+      tier: 'flex',
+      days: ['2026-10-14'],
+    });
+    expect(api.cancels).toBe(0);
   });
 
   it('holds the date and confirms the payment for exactly what the sheet showed', async () => {
