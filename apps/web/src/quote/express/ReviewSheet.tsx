@@ -39,6 +39,7 @@ export function ReviewSheet({
   busy,
   problem,
   onPay,
+  onPayOption,
   onChange,
   onClose,
 }: {
@@ -52,6 +53,7 @@ export function ReviewSheet({
   problem: string | null;
   /** Pay by card: hold the date and go to the provider's page. */
   onPay: () => void;
+  onPayOption: ExpressChoice['setPaymentOption'];
   /** Back to the days and options. */
   onChange: () => void;
   onClose: () => void;
@@ -161,7 +163,7 @@ export function ReviewSheet({
               deposit={state.depositPrice}
               full={state.fullPrice}
               paymentOption={state.paymentOption}
-              onPayOption={state.setPaymentOption}
+              onPayOption={onPayOption}
             />
           </div>
 

@@ -172,7 +172,15 @@ export function calendarDays(tiers: readonly Tier[], dates: readonly PlainDay[])
       day,
       nearby: isNearby,
       standard: exact ? { slots: exact.slots, bandPence } : null,
-      pricePence: isNearby ? flex!.totalPence : exact && pick ? pick.totalPence + bandPence : null,
+      pricePence: isNearby
+        ? flex!.totalPence
+        : exact && pick
+          ? 'totalPence' in exact && exact.totalPence !== undefined
+            ? exact.totalPence
+            : bandPence
+              ? null
+              : pick.totalPence
+          : null,
     };
   });
 }
@@ -287,7 +295,7 @@ export interface PriceRow {
 export interface PriceParts {
   /** The jobs the customer keeps, at the prices on their lines. */
   jobs: { count: number; pence: number };
-  options: { label: string; pence: number }[];
+  options: { label: string; pence: number; option?: ServiceOption }[];
   /** What the tier takes off, what Priority adds, and what the day's route band adds. */
   discountPence: number;
   premiumPence: number;

@@ -1654,7 +1654,8 @@
   .ex-scrim,
   .ex-sheet,
   .ex-sheet-body,
-  .ex-booked-tick {
+  .ex-booked-tick,
+  .ex-booked-tick[data-waiting='true'] {
     animation: none;
   }
   .ex-gift-sweep {

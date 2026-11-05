@@ -261,7 +261,7 @@ export function useExpressChoice({
   const premiumPence = exact ? (priceTier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
   const routeBandPence = banded ? (dayPrice.data?.routeBandPence ?? dayBand?.pence ?? 0) : 0;
 
-  const optionPrices = choicePrice.data?.serviceOptions;
+  const optionPrices = priced?.serviceOptions;
   const jobLines = keptLines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined);
   const parts: PriceParts = {
     jobs: { count: jobLines.length, pence: jobLines.reduce((sum, line) => sum + line.pricePence, 0) },
@@ -270,6 +270,7 @@ export function useExpressChoice({
           .filter((line) => line.serviceOption)
           .map((line) => ({ label: line.description, pence: line.pricePence }))
       : adding.map((option) => ({
+          option,
           label: offeredOptions.find((o) => o.option === option)?.label ?? option,
           pence: optionPrices?.find((p) => p.option === option)?.pricePence ?? 0,
         })),

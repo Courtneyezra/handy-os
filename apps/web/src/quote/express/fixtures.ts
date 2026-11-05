@@ -98,6 +98,7 @@ export const EXPRESS_VIEW = QuotePageView.parse({
             slots: ['am', 'pm'],
             reason: null,
             band: { kind: 'new_day', pence: 2_000, label: '+£20' },
+            totalPence: 21_900,
           },
         ],
       }),
@@ -244,9 +245,12 @@ export function priceOf(view: View, request: QuoteChoicePriceRequest): QuoteChoi
       ...t,
       totalPence,
       depositPence,
+      serviceOptions: (request.options ?? []).map((option) => ({ option, pricePence: OPTION_PENCE[option] })),
       payInFull: { duePence: totalPence - 500, discountPence: 500 },
       // A gift takes diary time: the first Flex day no longer fits.
-      days: request.gift && t.tier === 'flex' ? t.days.filter((d) => d.day !== '2026-10-16') : t.days,
+      days: (request.gift && t.tier === 'flex' ? t.days.filter((d) => d.day !== '2026-10-16') : t.days).map(
+        (day) => ({ ...day, totalPence: totalPence + (day.band?.pence ?? 0) }),
+      ),
     };
   };
   const dateTiers = quote.dateTiers.map(at);

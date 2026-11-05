@@ -1543,6 +1543,7 @@ export const QuoteDateTier = z.object({
   payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   /** The deposit at this tier with every line in it. */
   depositPence: pence,
+  serviceOptions: z.array(z.object({ option: z.enum(SERVICE_OPTIONS), pricePence: pence })).optional(),
   /**
    * The days on offer, soonest first, with their parts and the reason the day suits the handyman's
    * route. On Pick a Day with route bands, each day's band: what choosing it adds, shown on the day.
@@ -1552,6 +1553,7 @@ export const QuoteDateTier = z.object({
       day,
       slots: z.array(slot).min(1),
       reason: z.string().nullable(),
+      totalPence: pence.optional(),
       band: z.object({ kind: z.enum(ROUTE_BAND_KINDS), pence, label: z.string() }).optional(),
     }),
   ),

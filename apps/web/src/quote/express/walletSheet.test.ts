@@ -78,6 +78,34 @@ describe('the visits the wallet sheet offers', () => {
     expect(full.due).toEqual({ totalPence: 17_100, todayPence: 16_600, balancePence: 0 });
   });
 
+  it('uses each tier’s server-priced percentage option in its rows', () => {
+    const parts = {
+      ...PARTS,
+      options: [{ option: 'arrival_window' as const, label: 'Arrival window', pence: 4080 }],
+    };
+    const tiers = TIERS.map((tier) => ({
+      ...tier,
+      serviceOptions: [
+        { option: 'arrival_window' as const, pricePence: tier.tier === 'relax' ? 4026 : 4080 },
+      ],
+    }));
+    const visits = walletVisitOptions({
+      choice: NEARBY,
+      due: DUE,
+      rows: priceRows(parts, NEARBY),
+      tiers,
+      paymentOption: 'deposit_then_balance',
+      handymanName: 'Alex',
+      rowsFor: (choice, tier) => rowsAtTier(parts, choice, tier),
+    });
+    for (const visit of visits.slice(1)) {
+      const tier = tiers.find((tier) => tier.tier === (visit.choice.kind === 'relax' ? 'relax' : 'flex'))!;
+      expect(visit.rows.find((row) => row.label === 'Arrival window')!.pence).toBe(
+        tier.serviceOptions[0]!.pricePence,
+      );
+    }
+  });
+
   it('offers the other part of an exact day, and never a day with a route band', () => {
     const morning = options({ kind: 'day', day: '2026-10-12', slot: 'am' });
     expect(morning.map((o) => o.id)).toContain('day:2026-10-12:pm');

@@ -262,6 +262,16 @@ describe('the sticky bar and Change', () => {
     expect(screen.queryByRole('heading', { name: 'When suits you?' })).toBeNull();
   });
 
+  it('tracks payment changes made in the review sheet', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.click(screen.getByRole('radio', { name: /in full/ }));
+    expect(api.interactions.filter((event) => event.name === 'pay_option')).toEqual([
+      { name: 'pay_option', option: 'full' },
+    ]);
+  });
+
   it('grows into every other choice, each at the API’s price, and Book names the amount', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();
@@ -307,6 +317,38 @@ describe('the sticky bar and Change', () => {
       tier: 'flex',
       days: ['2026-10-14', '2026-10-16', '2026-10-20'],
     });
+  });
+
+  it('shows the server’s exact banded total and option amount in the calendar and review', async () => {
+    const api = fakeApi(NO_GIFT);
+    const price = api.client.price!;
+    api.client.price = async (request) => {
+      const answer = await price(request);
+      if (!(request.options ?? []).includes('arrival_window')) return answer;
+      const banded = request.day === '2026-10-19';
+      return {
+        ...answer,
+        totalPence: banded ? 26320 : answer.totalPence,
+        serviceOptions: [{ option: 'arrival_window', pricePence: banded ? 4320 : 4200 }],
+        dateTiers: answer.dateTiers?.map((tier) => ({
+          ...tier,
+          days: tier.days.map((day) => (day.day === '2026-10-19' ? { ...day, totalPence: 26320 } : day)),
+        })),
+      };
+    };
+    const { user } = show(NO_GIFT, { api });
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
+    await waitFor(() => expect(calDay(/Mon 19 Oct, £263.20/)).toBeEnabled());
+    await user.click(calDay(/Mon 19 Oct/));
+    await waitFor(() => expect(total()).toBe('£263.20'));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(within(sheet).getByRole('region', { name: 'Your price' })).toHaveTextContent(
+      'Guaranteed 2-hour arrival window£43.20',
+    );
   });
 
   it('adds a priced add-on only when it is tapped, at the API’s price for it', async () => {

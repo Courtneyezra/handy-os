@@ -668,6 +668,7 @@ export function ExpressPage({
               busy={pay.isPending}
               problem={shownProblem}
               onPay={payByCard}
+              onPayOption={payOption}
               onChange={() => {
                 setReview(false);
                 openPanel();

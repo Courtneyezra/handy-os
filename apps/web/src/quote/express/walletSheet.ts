@@ -73,7 +73,7 @@ export function walletVisitOptions(input: {
   paymentOption: PaymentOption;
   handymanName: string | null;
   /** The rows of an alternative, given what its tier takes off or adds. */
-  rowsFor: (choice: VisitChoice, tier: Tier) => PriceRow[];
+  rowsFor: (choice: VisitChoice, tier: Tier) => PriceRow[] | null;
 }): VisitOption[] {
   const { choice, due, tiers, paymentOption } = input;
   const who = input.handymanName ?? 'Your handyman';
@@ -108,8 +108,8 @@ export function walletVisitOptions(input: {
   ];
   const add = (id: string, c: VisitChoice, tier: Tier | null) => {
     const d = tier ? dueAt(tier, paymentOption) : null;
-    if (tier && d)
-      options.push({ id, choice: c, due: d, rows: input.rowsFor(c, tier), ...priced(named(c), d) });
+    const rows = tier ? input.rowsFor(c, tier) : null;
+    if (d && rows) options.push({ id, choice: c, due: d, rows, ...priced(named(c), d) });
   };
 
   if (choice.kind === 'day') {
@@ -134,10 +134,22 @@ export function rowsAtTier(
   base: Parameters<typeof priceRows>[0],
   choice: VisitChoice,
   tier: Tier,
-): PriceRow[] {
+): PriceRow[] | null {
+  if (
+    base.options.some(
+      (item) => item.option && !tier.serviceOptions?.some((price) => price.option === item.option),
+    )
+  )
+    return null;
   return priceRows(
     {
       ...base,
+      options: base.options.map((item) => ({
+        ...item,
+        pence: item.option
+          ? tier.serviceOptions!.find((price) => price.option === item.option)!.pricePence
+          : item.pence,
+      })),
       discountPence: tier.discountPence,
       premiumPence: tier.premiumPence ?? 0,
       routeBandPence: 0,
