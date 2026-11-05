@@ -3,6 +3,7 @@
  * changed after a cursor; for the desk and nobody else; one business and no other; and nothing about
  * a place or a person past a district, a street's name and a van number.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { API_ROUTES, BUSINESS_HEADER, systemActor, type DeskTownView } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -286,4 +287,79 @@ describe('GET /v1/desk/town', () => {
       expect(houses.some((house) => house.jobId === fixtures.jobs.shelves)).toBe(true);
     }
   }, 120_000);
+  it('keeps an overdue unstarted visit on a full read after midnight without today’s events', async () => {
+    const bookingId = randomUUID();
+    const startsAt = new Date('2026-10-05T09:00:00Z');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.insert(schema.bookings).values({
+        id: bookingId,
+        businessId: scope.businessId,
+        jobId: fixtures.jobs.worktop,
+        contractorPartyId: seeded.first.parties.contractor,
+        status: 'confirmed',
+        slot: 'am',
+        days: ['2026-10-05'],
+        firstDay: '2026-10-05',
+        lastDay: '2026-10-05',
+        minutes: 120,
+        heldBy: BY,
+        heldAt: startsAt,
+        holdExpiresAt: new Date(startsAt.getTime() + 20 * 60_000),
+        startsAt,
+        confirmedAt: startsAt,
+      });
+      await appendEvent(scope, {
+        type: 'booking.confirmed',
+        actor: BY,
+        subjectId: bookingId,
+        jobId: fixtures.jobs.worktop,
+        payload: {
+          contractorPartyId: seeded.first.parties.contractor,
+          day: '2026-10-05',
+          slot: 'am',
+          days: 1,
+        },
+        occurredAt: startsAt,
+        idempotencyKey: 'town:missed-visit',
+      });
+    });
+    const now = new Date('2026-11-10T10:00:00Z');
+    const read = async () => {
+      const response = await createApp({
+        auth: {
+          ...auth,
+          now: () => now,
+          provider: createStubAuthProvider({
+            operator: { ...identity('user_ben'), expiresAt: new Date(now.getTime() + 3_600_000) },
+          }),
+        },
+      }).request(`${ORIGIN}${API_ROUTES.deskTown.path}`, {
+        headers: { authorization: 'Bearer operator', [BUSINESS_HEADER]: seeded.first.businessId },
+      });
+      expect(response.status).toBe(200);
+      return API_ROUTES.deskTown.response.parse(await response.json());
+    };
+    const view = await read();
+    expect(view.events).toEqual([]);
+    expect(view.jobs.some((job) => job.jobId === fixtures.jobs.worktop)).toBe(true);
+    const clock = { now: now.getTime(), today: view.day, dayStart: Date.parse(view.dayStart) };
+    expect(
+      pictureAt(foldTown(emptyTown(), view), clock).find((house) => house.jobId === fixtures.jobs.worktop),
+    ).toMatchObject({ rank: 1, risk: { kind: 'late', since: startsAt.getTime() } });
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ progressStep: 'on_my_way' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, fixtures.jobs.worktop)));
+      await appendEvent(scope, {
+        type: 'job.progress_reported',
+        actor: BY,
+        subjectId: fixtures.jobs.worktop,
+        payload: { step: 'on_my_way' },
+        occurredAt: startsAt,
+        idempotencyKey: 'town:missed-visit-departed',
+      });
+    });
+    expect((await read()).jobs.some((job) => job.jobId === fixtures.jobs.worktop)).toBe(false);
+  });
 });

@@ -31,7 +31,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { eventPayloadIds, readServiceArea } from '@handy-os/desk';
 import { postcodeDistrict, streetNameOf } from '@handy-os/domain';
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { addCalendarDays, londonDate, zonedInstant } from './london';
 import { speedToLead } from './speed-to-lead';
 
@@ -165,6 +165,7 @@ async function townTouches(scope: BusinessScope, dayStart: Date): Promise<Map<st
 async function boardCandidates(
   scope: BusinessScope,
   day: string,
+  now: Date,
   waiting: ReadonlySet<string>,
 ): Promise<Set<string>> {
   const ids = new Set<string>();
@@ -195,19 +196,27 @@ async function boardCandidates(
       .from(jobs)
       .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.stage, [...WORKING_STAGES]))),
   );
-  // Today's visits: a confirmed place whose days run over today. The days are read below.
-  const booked = await scope.tx
-    .select({ jobId: bookings.jobId, days: bookings.days })
-    .from(bookings)
-    .where(
-      and(
-        eq(bookings.businessId, scope.businessId),
-        eq(bookings.status, 'confirmed'),
-        isNull(bookings.changeOfBookingId),
-        gte(bookings.lastDay, day),
+  add(
+    await scope.tx
+      .select({ jobId: bookings.jobId })
+      .from(bookings)
+      .innerJoin(jobs, and(eq(jobs.businessId, bookings.businessId), eq(jobs.id, bookings.jobId)))
+      .where(
+        and(
+          eq(bookings.businessId, scope.businessId),
+          eq(bookings.status, 'confirmed'),
+          isNull(bookings.changeOfBookingId),
+          or(
+            sql`${day} = any(${bookings.days})`,
+            and(
+              lt(bookings.startsAt, now),
+              inArray(jobs.stage, ['scheduled', 'in_progress']),
+              isNull(jobs.progressStep),
+            ),
+          ),
+        ),
       ),
-    );
-  add(booked.filter((row) => row.days.includes(day)));
+  );
   add(
     await scope.tx
       .select({ jobId: invoices.jobId })
@@ -525,7 +534,7 @@ export async function deskTown(
   const jobIds = new Set(full ? touches.keys() : shown.map((row) => row.jobId));
   // A cursor answer with nothing new reads no job, so it does not ask who is waiting either.
   const waiting = full || jobIds.size ? await waitingJobs(scope, now) : new Set<string>();
-  if (full) for (const jobId of await boardCandidates(scope, day, waiting)) jobIds.add(jobId);
+  if (full) for (const jobId of await boardCandidates(scope, day, now, waiting)) jobIds.add(jobId);
   const { jobs: standing, gone } = await standings(scope, [...jobIds], waiting);
   const onBoard = new Set(standing.map((job) => job.jobId));
 

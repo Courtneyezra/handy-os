@@ -238,25 +238,13 @@ const outOnAJob = (facts: TownJobFacts): boolean =>
   (facts.stage === 'scheduled' || facts.stage === 'in_progress') &&
   (facts.progress === 'on_my_way' || facts.progress === 'arrived');
 
-function riskOf(
-  facts: TownJobFacts,
-  stage: TownStage,
-  clock: TownClock,
-  busy: ReadonlySet<string>,
-): TownRisk | null {
+function riskOf(facts: TownJobFacts, stage: TownStage, clock: TownClock): TownRisk | null {
   // The offer in front of a handyman has run out of its own time and nobody holds the job.
   const offerEnds = ms(facts.offerExpiresAt);
   if (!facts.handymanId && offerEnds !== null && clock.now > offerEnds)
     return { kind: 'unassigned', since: offerEnds };
-  // Today's visit has reached its booked start and he has not set off, and is not out on another job.
   const starts = ms(facts.slot?.startsAt);
-  if (
-    stage === 'booked' &&
-    starts !== null &&
-    starts >= clock.dayStart &&
-    clock.now > starts &&
-    !(facts.handymanId && busy.has(facts.handymanId))
-  )
+  if ((stage === 'booked' || stage === 'booked_later') && starts !== null && clock.now > starts)
     return { kind: 'late', since: starts };
   if (facts.waitingForPerson && IN_FLIGHT.includes(stage)) return { kind: 'waiting', since: null };
   const overdue = ms(facts.balanceOverdueAt);
@@ -266,10 +254,6 @@ function riskOf(
 
 /** Every job with a picture, read at a moment. A job that is over without being done is left out. */
 export function pictureAt<E extends TownEventRow>(state: TownState<E>, clock: TownClock): TownHouse[] {
-  const busy = new Set<string>();
-  for (const facts of state.jobs.values())
-    if (facts.handymanId && outOnAJob(facts)) busy.add(facts.handymanId);
-
   const houses: TownHouse[] = [];
   for (const facts of state.jobs.values()) {
     const stage = townStageOf(facts, clock.today);
@@ -282,7 +266,7 @@ export function pictureAt<E extends TownEventRow>(state: TownState<E>, clock: To
     }
     const touchedToday = lastToday !== null;
     const needs = facts.exceptions[0] ?? null;
-    const risk = needs ? null : riskOf(facts, stage, clock, busy);
+    const risk = needs ? null : riskOf(facts, stage, clock);
 
     let rank: number | null = null;
     if (needs) rank = 0;

@@ -468,12 +468,11 @@ describe('at risk, each from a limit the business already keeps', () => {
     expect(houseOf(job, 540).risk).toBeNull();
     expect(houseOf(job, 541)).toMatchObject({ rank: 1, risk: { kind: 'late', since: at(540) } });
     expect(houseOf({ ...job, progress: 'on_my_way' }, 541)).toMatchObject({ rank: 3, risk: null });
-    // The second day of a job that began yesterday has no start today to be late for.
     const second = { ...job, slot: { days: ['2026-11-04', TODAY], startsAt: iso(-900), bookedAt: null } };
-    expect(houseOf(second, 541).risk).toBeNull();
+    expect(houseOf(second, 541)).toMatchObject({ rank: 1, risk: { kind: 'late', since: at(-900) } });
   });
 
-  it('is not late while the handyman is out on another job', () => {
+  it('is late even while the handyman is out on another job', () => {
     const waiting = facts({
       jobId: 'next',
       stage: 'scheduled',
@@ -485,7 +484,25 @@ describe('at risk, each from a limit the business already keeps', () => {
       whole([waiting, facts({ jobId: 'now', stage: 'in_progress', progress: 'arrived', handymanId: 'h1' })]),
     );
     const houses = pictureAt(state, clockAt(600));
-    expect(houses.find((house) => house.jobId === 'next')).toMatchObject({ rank: 5, risk: null });
+    expect(houses.find((house) => house.jobId === 'next')).toMatchObject({
+      rank: 1,
+      risk: { kind: 'late', since: at(540) },
+    });
+  });
+
+  it('keeps yesterday’s unstarted visit late until it is resolved', () => {
+    const job = facts({
+      stage: 'scheduled',
+      handymanId: 'h1',
+      slot: { days: ['2026-11-04'], startsAt: iso(-900), bookedAt: iso(-1000) },
+    });
+    expect(houseOf(job, 600, [])).toMatchObject({ rank: 1, risk: { kind: 'late', since: at(-900) } });
+    for (const progress of ['on_my_way', 'arrived', 'complete'] as const)
+      expect(houseOf({ ...job, progress }, 600, []).risk).toBeNull();
+    for (const stage of ['done', 'closed', 'verifying'] as const)
+      expect(houseOf({ ...job, stage }, 600, []).risk).toBeNull();
+    const state = foldTown(emptyTown(), whole([{ ...job, stage: 'cancelled' }]));
+    expect(pictureAt(state, clockAt(600))).toEqual([]);
   });
 
   it("the desk's speed-to-lead flag, while the enquiry is still in flight", () => {
