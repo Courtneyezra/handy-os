@@ -388,26 +388,14 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
   // A booked job keeps its day: only somebody whose diary can take the booked place, and never the
   // handyman who holds it now.
   const booked = await confirmedBooking(scope, job.id);
-  const fitting = async (candidates: MatchCandidate[]) => {
-    if (!booked) return candidates;
-    const free: MatchCandidate[] = [];
-    for (const candidate of candidates)
-      if (
-        candidate.contractorPartyId !== booked.contractorPartyId &&
-        (await bookingFits(scope, booked, candidate.contractorPartyId, now))
-      )
-        free.push(candidate);
-    return free;
-  };
-  const matched = await fitting(
-    await step.match(
-      scope,
-      {
-        jobId: job.id,
-        exclude: [...notAskedAgain(made, since), ...(booked ? [booked.contractorPartyId] : [])],
-      },
-      now,
-    ),
+  const matched = await step.match(
+    scope,
+    {
+      jobId: job.id,
+      booking: booked ?? undefined,
+      exclude: [...notAskedAgain(made, since), ...(booked ? [booked.contractorPartyId] : [])],
+    },
+    now,
   );
   // Somebody never asked comes before somebody asked again; each keeps the matcher's order.
   const asked = new Set(made.map((o) => o.contractorPartyId));

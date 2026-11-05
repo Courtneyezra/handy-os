@@ -30,7 +30,7 @@
 import { isUuid, type CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { onSiteMinutes } from '@handy-os/quoting';
-import { capacityOverDays, isEngaged, startDays, ukDay } from '@handy-os/scheduling';
+import { bookingFits, capacityOverDays, isEngaged, startDays, ukDay } from '@handy-os/scheduling';
 import { and, desc, eq, max, ne } from 'drizzle-orm';
 import { distanceMiles, type LatLng } from './distance';
 import { normaliseSkill } from './profiles';
@@ -62,6 +62,7 @@ export interface MatchCandidate {
 
 export interface MatchQuery {
   jobId: string;
+  booking?: Parameters<typeof bookingFits>[1];
   /** Handymen not to consider: the ones this job has already been put to. */
   exclude?: readonly string[];
 }
@@ -229,12 +230,18 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
 
     // Availability: through the one resolver. It also answers for whether he still works here.
     if (!(await isEngaged(scope, profile.partyId))) continue;
-    const diary = await capacityOverDays(
-      scope,
-      { contractorPartyId: profile.partyId, from: today, days: MATCH_HORIZON_DAYS },
-      now,
-    );
-    const starts = startDays(diary, Math.max(needs.minutes, 1));
+    let starts: string[];
+    if (query.booking) {
+      if (!(await bookingFits(scope, query.booking, profile.partyId, now))) continue;
+      starts = [query.booking.firstDay];
+    } else {
+      const diary = await capacityOverDays(
+        scope,
+        { contractorPartyId: profile.partyId, from: today, days: MATCH_HORIZON_DAYS },
+        now,
+      );
+      starts = startDays(diary, Math.max(needs.minutes, 1));
+    }
     const [firstFreeDay] = starts;
     if (!firstFreeDay) continue;
 

@@ -121,13 +121,13 @@ export class DateChangeFeeChangedError extends Error {
 }
 
 async function bookedJob(scope: BusinessScope, jobId: string) {
-  const booking = await loadJobBooking(scope, jobId);
-  if (!booking || booking.status !== 'confirmed') throw new BookingNotConfirmedError(booking?.id ?? jobId);
   const [job] = await scope.tx
     .select({ stage: jobs.stage })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
+  const booking = await loadJobBooking(scope, jobId);
+  if (!booking || booking.status !== 'confirmed') throw new BookingNotConfirmedError(booking?.id ?? jobId);
   if (job?.stage !== 'scheduled') throw new BookingNotConfirmedError(booking.id);
   // The desk is passing it to another handyman: the diary the days would be read from is no longer its own.
   if (booking.moveKind === 'handyman') throw new BookingNotConfirmedError(booking.id);

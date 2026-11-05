@@ -50,7 +50,13 @@ import {
 import { respondToOffer } from '@handy-os/orchestration';
 import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { loadPricingSettings, loadQuoteVersion, payOf } from '@handy-os/quoting';
-import { setTypedDay } from '@handy-os/scheduling';
+import {
+  BookingNotConfirmedError,
+  confirmDateChange,
+  dateChangePicker,
+  holdDateChange,
+  setTypedDay,
+} from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { jobPay } from './job-money';
@@ -647,6 +653,56 @@ describe('to another handyman, the same day', () => {
     expect((await leadOf(job.jobId))?.contractor_party_id).toBe(eve);
     expect(await cardsOf(job.jobId)).toEqual([]);
     expect(await money(job)).toEqual(before);
+  });
+
+  it('refuses all customer date-change operations while a handyman move is open', async () => {
+    const job = await booked();
+    await handyman('Dave Example');
+    const held = await inside((scope) =>
+      holdDateChange(
+        scope,
+        {
+          jobId: job.jobId,
+          day: THU,
+          slot: 'am',
+          by: TEST,
+        },
+        NOW,
+      ),
+    );
+    await moved(job.jobId, { to: 'handyman', reason: 'desk' });
+    await expect(inside((scope) => dateChangePicker(scope, job.jobId, NOW))).rejects.toBeInstanceOf(
+      BookingNotConfirmedError,
+    );
+    await expect(
+      inside((scope) =>
+        holdDateChange(
+          scope,
+          {
+            jobId: job.jobId,
+            day: THU,
+            slot: 'am',
+            by: TEST,
+          },
+          NOW,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(BookingNotConfirmedError);
+    await expect(
+      inside((scope) =>
+        confirmDateChange(
+          scope,
+          {
+            jobId: job.jobId,
+            changeId: held.changeId,
+            acceptedFeePence: held.feePence,
+            by: TEST,
+          },
+          NOW,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(BookingNotConfirmedError);
+    expect(await bookingOf(job.jobId)).toMatchObject({ days: [WED], move_kind: 'handyman' });
   });
 
   it('refuses a handyman whose diary filled after he was offered it, and a job with no booking to move', async () => {

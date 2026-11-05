@@ -159,8 +159,10 @@ export function JobOffer({
   const rate = perHourLabel(offer.payPence, minutes);
   const [bestDay] = pack.data?.suggestedDays ?? [];
 
+  const awaitingBookedDays = (job.stage === 'scheduled' || !!sheet.data?.booking) && !pack.data;
+
   const respond = (response: 'accepted' | 'declined', declineReason?: OfferDeclineReason) => {
-    if (answer.isPending) return;
+    if (answer.isPending || (response === 'accepted' && awaitingBookedDays)) return;
     answer.mutate({ offerId: offer.offerId, response, ...(declineReason ? { declineReason } : {}) });
   };
 
@@ -329,7 +331,13 @@ export function JobOffer({
           </div>
         ) : (
           <div className="hs-offer-actions">
-            <Button variant="amber" size="lg" onClick={() => respond('accepted')} busy={answer.isPending}>
+            <Button
+              variant="amber"
+              size="lg"
+              onClick={() => respond('accepted')}
+              busy={answer.isPending}
+              disabled={awaitingBookedDays}
+            >
               Accept job
             </Button>
             <button
