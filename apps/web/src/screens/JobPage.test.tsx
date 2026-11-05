@@ -82,6 +82,29 @@ describe('the job page, with an open offer', () => {
     if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
   });
 
+  it('shows every booked day before a replacement accepts a job', async () => {
+    renderApp({
+      at,
+      answers: {
+        ...offerAnswers(),
+        ...answer(
+          'handymanOfferPack',
+          {
+            ...offerPack(OFFER.offerId, JOB),
+            suggestedDays: [],
+            booked: { days: ['2026-10-07', '2026-10-09'], slot: 'full_day' },
+          },
+          { offerId: OFFER.offerId },
+        ),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'New job offer' });
+    expect(await within(panel).findByText(/Booked:/)).toHaveTextContent(
+      'Booked: Wed 7 Oct, Fri 9 Oct, full day',
+    );
+    expect(within(panel).getByRole('button', { name: /Accept/ })).toBeEnabled();
+  });
+
   it('opens on the offer from a deep link, with his pay first and the biggest thing on it', async () => {
     renderApp({ at, answers: offerAnswers(customerPhotos) });
     const panel = await screen.findByRole('region', { name: 'New job offer' });

@@ -2246,7 +2246,7 @@ export const OfferPackView = z.object({
   suggestedDays: z.array(z.object({ day: z.iso.date(), grouped: z.boolean(), reason: z.string() })),
   /** The day the customer has already booked, when the job is being moved to him: it is not his to choose. */
   booked: z
-    .object({ day: z.iso.date(), slot: z.enum(DIARY_SLOTS) })
+    .object({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) })
     .nullable()
     .optional(),
 });

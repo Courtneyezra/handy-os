@@ -221,9 +221,9 @@ export function JobOffer({
           {pack.data?.booked && (
             <li className="hs-offer-chip hs-offer-chip-day">
               <b>
-                Booked: {dayLabel(pack.data.booked.day)}, {SLOT_WORDS[pack.data.booked.slot]}
+                Booked: {pack.data.booked.days.map(dayLabel).join(', ')}, {SLOT_WORDS[pack.data.booked.slot]}
               </b>{' '}
-              <span>The customer has this day. Fixed pay: accept or decline.</span>
+              <span>The customer has these days. Fixed pay: accept or decline.</span>
             </li>
           )}
           {bestDay && (

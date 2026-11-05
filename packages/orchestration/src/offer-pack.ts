@@ -46,7 +46,7 @@ export interface OfferPack {
   /** Days his diary could take it, best first, each with why in route terms. */
   suggestedDays: Array<{ day: string; grouped: boolean; reason: string }>;
   /** The day the customer has already booked, when the job is being moved to him. Null for any other offer. */
-  booked: { day: string; slot: 'am' | 'pm' | 'full_day' } | null;
+  booked: { days: string[]; slot: 'am' | 'pm' | 'full_day' } | null;
 }
 
 export type CallSummarySource = (scope: BusinessScope, jobId: string) => Promise<string | null>;
@@ -119,7 +119,7 @@ export async function offerPack(
   const quote = (await loadCurrentQuoteVersions(scope, [row.jobId])).get(row.jobId);
   // A job the customer has already booked is offered with its day: it is not his to choose.
   const standing = await loadJobBooking(scope, row.jobId);
-  const booked = standing?.status === 'confirmed' ? { day: standing.firstDay, slot: standing.slot } : null;
+  const booked = standing?.status === 'confirmed' ? { days: standing.days, slot: standing.slot } : null;
   const days = booked
     ? []
     : await (sources.days ?? offerDays)(

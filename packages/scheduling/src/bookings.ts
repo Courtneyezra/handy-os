@@ -22,7 +22,7 @@ import {
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
 import { and, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
-import { daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
+import { dayFits, daysNeeded, MULTI_DAY_SLACK_DAYS, workingDaysFrom, type DayCapacity } from './capacity';
 import { capacityOverDays, takenMinutes } from './resolver';
 import { dayHalves, SLOT_CAPACITY_MIN, SLOT_TIMES, type DayWindow, type SlotType } from './slot-times';
 import { isDay, ukInstant, weekdayOf } from './uk-time';
@@ -470,18 +470,25 @@ export async function bookingFits(
   contractorPartyId: string,
   now: Date = new Date(),
 ): Promise<{ startsAt: Date } | null> {
-  const capacities = await capacityOverDays(
-    scope,
-    {
-      contractorPartyId,
-      from: booking.firstDay,
-      days: daysNeeded(booking.minutes) + MULTI_DAY_SLACK_DAYS,
-      ignoreBookingId: booking.id,
-    },
-    now,
+  const capacities = await Promise.all(
+    booking.days.map(async (day) => {
+      const [capacity] = await capacityOverDays(
+        scope,
+        { contractorPartyId, from: day, days: 1, ignoreBookingId: booking.id },
+        now,
+      );
+      return capacity!;
+    }),
   );
-  const days = daysFor(capacities, booking.slot, booking.minutes);
-  if (!days || days.join() !== booking.days.join()) return null;
+  if (
+    capacities.length === 0 ||
+    !capacities.every((capacity) =>
+      booking.slot === 'full_day'
+        ? dayFits(capacity, booking.minutes)
+        : capacity.freeMinutes[booking.slot] >= booking.minutes,
+    )
+  )
+    return null;
   return { startsAt: bookedStart(booking.firstDay, booking.slot, capacities[0]?.window) };
 }
 

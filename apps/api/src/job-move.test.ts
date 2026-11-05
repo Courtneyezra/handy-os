@@ -177,7 +177,7 @@ interface Booked extends QuoteFixture {
 const HER_PHONE = '+447700900641';
 
 /** A job a customer booked for Wednesday morning with Sam, and paid the deposit on. */
-async function booked(): Promise<Booked> {
+async function booked(multiDay = false): Promise<Booked> {
   const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
   const customer = await seedFixtureCustomer(t.db, seeded.first, 'Cara Customer');
   await inside((scope) =>
@@ -188,10 +188,27 @@ async function booked(): Promise<Booked> {
       by: TEST,
     }),
   );
-  const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman: sam, customer });
+  if (multiDay)
+    await inside((scope) =>
+      setTypedDay(
+        scope,
+        {
+          partyId: sam,
+          day: THU,
+          isAvailable: false,
+          by: TEST,
+        },
+        NOW,
+      ),
+    );
+  const fixture = await seedQuoteFixture(t.db, seeded.first, {
+    handyman: sam,
+    customer,
+    tapMinutes: multiDay ? 600 : undefined,
+  });
   const started = await customerPost('checkout', fixture.token, {
     day: WED,
-    slot: 'am',
+    slot: multiDay ? 'full_day' : 'am',
     paymentOption: 'deposit_then_balance',
   });
   expect(started.status).toBe(200);
@@ -341,6 +358,35 @@ const answer = (offerId: string, partyId: string, response: 'accepted' | 'declin
 // ---------------------------------------------------------------- another handyman, the same day
 
 describe('to another handyman, the same day', () => {
+  it('offers and transfers every booked day across a gap in the original diary', async () => {
+    const job = await booked(true);
+    const dave = await handyman('Dave Example');
+    const days = [WED, '2026-10-09'];
+    expect(await bookingOf(job.jobId)).toMatchObject({ days, slot: 'full_day' });
+    expect(await moved(job.jobId, { to: 'handyman', reason: 'desk' })).toMatchObject({ outcome: 'offered' });
+    const offer = (await openOffer(job.jobId))!;
+    expect(offer.contractor_party_id).toBe(dave);
+    await inside((scope) =>
+      linkLogin(scope, { partyId: dave, provider: 'clerk', subject: 'user_dave_example', by: TEST }),
+    );
+    const response = await app.request(
+      `${API}${API_ROUTES.handymanOfferPack.path.replace(':offerId', offer.id)}`,
+      { headers: as('dave') },
+    );
+    expect(response.status).toBe(200);
+    expect(OfferPackView.parse(await response.json())).toMatchObject({
+      booked: { days, slot: 'full_day' },
+      suggestedDays: [],
+    });
+    expect(await answer(offer.id, dave, 'accepted')).toMatchObject({ response: 'accepted' });
+    expect(await bookingOf(job.jobId)).toMatchObject({
+      contractor_party_id: dave,
+      days,
+      slot: 'full_day',
+      move_kind: null,
+    });
+  });
+
   it('releases the first handyman and his pay, offers it at fixed pay for the booked day, and hands the booking over as it stands', async () => {
     const job = await booked();
     const dave = await handyman('Dave Example');
@@ -417,7 +463,7 @@ describe('to another handyman, the same day', () => {
     );
     expect(pack.status).toBe(200);
     expect(OfferPackView.parse(await pack.json())).toMatchObject({
-      booked: { day: WED, slot: 'am' },
+      booked: { days: [WED], slot: 'am' },
       suggestedDays: [],
     });
 

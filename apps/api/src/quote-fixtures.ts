@@ -133,6 +133,7 @@ export async function seedQuoteFixture(
     notIncluded?: string[];
     /** A third line, so the customer has lines to choose between: a sticking door eased (WP7). */
     threeLines?: boolean;
+    tapMinutes?: number;
     /**
      * The three lines drafted as the quote agent drafts them (WP5), with the plain-English
      * explanation the page leads with and the date tiers from config, priced at the rate card. The
@@ -242,7 +243,7 @@ export async function seedQuoteFixture(
               lines: [
                 {
                   lineIndex: 0,
-                  time: { minutes: 60, confidence: 'high' },
+                  time: { minutes: options.tapMinutes ?? 60, confidence: 'high' },
                   materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
                 },
                 { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
