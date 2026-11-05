@@ -81,22 +81,35 @@ export const loadStripeWallet: WalletLoader = async (start) => {
         handlers.onCancel();
       });
       element.on('confirm', async (event) => {
-        const submitted = await elements.submit();
-        if (submitted.error) {
-          event.paymentFailed({ reason: 'fail' });
-          return handlers.onFailed(submitted.error.message ?? null);
+        let confirmationReturned = false;
+        let paid = false;
+        let failure: string | null = null;
+        try {
+          const submitted = await elements.submit();
+          if (submitted.error) failure = submitted.error.message ?? null;
+          else {
+            const started = await handlers.onApprove(event.shippingRate?.id);
+            if (started) {
+              const { error } = await stripe.confirmPayment({
+                elements,
+                clientSecret: started.clientSecret,
+                confirmParams: { return_url: started.returnUrl },
+                redirect: 'if_required',
+              });
+              confirmationReturned = true;
+              if (error) failure = error.message ?? null;
+              else paid = true;
+            }
+          }
+        } catch (error) {
+          failure = error instanceof Error ? error.message : null;
         }
-        const started = await handlers.onApprove(event.shippingRate?.id).catch(() => null);
-        // The page has said why: the date had gone, or the price was not the one shown.
-        if (!started) return event.paymentFailed({ reason: 'fail' });
-        const { error } = await stripe.confirmPayment({
-          elements,
-          clientSecret: started.clientSecret,
-          confirmParams: { return_url: started.returnUrl },
-          redirect: 'if_required',
-        });
-        if (error) handlers.onFailed(error.message ?? null);
-        else handlers.onPaid();
+        if (paid) return handlers.onPaid();
+        try {
+          if (!confirmationReturned) event.paymentFailed({ reason: 'fail' });
+        } finally {
+          handlers.onFailed(failure);
+        }
       });
       element.mount(node);
     },

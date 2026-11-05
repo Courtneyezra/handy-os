@@ -247,7 +247,8 @@ describe('the moments of the sheet', () => {
       const { fire, given } = await mounted(START, handlers({ onApprove }));
       const paymentFailed = vi.fn();
       await fire('confirm', { paymentFailed });
-      expect(paymentFailed).toHaveBeenCalledWith({ reason: 'fail' });
+      expect(paymentFailed).toHaveBeenCalledExactlyOnceWith({ reason: 'fail' });
+      expect(given.onFailed).toHaveBeenCalledTimes(1);
       expect(stripe.confirmPayment).not.toHaveBeenCalled();
       expect(given.onPaid).not.toHaveBeenCalled();
     }
@@ -260,16 +261,39 @@ describe('the moments of the sheet', () => {
     await fire('confirm', { paymentFailed });
     expect(given.onApprove).not.toHaveBeenCalled();
     expect(stripe.confirmPayment).not.toHaveBeenCalled();
-    expect(given.onFailed).toHaveBeenCalledWith('Card not supported.');
+    expect(paymentFailed).toHaveBeenCalledExactlyOnceWith({ reason: 'fail' });
+    expect(given.onFailed).toHaveBeenCalledExactlyOnceWith('Card not supported.');
+    expect(given.onPaid).not.toHaveBeenCalled();
   });
 
   it('tells the page when Stripe could not take the payment', async () => {
     stripe.confirmPayment.mockResolvedValue({ error: { message: 'Your card was declined.' } });
     const { fire, given } = await mounted();
-    await fire('confirm', { paymentFailed: vi.fn() });
-    expect(given.onFailed).toHaveBeenCalledWith('Your card was declined.');
+    const paymentFailed = vi.fn();
+    await fire('confirm', { paymentFailed });
+    expect(paymentFailed).not.toHaveBeenCalled();
+    expect(given.onFailed).toHaveBeenCalledExactlyOnceWith('Your card was declined.');
     expect(given.onPaid).not.toHaveBeenCalled();
   });
+
+  it.each(['submit', 'approval', 'confirmation'] as const)(
+    'catches a rejected %s and reports failure once',
+    async (stage) => {
+      const given = handlers();
+      const error = new Error(`${stage} unavailable`);
+      if (stage === 'submit') stripe.submit.mockRejectedValueOnce(error);
+      if (stage === 'approval') given.onApprove.mockRejectedValueOnce(error);
+      if (stage === 'confirmation') stripe.confirmPayment.mockRejectedValueOnce(error);
+      const { fire } = await mounted(START, given);
+      const paymentFailed = vi.fn();
+      await expect(fire('confirm', { paymentFailed })).resolves.toBeUndefined();
+      expect(paymentFailed).toHaveBeenCalledExactlyOnceWith({ reason: 'fail' });
+      expect(given.onFailed).toHaveBeenCalledExactlyOnceWith(error.message);
+      expect(given.onPaid).not.toHaveBeenCalled();
+      expect(stripe.confirmPayment).toHaveBeenCalledTimes(stage === 'confirmation' ? 1 : 0);
+      expect(given.onApprove).toHaveBeenCalledTimes(stage === 'submit' ? 0 : 1);
+    },
+  );
 
   it('takes its button away when the page leaves', async () => {
     const { session } = await mounted();
