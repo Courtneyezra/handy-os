@@ -1,0 +1,250 @@
+/**
+ * The desk's town read (`GET /v1/desk/town`, Handy Street phase 1): the whole town, then only what
+ * changed after a cursor; for the desk and nobody else; one business and no other; and nothing about
+ * a place or a person past a district, a street's name and a van number.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { API_ROUTES, BUSINESS_HEADER, systemActor, type DeskTownView } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { resolveException, transitionJobStage } from '@handy-os/desk';
+import { emptyTown, foldTown, pictureAt } from '@handy-os/domain';
+import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/identity';
+import { and, eq } from 'drizzle-orm';
+import { createApp } from './app';
+import type { Auth } from './auth';
+import { seedDashboardFixtures, type DashboardFixtures } from './fixtures';
+
+const NOW = new Date('2026-10-06T10:00:00Z');
+const ORIGIN = 'https://api.handy-os.example.invalid';
+const BY = systemActor('test');
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let fixtures: DashboardFixtures;
+let auth: Auth;
+
+const identity = (subject: string): AuthIdentity => ({
+  provider: 'clerk',
+  subject,
+  expiresAt: new Date(NOW.getTime() + 3_600_000),
+});
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  fixtures = await seedDashboardFixtures(t.db, seeded.first, NOW);
+  await withBusiness(t.db, seeded.first, async (scope) => {
+    await linkLogin(scope, {
+      partyId: seeded.first.parties.operator,
+      provider: 'clerk',
+      subject: 'user_ben',
+      by: BY,
+    });
+    await linkLogin(scope, {
+      partyId: seeded.first.parties.contractor,
+      provider: 'clerk',
+      subject: 'user_handy',
+      by: BY,
+    });
+    // Ben gave the seeded handyman's base as a postcode. The town may show its district and no more.
+    await scope.tx
+      .update(schema.contractorProfiles)
+      .set({ basePostcode: 'NG7 2QQ' })
+      .where(
+        and(
+          eq(schema.contractorProfiles.businessId, scope.businessId),
+          eq(schema.contractorProfiles.id, seeded.first.contractorProfileId),
+        ),
+      );
+    await appendEvent(scope, {
+      type: 'contractor.profile_set',
+      actor: BY,
+      subjectId: seeded.first.contractorProfileId,
+      payload: { partyId: seeded.first.parties.contractor },
+      idempotencyKey: 'town-test:base',
+    });
+  });
+  await withBusiness(t.db, seeded.second, (scope) =>
+    linkLogin(scope, {
+      partyId: seeded.second.parties.operator,
+      provider: 'clerk',
+      subject: 'user_other_ben',
+      by: BY,
+    }),
+  );
+  auth = {
+    db: t.db,
+    provider: createStubAuthProvider({
+      operator: identity('user_ben'),
+      handyman: identity('user_handy'),
+      other: identity('user_other_ben'),
+    }),
+    clerkWebhookSigningSecret: null,
+    now: () => NOW,
+  };
+}, 180_000);
+afterAll(() => t.close());
+
+const ask = (as: string | null, query = '', business = seeded.first) =>
+  createApp({ auth }).request(`${ORIGIN}${API_ROUTES.deskTown.path}${query}`, {
+    headers: { ...(as ? { authorization: `Bearer ${as}` } : {}), [BUSINESS_HEADER]: business.businessId },
+  });
+
+async function town(query = '', as = 'operator', business = seeded.first): Promise<DeskTownView> {
+  const response = await ask(as, query, business);
+  expect(response.status).toBe(200);
+  return API_ROUTES.deskTown.response.parse(await response.json());
+}
+
+describe('GET /v1/desk/town', () => {
+  it('is the desk’s to read and nobody else’s', async () => {
+    expect((await ask(null)).status).toBe(401);
+    expect((await ask('handyman')).status).toBe(403);
+    expect((await ask('operator')).status).toBe(200);
+  });
+
+  it('answers the whole town: each job on the board as it stands, with its district and street only', async () => {
+    const view = await town();
+    expect(view.full).toBe(true);
+    expect(view.gone).toEqual([]);
+    expect(view.day).toBe('2026-10-06');
+    expect(view.dayStart).toBe('2026-10-05T23:00:00.000Z');
+    const byId = new Map(view.jobs.map((job) => [job.jobId, job]));
+
+    // The fence went round and nobody took it; the window had nobody to offer it to: both need Ben.
+    for (const jobId of [fixtures.jobs.fence, fixtures.jobs.window]) {
+      const job = byId.get(jobId)!;
+      expect(job.exceptions.map((item) => item.kind)).toEqual(['unassigned']);
+      expect(job.exceptions[0]!.id).toBe(`unassigned:${jobId}`);
+    }
+    expect(byId.get(fixtures.jobs.fence)).toMatchObject({ district: 'NG5', street: 'Example Road' });
+    // The doors are in front of a handyman now, and the offer says when it runs out.
+    expect(byId.get(fixtures.jobs.doors)).toMatchObject({
+      stage: 'scoping',
+      district: 'NG2',
+      handymanId: null,
+    });
+    expect(byId.get(fixtures.jobs.doors)!.offerExpiresAt).not.toBeNull();
+    // The grout is the seeded handyman's.
+    expect(byId.get(fixtures.jobs.grout)).toMatchObject({
+      stage: 'quoted',
+      handymanId: seeded.first.parties.contractor,
+      district: 'NG3',
+    });
+    // Every event is today's, about a job on the board, in the order it was recorded.
+    expect(view.events.length).toBeGreaterThan(0);
+    for (const event of view.events) expect(byId.has(event.jobId)).toBe(true);
+    expect(view.events.some((event) => event.type === 'exception.raised')).toBe(true);
+    expect(view.today.enquiries).toBeGreaterThanOrEqual(7);
+  });
+
+  it('shows a handyman as a van number and the district he is based in, never his postcode or name', async () => {
+    const view = await town();
+    const seededVan = view.handymen.find((h) => h.handymanId === seeded.first.parties.contractor)!;
+    expect(seededVan.baseDistrict).toBe('NG7');
+    expect(view.handymen.map((h) => h.van)).toEqual(
+      [...view.handymen.map((h) => h.van)].sort((a, b) => a - b),
+    );
+    expect(new Set(view.handymen.map((h) => h.van)).size).toBe(view.handymen.length);
+    expect(
+      view.handymen.some((h) => h.handymanId === fixtures.otherHandyman && h.baseDistrict === null),
+    ).toBe(true);
+    // The same handymen keep the same numbers on every read.
+    expect((await town()).handymen).toEqual(view.handymen);
+  });
+
+  it('carries no name, door, full postcode or contact detail of anyone', async () => {
+    const text = JSON.stringify(await town());
+    const names = await withBusiness(t.db, seeded.first, (scope) =>
+      scope.tx
+        .select({ name: schema.parties.displayName })
+        .from(schema.parties)
+        .where(eq(schema.parties.businessId, scope.businessId)),
+    );
+    expect(names.length).toBeGreaterThan(3);
+    for (const { name } of names) expect(text).not.toContain(name);
+    // No house number before a street, no inward half of a postcode, no phone number, no title of the work.
+    expect(text).not.toMatch(/\d+\s+(Example Road|Test Street)/);
+    expect(text).not.toMatch(/[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/);
+    expect(text).not.toMatch(/\+44\d{6,}/);
+    expect(text).not.toContain('worktop');
+    expect(text).not.toContain(seeded.first.contractorPhone);
+  });
+
+  it('feeds the reducer: the jobs that need a person have earned a house', async () => {
+    const view = await town();
+    const state = foldTown(emptyTown<(typeof view.events)[number]>(), view);
+    const houses = pictureAt(state, {
+      now: NOW.getTime(),
+      today: view.day,
+      dayStart: Date.parse(view.dayStart),
+    });
+    const fence = houses.find((house) => house.jobId === fixtures.jobs.fence)!;
+    expect(fence).toMatchObject({ rank: 0, district: 'NG5' });
+    expect(fence.needs?.kind).toBe('unassigned');
+  });
+
+  it('answers a cursor with only what the record has added since', async () => {
+    const whole = await town();
+    const quiet = await town(`?since=${whole.cursor}`);
+    expect(quiet).toMatchObject({ full: false, cursor: whole.cursor, jobs: [], events: [], gone: [] });
+
+    // Ben closes the window's card; the grout's customer cancels.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await resolveException(scope, {
+        key: `unassigned:${fixtures.jobs.window}`,
+        resolution: 'cleared',
+        by: BY,
+      });
+      await transitionJobStage(scope, {
+        jobId: fixtures.jobs.grout,
+        to: 'cancelled',
+        by: BY,
+        evidence: `job:${fixtures.jobs.grout}`,
+      });
+    });
+
+    const delta = await town(`?since=${whole.cursor}`);
+    expect(delta.full).toBe(false);
+    expect(Number(delta.cursor)).toBeGreaterThan(Number(whole.cursor));
+    // The window is read again whole and its exception has gone; the grout is off the board.
+    expect(delta.jobs.map((job) => job.jobId)).toEqual([fixtures.jobs.window]);
+    expect(delta.jobs[0]!.exceptions).toEqual([]);
+    expect(delta.gone).toEqual([fixtures.jobs.grout]);
+    expect(delta.events.map((event) => event.type)).toEqual(['exception.resolved']);
+    expect(delta.events[0]!.jobId).toBe(fixtures.jobs.window);
+
+    // Asked again from the new cursor there is nothing more, and the whole town agrees with the fold.
+    expect((await town(`?since=${delta.cursor}`)).jobs).toEqual([]);
+    const folded = foldTown(foldTown(emptyTown(), whole), delta);
+    const again = await town();
+    expect([...folded.jobs.keys()].sort()).toEqual(again.jobs.map((job) => job.jobId).sort());
+    expect(folded.jobs.get(fixtures.jobs.window)).toEqual(
+      again.jobs.find((job) => job.jobId === fixtures.jobs.window),
+    );
+  });
+
+  it('answers a cursor it cannot read as the whole town', async () => {
+    expect((await town('?since=not-a-cursor')).full).toBe(true);
+    expect((await town('?since=')).full).toBe(true);
+  });
+
+  it('shows one business nothing of another', async () => {
+    const first = await town();
+    const second = await town('', 'other', seeded.second);
+    const firstJobs = new Set(first.jobs.map((job) => job.jobId));
+    for (const job of second.jobs) expect(firstJobs.has(job.jobId)).toBe(false);
+    for (const event of second.events) expect(firstJobs.has(event.jobId)).toBe(false);
+    const firstVans = new Set(first.handymen.map((h) => h.handymanId));
+    for (const h of second.handymen) expect(firstVans.has(h.handymanId)).toBe(false);
+    // A cursor from one business reads nothing of the other's record.
+    expect(
+      (await town(`?since=0`, 'other', seeded.second)).jobs.every((job) => !firstJobs.has(job.jobId)),
+    ).toBe(true);
+  });
+});

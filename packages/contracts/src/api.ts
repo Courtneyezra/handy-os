@@ -28,6 +28,7 @@ import { OPS_LADDER_ROUTES } from './api-ops-ladder';
 import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
+import { TOWN_ROUTES } from './api-town';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -2545,6 +2546,8 @@ export interface ApiRoute {
   readonly anyOf: readonly Capability[];
   /** The JSON body a POST route reads. Absent on a GET. */
   readonly body?: z.ZodType;
+  /** The query parameters a GET route reads, each optional. A route that names none reads none. */
+  readonly query?: readonly string[];
   readonly response: z.ZodType;
 }
 
@@ -3175,6 +3178,8 @@ export const API_ROUTES = {
   ...OPS_INSIGHT_ROUTES,
   // Ben's knowledge base (rulings 11, 182, 267).
   ...KNOWLEDGE_ROUTES,
+  // Handy Street: the business at a glance.
+  ...TOWN_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

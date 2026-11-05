@@ -177,6 +177,7 @@ import {
 import { deskHandymen } from './views/handymen';
 import { AvailabilityRefused, changeHandymanAvailability, handymanAvailability } from './availability';
 import { mountObjectRoutes } from './object-routes';
+import { deskTown } from './views/town';
 import {
   deskErasurePerson,
   deskJobs,
@@ -807,6 +808,9 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
+  serve('deskTown', ({ scope, now, requestUrl }) =>
+    deskTown(scope, now, new URL(requestUrl).searchParams.get('since')),
+  );
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
   );
