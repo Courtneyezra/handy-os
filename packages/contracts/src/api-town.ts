@@ -83,8 +83,8 @@ export const TownEvent = z.strictObject({
 export type TownEvent = z.infer<typeof TownEvent>;
 
 /**
- * The events that change what the town shows of a job. The read follows these and no others: a
- * message sent or a line priced moves nothing on the street.
+ * The events that change what the town shows of a job. The read follows these types; send and
+ * delivery events qualify only when they belong to a recorded quote-link send.
  */
 export const TOWN_EVENT_TYPES = [
   'job.created',

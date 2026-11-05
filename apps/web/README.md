@@ -363,9 +363,9 @@ The page only reads; nothing on it starts a run. The
 
 The **Street** tab (`/desk/town`) is the business at a glance, for whoever may see the desk
 (`desk.view_all`). Phase 1 draws one district: the whole business in one cell of sixteen plots. A job
-has a house only while it has earned one today (it needs a person, is at risk, has a handyman on
-site or on the way, or is otherwise live today); the rest are counted on the signpost and found in
-All jobs. There is no office and no yard: each district a handyman is based in has one amber-roofed
+has a house according to the [domain rules](../../packages/domain/README.md#the-town-srctown-layoutts-srctown-picturets).
+Eligible jobs without a plot are counted on the signpost; All jobs also includes jobs outside the
+picture. There is no office and no yard: each district a handyman is based in has one amber-roofed
 home, labelled with the district and the van numbers, and his van is parked outside it until he
 taps **On my way**.
 

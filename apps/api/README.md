@@ -101,7 +101,12 @@ jobs they touched, read again whole; a cursor it cannot read, or one too far beh
 the whole town. It decides nothing: who has earned a house and what is at risk is the pure reducer's
 in [the domain guide](../../packages/domain/README.md#the-town-srctown-layoutts-srctown-picturets).
 
+A quote is sent only when the outbound gate records a successful send or delivery for the standing
+version; creating a link alone leaves it drafted. Today's Quotes sent counts each version on its
+first successful send day, without counting a later delivery receipt again. Gate statuses are read
+in batches. Send and delivery callbacks without a job id are associated through their outbound turn
+in one batched read, for both the timeline and today's touch evidence.
+
 Nothing leaves it about a place or a person but a postcode district, a street's name with no number
-and a van number; the contract's objects are strict so that cannot change by accident. The at-risk
-limits it carries are the business's own: an offer's expiry, a visit's booked start, a balance's due
-date and the speed-to-lead flag. Proved by `src/town.test.ts`.
+and a van number; the contract's objects are strict so that cannot change by accident. The read
+supplies the business limits used by the domain rules linked above. Proved by `src/town.test.ts`.

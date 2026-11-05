@@ -91,4 +91,9 @@ district; the engine is the one the whole town will use, and the tests run it at
 | A van is at its handyman's home until he taps on my way, drives until he taps arrived, and is never drawn arriving before he says so                                    | `src/town.test.ts`: "where the vans are"                                                                        |
 | A home is a district, never an address; a street's name is shown without its number, and a house's own name is never shown in its place                                 | `src/town.test.ts`: "where the vans are", "the street name"                                                     |
 
+An open exception outranks an at-risk job, including when all sixteen plots are occupied: it can
+displace an at-risk incumbent, while an incumbent with an open exception keeps its plot. An
+unstarted visit remains late after its booked start, including across midnight and while its
+handyman is on another job. The priority and lateness regressions are in `src/town.test.ts`.
+
 `src/town-day.fixture.ts` is the made-up day the replays play: seeded, invented streets, nobody named.
