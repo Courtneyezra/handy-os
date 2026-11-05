@@ -247,4 +247,43 @@ describe('GET /v1/desk/town', () => {
       (await town(`?since=0`, 'other', seeded.second)).jobs.every((job) => !firstJobs.has(job.jobId)),
     ).toBe(true);
   });
+  it('retains earlier live jobs and their touch evidence beyond the event limit', async () => {
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: BY,
+        subjectId: fixtures.jobs.shelves,
+        payload: { from: 'quoted', to: 'quoted' },
+        occurredAt: new Date(NOW.getTime() - 60_000),
+        idempotencyKey: 'town:earlier-touch',
+      });
+    });
+    const before = await town();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (let i = 0; i < 2001; i++)
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: BY,
+          subjectId: fixtures.jobs.fence,
+          payload: { from: 'scoping', to: 'scoping' },
+          occurredAt: NOW,
+          idempotencyKey: `town:clipped:${i}`,
+        });
+    });
+    for (const view of [await town(), await town(`?since=${before.cursor}`)]) {
+      expect(view.full).toBe(true);
+      expect(view.events.length).toBeLessThanOrEqual(2000);
+      expect(view.events.some((event) => event.jobId === fixtures.jobs.shelves)).toBe(false);
+      expect(view.jobs.find((job) => job.jobId === fixtures.jobs.shelves)?.lastTownEventAt).toBe(
+        before.jobs.find((job) => job.jobId === fixtures.jobs.shelves)?.lastTownEventAt,
+      );
+      const houses = pictureAt(foldTown(emptyTown(), view), {
+        now: NOW.getTime(),
+        today: view.day,
+        dayStart: Date.parse(view.dayStart),
+      });
+      expect(houses.find((house) => house.jobId === fixtures.jobs.shelves)?.rank).not.toBeNull();
+      expect(houses.some((house) => house.jobId === fixtures.jobs.shelves)).toBe(true);
+    }
+  }, 120_000);
 });

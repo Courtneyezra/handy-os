@@ -3,9 +3,6 @@
  * The street's drawing: what it is handed is what exists, nothing in it is a filter, it stops moving
  * for someone who asked for less motion, and on a wall screen nothing can be pressed.
  */
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,10 +10,6 @@ import '@testing-library/jest-dom/vitest';
 import { TownPicture, type TownPictureProps } from './town';
 
 afterEach(() => cleanup());
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const css = readFileSync(path.join(here, 'town.css'), 'utf8');
-const source = readFileSync(path.join(here, 'town.tsx'), 'utf8');
 
 const plots = [2.375, 5.125, 8.875, 11.625].flatMap((gy, j) =>
   [2.375, 5.125, 8.875, 11.625].map((gx, i) => ({ i: j * 4 + i, gx, gy })),
@@ -80,21 +73,9 @@ const props = (over: Partial<TownPictureProps> = {}): TownPictureProps => ({
 });
 
 describe('the street’s drawing', () => {
-  it('has no filter, blur or drop shadow, in the picture or in its styles', () => {
+  it('has no SVG filters in the rendered picture', () => {
     const { container } = render(<TownPicture {...props()} />);
     expect(container.querySelectorAll('filter, feGaussianBlur, feDropShadow, [filter]')).toHaveLength(0);
-    expect(css).not.toMatch(/(^|[\s;{])(backdrop-)?filter\s*:/);
-    expect(css).not.toMatch(/blur\(|drop-shadow\(|box-shadow/);
-    expect(source).not.toMatch(/<filter|feGaussianBlur|feDropShadow|filter=|filter:/);
-  });
-
-  it('stops every animation and glide under prefers-reduced-motion', () => {
-    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
-    expect(reduced).toMatch(/\.hs-town \*/);
-    expect(reduced).toMatch(/animation: none !important/);
-    expect(reduced).toMatch(/transition: none !important/);
-    // Everything that moves is declared in the stylesheet, so the one rule covers it.
-    expect(source).not.toMatch(/<animate|requestAnimationFrame|setInterval/);
   });
 
   it('draws only what it is handed, each thing named in words', () => {

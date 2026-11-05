@@ -78,6 +78,7 @@ export interface TownJobFacts {
   paidAt: string | null;
   /** The desk's speed-to-lead flag: the enquiry has waited for a person past the business's limit. */
   waitingForPerson: boolean;
+  lastTownEventAt?: string | null;
 }
 
 /** The least the reducer reads of an event. The read's rows carry more; they pass through untouched. */
@@ -273,7 +274,8 @@ export function pictureAt<E extends TownEventRow>(state: TownState<E>, clock: To
   for (const facts of state.jobs.values()) {
     const stage = townStageOf(facts, clock.today);
     if (!stage) continue;
-    let lastToday: number | null = null;
+    const lastTouch = ms(facts.lastTownEventAt);
+    let lastToday = lastTouch !== null && lastTouch >= clock.dayStart ? lastTouch : null;
     for (const event of state.events.get(facts.jobId) ?? []) {
       const at = ms(event.at);
       if (at !== null && at >= clock.dayStart && (lastToday === null || at > lastToday)) lastToday = at;
@@ -433,9 +435,6 @@ export function homesOf(handymen: readonly TownHandymanFacts[], max: number): To
 
 const UNIT = /^(?:flat|apartment|apt|unit|room|suite|studio)\s+[a-z0-9]+\b[\s,]*/i;
 const HOUSE_NUMBER = /^\d+[a-z]?(?:\s*[-/]\s*\d+[a-z]?)?\s+/i;
-const STREET_WORD =
-  /\b(?:road|street|lane|avenue|drive|close|way|court|place|crescent|grove|gardens|terrace|walk|rise|row|hill|square|mews|green|view|bank|yard|vale|croft|parade|boulevard|drove|wharf|mead|meadow|fields|path|passage|chase|approach)$/i;
-
 /**
  * The street's name alone, from the first line of an address: the house number, the flat and any
  * house name are left behind. Null when the line does not plainly hold a street, so a house's own
@@ -448,7 +447,7 @@ export function streetNameOf(line: string | null | undefined): string | null {
     const numbered = HOUSE_NUMBER.test(rest);
     rest = rest.replace(HOUSE_NUMBER, '').trim();
     if (!rest || rest.length > 40 || /\d/.test(rest) || !/^[A-Za-z][A-Za-z' .-]*$/.test(rest)) continue;
-    if (numbered || STREET_WORD.test(rest)) return rest;
+    if (numbered) return rest;
   }
   return null;
 }

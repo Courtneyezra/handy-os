@@ -554,6 +554,11 @@ describe('where the vans are', () => {
   });
 });
 
+it('keeps touch evidence when the event detail was clipped', () => {
+  expect(houseOf(facts({ quote: 'sent', lastTownEventAt: iso(500) }), 600, []).rank).toBe(5);
+  expect(houseOf(facts({ quote: 'sent', lastTownEventAt: iso(-500) }), 600, []).rank).toBeNull();
+});
+
 describe('the street name', () => {
   it.each([
     ['12 Larkspur Lane', 'Larkspur Lane'],
@@ -561,17 +566,24 @@ describe('the street name', () => {
     ['12-14 Tannery Row', 'Tannery Row'],
     ['Flat 3, 12 Mill Race', 'Mill Race'],
     ['Flat 3 12 Coppice Close', 'Coppice Close'],
-    ['Rose Cottage, Foundry Street', 'Foundry Street'],
+    ['Rose Cottage, 12 Foundry Street', 'Foundry Street'],
     ["7 St Mary's Walk", "St Mary's Walk"],
-    ['Orchard Rise', 'Orchard Rise'],
   ])('of %s is %s', (line, street) => {
     expect(streetNameOf(line)).toBe(street);
   });
 
-  it.each([[null], [''], ['Rose Cottage'], ['The Old Forge'], ['Flat 2 Block 3'], ['12'], ['Unit 4']])(
-    'is not shown when the line holds no plain street: %s',
-    (line) => {
-      expect(streetNameOf(line)).toBeNull();
-    },
-  );
+  it.each([
+    [null],
+    [''],
+    ['Rose Cottage'],
+    ['Meadow View'],
+    ['Orchard Rise'],
+    ['Rose Cottage, Foundry Street'],
+    ['The Old Forge'],
+    ['Flat 2 Block 3'],
+    ['12'],
+    ['Unit 4'],
+  ])('is not shown when the line holds no plain street: %s', (line) => {
+    expect(streetNameOf(line)).toBeNull();
+  });
 });

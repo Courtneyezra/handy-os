@@ -371,9 +371,8 @@ export function DeskTown({
   const plots = useRef<ReadonlyMap<string, number>>(new Map());
   const canDecide = routeOpenTo('deskExceptions', capabilities);
   const openHouse = useCallback((id: string) => setOpen({ kind: 'house', id }), []);
-  // A van drawn for several at home opens the handymen, as their home does.
   const openVan = useCallback(
-    (id: string) => (id.startsWith('home:') ? navigate('/desk/handymen') : setOpen({ kind: 'van', id })),
+    (id: string) => (id.startsWith('area:') ? navigate('/desk/handymen') : setOpen({ kind: 'van', id })),
     [navigate],
   );
   const openHandymen = useCallback(() => navigate('/desk/handymen'), [navigate]);

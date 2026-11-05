@@ -164,6 +164,17 @@ describe('the Street tab', () => {
     expect(screen.queryByText(/office|yard/i)).toBeNull();
   });
 
+  it('opens Handymen when a geographic van group is tapped', async () => {
+    const handymen = Array.from({ length: 5 }, (_, i) => ({
+      handymanId: uuid(950 + i),
+      van: i + 1,
+      baseDistrict: 'NG7',
+    }));
+    const view = renderApp({ answers: answers(town({ handymen, jobs: [], events: [] })), at: '/desk/town' });
+    await userEvent.click(within(await street()).getByRole('button', { name: '5 vans in NG7.' }));
+    expect(view.path()).toBe('/desk/handymen');
+  });
+
   it('opens the queue item from a house that needs you, and the job page from any house', async () => {
     const view = renderApp({ answers: answers(), at: '/desk/town' });
     const picture = within(await street());

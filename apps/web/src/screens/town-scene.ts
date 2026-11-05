@@ -286,7 +286,7 @@ export function sceneOf(
     const first = group.vans[0]!;
     const stop = first.van.mode === 'home' ? homeStop(first.van).stop : jobStop(first.van.jobId);
     vans.push({
-      id: group.area,
+      id: `area:${group.area}`,
       gx: stop[0],
       gy: stop[1],
       face: onVertical(stop) ? 'y1' : 'x1',

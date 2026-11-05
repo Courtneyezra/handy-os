@@ -31,7 +31,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { eventPayloadIds, readServiceArea } from '@handy-os/desk';
 import { postcodeDistrict, streetNameOf } from '@handy-os/domain';
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { addCalendarDays, londonDate, zonedInstant } from './london';
 import { speedToLead } from './speed-to-lead';
 
@@ -141,6 +141,24 @@ async function readEvents(
       ];
     });
   return { rows, clipped };
+}
+
+async function townTouches(scope: BusinessScope, dayStart: Date): Promise<Map<string, string>> {
+  const jobId = sql<string>`coalesce(${events.jobId}::text, case when ${events.subjectTable} = 'jobs' then ${events.subjectId}::text else ${events.payload}->>'jobId' end)`;
+  const rows = await scope.tx
+    .select({ jobId, at: sql<string>`max(${events.occurredAt})::text` })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.type, [...TOWN_EVENT_TYPES]),
+        gte(events.occurredAt, dayStart),
+      ),
+    )
+    .groupBy(jobId);
+  return new Map(
+    rows.flatMap((row) => (isUuid(row.jobId) ? [[row.jobId, new Date(row.at).toISOString()] as const] : [])),
+  );
 }
 
 /** The jobs that could be on the board today, apart from the ones today's events name. */
@@ -503,7 +521,8 @@ export async function deskTown(
   const full = after === null || behind;
   const shown = full ? today.rows : today.rows.filter((row) => row.seq > after);
 
-  const jobIds = new Set(shown.map((row) => row.jobId));
+  const touches = await townTouches(scope, dayStart);
+  const jobIds = new Set(full ? touches.keys() : shown.map((row) => row.jobId));
   // A cursor answer with nothing new reads no job, so it does not ask who is waiting either.
   const waiting = full || jobIds.size ? await waitingJobs(scope, now) : new Set<string>();
   if (full) for (const jobId of await boardCandidates(scope, day, waiting)) jobIds.add(jobId);
@@ -517,7 +536,7 @@ export async function deskTown(
     dayStart: dayStart.toISOString(),
     at: now.toISOString(),
     districts: (await readServiceArea(scope)) ?? [],
-    jobs: standing,
+    jobs: standing.map((job) => ({ ...job, lastTownEventAt: touches.get(job.jobId) ?? null })),
     gone: full ? [] : gone,
     handymen: await vans(scope),
     events: shown
