@@ -370,10 +370,12 @@ export function questionAbout(
   return fields.some((rule) => {
     if (raw.includes('__')) return raw === rule.key;
     if (rule.questionJobs) {
-      const words = new Set(question.question.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+      const stems = (text: string) =>
+        (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).map((word) => word.replace(/s$/, ''));
+      const words = new Set(stems(question.question));
       const scores = rule.questionJobs.map((job) => ({
         job,
-        score: (job.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+        score: stems(job)
           .filter(
             (word) =>
               !['fit', 'a', 'the', 'on', 'in', 'up', 'put', 'install', 'mount', 'hang'].includes(word),

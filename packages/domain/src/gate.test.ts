@@ -772,6 +772,32 @@ describe('a detail the quote assumes', () => {
     ).toBe(true);
   });
 
+  it.each([
+    ['fit curtain poles', 'pole'],
+    ['fit curtain pole', 'poles'],
+    ['fit blinds', 'blind'],
+  ])('attributes singular and plural questions to %s', (job, word) => {
+    const matchingRules = {
+      ...rules,
+      categories: rules.categories.map((c) =>
+        c.id === 'curtain_poles' ? { ...c, jobMatch: '\\b(?:poles?|blinds?)\\b' } : c,
+      ),
+    };
+    const brief = {
+      ...poles(),
+      category: 'odd_jobs',
+      fields: { job_type: { value: `${job}; mount TV`, confidence: 0.95 } },
+    };
+    const question = {
+      id: 'wall',
+      question: `Is the ${word} wall plasterboard?`,
+      field: 'assumptions',
+      impact: 'high',
+    };
+    expect(questionAbout(question, assumedFields(matchingRules, brief))).toBe(true);
+    expect(reopenGate(matchingRules, brief, [question], { revision: 3 }).reopened).toEqual([]);
+  });
+
   it('never reopens the gate on a quoter’s question about it, so the first draft stands', () => {
     const { brief, reopened, ignored } = reopenGate(rules, poles(), asked, { revision: 3 });
     expect(reopened).toEqual([]);

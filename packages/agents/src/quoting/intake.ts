@@ -561,22 +561,27 @@ async function quoteThrough(
   }
   // What the gate settled without the customer: a photo field taken from their description, and a
   // detail the taxonomy assumes rather than asks (a solid wall above a window).
-  const described = deps.gatePassed
-    ? [...fromDescriptionAssumptions(file), ...assumedFieldAssumptions(file)]
-    : [];
+  const assumed = deps.gatePassed ? assumedFieldAssumptions(file) : [];
+  const described = deps.gatePassed ? [...fromDescriptionAssumptions(file), ...assumed] : [];
   const describedLines = described.map((supported) => {
     const taskWords = jobWords(supported.task ?? '');
     const candidates = intakeLines.flatMap((line, index) => {
       const words = jobWords(line.title);
       return supported.task &&
-        ((intakeLines.length === 1 && line.category === supported.category) ||
-          (words.size > 0 &&
-            words.size === taskWords.size &&
-            [...words].every((word) => taskWords.has(word))))
+        (assumed.includes(supported)
+          ? taskTitleCovers(line.title, supported.task)
+          : (intakeLines.length === 1 && line.category === supported.category) ||
+            (words.size > 0 &&
+              words.size === taskWords.size &&
+              [...words].every((word) => taskWords.has(word))))
         ? [index]
         : [];
     });
-    return { ...supported, line: candidates.length === 1 ? candidates[0] : null };
+    return {
+      ...supported,
+      scoped: assumed.includes(supported) && !!supported.task,
+      line: candidates.length === 1 ? candidates[0] : null,
+    };
   });
   const gas = gasAskedFor(file);
   const lines = intakeLines.map((line, index) => ({
@@ -587,7 +592,7 @@ async function quoteThrough(
         ...(line.assumptions ?? []),
         ...matches[index]!.flatMap((supported) => supported.assumptions),
         ...describedLines
-          .filter((item) => item.line === null || item.line === index)
+          .filter((item) => item.line === index || (item.line === null && !item.scoped))
           .map((item) => item.assumption),
       ]),
     ],

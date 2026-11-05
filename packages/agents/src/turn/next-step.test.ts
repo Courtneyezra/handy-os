@@ -9,7 +9,7 @@ import { configFor, leadCase, thread } from '../tools/lead/test-case';
 import type { LeadCase } from '../tools/lead/types';
 import { runLeadTurn } from './loop';
 import { nextStep, nextStepLine, offStep, type NextStep } from './next-step';
-import { LEAD_SYSTEM, renderCase } from './prompt';
+import { renderCase } from './prompt';
 import { POSTCODE_ASK, POSTCODE_ASK_INVITING, postcodeInviteDue } from '../tools/lead/tools';
 
 const config = configFor('chat_scoping');
@@ -30,6 +30,24 @@ const tap = (over: Partial<LeadCase> = {}, fields: Record<string, unknown> = {})
     },
     ...over,
   });
+
+const delivered = async (c: LeadCase) => {
+  const client = new FakeModelClient({
+    lead: () => ({ final: { rationale: 'done', outcome: 'silent', declined: false } }),
+  });
+  await runLeadTurn({
+    leadCase: c,
+    config,
+    trigger: 'inbound',
+    ports: { knowledge: () => [] },
+    client,
+    context: { caseId: 'c', turnId: 't', runId: 'r' },
+    now: NOW,
+  });
+  const calls = client.calls.filter((call) => call.role === 'lead');
+  expect(calls.length).toBeGreaterThan(0);
+  return calls.flatMap((call) => [call.system, call.user]);
+};
 
 const kind = (c: LeadCase) => nextStep(c, 'inbound', config)?.kind ?? null;
 
@@ -153,7 +171,7 @@ describe('the next step', () => {
   // The local messaging bench, 5 Nov 2026: the customer had said "I've moved into a new house", the
   // extraction pass had read it as their own home, and the postcode ask still asked whose place it
   // was. Whether the ask carries the invitation is now the case's to say, not the lead's.
-  it('invites whose place it is in the postcode ask only while the case does not say', () => {
+  it('invites whose place it is in the postcode ask only while the case does not say', async () => {
     const ready = { isolation_valve: { value: true, confidence: 0.95, evidence: 1 } };
     const unsaid = tap({}, ready);
     expect(nextStep(unsaid, 'inbound', config)).toEqual({ kind: 'ask_postcode', invite: true });
@@ -177,14 +195,14 @@ describe('the next step', () => {
     expect(nextStep(said, 'inbound', config)).toEqual({ kind: 'ask_postcode', invite: false });
     const text = renderCase(said, 'inbound', config);
     expect(text.split('\n\n')[0]).toContain(`"${POSTCODE_ASK}"`);
-    for (const words of [LEAD_SYSTEM, text]) {
+    for (const words of [...(await delivered(said)), text]) {
       expect(words).not.toContain('rent out or manage');
       expect(words).not.toMatch(/own home/);
     }
   });
 
   // The captain, 5 Nov 2026: asking for a video "and anything you're worried about" is too pushy.
-  it('asks for the video plainly, with no invitation to say what worries them', () => {
+  it('asks for the video plainly, with no invitation to say what worries them', async () => {
     const due = tap({
       thread: thread(
         ['customer', 'Please replace my kitchen mixer tap, plenty of room under the sink'],
@@ -193,7 +211,7 @@ describe('the next step', () => {
       ),
     });
     expect(nextStep(due, 'inbound', config)).toEqual({ kind: 'ask_video' });
-    for (const words of [LEAD_SYSTEM, renderCase(due, 'inbound', config)])
+    for (const words of [...(await delivered(due)), renderCase(due, 'inbound', config)])
       expect(words).not.toMatch(/worr(?:y|ied) about|anything (?:you're|they are) worried/i);
   });
 });

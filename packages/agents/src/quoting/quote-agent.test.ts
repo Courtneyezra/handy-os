@@ -251,6 +251,37 @@ describe('the quote agent', () => {
     expect(settleAssumedQuestions(draft, [])).toBe(draft);
   });
 
+  it.each(['Install roller blinds', 'Unrelated work'])(
+    'places a scoped assumption only on its own line: %s',
+    (description) => {
+      const field = {
+        key: jobFieldKey('wall_type', 'fit blinds'),
+        label: 'Wall',
+        evidence: 'answer' as const,
+        minConfidence: 0.7,
+        assume: 'Assumes solid brick or block wall',
+        askMatch: 'wall',
+        questionJobs: ['fit blinds', 'mount TV'],
+        jobCategory: 'curtain_blinds',
+      };
+      const draft = {
+        lines: [
+          { description, category: 'curtain_blinds', assumptions: [] as string[] },
+          { description: 'Mount TV on plasterboard', category: 'tv_mounting', assumptions: [] as string[] },
+        ],
+        openQuestions: [
+          { question: 'Is the blind wall plasterboard?', impact: 'high' as const, field: 'assumptions' },
+        ],
+      };
+      const settled = settleAssumedQuestions(draft, [field]);
+      expect(settled.lines.map((line) => line.assumptions)).toEqual([
+        description === 'Install roller blinds' ? [field.assume] : [],
+        [],
+      ]);
+      expect(settled.openQuestions[0]!.impact).toBe('medium');
+    },
+  );
+
   it('keeps the prior attempt’s key for the same work on a redraft, and gives new work a new key', async () => {
     const prior: PriorAttempt = {
       versionNo: 1,

@@ -1,3 +1,4 @@
+import { lineCovers } from '../job-coverage';
 import { PresentationDirectives } from '@handy-os/contracts';
 /**
  * The quote agent (WP5, PRD requirements 13 and 14): one structured-generation step that drafts a
@@ -41,6 +42,7 @@ import {
   NO_FACTOR_INPUTS,
   priceWithFactors,
   questionAbout,
+  jobFieldKey,
   type GateFieldRule,
   type PriceCard,
   type PriceFactorInputs,
@@ -588,7 +590,7 @@ export function assumeReopeningQuestions<
  */
 export function settleAssumedQuestions<
   D extends {
-    lines: ReadonlyArray<{ assumptions: string[]; category?: string | null }>;
+    lines: ReadonlyArray<{ assumptions: string[]; category?: string | null; description?: string }>;
     openQuestions: DraftOpenQuestion[];
   },
 >(draft: D, assumed: ReadonlyArray<GateFieldRule & { jobCategory?: string | null }>): D {
@@ -597,8 +599,16 @@ export function settleAssumedQuestions<
   const lines = draft.lines.map((line) => ({ ...line, assumptions: [...line.assumptions] }));
   for (const field of stated) {
     if (lines.some((line) => line.assumptions.includes(field.assume!))) continue;
-    const own = lines.filter((line) => !!field.jobCategory && line.category === field.jobCategory);
-    for (const line of own.length ? own : lines) line.assumptions.push(field.assume!);
+    if (field.questionJobs) {
+      const owner = field.questionJobs.find((job) => field.key.endsWith(jobFieldKey('', job)));
+      const own = owner
+        ? lines.filter((line) => lineCovers({ title: line.description ?? '', detail: null }, owner))
+        : [];
+      if (own.length === 1) own[0]!.assumptions.push(field.assume!);
+    } else {
+      const own = lines.filter((line) => !!field.jobCategory && line.category === field.jobCategory);
+      for (const line of own.length ? own : lines) line.assumptions.push(field.assume!);
+    }
   }
   return {
     ...draft,
