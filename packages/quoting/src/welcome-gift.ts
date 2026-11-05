@@ -198,7 +198,13 @@ export async function welcomeGiftOffer(
  */
 export async function grantWelcomeGift(
   scope: BusinessScope,
-  input: GiftCustomer & { giftId: string; acceptedLineKeys: readonly string[] },
+  input: Omit<GiftCustomer, 'version'> & {
+    version: {
+      lines: ReadonlyArray<Pick<QuoteLineView, 'lineKey' | 'vatRateBps'> & GiftVersion['lines'][number]>;
+    };
+    giftId: string;
+    acceptedLineKeys: readonly string[];
+  },
 ): Promise<WelcomeGiftGrant> {
   const offer = await welcomeGiftOffer(scope, input);
   const option = offer?.options.find((o) => o.id === input.giftId);
