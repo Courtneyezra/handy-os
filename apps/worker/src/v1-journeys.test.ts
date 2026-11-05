@@ -85,8 +85,8 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
       const observed = await door.play({ do: 'run' }, journey);
       const [quote] = await isolated.admin<{ total_pence: number; deposit_pence: number }>(
         `select total_pence, deposit_pence from quote_versions
-         where business_id = $1 order by version_no desc limit 1`,
-        [seeded.businessId],
+         where business_id = $1 and quote_id <> $2 order by version_no desc limit 1`,
+        [seeded.businessId, seeded.quoteId],
       );
       expect(quote).toBeDefined();
       const total = Number(quote!.total_pence);

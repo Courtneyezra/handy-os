@@ -439,8 +439,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         try {
           return JSON.parse(r.content) as {
             lines?: { label: string }[];
-            totalPence?: number;
-            depositPence?: number;
+            paymentSentence?: string | null;
             link?: string;
           };
         } catch {
@@ -452,7 +451,7 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
       return {
         tools: [
           leadSend(
-            `The quote covers ${quote.lines!.map((l) => l.label).join(', ')}. The total is £${(quote.totalPence! / 100).toFixed(2)}, with a £${(quote.depositPence! / 100).toFixed(2)} deposit. You can accept and pay here: ${quote.link}`,
+            `The quote covers ${quote.lines!.map((l) => l.label).join(', ')}. ${quote.paymentSentence} You can accept and pay here: ${quote.link}`,
           ),
         ],
       };
