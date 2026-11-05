@@ -18,7 +18,7 @@ import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/
 import { createApp } from '../app';
 import type { Auth } from '../auth';
 
-const NOW = new Date('2026-11-05T10:00:00Z');
+let NOW: Date;
 const ORIGIN = 'https://api.handy-os.example.invalid';
 const by = systemActor('test');
 let t: TestDatabase;
@@ -44,9 +44,11 @@ beforeAll(async () => {
     ] as const)
       await linkLogin(scope, { partyId, provider: 'clerk', subject, by });
   });
-  decisionEventId = (
+  const decision = (
     await withBusiness(t.db, seeded.first, (scope) => readDecisionLog(scope, seeded.first.caseFileId))
-  )[0]!.eventId;
+  )[0]!;
+  decisionEventId = decision.eventId;
+  NOW = new Date(new Date(decision.decidedAt).getTime() + 60_000);
   auth = {
     db: t.db,
     provider: createStubAuthProvider({
@@ -155,7 +157,7 @@ describe("Ben's review routes", () => {
     const after = API_ROUTES.opsLadder.response.parse(await (await ask('opsLadder', {}, 'operator')).json());
     expect(
       after.rungs.find((r) => r.action === 'send_message' && r.segment === 'plumbing_minor'),
-    ).toMatchObject({ level: 'approve', reviewed: 1, rejectRate: 1 });
+    ).toMatchObject({ level: 'approve', reviewed: 1, rejectRate: 1, approvalMinutesMedian: 1 });
     const reviewed = API_ROUTES.opsReviewCase.response.parse(
       await (await ask('opsReviewCase', { caseFileId: seeded.first.caseFileId }, 'operator')).json(),
     );
