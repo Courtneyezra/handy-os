@@ -279,6 +279,15 @@ describe('GET /v1/desk/town', () => {
   it('retains earlier live jobs and their touch evidence beyond the event limit', async () => {
     await withBusiness(t.db, seeded.first, async (scope) => {
       await appendEvent(scope, {
+        type: 'job.progress_reported',
+        actor: BY,
+        subjectId: fixtures.jobs.shelves,
+        payload: { step: 'complete' },
+        occurredAt: new Date(NOW.getTime() - 60 * 60_000),
+        idempotencyKey: 'town:earlier-completion',
+      });
+
+      await appendEvent(scope, {
         type: 'job.stage_changed',
         actor: BY,
         subjectId: fixtures.jobs.shelves,
@@ -306,6 +315,19 @@ describe('GET /v1/desk/town', () => {
       expect(view.jobs.find((job) => job.jobId === fixtures.jobs.shelves)?.lastTownEventAt).toBe(
         before.jobs.find((job) => job.jobId === fixtures.jobs.shelves)?.lastTownEventAt,
       );
+      const shelf = view.jobs.find((job) => job.jobId === fixtures.jobs.shelves)!;
+      expect(shelf.finishedAt).toBe(new Date(NOW.getTime() - 60 * 60_000).toISOString());
+      const paid = {
+        ...shelf,
+        stage: 'done' as const,
+        paidAt: new Date(NOW.getTime() - 24 * 60 * 60_000).toISOString(),
+      };
+      const finished = pictureAt(foldTown(emptyTown(), { ...view, jobs: [paid], events: [] }), {
+        now: NOW.getTime(),
+        today: view.day,
+        dayStart: Date.parse(view.dayStart),
+      });
+      expect(finished[0]?.rank).toBeNull();
       const houses = pictureAt(foldTown(emptyTown(), view), {
         now: NOW.getTime(),
         today: view.day,

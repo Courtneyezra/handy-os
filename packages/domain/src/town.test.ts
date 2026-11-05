@@ -455,7 +455,7 @@ describe('who gets a house', () => {
         [],
       ).rank,
     ).toBe(5);
-    expect(houseOf(facts({ stage: 'done' }), 600).rank).toBe(6);
+    expect(houseOf(facts({ stage: 'done' }), 600, [touched('job', 500, 'job.completed')]).rank).toBe(6);
   });
 
   it('gives no house to a quote gone quiet or a job booked for another day', () => {
@@ -485,6 +485,28 @@ describe('who gets a house', () => {
     expect(houseOf(upfront, 710, [touched('job', 700, 'job.completed')]).rank).toBe(6);
     expect(houseOf(upfront, 700 + TOWN_PAID_LINGER_MS / 60_000, [touched('job', 700)]).rank).toBeNull();
     expect(houseOf(upfront, 710, []).rank).toBeNull();
+  });
+
+  it.each(['done', 'verifying', 'closed'] as const)(
+    'does not revive an old %s job on an unrelated touch',
+    (stage) => {
+      const job = facts({
+        stage,
+        finishedAt: iso(-500),
+        lastTownEventAt: iso(600),
+        ...(stage === 'closed' ? { paidAt: iso(-400) } : {}),
+      });
+      expect(houseOf(job, 610, [touched('job', 600, 'exception.resolved')]).rank).toBeNull();
+      expect(houseOf(job, 610, []).rank).toBeNull();
+      expect(houseOf({ ...job, finishedAt: iso(600) }, 610, []).rank).toBe(6);
+      expect(houseOf({ ...job, paymentReceivedAt: iso(600) }, 610, []).rank).toBe(6);
+    },
+  );
+
+  it('does not restart paid retention when a later event touches the job', () => {
+    const job = facts({ stage: 'done', paidAt: iso(-400), finishedAt: iso(500), lastTownEventAt: iso(600) });
+    expect(houseOf(job, 610, [touched('job', 600, 'exception.resolved')]).rank).toBeNull();
+    expect(houseOf(job, 610, []).rank).toBeNull();
   });
 
   it('counts what is on the board', () => {

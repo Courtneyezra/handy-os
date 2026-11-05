@@ -209,28 +209,49 @@ async function readEvents(
   return { rows, clipped };
 }
 
+interface TownEvidence {
+  lastTownEventAt: string | null;
+  finishedAt: string | null;
+  paymentReceivedAt: string | null;
+}
+
 async function townTouches(
   scope: BusinessScope,
   dayStart: Date,
   turnJobs: ReadonlyMap<string, string>,
-): Promise<Map<string, string>> {
+): Promise<Map<string, TownEvidence>> {
   const jobId = sql<string>`coalesce(${events.jobId}::text, case when ${events.subjectTable} = 'jobs' then ${events.subjectId}::text else ${events.payload}->>'jobId' end)`;
   const turnId = sql<
     string | null
   >`case when ${events.type} in ('turn.sent', 'turn.delivered') then ${events.subjectId}::text end`;
   const rows = await scope.tx
-    .select({ jobId, turnId, at: sql<string>`max(${events.occurredAt})::text` })
+    .select({
+      jobId,
+      turnId,
+      lastTownEventAt: sql<string>`max(${events.occurredAt})::text`,
+      finishedAt: sql<
+        string | null
+      >`max(${events.occurredAt}) filter (where ${events.type} = 'job.completed' or (${events.type} = 'job.progress_reported' and ${events.payload}->>'step' = 'complete'))::text`,
+      paymentReceivedAt: sql<
+        string | null
+      >`max(${events.occurredAt}) filter (where ${events.type} = 'payment.received')::text`,
+    })
     .from(events)
     .where(
       and(eq(events.businessId, scope.businessId), townEventFilter(scope), gte(events.occurredAt, dayStart)),
     )
     .groupBy(jobId, turnId);
-  const touches = new Map<string, string>();
+  const touches = new Map<string, TownEvidence>();
   for (const row of rows) {
     const id = withTurnJob(row.jobId, row.turnId, turnJobs);
     if (!id || !isUuid(id)) continue;
-    const at = new Date(row.at).toISOString();
-    if (!touches.has(id) || at > touches.get(id)!) touches.set(id, at);
+    const evidence = touches.get(id) ?? { lastTownEventAt: null, finishedAt: null, paymentReceivedAt: null };
+    for (const key of ['lastTownEventAt', 'finishedAt', 'paymentReceivedAt'] as const) {
+      const value = row[key];
+      const at = value ? new Date(value).toISOString() : null;
+      if (at && (!evidence[key] || at > evidence[key])) evidence[key] = at;
+    }
+    touches.set(id, evidence);
   }
   return touches;
 }
@@ -680,7 +701,10 @@ export async function deskTown(
     dayStart: dayStart.toISOString(),
     at: now.toISOString(),
     districts: (await readServiceArea(scope)) ?? [],
-    jobs: standing.map((job) => ({ ...job, lastTownEventAt: touches.get(job.jobId) ?? null })),
+    jobs: standing.map((job) => ({
+      ...job,
+      ...(touches.get(job.jobId) ?? { lastTownEventAt: null, finishedAt: null, paymentReceivedAt: null }),
+    })),
     gone: full ? [] : gone,
     handymen: await vans(scope),
     events: shown

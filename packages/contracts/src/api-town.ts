@@ -57,6 +57,8 @@ export const TownJob = z.strictObject({
   /** The desk's speed-to-lead flag: waiting for a person past `call.speed_to_lead_minutes`. */
   waitingForPerson: z.boolean(),
   lastTownEventAt: at.nullable().optional(),
+  finishedAt: at.nullable().optional(),
+  paymentReceivedAt: at.nullable().optional(),
 });
 export type TownJob = z.infer<typeof TownJob>;
 

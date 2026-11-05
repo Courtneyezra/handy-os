@@ -79,6 +79,8 @@ export interface TownJobFacts {
   /** The desk's speed-to-lead flag: the enquiry has waited for a person past the business's limit. */
   waitingForPerson: boolean;
   lastTownEventAt?: string | null;
+  finishedAt?: string | null;
+  paymentReceivedAt?: string | null;
 }
 
 /** The least the reducer reads of an event. The read's rows carry more; they pass through untouched. */
@@ -87,6 +89,7 @@ export interface TownEventRow {
   jobId: string;
   type: string;
   at: string;
+  payload?: Record<string, unknown>;
 }
 
 /** A handyman as the town knows him: a van number and the district he is based in. Never a name. */
@@ -260,11 +263,21 @@ export function pictureAt<E extends TownEventRow>(state: TownState<E>, clock: To
     if (!stage) continue;
     const lastTouch = ms(facts.lastTownEventAt);
     let lastToday = lastTouch !== null && lastTouch >= clock.dayStart ? lastTouch : null;
+    let finishedAt = ms(facts.finishedAt) ?? 0;
+    let paymentAt = Math.max(ms(facts.paidAt) ?? 0, ms(facts.paymentReceivedAt) ?? 0);
     for (const event of state.events.get(facts.jobId) ?? []) {
       const at = ms(event.at);
+      if (
+        at !== null &&
+        (event.type === 'job.completed' ||
+          (event.type === 'job.progress_reported' && event.payload?.step === 'complete'))
+      )
+        finishedAt = Math.max(finishedAt, at);
+      if (at !== null && event.type === 'payment.received') paymentAt = Math.max(paymentAt, at);
       if (at !== null && at >= clock.dayStart && (lastToday === null || at > lastToday)) lastToday = at;
     }
     const touchedToday = lastToday !== null;
+    const settled = Math.max(finishedAt, paymentAt);
     const needs = facts.exceptions[0] ?? null;
     const risk = needs ? null : riskOf(facts, stage, clock);
 
@@ -279,13 +292,9 @@ export function pictureAt<E extends TownEventRow>(state: TownState<E>, clock: To
     else if (stage === 'booked_later') {
       const booked = ms(facts.slot?.bookedAt);
       if (booked !== null && booked >= clock.dayStart && clock.now - booked < TOWN_BOOKED_LINGER_MS) rank = 5;
-    } else if (stage === 'finished' && touchedToday) rank = 6;
-    else if (stage === 'paid') {
-      // From the later of the payment and the job's last event today: a job paid in full when it was
-      // booked still shows as finished for a while after the work is done.
-      const settled = Math.max(ms(facts.paidAt) ?? 0, lastToday ?? 0);
-      if (settled >= clock.dayStart && clock.now - settled < TOWN_PAID_LINGER_MS) rank = 6;
-    }
+    } else if (stage === 'finished' && settled >= clock.dayStart) rank = 6;
+    else if (stage === 'paid' && settled >= clock.dayStart && clock.now - settled < TOWN_PAID_LINGER_MS)
+      rank = 6;
 
     houses.push({
       jobId: facts.jobId,
@@ -296,7 +305,11 @@ export function pictureAt<E extends TownEventRow>(state: TownState<E>, clock: To
       needs,
       risk,
       rank,
-      since: (needs ? ms(needs.since) : null) ?? risk?.since ?? lastToday ?? clock.dayStart,
+      since:
+        (needs ? ms(needs.since) : null) ??
+        risk?.since ??
+        (rank === 6 ? settled : lastToday) ??
+        clock.dayStart,
     });
   }
   return houses;
