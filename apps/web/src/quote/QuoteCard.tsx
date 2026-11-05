@@ -448,7 +448,17 @@ export function QuoteCard({
           </motion.div>
         </AnimatePresence>
       </div>
-      <PriceAdjustments quote={quote} />
+      <PriceAdjustments
+        adjustments={
+          repriced || banded
+            ? choicePrice.isPlaceholderData ||
+              (repriced && (choicePrice.isPending || choicePrice.isFetching || choicePrice.isError)) ||
+              (banded && (dayPrice.isPending || dayPrice.isFetching || dayPrice.isError))
+              ? []
+              : (priced?.adjustments ?? [])
+            : quote.adjustments
+        }
+      />
       {/* The VAT figure is the quote's own; a choice of fewer lines or a tier says only that VAT is in it. */}
       <p className="text-[11px] text-slate-400">
         {quote.vatPence > 0
@@ -734,11 +744,11 @@ export function QuoteCard({
   );
 }
 
-export function PriceAdjustments({ quote }: { quote: Quote }) {
-  if (!quote.adjustments?.length) return null;
+export function PriceAdjustments({ adjustments }: { adjustments: Quote['adjustments'] }) {
+  if (!adjustments?.length) return null;
   return (
     <ul aria-label="Price adjustments" className="my-3 space-y-2 text-left text-xs text-slate-300">
-      {quote.adjustments.map((adjustment, index) => (
+      {adjustments.map((adjustment, index) => (
         <li key={`${adjustment.label}-${index}`}>
           <div className="flex justify-between gap-3">
             <span>{adjustment.label}</span>
@@ -774,7 +784,7 @@ export function AgreedPrice({ view, quote }: { view: QuotePageView; quote: Quote
       <p className="text-[11px] text-slate-400">
         {quote.vatPence > 0 ? `Includes ${pounds(quote.vatPence)} VAT` : 'No VAT to add'}
       </p>
-      <PriceAdjustments quote={quote} />
+      <PriceAdjustments adjustments={quote.adjustments} />
       <Lines
         quote={{ ...quote, answerable: false }}
         declined={[]}

@@ -534,6 +534,57 @@ describe('the sticky bar and Change', () => {
     } else expect(screen.getByRole('radio', { name: /in full/ })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it.each([false, true])(
+    'selects the two-job busy-week adjustment after repricing, failure: %s',
+    async (fail) => {
+      const page = expressView({
+        welcomeGift: undefined,
+        quote: {
+          ...NO_GIFT.quote!,
+          lines: NO_GIFT.quote!.lines.slice(0, 2),
+          adjustments: [{ label: 'Busy week', pence: 2000, reason: 'Demand this week' }],
+        },
+      });
+      const api = fakeApi(page);
+      const price = api.client.price!;
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      api.client.price = async (request) => {
+        if (request.declined?.length) {
+          await pending;
+          if (fail) throw new Error('Pricing failed');
+        }
+        const answer = await price(request);
+        return {
+          ...answer,
+          adjustments: [
+            { label: 'Busy week', pence: request.declined?.length ? 1000 : 2000, reason: 'Demand this week' },
+          ],
+        };
+      };
+      const { user } = show(page, { api });
+      await ready();
+      expect(screen.getByRole('list', { name: 'Price adjustments' })).toHaveTextContent('+£20');
+      await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
+      await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
+      expect(screen.queryByRole('list', { name: 'Price adjustments' })).toBeNull();
+      await act(async () => {
+        release();
+        await pending;
+      });
+      if (fail) {
+        await screen.findByRole('alert');
+        expect(screen.queryByRole('list', { name: 'Price adjustments' })).toBeNull();
+      } else {
+        const adjustments = await screen.findByRole('list', { name: 'Price adjustments' });
+        expect(adjustments).toHaveTextContent('+£10');
+        expect(adjustments).not.toHaveTextContent('+£20');
+      }
+    },
+  );
+
   it('keeps the crosses behind "Edit jobs", and prices the jobs kept through the API', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();

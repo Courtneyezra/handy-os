@@ -630,6 +630,34 @@ describe('the quote page with line answers and date tiers', () => {
   });
 });
 
+it('projects busy-week adjustments for the exact kept scope in price answers', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const version = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+    const line = version.lines[0]!;
+    await setTestQuotePricing(
+      scope,
+      version.id,
+      {
+        ...(version.pricing as Record<string, unknown>),
+        factors: [{ name: 'commercial_demand', label: 'Busy week', perLinePence: [1000, 1000, 0] }],
+      },
+      {
+        id: line.id,
+        labourPence: line.labourPence,
+        materialsPence: line.materialsPence,
+        adjustmentPence: line.adjustmentPence,
+      },
+    );
+  });
+  const view = await page(fixture.token);
+  const lines = view.quote!.lines;
+  const adjustment = (pence: number) => [{ label: 'Busy week', pence, reason: 'Busy week' }];
+  expect((await price(fixture.token, {})).adjustments).toEqual(adjustment(2000));
+  expect((await price(fixture.token, { declined: [lines[1]!.key] })).adjustments).toEqual(adjustment(1000));
+  expect((await price(fixture.token, { declined: [lines[0]!.key, lines[1]!.key] })).adjustments).toEqual([]);
+});
+
 describe("Pick a Day's route bands", () => {
   it('records and pays no route band when emergency checkout charges none', async () => {
     const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);

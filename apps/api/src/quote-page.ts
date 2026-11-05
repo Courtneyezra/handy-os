@@ -1882,6 +1882,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         );
         return {
           ...totals,
+          adjustments: adjustmentsOnPage(version, accepted),
           discountPence: charged.discountPence,
           ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
           ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),

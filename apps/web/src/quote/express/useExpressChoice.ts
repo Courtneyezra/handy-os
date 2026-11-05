@@ -59,6 +59,7 @@ export interface ExpressChoice {
   tiers: Tier[];
   calendar: CalendarDay[];
   rows: PriceRow[];
+  adjustments: Quote['adjustments'];
   /** What the rows are made of, and what every checkout of this page carries besides its visit. */
   parts: PriceParts;
   extras: ChoiceExtras;
@@ -86,7 +87,15 @@ export interface ExpressChoice {
 
 type ExpressPrices = Pick<
   ExpressChoice,
-  'due' | 'depositPrice' | 'fullPrice' | 'tiers' | 'calendar' | 'rows' | 'optionPrices' | 'savingPence'
+  | 'due'
+  | 'depositPrice'
+  | 'fullPrice'
+  | 'tiers'
+  | 'calendar'
+  | 'rows'
+  | 'adjustments'
+  | 'optionPrices'
+  | 'savingPence'
 >;
 
 function selectExpressPrices(current: ExpressPrices, pending: boolean): ExpressPrices {
@@ -98,6 +107,7 @@ function selectExpressPrices(current: ExpressPrices, pending: boolean): ExpressP
     tiers: [],
     calendar: current.calendar.map((day) => ({ ...day, pricePence: null })),
     rows: [],
+    adjustments: [],
     optionPrices: undefined,
     savingPence: 0,
   };
@@ -349,6 +359,7 @@ export function useExpressChoice({
       rows,
       optionPrices,
       savingPence: discountPence,
+      adjustments: exact ? quote.adjustments : (priced?.adjustments ?? []),
     },
     pricing || failed,
   );

@@ -1901,6 +1901,7 @@ export type QuoteChoicePriceRequest = z.input<typeof QuoteChoicePriceRequest>;
 
 /** The price of a choice, as the price writer works it out and the charge would take it. */
 export const QuoteChoicePrice = z.object({
+  adjustments: z.array(QuotePriceAdjustment).optional(),
   dates: z.array(z.object({ day, slots: z.array(slot).min(1) })).optional(),
   dateTiers: z.array(QuoteDateTier).optional(),
   /**

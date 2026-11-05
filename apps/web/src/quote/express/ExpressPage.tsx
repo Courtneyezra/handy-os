@@ -441,7 +441,7 @@ export function ExpressPage({
                         </span>
                       )}
                     </div>
-                    {!state.pricing && <PriceAdjustments quote={quote} />}
+                    <PriceAdjustments adjustments={state.adjustments} />
                     <p className="text-[11px] text-slate-400 mt-1">
                       {quote.vatPence > 0 ? 'Includes VAT' : 'No VAT to add'}
                     </p>
