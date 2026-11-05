@@ -49,7 +49,7 @@ import {
 } from '@handy-os/money';
 import { respondToOffer } from '@handy-os/orchestration';
 import { addTestHandyman, TEST_CENTRE } from '@handy-os/orchestration/testing';
-import { loadPricingSettings, loadQuoteVersion, payOf } from '@handy-os/quoting';
+import { loadPricingSettings, loadQuoteVersion, payOf, setQuotingSetting } from '@handy-os/quoting';
 import {
   BookingNotConfirmedError,
   confirmDateChange,
@@ -61,6 +61,7 @@ import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { jobPay } from './job-money';
 import {
+  offerFlexDays,
   seedFixtureCustomer,
   seedFixtureHandyman,
   seedQuoteFixture,
@@ -183,7 +184,10 @@ interface Booked extends QuoteFixture {
 const HER_PHONE = '+447700900641';
 
 /** A job a customer booked for Wednesday morning with Sam, and paid the deposit on. */
-async function booked(multiDay = false): Promise<Booked> {
+async function booked(
+  multiDay = false,
+  options: { declined?: string[]; gift?: boolean; rateCard?: boolean } = {},
+): Promise<Booked> {
   const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
   const customer = await seedFixtureCustomer(t.db, seeded.first, 'Cara Customer');
   await inside((scope) =>
@@ -211,13 +215,52 @@ async function booked(multiDay = false): Promise<Booked> {
     handyman: sam,
     customer,
     tapMinutes: multiDay ? 600 : undefined,
+    ...(options.rateCard ? { choice: { explanation: 'The booked work', now: NOW } } : {}),
   });
+  if (options.gift)
+    await inside((scope) =>
+      setQuotingSetting(
+        scope,
+        'quoting.welcome_gift',
+        {
+          enabled: true,
+          firstTimeOnly: true,
+          minQuotePence: 0,
+          maxMinutes: 45,
+          handymanPayBps: 10_000,
+        },
+        TEST,
+      ),
+    );
+  const [gift] = options.gift
+    ? await t.admin<{ id: string }>(`select id from skus where business_id = $1 and code = 'SEAL-BATH-01'`, [
+        seeded.first.businessId,
+      ])
+    : [];
+  if (options.rateCard)
+    await offerFlexDays(
+      t.db,
+      seeded.first,
+      fixture,
+      {
+        pick_a_day: [
+          { date: '2026-10-09', routeReason: 'A clear route', jobsThatDay: 0, addedDriveMinutes: 14 },
+        ],
+      },
+      NOW,
+    );
   const started = await customerPost('checkout', fixture.token, {
-    day: WED,
+    day: options.rateCard ? '2026-10-09' : WED,
     slot: multiDay ? 'full_day' : 'am',
     paymentOption: 'deposit_then_balance',
+    ...(options.declined ? { declined: options.declined } : {}),
+    ...(gift ? { gift: gift.id } : {}),
+    ...(options.rateCard ? { tier: 'pick_a_day' } : {}),
   });
-  expect(started.status).toBe(200);
+  expect([started.status, await started.clone().json()]).toEqual([
+    200,
+    expect.objectContaining({ payUrl: expect.any(String) }),
+  ]);
   const reference = QuoteCheckoutStarted.parse(await started.json())
     .payUrl.split('/')
     .at(-1)!;
@@ -364,6 +407,85 @@ const answer = (offerId: string, partyId: string, response: 'accepted' | 'declin
 // ---------------------------------------------------------------- another handyman, the same day
 
 describe('to another handyman, the same day', () => {
+  it('matches only kept work and leaves declined work out of the replacement brief', async () => {
+    const job = await booked(false, { declined: ['line_2'] });
+    const dave = await addTestHandyman(t.db, seeded.first, {
+      skills: ['plumbing'],
+      now: NOW,
+      displayName: 'Dave Example',
+    });
+    expect(await moved(job.jobId, { to: 'handyman', reason: 'desk' })).toMatchObject({ outcome: 'offered' });
+    const offer = (await openOffer(job.jobId))!;
+    expect(offer.contractor_party_id).toBe(dave);
+    await inside((scope) =>
+      linkLogin(scope, { partyId: dave, provider: 'clerk', subject: 'user_dave_example', by: TEST }),
+    );
+    const response = await app.request(
+      `${API}${API_ROUTES.handymanOfferPack.path.replace(':offerId', offer.id)}`,
+      { headers: as('dave') },
+    );
+    expect(response.status).toBe(200);
+    const pack = OfferPackView.parse(await response.json());
+    const version = (await inside((scope) => loadQuoteVersion(scope, job.versionId)))!;
+    const kept = version.lines.filter((line) => line.status !== 'declined');
+    expect(kept).toHaveLength(1);
+    expect(pack.draftQuote.map((line) => line.description)).toEqual(kept.map((line) => line.description));
+    expect(pack.brief.title).toBe(kept[0]!.description);
+    expect(pack.brief.summary).toBe(kept[0]!.description);
+    expect(await answer(offer.id, dave, 'accepted')).toMatchObject({ response: 'accepted' });
+  });
+
+  it.each([false, true])(
+    'offers the booked gift with the same pay and time (rate card: %s)',
+    async (rateCard) => {
+      const job = await booked(false, { gift: true, rateCard });
+      const beforePay = await inside((scope) => jobPay(scope, job.sam, job.jobId));
+      const [booking] = await t.admin<{ minutes: number }>(`select minutes from bookings where id = $1`, [
+        job.bookingId,
+      ]);
+      const [checkout] = await t.admin<{ gift: { label: string; minutes: number } }>(
+        `select welcome_gift as gift from checkouts where job_id = $1 and status = 'paid'`,
+        [job.jobId],
+      );
+      expect(checkout!.gift).not.toBeNull();
+      const dave = await addTestHandyman(t.db, seeded.first, {
+        skills: [...SKILLS, 'door_fitting'],
+        now: NOW,
+        displayName: 'Dave Example',
+      });
+      expect(await moved(job.jobId, { to: 'handyman', reason: 'desk' })).toMatchObject({
+        outcome: 'offered',
+      });
+      const offer = (await openOffer(job.jobId))!;
+      await inside((scope) =>
+        linkLogin(scope, { partyId: dave, provider: 'clerk', subject: 'user_dave_example', by: TEST }),
+      );
+      const work = await app.request(`${API}${API_ROUTES.handymanWork.path}`, { headers: as('dave') });
+      expect(work.status).toBe(200);
+      expect(HandymanWorkView.parse(await work.json()).offers).toEqual([
+        expect.objectContaining({
+          offerId: offer.id,
+          payPence: beforePay!.approvedPayPence,
+          payMinutes: booking!.minutes,
+        }),
+      ]);
+      const response = await app.request(
+        `${API}${API_ROUTES.handymanOfferPack.path.replace(':offerId', offer.id)}`,
+        { headers: as('dave') },
+      );
+      expect(response.status).toBe(200);
+      const pack = OfferPackView.parse(await response.json());
+      expect(pack.draftQuote).toContainEqual({
+        description: checkout!.gift.label,
+        minutes: checkout!.gift.minutes,
+        materials: [],
+      });
+      expect(pack.brief.summary).toContain(checkout!.gift.label);
+      expect(await answer(offer.id, dave, 'accepted')).toMatchObject({ response: 'accepted' });
+      expect(await inside((scope) => jobPay(scope, dave, job.jobId))).toEqual(beforePay);
+    },
+  );
+
   it('offers and transfers every booked day across a gap in the original diary', async () => {
     const job = await booked(true);
     const dave = await handyman('Dave Example');

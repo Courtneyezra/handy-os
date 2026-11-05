@@ -75,7 +75,7 @@ const {
   payouts,
 } = schema;
 
-function payAmounts(
+export function payAmounts(
   version: QuoteVersionView | null | undefined,
   checks: readonly (typeof exceptions.$inferSelect)[],
   gift: WelcomeGiftGrant | null = null,

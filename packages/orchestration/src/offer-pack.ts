@@ -22,6 +22,7 @@ import { isUuid, type BenCallFacts } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { caseFileOfJob } from '@handy-os/desk';
 import { withoutContactDetails } from '@handy-os/domain';
+import { loadPaidCheckout } from '@handy-os/money';
 import type { Principal } from '@handy-os/identity';
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
@@ -127,23 +128,34 @@ export async function offerPack(
         { jobId: row.jobId, contractorPartyId: row.contractorPartyId },
         now,
       );
-  const summary = summaryOf(row.scope);
+  const lines = (quote?.lines ?? []).filter((line) => !booked || line.status !== 'declined');
+  const gift = booked ? (await loadPaidCheckout(scope, row.jobId))?.welcomeGift : null;
+  const work = lines.map((line) => ({
+    description: withoutContactDetails(line.description, names),
+    minutes: line.minutes,
+    materials: line.materials.map((material) => ({
+      name: withoutContactDetails(material.name, names),
+      quantity: material.quantity,
+    })),
+  }));
+  if (gift)
+    work.push({
+      description: withoutContactDetails(gift.label, names),
+      minutes: gift.minutes,
+      materials: [],
+    });
+  const summary = booked ? work.map((line) => line.description).join('\n') : summaryOf(row.scope);
   return {
     offerId: row.offerId,
     jobId: row.jobId,
     brief: {
-      title: withoutContactDetails(row.title, names),
+      title: booked
+        ? work.map((line) => line.description).join('; ')
+        : withoutContactDetails(row.title, names),
       summary: summary === null ? null : withoutContactDetails(summary, names),
     },
     callSummary: note === null ? null : withoutContactDetails(note, names),
-    draftQuote: (quote?.lines ?? []).map((line) => ({
-      description: withoutContactDetails(line.description, names),
-      minutes: line.minutes,
-      materials: line.materials.map((material) => ({
-        name: withoutContactDetails(material.name, names),
-        quantity: material.quantity,
-      })),
-    })),
+    draftQuote: work,
     suggestedDays: days,
     booked,
   };

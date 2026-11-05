@@ -30,7 +30,14 @@
 import { isUuid, type CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { onSiteMinutes } from '@handy-os/quoting';
-import { bookingFits, capacityOverDays, isEngaged, startDays, ukDay } from '@handy-os/scheduling';
+import {
+  bookingFits,
+  capacityOverDays,
+  isEngaged,
+  loadJobBooking,
+  startDays,
+  ukDay,
+} from '@handy-os/scheduling';
 import { and, desc, eq, max, ne } from 'drizzle-orm';
 import { distanceMiles, type LatLng } from './distance';
 import { normaliseSkill } from './profiles';
@@ -135,16 +142,19 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
         .orderBy(desc(quoteVersions.versionNo))
         .limit(1);
       if (version) {
+        const booked = (await loadJobBooking(scope, jobId))?.status === 'confirmed';
         const lines = await scope.tx
           .select({
             category: quoteLines.category,
+            status: quoteLines.status,
             minutes: quoteLines.minutes,
             allowanceMinutes: quoteLines.allowanceMinutes,
           })
           .from(quoteLines)
           .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)));
-        categories = lines.map((line) => line.category.replace(/_minor$/, ''));
-        quoteMinutes = onSiteMinutes(lines);
+        const kept = booked ? lines.filter((line) => line.status !== 'declined') : lines;
+        categories = kept.map((line) => line.category.replace(/_minor$/, ''));
+        quoteMinutes = onSiteMinutes(kept);
       }
     }
   }
