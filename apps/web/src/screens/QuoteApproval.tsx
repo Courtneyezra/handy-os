@@ -368,12 +368,11 @@ function OpenQuestions({ questions }: { questions: NonNullable<HandymanQuoteView
   );
 }
 
-/** A time he may approve himself sits on the step grid, inside the one step either way. */
 function needsBen(line: DraftLine): boolean {
   if (line.aiMinutes == null || line.stepMinutes == null) return true;
   if (line.allowedLowMinutes == null || line.allowedHighMinutes == null) return true;
   if (line.minutes < line.allowedLowMinutes || line.minutes > line.allowedHighMinutes) return true;
-  return (line.minutes - line.aiMinutes) % line.stepMinutes !== 0;
+  return false;
 }
 
 /** A line Ben is to finish: he sent it over, or its time is past the one step that is his. */
@@ -526,7 +525,6 @@ function LineEditor({
   const [assumptionsOpen, setAssumptionsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [browse, setBrowse] = useState(false);
-  const step = line.stepMinutes;
   const needle = query.trim().toLowerCase();
   const onLine = line.materials.filter((material) => !material.receipt && material.skuCode !== null);
   const receipts = line.materials.filter((material) => material.receipt);
@@ -720,7 +718,7 @@ function LineEditor({
         <QuoteTime
           title={line.description}
           minutes={line.minutes}
-          step={step}
+          editable={line.stepMinutes != null}
           max={MAX_MINUTES}
           locked={locked}
           onChange={(minutes) => onChange({ ...line, minutes })}

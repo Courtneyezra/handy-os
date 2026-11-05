@@ -43,9 +43,9 @@ tracker and the web form:
   buttons or swipes, adjusts time, changes materials in a sheet, and finishes on the **Ready to
   send** card. Swiping a card right, or the green round button, says the line **Looks right**;
   swiping it left, or the left round button, sends that line to Ben (**Send to Ben**), and **Looks
-  right** takes it back. The rabbit takes one step off the line's time and the turtle adds one, by
-  the line's own step (15 minutes on a line under two hours). One step either way is his; a further
-  step is not blocked, and marks the line **Goes to Ben**. **Ready to send** lists the lines (a line
+  right** takes it back. Every rabbit tap removes 15 minutes and every turtle tap adds 15 minutes.
+  Times within the server's allowed range are his; going beyond it is not blocked and marks
+  the line **Goes to Ben**. **Ready to send** lists the lines (a line
   of Ben's says **For Ben**), his pay from the server, the version the customer gets in plain words
   (short, standard or detailed, and what it leads with, from the directives kept with the quote
   version, never why), and whether the welcome gift is on. Its one yellow button reads **Send as
@@ -536,3 +536,5 @@ their status, total, upfront amount and selected business pricing factors. Unkno
 reasons no longer retained are labelled explicitly. Raw model prompts and tool inputs stay out
 of this view; synthetic execution evidence belongs in the [journey inspector](../../tools/bench/README.md).
 `ConversationWhy.test.tsx` and the API's `ops/threads.test.ts` cover the projection and access boundary.
+
+Work acts as Home for quote check; the new Handy OS shell is later work.

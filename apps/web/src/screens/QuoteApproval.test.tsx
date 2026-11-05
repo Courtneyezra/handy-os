@@ -323,6 +323,46 @@ describe('checking a quote', () => {
     });
   });
 
+  it.each([
+    [180, 30],
+    [420, 60],
+  ])('uses 15-minute taps within the server range for %i minutes', async (minutes, allowance) => {
+    const quote = handymanQuote(JOB);
+    Object.assign(quote.lines[0]!, {
+      minutes,
+      aiMinutes: minutes,
+      stepMinutes: allowance,
+      allowedLowMinutes: minutes - allowance,
+      allowedHighMinutes: minutes + allowance,
+    });
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', quote, { jobId: JOB }),
+        ...answer('handymanQuotePreview', { payPence: 8000, needsBen: false }, { jobId: JOB }),
+      },
+    });
+    const more = await screen.findByRole('button', { name: 'More time' });
+    const less = screen.getByRole('button', { name: 'Less time' });
+    expect(more).toHaveTextContent('+15 min');
+    expect(less).toHaveTextContent('−15 min');
+    for (let i = 0; i < allowance / 15; i += 1) {
+      await userEvent.click(more);
+      expect(screen.queryByText('Goes to Ben.')).not.toBeInTheDocument();
+    }
+    await userEvent.click(more);
+    expect(screen.getByText('Goes to Ben.')).toBeInTheDocument();
+    for (let i = 0; i < allowance / 15 + 1; i += 1) await userEvent.click(less);
+    expect(screen.queryByText('Goes to Ben.')).not.toBeInTheDocument();
+    for (let i = 0; i < allowance / 15; i += 1) {
+      await userEvent.click(less);
+      expect(screen.queryByText('Goes to Ben.')).not.toBeInTheDocument();
+    }
+    await userEvent.click(less);
+    expect(screen.getByText('Goes to Ben.')).toBeInTheDocument();
+  });
+
   it('flags a line stepped past one step for Ben, and Ben finishes and sends the quote', async () => {
     const quote = handymanQuote(JOB);
     const { calls } = renderApp({

@@ -2,8 +2,8 @@
  * The handyman's envelope: what the assigned handyman may change on a quote and approve himself.
  *
  * He changes the inputs, never the price: a line's time, the materials on it, the lines themselves.
- * The engine recalculates. The result is inside the envelope when every line's time is on the step
- * grid of the estimate it is measured from, and at most the allowed number of steps either way.
+ * The engine recalculates. The result is inside the envelope when every line's time is within the
+ * allowed number of steps either way from the estimate.
  *
  * The steps are a setting. The default, standing in for the captain's replacement of the old
  * plus-or-minus 25% limit: 15 minutes under 2 hours, 30 minutes from 2 hours through 6 hours, and
@@ -124,7 +124,10 @@ export function checkEnvelope(input: EnvelopeInput): EnvelopeResult {
     }
     const stepMinutes = stepMinutesFor(line.aiMinutes, input.timeSteps);
     const allowed = allowedMinutes(line.aiMinutes, stepMinutes, input.maxSteps);
-    if (!allowed.includes(line.minutes)) {
+    if (
+      line.minutes < (allowed[0] ?? line.aiMinutes) ||
+      line.minutes > (allowed[allowed.length - 1] ?? line.aiMinutes)
+    ) {
       breaches.push({
         kind: 'time_outside_steps',
         lineKey: line.lineKey,

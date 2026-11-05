@@ -95,9 +95,28 @@ describe('the handyman’s envelope', () => {
     }
   });
 
-  it('a time off the step, or more than one step away, is outside and says what was allowed', () => {
-    // 70 sits between 45 and 75 and is not a step. 90 is two steps of 15.
-    for (const minutes of [70, 90]) {
+  it.each([180, 420])('accepts quarter-hour edits within the range for %i minutes', (aiMinutes) => {
+    const step = stepMinutesFor(aiMinutes, DEFAULT_TIME_STEPS);
+    for (const direction of [-1, 1]) {
+      for (let offset = 15; offset <= step; offset += 15) {
+        expect(
+          checkEnvelope({
+            ...input,
+            lines: [{ lineKey: 'a', aiMinutes, minutes: aiMinutes + direction * offset }],
+          }).check,
+        ).toBe('inside');
+      }
+      expect(
+        checkEnvelope({
+          ...input,
+          lines: [{ lineKey: 'a', aiMinutes, minutes: aiMinutes + direction * (step + 15) }],
+        }).check,
+      ).toBe('outside');
+    }
+  });
+
+  it('a time beyond the allowed range is outside and says what was allowed', () => {
+    for (const minutes of [30, 90]) {
       expect(checkEnvelope({ ...input, lines: [{ lineKey: 'a', aiMinutes: 60, minutes }] })).toEqual({
         check: 'outside',
         breaches: [
@@ -115,15 +134,14 @@ describe('the handyman’s envelope', () => {
     }
   });
 
-  it('drops a step that would land below one minute, and a time in the gap is still outside', () => {
-    // 10 minutes, a 15-minute step, one either way: 10 and 25. 15 is between them and not a step.
+  it('drops a step that would land below one minute, and accepts times within the range', () => {
     expect(allowedMinutes(10, 15, 1)).toEqual([10, 25]);
     expect(
       checkEnvelope({
         ...input,
         lines: [{ lineKey: 'a', aiMinutes: 10, minutes: 15 }],
       }).check,
-    ).toBe('outside');
+    ).toBe('inside');
     expect(
       checkEnvelope({
         ...input,
