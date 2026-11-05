@@ -23,6 +23,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { pounds } from '../format';
+import { QuoteFailure } from '../api';
 import {
   EXPRESS_VIEW,
   expressView,
@@ -1081,6 +1082,55 @@ describe('booked', () => {
     serviceOptions: undefined,
     booking: { days: ['2026-10-14'], slot: 'pm', paidPence: 5_400, balancePence: 12_600, invoiceUrl: null },
   });
+
+  it.each([false, true])(
+    'polls an uncertain wallet payment until the booking lands, first read fails: %s',
+    async (firstReadFails) => {
+      const wallet = fakeWallet('apple');
+      const { api } = show(NO_GIFT, { wallet });
+      await ready('£54');
+      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      act(() => {
+        wallet.handlers!.onClick('apple');
+      });
+      await act(async () => {
+        await wallet.handlers!.onApprove(undefined);
+      });
+      api.page = expressView({
+        ...NO_GIFT,
+        checkout: {
+          day: '2026-10-14',
+          slot: 'am',
+          paymentOption: 'deposit_then_balance',
+          amountPence: 5400,
+          payUrl: PAY_URL,
+          holdExpiresAt: '2026-10-06T10:15:00Z',
+          wallet: true,
+        },
+      });
+      const view = api.client.view;
+      let reads = 0;
+      api.client.view = async () => {
+        reads += 1;
+        if (firstReadFails && reads === 1) throw new QuoteFailure(503, 'unavailable');
+        return view();
+      };
+      await act(async () => wallet.handlers!.onFailed(null));
+      if (firstReadFails) {
+        await waitFor(() => expect(reads).toBe(1));
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'We could not confirm your payment. We are checking its status.',
+        );
+      } else expect(await screen.findByRole('alert')).toHaveTextContent('Your payment is still in progress');
+      api.page = ACCEPTED;
+      expect(
+        await screen.findByRole('dialog', { name: 'You’re booked, Priya' }, { timeout: 8000 }),
+      ).toHaveTextContent('Paid £54 deposit');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(reads).toBeGreaterThanOrEqual(2);
+      expect(api.cancels).toBe(1);
+    },
+  );
 
   it('says it is confirming until the API has the booking, then that it is booked', async () => {
     const wallet = fakeWallet('apple');

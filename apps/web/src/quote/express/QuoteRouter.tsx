@@ -58,7 +58,7 @@ export function QuoteRouter({
   pace,
 }: QuoteRouterProps) {
   const [walletActive, setWalletActive] = useState(false);
-  const [walletFailure, setWalletFailure] = useState<'checking' | 'checked' | null>(null);
+  const [walletFailure, setWalletFailure] = useState<number | null>(null);
   const lastOpen = useRef<QuotePageView | null>(null);
   const mountedAt = useRef(Date.now());
   /** A payment made here or on the card page whose booking the API has still to confirm: since when. */
@@ -107,23 +107,31 @@ export function QuoteRouter({
     if (active) setWalletFailure(null);
   }, []);
   const walletFailed = useCallback(() => {
-    setWalletFailure('checking');
-    void (async () => {
-      await client.cancel().catch(() => undefined);
-      const answer = await refetch();
-      if (answer.isError || !answer.data) return;
-      setWalletFailure('checked');
-      if (answer.data.state === 'accepted' && answer.data.booking) setBookedShown(true);
-    })();
-  }, [client, refetch]);
+    setWalletFailure(page.dataUpdatedAt);
+    setPaidAt(Date.now());
+    void client
+      .cancel()
+      .catch(() => undefined)
+      .then(() => refetch());
+  }, [client, refetch, page.dataUpdatedAt]);
+  const failureRead = walletFailure !== null && page.dataUpdatedAt !== walletFailure;
+  useEffect(() => {
+    if (!failureRead) return;
+    if (view?.state === 'accepted') {
+      if (view.booking) setBookedShown(true);
+      setPaidAt(null);
+    } else if (view?.state === 'open' && !view.checkout) setPaidAt(null);
+  }, [failureRead, view]);
   const failureMessage =
-    walletFailure === 'checking'
-      ? 'We could not confirm your payment. We are checking its status.'
-      : walletFailure === 'checked' && view?.state === 'open'
-        ? view.checkout
-          ? 'Your payment is still in progress. Please wait while its status is confirmed.'
-          : 'Nothing was taken. You can book again, or pay by card.'
-        : null;
+    walletFailure === null
+      ? null
+      : !failureRead
+        ? 'We could not confirm your payment. We are checking its status.'
+        : view?.state === 'open'
+          ? view.checkout
+            ? 'Your payment is still in progress. Please wait while its status is confirmed.'
+            : 'Nothing was taken. You can book again, or pay by card.'
+          : null;
   const failureNotice = failureMessage ? <p role="alert">{failureMessage}</p> : null;
 
   if (page.isPending) return <ExpressSkeleton />;
