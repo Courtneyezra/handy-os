@@ -10,7 +10,6 @@
  *   - no two houses on one plot;
  *   - a house never moves: a job keeps its plot until it leaves the board;
  *   - nothing that needs a person or is at risk is left off while a calmer house has a plot;
- *   - a handymen's home is never given to a job and never gives way.
  *
  * A plot is not an address. The town is a picture of the work, not a map.
  */
@@ -26,13 +25,6 @@ export const TOWN_HOUSE = 1.7;
 /** A cell is four quads round a cross of lanes; each quad holds 2 by 2 plots. */
 const PLOT_AT = [2.375, 5.125, 8.875, 11.625] as const;
 export const TOWN_PLOTS_PER_CELL = PLOT_AT.length * PLOT_AT.length;
-/**
- * The plots kept for handymen's homes, in the order they are taken: one by the crossing, one at the
- * front corner and one at each side. Each has its stop on the road or lane in front of it, so a van
- * parked at home is seen and not hidden behind the house. A cell holds at most this many homes.
- */
-export const TOWN_HOME_PLOTS = [5, 15, 7, 13] as const;
-
 export type TownPoint = readonly [number, number];
 
 /** A grid point drawn on the screen plane; `z` lifts it. */
@@ -206,7 +198,7 @@ export const TOWN_PRESSING_RANK = 1;
 
 /**
  * The add-and-remove rule. `wanted` is every job that has earned a house right now. `prev` is the
- * last answer. `reserved` is the plots kept for homes, by district.
+ * last answer.
  *   1. A job that already has a plot keeps it: houses never jump.
  *   2. A newcomer takes a free plot in its district, the one its id hashes to or the next free.
  *   3. With no free plot, a job that needs a person or is at risk takes the plot of the least
@@ -217,7 +209,6 @@ export function assignPlots(
   town: Town,
   prev: ReadonlyMap<string, number>,
   wanted: readonly WantedHouse[],
-  reserved: Readonly<Record<string, readonly number[]>> = {},
 ): PlotAssignment {
   const next = new Map<string, number>();
   const over = new Map<string, string[]>();
@@ -227,12 +218,9 @@ export function assignPlots(
     if (list) list.push(w);
     else byDistrict.set(w.code, [w]);
   }
-  /** A home: never given to a job, never gives way. */
-  const HOME: WantedHouse = { id: '', code: '', rank: -1, since: 0 };
   for (const cell of town.districts) {
     const list = byDistrict.get(cell.code) ?? [];
     const taken: (WantedHouse | null)[] = new Array<WantedHouse | null>(TOWN_PLOTS_PER_CELL).fill(null);
-    for (const p of reserved[cell.code] ?? []) if (p >= 0 && p < TOWN_PLOTS_PER_CELL) taken[p] = HOME;
     const waiting: WantedHouse[] = [];
     for (const w of list) {
       const had = prev.get(w.id);

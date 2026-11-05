@@ -4,6 +4,8 @@
  * they lead, the wall screen, the cursor it reads from, and the call pop-up on every desk screen.
  */
 import type { DeskTownView, TownJob } from '@handy-os/contracts';
+import { emptyTown, foldTown } from '@handy-os/domain';
+import { sceneOf } from './town-scene';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -404,5 +406,86 @@ describe('the call pop-up', () => {
     expect(popup.getByRole('heading', { name: 'Live call' })).toBeVisible();
     await userEvent.click(popup.getByRole('button', { name: 'Show' }));
     expect(popup.getByLabelText('Customer name')).toHaveValue('Robin');
+  });
+});
+
+describe('street layout capacity and geographic van groups', () => {
+  const scene = (view: DeskTownView) =>
+    sceneOf(
+      foldTown(emptyTown(), view),
+      { now: NOW.getTime(), today: view.day, dayStart: Date.parse(view.dayStart) },
+      new Map(),
+      { detail: 'street', kindWords: (kind) => kind },
+    );
+
+  it('keeps sixteen job plots available with or without homes', () => {
+    const jobs = Array.from({ length: 16 }, (_, i) =>
+      townJob(i + 1, {
+        exceptions: [{ id: `complaint:${uuid(i + 1)}`, kind: 'complaint', since: ago(10) }],
+      }),
+    );
+    for (const handymen of [[], town().handymen]) {
+      const picture = scene(town({ jobs, handymen, events: [] }));
+      expect(picture.houses).toHaveLength(16);
+      expect(picture.over).toHaveLength(0);
+      for (const home of picture.homes) {
+        expect(picture.houses.some((house) => house.plot === home.plot)).toBe(false);
+        expect(
+          picture.houses.every(
+            (house) => Math.abs(house.gx - home.gx) >= 1.7 || Math.abs(house.gy - home.gy) >= 1.7,
+          ),
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('groups home and working vans together only when their districts match', () => {
+    const handymen = Array.from({ length: 6 }, (_, i) => ({
+      handymanId: uuid(900 + i),
+      van: i + 1,
+      baseDistrict: i === 5 ? 'NG5' : 'NG7',
+    }));
+    const jobs = handymen.slice(0, 2).map((handyman, i) =>
+      townJob(i + 1, {
+        handymanId: handyman.handymanId,
+        stage: 'in_progress',
+        progress: 'arrived',
+      }),
+    );
+    const picture = scene(town({ handymen, jobs, events: [] }));
+    expect(picture.vans).toHaveLength(2);
+    expect(picture.vans.find((van) => van.group)).toMatchObject({
+      number: 5,
+      name: '5 vans in NG7.',
+    });
+    expect(picture.vans.find((van) => !van.group)).toMatchObject({ number: 6 });
+  });
+
+  it.each(['home', 'arrived', 'on_my_way'] as const)('groups five vans geographically in mode %s', (mode) => {
+    for (const count of [4, 5]) {
+      const handymen = Array.from({ length: count }, (_, i) => ({
+        handymanId: uuid(900 + i),
+        van: i + 1,
+        baseDistrict: 'NG7',
+      }));
+      const jobs =
+        mode === 'home'
+          ? []
+          : handymen.map((handyman, i) =>
+              townJob(i + 1, {
+                handymanId: handyman.handymanId,
+                stage: 'in_progress',
+                progress: mode,
+              }),
+            );
+      const picture = scene(town({ handymen, jobs, events: [] }));
+      expect(picture.vans).toHaveLength(count === 4 ? 4 : 1);
+      if (count === 5)
+        expect(picture.vans[0]).toMatchObject({
+          group: true,
+          number: 5,
+          name: '5 vans in NG7.',
+        });
+    }
   });
 });

@@ -13,7 +13,6 @@ import {
   fitTown,
   groupVans,
   lodFor,
-  TOWN_HOME_PLOTS,
   TOWN_LOD,
   TOWN_PLOTS_PER_CELL,
   TOWN_PRESSING_RANK,
@@ -62,11 +61,6 @@ function replay(config: TownConfig, nJobs: number, nHandymen: number) {
   const bases = single ? ['NG1', 'NG5', 'NG7'] : codes;
   const day = makeTownDay(bases, nJobs, nHandymen);
   const cellOf = (district: string | null) => (single ? codes[0]! : (district ?? ''));
-  const reserved: Record<string, number[]> = {};
-  // Phase 1 keeps every home plot of its one cell from jobs, so a new home never moves a house.
-  if (single) reserved[codes[0]!] = [...TOWN_HOME_PLOTS];
-  else for (const h of day.handymen) reserved[h.baseDistrict!] = [TOWN_HOME_PLOTS[0]];
-
   let state = emptyTown();
   let plots = new Map<string, number>();
   const seen = { houses: 0, overflow: 0, pressing: 0, moved: 0, evicted: 0, minutes: 0 };
@@ -80,7 +74,7 @@ function replay(config: TownConfig, nJobs: number, nHandymen: number) {
         ? []
         : [{ id: house.jobId, code: cellOf(house.district), rank: house.rank, since: house.since }],
     );
-    const next = assignPlots(town, plots, wanted, reserved);
+    const next = assignPlots(town, plots, wanted);
 
     // No two houses on one plot, and never on a handymen's home.
     const taken = new Set<string>();
@@ -91,7 +85,6 @@ function replay(config: TownConfig, nJobs: number, nHandymen: number) {
       if (taken.has(key)) broken.push(`two houses on ${key} at minute ${minute}`);
       taken.add(key);
       if (plot < 0 || plot >= TOWN_PLOTS_PER_CELL) broken.push(`${w.id} is off the cell at minute ${minute}`);
-      if ((reserved[w.code] ?? []).includes(plot)) broken.push(`${w.id} is on a home at minute ${minute}`);
     }
     // No house ever moves: a job with a plot before and after has the same one.
     for (const [id, plot] of next.plot) {
@@ -142,10 +135,10 @@ describe('the layout rules on a replayed day', () => {
     const seen = replay(ONE, nJobs, nHandymen);
     expect(seen.moved).toBe(0);
     // One cell has sixteen plots and four of them are kept for homes.
-    expect(seen.houses).toBeLessThanOrEqual(TOWN_PLOTS_PER_CELL - TOWN_HOME_PLOTS.length);
+    expect(seen.houses).toBeLessThanOrEqual(TOWN_PLOTS_PER_CELL);
     if (nJobs >= 200) {
       // The cell fills, so the rest wait on the signpost and a pressing job takes a calmer house's plot.
-      expect(seen.houses).toBe(TOWN_PLOTS_PER_CELL - TOWN_HOME_PLOTS.length);
+      expect(seen.houses).toBe(TOWN_PLOTS_PER_CELL);
       expect(seen.overflow).toBeGreaterThan(0);
       expect(seen.evicted).toBeGreaterThan(0);
     }
@@ -212,7 +205,6 @@ describe('the town a config describes', () => {
         expect(cellAt(town, plot.gx, plot.gy)).toBe(cell);
       }
     }
-    expect(new Set(TOWN_HOME_PLOTS).size).toBe(TOWN_HOME_PLOTS.length);
   });
 
   it('refuses a config with no cells, a ragged row or a district named twice', () => {
@@ -552,7 +544,6 @@ describe('where the vans are', () => {
       van: i + 1,
       baseDistrict,
     }));
-    // A cell has four home plots: the last home holds the districts past the third.
     expect(homesOf(spread, 4)).toEqual([
       { districts: ['NG1'], unset: false, vans: [1] },
       { districts: ['NG2'], unset: false, vans: [2] },

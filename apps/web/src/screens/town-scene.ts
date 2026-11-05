@@ -24,11 +24,11 @@ import {
   TOWN_CELL,
   TOWN_HALF,
   TOWN_HH,
-  TOWN_HOME_PLOTS,
   TOWN_HOUSE,
   TOWN_HW,
   TOWN_LOD,
   townCounts,
+  townIso,
   townRoute,
   vansAt,
   type TownClock,
@@ -52,6 +52,12 @@ import type {
 export const STREET = 'STREET';
 const TOWN = buildTown({ cells: [[STREET]] });
 const CELL = TOWN.byCode.get(STREET)!;
+const HOME_POSITIONS = [2.375, 5.125, 8.875, 11.625].map((gx) => ({
+  gx,
+  gy: -2.5,
+  stop: [gx, 0] as TownPoint,
+  door: 'l' as const,
+}));
 
 export const TOWN_GRID: TownGrid = { hw: TOWN_HW, hh: TOWN_HH, house: TOWN_HOUSE };
 export const TOWN_BOARD = { w: TOWN.W, h: TOWN.H, cols: TOWN.cols, rows: TOWN.rows };
@@ -88,7 +94,17 @@ const PULSING: readonly string[] = ['escalation', 'complaint'];
 export function streetCamera(width: number, height: number) {
   // A little more room below than a cell among others needs: here the board's front edge is in view.
   const box = cellBox(CELL);
-  const camera = fitTown({ ...box, y1: box.y1 + 24 }, width, height, 0.96);
+  const camera = fitTown(
+    {
+      ...box,
+      x1: Math.max(box.x1, townIso(14, -4)[0]),
+      y0: Math.min(box.y0, townIso(0, -4)[1] - 150),
+      y1: box.y1 + 24,
+    },
+    width,
+    height,
+    0.96,
+  );
   // One cell is drawn close up wherever a caption can be read; the far levels are the whole town's.
   const detail: 'district' | 'street' = camera.z >= 0.6 ? 'street' : 'district';
   return { camera, detail };
@@ -149,14 +165,11 @@ export function sceneOf(
   const jobs = new Map(pictures.map((house) => [house.jobId, house]));
   const vanOf = new Map(state.handymen.map((h) => [h.handymanId, h.van]));
 
-  const bases = homesOf(state.handymen, TOWN_HOME_PLOTS.length);
-  // Every home plot is kept from jobs, taken or not: a handyman based somewhere new gets a home
-  // without a house having to move for it.
-  const homePlots = TOWN_HOME_PLOTS;
+  const bases = homesOf(state.handymen, HOME_POSITIONS.length);
   const wanted = pictures.flatMap((house) =>
     house.rank === null ? [] : [{ id: house.jobId, code: STREET, rank: house.rank, since: house.since }],
   );
-  const assigned = assignPlots(TOWN, earlier, wanted, { [STREET]: [...homePlots] });
+  const assigned = assignPlots(TOWN, earlier, wanted);
 
   const houses: TownPictureHouse[] = [];
   for (const [jobId, index] of assigned.plot) {
@@ -193,11 +206,11 @@ export function sceneOf(
   }
 
   const homes: TownPictureHome[] = bases.map((home, i) => {
-    const plot = CELL.plots[homePlots[i]!]!;
+    const plot = HOME_POSITIONS[i]!;
     const where = home.unset ? 'with no area set' : `based in ${list(home.districts)}`;
     return {
       id: `home:${i}`,
-      plot: `${STREET}:${plot.i}`,
+      plot: `home:${i}`,
       gx: plot.gx,
       gy: plot.gy,
       door: plot.door,
@@ -209,7 +222,7 @@ export function sceneOf(
   const fleet = new Map<string, TownVan>();
   const homeStop = (van: TownVan): { stop: TownPoint; home: number } => {
     const home = bases.findIndex((base) => base.vans.includes(van.van));
-    const plot = home < 0 ? null : CELL.plots[homePlots[home]!];
+    const plot = home < 0 ? null : HOME_POSITIONS[home];
     return { stop: plot?.stop ?? [CELL.ox + TOWN_HALF, CELL.oy + TOWN_HALF], home };
   };
   const jobStop = (jobId: string | null): TownPoint => {
@@ -218,18 +231,21 @@ export function sceneOf(
   };
   const whereabouts = vansAt(state, clock).map((van) => {
     fleet.set(van.handymanId, van);
-    // Vans out on a job are each their own area; the ones at home share their home's.
-    return { van, area: van.mode === 'home' ? `home:${homeStop(van).home}` : `out:${van.handymanId}` };
+    const district = van.mode === 'home' ? van.baseDistrict : jobs.get(van.jobId ?? '')?.district;
+    return { van, area: district ?? 'Area not set' };
   });
   const grouped = groupVans(whereabouts, TOWN_LOD.district);
   const vans: TownPictureVan[] = [];
   const bays = new Map<string, number>();
-  for (const { van, area } of grouped.single) {
+  for (const { van } of grouped.single) {
     const { stop } = homeStop(van);
     if (van.mode === 'home') {
-      const size = whereabouts.filter((other) => other.area === area).length;
-      const bay = bays.get(area) ?? 0;
-      bays.set(area, bay + 1);
+      const size = grouped.single.filter(
+        (other) => other.van.mode === 'home' && homeStop(other.van).home === homeStop(van).home,
+      ).length;
+      const bayKey = String(homeStop(van).home);
+      const bay = bays.get(bayKey) ?? 0;
+      bays.set(bayKey, bay + 1);
       const along = (bay - (size - 1) / 2) * 1.1;
       const vertical = onVertical(stop);
       vans.push({
@@ -268,7 +284,7 @@ export function sceneOf(
   }
   for (const group of grouped.groups) {
     const first = group.vans[0]!;
-    const { stop } = homeStop(first.van);
+    const stop = first.van.mode === 'home' ? homeStop(first.van).stop : jobStop(first.van.jobId);
     vans.push({
       id: group.area,
       gx: stop[0],
@@ -276,7 +292,7 @@ export function sceneOf(
       face: onVertical(stop) ? 'y1' : 'x1',
       number: group.vans.length,
       group: true,
-      name: `${group.vans.length} vans at home.`,
+      name: `${group.vans.length} vans in ${group.area}.`,
     });
   }
 
