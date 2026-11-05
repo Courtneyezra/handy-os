@@ -15,10 +15,10 @@ import {
   TopBar,
 } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'wouter';
+import { Link, useLocation, useSearch } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { navFor, type NavItem } from './nav';
+import { isTvView, navFor, type NavItem } from './nav';
 
 function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
   return (
@@ -119,6 +119,7 @@ export function AppShell({
   children: ReactNode;
 }) {
   const [location] = useLocation();
+  const search = useSearch();
   const [account, setAccount] = useState(false);
   const items = navFor(me.capabilities);
   const hasBar = items.length > 1;
@@ -160,6 +161,14 @@ export function AppShell({
       </Screen>
     );
   }
+
+  // The wall screen is the street and nothing else: no bar, no navigation, nothing to press.
+  if (isTvView(location, search))
+    return (
+      <Screen surface="internal" layout="wide" className="hs-tv" style={{ minHeight: '100dvh' }}>
+        <Body>{children}</Body>
+      </Screen>
+    );
 
   return (
     <Screen surface="internal" layout={wide ? 'wide' : 'column'} style={{ minHeight: '100dvh' }}>

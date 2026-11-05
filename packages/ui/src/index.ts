@@ -69,3 +69,15 @@ export {
 } from './handyman';
 export { OfferAccepted } from './handyman';
 export { WorkGroup } from './handyman';
+
+export { TownPicture } from './town';
+export type {
+  TownGrid,
+  TownPictureCell,
+  TownPictureHome,
+  TownPictureHouse,
+  TownPictureProps,
+  TownPictureStage,
+  TownPictureVan,
+  TownVanFace,
+} from './town';

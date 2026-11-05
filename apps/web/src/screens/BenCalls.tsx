@@ -1,8 +1,15 @@
-/** The live call's facts, prefilled from the enquiry and confirmed by Ben. */
+/**
+ * The desk's phone, on every desk screen: a pop-up while a call is ringing, live or waiting for its
+ * follow-up, with the call's facts prefilled from the enquiry for Ben to confirm.
+ *
+ * The call itself rings Ben's phone and is answered there (the call bridge); nothing here answers
+ * it. The pop-up asks every few seconds whether there is a call, so it shows while the phone is
+ * still ringing, whichever desk screen he is on. It is not on the wall screen: nobody is at it.
+ */
 import type { BenCallFacts } from '@handy-os/contracts';
 import { Button } from '@handy-os/ui';
 import { useState } from 'react';
-import { LIVE_REFRESH_MS, usePost, useRoute } from '../api/hooks';
+import { CALLS_REFRESH_MS, usePost, useRoute } from '../api/hooks';
 
 function CallFacts({
   bridgeId,
@@ -68,15 +75,35 @@ function CallFacts({
 }
 
 export function BenCalls() {
-  const calls = useRoute('deskCalls', undefined, { refetchInterval: LIVE_REFRESH_MS });
-  if (calls.isError) return <p role="alert">Live calls could not be loaded.</p>;
-  if (!calls.data?.items.length) return null;
+  const calls = useRoute('deskCalls', undefined, { refetchInterval: CALLS_REFRESH_MS });
+  // The calls he has put aside, so the screen under the pop-up can be used. A new call shows again.
+  const [hidden, setHidden] = useState<string | null>(null);
+  // Said plainly, not announced: it is asked again every few seconds, and the screen has its own failures.
+  if (calls.isError) return <p className="hs-callpop hs-callpop-note">Live calls could not be loaded.</p>;
+  const items = calls.data?.items ?? [];
+  if (!items.length) return null;
+  const shown = items.map((call) => call.bridgeId).join(',');
+  const aside = hidden === shown;
+  const live = items.some((call) => call.status !== 'completed');
   return (
-    <section aria-label="Ben's calls" className="hs-stack">
-      <h2>Your calls</h2>
-      {calls.data.items.map((call) => (
-        <CallFacts key={call.bridgeId} bridgeId={call.bridgeId} initial={call.facts} status={call.status} />
-      ))}
+    <section aria-label="Ben's calls" className={`hs-callpop hs-stack${aside ? ' hs-callpop-aside' : ''}`}>
+      <div className="hs-row">
+        <h2 style={{ marginRight: 'auto' }}>
+          {aside ? (live ? 'Live call' : 'Call follow-up') : 'Your calls'}
+        </h2>
+        <Button variant="ghost" size="sm" block={false} onClick={() => setHidden(aside ? null : shown)}>
+          {aside ? 'Show' : 'Hide'}
+        </Button>
+      </div>
+      {/* Put aside, not thrown away: what he has typed is still there when he shows it again. */}
+      <div className="hs-stack" hidden={aside}>
+        <p className="hs-tiny hs-mut">
+          The call rings your phone. Answer it there, and confirm what you hear here.
+        </p>
+        {items.map((call) => (
+          <CallFacts key={call.bridgeId} bridgeId={call.bridgeId} initial={call.facts} status={call.status} />
+        ))}
+      </div>
     </section>
   );
 }

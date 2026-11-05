@@ -191,7 +191,7 @@ export interface TownHouse {
 
 /** A job booked for another day stays on the board this long after it is booked, then leaves. */
 export const TOWN_BOOKED_LINGER_MS = 30 * 60_000;
-/** A paid job stays this long after payment, then counts in done today. */
+/** A paid job stays this long after it was paid, or finished if that was later, then counts in done today. */
 export const TOWN_PAID_LINGER_MS = 25 * 60_000;
 
 const ms = (iso: string | null | undefined): number | null => {
@@ -295,8 +295,10 @@ export function pictureAt<E extends TownEventRow>(state: TownState<E>, clock: To
       if (booked !== null && booked >= clock.dayStart && clock.now - booked < TOWN_BOOKED_LINGER_MS) rank = 5;
     } else if (stage === 'finished' && touchedToday) rank = 6;
     else if (stage === 'paid') {
-      const paid = ms(facts.paidAt);
-      if (paid !== null && paid >= clock.dayStart && clock.now - paid < TOWN_PAID_LINGER_MS) rank = 6;
+      // From the later of the payment and the job's last event today: a job paid in full when it was
+      // booked still shows as finished for a while after the work is done.
+      const settled = Math.max(ms(facts.paidAt) ?? 0, lastToday ?? 0);
+      if (settled >= clock.dayStart && clock.now - settled < TOWN_PAID_LINGER_MS) rank = 6;
     }
 
     houses.push({

@@ -27,10 +27,11 @@ export const TOWN_HOUSE = 1.7;
 const PLOT_AT = [2.375, 5.125, 8.875, 11.625] as const;
 export const TOWN_PLOTS_PER_CELL = PLOT_AT.length * PLOT_AT.length;
 /**
- * The plots kept for handymen's homes, in the order they are taken: the four that face the crossing
- * in the middle of the cell. A cell holds at most this many homes.
+ * The plots kept for handymen's homes, in the order they are taken: one by the crossing, one at the
+ * front corner and one at each side. Each has its stop on the road or lane in front of it, so a van
+ * parked at home is seen and not hidden behind the house. A cell holds at most this many homes.
  */
-export const TOWN_HOME_PLOTS = [5, 10, 6, 9] as const;
+export const TOWN_HOME_PLOTS = [5, 15, 7, 13] as const;
 
 export type TownPoint = readonly [number, number];
 

@@ -63,8 +63,8 @@ function replay(config: TownConfig, nJobs: number, nHandymen: number) {
   const day = makeTownDay(bases, nJobs, nHandymen);
   const cellOf = (district: string | null) => (single ? codes[0]! : (district ?? ''));
   const reserved: Record<string, number[]> = {};
-  if (single)
-    reserved[codes[0]!] = TOWN_HOME_PLOTS.slice(0, homesOf(day.handymen, TOWN_HOME_PLOTS.length).length);
+  // Phase 1 keeps every home plot of its one cell from jobs, so a new home never moves a house.
+  if (single) reserved[codes[0]!] = [...TOWN_HOME_PLOTS];
   else for (const h of day.handymen) reserved[h.baseDistrict!] = [TOWN_HOME_PLOTS[0]];
 
   let state = emptyTown();
@@ -141,11 +141,11 @@ describe('the layout rules on a replayed day', () => {
   ])('hold at %i jobs and %i handymen in one district, as phase 1 draws it', (nJobs, nHandymen) => {
     const seen = replay(ONE, nJobs, nHandymen);
     expect(seen.moved).toBe(0);
-    // One cell has sixteen plots and three of them are homes.
-    expect(seen.houses).toBeLessThanOrEqual(TOWN_PLOTS_PER_CELL - 3);
+    // One cell has sixteen plots and four of them are kept for homes.
+    expect(seen.houses).toBeLessThanOrEqual(TOWN_PLOTS_PER_CELL - TOWN_HOME_PLOTS.length);
     if (nJobs >= 200) {
       // The cell fills, so the rest wait on the signpost and a pressing job takes a calmer house's plot.
-      expect(seen.houses).toBe(TOWN_PLOTS_PER_CELL - 3);
+      expect(seen.houses).toBe(TOWN_PLOTS_PER_CELL - TOWN_HOME_PLOTS.length);
       expect(seen.overflow).toBeGreaterThan(0);
       expect(seen.evicted).toBeGreaterThan(0);
     }
@@ -435,6 +435,11 @@ describe('who gets a house', () => {
     const paid = facts({ stage: 'done', paidAt: iso(700) });
     expect(houseOf(paid, 700 + TOWN_PAID_LINGER_MS / 60_000 - 1).rank).toBe(6);
     expect(houseOf(paid, 700 + TOWN_PAID_LINGER_MS / 60_000).rank).toBeNull();
+    // Paid in full when it was booked, finished today: it lingers from when the work was done.
+    const upfront = facts({ stage: 'done', paidAt: iso(-3000) });
+    expect(houseOf(upfront, 710, [touched('job', 700, 'job.completed')]).rank).toBe(6);
+    expect(houseOf(upfront, 700 + TOWN_PAID_LINGER_MS / 60_000, [touched('job', 700)]).rank).toBeNull();
+    expect(houseOf(upfront, 710, []).rank).toBeNull();
   });
 
   it('counts what is on the board', () => {

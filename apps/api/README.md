@@ -90,3 +90,18 @@ stored explanation, line statuses, answer preservation and tier pricing; its
 of the agreed charge through later versions. The API records answers in the checkout transaction,
 so the answers and hold commit together. Each previously unanswered line can be answered once;
 requests must retain existing answers even when a revision adds new lines.
+
+## The town read
+
+`GET /v1/desk/town` (`src/views/town.ts`) is the desk's street, for `desk.view_all`. It answers with
+each job that could be on the board today as its rows stand, the handymen as van numbers with the
+district they are based in, today's town events for those jobs, and today's numbers. With
+`?since=<cursor>` it answers with only the events recorded after that cursor and the standing of the
+jobs they touched, read again whole; a cursor it cannot read, or one too far behind, is answered with
+the whole town. It decides nothing: who has earned a house and what is at risk is the pure reducer's
+in [the domain guide](../../packages/domain/README.md#the-town-srctown-layoutts-srctown-picturets).
+
+Nothing leaves it about a place or a person but a postcode district, a street's name with no number
+and a van number; the contract's objects are strict so that cannot change by accident. The at-risk
+limits it carries are the business's own: an offer's expiry, a visit's booked start, a balance's due
+date and the speed-to-lead flag. Proved by `src/town.test.ts`.

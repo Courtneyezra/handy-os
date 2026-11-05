@@ -181,7 +181,7 @@ export function makeTownDay(
     j.phases.push([(t += between(5, 45)), 'sent']);
     if (R() < 0.75) {
       j.phases.push([(t += between(5, 100)), 'viewed']);
-      if (R() < 0.6) j.phases.push([(t += between(10, 80)), 'bookedlater']);
+      if (R() < 0.6) j.phases.push([t + between(10, 80), 'bookedlater']);
     }
   }
 
