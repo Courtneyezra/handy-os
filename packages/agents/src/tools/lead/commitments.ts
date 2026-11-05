@@ -356,16 +356,21 @@ const RE_HONEST_UNKNOWN = new RegExp(
  * deposit, and that books it in": ruling 12).
  */
 export function paymentTermsIn(text: string): string | null {
+  const terms = new RegExp(`${PAYMENT_TERMS.source}|\\bpay\\s+${METHOD}\\b`, 'i');
   for (const sentence of sentencesOf(text)) {
-    if (RE_HONEST_UNKNOWN.test(sentence)) continue;
-    // A question asks; what is said before its last clause is still said ("You pay cash on the day, is that ok?").
-    const said = sentence.trim().endsWith('?')
-      ? sentence
-          .split(/[,;:\u2014\u2013]/)
-          .slice(0, -1)
-          .join(',')
-      : sentence;
-    const match = new RegExp(PAYMENT_TERMS.source, 'i').exec(said);
+    const assertions: string[] = [];
+    for (const clause of sentence.split(/[,;:\u2014\u2013]|\b(?:and|but|yet|however)\b/i)) {
+      if (RE_HONEST_UNKNOWN.test(clause)) continue;
+      if (
+        sentence.trim().endsWith('?') &&
+        /^(?:would|could|can|do|does|did|have|has|had|is|are|was|were|will|shall|should|may|might|must|what|when|where|why|how|who|which)\b/i.test(
+          clause.trim(),
+        )
+      )
+        continue;
+      assertions.push(clause);
+    }
+    const match = terms.exec(assertions.join(','));
     if (match) return match[0];
   }
   return null;
