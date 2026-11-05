@@ -1,0 +1,146 @@
+/**
+ * Which page a quote link shows, and the two things every page shares: the skeleton while the
+ * quote loads, and the booked screen once it is paid for.
+ *
+ * The Express page is the baseline (docs/handover/quote-express). The page that was live before it
+ * stays reachable as the other arm of the first A/B test, and is still what shows a quote that is
+ * paid, expired or being revised: those states were not redesigned. Which arm a link is in is the
+ * API's answer (`express.variation`), so it is known only once the quote has loaded; until then
+ * both arms show the same skeleton.
+ */
+import { QUOTE_PAGE_BASELINE, type QuotePageView } from '@handy-os/contracts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { QuoteClient } from '../api';
+import { QuotePage, type QuotePageProps } from '../QuotePage';
+import { BookedSheet, type PaidFor } from './BookedSheet';
+import { ExpressPage, type EXPRESS_PACE } from './ExpressPage';
+import { ExpressSkeleton } from './Skeleton';
+import { useTrack } from './track';
+import { PAYMENT_POLL_FOR_MS, useQuoteView } from './useQuoteView';
+import type { WalletLoader } from './wallet';
+
+export interface QuoteRouterProps {
+  client: QuoteClient;
+  returnedFromPaying: boolean;
+  onPay: (payUrl: string) => void;
+  /** A first visit to this link on this browser. */
+  firstVisit: boolean;
+  onSeen: () => void;
+  /** The welcome gift kept with the link: an id, `none` once declined, or null when never chosen. */
+  storedGift: string | null;
+  onGiftChange: (gift: string | null) => void;
+  loadWallet?: WalletLoader | undefined;
+  /** The live page's own props, for the arm that shows it. */
+  live: Pick<QuotePageProps, 'intro' | 'onIntroDone' | 'gift' | 'returning'>;
+  pace?: typeof EXPRESS_PACE;
+}
+
+/** Declined is kept as a word, so "no thanks" survives a reload and the default is not made again. */
+export const GIFT_DECLINED = 'none';
+
+/** The gift on the visit: the one kept with the link, else the first on offer (it costs nothing). */
+export function giftOnVisit(view: QuotePageView, stored: string | null): string | null {
+  const options = view.welcomeGift?.options ?? [];
+  if (!options.length || stored === GIFT_DECLINED) return null;
+  return options.some((option) => option.id === stored) ? stored : options[0]!.id;
+}
+
+export function QuoteRouter({
+  client,
+  returnedFromPaying,
+  onPay,
+  firstVisit,
+  onSeen,
+  storedGift,
+  onGiftChange,
+  loadWallet,
+  live,
+  pace,
+}: QuoteRouterProps) {
+  const mountedAt = useRef(Date.now());
+  /** A payment made here or on the card page whose booking the API has still to confirm: since when. */
+  const [paidAt, setPaidAt] = useState<number | null>(() => (returnedFromPaying ? Date.now() : null));
+  const [paidFor, setPaidFor] = useState<PaidFor | null>(null);
+  const [bookedShown, setBookedShown] = useState(returnedFromPaying);
+  const [waitedTooLong, setWaitedTooLong] = useState(false);
+  const page = useQuoteView(client, paidAt);
+  const track = useTrack(client);
+  const view = page.data;
+  const variation = view?.express?.variation ?? QUOTE_PAGE_BASELINE;
+  const express = variation.page === 'express';
+
+  // The quote is on screen: reported once, for both arms, with how long the skeleton showed.
+  const loaded = view !== undefined;
+  useEffect(() => {
+    if (!loaded) return;
+    track({ name: 'quote_opened' });
+    track({ name: 'skeleton_ms', ms: Math.max(0, Date.now() - mountedAt.current) });
+    onSeen();
+  }, [loaded, track, onSeen]);
+
+  // A payment that has not been confirmed in the time the page keeps asking is said plainly.
+  const confirming = paidAt !== null && view?.state === 'open';
+  useEffect(() => {
+    if (!confirming || paidAt === null) return setWaitedTooLong(false);
+    const left = paidAt + PAYMENT_POLL_FOR_MS - Date.now();
+    const timer = setTimeout(() => setWaitedTooLong(true), Math.max(0, left));
+    return () => clearTimeout(timer);
+  }, [confirming, paidAt]);
+
+  const refetch = page.refetch;
+  const changed = useCallback(() => void refetch(), [refetch]);
+  const walletPaid = useCallback(
+    (what: PaidFor) => {
+      setPaidFor(what);
+      setPaidAt(Date.now());
+      setBookedShown(true);
+      void refetch();
+    },
+    [refetch],
+  );
+
+  if (page.isPending) return <ExpressSkeleton />;
+  // An error, and every state but an open quote, is the live page's: those were not redesigned.
+  const open = view?.state === 'open' && view.quote ? view : null;
+  const booked =
+    express && bookedShown && view && (view.state === 'accepted' || confirming) ? (
+      <BookedSheet
+        view={view}
+        paidFor={paidFor}
+        waitedTooLong={waitedTooLong}
+        onClose={() => setBookedShown(false)}
+      />
+    ) : null;
+  if (!express || !open)
+    return (
+      <>
+        <QuotePage
+          client={client}
+          returnedFromPaying={returnedFromPaying}
+          onPay={onPay}
+          {...(express ? {} : live)}
+        />
+        {booked}
+      </>
+    );
+  return (
+    <>
+      <ExpressPage
+        view={open}
+        quote={open.quote!}
+        client={client}
+        variation={variation}
+        onPay={onPay}
+        onChanged={changed}
+        gift={variation.giftCard === 'shown' ? giftOnVisit(open, storedGift) : null}
+        onGiftChange={(next) => onGiftChange(next ?? GIFT_DECLINED)}
+        firstVisit={firstVisit}
+        track={track}
+        loadWallet={loadWallet}
+        onWalletPaid={walletPaid}
+        {...(pace ? { pace } : {})}
+      />
+      {booked}
+    </>
+  );
+}

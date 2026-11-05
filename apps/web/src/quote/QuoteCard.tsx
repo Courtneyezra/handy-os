@@ -60,7 +60,7 @@ type GiftOption = NonNullable<QuotePageView['welcomeGift']>['options'][number];
 type Day =
   Tier['days'][number] | { day: string; slots: DiarySlot[]; reason?: string | null; band?: undefined };
 
-const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
+export const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
   needs_confirmation: 'This choice needs confirmation from our team before you can pay. We will be in touch.',
   service_address_required: 'Please message us with the full service address before booking and paying.',
   slot_unavailable: 'That time was just taken. Please pick another date or time.',
@@ -74,10 +74,11 @@ const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
     'Priority starts within your cancellation period. Please tick the box to ask us to start.',
   option_unavailable: 'One of the extras you added is no longer on offer. Please check your choice again.',
 };
-const GIFT_GONE = 'Your welcome gift is no longer on offer. Your quote is unchanged.';
-const OPTION_GONE = 'One of the extras you added is no longer on offer. Please check your choice again.';
-const COULD_NOT_PRICE = 'We could not work out that price. Please try again in a moment.';
-const COULD_NOT_START = 'We could not start your payment. Please try again.';
+export const GIFT_GONE = 'Your welcome gift is no longer on offer. Your quote is unchanged.';
+export const OPTION_GONE =
+  'One of the extras you added is no longer on offer. Please check your choice again.';
+export const COULD_NOT_PRICE = 'We could not work out that price. Please try again in a moment.';
+export const COULD_NOT_START = 'We could not start your payment. Please try again.';
 const COULD_NOT_CANCEL = 'We could not cancel your payment. Please try again in a moment.';
 
 /** The old card showed eight date tiles before "Show more dates...". */
@@ -733,7 +734,7 @@ export function QuoteCard({
   );
 }
 
-function PriceAdjustments({ quote }: { quote: Quote }) {
+export function PriceAdjustments({ quote }: { quote: Quote }) {
   if (!quote.adjustments?.length) return null;
   return (
     <ul aria-label="Price adjustments" className="my-3 space-y-2 text-left text-xs text-slate-300">
@@ -789,7 +790,7 @@ export function AgreedPrice({ view, quote }: { view: QuotePageView; quote: Quote
 }
 
 /** The old card's included-as-standard strip, homeowner set: what makes a cheaper quote not like for like. */
-const CHIPS = [
+export const CHIPS = [
   { icon: <Tag aria-hidden="true" />, label: 'Fixed price' },
   { icon: <RotateCcw aria-hidden="true" />, label: 'Fix-it-free' },
   { icon: <CalendarCheck aria-hidden="true" />, label: 'On schedule' },
@@ -799,7 +800,7 @@ const CHIPS = [
  * The old card's cover pill under the price ("£2M public liability · underwritten by AXA"), with
  * what the business has set: its insured line, and its insurer when it has entered current proof.
  */
-function CoverBadge({ trust }: { trust: QuotePageView['trust'] }) {
+export function CoverBadge({ trust }: { trust: QuotePageView['trust'] }) {
   const label = trust?.insured ?? (trust?.insurance ? 'Insured' : null);
   if (!label) return null;
   return (
@@ -1033,7 +1034,7 @@ function DateGrid({
 }
 
 /** The jobs, the gift, the materials, the extras and the total: the old price column's lower half. */
-function Lines({
+export function Lines({
   quote,
   declined,
   onCross,
@@ -1042,10 +1043,13 @@ function Lines({
   giftStillYours,
   options,
   totalPence,
+  editing = true,
 }: {
   quote: Quote;
   declined: readonly string[];
   onCross: (key: string) => void;
+  /** Whether the crosses are on show. The Express page keeps them behind "Edit jobs". */
+  editing?: boolean;
   gift: { option: GiftOption; paused: boolean; minQuotePence: number } | null;
   onRemoveGift: (() => void) | undefined;
   giftStillYours: ReactNode;
@@ -1057,7 +1061,7 @@ function Lines({
   const kept = quote.lines.filter((line) => !crossedOf(line));
   const saved = quote.lines.length - kept.length;
   const materials = kept.flatMap((line) => line.materials ?? []);
-  const crossable = quote.answerable && quote.lines.length >= 2;
+  const crossable = editing && quote.answerable && quote.lines.length >= 2;
   return (
     <div className="mt-3 pt-3 border-t text-left border-white/10">
       <ul className="space-y-1.5" aria-label="The jobs on your quote">
@@ -1307,7 +1311,7 @@ function photosHref(to: NonNullable<Quote['addPhotos']>, jobTitle: string): stri
  * opens the chat (or the inbox, for a customer with only an email address), and on the day any
  * change is agreed with the customer before extra work starts.
  */
-function PriceAssumes({
+export function PriceAssumes({
   lines,
   jobTitle,
   addPhotos,
@@ -1570,7 +1574,7 @@ function AddToVisit({
 }
 
 /** A payment the customer started and the provider has not yet said how it ended. */
-function Waiting({
+export function Waiting({
   checkout,
   client,
   onChanged,
@@ -1598,13 +1602,16 @@ function Waiting({
           way. It stays open until {clockLabel(checkout.holdExpiresAt)}; after that, or if you cancel it, you
           can choose again at the same price.
         </p>
-        <a
-          href={checkout.payUrl}
-          className="w-full h-14 rounded-2xl font-bold text-lg bg-[#FFE500] hover:brightness-[0.95] text-handy-navy transition-all inline-flex items-center justify-center gap-2"
-        >
-          Finish paying {pounds(checkout.amountPence)}
-          <ChevronRight className="w-5 h-5" aria-hidden="true" />
-        </a>
+        {/* A wallet payment has no pay page to go back to: it is confirmed, or cancelled here. */}
+        {!checkout.wallet && (
+          <a
+            href={checkout.payUrl}
+            className="w-full h-14 rounded-2xl font-bold text-lg bg-[#FFE500] hover:brightness-[0.95] text-handy-navy transition-all inline-flex items-center justify-center gap-2"
+          >
+            Finish paying {pounds(checkout.amountPence)}
+            <ChevronRight className="w-5 h-5" aria-hidden="true" />
+          </a>
+        )}
         <button
           type="button"
           disabled={cancel.isPending}
@@ -1619,7 +1626,7 @@ function Waiting({
   );
 }
 
-function Alert({ children }: { children: ReactNode }) {
+export function Alert({ children }: { children: ReactNode }) {
   return (
     <p
       role="alert"
@@ -1632,7 +1639,7 @@ function Alert({ children }: { children: ReactNode }) {
 }
 
 /** What booking through the business means, as the signed guarantee and the Handy record say it. */
-function Protection({ businessName }: { businessName: string }) {
+export function Protection({ businessName }: { businessName: string }) {
   return (
     <section
       aria-label="Handy booking protection"
@@ -1786,7 +1793,7 @@ function useLock(lockedUntil: string | null, totalPence: number): LockState | nu
  * LOCKED" seal on its corner. The hold is the quote's own (`priceLockedUntil`); without one, the
  * card stands in its frame with no seal.
  */
-function QuoteTimer({
+export function QuoteTimer({
   lockedUntil,
   totalPence,
   calm,

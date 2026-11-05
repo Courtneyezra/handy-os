@@ -1,0 +1,319 @@
+/**
+ * The Express page's choice of visit, as pure rules: what is chosen on arrival, what a tap on the
+ * calendar does, what the API is asked to book, and the words and rows that describe it.
+ *
+ * Nothing here works out a price. Every amount is one the API answered (`QuotePageView`,
+ * `QuoteChoicePrice`); this module only says which of them belongs to the choice.
+ */
+import type {
+  DiarySlot,
+  FlexTier,
+  PaymentOption,
+  QuoteCheckoutRequest,
+  QuotePageView,
+  ServiceOption,
+} from '@handy-os/contracts';
+import { SLOT_LABELS } from '../format';
+
+export type Quote = NonNullable<QuotePageView['quote']>;
+export type Tier = Quote['dateTiers'][number];
+export type TierDay = Tier['days'][number];
+type PlainDay = QuotePageView['dates'][number];
+
+/**
+ * What the customer has chosen for the visit:
+ *
+ *   none      nothing yet: Book asks for a day first
+ *   nearby    up to a few days the handyman is already nearby; he confirms one (the Flex tier)
+ *   day       one exact day and part of it (Pick a Day, or the quote's one price where it has no tiers)
+ *   priority  the next working day or within 48 hours, at its published premium
+ *   relax     no day: the business picks one in its window (the Relax tier)
+ */
+export type VisitChoice =
+  | { kind: 'none' }
+  | { kind: 'nearby'; days: string[] }
+  | { kind: 'day'; day: string; slot: DiarySlot }
+  | { kind: 'priority'; day: string; slot: DiarySlot }
+  | { kind: 'relax' };
+
+const NONE: VisitChoice = { kind: 'none' };
+
+export const tierNamed = (tiers: readonly Tier[], name: FlexTier): Tier | null =>
+  tiers.find((tier) => tier.tier === name) ?? null;
+
+/** The date tier a choice books at. Null for no choice, and for a quote that offers no tiers. */
+export function tierOfChoice(choice: VisitChoice, tiers: readonly Tier[]): FlexTier | null {
+  if (!tiers.length) return null;
+  switch (choice.kind) {
+    case 'nearby':
+      return 'flex';
+    case 'day':
+      return 'pick_a_day';
+    case 'priority':
+      return 'priority';
+    case 'relax':
+      return 'relax';
+    default:
+      return null;
+  }
+}
+
+/**
+ * The tier whose price the page shows: the choice's own, or with nothing chosen the standard one
+ * (Pick a Day), so the headline is never a discount the customer has not chosen.
+ */
+export function priceTierOf(choice: VisitChoice, tiers: readonly Tier[]): Tier | null {
+  const chosen = tierOfChoice(choice, tiers);
+  return (chosen ? tierNamed(tiers, chosen) : null) ?? tierNamed(tiers, 'pick_a_day') ?? tiers[0] ?? null;
+}
+
+/** Whether a tier costs more than the standard price: Priority's premium. Never a default. */
+const costsExtra = (tier: Tier): boolean => (tier.premiumPence ?? 0) > 0;
+/** Whether a day adds to the price by its route band. Never a default. */
+const dayCostsExtra = (day: TierDay): boolean => (day.band?.pence ?? 0) > 0;
+
+/**
+ * The visit chosen on arrival (the handoff's section 2): the nearest day the handyman is nearby,
+ * which is the cheaper Flex price; failing that the first exact day that adds nothing; failing
+ * that nothing, and Book asks for a day. Never Priority and never a day with a route band: nothing
+ * that costs extra is pre-selected, whatever a tier is marked as.
+ */
+export function defaultChoice(tiers: readonly Tier[], dates: readonly PlainDay[]): VisitChoice {
+  const flex = tierNamed(tiers, 'flex');
+  const nearest = flex?.days.map((day) => day.day).sort()[0];
+  if (flex && !costsExtra(flex) && nearest) return { kind: 'nearby', days: [nearest] };
+  const pick = tierNamed(tiers, 'pick_a_day');
+  if (pick && !costsExtra(pick)) {
+    const free = [...pick.days].sort((a, b) => a.day.localeCompare(b.day)).find((day) => !dayCostsExtra(day));
+    if (free) return { kind: 'day', day: free.day, slot: free.slots[0]! };
+  }
+  if (!tiers.length && dates[0]) return { kind: 'day', day: dates[0].day, slot: dates[0].slots[0]! };
+  return NONE;
+}
+
+/** The days a kind of choice may be booked on, as the tiers (or the quote's own dates) stand. */
+function daysFor(
+  kind: 'day' | 'priority',
+  tiers: readonly Tier[],
+  dates: readonly PlainDay[],
+): readonly (TierDay | PlainDay)[] {
+  if (!tiers.length) return kind === 'day' ? dates : [];
+  return tierNamed(tiers, kind === 'day' ? 'pick_a_day' : 'priority')?.days ?? [];
+}
+
+/**
+ * The choice as it can still be booked: a day the diary no longer offers is dropped, and a part of
+ * the day that has gone moves to one that is left. The same object when nothing changed.
+ */
+export function validChoice(
+  choice: VisitChoice,
+  tiers: readonly Tier[],
+  dates: readonly PlainDay[],
+): VisitChoice {
+  switch (choice.kind) {
+    case 'none':
+      return choice;
+    case 'relax':
+      return tierNamed(tiers, 'relax') ? choice : NONE;
+    case 'nearby': {
+      const offered = new Set(tierNamed(tiers, 'flex')?.days.map((day) => day.day) ?? []);
+      const kept = choice.days.filter((day) => offered.has(day));
+      if (kept.length === choice.days.length) return choice;
+      return kept.length ? { kind: 'nearby', days: kept } : NONE;
+    }
+    default: {
+      const day = daysFor(choice.kind, tiers, dates).find((d) => d.day === choice.day);
+      if (!day) return NONE;
+      return day.slots.includes(choice.slot) ? choice : { ...choice, slot: day.slots[0]! };
+    }
+  }
+}
+
+/** One cell of the two-week calendar. */
+export interface CalendarDay {
+  day: string;
+  /** The handyman is nearby: the Flex price, and up to `maxDates` of them may be offered. */
+  nearby: boolean;
+  /** Bookable as an exact day, with its parts and what its route band adds. */
+  standard: { slots: DiarySlot[]; bandPence: number } | null;
+  /** The price the cell shows, from the tier the day would book at. Null for a day not on offer. */
+  pricePence: number | null;
+}
+
+const DAY_MS = 86_400_000;
+const at = (day: string) => new Date(`${day}T12:00:00Z`);
+const iso = (date: Date) => date.toISOString().slice(0, 10);
+
+/**
+ * The calendar the expanded bar shows: whole weeks from the Monday of the first day on offer to
+ * the last, each day marked nearby (Flex) or standard (Pick a Day, or the quote's own dates) with
+ * the tier's price. A day that is both is nearby: the cheaper way to have it.
+ */
+export function calendarDays(tiers: readonly Tier[], dates: readonly PlainDay[]): CalendarDay[] {
+  const flex = tierNamed(tiers, 'flex');
+  const pick = tierNamed(tiers, 'pick_a_day');
+  const nearby = new Map((flex?.days ?? []).map((day) => [day.day, day]));
+  const standard = new Map<string, TierDay | PlainDay>(
+    (tiers.length ? (pick?.days ?? []) : dates).map((day) => [day.day, day]),
+  );
+  const offered = [...nearby.keys(), ...standard.keys()].sort();
+  const first = offered[0];
+  const last = offered.at(-1);
+  if (!first || !last) return [];
+  const start = at(first);
+  start.setUTCDate(start.getUTCDate() - ((start.getUTCDay() + 6) % 7));
+  const weeks = Math.max(2, Math.ceil((at(last).getTime() - start.getTime() + DAY_MS) / (7 * DAY_MS)));
+  return Array.from({ length: weeks * 7 }, (_, i) => {
+    const day = iso(new Date(start.getTime() + i * DAY_MS));
+    const exact = standard.get(day);
+    const bandPence = exact && 'band' in exact ? (exact.band?.pence ?? 0) : 0;
+    const isNearby = nearby.has(day);
+    return {
+      day,
+      nearby: isNearby,
+      standard: exact ? { slots: exact.slots, bandPence } : null,
+      pricePence: isNearby ? flex!.totalPence : exact && pick ? pick.totalPence + bandPence : null,
+    };
+  });
+}
+
+/**
+ * A tap on a calendar day. A nearby day joins or leaves the days offered (up to the tier's limit,
+ * the oldest giving way); any other day becomes the one exact day, keeping the part of the day
+ * already chosen where that day has it.
+ */
+export function tapDay(choice: VisitChoice, cell: CalendarDay, maxNearby: number): VisitChoice {
+  if (cell.nearby) {
+    const days = choice.kind === 'nearby' ? choice.days : [];
+    if (days.includes(cell.day)) {
+      const left = days.filter((day) => day !== cell.day);
+      return left.length ? { kind: 'nearby', days: left } : NONE;
+    }
+    return { kind: 'nearby', days: [...days, cell.day].slice(-Math.max(1, maxNearby)) };
+  }
+  if (!cell.standard) return choice;
+  const slot =
+    choice.kind === 'day' && cell.standard.slots.includes(choice.slot)
+      ? choice.slot
+      : cell.standard.slots[0]!;
+  return { kind: 'day', day: cell.day, slot };
+}
+
+export interface ChoiceExtras {
+  paymentOption: PaymentOption;
+  declined: readonly string[];
+  gift: string | null;
+  options: readonly ServiceOption[];
+}
+
+/**
+ * What the API is asked to book for a choice. Null while nothing is chosen. Priority carries the
+ * customer's express request to start inside the cancellation period, which the page takes before
+ * this is ever built for it.
+ */
+export function checkoutRequestFor(
+  choice: VisitChoice,
+  tiers: readonly Tier[],
+  extras: ChoiceExtras,
+): QuoteCheckoutRequest | null {
+  if (choice.kind === 'none') return null;
+  const tier = tierOfChoice(choice, tiers);
+  return {
+    paymentOption: extras.paymentOption,
+    ...(tier ? { tier } : {}),
+    ...(choice.kind === 'day' || choice.kind === 'priority' ? { day: choice.day, slot: choice.slot } : {}),
+    ...(choice.kind === 'nearby' ? { days: [...choice.days].sort() } : {}),
+    ...(extras.declined.length ? { declined: [...extras.declined] } : {}),
+    ...(extras.gift ? { gift: extras.gift } : {}),
+    ...(choice.kind === 'priority' ? { startWithinCancellationPeriod: true as const } : {}),
+    ...(extras.options.length ? { options: [...extras.options] } : {}),
+  };
+}
+
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short' });
+const DATE = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric' });
+const MONTH = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'short' });
+/** "Wed 14". */
+export const shortDay = (day: string) => `${WEEKDAY.format(at(day))} ${DATE.format(at(day))}`;
+/** "Wed 14 Oct". */
+export const longDay = (day: string) => `${shortDay(day)} ${MONTH.format(at(day))}`;
+export const weekdayOf = (day: string) => WEEKDAY.format(at(day));
+export const dateOf = (day: string) => DATE.format(at(day));
+
+/** The choice in the few words the collapsed bar has room for. */
+export function choiceShort(choice: VisitChoice): string {
+  switch (choice.kind) {
+    case 'nearby':
+      return [...choice.days].sort().map(shortDay).join(', ');
+    case 'day':
+      return shortDay(choice.day);
+    case 'priority':
+      return `Priority · ${shortDay(choice.day)}`;
+    case 'relax':
+      return 'We pick the day';
+    default:
+      return 'Pick a day';
+  }
+}
+
+/** The choice in full, for the review sheet and the booked screen. */
+export function choiceLong(choice: VisitChoice, handymanName: string | null): string {
+  const who = handymanName ?? 'your handyman';
+  switch (choice.kind) {
+    case 'nearby':
+      return choice.days.length === 1
+        ? `${longDay(choice.days[0]!)} · ${who} confirms the time`
+        : `${[...choice.days].sort().map(shortDay).join(', ')} · ${who} confirms one`;
+    case 'day':
+      return `${longDay(choice.day)} · ${SLOT_LABELS[choice.slot].name.toLowerCase()}, ${SLOT_LABELS[choice.slot].hours}`;
+    case 'priority':
+      return `Priority · ${longDay(choice.day)}, ${SLOT_LABELS[choice.slot].name.toLowerCase()}`;
+    case 'relax':
+      return 'We pick the day and tell you ahead';
+    default:
+      return 'No day picked yet';
+  }
+}
+
+/** One row of the price as it is read back: a label and a signed amount in pence. */
+export interface PriceRow {
+  label: string;
+  pence: number;
+  /** A saving or a free item: shown in green. */
+  good?: boolean;
+  free?: boolean;
+}
+
+export interface PriceParts {
+  /** The jobs the customer keeps, at the prices on their lines. */
+  jobs: { count: number; pence: number };
+  options: { label: string; pence: number }[];
+  /** What the tier takes off, what Priority adds, and what the day's route band adds. */
+  discountPence: number;
+  premiumPence: number;
+  routeBandPence: number;
+  tierLabel: string | null;
+  giftLabel: string | null;
+}
+
+/** The rows the price is read back in, on the review sheet and in the wallet. Every amount is the API's. */
+export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
+  const rows: PriceRow[] = [
+    {
+      label: `${parts.jobs.count} job${parts.jobs.count === 1 ? '' : 's'}, standard price`,
+      pence: parts.jobs.pence,
+    },
+    ...parts.options.map((option) => ({ label: option.label, pence: option.pence })),
+  ];
+  if (parts.discountPence > 0)
+    rows.push({
+      label: choice.kind === 'relax' ? 'Let us pick saving' : 'Flexible day saving',
+      pence: -parts.discountPence,
+      good: true,
+    });
+  if (parts.premiumPence > 0) rows.push({ label: parts.tierLabel ?? 'Priority', pence: parts.premiumPence });
+  if (parts.routeBandPence > 0) rows.push({ label: 'Your chosen day', pence: parts.routeBandPence });
+  if (parts.giftLabel)
+    rows.push({ label: `${parts.giftLabel} · welcome gift`, pence: 0, good: true, free: true });
+  return rows;
+}

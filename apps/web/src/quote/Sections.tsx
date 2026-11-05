@@ -89,7 +89,14 @@ export function Face({
  * The old sticky contact header: a face, a name and the WhatsApp action, pinned to the top of every
  * screen. The face and name are the business's; the message goes to its number.
  */
-export function StickyHeader({ business }: { business?: QuotePageView['business'] }) {
+export function StickyHeader({
+  business,
+  outline = false,
+}: {
+  business?: QuotePageView['business'];
+  /** The Express page keeps its one filled button for Book: "Message us" is drawn in outline there. */
+  outline?: boolean;
+}) {
   const name = business?.name ?? 'Your quote';
   return (
     <header className="sticky top-0 z-50 w-full bg-[#0f172a]/95 backdrop-blur-md border-b border-white/10 shadow-lg">
@@ -118,7 +125,11 @@ export function StickyHeader({ business }: { business?: QuotePageView['business'
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Message us"
-              className="w-9 h-9 rounded-full bg-[#7DB00E] text-white flex items-center justify-center shadow-sm transition-colors hover:bg-[#6a9a0c]"
+              className={
+                outline
+                  ? 'w-9 h-9 rounded-full border-[1.5px] border-[#7DB00E]/70 text-[#a3d04a] flex items-center justify-center transition-colors hover:bg-white/5'
+                  : 'w-9 h-9 rounded-full bg-[#7DB00E] text-white flex items-center justify-center shadow-sm transition-colors hover:bg-[#6a9a0c]'
+              }
             >
               <MessageCircle className="w-4 h-4" aria-hidden="true" />
             </a>
@@ -563,7 +574,7 @@ export function Footer({ business }: { business: QuotePageView['business'] }) {
  * The old `PaidBookingHero`: the confirmation first on every reopen after paying. The date, the job
  * and what was paid and is left are the booking's own.
  */
-function calendarLink(view: QuotePageView, booking: NonNullable<QuotePageView['booking']>) {
+export function calendarLink(view: QuotePageView, booking: NonNullable<QuotePageView['booking']>) {
   const days = [...booking.days].sort();
   if (!days.length || !booking.slot) return null;
   const escape = (value: string) =>

@@ -1,0 +1,280 @@
+// @vitest-environment jsdom
+/**
+ * The wallet through Stripe's Express Checkout Element, with Stripe's script replaced by a stand-in:
+ * what the page asks Stripe for, and what it does at each moment of the sheet. No network, no key.
+ *
+ * What is held here: cards only (Apple Pay and Google Pay), no pay-later method, the payment
+ * confirmed only with a secret the API gave for this approval, and never confirmed at all when the
+ * page could not start it.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WalletHandlers, WalletStart } from './wallet';
+
+type Listener = (event: Record<string, unknown>) => unknown;
+
+const stripe = {
+  elementsOptions: null as Record<string, unknown> | null,
+  createOptions: null as Record<string, unknown> | null,
+  listeners: new Map<string, Listener>(),
+  updates: [] as Record<string, unknown>[],
+  mounted: null as unknown,
+  destroyed: 0,
+  submit: vi.fn(async () => ({}) as { error?: { message?: string } }),
+  confirmPayment: vi.fn(
+    async (_options: Record<string, unknown>) => ({}) as { error?: { message?: string } },
+  ),
+  loaded: true,
+};
+
+vi.mock('@stripe/stripe-js', () => ({
+  loadStripe: async () =>
+    stripe.loaded
+      ? {
+          elements: (options: Record<string, unknown>) => {
+            stripe.elementsOptions = options;
+            return {
+              create: (_type: string, options: Record<string, unknown>) => {
+                stripe.createOptions = options;
+                return {
+                  on: (name: string, listener: Listener) => stripe.listeners.set(name, listener),
+                  mount: (node: unknown) => {
+                    stripe.mounted = node;
+                  },
+                  destroy: () => {
+                    stripe.destroyed += 1;
+                  },
+                };
+              },
+              update: (change: Record<string, unknown>) => stripe.updates.push(change),
+              submit: stripe.submit,
+            };
+          },
+          confirmPayment: stripe.confirmPayment,
+        }
+      : null,
+}));
+
+const START: WalletStart = {
+  publishableKey: 'pk_test_invented',
+  amountPence: 6_000,
+  visitDays: false,
+  theme: 'dark',
+};
+const SHEET = { lineItems: [{ name: '3 jobs, standard price', amount: 6_000 }] };
+
+type Mocked = { [K in keyof WalletHandlers]: WalletHandlers[K] & ReturnType<typeof vi.fn> };
+
+function handlers(over: Partial<WalletHandlers> = {}): Mocked {
+  return {
+    onReady: vi.fn(),
+    onClick: vi.fn(() => SHEET),
+    onVisitDayChange: vi.fn(() => ({
+      amountPence: 5_700,
+      lineItems: [{ name: 'Let us pick', amount: 5_700 }],
+    })),
+    onCancel: vi.fn(),
+    onApprove: vi.fn(async () => ({
+      clientSecret: 'pi_invented_secret',
+      returnUrl: 'https://quote.example.invalid/?paid=1',
+    })),
+    onPaid: vi.fn(),
+    onFailed: vi.fn(),
+    ...over,
+  } as never;
+}
+
+async function mounted(start = START, given = handlers()) {
+  const { loadStripeWallet } = await import('./stripeWallet');
+  const session = (await loadStripeWallet(start))!;
+  const node = document.createElement('div');
+  session.mount(node, given);
+  const fire = (name: string, event: Record<string, unknown> = {}) => stripe.listeners.get(name)!(event);
+  return { session, node, given, fire };
+}
+
+beforeEach(() => {
+  stripe.elementsOptions = null;
+  stripe.createOptions = null;
+  stripe.listeners.clear();
+  stripe.updates = [];
+  stripe.mounted = null;
+  stripe.destroyed = 0;
+  stripe.loaded = true;
+  stripe.submit.mockReset().mockResolvedValue({});
+  stripe.confirmPayment.mockReset().mockResolvedValue({});
+});
+
+describe('what the page asks Stripe for', () => {
+  it('is a card payment in pounds for the amount due today, with no intent made yet', async () => {
+    await mounted();
+    expect(stripe.elementsOptions).toEqual({
+      mode: 'payment',
+      amount: 6_000,
+      currency: 'gbp',
+      allowedPaymentMethodTypes: ['card'],
+    });
+  });
+
+  it('is one Book button for Apple Pay or Google Pay, and no other way to pay', async () => {
+    const { node } = await mounted();
+    expect(stripe.createOptions).toMatchObject({
+      buttonType: { applePay: 'book', googlePay: 'book' },
+      buttonTheme: { applePay: 'white', googlePay: 'white' },
+      buttonHeight: 52,
+      layout: { maxColumns: 1, maxRows: 1, overflow: 'never' },
+      paymentMethods: {
+        applePay: 'auto',
+        googlePay: 'auto',
+        link: 'never',
+        paypal: 'never',
+        amazonPay: 'never',
+        klarna: 'never',
+      },
+    });
+    expect(stripe.mounted).toBe(node);
+    await mounted({ ...START, theme: 'light' });
+    expect(stripe.createOptions).toMatchObject({ buttonTheme: { applePay: 'black', googlePay: 'black' } });
+  });
+
+  it('asks the wallet for no address unless the visit day is offered in the sheet', async () => {
+    await mounted();
+    expect(stripe.createOptions).not.toHaveProperty('shippingAddressRequired');
+    await mounted({ ...START, visitDays: true });
+    expect(stripe.createOptions).toMatchObject({
+      shippingAddressRequired: true,
+      allowedShippingCountries: ['GB'],
+    });
+  });
+
+  it('answers null when the script cannot be loaded', async () => {
+    stripe.loaded = false;
+    const { loadStripeWallet } = await import('./stripeWallet');
+    expect(await loadStripeWallet(START)).toBeNull();
+  });
+});
+
+describe('the moments of the sheet', () => {
+  it('says which wallet the device has, or that it has none', async () => {
+    const { given, fire } = await mounted();
+    fire('ready', { availablePaymentMethods: { applePay: true } });
+    fire('ready', { availablePaymentMethods: { googlePay: true } });
+    fire('ready', { availablePaymentMethods: undefined });
+    expect(given.onReady.mock.calls).toEqual([['apple'], ['google'], [null]]);
+  });
+
+  it('opens the sheet on the page’s rows, or keeps it shut when the page has no visit to book', async () => {
+    const { fire } = await mounted();
+    const resolve = vi.fn();
+    const reject = vi.fn();
+    fire('click', { expressPaymentType: 'apple_pay', resolve, reject });
+    expect(resolve).toHaveBeenCalledWith({ lineItems: SHEET.lineItems });
+    const shut = await mounted(START, handlers({ onClick: () => null }));
+    shut.fire('click', { expressPaymentType: 'google_pay', resolve, reject });
+    expect(reject).toHaveBeenCalledTimes(1);
+    // A payment type the page does not take is never opened.
+    shut.fire('click', { expressPaymentType: 'klarna', resolve, reject });
+    expect(reject).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers visits as delivery options with no delivery charge, only when switched on', async () => {
+    const days = [{ id: 'current', displayName: 'Wed 14 Oct · £180', detail: 'Alex is nearby' }];
+    const sheet = { ...SHEET, visitDays: days };
+    const resolve = vi.fn();
+    const off = await mounted(START, handlers({ onClick: () => sheet }));
+    off.fire('click', { expressPaymentType: 'apple_pay', resolve, reject: vi.fn() });
+    expect(resolve).toHaveBeenLastCalledWith({ lineItems: SHEET.lineItems });
+    const on = await mounted({ ...START, visitDays: true }, handlers({ onClick: () => sheet }));
+    on.fire('click', { expressPaymentType: 'apple_pay', resolve, reject: vi.fn() });
+    expect(resolve).toHaveBeenLastCalledWith({
+      lineItems: SHEET.lineItems,
+      shippingRates: [
+        { id: 'current', amount: 0, displayName: 'Wed 14 Oct · £180', deliveryEstimate: 'Alex is nearby' },
+      ],
+    });
+  });
+
+  it('re-prices the sheet when the visit changes: the amount and the rows are the page’s', async () => {
+    const { fire, given } = await mounted({ ...START, visitDays: true });
+    const resolve = vi.fn();
+    fire('shippingratechange', { shippingRate: { id: 'relax' }, resolve, reject: vi.fn() });
+    expect(given.onVisitDayChange).toHaveBeenCalledWith('relax');
+    expect(stripe.updates).toEqual([{ amount: 5_700 }]);
+    expect(resolve).toHaveBeenCalledWith({ lineItems: [{ name: 'Let us pick', amount: 5_700 }] });
+    const refused = await mounted({ ...START, visitDays: true }, handlers({ onVisitDayChange: () => null }));
+    const reject = vi.fn();
+    refused.fire('shippingratechange', { shippingRate: { id: 'gone' }, resolve: vi.fn(), reject });
+    expect(reject).toHaveBeenCalled();
+  });
+
+  it('never reads the address the wallet gives', async () => {
+    const { fire } = await mounted({ ...START, visitDays: true });
+    const resolve = vi.fn();
+    fire('shippingaddresschange', {
+      name: 'Someone',
+      address: { postal_code: 'ZZ1' },
+      resolve,
+      reject: vi.fn(),
+    });
+    expect(resolve).toHaveBeenCalledWith();
+  });
+
+  it('puts the amount back when the sheet is closed, and when the page’s amount moves', async () => {
+    const { fire, session, given } = await mounted();
+    session.setAmount(7_100);
+    fire('cancel');
+    expect(stripe.updates).toEqual([{ amount: 7_100 }, { amount: 7_100 }]);
+    expect(given.onCancel).toHaveBeenCalled();
+  });
+
+  it('confirms the payment with the secret the API gave for this approval', async () => {
+    const { fire, given } = await mounted();
+    const paymentFailed = vi.fn();
+    await fire('confirm', { paymentFailed, shippingRate: { id: 'relax' } });
+    expect(given.onApprove).toHaveBeenCalledWith('relax');
+    expect(stripe.confirmPayment).toHaveBeenCalledTimes(1);
+    expect(stripe.confirmPayment.mock.calls[0]![0]).toMatchObject({
+      clientSecret: 'pi_invented_secret',
+      confirmParams: { return_url: 'https://quote.example.invalid/?paid=1' },
+      redirect: 'if_required',
+    });
+    expect(given.onPaid).toHaveBeenCalledTimes(1);
+    expect(paymentFailed).not.toHaveBeenCalled();
+  });
+
+  it('confirms nothing when the page could not start the payment', async () => {
+    for (const onApprove of [async () => null, async () => Promise.reject(new Error('down'))]) {
+      stripe.confirmPayment.mockClear();
+      const { fire, given } = await mounted(START, handlers({ onApprove }));
+      const paymentFailed = vi.fn();
+      await fire('confirm', { paymentFailed });
+      expect(paymentFailed).toHaveBeenCalledWith({ reason: 'fail' });
+      expect(stripe.confirmPayment).not.toHaveBeenCalled();
+      expect(given.onPaid).not.toHaveBeenCalled();
+    }
+  });
+
+  it('never starts a payment the wallet did not submit', async () => {
+    stripe.submit.mockResolvedValue({ error: { message: 'Card not supported.' } });
+    const { fire, given } = await mounted();
+    const paymentFailed = vi.fn();
+    await fire('confirm', { paymentFailed });
+    expect(given.onApprove).not.toHaveBeenCalled();
+    expect(stripe.confirmPayment).not.toHaveBeenCalled();
+    expect(given.onFailed).toHaveBeenCalledWith('Card not supported.');
+  });
+
+  it('tells the page when Stripe could not take the payment', async () => {
+    stripe.confirmPayment.mockResolvedValue({ error: { message: 'Your card was declined.' } });
+    const { fire, given } = await mounted();
+    await fire('confirm', { paymentFailed: vi.fn() });
+    expect(given.onFailed).toHaveBeenCalledWith('Your card was declined.');
+    expect(given.onPaid).not.toHaveBeenCalled();
+  });
+
+  it('takes its button away when the page leaves', async () => {
+    const { session } = await mounted();
+    session.destroy();
+    session.destroy();
+    expect(stripe.destroyed).toBe(1);
+  });
+});

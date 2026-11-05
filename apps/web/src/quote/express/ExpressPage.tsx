@@ -1,0 +1,682 @@
+/**
+ * The customer's quote page as the Express baseline (docs/handover/quote-express): the quote with
+ * every free choice already made, one Book button in a sticky bar, and every other choice one tap
+ * away in the bar as it grows.
+ *
+ * The page decides nothing. The price, the deposit, the days and what a choice comes to are what
+ * the API answered; Book asks the API to hold the date and start the payment, in the device wallet
+ * where the phone has one and on the provider's card page where it has not. Nothing that costs
+ * extra is ever chosen for the customer: the day on arrival is a nearby one at the cheaper price,
+ * the payment is the deposit, the gift is free, and no add-on is ticked.
+ *
+ * The sections under the price (why not cheaper, the handyman, the guarantee, the comparison) are
+ * the live page's own, unchanged.
+ */
+import type { QuotePageVariation, QuotePageView, ServiceOption } from '@handy-os/contracts';
+import { useMutation } from '@tanstack/react-query';
+import { MotionConfig } from 'framer-motion';
+import { MessageCircle, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { QuoteFailure, type QuoteClient } from '../api';
+import { clockLabel, pounds, whatsappLink } from '../format';
+import {
+  CHIPS,
+  COULD_NOT_PRICE,
+  COULD_NOT_START,
+  CoverBadge,
+  GIFT_GONE,
+  Lines,
+  OPTION_GONE,
+  PriceAdjustments,
+  PriceAssumes,
+  Protection,
+  QuoteTimer,
+  REFUSALS,
+  Waiting,
+} from '../QuoteCard';
+import { Explanation, InsuranceProof } from '../QuotePage';
+import {
+  BuyCheap,
+  Compare,
+  Footer,
+  Guarantee,
+  MeetHandyman,
+  SocialProof,
+  StickyHeader,
+  ValueHero,
+  WhyNotCheaper,
+} from '../Sections';
+import '../tailwind.css';
+import type { PaidFor } from './BookedSheet';
+import {
+  checkoutRequestFor,
+  choiceLong,
+  dateOf,
+  longDay,
+  tierNamed,
+  weekdayOf,
+  type Quote,
+  type VisitChoice,
+} from './choice';
+import { ExpressBar } from './ExpressBar';
+import './express.css';
+import { GiftCard, giftTiles } from './GiftCard';
+import { PresentationAnswers, PresentationLead } from './Presentation';
+import { ReviewSheet } from './ReviewSheet';
+import type { Track } from './track';
+import { useExpressChoice } from './useExpressChoice';
+import type { WalletHandlers, WalletKind, WalletLoader } from './wallet';
+import { WalletButton } from './WalletButton';
+import { rowsAtTier, walletLineItems, walletVisitOptions, type VisitOption } from './walletSheet';
+
+/** The beats of the bar's two messages (the handoff's section 3.3). */
+export const EXPRESS_PACE = { toastAfterMs: 1_500, toastForMs: 3_000, nudgeAfterMs: 20_000 };
+/** The days the strip under the price shows. */
+const STRIP_DAYS = 6;
+
+const PRICE_MOVED =
+  'The price changed while you were paying, so we stopped. Nothing was taken. Please check it and book again.';
+const NOT_TAKEN = 'Your payment did not go through and nothing was taken. Please try again, or pay by card.';
+
+const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' });
+/** When the price stops being held, as the customer reads it: "Thu 11:00". */
+const heldUntilWords = (iso: string | null) =>
+  iso ? `${WEEKDAY.format(new Date(iso))} ${clockLabel(iso)}` : null;
+
+export interface ExpressPageProps {
+  view: QuotePageView;
+  quote: Quote;
+  client: QuoteClient;
+  variation: QuotePageVariation;
+  /** Send the customer to the provider's card page. */
+  onPay: (payUrl: string) => void;
+  /** Something changed under the page: read the quote again. */
+  onChanged: () => void;
+  /** The welcome gift on the visit, by id, or null for none; and a change to it (null is "no thanks"). */
+  gift: string | null;
+  onGiftChange: (gift: string | null) => void;
+  /** A first visit to this link on this browser: the gift's welcome is shown once. */
+  firstVisit: boolean;
+  track: Track;
+  /** Load the provider's wallet. Absent, the page is paid for by card. */
+  loadWallet?: WalletLoader | undefined;
+  /** The wallet took the payment: show the booked screen and wait for the API to confirm it. */
+  onWalletPaid: (paidFor: PaidFor) => void;
+  pace?: typeof EXPRESS_PACE;
+}
+
+/** What the booked screen says of a choice until the API has the booking itself. */
+function paidForOf(choice: VisitChoice, quote: Quote, handymanName: string | null): PaidFor {
+  const who = handymanName ?? 'We';
+  const relax = tierNamed(quote.dateTiers, 'relax');
+  return {
+    when: choiceLong(choice, handymanName),
+    confirming:
+      choice.kind === 'nearby'
+        ? choice.days.length === 1
+          ? `${who} confirm${handymanName ? 's' : ''} the time`
+          : `${who} confirm${handymanName ? 's' : ''} one of your days`
+        : choice.kind === 'relax'
+          ? `We confirm your day${relax ? ` at least ${relax.confirmNoticeHours} hours ahead` : ''}`
+          : null,
+  };
+}
+
+export function ExpressPage({
+  view,
+  quote,
+  client,
+  variation,
+  onPay,
+  onChanged,
+  gift,
+  onGiftChange,
+  firstVisit,
+  track,
+  loadWallet,
+  onWalletPaid,
+  pace = EXPRESS_PACE,
+}: ExpressPageProps) {
+  const [picked, setPicked] = useState<ServiceOption[]>([]);
+  const [chosenDeclines, setDeclined] = useState<string[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [review, setReview] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
+  const [toast, setToast] = useState(false);
+  const [nudge, setNudge] = useState(false);
+  /** The visit picked inside the wallet sheet, until the sheet is approved or closed. */
+  const sheetOption = useRef<VisitOption | null>(null);
+  const sheetOptions = useRef<VisitOption[]>([]);
+  /** What the customer had chosen when the wallet took the payment. */
+  const paidFor = useRef<PaidFor | null>(null);
+
+  const declined = quote.lines
+    .filter(
+      (line) =>
+        line.answer === 'declined' ||
+        (quote.answerable && line.answer === null && chosenDeclines.includes(line.key)),
+    )
+    .map((line) => line.key);
+  // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
+  const offer = variation.giftCard === 'shown' ? view.welcomeGift : undefined;
+  const dropGift = useCallback(() => {
+    onGiftChange(null);
+    setProblem(GIFT_GONE);
+  }, [onGiftChange]);
+  const dropOptions = useCallback(() => {
+    setPicked([]);
+    setProblem(OPTION_GONE);
+  }, []);
+  const state = useExpressChoice({
+    view: offer ? view : { ...view, welcomeGift: undefined },
+    quote,
+    client,
+    declined,
+    gift: offer ? gift : null,
+    picked,
+    presetDay: variation.defaultDay === 'preset',
+    onGiftRefused: dropGift,
+    onOptionRefused: dropOptions,
+  });
+  const { choice, due, tiers } = state;
+  const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
+  const giftLabel = state.activeGift && giftOption ? giftOption.label : null;
+  const heldUntil = heldUntilWords(view.priceLockedUntil);
+  const who = view.handymanName;
+  const offeredOptions = useMemo(
+    () =>
+      client.price && !quote.lines.some((line) => line.serviceOption) ? (view.serviceOptions ?? []) : [],
+    [client.price, quote.lines, view.serviceOptions],
+  );
+
+  // ---- what the page reports (the handoff's section 6)
+  const giftShown = Boolean(offer);
+  useEffect(() => {
+    if (giftShown) track({ name: 'gift_shown' });
+  }, [giftShown, track]);
+
+  // ---- the bar's two messages
+  const celebrated = useRef(false);
+  const hasGift = Boolean(giftLabel);
+  useEffect(() => {
+    if (!firstVisit || !hasGift || celebrated.current) return;
+    const show = setTimeout(() => {
+      celebrated.current = true;
+      setToast(true);
+    }, pace.toastAfterMs);
+    return () => clearTimeout(show);
+  }, [firstVisit, hasGift, pace.toastAfterMs]);
+  useEffect(() => {
+    if (!toast) return;
+    const hide = setTimeout(() => setToast(false), pace.toastForMs);
+    return () => clearTimeout(hide);
+  }, [toast, pace.toastForMs]);
+  // The nudge: after a while without paying or opening the options, or on reaching the bottom.
+  const engaged = open || review || Boolean(view.checkout);
+  const showNudge = useCallback(() => {
+    setNudge((was) => {
+      if (!was) track({ name: 'nudge_shown' });
+      return true;
+    });
+  }, [track]);
+  useEffect(() => {
+    if (engaged || nudge || !heldUntil) return;
+    const timer = setTimeout(showNudge, pace.nudgeAfterMs);
+    const onScroll = () => {
+      const page = document.documentElement;
+      if (
+        window.innerHeight + window.scrollY >= page.scrollHeight - 8 &&
+        page.scrollHeight > window.innerHeight
+      )
+        showNudge();
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, [engaged, nudge, heldUntil, pace.nudgeAfterMs, showNudge]);
+  useEffect(() => {
+    if (engaged) setNudge(false);
+  }, [engaged]);
+
+  // ---- choosing
+  const chooseFrom = (source: 'strip' | 'panel', next: VisitChoice) => {
+    setProblem(null);
+    state.choose(next);
+    track({ name: 'day_changed', source });
+  };
+  const openPanel = () => {
+    setOpen(true);
+    setToast(false);
+    track({ name: 'panel_opened' });
+  };
+  const payOption = (option: 'deposit_then_balance' | 'pay_in_full') => {
+    state.setPaymentOption(option);
+    track({ name: 'pay_option', option: option === 'pay_in_full' ? 'full' : 'deposit' });
+  };
+  const toggleOption = (option: ServiceOption) => {
+    setProblem(null);
+    setPicked((was) => (was.includes(option) ? was.filter((o) => o !== option) : [...was, option]));
+    track({ name: 'addon_toggled', id: option });
+  };
+
+  // ---- paying
+  const refused = (error: unknown, fallback: string) => {
+    const code = error instanceof QuoteFailure ? error.code : '';
+    if (code === 'gift_unavailable') onGiftChange(null);
+    if (code === 'option_unavailable') setPicked([]);
+    setProblem(
+      REFUSALS[code] ??
+        (['quote_expired', 'already_accepted', 'payment_in_progress'].includes(code) ? null : fallback),
+    );
+    state.refresh();
+    // Whatever changed under the customer, the page shows it as it stands now.
+    onChanged();
+  };
+  const pay = useMutation({
+    mutationFn: () => client.checkout(state.request!),
+    onSuccess: (started) => onPay(started.payUrl),
+    onError: (error) => refused(error, COULD_NOT_START),
+  });
+  const payByCard = () => {
+    if (!state.request || pay.isPending) return;
+    setProblem(null);
+    pay.mutate();
+  };
+  const book = () => {
+    track({ name: 'book_tapped' });
+    if (!state.ready) return open ? undefined : openPanel();
+    setOpen(false);
+    setReview(true);
+    track({ name: 'wallet_shown', wallet: 'card' });
+  };
+  const openCard = () => {
+    setReview(true);
+    track({ name: 'wallet_shown', wallet: 'card' });
+  };
+
+  // ---- the wallet
+  const wallet = view.express?.wallet;
+  const walletOffered = Boolean(wallet && loadWallet && client.checkoutWallet && !view.checkout);
+  // The wallet button stays mounted while a choice is being priced: it keeps the last amount.
+  const lastAmount = useRef<number | null>(null);
+  if (due) lastAmount.current = due.todayPence;
+  const walletAmount = due?.todayPence ?? lastAmount.current;
+  const walletStart = useMemo(
+    () =>
+      wallet && walletAmount !== null
+        ? {
+            publishableKey: wallet.publishableKey,
+            amountPence: walletAmount,
+            visitDays: wallet.visitDays,
+            theme: variation.barTheme,
+          }
+        : null,
+    [wallet, walletAmount, variation.barTheme],
+  );
+  const walletHandlers: WalletHandlers = {
+    onReady: setWalletKind,
+    onClick: (kind) => {
+      track({ name: 'book_tapped' });
+      if (!state.ready || !due) {
+        openPanel();
+        return null;
+      }
+      setProblem(null);
+      setOpen(false);
+      sheetOption.current = null;
+      track({ name: 'wallet_shown', wallet: kind });
+      const lineItems = walletLineItems(state.rows, due, state.paymentOption);
+      if (!wallet?.visitDays) return { lineItems };
+      sheetOptions.current = walletVisitOptions({
+        choice,
+        due,
+        rows: state.rows,
+        tiers,
+        paymentOption: state.paymentOption,
+        handymanName: who,
+        rowsFor: (c, tier) => rowsAtTier(state.parts, c, tier),
+      });
+      return { lineItems, visitDays: sheetOptions.current };
+    },
+    onVisitDayChange: (id) => {
+      const option = sheetOptions.current.find((o) => o.id === id);
+      if (!option) return null;
+      sheetOption.current = option;
+      track({ name: 'wallet_day_changed' });
+      track({ name: 'day_changed', source: 'wallet' });
+      return {
+        amountPence: option.due.todayPence,
+        lineItems: walletLineItems(option.rows, option.due, state.paymentOption),
+      };
+    },
+    onCancel: () => {
+      sheetOption.current = null;
+    },
+    onApprove: async () => {
+      const option = sheetOption.current;
+      const booked = option?.choice ?? choice;
+      const expected = option?.due.todayPence ?? due?.todayPence;
+      const request = option
+        ? checkoutRequestFor(option.choice, quote.dateTiers, state.extras)
+        : state.request;
+      if (!request || expected === undefined) return null;
+      try {
+        const started = await client.checkoutWallet!(request);
+        // The payment is for what the sheet showed, or it is not confirmed at all.
+        if (started.amountPence !== expected) {
+          await client.cancel().catch(() => undefined);
+          setProblem(PRICE_MOVED);
+          state.refresh();
+          onChanged();
+          return null;
+        }
+        if (option) state.choose(option.choice);
+        paidFor.current = paidForOf(booked, quote, who);
+        return {
+          clientSecret: started.clientSecret,
+          returnUrl: `${window.location.href.split('?')[0]}?paid=1`,
+        };
+      } catch (error) {
+        refused(error, COULD_NOT_START);
+        return null;
+      }
+    },
+    onPaid: () => onWalletPaid(paidFor.current ?? paidForOf(choice, quote, who)),
+    onFailed: (message) => {
+      setProblem(message ? `${message} Nothing was taken.` : NOT_TAKEN);
+      // The date held for the payment goes back: choosing again holds it afresh.
+      void client
+        .cancel()
+        .catch(() => undefined)
+        .then(onChanged);
+    },
+  };
+  // ---- the page
+  const flex = tierNamed(tiers, 'flex');
+  const cheapest = Math.min(...tiers.filter((t) => !t.premiumPence).map((t) => t.totalPence), Infinity);
+  const strip = state.calendar.filter((cell) => cell.nearby || cell.standard).slice(0, STRIP_DAYS);
+  const stripDays = [...quote.dateTiers.flatMap((t) => t.days), ...view.dates];
+  const oneVisit = stripDays.length > 0 && stripDays.every((d) => !d.slots.includes('full_day'));
+  const selectedDay = (day: string) =>
+    (choice.kind === 'nearby' && choice.days.length === 1 && choice.days[0] === day) ||
+    (choice.kind === 'day' && choice.day === day);
+  const priceProblem = state.priceFailed
+    ? state.priceFailed === 'needs_confirmation'
+      ? REFUSALS.needs_confirmation!
+      : COULD_NOT_PRICE
+    : null;
+  const shownProblem = problem ?? priceProblem;
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="cq-tw">
+        <div className="ex min-h-screen bg-slate-50 font-sans relative text-slate-900">
+          <StickyHeader business={view.business} outline />
+          <ValueHero view={view}>{quote.explanation && <Explanation text={quote.explanation} />}</ValueHero>
+          <div className="relative z-30 -mt-20 mb-4 px-4">
+            <div className="w-full max-w-lg mx-auto">
+              <QuoteTimer
+                lockedUntil={view.priceLockedUntil}
+                totalPence={quote.totalPence}
+                calm={!firstVisit}
+              >
+                <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl overflow-hidden shadow-2xl">
+                  <div className="p-6 text-center" role="region" aria-label="Your price">
+                    <PresentationLead view={view} quote={quote} />
+                    <div className="text-slate-400 text-sm mb-1">
+                      {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
+                    </div>
+                    <div className="text-5xl font-black tabular-nums text-white" data-testid="quote-total">
+                      {due ? pounds(due.totalPence) : '…'}
+                    </div>
+                    <div className="text-xs mt-1 leading-snug">
+                      <span className="font-bold text-white">All-in fixed price.</span>{' '}
+                      {due && (
+                        <span style={{ color: 'var(--quote-green)' }}>
+                          {state.paymentOption === 'pay_in_full'
+                            ? `Pay ${pounds(due.todayPence)} in full today.`
+                            : `Just ${pounds(due.todayPence)} to reserve today.`}
+                        </span>
+                      )}
+                    </div>
+                    <PriceAdjustments quote={quote} />
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      {quote.vatPence > 0 ? 'Includes VAT' : 'No VAT to add'}
+                    </p>
+                    {due && cheapest < due.totalPence && (
+                      <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
+                    )}
+                    {oneVisit && <span className="ex-pill">All done in one visit</span>}
+
+                    {offer && (
+                      <GiftCard
+                        offer={offer}
+                        picked={giftOption && giftTiles(offer).includes(giftOption) ? giftOption.id : null}
+                        paused={state.giftPaused}
+                        handymanName={who}
+                        heldUntil={heldUntil}
+                        onPick={(id) => {
+                          setProblem(null);
+                          onGiftChange(id);
+                          track({ name: 'gift_changed', id });
+                        }}
+                        onDecline={() => {
+                          onGiftChange(null);
+                          track({ name: 'gift_removed' });
+                        }}
+                        onRestore={() => onGiftChange(giftTiles(offer)[0]!.id)}
+                      />
+                    )}
+
+                    {!view.checkout && strip.length > 0 && (
+                      <div className="ex-strip">
+                        <p>
+                          <strong>Earliest: {longDay(strip[0]!.day)}</strong>
+                          {flex?.days.length
+                            ? ` · from ${pounds(flex.totalPence)} when ${who ?? 'we are'} ${who ? 'is ' : ''}nearby`
+                            : ''}
+                        </p>
+                        <ul aria-label="Pick a day">
+                          {strip.map((cell) => {
+                            const on = selectedDay(cell.day);
+                            return (
+                              <li key={cell.day}>
+                                <button
+                                  type="button"
+                                  className="ex-strip-day"
+                                  data-nearby={cell.nearby}
+                                  aria-pressed={on}
+                                  aria-label={`${longDay(cell.day)}${cell.nearby ? `, ${who ?? 'we are'} nearby` : ''}${
+                                    cell.pricePence === null ? '' : `, ${pounds(cell.pricePence)}`
+                                  }${on ? ', your day' : ''}`}
+                                  onClick={() =>
+                                    chooseFrom(
+                                      'strip',
+                                      cell.nearby
+                                        ? { kind: 'nearby', days: [cell.day] }
+                                        : { kind: 'day', day: cell.day, slot: cell.standard!.slots[0]! },
+                                    )
+                                  }
+                                >
+                                  <span className="ex-strip-dow">{weekdayOf(cell.day)}</span>
+                                  <span className="ex-strip-num">{dateOf(cell.day)}</span>
+                                  <span className="ex-strip-price">
+                                    {cell.pricePence === null ? '' : pounds(cell.pricePence)}
+                                  </span>
+                                  <span className="ex-strip-tag">
+                                    {on ? 'Your day' : cell.nearby ? 'Nearby' : ''}
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    )}
+
+                    <CoverBadge trust={view.trust} />
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[10.5px] font-medium">
+                      {CHIPS.map((item) => (
+                        <span
+                          key={item.label}
+                          className="inline-flex items-center gap-1 whitespace-nowrap [&>svg]:w-3.5 [&>svg]:h-3.5 [&>svg]:text-[#7DB00E] text-slate-200"
+                        >
+                          {item.icon}
+                          {item.label}
+                        </span>
+                      ))}
+                    </div>
+                    {state.paymentOption === 'deposit_then_balance' &&
+                      quote.lines.some((line) => (line.materialsPence ?? 0) > 0) && (
+                        <p className="mt-2 text-[11px] text-center leading-snug text-slate-400">
+                          Your deposit covers your materials in full, plus a share of the labour.
+                        </p>
+                      )}
+                    {quote.withoutMedia && (
+                      <PriceAssumes
+                        lines={quote.lines.filter((line) => !declined.includes(line.key))}
+                        jobTitle={view.jobTitle}
+                        addPhotos={quote.addPhotos ?? null}
+                        mediaSince={quote.mediaSince === true}
+                      />
+                    )}
+                    <Lines
+                      quote={quote}
+                      declined={declined}
+                      editing={editing}
+                      onCross={(key) => {
+                        setDeclined(
+                          declined.includes(key) ? declined.filter((k) => k !== key) : [...declined, key],
+                        );
+                        setProblem(null);
+                      }}
+                      gift={
+                        giftOption && offer
+                          ? {
+                              option: giftOption,
+                              paused: state.giftPaused,
+                              minQuotePence: offer.minQuotePence,
+                            }
+                          : null
+                      }
+                      onRemoveGift={undefined}
+                      giftStillYours={null}
+                      options={null}
+                      totalPence={due ? due.totalPence : null}
+                    />
+                    {quote.answerable && quote.lines.length >= 2 && !view.checkout && (
+                      <div className="text-left">
+                        <button
+                          type="button"
+                          className="ex-textbtn"
+                          onClick={() => setEditing((was) => !was)}
+                        >
+                          {editing ? 'Done editing' : 'Edit jobs'}
+                        </button>
+                      </div>
+                    )}
+                    <p className="ex-fixed">
+                      <ShieldCheck size={16} strokeWidth={2.2} aria-hidden="true" />
+                      <span>
+                        <strong className="text-white">Fixed price.</strong> If extra work is needed, you
+                        accept a revised quote before it starts.
+                      </span>
+                    </p>
+                    <PresentationAnswers view={view} quote={quote} />
+                    {view.checkout && (
+                      <div className="mt-4 text-left">
+                        <Waiting checkout={view.checkout} client={client} onChanged={onChanged} />
+                      </div>
+                    )}
+                    <div className="mt-4 text-left">
+                      <Protection businessName={view.business.name} />
+                    </div>
+                    {view.business.whatsapp && (
+                      <a
+                        className="ex-ask"
+                        href={whatsappLink(view.business.whatsapp, 'Hi, I have a question about my quote')}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <MessageCircle size={16} strokeWidth={2.2} aria-hidden="true" />
+                        Ask a question on WhatsApp
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </QuoteTimer>
+            </div>
+          </div>
+          <WhyNotCheaper view={view} />
+          <MeetHandyman
+            view={view}
+            minutes={quote.estimatedMinutes + (giftOption && state.activeGift ? giftOption.minutes : 0)}
+          />
+          <BuyCheap />
+          <Guarantee businessName={view.business.name} photoUrl={view.skin?.photoUrl ?? null} />
+          <SocialProof view={view} />
+          <InsuranceProof insurance={view.trust?.insurance} />
+          <Compare />
+          {/* Room for the sticky bar, so it never covers the footer. */}
+          <div className="h-32" aria-hidden="true" />
+          <Footer business={view.business} />
+
+          {!view.checkout && !review && (
+            <ExpressBar
+              theme={variation.barTheme}
+              open={open}
+              onOpen={openPanel}
+              onClose={() => setOpen(false)}
+              state={state}
+              handymanName={who}
+              offered={offeredOptions}
+              onToggleOption={toggleOption}
+              onChoose={(next) => chooseFrom('panel', next)}
+              onPayOption={payOption}
+              onBook={book}
+              busy={pay.isPending}
+              wallet={
+                walletOffered && walletStart ? (
+                  <WalletButton load={loadWallet!} start={walletStart} handlers={walletHandlers} />
+                ) : null
+              }
+              walletUsable={walletOffered && walletKind !== null}
+              onCard={openCard}
+              toast={toast && giftLabel ? `Welcome gift added: ${giftLabel}, free` : null}
+              nudge={
+                nudge && heldUntil
+                  ? giftLabel
+                    ? `Your free job is saved · price held till ${heldUntil}`
+                    : `Price held till ${heldUntil}`
+                  : null
+              }
+              problem={shownProblem}
+            />
+          )}
+          {review && (
+            <ReviewSheet
+              view={view}
+              quote={quote}
+              state={state}
+              declined={declined}
+              giftLabel={giftLabel}
+              heldUntil={heldUntil}
+              busy={pay.isPending}
+              problem={shownProblem}
+              onPay={payByCard}
+              onChange={() => {
+                setReview(false);
+                openPanel();
+              }}
+              onClose={() => setReview(false)}
+            />
+          )}
+        </div>
+      </div>
+    </MotionConfig>
+  );
+}

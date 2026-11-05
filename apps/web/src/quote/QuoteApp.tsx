@@ -2,14 +2,18 @@
  * The quote page as its own small app: no session, no shell, nothing of the signed-in app. Whoever
  * holds the link is shown the quote, so the page loads no login provider at all.
  *
- * A first visit opens on the loading stage and the welcome offer; a return visit to the same link,
- * on this browser, goes straight to the quote. The welcome gift picked is kept with the link, so a
- * reload keeps it; the checkout checks it again either way.
+ * The link opens on a skeleton of the quote and then the Express page (docs/handover/quote-express),
+ * or the page that was live before it where the API puts the link in that arm of the A/B test. A
+ * first visit to a link, on this browser, is welcomed once. The welcome gift picked (or declined)
+ * is kept with the link, so a reload keeps it; the checkout checks it again either way. Nothing
+ * else is kept in the browser, and nothing that names the customer.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { createQuoteClient } from './api';
-import { QuotePage } from './QuotePage';
+import { QuoteRouter } from './express/QuoteRouter';
+import { loadStripeWallet } from './express/stripeWallet';
+import type { WalletLoader } from './express/wallet';
 
 export { quoteTokenOf } from './token';
 
@@ -21,6 +25,8 @@ export interface QuoteAppProps {
   onPay?: (payUrl: string) => void;
   /** Play the opening on a first visit. On unless a caller turns it off. */
   intro?: boolean;
+  /** Load the payment provider's wallet. The provider's own script unless a caller gives another. */
+  loadWallet?: WalletLoader;
 }
 
 const seenKey = (token: string) => `handy.quote.seen.${token}`;
@@ -43,10 +49,18 @@ function store(key: string, value: string | null): void {
   }
 }
 
-export function QuoteApp({ token, search = '', api, onPay, intro = true }: QuoteAppProps) {
+export function QuoteApp({
+  token,
+  search = '',
+  api,
+  onPay,
+  intro = true,
+  loadWallet = loadStripeWallet,
+}: QuoteAppProps) {
   const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 10_000 } } }));
   const client = useMemo(() => createQuoteClient({ token, ...api }), [token, api]);
-  const [staging, setStaging] = useState(() => intro && stored(seenKey(token)) === null);
+  const [firstVisit] = useState(() => intro && stored(seenKey(token)) === null);
+  const [staging, setStaging] = useState(firstVisit);
   const [gift, setGift] = useState<string | null>(() => stored(giftKey(token)));
   const changeGift = useCallback(
     (next: string | null) => {
@@ -55,24 +69,31 @@ export function QuoteApp({ token, search = '', api, onPay, intro = true }: Quote
     },
     [token],
   );
+  const seen = useCallback(() => store(seenKey(token), '1'), [token]);
   const introDone = useCallback(
     (picked: string | null) => {
-      store(seenKey(token), '1');
+      seen();
       if (picked) changeGift(picked);
       setStaging(false);
     },
-    [token, changeGift],
+    [seen, changeGift],
+  );
+  const pay = useCallback(
+    (url: string) => (onPay ?? ((to: string) => window.location.assign(to)))(url),
+    [onPay],
   );
   return (
     <QueryClientProvider client={queries}>
-      <QuotePage
+      <QuoteRouter
         client={client}
         returnedFromPaying={new URLSearchParams(search).get('paid') === '1'}
-        onPay={onPay}
-        intro={staging}
-        onIntroDone={introDone}
-        gift={gift}
+        onPay={pay}
+        firstVisit={firstVisit}
+        onSeen={seen}
+        storedGift={gift}
         onGiftChange={changeGift}
+        loadWallet={loadWallet}
+        live={{ intro: staging, onIntroDone: introDone, gift }}
       />
     </QueryClientProvider>
   );

@@ -194,6 +194,8 @@ function renderQuote(
           ? await client.checkout(JSON.parse(String(init.body)))
           : null;
       if (body) return Response.json(body);
+      // What the page reports of itself is not a read of the quote.
+      if (url.endsWith('/interactions')) return Response.json({ ok: true });
       if (init?.method === 'POST') return Response.json(await client.open());
       return Response.json(await client.view());
     }) as typeof globalThis.fetch;
@@ -783,8 +785,9 @@ describe('the customer’s quote', () => {
   });
 
   it('comes back from paying through the address, and follows the payment the API started', async () => {
+    // Through the app the link opens the Express page, whose booked screen waits for the API.
     const harness = renderQuote([OPEN], { app: { search: '?paid=1' } });
-    expect(await screen.findByRole('status')).toHaveTextContent('Checking your payment');
+    expect(await screen.findByRole('dialog', { name: 'Confirming your booking' })).toBeInTheDocument();
     expect(harness.opens).toBe(1);
     expect(harness.views).toBe(0);
   });

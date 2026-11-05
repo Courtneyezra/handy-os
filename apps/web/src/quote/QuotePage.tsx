@@ -16,10 +16,11 @@
  */
 import type { DiarySlot, QuoteConcernRequest, QuotePageView, ServiceOption } from '@handy-os/contracts';
 import { Avatar, Button, Card, CheckItem, KeyValue, Photos } from '@handy-os/ui';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNow } from '../lib/clock';
 import { QuoteFailure, type QuoteClient } from './api';
+import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, QuoteCard } from './QuoteCard';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
 import {
@@ -38,13 +39,6 @@ import './tailwind.css';
 import { bookingLabel, dayLabel, durationLabel, pounds, ukDayOf, whatsappLink } from './format';
 
 type Quote = NonNullable<QuotePageView['quote']>;
-
-/** How often the page asks whether a payment has landed, and for how long after coming back from paying. */
-const PAYMENT_POLL_MS = 3_000;
-const PAYMENT_POLL_FOR_MS = 2 * 60_000;
-/** While fresh Flex and Relax days are being suggested, the page reads itself this often, for this long. */
-const DATES_POLL_MS = 2_000;
-const DATES_POLL_FOR_MS = 30_000;
 
 const COULD_NOT_REFRESH = 'We could not refresh your quote. Please message us and we will issue it again.';
 const COULD_NOT_ANSWER = 'We could not record your answer. Please try again in a moment.';
@@ -83,28 +77,8 @@ export function QuotePage({
 }: QuotePageProps) {
   const [pickedOptions, setPickedOptions] = useState<ServiceOption[]>([]);
   const [chosenDeclines, setDeclined] = useState<string[]>([]);
-  const opened = useRef(false);
   const cameBackAt = useRef(Date.now());
-  const page = useQuery({
-    queryKey: ['quote'],
-    // The first read is the customer opening the quote; every later one only looks.
-    queryFn: async () => {
-      const view = await (opened.current ? client.view() : client.open());
-      opened.current = true;
-      return view;
-    },
-    retry: (failures, error) => !(error instanceof QuoteFailure && error.status >= 400) && failures < 2,
-    // Back from paying, the page waits for the provider to tell the API, then says so. While fresh
-    // Flex and Relax days are being suggested, it reads them as soon as they are there.
-    refetchInterval: (query) =>
-      returnedFromPaying &&
-      query.state.data?.state === 'open' &&
-      Date.now() - cameBackAt.current < PAYMENT_POLL_FOR_MS
-        ? PAYMENT_POLL_MS
-        : query.state.data?.datesRefreshing && Date.now() - cameBackAt.current < DATES_POLL_FOR_MS
-          ? DATES_POLL_MS
-          : false,
-  });
+  const page = useQuoteView(client, returnedFromPaying ? cameBackAt.current : null);
 
   // The opening is for a quote still to be booked. A paid, expired or changing quote, or a payment
   // under way, opens straight onto the page.
@@ -261,7 +235,7 @@ function Frame({ business, children }: { business?: QuotePageView['business']; c
 }
 
 /** The plain-English explanation the page leads with: what the work is, and why it costs what it does. */
-function Explanation({ text, light = false }: { text: string; light?: boolean }) {
+export function Explanation({ text, light = false }: { text: string; light?: boolean }) {
   return (
     <section
       aria-labelledby="explanation-heading"
@@ -982,7 +956,11 @@ function ProtectionSummary({ businessName }: { businessName: string }) {
 }
 
 /** The policy the business has entered current proof of: its insurer, period and limits. */
-function InsuranceProof({ insurance }: { insurance: NonNullable<QuotePageView['trust']>['insurance'] }) {
+export function InsuranceProof({
+  insurance,
+}: {
+  insurance: NonNullable<QuotePageView['trust']>['insurance'];
+}) {
   if (!insurance) return null;
   return (
     <section aria-label="Insurance details" className="bg-white px-6 pb-10">

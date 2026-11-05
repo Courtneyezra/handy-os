@@ -14,7 +14,9 @@ import {
   QuoteChoicePrice,
   QuoteMessageUsSent,
   QuotePageView,
+  QuoteWalletCheckoutStarted,
   type CustomerCompletionRequest,
+  type QuotePageInteraction,
   type QuoteChoicePriceRequest,
   type QuoteCheckoutRequest,
   type QuoteConcernRequest,
@@ -58,6 +60,10 @@ export interface QuoteClient {
   price?(request: QuoteChoicePriceRequest): Promise<QuoteChoicePrice>;
   /** Ask the business to message the customer on WhatsApp, from its own number. */
   messageUs?(): Promise<QuoteMessageUsSent>;
+  /** Hold the date and start a payment in the device wallet: the answer carries the provider's secret. */
+  checkoutWallet?(request: QuoteCheckoutRequest): Promise<QuoteWalletCheckoutStarted>;
+  /** Report something the customer did on the page. Never awaited by the page, and never its problem. */
+  interaction?(interaction: QuotePageInteraction): Promise<void>;
 }
 
 export interface QuoteClientOptions {
@@ -71,6 +77,9 @@ export interface QuoteClientOptions {
 interface Shape<T> {
   safeParse(value: unknown): { success: true; data: T } | { success: false };
 }
+
+/** An answer the page does not read. */
+const ANY_ANSWER: Shape<unknown> = { safeParse: (value) => ({ success: true, data: value }) };
 
 export function createQuoteClient({
   token,
@@ -123,5 +132,13 @@ export function createQuoteClient({
     concern: (body) => ask('concern', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     price: (body) => ask('price', QuoteChoicePrice, { method: 'POST', body: JSON.stringify(body) }),
     messageUs: () => ask('messageUs', QuoteMessageUsSent, { method: 'POST' }),
+    checkoutWallet: (body) =>
+      ask('checkout', QuoteWalletCheckoutStarted, {
+        method: 'POST',
+        body: JSON.stringify({ ...body, wallet: true }),
+      }),
+    interaction: async (body) => {
+      await ask('interaction', ANY_ANSWER, { method: 'POST', body: JSON.stringify(body), keepalive: true });
+    },
   };
 }
