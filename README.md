@@ -78,7 +78,7 @@ These are the choices from the prototype review. The variants that were not chos
 
 | Choice                          | What to design                                                                                                                                              |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Quote page                      | The Express quote page; see the [customer quote guide](apps/web/README.md#the-customers-quote-page).                                        |
+| Quote page                      | The Express quote page; see the [customer quote guide](apps/web/README.md#the-customers-quote-page).                                                        |
 | Offer                           | One offer fills the handyman's screen, with the 30-minute clock.                                                                                            |
 | Time                            | Plus and minus buttons, in easy fixed steps. The old plus-or-minus 25% rule is being replaced by small fixed steps. The final figures are open (section 6). |
 | Suggested day                   | A timeline. The day total is shown against the £200 aim. The total is his pay.                                                                              |

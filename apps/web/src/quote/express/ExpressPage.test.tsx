@@ -366,7 +366,8 @@ describe('the sticky bar and Change', () => {
     api.client.price = async (request) => {
       const answer = await price(request);
       if (!(request.options ?? []).includes('arrival_window')) return answer;
-      const { routeBandPence: _band, ...withoutBand } = answer;
+      const withoutBand = { ...answer };
+      delete withoutBand.routeBandPence;
       return {
         ...withoutBand,
         ...(request.day === '2026-10-19'
@@ -515,7 +516,8 @@ describe('the sticky bar and Change', () => {
       }
       const answer = await price(request);
       if (target && outcome === 'deposit') {
-        const { payInFull: _full, ...deposit } = answer;
+        const deposit = { ...answer };
+        delete deposit.payInFull;
         return deposit;
       }
       return answer;
