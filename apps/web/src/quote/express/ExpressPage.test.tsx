@@ -351,6 +351,63 @@ describe('the sticky bar and Change', () => {
     );
   });
 
+  it.each([false, true])('keeps receipt parity when the server waives the diary band: %s', async (waived) => {
+    const api = fakeApi(NO_GIFT);
+    const price = api.client.price!;
+    const optionPence = waived ? 4200 : 4320;
+    const bandPence = waived ? 0 : 2000;
+    const totalPence = 19900 + bandPence + optionPence;
+    const duePence = 7300;
+    api.client.price = async (request) => {
+      const answer = await price(request);
+      if (!(request.options ?? []).includes('arrival_window')) return answer;
+      const { routeBandPence: _band, ...withoutBand } = answer;
+      return {
+        ...withoutBand,
+        ...(request.day === '2026-10-19'
+          ? {
+              totalPence,
+              deposit: { duePence, balancePence: totalPence - duePence },
+              ...(waived ? {} : { routeBandPence: bandPence }),
+            }
+          : {}),
+        serviceOptions: [{ option: 'arrival_window', pricePence: optionPence }],
+        dateTiers: answer.dateTiers?.map((tier) => ({
+          ...tier,
+          days: tier.days.map((day) => (day.day === '2026-10-19' ? { ...day, totalPence } : day)),
+        })),
+      };
+    };
+    const wallet = fakeWallet('apple');
+    const { user } = show(NO_GIFT, { api, wallet });
+    await ready();
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
+    await waitFor(() => expect(calDay(new RegExp(`Mon 19 Oct, ${pounds(totalPence)}`))).toBeEnabled());
+    await user.click(calDay(/Mon 19 Oct/));
+    await waitFor(() => expect(total()).toBe(pounds(totalPence)));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
+    act(() => {
+      sheet = wallet.handlers!.onClick('apple');
+    });
+    expect(sheet!.lineItems).toEqual([
+      { name: '3 jobs, standard price', amount: 19900 },
+      { name: 'Guaranteed 2-hour arrival window', amount: optionPence },
+      ...(waived ? [] : [{ name: 'Your chosen day', amount: bandPence }]),
+      { name: 'Due after the job', amount: -(totalPence - duePence) },
+    ]);
+    expect(sheet!.lineItems.reduce((sum, item) => sum + item.amount, 0)).toBe(duePence);
+    await user.click(within(bar()).getByRole('button', { name: /Card and more options/ }));
+    const receipt = within(screen.getByRole('dialog', { name: 'Review and pay' })).getByRole('region', {
+      name: 'Your price',
+    });
+    expect(receipt).toHaveTextContent(`Guaranteed 2-hour arrival window${pounds(optionPence)}`);
+    if (waived) expect(receipt).not.toHaveTextContent('Your chosen day');
+    else expect(receipt).toHaveTextContent(`Your chosen day${pounds(bandPence)}`);
+  });
+
   it('adds a priced add-on only when it is tapped, at the API’s price for it', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();

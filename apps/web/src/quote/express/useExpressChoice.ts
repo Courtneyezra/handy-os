@@ -259,7 +259,7 @@ export function useExpressChoice({
 
   const discountPence = exact ? (priceTier?.discountPence ?? 0) : (priced?.discountPence ?? 0);
   const premiumPence = exact ? (priceTier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
-  const routeBandPence = banded ? (dayPrice.data?.routeBandPence ?? dayBand?.pence ?? 0) : 0;
+  const routeBandPence = priced?.routeBandPence ?? 0;
 
   const optionPrices = priced?.serviceOptions;
   const jobLines = keptLines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined);
