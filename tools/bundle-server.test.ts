@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, readdir, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Metafile } from 'esbuild';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const root = join(import.meta.dirname, '..');
@@ -81,10 +82,13 @@ describe('production bundle', () => {
     for (const name of ['api', 'worker', 'migrate', 'bootstrap', 'operator']) {
       const checked = await run(['--check', join(out, 'dist', `${name}.js`)], process.env);
       expect(checked.code, checked.stderr).toBe(0);
-      const source = await readFile(join(out, 'dist', `${name}.js`), 'utf8');
-      expect(source).not.toContain('@electric-sql');
-      expect(source).not.toContain('pglite');
     }
+    const metadata: Metafile = JSON.parse(await readFile(join(out, 'dist', 'metafile.json'), 'utf8'));
+    const dependencies = [
+      ...Object.keys(metadata.inputs),
+      ...Object.values(metadata.outputs).flatMap((output) => output.imports.map((entry) => entry.path)),
+    ];
+    expect(dependencies.filter((path) => /(?:@electric-sql|pglite)/i.test(path))).toEqual([]);
     const booted = await run([join(out, 'dist', 'api.js')], {
       PATH: process.env.PATH ?? '',
       HOME: process.env.HOME ?? '/tmp',

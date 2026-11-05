@@ -5,7 +5,7 @@
  *   node tools/bundle-server.mjs [outdir]
  */
 import { build } from 'esbuild';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -78,3 +78,5 @@ if (bundledTestDatabase.length) {
   console.error(`the production bundle includes the test database: ${bundledTestDatabase.join(', ')}`);
   process.exit(1);
 }
+
+writeFileSync(join(outdir, 'metafile.json'), JSON.stringify(result.metafile));

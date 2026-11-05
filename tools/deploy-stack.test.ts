@@ -53,6 +53,64 @@ interface ComposeFile {
   volumes?: Record<string, unknown>;
 }
 
+interface CaddyHandle {
+  path?: string;
+  rewrite?: string;
+  upstream?: string;
+}
+
+function parseCaddyHandles(source: string): CaddyHandle[] {
+  const handles: CaddyHandle[] = [];
+  let depth = 0;
+  let handle: CaddyHandle | undefined;
+  for (const raw of source.split('\n')) {
+    const line = raw.split('#')[0]!.trim();
+    if (!line) continue;
+    if (line === '}') {
+      if (depth === 2 && handle) {
+        handles.push(handle);
+        handle = undefined;
+      }
+      if (--depth < 0) throw new Error('Unbalanced Caddy block');
+      continue;
+    }
+    const tokens = line.split(/\s+/);
+    if (tokens.at(-1) === '{') {
+      if (depth === 0) {
+        depth++;
+        continue;
+      }
+      if (depth !== 1 || tokens[0] !== 'handle' || tokens.length > 3)
+        throw new Error(`Unsupported Caddy block: ${line}`);
+      handle = tokens.length === 3 ? { path: tokens[1]! } : {};
+      depth++;
+      continue;
+    }
+    if (depth === 1 && tokens[0] === 'encode') continue;
+    if (depth !== 2 || !handle) throw new Error(`Unsupported Caddy directive: ${line}`);
+    switch (tokens[0]) {
+      case 'rewrite':
+        if (tokens.length !== 3 || tokens[1] !== '*' || handle.rewrite !== undefined)
+          throw new Error(`Unsupported rewrite: ${line}`);
+        handle.rewrite = tokens[2]!;
+        break;
+      case 'reverse_proxy':
+        if (tokens.length !== 2 || handle.upstream !== undefined)
+          throw new Error(`Unsupported proxy: ${line}`);
+        handle.upstream = tokens[1]!;
+        break;
+      case 'root':
+      case 'try_files':
+      case 'file_server':
+        break;
+      default:
+        throw new Error(`Unsupported Caddy directive: ${line}`);
+    }
+  }
+  if (depth !== 0) throw new Error('Unclosed Caddy block');
+  return handles;
+}
+
 function parseDockerfile(source: string): DockerfileStage[] {
   const logical: string[] = [];
   let pending = '';
@@ -396,8 +454,6 @@ describe('production deploy stack', () => {
   });
 
   it('keeps the operator program in the image and out of `up`', () => {
-    const bundler = readFileSync(join(root, 'tools/bundle-server.mjs'), 'utf8');
-    expect(bundler).toContain("operator: 'apps/api/src/operator.ts'");
     const operator = compose.services.operator!;
     // A profile keeps it out of `up`; `run --rm operator <command>` gives the command its arguments.
     expect(operator.profiles).toEqual(['operator']);
@@ -429,17 +485,14 @@ describe('production deploy stack', () => {
 
   it("shows the worker's readiness through Caddy, and nothing else of the worker", () => {
     const caddyfile = readFileSync(join(root, 'deploy/Caddyfile'), 'utf8');
-    const routes = [...caddyfile.matchAll(/^\thandle (\S+) \{\n([^}]*)\}/gm)].map(([, path, body]) => ({
-      path,
-      body: body!
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line && !line.startsWith('#')),
-    }));
-    expect(routes.filter((route) => route.body.some((line) => line.includes('worker')))).toEqual([
-      { path: '/worker/ready', body: ['rewrite * /ready', 'reverse_proxy worker:3001'] },
+    const routes = parseCaddyHandles(caddyfile);
+    expect(routes.filter((route) => route.upstream?.split(':')[0] === 'worker')).toEqual([
+      { path: '/worker/ready', rewrite: '/ready', upstream: 'worker:3001' },
     ]);
-    expect(routes.find((route) => route.path === '/ready')?.body).toEqual(['reverse_proxy api:3000']);
+    expect(routes.find((route) => route.path === '/ready')).toEqual({
+      path: '/ready',
+      upstream: 'api:3000',
+    });
   });
 
   it('lists exactly the boot variables in the env example, with no values filled in', () => {
