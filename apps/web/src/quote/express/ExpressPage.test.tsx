@@ -397,6 +397,7 @@ describe('the sticky bar and Change', () => {
       { name: 'Due after the job', amount: -(totalPence - duePence) },
     ]);
     expect(sheet!.lineItems.reduce((sum, item) => sum + item.amount, 0)).toBe(duePence);
+    act(() => wallet.handlers!.onCancel());
     await user.click(within(bar()).getByRole('button', { name: /Card and more options/ }));
     const receipt = within(screen.getByRole('dialog', { name: 'Review and pay' })).getByRole('region', {
       name: 'Your price',
@@ -883,7 +884,7 @@ describe('one tap to pay (section 9)', () => {
     await ready('£54');
     await waitFor(() => expect(wallet.handlers).not.toBeNull());
     await act(async () => wallet.handlers!.onFailed('Your card was declined.'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Your card was declined. Nothing was taken.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was taken. You can book again');
     await waitFor(() => expect(api.cancels).toBe(1));
     await user.click(within(bar()).getByRole('button', { name: /Card and more options/ }));
     expect(screen.getByRole('dialog', { name: 'Review and pay' })).toBeInTheDocument();
@@ -1390,6 +1391,7 @@ describe('pricing is identical across every presentation variation (section 4)',
       { name: 'Flexible day saving', amount: -answer.discountPence },
       { name: 'Due after the job', amount: -answer.deposit.balancePence },
     ]);
+    act(() => wallet.handlers!.onCancel());
     await user.click(within(bar()).getByRole('button', { name: /Card and more options/ }));
     const receipt = within(screen.getByRole('dialog', { name: 'Review and pay' })).getByRole('region', {
       name: 'Your price',

@@ -58,6 +58,7 @@ export function QuoteRouter({
   pace,
 }: QuoteRouterProps) {
   const [walletActive, setWalletActive] = useState(false);
+  const [walletFailure, setWalletFailure] = useState<'checking' | 'checked' | null>(null);
   const lastOpen = useRef<QuotePageView | null>(null);
   const mountedAt = useRef(Date.now());
   /** A payment made here or on the card page whose booking the API has still to confirm: since when. */
@@ -101,6 +102,30 @@ export function QuoteRouter({
     [refetch],
   );
 
+  const walletActivity = useCallback((active: boolean) => {
+    setWalletActive(active);
+    if (active) setWalletFailure(null);
+  }, []);
+  const walletFailed = useCallback(() => {
+    setWalletFailure('checking');
+    void (async () => {
+      await client.cancel().catch(() => undefined);
+      const answer = await refetch();
+      if (answer.isError || !answer.data) return;
+      setWalletFailure('checked');
+      if (answer.data.state === 'accepted' && answer.data.booking) setBookedShown(true);
+    })();
+  }, [client, refetch]);
+  const failureMessage =
+    walletFailure === 'checking'
+      ? 'We could not confirm your payment. We are checking its status.'
+      : walletFailure === 'checked' && view?.state === 'open'
+        ? view.checkout
+          ? 'Your payment is still in progress. Please wait while its status is confirmed.'
+          : 'Nothing was taken. You can book again, or pay by card.'
+        : null;
+  const failureNotice = failureMessage ? <p role="alert">{failureMessage}</p> : null;
+
   if (page.isPending) return <ExpressSkeleton />;
   // An error, and every state but an open quote, is the live page's: those were not redesigned.
   const currentOpen = view?.state === 'open' && view.quote ? view : null;
@@ -121,6 +146,7 @@ export function QuoteRouter({
   if (!express || !open)
     return (
       <>
+        {failureNotice}
         <QuotePage
           client={client}
           returnedFromPaying={returnedFromPaying}
@@ -132,6 +158,7 @@ export function QuoteRouter({
     );
   return (
     <>
+      {failureNotice}
       <ExpressPage
         view={open}
         quote={open.quote!}
@@ -145,7 +172,8 @@ export function QuoteRouter({
         track={track}
         loadWallet={loadWallet}
         onWalletPaid={walletPaid}
-        onWalletActive={setWalletActive}
+        onWalletActive={walletActivity}
+        onWalletFailed={walletFailed}
         {...(pace ? { pace } : {})}
       />
       {booked}

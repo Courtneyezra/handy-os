@@ -316,6 +316,118 @@ describe('the moments of the sheet', () => {
 });
 
 describe('approval failures through the quote page and Stripe adapter', () => {
+  it.each(['accepted', 'checkout', 'open'] as const)(
+    'reconciles a lost confirmation response with server outcome %s',
+    async (outcome) => {
+      const { loadStripeWallet } = await import('./stripeWallet');
+      const original = expressView({ welcomeGift: undefined });
+      const api = fakeApi(original);
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let cancels = 0;
+      api.client.cancel = async () => {
+        cancels += 1;
+        await pending;
+        if (outcome === 'checkout') throw new Error('Cancellation unavailable');
+        return api.page;
+      };
+      const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        createElement(
+          QueryClientProvider,
+          { client: queries },
+          createElement(
+            ClockProvider,
+            { value: () => new Date('2026-10-06T10:00:00Z') },
+            createElement(QuoteRouter, {
+              client: api.client,
+              returnedFromPaying: false,
+              onPay: vi.fn(),
+              firstVisit: false,
+              onSeen: vi.fn(),
+              storedGift: null,
+              onGiftChange: vi.fn(),
+              loadWallet: loadStripeWallet,
+              live: { intro: false, gift: null },
+            }),
+          ),
+        ),
+      );
+      await waitFor(() => expect(stripe.listeners.has('confirm')).toBe(true));
+      await act(async () => {
+        stripe.listeners.get('ready')!({ availablePaymentMethods: { applePay: true } });
+      });
+      stripe.confirmPayment.mockRejectedValueOnce(new Error('Connection lost'));
+      await act(async () => {
+        stripe.listeners.get('click')!({
+          expressPaymentType: 'apple_pay',
+          resolve: vi.fn(),
+          reject: vi.fn(),
+        });
+      });
+      const paymentFailed = vi.fn();
+      await act(async () => {
+        await stripe.listeners.get('confirm')!({ paymentFailed });
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'We could not confirm your payment. We are checking its status.',
+      );
+      expect(screen.getByRole('alert')).not.toHaveTextContent(/Nothing was taken|did not go through/);
+      expect(cancels).toBe(1);
+      api.page =
+        outcome === 'accepted'
+          ? expressView({
+              ...original,
+              state: 'accepted',
+              booking: {
+                days: ['2026-10-14'],
+                slot: 'am',
+                paidPence: 5400,
+                balancePence: 12600,
+                invoiceUrl: null,
+              },
+            })
+          : outcome === 'checkout'
+            ? expressView({
+                ...original,
+                checkout: {
+                  day: '2026-10-14',
+                  slot: 'am',
+                  paymentOption: 'deposit_then_balance',
+                  amountPence: 5400,
+                  payUrl: 'https://quote.example.invalid/pay',
+                  holdExpiresAt: '2026-10-06T10:15:00Z',
+                  wallet: true,
+                },
+              })
+            : original;
+      const viewsBefore = api.views;
+      await act(async () => {
+        release();
+        await pending;
+      });
+      await waitFor(() => expect(api.views).toBeGreaterThan(viewsBefore));
+      if (outcome === 'accepted') {
+        expect(await screen.findByRole('dialog', { name: 'You’re booked, Priya' })).toHaveTextContent(
+          'Paid £54 deposit',
+        );
+        expect(screen.queryByRole('alert')).toBeNull();
+      } else {
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          outcome === 'checkout'
+            ? 'Your payment is still in progress'
+            : 'Nothing was taken. You can book again',
+        );
+        if (outcome === 'checkout')
+          expect(screen.getByRole('alert')).not.toHaveTextContent('Nothing was taken');
+      }
+      expect(cancels).toBe(1);
+      expect(paymentFailed).toHaveBeenCalledExactlyOnceWith({ reason: 'fail' });
+    },
+  );
+
   it.each(['slot', 'amount', 'unreachable', 'unexpected', 'thrown', 'decline'] as const)(
     'preserves the %s explanation and cleans up once',
     async (failure) => {
@@ -374,9 +486,7 @@ describe('approval failures through the quote page and Stripe adapter', () => {
           ? 'That time was just taken'
           : failure === 'amount'
             ? 'The price changed while you were paying'
-            : failure === 'decline'
-              ? 'Card declined. Nothing was taken.'
-              : 'Your payment did not go through and nothing was taken.';
+            : 'Nothing was taken. You can book again';
       expect(await screen.findByRole('alert')).toHaveTextContent(message);
       await waitFor(() => expect(api.cancels).toBe(failure === 'slot' ? 0 : 1));
       await waitFor(() => expect(api.views).toBeGreaterThan(viewsBefore));

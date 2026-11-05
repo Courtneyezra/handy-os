@@ -80,9 +80,7 @@ export const EXPRESS_PACE = { toastAfterMs: 1_500, toastForMs: 3_000, nudgeAfter
 /** The days the strip under the price shows. */
 const STRIP_DAYS = 6;
 
-const PRICE_MOVED =
-  'The price changed while you were paying, so we stopped. Nothing was taken. Please check it and book again.';
-const NOT_TAKEN = 'Your payment did not go through and nothing was taken. Please try again, or pay by card.';
+const PRICE_MOVED = 'The price changed while you were paying, so we stopped. Please check it and book again.';
 
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' });
 /** When the price stops being held, as the customer reads it: "Thu 11:00". */
@@ -109,6 +107,7 @@ export interface ExpressPageProps {
   /** The wallet took the payment: show the booked screen and wait for the API to confirm it. */
   onWalletPaid: (paidFor: PaidFor) => void;
   onWalletActive: (active: boolean) => void;
+  onWalletFailed: () => void;
   pace?: typeof EXPRESS_PACE;
 }
 
@@ -131,6 +130,7 @@ export function ExpressPage({
   loadWallet,
   onWalletPaid,
   onWalletActive,
+  onWalletFailed,
   pace = EXPRESS_PACE,
 }: ExpressPageProps) {
   const [picked, setPicked] = useState<ServiceOption[]>([]);
@@ -423,14 +423,9 @@ export function ExpressPage({
       endWallet();
       onWalletPaid(chosen);
     },
-    onFailed: (message) => {
+    onFailed: () => {
       endWallet();
-      setProblem(message ? `${message} Nothing was taken.` : NOT_TAKEN);
-      // The date held for the payment goes back: choosing again holds it afresh.
-      void client
-        .cancel()
-        .catch(() => undefined)
-        .then(onChanged);
+      onWalletFailed();
     },
   };
   // ---- the page
