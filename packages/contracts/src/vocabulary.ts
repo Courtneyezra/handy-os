@@ -473,9 +473,10 @@ export type EnvelopeCheck = (typeof ENVELOPE_CHECKS)[number];
 
 /**
  * Why a version is outside the envelope. A time off the step grid, or further than the handyman
- * may move it, and a line nothing estimated. The old percentage band is not a reason any more.
+ * may move it, a line nothing estimated, and a line he sent to the operator himself. The old
+ * percentage band is not a reason any more.
  */
-export const ENVELOPE_BREACH_KINDS = ['time_outside_steps', 'no_ai_estimate'] as const;
+export const ENVELOPE_BREACH_KINDS = ['time_outside_steps', 'no_ai_estimate', 'sent_to_operator'] as const;
 export type EnvelopeBreachKind = (typeof ENVELOPE_BREACH_KINDS)[number];
 
 /** Where a material on a quote line was priced from. */

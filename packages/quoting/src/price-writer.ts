@@ -2413,6 +2413,12 @@ export interface ApproveOrEditInput {
   /** The changes to the inputs (`QuoteEdit`), as received. Absent or empty approves the version as it stands. */
   edit?: unknown;
   /**
+   * Lines the handyman sends to the operator instead of standing behind them himself, by key. Any
+   * one of them puts the result outside his envelope, so it is held and the operator decides it,
+   * however small the change. Ignored from the operator, whose approval is the decision.
+   */
+  sentToOperator?: readonly string[];
+  /**
    * `extra_work`: a line found on site. Inside his time steps it is offered for the customer to
    * accept, and the quote that stands is not replaced. Outside those steps it is held for the
    * operator, and the customer is not asked. Absent, an edit approves or holds as before.
@@ -2934,6 +2940,9 @@ async function priceEdit(
         checkedEconomics.outcomes.find((basis) => !basis.passed)!,
       ),
     );
+  const sent = new Set(editor === 'handyman' ? (input.sentToOperator ?? []) : []);
+  const unknown = [...sent].filter((key) => !plan.lines.some((l) => l.facts.lineKey === key));
+  if (unknown.length) throw new QuoteEditRejectedError(['A line sent to Ben is not on this quote.']);
   const envelope = checkEnvelope({
     timeSteps: settings.timeSteps,
     maxSteps: settings.handymanMaxSteps,
@@ -2941,6 +2950,7 @@ async function priceEdit(
       lineKey: l.facts.lineKey,
       aiMinutes: l.facts.aiMinutes,
       minutes: l.facts.minutes,
+      ...(sent.has(l.facts.lineKey) ? { sentToOperator: true } : {}),
     })),
   });
   return {
@@ -3257,13 +3267,20 @@ async function approveOrEditInScope(
         jobId: base.jobId,
         versionId,
         handymanPartyId: input.byPartyId,
-        estimatedMinutes: timed ? breach.aiMinutes : 0,
+        // A line he sent over keeps its own estimate on the card; a line nothing estimated has none.
+        estimatedMinutes: timed
+          ? breach.aiMinutes
+          : breach.kind === 'sent_to_operator'
+            ? (line?.facts.aiMinutes ?? 0)
+            : 0,
         proposedMinutes: timed ? breach.minutes : (line?.facts.minutes ?? 0),
         stepMinutes: timed
           ? breach.stepMinutes
           : stepMinutesFor(line?.facts.minutes ?? 0, settings.timeSteps),
         maxSteps: settings.handymanMaxSteps,
         reason: breach.kind,
+        // Every line that left his envelope, so the card names what the operator is to look at.
+        lineKeys: [...new Set(envelope.breaches.map((item) => item.lineKey))],
         by,
       });
     }

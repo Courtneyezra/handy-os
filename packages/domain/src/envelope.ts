@@ -10,6 +10,7 @@
  * 1 hour above that. One step either way is his; anything further is the operator's.
  *
  * A line with no estimate (free text he added, or one the estimator could not measure) is outside.
+ * So is a line he sends to the operator himself: he is not standing behind it, whatever its time.
  * This module only judges; it prices nothing and stores nothing.
  */
 
@@ -43,7 +44,8 @@ export type EnvelopeBreach =
       allowedLowMinutes: number;
       allowedHighMinutes: number;
     }
-  | { kind: 'no_ai_estimate'; lineKey: string };
+  | { kind: 'no_ai_estimate'; lineKey: string }
+  | { kind: 'sent_to_operator'; lineKey: string };
 
 export interface EnvelopeLine {
   /** The line's stable key across versions. */
@@ -52,6 +54,8 @@ export interface EnvelopeLine {
   aiMinutes: number | null;
   /** The time the line carries now. */
   minutes: number;
+  /** He sent this line to the operator rather than approve it himself. */
+  sentToOperator?: boolean;
 }
 
 export interface EnvelopeInput {
@@ -113,6 +117,7 @@ export function allowedMinutes(aiMinutes: number, stepMinutes: number, maxSteps:
 export function checkEnvelope(input: EnvelopeInput): EnvelopeResult {
   const breaches: EnvelopeBreach[] = [];
   for (const line of input.lines) {
+    if (line.sentToOperator) breaches.push({ kind: 'sent_to_operator', lineKey: line.lineKey });
     if (line.aiMinutes == null) {
       breaches.push({ kind: 'no_ai_estimate', lineKey: line.lineKey });
       continue;

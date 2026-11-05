@@ -140,6 +140,24 @@ describe('the handyman’s envelope', () => {
     expect(result.breaches).toEqual([{ kind: 'no_ai_estimate', lineKey: 'new' }]);
   });
 
+  it('a line he sends to the operator is outside, whatever its time, and the breach names it', () => {
+    const result = checkEnvelope({
+      ...input,
+      lines: [
+        { lineKey: 'a', aiMinutes: 60, minutes: 60 },
+        { lineKey: 'b', aiMinutes: 60, minutes: 75, sentToOperator: true },
+      ],
+    });
+    expect(result).toEqual({ check: 'outside', breaches: [{ kind: 'sent_to_operator', lineKey: 'b' }] });
+    // Sent over and stepped too far: both reasons stand, so the card can carry the times as well.
+    expect(
+      checkEnvelope({
+        ...input,
+        lines: [{ lineKey: 'a', aiMinutes: 60, minutes: 90, sentToOperator: true }],
+      }).breaches.map((breach) => breach.kind),
+    ).toEqual(['sent_to_operator', 'time_outside_steps']);
+  });
+
   it('refuses a step table that is not one', () => {
     expect(() => stepMinutesFor(60, [])).toThrow(RangeError);
     expect(() => stepMinutesFor(60, [{ belowMinutes: 30, stepMinutes: 15 }])).toThrow(RangeError);

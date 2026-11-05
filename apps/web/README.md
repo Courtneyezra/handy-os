@@ -14,6 +14,9 @@ tracker and the web form:
   of a multi-day booking without treating gaps as booked days. Booked cards are ordered by first booked
   day and show a date badge, arrival slot and area; missing booking times say they are to be confirmed.
   Other cards show a customer-photo thumbnail when readable.
+  A quote to check is a yellow-edged card, **Your quote to {customer} is drafted**, with the job, how
+  many jobs it has, the area and what he would earn; it opens the quote check, and a confirmed send
+  returns him here (`HandymanWork.test.tsx`).
   Offer cards show his pay and the priced quote's on-site time (including allowances, falling back
   to the job estimate when no priced time is available), the customer's timeframe when known,
   and the time left in words (or when the paused clock resumes). Assigned cards identify returned
@@ -37,8 +40,18 @@ tracker and the web form:
   On the offer (under Material costs) and the assigned handyman's job sheet, returned material costs appear as a
   unit cost and line total when the quantity is known; materials without a cost have no money figure.
   On quote check he reviews photo cards one line at a time using page controls, round judgement
-  buttons or swipes, adjusts time, changes materials in a sheet, and reviews the finished quote
-  with live pay before sending. Job photos retain whole-photo framing over blurred fill; media
+  buttons or swipes, adjusts time, changes materials in a sheet, and finishes on the **Ready to
+  send** card. Swiping a card right, or the green round button, says the line **Looks right**;
+  swiping it left, or the left round button, sends that line to Ben (**Send to Ben**), and **Looks
+  right** takes it back. The rabbit takes one step off the line's time and the turtle adds one, by
+  the line's own step (15 minutes on a line under two hours). One step either way is his; a further
+  step is not blocked, and marks the line **Goes to Ben**. **Ready to send** lists the lines (a line
+  of Ben's says **For Ben**), his pay from the server, the version the customer gets in plain words
+  (short, standard or detailed, and what it leads with, from the directives kept with the quote
+  version, never why), and whether the welcome gift is on. Its one yellow button reads **Send as
+  {his first name}**, or **Ben finishes and sends it** when any line is Ben's: the quote is then
+  held on Ben's queue with those lines named and nothing reaches the customer. The card's tilt is
+  dropped when the device asks for reduced motion. Job photos retain whole-photo framing over blurred fill; media
   navigation, native video controls and scope controls occupy separate areas. Photos and videos
   open full screen. They are job media, with no line or assumption association.
   Stored assumptions appear on each line; stored exclusions appear under **Not included** on the
@@ -47,8 +60,8 @@ tracker and the web form:
   With no customer photo or video he can open, a banner says he is quoting from the description and
   offers **Ask for photos** (successful asks are deduplicated per quote version; see
   [the comms guide](../../packages/comms/README.md) for the shut-window path), and the review asks him
-  to tick every assumption, or the line itself where it states none, before **Send quote** or
-  **Ask Ben** is active. The ticks are not saved. Proved by `QuoteApproval.test.tsx` and the iPhone
+  to tick every assumption, or the line itself where it states none, before the send button is
+  active. The ticks are not saved. Proved by `QuoteApproval.test.tsx` and the iPhone
   journey.
   On quote check, returned receipt costs appear wherever materials
   are shown; catalogue costs are unavailable. **Not on the list? Add it with a price photo** takes the
@@ -61,8 +74,7 @@ tracker and the web form:
   job and quote version. They restore only while the quote is editable; confirmed decisions clear
   the saved review, and becoming noneditable clears rendered edits even without a version change.
   These local checks make no commercial changes until the existing decision command succeeds.
-  **Other fix**, **Not sure** (the round **?**, or a swipe left) and an assumption he says is wrong
-  open **What's wrong?**: the reason (wrong fix, missing work, an assumption, something else), the
+  **Other fix** and an assumption he says is wrong open **What's wrong?**: the reason (wrong fix, missing work, an assumption, something else), the
   line or the whole quote, and his note. **Send back for a redraft** keeps the note on the draft and
   queues the quote agent's redraft (PRD requirement 14); until the redraft stands the draft is locked
   and says so, and the screen reads the quote again every few seconds. The redraft says which version
@@ -104,7 +116,8 @@ tracker and the web form:
   follows by newest message. There are no per-handyman read receipts, so no unread badge.
   The Messages tab counts conversations needing a reply; the Work tab uses the needs-you count above.
   Missing or failed data and zero counts have no badges. Team conversations and held-message previews
-  stay hidden until their backend exists.
+  stay hidden until their backend exists. A customer whose draft quote is waiting for him carries
+  **Open quote** under her row, which opens the same quote check (`HandymanMessages.test.tsx`).
 - **The handyman's job messages** (`/jobs/:jobId/messages`): the job's thread under the [comms contact rules](../../packages/comms/README.md#masked-numbers-wp6),
   with quick messages and visible labels for unsupported customer attachments. Messages and
   job event rows appear together in time order. Existing event records show customer photos and

@@ -205,6 +205,14 @@ minutes from 2 hours through 6 hours, and 1 hour above that. A line the estimato
 has no estimate and is outside. One step is his even when it moves a short line by more than the
 old 25% band. A time that is not on a step is outside.
 
+He may also send a line to the operator instead of standing behind it (`sentToOperator`, the quote
+check's **Send to Ben**). Any such line puts the result outside, whatever its time, with the breach
+`sent_to_operator`; from the operator the list is ignored. A key that is not a line of the quote is
+refused. The operator's card (`outside_guardrails`) carries every line that left the envelope
+(`lineKeys`), so it names the line stepped too far and the line sent over alike. Proved by
+`price-writer.test.ts` ("holds a quote for the operator when the handyman sends a line over") and
+`routes.test.ts`.
+
 The operator's edit (`approveOrEditQuote` by Ben) may also add a piece of work or a service from the
 catalogue, remove a line, and reword assumptions and what is not included; what the operator approves
 is approved wherever it sits within the time envelope, subject to the

@@ -141,4 +141,22 @@ describe('Messages inbox', () => {
       unmount();
     }
   });
+
+  it('opens the quote check from the card of a customer whose quote is drafted', async () => {
+    const drafted = row({ needsReply: false, quoteToCheck: true });
+    const other = row({
+      jobId: '00000000-0000-4000-8000-000000000005',
+      customerName: 'Jordan Sample',
+      needsReply: false,
+    });
+    renderApp({
+      at: '/messages',
+      answers: { ...ME, ...WORK, ...answer('handymanInbox', { conversations: [drafted, other] }) },
+    });
+    const open = await screen.findByRole('link', { name: /Your quote to Alex Sample is drafted/ });
+    expect(open).toHaveTextContent('Open quote');
+    expect(open).toHaveAttribute('href', `/jobs/${JOB}`);
+    // Only the customer with a draft waiting carries it.
+    expect(screen.getAllByRole('link', { name: /is drafted/ })).toHaveLength(1);
+  });
 });

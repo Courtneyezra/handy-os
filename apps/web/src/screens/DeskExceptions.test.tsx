@@ -332,6 +332,41 @@ describe('the exceptions queue', () => {
     expect(within(extra!).getByRole('button', { name: 'Keep the quote as it was' })).toBeInTheDocument();
   });
 
+  it('names the lines a handyman sent over, and says the quote waits for Ben to finish and send', async () => {
+    const sent: ExceptionItem = {
+      ...outside,
+      id: 'outside_guardrails:quote-4',
+      reason: 'sent_to_operator',
+      estimatedMinutes: 45,
+      proposedMinutes: 45,
+      stepMinutes: 15,
+      lines: ['Re-hang the wardrobe door'],
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [sent] }) } });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(part(card!, 'What happened')).toHaveTextContent(
+      'Test Handyman sent a line of this quote to you instead of approving it himself.',
+    );
+    expect(within(card!).getByRole('list', { name: 'Lines for you' })).toHaveTextContent(
+      'Re-hang the wardrobe door',
+    );
+    expect(part(card!, 'Why it stopped')).toHaveTextContent(
+      'The quote waits for you to finish and send it. The customer does not have it.',
+    );
+    expect(card).not.toHaveTextContent('%');
+    expect(within(card!).getByRole('button', { name: 'Approve and send the quote' })).toBeInTheDocument();
+    expect(within(card!).getByRole('button', { name: 'Hand it back to the handyman' })).toBeInTheDocument();
+  });
+
+  it('names the line whose time left the steps, when the card carries it', async () => {
+    const timed: ExceptionItem = { ...outside, lines: ['Fit the worktop run'] };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [timed] }) } });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(within(card!).getByRole('list', { name: 'Lines for you' })).toHaveTextContent(
+      'Fit the worktop run',
+    );
+  });
+
   it('tells Ben to open email attachments that were not imported in the inbox', async () => {
     const item = { ...held, reason: 'email_attachment_inbox' };
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });

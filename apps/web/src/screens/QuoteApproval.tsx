@@ -14,6 +14,14 @@
  * it back with a note, the quote agent redrafts it, and the redraft comes back to him to check (PRD
  * requirement 14). The draft's own doubts, its open questions and how sure it was of each line, are
  * shown so he can answer them.
+ *
+ * Each line is a card. Swiping it right says it looks right; swiping it left sends that line to Ben.
+ * The rabbit and the turtle move its time a step at a time: one step either way is his, and a line
+ * moved further goes to Ben as well. The last card, "Ready to send", shows his pay, how the quote
+ * is set out for the customer and whether the welcome gift is on, with one button: he sends it in
+ * his own name, or, when any line is Ben's, Ben finishes and sends it. That is the server's own
+ * rule (the envelope): a quote with a line for Ben is held on Ben's queue and nothing reaches the
+ * customer until he has decided it.
  */
 import {
   VISIT_REASONS,
@@ -23,7 +31,7 @@ import {
   type VisitReason,
 } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
-import { Avatar, Button, OutlineIcon, RoundButton, Sheet, Wordmark } from '@handy-os/ui';
+import { Button, OutlineIcon, RoundButton, Sheet } from '@handy-os/ui';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { z } from 'zod';
@@ -36,7 +44,7 @@ import { materialRequest, ReceiptForm } from './ReceiptForm';
 import { QuoteTime } from './QuoteTime';
 import { QuotePhotos } from './QuotePhotos';
 import { QuoteSent, useQuoteSendNotice } from './QuoteSent';
-import { VISIT_WHY_WORDS } from './handymanWords';
+import { CUSTOMER_LEAD_WORDS, CUSTOMER_VERSION_WORDS, VISIT_WHY_WORDS } from './handymanWords';
 import './quote-review.css';
 
 /** How often a quote that was sent back is read again, until its redraft stands. */
@@ -71,6 +79,8 @@ interface DraftLine {
   confidence: HandymanQuoteLine['confidence'];
   changedInRedraft: boolean;
   reviewed?: boolean;
+  /** He sent this line to Ben rather than stand behind it himself. */
+  forBen?: boolean;
 }
 
 const savedReviewSchema = z.object({
@@ -86,6 +96,7 @@ const savedReviewSchema = z.object({
       allowedLowMinutes: z.number().nullable(),
       allowedHighMinutes: z.number().nullable(),
       reviewed: z.boolean().optional(),
+      forBen: z.boolean().optional(),
       materials: z.array(
         z.object({
           key: z.string(),
@@ -365,12 +376,26 @@ function needsBen(line: DraftLine): boolean {
   return (line.minutes - line.aiMinutes) % line.stepMinutes !== 0;
 }
 
+/** A line Ben is to finish: he sent it over, or its time is past the one step that is his. */
+const isForBen = (line: DraftLine): boolean => line.forBen === true || needsBen(line);
+
+/** Why a line goes to Ben, in his words. */
+function benWords(line: DraftLine): string {
+  if (line.aiMinutes == null) return 'There is no estimate to measure this time against.';
+  if (needsBen(line))
+    return `More than one step from the estimate of ${minutesLabel(line.aiMinutes)}. Ben will check this time.`;
+  return 'You sent this line to Ben.';
+}
+
 function sameMaterials(left: readonly DraftMaterial[], right: readonly DraftMaterial[]): boolean {
   if (left.length !== right.length) return false;
   return left.every((material, index) => materialKey(material) === materialKey(right[index]!));
 }
 
-/** The post body: the version alone when nothing changed, otherwise only the lines that did. */
+/**
+ * The post body: the version alone when nothing changed, otherwise only the lines that did, and the
+ * lines he sent to Ben by key.
+ */
 function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Record<string, unknown> {
   const lines = [
     ...drafts.flatMap((line) => {
@@ -396,7 +421,12 @@ function decisionBody(view: HandymanQuoteView, drafts: readonly DraftLine[]): Re
       ];
     }),
   ];
-  return lines.length ? { versionId: view.versionId, lines } : { versionId: view.versionId };
+  const sendToBen = drafts.filter((line) => line.forBen === true).map((line) => line.lineKey);
+  return {
+    versionId: view.versionId,
+    ...(lines.length ? { lines } : {}),
+    ...(sendToBen.length ? { sendToBen } : {}),
+  };
 }
 
 /** What he ticks on a quote with no photos: each assumption, or the line itself when it states none. */
@@ -451,11 +481,12 @@ function rateOf(view: HandymanQuoteView, lineKey: string) {
     : null;
 }
 
-/** Where a line stands against the most he may add by himself. */
-const highOf = (line: DraftLine): number =>
-  line.allowedHighMinutes ?? (line.aiMinutes ?? 0) + (line.stepMinutes ?? 0);
-const atMost = (line: DraftLine): boolean =>
-  line.stepMinutes != null && line.aiMinutes != null && line.minutes >= highOf(line);
+/** Whether he has asked his device for less movement: the card then slides without tilting. */
+function prefersStill(): boolean {
+  return (
+    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
 
 function LineEditor({
   line,
@@ -468,6 +499,7 @@ function LineEditor({
   rate,
   photos,
   onSendBack,
+  onSendToBen,
   onReady,
 }: {
   line: DraftLine;
@@ -482,6 +514,8 @@ function LineEditor({
   photos: { url: string; label: string; kind: 'photo' | 'video' }[];
   /** Send the draft back about this line, with what is wrong when he has said. */
   onSendBack: (reason?: QuoteSendBackReason) => void;
+  /** Swiped left: this line is Ben's to finish. */
+  onSendToBen: () => void;
   onReady: () => void;
 }) {
   const [dx, setDx] = useState(0);
@@ -529,9 +563,9 @@ function LineEditor({
     });
   };
 
-  const flag = needsBen(line) && (
+  const flag = isForBen(line) && (
     <p className="hs-flag">
-      <b>Goes to Ben.</b> <span>Ben will check this time.</span>
+      <b>Goes to Ben.</b> <span>{benWords(line)}</span>
     </p>
   );
 
@@ -543,7 +577,7 @@ function LineEditor({
       <div
         className="hq-card"
         style={{
-          transform: dx ? `translateX(${dx}px) rotate(${dx / 25}deg)` : undefined,
+          transform: dx ? `translateX(${dx}px)${prefersStill() ? '' : ` rotate(${dx / 25}deg)`}` : undefined,
           touchAction: 'pan-y',
         }}
         onPointerDown={(event) => {
@@ -572,7 +606,7 @@ function LineEditor({
           setDx(0);
           if (locked || !swiped) return;
           if (dx > 90) onReady();
-          else if (dx < -90) onSendBack();
+          else if (dx < -90) onSendToBen();
         }}
         onPointerCancel={() => {
           gesture.current = null;
@@ -586,8 +620,8 @@ function LineEditor({
         }}
       >
         {dx !== 0 && (
-          <span className={`hq-stamp${dx < 0 ? ' unsure' : ''}`} aria-hidden="true">
-            {dx > 0 ? 'Looks right' : 'Not sure'}
+          <span className={`hq-stamp${dx < 0 ? ' ben' : ''}`} aria-hidden="true">
+            {dx > 0 ? 'Looks right' : 'Send to Ben'}
           </span>
         )}
         <QuotePhotos photos={photos} />
@@ -687,8 +721,7 @@ function LineEditor({
           title={line.description}
           minutes={line.minutes}
           step={step}
-          low={line.allowedLowMinutes}
-          high={line.allowedHighMinutes}
+          max={MAX_MINUTES}
           locked={locked}
           onChange={(minutes) => onChange({ ...line, minutes })}
         />
@@ -962,8 +995,11 @@ function PersistedQuoteCheck({
   }, [body, changed, locked, ask, previewAttempt, decide.isPending]);
 
   const currentPreview = previewed?.forBody === JSON.stringify(body) ? previewed : null;
-  const outside = drafts.some(needsBen) || currentPreview?.needsBen === true;
-  const capped = drafts.find((line) => !needsBen(line) && atMost(line));
+  // Any line of Ben's, or the server saying so of the edit, and the whole quote waits for him.
+  const outside = drafts.some(isForBen) || currentPreview?.needsBen === true;
+  const benLines = drafts.filter(isForBen).length;
+  const firstName = me.data?.displayName.trim().split(/\s+/)[0];
+  const who = customerName ?? 'the customer';
   const pay = decide.data?.payPence ?? (changed ? currentPreview?.payPence : view.payPence);
   const photos = (sheet.data?.photos ?? []).flatMap((photo, index) =>
     photo.url && (photo.kind === 'customer_photo' || photo.kind === 'customer_video')
@@ -997,15 +1033,13 @@ function PersistedQuoteCheck({
       },
     });
   };
-  const askBen = (line: DraftLine) => {
-    if (decide.isPending || line.stepMinutes == null) return;
-    const asked = drafts.map((item) =>
-      item.lineKey === line.lineKey
-        ? { ...item, minutes: Math.min(MAX_MINUTES, item.minutes + line.stepMinutes!) }
-        : item,
+  /** He has judged a line: it looks right, or it is Ben's. Either way the next card comes up. */
+  const judge = (lineKey: string, index: number, forBen: boolean) => {
+    if (locked) return;
+    setDrafts((current) =>
+      current.map((item) => (item.lineKey === lineKey ? { ...item, reviewed: true, forBen } : item)),
     );
-    setDrafts(asked);
-    submit(decisionBody(view, asked));
+    go(index + 1);
   };
 
   const go = (next: number) => {
@@ -1046,7 +1080,17 @@ function PersistedQuoteCheck({
               aria-current={page === index ? 'step' : undefined}
               onClick={() => go(index)}
             >
-              <i className={line.confidence === 'low' ? 'hq-unsure-dot' : undefined} />
+              <i
+                className={
+                  isForBen(line)
+                    ? 'hq-ben-dot'
+                    : line.reviewed
+                      ? 'hq-ok-dot'
+                      : line.confidence === 'low'
+                        ? 'hq-unsure-dot'
+                        : undefined
+                }
+              />
             </button>
           ))}
           <button
@@ -1168,12 +1212,8 @@ function PersistedQuoteCheck({
               onSendBack={(reason) => {
                 if (!locked) setSendBack({ ...(reason ? { reason } : {}), lineKey: line.lineKey });
               }}
-              onReady={() => {
-                setDrafts((current) =>
-                  current.map((item) => (item.lineKey === line.lineKey ? { ...item, reviewed: true } : item)),
-                );
-                go(index + 1);
-              }}
+              onSendToBen={() => judge(line.lineKey, index, true)}
+              onReady={() => judge(line.lineKey, index, false)}
               position={index + 1}
               of={drafts.length}
               catalogue={view.catalogue}
@@ -1229,57 +1269,42 @@ function PersistedQuoteCheck({
               <p>Something wrong? Ask for photos, or ask Ben to change the wording.</p>
             </section>
           )}
-          <div className="hs-quote-paper" aria-label="Your quote">
-            <header className="hs-paper-head">
-              <Wordmark />
-              <h2>QUOTE</h2>
-            </header>
-            {me.data && (
-              <div className="hs-row">
-                <Avatar
-                  size={48}
-                  initials={me.data.displayName
-                    .split(/\s+/)
-                    .map((part) => part[0])
-                    .join('')
-                    .slice(0, 2)}
-                />
-                <div>
-                  <b>{me.data.displayName}</b>
-                  <p>Your handyman</p>
-                </div>
-              </div>
-            )}
-            {customerName && (
+          <section className="hq-ready" aria-label="Ready to send">
+            <header>
+              <h2>Ready to send</h2>
               <p>
-                For {customerName}
-                {sheet.data?.job.area && ` · ${sheet.data.job.area}`}
+                {outside
+                  ? `Ben finishes this quote and sends it. ${customerName ?? 'The customer'} does not have it yet.`
+                  : `Check it over, then send it to ${who}.`}
               </p>
-            )}
+            </header>
             {drafts.length ? (
-              drafts.map((line, index) => (
-                <div className="hq-paper-line" key={line.lineKey}>
-                  <button type="button" className="hs-material-row" onClick={() => go(index)}>
-                    <span>
-                      {line.description}
-                      {line.materials.length > 0 && (
-                        <small>{line.materials.map(materialLabel).join(', ')}</small>
-                      )}
-                    </span>
-                    <b>{minutesLabel(line.minutes)}</b>
-                  </button>
-                  {line.assumptions.length > 0 && (
-                    <details>
-                      <summary>Assumptions</summary>
-                      <ul>
-                        {line.assumptions.map((note) => (
-                          <li key={note}>{note}</li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                </div>
-              ))
+              <ul className="hq-ready-lines" aria-label="Your quote">
+                {drafts.map((line, index) => (
+                  <li className="hq-paper-line" key={line.lineKey}>
+                    <button type="button" className="hs-material-row" onClick={() => go(index)}>
+                      <span>
+                        {line.description}
+                        {line.materials.length > 0 && (
+                          <small>{line.materials.map(materialLabel).join(', ')}</small>
+                        )}
+                      </span>
+                      {isForBen(line) && <i className="hq-for-ben">For Ben</i>}
+                      <b>{minutesLabel(line.minutes)}</b>
+                    </button>
+                    {line.assumptions.length > 0 && (
+                      <details>
+                        <summary>Assumptions</summary>
+                        <ul>
+                          {line.assumptions.map((note) => (
+                            <li key={note}>{note}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </li>
+                ))}
+              </ul>
             ) : (
               <Empty title="Nothing on this quote" />
             )}
@@ -1310,20 +1335,44 @@ function PersistedQuoteCheck({
                     : 'Only you see your pay.'}
               </p>
             </header>
-          </div>
+            {(view.customerVersion || view.welcomeGift !== undefined) && (
+              <dl className="hq-ready-facts">
+                {view.customerVersion && (
+                  <div>
+                    <dt>{customerName ?? 'The customer'} gets</dt>
+                    <dd>
+                      <b>{CUSTOMER_VERSION_WORDS[view.customerVersion.detail]}</b>
+                      <span>{CUSTOMER_LEAD_WORDS[view.customerVersion.leadWith]}</span>
+                    </dd>
+                  </div>
+                )}
+                {view.welcomeGift !== undefined && (
+                  <div className={view.welcomeGift ? 'on' : undefined}>
+                    <dt>Welcome gift</dt>
+                    <dd>
+                      <b>{view.welcomeGift ? 'Welcome gift on' : 'Welcome gift off'}</b>
+                      <span>
+                        {view.welcomeGift
+                          ? 'A small free job they can add. Handy pays you for it.'
+                          : 'Not on offer with this quote.'}
+                      </span>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            )}
+          </section>
           {view.editable && (
             <div className="hs-actions">
-              {outside ? (
+              {outside && (
                 <p className="hs-tiny">
-                  Something here is more than you can approve yourself. It goes to Ben first, and the customer
-                  has it once he has checked.
+                  {benLines === 0
+                    ? 'This change is more than you can approve yourself'
+                    : benLines === 1
+                      ? 'One line is for Ben'
+                      : `${benLines} lines are for Ben`}
+                  , so the whole quote goes to him first. Nothing reaches {who} until he has finished it.
                 </p>
-              ) : (
-                capped && (
-                  <p className="hs-tiny">
-                    {capped.description} is at the most you can add. Need longer? Ask Ben.
-                  </p>
-                )
               )}
               {unconfirmed > 0 && (
                 <p className="hs-tiny">
@@ -1333,6 +1382,7 @@ function PersistedQuoteCheck({
               )}
               <Button
                 size="lg"
+                className="hq-send"
                 busy={decide.isPending || checking}
                 disabled={
                   drafts.length === 0 ||
@@ -1342,16 +1392,11 @@ function PersistedQuoteCheck({
                 }
                 onClick={() => submit(body)}
               >
-                {outside ? 'Send to Ben first' : 'Send quote'}
+                {outside ? 'Ben finishes and sends it' : `Send as ${firstName ?? 'you'}`}
               </Button>
               {changed && !updating && currentPreview == null && (
                 <Button variant="ghost" onClick={() => setPreviewAttempt((attempt) => attempt + 1)}>
                   Retry pay preview
-                </Button>
-              )}
-              {capped && (
-                <Button variant="ghost" disabled={locked || unconfirmed > 0} onClick={() => askBen(capped)}>
-                  Ask Ben
                 </Button>
               )}
             </div>
@@ -1361,12 +1406,16 @@ function PersistedQuoteCheck({
       {!review && active && (
         <footer className="hq-roundbar">
           <RoundButton
-            className="hq-judge unsure"
-            aria-label={`Not sure: send back ${active.description}`}
+            className="hq-judge ben"
+            aria-label={`Send to Ben: ${active.description}`}
+            aria-pressed={active.forBen === true}
             disabled={locked}
-            onClick={() => setSendBack({ lineKey: active.lineKey })}
+            onClick={() => judge(active.lineKey, page, true)}
           >
-            <span aria-hidden="true">?</span>
+            <OutlineIcon>
+              <path d="M22 2l-7 20-4-9-9-4zM22 2L11 13" />
+            </OutlineIcon>
+            <small aria-hidden="true">Send to Ben</small>
           </RoundButton>
           <RoundButton
             className="hq-judge undo"
@@ -1382,16 +1431,12 @@ function PersistedQuoteCheck({
             className="hq-judge ok"
             aria-label={`Looks right: ${active.description}`}
             disabled={locked}
-            onClick={() => {
-              setDrafts((current) =>
-                current.map((line) => (line.lineKey === active.lineKey ? { ...line, reviewed: true } : line)),
-              );
-              go(page + 1);
-            }}
+            onClick={() => judge(active.lineKey, page, false)}
           >
             <OutlineIcon>
               <path d="M5 12.5l4.5 4.5L19 7.5" />
             </OutlineIcon>
+            <small aria-hidden="true">Looks right</small>
           </RoundButton>
         </footer>
       )}

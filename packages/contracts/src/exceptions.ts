@@ -233,6 +233,8 @@ export const EXCEPTION_CONTEXT = {
     /** The step that line moves by, and how many of them he may take himself. */
     stepMinutes: z.number().int().positive(),
     maxSteps: z.number().int().nonnegative(),
+    /** The lines that left his envelope, by key; absent on a card raised before lines were kept. */
+    lineKeys: z.array(z.string().min(1).max(80)).max(100).optional(),
   }),
   /**
    * `refundFailed`: why the provider did not confirm the last refund tried on it. `pendingPence`: the

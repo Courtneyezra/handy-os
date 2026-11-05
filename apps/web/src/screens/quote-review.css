@@ -897,3 +897,309 @@
   color: var(--slate-500);
   font-size: 12px;
 }
+
+/*
+ * The Handy OS quote check: navy screens, green for a line that looks right, yellow for the one
+ * primary button. A line of Ben's is amber wherever it shows.
+ */
+.hq-top {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+/* With the steps on their own row the name has the width of the bar. */
+.hq-who {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  font-size: 13px;
+}
+/* The steps keep a full touch target, and lend its spare height back to the card. */
+.hq-top .hs-page-dots:not(.hq-many) {
+  position: relative;
+  z-index: 2;
+  order: 3;
+  flex: 1 0 100%;
+  margin: -6px 0 -12px -46px;
+  padding: 0 10px;
+  gap: 5px;
+}
+.hq-top .hs-page-dots:not(.hq-many) button {
+  flex: 1;
+  width: auto;
+  min-width: 44px;
+  display: flex;
+  align-items: center;
+}
+.hq-top .hs-page-dots:not(.hq-many) i {
+  display: block;
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-bar);
+  background: var(--slate-700);
+}
+.hq-top .hs-page-dots:not(.hq-many) [aria-current='step'] i {
+  background: var(--white);
+}
+.hq-top .hs-page-dots .hq-ok-dot {
+  background: var(--green);
+}
+.hq-top .hs-page-dots .hq-ben-dot {
+  background: var(--amber-400);
+}
+.hq-stamp {
+  border-color: var(--green);
+  color: var(--green);
+  background: rgb(15 23 42 / 0.6);
+}
+.hq-stamp.ben {
+  left: auto;
+  right: 20px;
+  color: var(--amber-400);
+  border-color: var(--amber-400);
+  transform: rotate(12deg);
+}
+.hq-time > .hs-round,
+.hq-judge {
+  position: relative;
+}
+.hq-time {
+  padding-bottom: 22px;
+}
+.hq-time > .hs-round small,
+.hq-judge small {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--slate-400);
+}
+.hq-roundbar {
+  align-items: flex-end;
+  padding-bottom: max(28px, calc(env(safe-area-inset-bottom) + 22px));
+}
+.hq-judge small {
+  font-size: 12px;
+  color: var(--white);
+}
+.hq-judge.ben {
+  width: 60px;
+  height: 60px;
+  border: 2px solid var(--slate-600);
+  background: var(--slate-800);
+  color: var(--amber-400);
+}
+.hq-judge.ben[aria-pressed='true'] {
+  border-color: var(--amber-400);
+}
+.hq-judge.ben .hs-outline {
+  width: 26px;
+  height: 26px;
+}
+.hq-judge.undo {
+  margin-bottom: 6px;
+}
+.hq-judge.ok {
+  width: 72px;
+  height: 72px;
+  background: var(--green);
+  color: var(--slate-900);
+  box-shadow: 0 6px 20px rgb(125 176 14 / 0.3);
+}
+/* Every control on the card is a full touch target. */
+.hq-assumptions li button,
+.hq-more,
+.hq-material-pills button {
+  min-height: var(--touch-target);
+}
+
+/* The last card: ready to send. */
+.hq-finished {
+  background: var(--slate-900);
+  color: var(--white);
+}
+.hq-ready {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 18px 16px;
+}
+.hq-ready > header:first-child h2 {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+.hq-ready > header:first-child p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.hq-ready-lines {
+  margin: 0;
+  padding: 2px 12px;
+  list-style: none;
+  border-radius: var(--radius-inset);
+  background: var(--slate-800);
+}
+.hq-ready-lines > li:first-child .hs-material-row {
+  border-top: 0;
+}
+.hq-finished .hs-material-row {
+  color: var(--white);
+  border-color: var(--slate-700);
+}
+.hq-finished .hs-material-row small {
+  color: var(--slate-400);
+}
+.hq-paper-line .hs-material-row > b {
+  background: var(--slate-700);
+  color: var(--white);
+}
+.hq-paper-line details {
+  color: var(--slate-300);
+}
+.hq-for-ben {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid var(--amber-400);
+  border-radius: var(--radius-pill);
+  color: var(--amber-400);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hq-finished .hq-earnings {
+  margin-top: 0;
+  border: 0;
+  background: var(--slate-800);
+}
+.hq-finished .hq-earnings .hs-pay-lab {
+  color: var(--slate-300);
+}
+.hq-finished .hq-earnings .hs-pay-amt {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--white);
+}
+.hq-finished .hq-earnings .hs-note {
+  color: var(--slate-400);
+}
+.hq-ready-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.hq-ready-facts > div {
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--slate-800);
+}
+.hq-ready-facts > div.on {
+  border-color: rgb(255 229 0 / 0.3);
+  background: rgb(255 229 0 / 0.08);
+}
+.hq-ready-facts dt {
+  font-size: 11px;
+  color: var(--slate-400);
+}
+.hq-ready-facts > div.on dt {
+  color: var(--amber-100);
+}
+.hq-ready-facts dd {
+  margin: 2px 0 0;
+}
+.hq-ready-facts dd b {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+}
+.hq-ready-facts dd span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--slate-400);
+}
+.hq-finished .hs-actions {
+  border-top: 1px solid var(--slate-800);
+}
+/* The one primary button on the screen. */
+.hs-handyman .hq-send {
+  min-height: 56px;
+  border-radius: var(--radius-inset);
+  background: var(--yellow);
+  color: var(--navy);
+  font-size: 17px;
+  box-shadow: 0 6px 18px rgb(255 229 0 / 0.25);
+}
+.hs-handyman .hq-send:disabled {
+  background: var(--slate-700);
+  color: var(--slate-400);
+  box-shadow: none;
+}
+
+/* His home: a quote drafted for him to check. The customer's card in Messages opens the same. */
+.hq-drafted {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--touch-target);
+  padding: 14px;
+  border: 1.5px solid rgb(255 229 0 / 0.45);
+  border-radius: 18px;
+  background: rgb(255 229 0 / 0.06);
+  color: var(--white);
+  text-decoration: none;
+}
+.hq-drafted-badge {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--yellow);
+  color: var(--navy);
+  font-weight: 800;
+}
+img.hq-drafted-badge {
+  object-fit: cover;
+}
+.hq-drafted-main {
+  flex: 1;
+  min-width: 0;
+}
+.hq-drafted-main b {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+}
+.hq-drafted-main small {
+  display: block;
+  font-size: 12.5px;
+  color: var(--slate-300);
+}
+.hq-drafted > .hs-outline {
+  flex: none;
+  color: var(--yellow);
+}
+.hq-drafted:focus-visible {
+  outline: 3px solid var(--yellow);
+  outline-offset: 2px;
+}
+.hq-drafted.compact {
+  margin: 0 0 10px 64px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.hq-drafted.compact span {
+  flex: 1;
+}

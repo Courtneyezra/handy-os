@@ -44,8 +44,17 @@ import { speedToLead } from './speed-to-lead';
 import { loadJobs, OPEN_STAGES } from './jobs';
 import { loadOfferTrails } from './offers';
 
-const { assignments, conversations, documents, jobs, parties, payouts, roleAssignments, jobCompletions } =
-  schema;
+const {
+  assignments,
+  conversations,
+  documents,
+  jobs,
+  parties,
+  payouts,
+  quoteLines,
+  roleAssignments,
+  jobCompletions,
+} = schema;
 
 /** One extra reason a job can need a person, read for one business. The table is always read too. */
 export type ExceptionSource = (scope: BusinessScope, now: Date) => Promise<ExceptionItem[]>;
@@ -286,6 +295,27 @@ export const storedExceptions: ExceptionSource = async (scope) => {
       .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, [...new Set(handymanIds)])));
     for (const row of rows) names.set(row.id, row.name);
   }
+  // The lines that left the handyman's envelope, as the held quote words them, in the quote's order.
+  const markedLines = new Map<string, string[]>();
+  for (const row of open) {
+    if (row.kind !== 'outside_guardrails' || !row.context.lineKeys?.length) continue;
+    const lines = await scope.tx
+      .select({ description: quoteLines.description })
+      .from(quoteLines)
+      .where(
+        and(
+          eq(quoteLines.businessId, scope.businessId),
+          eq(quoteLines.quoteVersionId, row.context.versionId),
+          inArray(quoteLines.lineKey, row.context.lineKeys),
+        ),
+      )
+      .orderBy(quoteLines.position);
+    if (lines.length)
+      markedLines.set(
+        row.key,
+        lines.map((line) => line.description),
+      );
+  }
   return open
     .flatMap((row) => {
       const completion = row.jobId ? completionByJob.get(row.jobId) : undefined;
@@ -322,7 +352,9 @@ export const storedExceptions: ExceptionSource = async (scope) => {
             ...(visits.get(item.id) ? { visit: visits.get(item.id) } : {}),
             ...(leadFlagNotes.has(item.id) ? { leadFlagNotes: leadFlagNotes.get(item.id) } : {}),
           }
-        : item,
+        : item.kind === 'outside_guardrails' && markedLines.has(item.id)
+          ? { ...item, lines: markedLines.get(item.id) }
+          : item,
     );
 };
 

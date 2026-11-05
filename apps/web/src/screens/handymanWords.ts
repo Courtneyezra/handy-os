@@ -1,5 +1,10 @@
 /** A handyman's record as Ben reads it: his trades, his base, his sign-in. */
-import type { DeskHandyman, HandymanInviteChannel, VisitReason } from '@handy-os/contracts';
+import type {
+  DeskHandyman,
+  HandymanInviteChannel,
+  HandymanQuoteView,
+  VisitReason,
+} from '@handy-os/contracts';
 
 /** The trades Handy matches on (`HANDYMAN_SKILLS`), in Ben's words. */
 const TRADE_WORDS: Readonly<Record<string, string>> = {
@@ -98,4 +103,21 @@ export const VISIT_WHY_WORDS: Readonly<Record<VisitReason, string>> = {
   needs_measuring: 'It needs measuring',
   safety_or_structure: 'It could be structural or unsafe',
   other: 'Something else',
+};
+
+type CustomerVersion = NonNullable<HandymanQuoteView['customerVersion']>;
+
+/** How much the customer's quote says, as he reads it: the version she gets, in plain words. */
+export const CUSTOMER_VERSION_WORDS: Readonly<Record<CustomerVersion['detail'], string>> = {
+  concise: 'The short version',
+  standard: 'The standard version',
+  detailed: 'The detailed version',
+};
+
+/** What her quote leads with. How it is set out, never why. */
+export const CUSTOMER_LEAD_WORDS: Readonly<Record<CustomerVersion['leadWith'], string>> = {
+  standard: 'Set out the usual way.',
+  scope_certainty: 'Leads with exactly what is covered.',
+  timing: 'Leads with when it can be done.',
+  inclusions: 'Leads with what is included.',
 };

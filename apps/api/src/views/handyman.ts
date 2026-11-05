@@ -157,7 +157,7 @@ export async function handymanWork(
     });
   const drafted = unquoted.length ? await draftQuotes(scope, partyId, unquoted) : new Set<string>();
 
-  const { settings } = open.length ? await loadPricingSettings(scope) : { settings: null };
+  const { settings } = open.length || drafted.size ? await loadPricingSettings(scope) : { settings: null };
   const versions = await loadCurrentQuoteVersions(scope, [
     ...open.map((offer) => offer.jobId),
     ...preBooking,
@@ -244,10 +244,20 @@ export async function handymanWork(
         if (list === 'withDesk') quoteAttention = 'approved_not_sent';
       } else if (list === 'toApprove' && !drafted.has(assignment.jobId)) continue;
     }
+    // A draft waiting for him: how many lines it has and what it would pay him, for his home card.
+    const draft = list === 'toApprove' && version?.status === 'draft' && settings ? version : null;
     const card: AssignedJobCard = {
       ...record.card,
       customerName: record.customerName,
       ...(quoteAttention ? { quoteAttention } : {}),
+      ...(draft
+        ? {
+            quoteDraft: {
+              lineCount: draft.lines.length,
+              payPence: payOf(draft, settings!.handymanLabourSharePercent),
+            },
+          }
+        : {}),
       assignedAt: assignment.assignedAt.toISOString(),
       pay: pay.get(assignment.jobId),
       ...(bookingByJob.has(assignment.jobId)

@@ -34,6 +34,7 @@ import {
   API_ROUTES,
   BenCallFacts,
   HandymanMessageRequest,
+  HandymanQuoteDecisionRequest,
   JobReceiptRequest,
   ManualPayoutRequest,
   CisVerificationRequest,
@@ -329,13 +330,21 @@ function refusalOf(error: unknown): Response | null {
   return null;
 }
 
-function editOf(body: unknown): { versionId: string; edit?: unknown } {
+function editOf(body: unknown): { versionId: string; edit?: unknown; sendToBen?: string[] } {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RouteRefusal(400, 'rejected');
   const record = { ...(body as Record<string, unknown>) };
   const { versionId } = record;
   delete record.versionId;
   if (typeof versionId !== 'string' || !isUuid(versionId)) throw new RouteRefusal(400, 'rejected');
-  return { versionId, ...(Object.keys(record).length ? { edit: record } : {}) };
+  // The lines he sends to Ben are not a change to the quote's inputs: they are held apart from the edit.
+  const sent = HandymanQuoteDecisionRequest.shape.sendToBen.safeParse(record.sendToBen);
+  if (!sent.success) throw new RouteRefusal(400, 'rejected');
+  delete record.sendToBen;
+  return {
+    versionId,
+    ...(Object.keys(record).length ? { edit: record } : {}),
+    ...(sent.data ? { sendToBen: [...new Set(sent.data)] } : {}),
+  };
 }
 
 async function sendLink(
@@ -885,6 +894,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       versionId: parsed.versionId,
       byPartyId: principal.partyId,
       ...(parsed.edit ? { edit: parsed.edit } : {}),
+      ...(parsed.sendToBen ? { sentToOperator: parsed.sendToBen } : {}),
     };
   };
 

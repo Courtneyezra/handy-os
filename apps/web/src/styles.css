@@ -195,3 +195,11 @@ textarea.hs-field {
   font-size: 12px;
   color: var(--slate-600);
 }
+
+/* The lines of a held quote that left the handyman's envelope: the ones Ben is to look at. */
+.hs-marked-lines {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+  font-weight: 600;
+}
