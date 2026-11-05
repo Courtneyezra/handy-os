@@ -3593,6 +3593,11 @@ describe('payment terms stand only on the approved entry or the case’s own quo
 
   it.each([
     ['The deposit is £265.00.', false],
+    ['£265.00 is needed for the deposit.', false],
+    ['The deposit total is £265.00.', false],
+    ['£265.00 is required for the deposit.', false],
+    ['£265.00 is needed for deposit.', false],
+    ['£265.00 would be needed for the deposit.', false],
     ['The deposit comes to £265.00.', false],
     ['The deposit on your quote is £265.00.', false],
     ['£265.00 is the deposit.', false],
@@ -3601,6 +3606,8 @@ describe('payment terms stand only on the approved entry or the case’s own quo
     ['You pay £265.00 as a deposit.', false],
     ['The deposit is 26500p.', false],
     ['The deposit is £128.50.', true],
+    ['£128.50 is needed for the deposit.', true],
+    ['The deposit total is £128.50.', true],
     ['There is a £128.50 deposit.', true],
     ['The total is £265.00, with a £128.50 deposit.', true],
     ['The total is £265.00 and the deposit is £128.50.', true],
@@ -3614,6 +3621,27 @@ describe('payment terms stand only on the approved entry or the case’s own quo
       expect(result.refused).toMatch(/deposit figure must match/);
       expect(ctx.state.reply).toBeNull();
     }
+  });
+
+  it.each([
+    ['The total is £138.00, with a £41.40 deposit.', 13800, 4140],
+    ['The tap line is £95 with a £25 deposit, and you can pick your day on the link.', 9500, 2500],
+    ['The £25 deposit and the total of £95 are on your quote.', 9500, 2500],
+  ])('keeps neighbouring total and line amounts separate: %s', async (text, total, deposit) => {
+    const ctx = context(quoted());
+    const read = ctx.ports.readQuote!;
+    ctx.ports.readQuote = async (ref) => {
+      const summary = (await read(ref))!;
+      return {
+        ...summary,
+        totalPence: total,
+        depositPence: deposit,
+        lines: summary.lines.map((line) => ({ ...line, pence: total })),
+      };
+    };
+    await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
+    expect((await send(ctx, text)).refused).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(text);
   });
 
   it('replaces the retained deposit on a successive quote read, including no deposit', async () => {

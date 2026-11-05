@@ -1391,13 +1391,13 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const depositFigures = [
       ...checked.matchAll(
         new RegExp(
-          `\\bdeposit\\b(?:(?!\\b(?:total|balance|remainder)\\b)[^£\\d.?!\\n]){0,60}?(${RE_FIGURE.source})`,
+          `\\bdeposit\\b(?:\\s+total\\b)?(?:(?!\\b(?:total|balance|remainder)\\b)[^£\\d.?!\\n]){0,60}?(${RE_FIGURE.source})`,
           'gi',
         ),
       ),
       ...checked.matchAll(
         new RegExp(
-          `(${RE_FIGURE.source})\\s+(?:(?:as|for)\\s+(?:a|the|your)\\s+|(?:is|was|would be|will be)\\s+(?:the|your)\\s+)?deposit\\b`,
+          `(${RE_FIGURE.source})\\s+(?:(?:is|was|would be|will be)\\s+)?(?:(?:needed|required|due|owed)\\s+)?(?:(?:as|for)\\s+)?(?:(?:a|the|your)\\s+)?deposit\\b`,
           'gi',
         ),
       ),
