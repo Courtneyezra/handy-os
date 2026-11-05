@@ -1,7 +1,7 @@
 /**
- * The checked setters for the comms settings that have no screen: the call settings, the app's
- * public origin, the approved-template overrides and a sender's switch. Each holds the value to what
- * its reader accepts and writes it through the one settings writer, so the change is in the
+ * The checked setters for the comms settings that have no screen: the operator-supported call
+ * settings, the app's public origin, the approved-template overrides and a sender's switch. Each
+ * holds the value to what its reader accepts and writes it through the one settings writer, so the change is in the
  * setting's history. Setting a value to what it already is changes nothing and records nothing.
  *
  * Proved by settings.test.ts.
