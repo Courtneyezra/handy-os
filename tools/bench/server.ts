@@ -58,12 +58,12 @@ import {
 } from '@handy-os/worker';
 import {
   startDeskLoop,
-  postcodeLocations,
   leadScopedTurn,
   STALL_WATCH_INTERVAL_MS,
   watchCustomerWaiting,
 } from '@handy-os/worker';
 import { PERSIST, DATA_DIR, benchPostgres, chatFile, persistentObjectStore, uploadsMap } from './persist';
+import { benchLocatePostcode } from './postcodes';
 import { loadEvalCredentials, redact } from '../v1/eval-evidence';
 
 const { values: options } = parseArgs({
@@ -354,16 +354,8 @@ for (const s of kept?.traces ?? []) trace.add(s);
 const inspections = new Map<string, JourneyInspection>(kept?.inspections ?? []);
 const journeys = new Map<string, ScenarioResult>();
 let journeyRunning = false;
-const locatePostcode = postcodeLocations(
-  JSON.stringify({
-    'NG1 1AA': { latitude: 52.9536, longitude: -1.1505 },
-    'NG7 2AB': { latitude: 52.9449, longitude: -1.1858 },
-    'NG7 1AA': { latitude: 52.9531, longitude: -1.1827 },
-    'NG5 1AA': { latitude: 52.987, longitude: -1.1563 },
-    'NG2 6AA': { latitude: 52.9376, longitude: -1.1319 },
-    'NG9 1AB': { latitude: 52.9257, longitude: -1.2185 },
-  }),
-);
+// Any postcode in the demo handyman's districts is placed (`postcodes.ts`), not six fixed ones.
+const locatePostcode = benchLocatePostcode;
 const voiceNotes = DEEPGRAM_LOADED
   ? {
       provider: twilioMedia,

@@ -58,6 +58,12 @@ const pattern = z.string().refine(
  * asked once, recorded when answered, and never holding the quote. `ask_match` is the words, as a
  * case-blind pattern, that show a question or a message is about it; `when_job` limits it to the jobs
  * whose words fit (a doorbell's wiring, not a toilet seat's).
+ *
+ * Since version 8 a hidden detail may be `assume`d instead of asked: a curtain pole, track or blind
+ * goes up at a window, on an outside wall that is nearly always solid brick or block (the captain,
+ * 5 Nov 2026: "curtains pole windows are mainly solid brick as they are on exterior walls so the
+ * question wasnt needed"). The quote states the assumption, and the wall is asked about only when
+ * the customer's words fit `ask_when_said` (plasterboard, a partition, a stud wall).
  */
 const GateField = z
   .strictObject({
@@ -69,9 +75,19 @@ const GateField = z
     optional: z.literal(true).optional(),
     ask_match: pattern.optional(),
     when_job: pattern.optional(),
+    /**
+     * Since version 8: what the quote says it assumes while the field is not on the brief ("Assumes
+     * solid brick or block wall"). An assumed detail is not asked about, by the lead or by the
+     * quoter's questions, unless the customer's own words fit `ask_when_said`.
+     */
+    assume: z.string().trim().min(1).max(120).optional(),
+    /** The customer's words, as a case-blind pattern, that put an assumed detail in doubt, so it is asked once. */
+    ask_when_said: pattern.optional(),
   })
   .refine((f) => !f.optional === !f.ask_match, { message: 'optional and ask_match go together' })
   .refine((f) => !f.when_job || f.optional, { message: 'when_job is only for an optional field' })
+  .refine((f) => !f.assume || f.optional, { message: 'assume is only for an optional field' })
+  .refine((f) => !f.assume === !f.ask_when_said, { message: 'assume and ask_when_said go together' })
   .transform((f) => ({
     key: f.key,
     label: f.label,
@@ -80,6 +96,7 @@ const GateField = z
     values: f.values && [...f.values, ...GATE_OPEN_VALUES.filter((v) => !f.values!.includes(v))],
     ...(f.optional ? { optional: true as const, askMatch: f.ask_match! } : {}),
     ...(f.when_job ? { whenJob: f.when_job } : {}),
+    ...(f.assume ? { assume: f.assume, askWhenSaid: f.ask_when_said! } : {}),
   }));
 
 const GateCategory = z
@@ -90,8 +107,8 @@ const GateCategory = z
     job_category: z.enum(JOB_CATEGORIES),
     /** The words, as a case-blind pattern, that make one job on a list this category's kind of work. */
     job_match: pattern.optional(),
-    /** The fields a job of this kind still needs when it is one of several on a list. */
-    list_fields: z.array(slug).min(1).optional(),
+    /** The fields a job of this kind still needs when it is one of several on a list; empty when it needs none. */
+    list_fields: z.array(slug).optional(),
     /** A list category: each job on its list is scoped against its own kind's `list_fields`. */
     scope_each_job: z.boolean().optional(),
     /** On a list category, the fields needed only while a listed job matches no kind of work. */

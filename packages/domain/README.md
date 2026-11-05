@@ -21,6 +21,7 @@ file reviewed like code; a draft until Ben confirms it, PRD.md section 11).
 | High-impact questions reopen only their fields, except fields answered `other` or `not_known`; low-impact questions do not reopen | `src/gate.test.ts`; `fixtures/gate/gate-tap-reopened-*.json`; `packages/desk/src/gate.test.ts`     |
 | A reopened field needs evidence after the reopen, except an open answer below; the remaining case budget is kept                  | `src/gate.test.ts`                                                                                 |
 | A reopen clears Ben's mark                                                                                                        | `src/gate.test.ts`                                                                                 |
+| A detail the taxonomy assumes (`assume`, version 8) is never required, and a quoter's question about it reopens nothing           | `src/gate.test.ts`; `fixtures/gate/gate-curtain-poles-wall-unknown.json`                           |
 
 Listed jobs are separated by semicolons in `job_type`. A painting action at the start takes
 precedence over object matches; otherwise the first matching taxonomy category supplies the job's

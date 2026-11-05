@@ -99,6 +99,7 @@ export function OpsConfig() {
                         <li key={field.key}>
                           {field.label} ({field.key}) · Evidence: {field.evidence}
                           {' · '}Minimum confidence: {field.minConfidence}
+                          {field.assume ? ` · Not asked; the quote says: ${field.assume}` : null}
                         </li>
                       ))}
                     </ul>

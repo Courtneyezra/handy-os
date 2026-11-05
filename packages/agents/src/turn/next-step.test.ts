@@ -9,7 +9,8 @@ import { configFor, leadCase, thread } from '../tools/lead/test-case';
 import type { LeadCase } from '../tools/lead/types';
 import { runLeadTurn } from './loop';
 import { nextStep, nextStepLine, offStep, type NextStep } from './next-step';
-import { renderCase } from './prompt';
+import { LEAD_SYSTEM, renderCase } from './prompt';
+import { POSTCODE_ASK, POSTCODE_ASK_INVITING, postcodeInviteDue } from '../tools/lead/tools';
 
 const config = configFor('chat_scoping');
 const NOW = new Date('2026-10-20T10:00:00Z');
@@ -146,7 +147,54 @@ describe('the next step', () => {
       'inbound',
       config,
     );
-    expect(text.split('\n\n')[0]).toBe(nextStepLine({ kind: 'ask_postcode' }));
+    expect(text.split('\n\n')[0]).toBe(nextStepLine({ kind: 'ask_postcode', invite: true }));
+  });
+
+  // The local messaging bench, 5 Nov 2026: the customer had said "I've moved into a new house", the
+  // extraction pass had read it as their own home, and the postcode ask still asked whose place it
+  // was. Whether the ask carries the invitation is now the case's to say, not the lead's.
+  it('invites whose place it is in the postcode ask only while the case does not say', () => {
+    const ready = { isolation_valve: { value: true, confidence: 0.95, evidence: 1 } };
+    const unsaid = tap({}, ready);
+    expect(nextStep(unsaid, 'inbound', config)).toEqual({ kind: 'ask_postcode', invite: true });
+    expect(renderCase(unsaid, 'inbound', config)).toContain(POSTCODE_ASK_INVITING);
+
+    // Invited once already (a partial postcode came back): the second ask is plain.
+    const invited = tap(
+      {
+        thread: thread(
+          ['customer', 'Please replace my kitchen mixer tap, plenty of room under the sink'],
+          ['agent', `Lovely.\n\n${POSTCODE_ASK_INVITING}`],
+          ['customer', 'NG5'],
+        ),
+      },
+      ready,
+    );
+    expect(postcodeInviteDue(unsaid)).toBe(true);
+    expect(postcodeInviteDue(invited)).toBe(false);
+
+    const said = tap({ whosePlaceSaid: true }, ready);
+    expect(nextStep(said, 'inbound', config)).toEqual({ kind: 'ask_postcode', invite: false });
+    const text = renderCase(said, 'inbound', config);
+    expect(text.split('\n\n')[0]).toContain(`"${POSTCODE_ASK}"`);
+    for (const words of [LEAD_SYSTEM, text]) {
+      expect(words).not.toContain('rent out or manage');
+      expect(words).not.toMatch(/own home/);
+    }
+  });
+
+  // The captain, 5 Nov 2026: asking for a video "and anything you're worried about" is too pushy.
+  it('asks for the video plainly, with no invitation to say what worries them', () => {
+    const due = tap({
+      thread: thread(
+        ['customer', 'Please replace my kitchen mixer tap, plenty of room under the sink'],
+        ['agent', 'No worries, we can do that.'],
+        ['customer', 'Great'],
+      ),
+    });
+    expect(nextStep(due, 'inbound', config)).toEqual({ kind: 'ask_video' });
+    for (const words of [LEAD_SYSTEM, renderCase(due, 'inbound', config)])
+      expect(words).not.toMatch(/worr(?:y|ied) about|anything (?:you're|they are) worried/i);
   });
 });
 
@@ -154,38 +202,26 @@ describe('a turn locked to its step', () => {
   const send = (text: string) => ({ text, template: null });
 
   it('never refuses a route to Ben', () => {
-    for (const step of [{ kind: 'ready' }, { kind: 'ask_postcode' }] as NextStep[]) {
+    for (const step of [{ kind: 'ready' }, { kind: 'ask_postcode', invite: true }] as NextStep[]) {
       expect(offStep(step, 'escalate', { target: 'ben', reason: 'complaint', note: 'x' }, [])).toBeNull();
       expect(offStep(step, 'flag_human', { reason: 'other', note: 'x' }, [])).toBeNull();
     }
   });
 
   it('takes only its step, or a reminder of what is still open', () => {
-    expect(
-      offStep({ kind: 'ask_postcode' }, 'send_message', send("What's the postcode for the job?"), []),
-    ).toBeNull();
+    const postcode: NextStep = { kind: 'ask_postcode', invite: true };
+    expect(offStep(postcode, 'send_message', send(POSTCODE_ASK), [])).toBeNull();
     // The postcode ask with its invitation is still the postcode, asked on its own.
-    expect(
-      offStep(
-        { kind: 'ask_postcode' },
-        'send_message',
-        send("What's the postcode for the job, whether that's your own home or one you rent out or manage?"),
-        [],
-      ),
-    ).toBeNull();
+    expect(offStep(postcode, 'send_message', send(POSTCODE_ASK_INVITING), [])).toBeNull();
     expect(
       offStep(
         { kind: 'ask_video' },
         'send_message',
-        send(
-          "If you can send a quick video of the tap, talking us through it and anything you're worried about, that helps us price it.",
-        ),
+        send('If you can send a quick video of the tap, talking us through it, that helps us price it.'),
         [],
       ),
     ).toBeNull();
-    expect(offStep({ kind: 'ask_postcode' }, 'send_message', send('Which room is it in?'), [])).toMatch(
-      /postcode/,
-    );
+    expect(offStep(postcode, 'send_message', send('Which room is it in?'), [])).toMatch(/postcode/);
     expect(
       offStep({ kind: 'ready' }, 'send_message', send('Thanks, we’ll get your price over shortly.'), []),
     ).toBeNull();
@@ -227,7 +263,7 @@ describe('a turn locked to its step', () => {
     });
     const refused = result.toolCalls.filter((call) => call.refused).map((call) => call.refused!);
     expect(refused).toHaveLength(3);
-    for (const why of refused) expect(why).toMatch(/Next step: ask for the postcode plainly and on its own/);
+    for (const why of refused) expect(why).toMatch(/Next step: ask for the postcode on its own/);
     expect(refused[2]).toMatch(/^the step is the postcode/);
     expect(result.reply?.text).toBe("Thanks. What's the postcode for the job?");
   });

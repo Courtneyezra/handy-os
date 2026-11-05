@@ -65,6 +65,7 @@ export const COUNT_CHECKS = [
   'max_questions',
   'case_count',
   'quote_lines',
+  'quote_versions',
   'judge_min',
 ] as const;
 

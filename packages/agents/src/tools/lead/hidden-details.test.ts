@@ -65,6 +65,54 @@ describe('the hidden price detail', () => {
     expect(hiddenDetailsOpen(c).map((d) => d.position)).toEqual([2]);
   });
 
+  // The captain, 5 Nov 2026: a curtain pole goes up at a window, on an outside wall that is nearly
+  // always solid, so the wall is assumed and not asked about (taxonomy version 8).
+  it('leaves a curtain pole’s wall alone until the customer’s own words put it in doubt', () => {
+    const poles = (...lines: Parameters<typeof thread>) =>
+      leadCase({
+        thread: thread(...lines),
+        brief: {
+          category: 'curtain_poles',
+          fields: {
+            job_type: { value: 'fit curtain poles', confidence: 0.95, evidence: 1 },
+            pole_count: { value: 3, confidence: 0.95, evidence: 1 },
+            customer_supplies_poles: { value: true, confidence: 0.95, evidence: 1 },
+          },
+          questions: [],
+        },
+      });
+    const plain = poles([
+      'customer',
+      'I have 3 large windows I want curtain poles fitting on, I have the poles',
+    ]);
+    expect(hiddenDetailsOf(plain)).toEqual([]);
+    expect(hiddenDetailsOpen(plain)).toEqual([]);
+    const text = renderCase(plain, 'inbound', configFor('chat_scoping'));
+    expect(text).toContain('No hidden detail is left to ask about.');
+    expect(text).toContain(
+      'wall_type: Plasterboard, brick or block above the window; evidence answer; assumed, never asked',
+    );
+
+    for (const words of [
+      'One of the windows is on a stud wall I think',
+      'The bedroom one is a partition wall',
+      'Not sure if it is plasterboard above the window',
+    ]) {
+      const doubt = poles(
+        ['customer', 'I have 3 curtain poles to put up'],
+        ['agent', 'No worries.'],
+        ['customer', words],
+      );
+      expect(
+        hiddenDetailsOpen(doubt).map((d) => d.field.key),
+        words,
+      ).toEqual(['wall_type']);
+    }
+    // Our own words never put it in doubt.
+    const ours = poles(['customer', 'I have 3 curtain poles to put up'], ['agent', 'Is it a stud wall?']);
+    expect(hiddenDetailsOf(ours)).toEqual([]);
+  });
+
   it.each(['agent', 'customer', 'call', 'ben'] as const)(
     'keeps same-type jobs separate for %s evidence',
     (from) => {

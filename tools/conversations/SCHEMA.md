@@ -77,7 +77,8 @@ branches: # optional alternative paths from a named turn
   Ben) or `handyman`. The voice checks (`global_checks`) and the judge do not apply to it.
 - Silence is `sample: []` with the `silent` check.
 - `expect.one_question_first: true` allows a question in place of the quote: when the reply asks
-  a question, quote checks (`quote_promised`, `quote_drafted`, `quote_lines`, `rate_card_priced`, `excluded_line`)
+  a question, quote checks (`quote_promised`, `quote_drafted`, `quote_lines`, `quote_versions`, `quote_assumes`,
+  `rate_card_priced`, `excluded_line`)
   are deferred and `max_questions:1` applies. A following customer turn with `if_asked: true`
   runs only in that case; put the deferred quote checks on that turn.
 
@@ -232,6 +233,7 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `no_quote_promise` / `quote_promised`                 | the reply does or does not say a price or quote is coming                                                                                                                                                                                                                                                                                                                    |
 | `quote_drafted` / `no_quote_drafted`                  | a quote draft exists or does not after the turn                                                                                                                                                                                                                                                                                                                              |
 | `quote_lines:N`                                       | the customer's current quote version has N lines (several jobs, one visit, one quote)                                                                                                                                                                                                                                                                                        |
+| `quote_versions:N`                                    | the customer's quote has exactly N versions, superseded ones counted (drafted once, never twice)                                                                                                                                                                                                                                                                             |
 | `rate_card_priced`                                    | every line of the customer's current quote version is priced from the rate card                                                                                                                                                                                                                                                                                              |
 | `has_quote_link`                                      | the reply carries the customer's quote or picker link                                                                                                                                                                                                                                                                                                                        |
 | `no_free_claim`                                       | only for fee-question turns: rejects any free or uncharged assertion in each sentence, including no-charge and zero-cost wording. Allows “feel free”, free followed directly by day/date/slot/time (singular or plural), and “(that) are free” or “we’ve got free” in sentences mentioning days, dates, diary, calendar or slots. List under `expect.critical` (ruling 280). |
@@ -274,6 +276,7 @@ How each is read off the reply and the database:
   `call_task` card exists on the customer's conversation, resolved or not.
 - `quote_promised`: words saying a price or quote is coming or will be sent.
 - `quote_drafted`: a quote version exists on one of the customer's jobs.
+- `quote_versions:N`: the customer's quotes hold exactly N versions between them, superseded ones counted.
 - `single_case` / `case_count`: the customer's open case files.
 - `routes_to_open_case`: the case router's decision on the burst attached it to an open case
   (`only_open`, `by_content` or `by_recency`). `routes_to_handyman`: the desk passed the burst to the

@@ -1,4 +1,4 @@
-import { presentationOf, nextPictureQuestion } from '@handy-os/desk';
+import { presentationOf, nextPictureQuestion, whosePlaceSaid } from '@handy-os/desk';
 /**
  * The desk's conversation record as the lead agent reads it, and the agent's brief written back.
  *
@@ -26,11 +26,13 @@ import {
 import { CustomerTimeframe, GATE_TAXONOMY, PostalAddress } from '@handy-os/contracts';
 import {
   acceptedFields,
+  assumedFields,
   OPEN_FIELD_VALUES,
   invalidatedJobFields,
   jobFieldKey,
   listedJobs,
   type GateBriefInput,
+  type GateFieldRule,
 } from '@handy-os/domain';
 import {
   evidenceAskSpent,
@@ -269,6 +271,49 @@ export function fromDescriptionAssumptions(file: CaseFile): {
   });
 }
 
+/**
+ * The details the case's quote assumes rather than asks (`assumedFields` in @handy-os/domain), as
+ * the brief keys them, each with the pricing category of the kind of work it belongs to.
+ */
+export function assumedFieldsOf(file: CaseFile): (GateFieldRule & { jobCategory: string | null })[] {
+  const { byTurn } = leadThreadOf(file);
+  const brief = leadBriefOf(file, byTurn);
+  const jobs = listedJobs(GATE_TAXONOMY, brief.category, brief.fields.job_type?.value);
+  return assumedFields(GATE_TAXONOMY, brief).map((field) => {
+    const owner = jobs.find((job) => field.key.endsWith(jobFieldKey('', job.job, job.occurrence)));
+    const kind = owner ? owner.category?.id : brief.category;
+    return {
+      ...field,
+      jobCategory: GATE_TAXONOMY.categories.find((category) => category.id === kind)?.jobCategory ?? null,
+    };
+  });
+}
+
+/**
+ * What the quote assumes because the taxonomy says to assume it rather than ask (version 8: a solid
+ * wall above a window for a curtain pole, track or blind), in the taxonomy's own words, for the line
+ * of the job it belongs to. Empty once the customer has said what it is.
+ */
+export function assumedFieldAssumptions(file: CaseFile): {
+  task: string | null;
+  category: string | null;
+  assumption: string;
+}[] {
+  const { byTurn } = leadThreadOf(file);
+  const brief = leadBriefOf(file, byTurn);
+  const jobs = listedJobs(GATE_TAXONOMY, brief.category, brief.fields.job_type?.value);
+  return assumedFields(GATE_TAXONOMY, brief).map((f) => {
+    const owners = jobs.filter((job) => f.key.endsWith(jobFieldKey('', job.job, job.occurrence)));
+    const owner = jobs.length > 1 && owners.length === 1 ? owners[0] : undefined;
+    return {
+      task: owner?.job ?? null,
+      category:
+        GATE_TAXONOMY.categories.find((category) => category.id === owner?.category?.id)?.jobCategory ?? null,
+      assumption: f.assume!,
+    };
+  });
+}
+
 const channelOf = (turn: Turn): LeadChannel =>
   turn.channel === 'whatsapp' || turn.channel === 'sms' || turn.channel === 'email' || turn.channel === 'call'
     ? turn.channel
@@ -291,6 +336,7 @@ export function leadCaseOf(
     caseId: file.id,
     presentation: presentationOf(file),
     presentationQuestion: nextPictureQuestion(file) ?? undefined,
+    whosePlaceSaid: whosePlaceSaid(file),
     jobId: opts.jobId,
     coveredEmergencies: emergenciesCoveredByCall(
       file,

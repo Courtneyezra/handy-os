@@ -406,6 +406,8 @@ export function evaluate(
       const n = o.currentQuote?.lines.length ?? 0;
       return result(n === check.n, o.currentQuote ? `${n} lines` : 'no quote');
     }
+    case 'quote_versions':
+      return result(o.quoteVersions === check.n, `${o.quoteVersions} quote versions`);
     case 'quote_assumes': {
       const re = new RegExp(check.pattern, 'i');
       const lines = o.currentQuote?.lines ?? [];

@@ -47,6 +47,7 @@ import {
   recordCustomerPicture,
   pictureChangeNeedsCard,
   nextPictureQuestion,
+  whosePlaceSaid,
   recordPresentation,
   setStage,
   turnsAsRead,
@@ -568,6 +569,8 @@ async function leadTurn(
           );
           c.presentation = presentation;
           c.presentationQuestion = nextPictureQuestion(file) ?? undefined;
+          // What this turn's own words said counts before the reply is written.
+          c.whosePlaceSaid = whosePlaceSaid(file);
           return presentation;
         },
         escalate: async ({ target, reason, note }) => {

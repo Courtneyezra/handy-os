@@ -12,7 +12,8 @@
  * The order: the call when it is due (rulings 258, 266, 270), then the one video ask (rulings 265,
  * 282), then a question still open, then what the gate still needs, then the hidden price detail
  * (ruling 268), then the postcode on its own (ruling 264), then ready (rulings 3, 268). A step that
- * would ask nothing more lets go what cannot be had and moves the case to ready.
+ * would ask nothing more lets go what cannot be had and moves the case to ready. The postcode ask
+ * invites whose place it is only while the case does not say; code decides that, not the lead.
  *
  * Null outside scoping, before the job has a category (finding out what it is stays the lead's), and
  * on a nudge or a released question. Pure: it reads the case.
@@ -23,12 +24,15 @@ import { hiddenDetailWords, hiddenDetailsOpen, type HiddenDetail } from '../tool
 import { RE_REMINDER, type OpenQuestion } from '../tools/lead/questions';
 import {
   NOT_KNOWN,
+  POSTCODE_ASK,
+  POSTCODE_ASK_INVITING,
   RE_MEDIA_ASK,
   briefHasPostcode,
   callDue,
   caseQuestionBudget,
   jobDetailAsks,
   photoDue,
+  postcodeInviteDue,
   questionAfterPostcode,
   reopenUnaskable,
   scopingStillNeeded,
@@ -45,7 +49,8 @@ export type NextStep =
   | { kind: 'settle'; question: OpenQuestion; then: NextStep }
   | { kind: 'ask_field'; field: Pick<GateMissingField, 'key' | 'label'> }
   | { kind: 'ask_hidden'; detail: HiddenDetail }
-  | { kind: 'ask_postcode' }
+  /** `invite`: nothing on the case says whose place it is and it was never invited, so the ask leaves room to say it. */
+  | { kind: 'ask_postcode'; invite: boolean }
   | { kind: 'let_go_ready'; keys: string[] }
   | { kind: 'ready' };
 
@@ -93,7 +98,7 @@ function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
   const hidden = hiddenDetailsOpen(c)[0];
   const postcode = briefHasPostcode(c);
   if (hidden && !budgetSpent && !afterPostcode) return { kind: 'ask_hidden', detail: hidden };
-  if (!postcode) return { kind: 'ask_postcode' };
+  if (!postcode) return { kind: 'ask_postcode', invite: postcodeInviteDue(c) };
   return { kind: 'ready' };
 }
 
@@ -103,7 +108,7 @@ export function nextStepWords(step: NextStep): string {
     case 'offer_call':
       return "offer the call with offer_call, its invitation as the reply's last bubble, with no question about the job beside it";
     case 'ask_video':
-      return 'ask once for a short video with them talking us through it and anything they are worried about (a photo only for a label, a serial plate or a single measurement), as a light request, in a reply that asks nothing else';
+      return 'ask once for a short video with them talking us through it (a photo only for a label, a serial plate or a single measurement), as a light request, in a reply that asks nothing else';
     case 'settle':
       return `if their latest message answers ${step.question.id} (${JSON.stringify(step.question.text)}), settle it with update_brief settled_questions, then ${nextStepWords(step.then)}; if it does not, remind them of it once ("Just checking, ...") and ask nothing else`;
     case 'ask_field':
@@ -111,7 +116,9 @@ export function nextStepWords(step: NextStep): string {
     case 'ask_hidden':
       return `ask once about the hidden price detail ${hiddenDetailWords(step.detail)}, unless their latest message says it; it never holds the quote`;
     case 'ask_postcode':
-      return `ask for the postcode plainly and on its own ("What's the postcode for the job, whether that's your own home or one you rent out or manage?", or only its first half once the thread says whose place it is), with no other question beside it`;
+      return step.invite
+        ? `ask for the postcode on its own, in a sentence that leaves room to say whose place it is ("${POSTCODE_ASK_INVITING}"), with no other question beside it`
+        : `ask for the postcode plainly and on its own ("${POSTCODE_ASK}"), with no other question beside it and nothing about whose place it is: the case already says`;
     case 'let_go_ready':
       return `ask nothing more: record ${step.keys.join(', ')} as "${NOT_KNOWN}" with update_brief at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move the case to ready with transition and tell them you'll get their price over`;
     case 'ready':

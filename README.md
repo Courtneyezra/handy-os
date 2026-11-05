@@ -1021,8 +1021,9 @@ including its variables, retain their punctuation.
 - The [house-rule contract](packages/contracts/src/settings.ts) owns the quote link's closing
   and call lines and the shared enquiry/quote threshold. Outside the messaging window, the approved
   quote template retains its approved copy.
-- Existing asks follow [the lead agent's invitations](packages/agents/README.md), leaving room for
-  the customer's situation without extra questions.
+- The customer's situation is learned by listening. Only the postcode ask may leave room to say
+  whose place it is, and only while the case does not say
+  ([the lead agent's invitations](packages/agents/README.md)).
 - A holding line while the quote is prepared, then silence until the link (rulings 155 and 247).
   Exceptions when drafting cannot proceed follow the [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3).
 - A stop gets one line, "No problem, you won't hear from us again.", once, and then silence (journey

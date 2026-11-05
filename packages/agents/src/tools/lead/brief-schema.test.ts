@@ -123,10 +123,10 @@ it.each(['paint fence', 'paint shelves', 'repaint fence', 'decorate shelves'])(
       ctx,
     );
     expect(result.refused).toBeUndefined();
+    // A curtain pole on a list needs nothing of its own: its wall is assumed (taxonomy version 8).
     expect(scopingStillNeeded(c).map((f) => f.key)).toEqual([
       jobFieldKey('paint_surfaces', job),
       jobFieldKey('room_size', job),
-      jobFieldKey('wall_type', 'fit curtain pole'),
     ]);
     expect(
       (
@@ -144,7 +144,7 @@ it.each(['paint fence', 'paint shelves', 'repaint fence', 'decorate shelves'])(
         )
       ).refused,
     ).toBeUndefined();
-    expect(scopingStillNeeded(c).map((f) => f.key)).toEqual([jobFieldKey('wall_type', 'fit curtain pole')]);
+    expect(scopingStillNeeded(c)).toEqual([]);
   },
 );
 

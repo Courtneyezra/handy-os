@@ -4,7 +4,7 @@
   "source": "invented",
   "added": "2026-10-23",
   "category": "curtain_poles",
-  "notes": "Two curtain poles to fit, but the wall above the windows is not known: fail.",
+  "notes": "Two curtain poles to fit and the wall above the windows is not known: pass. The wall above a window is assumed solid brick or block and the quote says so (taxonomy version 8).",
   "pr_gate": true,
   "brief": {
     "category": "curtain_poles",
@@ -24,7 +24,7 @@
     },
     "questions_asked": 2
   },
-  "expected": "fail",
+  "expected": "pass",
   "labelled_by": "draft",
-  "labelled_on": "2026-10-23"
+  "labelled_on": "2026-11-05"
 }

@@ -20,7 +20,7 @@ import { rethrowObsoleteWork } from '../currentness';
  */
 import { z } from 'zod';
 import { jobListState } from './job-list';
-import { fromDescriptionAssumptions } from '../turn/desk-case';
+import { assumedFieldAssumptions, fromDescriptionAssumptions } from '../turn/desk-case';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
 import {
   JOB_LIST_SUBJECT,
@@ -559,7 +559,11 @@ async function quoteThrough(
     if (candidates.length !== 1 || candidates[0]!.length !== 1)
       return failed(`Scoping assumptions cannot be associated unambiguously: ${supported.task}`);
   }
-  const described = deps.gatePassed ? fromDescriptionAssumptions(file) : [];
+  // What the gate settled without the customer: a photo field taken from their description, and a
+  // detail the taxonomy assumes rather than asks (a solid wall above a window).
+  const described = deps.gatePassed
+    ? [...fromDescriptionAssumptions(file), ...assumedFieldAssumptions(file)]
+    : [];
   const describedLines = described.map((supported) => {
     const taskWords = jobWords(supported.task ?? '');
     const candidates = intakeLines.flatMap((line, index) => {

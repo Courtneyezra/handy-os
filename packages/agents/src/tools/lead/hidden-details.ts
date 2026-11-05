@@ -4,7 +4,8 @@
  * battery, a fire door. Until taxonomy version 7 they were a paragraph of the lead's prompt, so code
  * could not tell whether one had been asked. They are now the categories' optional fields
  * (`hiddenDetails` in @handy-os/domain): the lead still words the question, and code knows, from the
- * brief and the thread, which one is still open. None ever holds the quote.
+ * brief and the thread, which one is still open. None ever holds the quote. A detail the taxonomy
+ * assumes (a solid wall above a window) is left out until the customer's words put it in doubt.
  */
 import { contentWords } from '@handy-os/desk';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
@@ -33,7 +34,14 @@ export function hiddenDetailsOf(c: Pick<LeadCase, 'brief' | 'thread' | 'settledQ
   const asks = c.thread
     .filter((m) => m.from === 'agent')
     .flatMap((m) => jobDetailAsks(m.text).map((q) => ({ n: m.n, q })));
-  const jobs = hiddenDetails(GATE_TAXONOMY, c.brief);
+  // A detail the quote assumes (taxonomy version 8) is a question only once the customer's own
+  // words put it in doubt: a curtain pole's wall when they mention plasterboard or a stud wall.
+  const inDoubt = (field: GateFieldRule) =>
+    !field.askWhenSaid ||
+    c.thread.some((m) => m.from !== 'agent' && new RegExp(field.askWhenSaid!, 'i').test(m.text));
+  const jobs = hiddenDetails(GATE_TAXONOMY, c.brief)
+    .map((job) => ({ ...job, fields: job.fields.filter(inDoubt) }))
+    .filter((job) => job.fields.length > 0);
   const evidenceFor = (text: string, position: number | null, field: GateFieldRule) => {
     const candidates = jobs.filter((j) => j.fields.some((f) => f.askMatch === field.askMatch));
     return text.split(/[.;!?]|\bbut\b/i).some((part) => {

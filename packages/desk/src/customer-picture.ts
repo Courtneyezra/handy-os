@@ -641,6 +641,32 @@ export async function recordVerifiedCommercialPicture(
   return true;
 }
 
+/** The said signals that tell us whose place the job is at. */
+const WHOSE_PLACE_SIGNALS: readonly string[] = [
+  'says_own_home',
+  'says_lets_property',
+  'says_manages_for_others',
+  'says_business_premises',
+  'says_tenant_will_give_access',
+];
+
+/**
+ * Whether the case already says whose place the job is at: a said signal the extraction pass read
+ * from the customer's own words, a context reading that is no longer unknown, or a property fact
+ * on the picture, whoever set it. The postcode ask invites it only while this is false (the captain,
+ * 5 Nov 2026: a customer who had said "I've moved into a new house" was still asked whether it was
+ * their own home).
+ */
+export function whosePlaceSaid(file: Pick<CaseFile, 'context'>): boolean {
+  const block = file.context;
+  if (!block) return false;
+  return (
+    block.signals.some((signal) => WHOSE_PLACE_SIGNALS.includes(signal.kind)) ||
+    (block.reading?.property.value ?? 'unknown') !== 'unknown' ||
+    !!block.picture?.facts.some((fact) => fact.dimension === 'property' && fact.status !== 'unknown')
+  );
+}
+
 /**
  * Extra chat questions are functional, never a classification questionnaire. Each says why it is
  * asked, so the answer can name who approves, who pays and where the paperwork goes in one go.

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assumedFields,
   gate,
   gateFieldSlug,
   hiddenDetails,
   listedJobs,
   jobFieldKey,
+  questionAbout,
   questionBudgetOf,
   reopenGate,
   requiredFields,
@@ -660,5 +662,106 @@ describe('a hidden price detail', () => {
     expect(requiredFields(rules, list).map((f) => f.key)).not.toContain(
       jobFieldKey('isolation_valve', 'fix toilet flush'),
     );
+  });
+});
+
+// The local messaging bench, 5 Nov 2026 (the captain: "curtains pole windows are mainly solid brick
+// as they are on exterior walls so the question wasnt needed", and "why was 2x quotes created?"): a
+// curtain pole case passed the gate, the quoter's draft asked what the wall above the windows was,
+// the gate reopened on it, the customer was asked, and a second version was drafted from the answer.
+describe('a detail the quote assumes', () => {
+  const wall = {
+    key: 'wall_type',
+    label: 'Plasterboard, brick or block above the window',
+    evidence: 'answer' as const,
+    minConfidence: 0.7,
+    optional: true,
+    askMatch: '\\bwalls?\\b|\\bplasterboard\\b|\\bbrick\\b',
+    assume: 'Assumes solid brick or block wall',
+    askWhenSaid: '\\bplasterboard\\b|\\bpartition\\b|\\bstud\\b',
+  };
+  const rules: GateRules = {
+    ...RULES,
+    version: 8,
+    categories: [
+      {
+        id: 'curtain_poles',
+        jobMatch: '\\bpoles?\\b',
+        listFields: [],
+        fields: [
+          { key: 'job_type', label: 'What is being put up', evidence: 'answer', minConfidence: 0.8 },
+          { key: 'pole_count', label: 'How many', evidence: 'answer', minConfidence: 0.8 },
+          wall,
+        ],
+      },
+      {
+        id: 'odd_jobs',
+        scopeEachJob: true,
+        fields: [{ key: 'job_type', label: 'The jobs', evidence: 'answer', minConfidence: 0.8 }],
+      },
+    ],
+  };
+  const poles = (fields: GateBriefInput['fields'] = {}): GateBriefInput => ({
+    category: 'curtain_poles',
+    fields: {
+      job_type: { value: 'fit curtain poles', confidence: 0.95, revision: 1 },
+      pole_count: { value: 3, confidence: 0.95, revision: 1 },
+      ...fields,
+    },
+    questionsAsked: 2,
+  });
+  // The quoter filed the wall question under `assumptions`, not `wall_type`.
+  const asked = [
+    {
+      id: 'q1',
+      question: 'What are the walls above the windows made of?',
+      impact: 'high',
+      field: 'assumptions',
+    },
+  ];
+
+  it('passes the gate without the wall, which is never a required field', () => {
+    expect(gate(rules, poles())).toMatchObject({ verdict: 'pass', reason: 'fields_met', missing: [] });
+    expect(requiredFields(rules, poles()).map((f) => f.key)).toEqual(['job_type', 'pole_count']);
+  });
+
+  it('is assumed while the brief does not say, or says not known, and no longer once the customer has said', () => {
+    expect(assumedFields(rules, poles())).toEqual([wall]);
+    for (const value of ['not_known', 'not known'])
+      expect(assumedFields(rules, poles({ wall_type: { value, confidence: 0.9 } }))).toEqual([wall]);
+    expect(assumedFields(rules, poles({ wall_type: { value: 'plasterboard', confidence: 0.9 } }))).toEqual(
+      [],
+    );
+    const list = {
+      category: 'odd_jobs',
+      fields: { job_type: { value: 'fit door; fit curtain pole', confidence: 0.9 } },
+    };
+    expect(assumedFields(rules, list).map((f) => f.key)).toEqual([
+      jobFieldKey('wall_type', 'fit curtain pole'),
+    ]);
+    expect(requiredFields(rules, list).map((f) => f.key)).toEqual(['job_type']);
+  });
+
+  it('knows a quoter’s question about it by the field it names or by its words', () => {
+    const fields = assumedFields(rules, poles());
+    expect(questionAbout(asked[0]!, fields)).toBe(true);
+    expect(questionAbout({ question: 'Solid or hollow?', field: 'wall_type' }, fields)).toBe(true);
+    expect(
+      questionAbout({ question: 'Do the poles come with brackets?', field: 'assumptions' }, fields),
+    ).toBe(false);
+  });
+
+  it('never reopens the gate on a quoter’s question about it, so the first draft stands', () => {
+    const { brief, reopened, ignored } = reopenGate(rules, poles(), asked, { revision: 3 });
+    expect(reopened).toEqual([]);
+    expect(ignored).toEqual(asked);
+    expect(brief.reopened ?? null).toBeNull();
+  });
+
+  it('still reopens on a question about anything else, and on the wall once the customer has named it', () => {
+    const brackets = [{ id: 'q2', question: 'Is the ceiling a vaulted one?', impact: 'high', field: null }];
+    expect(reopenGate(rules, poles(), brackets, { revision: 3 }).reopened).toHaveLength(1);
+    const named = poles({ wall_type: { value: 'plasterboard', confidence: 0.9, revision: 2 } });
+    expect(reopenGate(rules, named, asked, { revision: 3 }).reopened).toHaveLength(1);
   });
 });

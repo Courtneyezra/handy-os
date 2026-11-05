@@ -160,6 +160,8 @@ export {
   hiddenDetails,
   resolveGateFieldKey,
   isOpenGateField,
+  assumedFields,
+  questionAbout,
   listedJobs,
   questionBudgetOf,
   OPEN_FIELD_VALUES,

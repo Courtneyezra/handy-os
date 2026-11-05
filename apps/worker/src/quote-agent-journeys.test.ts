@@ -731,6 +731,112 @@ describe('the WP5 journeys on the quote agent door', () => {
     },
   );
 
+  // The local messaging bench, 5 Nov 2026 (the captain: "why was 2x quotes created?"): a curtain pole
+  // case passed the gate, the quote agent's draft asked at high impact what the walls above the
+  // windows were, filed under `assumptions`, so the draft waited, the customer was asked, and their
+  // answer drafted a second version. The wall above a window is the quote's assumption (taxonomy
+  // version 8): the first draft is offered, and it is the only version.
+  it('offers a curtain pole draft that asks about the wall as it is: one version, the assumption stated', async () => {
+    const jobId = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      postcode: 'NG9 1AA',
+      skills: ['mixed-repair'],
+      location: milesNorth(2),
+      priced: false,
+    });
+    const { file, turn } = openConversation(
+      {
+        personId: business.parties.customer,
+        text: 'I have moved into a new house and have 3 large windows I want curtain poles fitting on',
+        at: NOW.toISOString(),
+      },
+      { newId: () => randomUUID() },
+    );
+    for (const [key, value] of [
+      ['category', 'curtain_poles'],
+      ['job_type', 'fit curtain poles'],
+      ['pole_count', '3'],
+      ['customer_supplies_poles', 'true'],
+    ])
+      expect(
+        recordFact(file, {
+          key: key!,
+          value: value!,
+          source: { kind: 'thread', turnId: turn.id },
+          by: 'agent:lead',
+          confidence: 0.95,
+        }).ok,
+      ).toBe(true);
+    await withBusiness(t.db, business, (scope) =>
+      createCaseFile(scope, {
+        file,
+        conversationId: business.conversationId,
+        partyId: business.parties.customer,
+        jobId,
+        by: systemActor('test'),
+      }),
+    );
+    await withBusiness(t.db, business, (scope) =>
+      setQuotingSetting(scope, 'quoting.drafter', 'quote_agent', systemActor('test')),
+    );
+    const wallQuestion = 'What are the walls above the windows made of?';
+    const drafted = await draftScopedQuote(
+      t.db,
+      business,
+      {
+        jobId,
+        caseFile: file,
+        lines: [{ lineId: 'poles', title: 'Fit three curtain poles', category: 'curtain_blinds' }],
+        gate: { redraftOf: null, answers: [] },
+      },
+      {
+        llm: createFakeModel(),
+        runner: createFakeRunner(async () => {}),
+        quoteAgent: {
+          client: new FakeModelClient({
+            specialist: () => ({
+              ...FIRST,
+              lines: [
+                {
+                  ...FIRST.lines[0]!,
+                  description: 'Fit three customer-supplied curtain poles',
+                  category: 'curtain_blinds',
+                  materials: [],
+                  assumptions: ['Poles come with their brackets and fixings'],
+                },
+              ],
+              open_questions: [{ question: wallQuestion, impact: 'high', field: 'assumptions' }],
+            }),
+          }),
+          now: () => NOW,
+        },
+      },
+    );
+    // Not held for the customer's answer: it goes to the handyman.
+    expect(drafted.awaitingAnswers).toBe(false);
+    const versionId = drafted.versionId;
+    const stored = await withBusiness(t.db, business, (scope) => loadQuoteVersion(scope, versionId));
+    expect(stored!.openQuestions).toEqual([
+      expect.objectContaining({ question: wallQuestion, impact: 'medium' }),
+    ]);
+    expect(stored!.lines[0]!.assumptions).toContain('Assumes solid brick or block wall');
+    expect(stored!.lines[0]!.assumptions).not.toContain(
+      `Still to confirm: ${wallQuestion} The handyman checks this on arrival.`,
+    );
+    expect(
+      await t.admin<{ type: string }>(
+        "select type from queue.jobs where business_id = $1 and type = 'offer.start' and payload->>'versionId' = $2",
+        [business.businessId, versionId],
+      ),
+    ).toEqual([{ type: 'offer.start' }]);
+    expect(
+      await t.admin<{ n: number }>(
+        'select count(*)::int as n from quote_versions where business_id = $1 and quote_id = $2',
+        [business.businessId, drafted.quoteId],
+      ),
+    ).toEqual([{ n: 1 }]);
+  });
+
   it('keeps stored gate questions when a failed replay falls back to the engine', async () => {
     const jobId = await addTestJob(t.db, business, {
       customerPartyId: business.parties.customer,

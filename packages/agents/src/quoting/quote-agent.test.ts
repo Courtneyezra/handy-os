@@ -9,6 +9,7 @@ import { DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS } from '@handy-os/domain';
 import { FakeModelClient } from '../models/clients';
 import {
   assumeReopeningQuestions,
+  settleAssumedQuestions,
   reopensGate,
   previewQuotePrice,
   runQuoteAgent,
@@ -179,6 +180,53 @@ describe('the quote agent', () => {
     // Nothing that would reopen the gate: the draft as it was.
     const quiet = { lines: [line], openQuestions: [draft.openQuestions[1]!] };
     expect(assumeReopeningQuestions(quiet)).toBe(quiet);
+  });
+
+  // The local messaging bench, 5 Nov 2026: a curtain pole draft asked, at high impact and under the
+  // field name `assumptions`, what the walls above the windows were. The customer was asked, and a
+  // second version was drafted from the answer. The wall is the quote's assumption, not a question.
+  it('keeps a question about an assumed detail for the handyman, and states the assumption on the line', () => {
+    const wall = {
+      key: 'wall_type',
+      label: 'Plasterboard, brick or block above the window',
+      evidence: 'answer' as const,
+      minConfidence: 0.7,
+      optional: true,
+      askMatch: '\\bwalls?\\b|\\bplasterboard\\b|\\bbrick\\b',
+      assume: 'Assumes solid brick or block wall',
+      askWhenSaid: '\\bplasterboard\\b',
+      jobCategory: 'curtain_blinds',
+    };
+    const draft = {
+      lines: [
+        { assumptions: ['Poles supplied by the customer'], category: 'curtain_blinds' },
+        { assumptions: [], category: 'door_fitting' },
+      ],
+      openQuestions: [
+        {
+          question: 'What are the walls above the windows made of?',
+          impact: 'high' as const,
+          field: 'assumptions',
+        },
+        { question: 'Is it a fire door?', impact: 'high' as const, field: 'door_type' },
+      ],
+    };
+    const settled = settleAssumedQuestions(draft, [wall]);
+    // Stated once, on the line of its own kind of work, with no "Still to confirm" beside it.
+    expect(settled.lines.map((l) => l.assumptions)).toEqual([
+      ['Poles supplied by the customer', 'Assumes solid brick or block wall'],
+      [],
+    ]);
+    // The wall question no longer reopens the gate; a question about anything else still does.
+    expect(settled.openQuestions.map((q) => q.impact)).toEqual(['medium', 'high']);
+    expect(reopensGate({ openQuestions: [settled.openQuestions[0]!] })).toBe(false);
+    // Already stated by the intake's line: not said twice. No line of that kind: on every line.
+    const stated = { ...draft, lines: [{ assumptions: [wall.assume], category: 'curtain_blinds' }] };
+    expect(settleAssumedQuestions(stated, [wall]).lines[0]!.assumptions).toEqual([wall.assume]);
+    const other = { ...draft, lines: [{ assumptions: [], category: 'other' }] };
+    expect(settleAssumedQuestions(other, [wall]).lines[0]!.assumptions).toEqual([wall.assume]);
+    // Nothing assumed on this case: the draft as it was.
+    expect(settleAssumedQuestions(draft, [])).toBe(draft);
   });
 
   it('keeps the prior attempt’s key for the same work on a redraft, and gives new work a new key', async () => {
