@@ -12,27 +12,38 @@ import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { pounds } from '../format';
 import { longDay, tierNamed, type Quote, type Tier } from './choice';
+import type { ExpressChoice } from './useExpressChoice';
 
 type Concern = Quote['presentation']['concernAnswers'][number];
 
 interface Facts {
   jobs: number;
+  nearbyDays: string[];
+  includesMaterials: boolean;
+  hasMaterials: boolean;
   /** The first day on offer, and whether the work fits one part of a day. */
   soonest: string | null;
   oneVisit: boolean;
 }
 
-function factsOf(view: QuotePageView, quote: Quote): Facts {
-  // Priority's day is sooner, at a premium: "soonest" is the first day at the standard price or less.
-  const days = [
-    ...quote.dateTiers.filter((tier) => !tier.premiumPence).flatMap((tier) => tier.days),
-    ...view.dates,
-  ];
-  const sorted = days.map((d) => d.day).sort();
+export function presentationFacts(
+  lines: Quote['lines'],
+  availability: ExpressChoice['availability'],
+): Facts | null {
+  if (!availability) return null;
+  const allDays = availability.tiers.length
+    ? availability.tiers.flatMap((tier) => tier.days)
+    : availability.dates;
+  const days = availability.tiers.length
+    ? availability.tiers.filter((tier) => !tier.premiumPence).flatMap((tier) => tier.days)
+    : availability.dates;
   return {
-    jobs: quote.lines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined).length,
-    soonest: sorted[0] ?? null,
-    oneVisit: days.length > 0 && days.every((d) => !d.slots.includes('full_day')),
+    jobs: lines.filter((line) => !line.serviceOption && line.giftListPricePence === undefined).length,
+    soonest: days.map((day) => day.day).sort()[0] ?? null,
+    oneVisit: allDays.length > 0 && allDays.every((day) => !day.slots.includes('full_day')),
+    nearbyDays: tierNamed(availability.tiers, 'flex')?.days.map((day) => day.day) ?? [],
+    includesMaterials: lines.some((line) => line.includesMaterials),
+    hasMaterials: lines.some((line) => line.materials?.length),
   };
 }
 
@@ -41,12 +52,13 @@ export function PresentationLead({
   view,
   quote,
   tiers,
+  facts,
 }: {
   view: QuotePageView;
   quote: Quote;
   tiers: readonly Tier[];
+  facts: Facts | null;
 }) {
-  const facts = factsOf(view, quote);
   const who = view.handymanName ?? 'we';
   const flex = tierNamed(tiers, 'flex');
   const priority = tierNamed(tiers, 'priority');
@@ -55,8 +67,10 @@ export function PresentationLead({
       ? {
           title: view.handymanName ? `When ${who} can come` : 'When we can come',
           points: [
-            ...(facts.soonest ? [`Soonest: ${longDay(facts.soonest)}`] : []),
-            ...(flex?.days.length ? [`Days ${who} is nearby: from ${pounds(flex.totalPence)}`] : []),
+            ...(facts?.soonest ? [`Soonest: ${longDay(facts.soonest)}`] : []),
+            ...(facts?.nearbyDays.length && flex
+              ? [`Days ${who} is nearby: from ${pounds(flex.totalPence)}`]
+              : []),
             ...(priority ? [`Need it sooner? Priority, ${pounds(priority.totalPence)}`] : []),
           ],
         }
@@ -69,10 +83,10 @@ export function PresentationLead({
           ? {
               title: 'What’s included',
               points: [
-                ...(facts.jobs >= 2 && facts.oneVisit ? [`All ${facts.jobs} jobs in one visit`] : []),
-                ...(quote.lines.some((line) => line.includesMaterials)
-                  ? ['The materials named on your jobs']
+                ...(facts && facts.jobs >= 2 && facts.oneVisit
+                  ? [`All ${facts.jobs} jobs in one visit`]
                   : []),
+                ...(facts?.includesMaterials ? ['The materials named on your jobs'] : []),
                 ...(quote.vatPence > 0 ? ['VAT'] : []),
               ],
             }
@@ -94,7 +108,7 @@ export function PresentationLead({
 }
 
 /** The answer to one concern, or null when the page has nothing true to say about it. */
-function answerTo(concern: Concern, view: QuotePageView, quote: Quote, facts: Facts) {
+function answerTo(concern: Concern, view: QuotePageView, facts: Facts | null) {
   switch (concern) {
     case 'scope_certainty':
       return {
@@ -102,11 +116,11 @@ function answerTo(concern: Concern, view: QuotePageView, quote: Quote, facts: Fa
         text: 'A fixed price for the work listed. If we find more, we ask before doing it.',
       };
     case 'disruption':
-      return facts.jobs >= 2 && facts.oneVisit
+      return facts && facts.jobs >= 2 && facts.oneVisit
         ? { title: 'One visit', text: `All ${facts.jobs} jobs are done in one visit.` }
         : null;
     case 'timing':
-      return facts.soonest
+      return facts?.soonest
         ? { title: 'When we can come', text: `The soonest date is ${longDay(facts.soonest)}.` }
         : null;
     case 'vetting': {
@@ -122,7 +136,7 @@ function answerTo(concern: Concern, view: QuotePageView, quote: Quote, facts: Fa
         ? { title: 'Proof of the work', text: view.proof.proof_of_work }
         : null;
     case 'materials':
-      return quote.lines.some((line) => line.materials?.length)
+      return facts?.hasMaterials
         ? { title: 'Materials', text: 'The materials we supply are listed under each job.' }
         : null;
     default:
@@ -131,15 +145,22 @@ function answerTo(concern: Concern, view: QuotePageView, quote: Quote, facts: Fa
 }
 
 /** The concerns answered under the jobs: the first two asked for, the proof asked for, and the payer note. */
-export function PresentationAnswers({ view, quote }: { view: QuotePageView; quote: Quote }) {
+export function PresentationAnswers({
+  view,
+  quote,
+  facts,
+}: {
+  view: QuotePageView;
+  quote: Quote;
+  facts: Facts | null;
+}) {
   const [shared, setShared] = useState(false);
-  const facts = factsOf(view, quote);
   const asked: Concern[] = [
     ...quote.presentation.concernAnswers.slice(0, 2),
     ...quote.presentation.showProof,
   ];
   const answers = [...new Set(asked)]
-    .map((concern) => answerTo(concern, view, quote, facts))
+    .map((concern) => answerTo(concern, view, facts))
     .filter((answer): answer is { title: string; text: string } => answer !== null);
   const payer = quote.presentation.payerNote !== 'none';
   if (!answers.length && !payer) return null;

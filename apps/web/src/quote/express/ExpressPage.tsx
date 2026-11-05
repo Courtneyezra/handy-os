@@ -61,7 +61,7 @@ import {
 import { ExpressBar } from './ExpressBar';
 import './express.css';
 import { GiftCard, giftTiles } from './GiftCard';
-import { PresentationAnswers, PresentationLead } from './Presentation';
+import { presentationFacts, PresentationAnswers, PresentationLead } from './Presentation';
 import { ReviewSheet } from './ReviewSheet';
 import type { Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
@@ -397,8 +397,10 @@ export function ExpressPage({
   const flex = tierNamed(tiers, 'flex');
   const cheapest = Math.min(...tiers.filter((t) => !t.premiumPence).map((t) => t.totalPence), Infinity);
   const strip = state.calendar.filter((cell) => cell.nearby || cell.standard).slice(0, STRIP_DAYS);
-  const stripDays = [...quote.dateTiers.flatMap((t) => t.days), ...view.dates];
-  const oneVisit = stripDays.length > 0 && stripDays.every((d) => !d.slots.includes('full_day'));
+  const facts = presentationFacts(
+    quote.lines.filter((line) => !declined.includes(line.key)),
+    state.availability,
+  );
   const selectedDay = (day: string) =>
     (choice.kind === 'nearby' && choice.days.length === 1 && choice.days[0] === day) ||
     (choice.kind === 'day' && choice.day === day);
@@ -424,7 +426,7 @@ export function ExpressPage({
               >
                 <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl overflow-hidden shadow-2xl">
                   <div className="p-6 text-center" role="region" aria-label="Your price">
-                    <PresentationLead view={view} quote={quote} tiers={tiers} />
+                    <PresentationLead view={view} quote={quote} tiers={tiers} facts={facts} />
                     <div className="text-slate-400 text-sm mb-1">
                       {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
                     </div>
@@ -448,7 +450,7 @@ export function ExpressPage({
                     {due && cheapest < due.totalPence && (
                       <p className="ex-flexhint">From {pounds(cheapest)} if you’re flexible on the day</p>
                     )}
-                    {oneVisit && <span className="ex-pill">All done in one visit</span>}
+                    {facts?.oneVisit && <span className="ex-pill">All done in one visit</span>}
 
                     {offer && (
                       <GiftCard
@@ -584,7 +586,7 @@ export function ExpressPage({
                         accept a revised quote before it starts.
                       </span>
                     </p>
-                    <PresentationAnswers view={view} quote={quote} />
+                    <PresentationAnswers view={view} quote={quote} facts={facts} />
                     {view.checkout && (
                       <div className="mt-4 text-left">
                         <Waiting checkout={view.checkout} client={client} onChanged={onChanged} />

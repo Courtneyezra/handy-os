@@ -45,6 +45,7 @@ export interface Due {
 }
 
 export interface ExpressChoice {
+  availability: { tiers: Tier[]; dates: QuotePageView['dates'] } | null;
   choice: VisitChoice;
   /** Set the visit. `byCustomer` is false only for the page's own default. */
   choose: (next: VisitChoice) => void;
@@ -366,6 +367,13 @@ export function useExpressChoice({
 
   return {
     ...prices,
+    availability:
+      pricing || failed
+        ? null
+        : {
+            tiers: repriced || banded ? (priced?.dateTiers ?? []) : viewTiers,
+            dates: viewTiers.length ? [] : repriced || banded ? (priced?.dates ?? []) : view.dates,
+          },
     choice,
     choose,
     paymentOption,

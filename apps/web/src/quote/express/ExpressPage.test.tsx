@@ -1040,6 +1040,80 @@ async function journey(page: View) {
 }
 
 describe('pricing is identical across every presentation variation (section 4)', () => {
+  it('uses resolved presentation dates after an add-on removes the first day', async () => {
+    const page = expressView(
+      { welcomeGift: undefined },
+      { presentation: { leadWith: 'timing', concernAnswers: ['timing'] } },
+    );
+    const api = fakeApi(page);
+    const price = api.client.price!;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.client.price = async (request) => {
+      if (request.options?.length) await pending;
+      const answer = await price(request);
+      if (!request.options?.length) return answer;
+      return {
+        ...answer,
+        dates: answer.dates!.filter((day) => day.day >= '2026-10-14'),
+        dateTiers: answer.dateTiers!.map((tier) => ({
+          ...tier,
+          days: tier.days.filter((day) => day.day >= '2026-10-14'),
+        })),
+      };
+    };
+    const { user } = show(page, { api });
+    await ready();
+    expect(screen.getByText('Soonest: Mon 12 Oct')).toBeInTheDocument();
+    expect(screen.getByText('The soonest date is Mon 12 Oct.')).toBeInTheDocument();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    expect(screen.queryByText(/Soonest:/)).toBeNull();
+    expect(screen.queryByText(/The soonest date is/)).toBeNull();
+    expect(screen.queryByText(/Days Alex is nearby:/)).toBeNull();
+    expect(screen.queryByText('All done in one visit')).toBeNull();
+    await act(async () => {
+      release();
+      await pending;
+    });
+    expect(await screen.findByText('Soonest: Wed 14 Oct')).toBeInTheDocument();
+    expect(screen.getByText('The soonest date is Wed 14 Oct.')).toBeInTheDocument();
+    expect(screen.queryByText(/Mon 12 Oct/)).toBeNull();
+  });
+
+  it('uses the kept job count in both presentation blocks after a job is removed', async () => {
+    const page = expressView(
+      { welcomeGift: undefined },
+      { presentation: { leadWith: 'inclusions', concernAnswers: ['disruption'] } },
+    );
+    const api = fakeApi(page);
+    const price = api.client.price!;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.client.price = async (request) => {
+      if (request.declined?.length) await pending;
+      return price(request);
+    };
+    const { user } = show(page, { api });
+    await ready();
+    expect(screen.getByText('All 3 jobs in one visit')).toBeInTheDocument();
+    expect(screen.getByText('All 3 jobs are done in one visit.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
+    await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
+    expect(screen.queryByText(/All [23] jobs/)).toBeNull();
+    await act(async () => {
+      release();
+      await pending;
+    });
+    expect(await screen.findByText('All 2 jobs in one visit')).toBeInTheDocument();
+    expect(screen.getByText('All 2 jobs are done in one visit.')).toBeInTheDocument();
+    expect(screen.queryByText(/All 3 jobs/)).toBeNull();
+  });
+
   it('selects current server prices for every choice surface and hides them while repricing', async () => {
     const page = expressView({ welcomeGift: undefined }, { presentation: PRESETS.urgent! });
     const api = fakeApi(page);
