@@ -5,7 +5,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { exceptionKey, partyActor, systemActor, type JobStage } from '@handy-os/contracts';
+import {
+  exceptionKey,
+  partyActor,
+  standardQuotePresentation,
+  systemActor,
+  type JobStage,
+} from '@handy-os/contracts';
 import { appendEvent, withBusiness, type BusinessScope } from '@handy-os/db';
 import { sql } from 'drizzle-orm';
 import {
@@ -16,9 +22,11 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { holdItem, setStage, recordFact } from './case-file';
+import { recordPresentation, setStaffPicture } from './customer-picture';
 import { listOpenExceptions, resolveException } from './exceptions';
 import {
   CaseFileConflictError,
+  caseFileOfJob,
   createCaseFile,
   hasQuotedOrInvoicedJob,
   loadCaseFile,
@@ -27,7 +35,9 @@ import {
   openEnquiryJob,
   recordJobCustomerTimeframe,
   markJobUrgent,
+  quotePagePresentation,
   saveCaseFile,
+  saveQuotePresentation,
 } from './database-store';
 import { openConversation } from './testing';
 
@@ -579,4 +589,91 @@ it('releasing an ordinary held question queues exactly that item once', async ()
   expect(queued).toEqual([{ payload: { caseFileId: stored.file.id, itemId: held.value.id } }]);
   const read = await inBusiness((scope) => loadCaseFile(scope, stored.file.id));
   expect(read!.file.held.some((item) => item.id === held.value.id)).toBe(false);
+});
+
+describe("a quote version's presentation for the customer's page", () => {
+  /** Keep the directives the picture gives now for a version, as the quote agent's lane does. */
+  const keep = (jobId: string, versionId: string) =>
+    inBusiness(async (scope) => {
+      const held = (await caseFileOfJob(scope, jobId))!;
+      const key = `quote:${jobId}:${versionId}`;
+      recordPresentation(held.file, { purpose: 'quote', sourceTurnId: null, key });
+      const receipt = held.file.context!.presentations!.find((r) => r.id === `presentation:${key}`)!;
+      receipt.quoteVersionId = versionId;
+      await saveQuotePresentation(scope, held, held.file, receipt, TEST);
+    });
+  const setDetail = (jobId: string, value: 'concise' | 'detailed') =>
+    inBusiness(async (scope) => {
+      const held = (await caseFileOfJob(scope, jobId))!;
+      setStaffPicture(held.file, { dimension: 'detail', value, basis: 'staff_set' });
+      await saveCaseFile(scope, held, { by: TEST });
+    });
+  const shown = (jobId: string, versionIds: string[], business: SeededBusiness = seeded.first) =>
+    inBusiness((scope) => quotePagePresentation(scope, { jobId, versionIds }), business);
+
+  it('is the directives kept for the nearest version it was made from, and standard where none were', async () => {
+    const jobId = (await kept(seeded.first.parties.customer)).jobId!;
+    const [draft, redraft, edit, unrelated] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    expect(await shown(jobId, [draft])).toEqual(standardQuotePresentation());
+
+    await setDetail(jobId, 'concise');
+    await keep(jobId, draft);
+    await setDetail(jobId, 'detailed');
+    await keep(jobId, redraft);
+    await setDetail(jobId, 'concise');
+
+    // Each version has what was kept for it, whatever the picture says now.
+    expect(await shown(jobId, [draft])).toEqual({ ...standardQuotePresentation(), detail: 'concise' });
+    expect(await shown(jobId, [redraft, draft])).toEqual({
+      ...standardQuotePresentation(),
+      detail: 'detailed',
+    });
+    // An edit kept none of its own: it has its source's, the nearest first.
+    expect(await shown(jobId, [edit, redraft, draft])).toEqual({
+      ...standardQuotePresentation(),
+      detail: 'detailed',
+    });
+    expect(await shown(jobId, [unrelated])).toEqual(standardQuotePresentation());
+    expect(await shown(jobId, [])).toEqual(standardQuotePresentation());
+    // Another business is shown nothing of it.
+    expect(await shown(jobId, [draft], seeded.second)).toEqual(standardQuotePresentation());
+  });
+
+  it('reads no receipt that was kept for a reply, names no version, or is in a shape it does not know', async () => {
+    const jobId = (await kept(seeded.first.parties.customer)).jobId!;
+    const versionId = randomUUID();
+    await setDetail(jobId, 'detailed');
+    await inBusiness(async (scope) => {
+      const held = (await caseFileOfJob(scope, jobId))!;
+      const directives = recordPresentation(held.file, {
+        purpose: 'reply',
+        sourceTurnId: null,
+        key: 'run-1',
+      });
+      recordPresentation(held.file, { purpose: 'quote', sourceTurnId: null, key: 'unbound' });
+      const at = new Date().toISOString();
+      held.file.context!.presentations!.push(
+        {
+          id: 'presentation:reply-2',
+          purpose: 'reply',
+          sourceTurnId: null,
+          pictureVersion: 1,
+          directives,
+          at,
+          quoteVersionId: versionId,
+        },
+        {
+          id: 'presentation:old-shape',
+          purpose: 'quote',
+          sourceTurnId: null,
+          pictureVersion: 1,
+          directives: { ...directives, leadWith: 'price' } as unknown as typeof directives,
+          at,
+          quoteVersionId: versionId,
+        },
+      );
+      await saveCaseFile(scope, held, { by: TEST });
+    });
+    expect(await shown(jobId, [versionId])).toEqual(standardQuotePresentation());
+  });
 });

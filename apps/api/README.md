@@ -48,6 +48,18 @@ is open, its quote lines already carry the charged prices: `checkout.paymentOpti
 `checkout.amountPence` describe the payment to resume, without applying another discount
 (`src/quote-page.test.ts`).
 
+The quote also carries `presentation`: how this version is set out for this customer (`leadWith`,
+`detail`, `tone`, `showProof`, `concernAnswers`, `payerNote`). It is the page's part of the
+directives kept when the version was drafted (the
+[desk guide](../../packages/desk/README.md) owns the receipt), read through
+`quotePagePresentation`; a version an edit or a reissue made keeps its source's, and a version with
+none kept is standard throughout. It is never chosen again from what the case learned since, it
+changes no figure, and no evidence id, picture fact, customer wording or context reading is sent.
+The page's `proof` holds the business's own words for each kind of proof, from settings only
+(`proof.invoice_records`, `proof.proof_of_work`, and `invoice.dbs` for vetting); an unset kind is
+absent, and it is the same for every customer. The web page does not render either yet
+(`src/quote-presentation.test.ts`).
+
 The iPhone lane covers per-line approval end to end (`tools/e2e/iphone.spec.ts`, "customer approves
 two of three lines, picks Flex, holds the date and pays the deposit"), and the old app's first
 impression: loading, the welcome offer, the quote, then the deposit with the gift ("first-time

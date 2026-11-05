@@ -82,6 +82,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'invoice.dbs': value('money'),
   'invoice.insured': value('money'),
   'invoice.next_day_slots': value('money'),
+  'proof.invoice_records': value('money'),
+  'proof.proof_of_work': value('money'),
   'insurance.policy': value('money'),
 
   'call.bridge_enabled': flag('comms'),

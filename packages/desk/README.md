@@ -354,6 +354,10 @@ same estimate prompt, work, materials and price inputs.
 case's receipts link the directive snapshot to its source turn and the resulting reply or draft.
 Quote receipts are bound to the persisted quote version; retries and later case saves preserve the
 original directives and their evidence rather than selecting from a newer picture.
+The customer's quote page reads its layout choices from that receipt through
+`quotePagePresentation`, which returns only `QuotePagePresentation`'s fields (no evidence ids), the
+nearest receipt along the versions the page's version was made from, and the standard values where
+none was kept ([store tests](src/database-store.test.ts)).
 Ben's context panel shows the evidence and an optional gaps-only call checklist. Its read revision
 includes lazy migration without persisting a read; saving accepts that revision and refuses it after
 a successful write. Initial callers may also send zero for a case with no persisted picture. Chat

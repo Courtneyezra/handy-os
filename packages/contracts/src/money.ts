@@ -348,6 +348,12 @@ export const MONEY_SETTINGS = {
   'invoice.dbs': z.string().min(1).max(80),
   'invoice.insured': z.string().min(1).max(80),
   'invoice.next_day_slots': z.string().min(1).max(80),
+  /**
+   * What the business tells a customer who wants proof, in its own words, shown on the quote page
+   * only when set: how invoices and job records are provided, and its photo record of the work.
+   */
+  'proof.invoice_records': z.string().trim().min(1).max(200),
+  'proof.proof_of_work': z.string().trim().min(1).max(200),
   /** Policy facts and approved wording, entered by the business only when current proof is held. */
   'insurance.policy': z
     .strictObject({

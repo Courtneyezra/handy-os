@@ -312,7 +312,9 @@ invoice collection and its stricter opt-out rules are owned by
   review, DBS and next-day claims are settings (`invoice.public_liability`, `invoice.review_summary`,
   `invoice.dbs`, `invoice.insured`, `invoice.next_day_slots`) and are printed only when set. Quote
   and booking pages show policy proof only when `insurance.policy` contains the insurer, policy dates
-  and approved limit wording, and only while its dates cover today; it has no default. Every invoice
+  and approved limit wording, and only while its dates cover today; it has no default. The quote
+  page's proof statements (`proof.invoice_records`, `proof.proof_of_work`) are settings too, with no
+  default and no screen to edit them yet; the invoice does not print them. Every invoice
   carries the put-right promise (no charge within 12 months of the job) and that legal rights still
   apply.
 - The amount asked of the provider is the invoice's outstanding balance. Accepted extra work adds
