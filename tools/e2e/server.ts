@@ -138,7 +138,12 @@ const payments = {
   ...fake,
   async requestPayment(request: Parameters<typeof fake.requestPayment>[0]) {
     const payment = await fake.requestPayment(request);
-    if (request.returnUrl) returns.set(payment.reference, new URL(request.returnUrl).pathname);
+    if (request.returnUrl) {
+      // The whole return address, as a real provider sends the customer back to it: the quote page
+      // reads `?paid=1` to know they have just paid.
+      const to = new URL(request.returnUrl);
+      returns.set(payment.reference, `${to.pathname}${to.search}`);
+    }
     return { ...payment, payUrl: `${origin}/__e2e/pay/${payment.reference}` };
   },
 };

@@ -9,7 +9,7 @@
  * card does not say it lapses with the price.
  */
 import type { QuotePageView } from '@handy-os/contracts';
-import { Clock, Gift } from 'lucide-react';
+import { Check, Clock, Gift } from 'lucide-react';
 import { CategoryIcon } from '../CategoryIcon';
 import { pounds } from '../format';
 
@@ -77,7 +77,7 @@ export function GiftCard({
             >
               {on && (
                 <span className="ex-gift-tick" aria-hidden="true">
-                  ✓
+                  <Check size={13} strokeWidth={3.4} />
                 </span>
               )}
               <span className="ex-gift-tile-icon" aria-hidden="true">

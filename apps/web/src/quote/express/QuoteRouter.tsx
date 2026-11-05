@@ -102,8 +102,11 @@ export function QuoteRouter({
   if (page.isPending) return <ExpressSkeleton />;
   // An error, and every state but an open quote, is the live page's: those were not redesigned.
   const open = view?.state === 'open' && view.quote ? view : null;
+  // The booked screen is for a visit just booked. A customer back from paying the balance of a
+  // finished job comes back to the job, not to "you're booked".
+  const justBooked = view?.state === 'accepted' && (view.visit ?? 'booked') === 'booked';
   const booked =
-    express && bookedShown && view && (view.state === 'accepted' || confirming) ? (
+    express && bookedShown && view && (justBooked || confirming) ? (
       <BookedSheet
         view={view}
         paidFor={paidFor}

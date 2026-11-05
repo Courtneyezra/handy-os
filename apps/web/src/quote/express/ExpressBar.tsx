@@ -12,7 +12,7 @@ import {
   type ServiceOption,
   type ServiceOptionOffer,
 } from '@handy-os/contracts';
-import { ChevronRight, Clock, Gift, Zap } from 'lucide-react';
+import { Check, ChevronRight, Clock, Gift, Zap } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { pounds, SLOT_LABELS } from '../format';
 import { optionPriceWords } from '../ServiceOptions';
@@ -188,7 +188,7 @@ function Panel({
         >
           <Zap size={22} strokeWidth={2.2} aria-hidden="true" />
           <span className="ex-row-name">
-            Priority <span>· {priority.summary.charAt(0).toLowerCase() + priority.summary.slice(1)}</span>
+            Priority <span>· within 48 hours</span>
           </span>
           <span className="ex-row-price">{pounds(priority.totalPence)}</span>
         </button>
@@ -291,7 +291,7 @@ function Panel({
           onClick={() => onChoose(choice.kind === 'relax' ? { kind: 'none' } : { kind: 'relax' })}
         >
           <span className="ex-box" aria-hidden="true">
-            ✓
+            <Check size={14} strokeWidth={3.4} />
           </span>
           <span className="ex-row-name">
             Let us pick <span>· any day, {relax.windowDays} days</span>
@@ -319,7 +319,7 @@ function Panel({
                     aria-label={`${on ? 'Remove' : 'Add'} ${offer.label}`}
                     onClick={() => onToggleOption(offer.option)}
                   >
-                    {on ? 'Added ✓' : '+ Add'}
+                    {on ? 'Added' : '+ Add'}
                   </button>
                 </li>
               );

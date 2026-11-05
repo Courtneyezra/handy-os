@@ -481,7 +481,8 @@
   min-height: 8px;
   font-size: 8px;
   font-weight: 800;
-  letter-spacing: 0.04em;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
   line-height: 1;
   color: var(--ex-green-pale);
@@ -807,10 +808,16 @@
   border: 2px solid color-mix(in srgb, var(--white) 45%, transparent);
   color: transparent;
 }
+.ex-box svg {
+  visibility: hidden;
+}
 .ex-row[aria-pressed='true'] .ex-box {
   background: var(--ex-green);
   border-color: var(--ex-green);
   color: var(--ex-ink);
+}
+.ex-row[aria-pressed='true'] .ex-box svg {
+  visibility: visible;
 }
 .ex-cal {
   border-radius: 18px;

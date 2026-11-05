@@ -73,13 +73,30 @@ receipt, including inheritance and the standard fallback. Presentation changes n
 evidence id, picture fact, customer wording or context reading is sent.
 The page's `proof` holds the business's own words for each kind of proof, from settings only
 (`proof.invoice_records`, `proof.proof_of_work`, and `invoice.dbs` for vetting); an unset kind is
-absent, and it is the same for every customer. The web page does not render either yet
-(`src/quote-presentation.test.ts`).
+absent, and it is the same for every customer. The Express page follows both
+(`src/quote-presentation.test.ts`; the [web guide](../web/README.md#the-customers-quote-page)).
 
 The iPhone lane covers per-line approval end to end (`tools/e2e/iphone.spec.ts`, "customer approves
-two of three lines, picks Flex, holds the date and pays the deposit"), and the old app's first
-impression: loading, the welcome offer, the quote, then the deposit with the gift ("first-time
-customer: loading, the welcome offer, the quote, then the deposit with the gift").
+two of three lines, picks Flex, holds the date and pays the deposit"), and a first-time customer's
+Express flow: the skeleton, the welcome gift already picked, one tap to book, then the deposit with
+the gift ("first-time customer: loading, the welcome gift, one tap to book, then the deposit with
+the gift").
+
+### The Express page's server side
+
+The brief is [docs/handover/quote-express](../../docs/handover/quote-express/README.md). These
+rules are held by `src/quote-express.test.ts`.
+
+| Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                | Where                                                                |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| The page view carries `express.variation`: the variant of each A/B test this link is shown (`QUOTE_PAGE_EXPERIMENTS` in contracts). A test that is not running gives its baseline; a running one splits links evenly by a stable hash of the link, the same on every read. Which tests run is the `quoting.quote_page` setting, written only through `setQuotingSetting`                                                                            | `pageOf`; `quotePageVariation` in quoting; `assignVariant` in domain |
+| A variation is never a price. The quote, its tiers, its days and what a choice comes to are worked out before the variation is read, and are the same under every setting                                                                                                                                                                                                                                                                           | `pageOf` over `pageBody`; "never changes a price"                    |
+| `express.wallet` is on the view only when the payment provider offers a wallet (`PaymentProvider.wallet`): its publishable key, and whether the sheet offers the visit day (`walletVisitDays`, off by default)                                                                                                                                                                                                                                      | `pageOf`                                                             |
+| A checkout with `wallet: true` holds the date and opens the checkout exactly as a card checkout does, then asks the provider for a wallet payment and answers its client secret (`QuoteWalletCheckoutStarted`) in place of a pay page, with `cache-control: no-store`. It charges what the card path charges for the same choice                                                                                                                    | `checkout`                                                           |
+| A wallet checkout is refused before any date is held when the provider has no wallet (`wallet_unavailable`). While one payment is under way, the same choice asked for the other way is `payment_in_progress`; asked for the same way, it is answered with the same payment                                                                                                                                                                         | `checkout`                                                           |
+| The customer's cancel withdraws a wallet payment and frees its date, as it does a card payment. The page says `checkout.wallet` for a wallet payment in progress, which has no pay page to return to                                                                                                                                                                                                                                                | `cancel`, `pageBody`                                                 |
+| `POST /public/v1/quotes/:token/interactions` keeps one page interaction on the event record (`quote_page.interaction`, subject the quote version and no job, so it is never on a job's desk timeline, with the link's variation). The vocabulary is closed (`QuotePageInteraction`), a detail is an id or a closed word, a gift named must be one on offer, and each kind is kept once for a version, so the record cannot grow past the vocabulary | `interaction`; `recordQuotePageInteraction` in quoting               |
+| `paid` is never accepted from the page. The webhook records it, with the amount and whether it was the deposit or all of it, after the payment is settled and in its own transaction: a failure there is reported and loses a reading, never a payment                                                                                                                                                                                              | `paymentWebhook`                                                     |
 
 ### WP5's records
 

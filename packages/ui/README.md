@@ -5,6 +5,11 @@ The front end's tokens and React components. This package implements the design 
 supersede that reference for the handyman surface; their provenance is in
 [the re-skin handoff](../../docs/handoff/handyman-reskin.md).
 
+The customer's quote page keeps the old app's green and yellow, which the reference does not have:
+`tokens.json` and `tokens.css` here add them as `quote-green` (with its light, pale and deep steps),
+`quote-yellow` and `quote-yellow-deep`, each with its use and contrast, and the Express page
+(`apps/web/src/quote/express`) takes every colour from the tokens.
+
 `docs/design-system/` is that package copied unchanged (its README, tokens, `index.html`, and each
 component's README and preview, plus the compiled bundle kept only as reference). The components here
 are written out as source. The compiled `bundle.js` is not a dependency of the app.

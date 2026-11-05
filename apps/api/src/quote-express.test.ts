@@ -103,7 +103,7 @@ async function page(token: string, on = routes): Promise<QuotePageView> {
   expect(response.status).toBe(200);
   return QuotePageView.parse(await response.json());
 }
-const report = (token: string, interaction: QuotePageInteraction | object) =>
+const report = (token: string, interaction: QuotePageInteraction | object | string) =>
   post(path('interaction', token), interaction);
 
 async function quoted(newCustomer = false) {
@@ -114,22 +114,26 @@ async function quoted(newCustomer = false) {
 const configure = (config: QuotePageConfig) =>
   withBusiness(t.db, seeded.first, (scope) => setQuotingSetting(scope, 'quoting.quote_page', config, TEST));
 
-/** The page interactions on the event record for a job, oldest first. */
-const interactions = (jobId: string) =>
+/** The page interactions on the event record for a quote version, oldest first. */
+const interactions = (versionId: string) =>
   withBusiness(t.db, seeded.first, async (scope) =>
     (
       await scope.tx
-        .select({ payload: schema.events.payload, actor: schema.events.actor })
+        .select({ payload: schema.events.payload, actor: schema.events.actor, jobId: schema.events.jobId })
         .from(schema.events)
         .where(
           and(
             eq(schema.events.businessId, scope.businessId),
             eq(schema.events.type, 'quote_page.interaction'),
-            eq(schema.events.jobId, jobId),
+            eq(schema.events.subjectId, versionId),
           ),
         )
         .orderBy(asc(schema.events.seq))
-    ).map((row) => ({ ...(row.payload as Record<string, unknown>), actor: row.actor })),
+    ).map((row) => {
+      // Never on a job's timeline: the event names its quote version and no job.
+      expect(row.jobId).toBeNull();
+      return { ...(row.payload as Record<string, unknown>), actor: row.actor } as Record<string, unknown>;
+    }),
   );
 const openCheckoutOf = (jobId: string) =>
   withBusiness(t.db, seeded.first, (scope) => loadOpenCheckout(scope, jobId));
@@ -310,7 +314,7 @@ describe('a wallet payment', () => {
 
 describe('page interactions', () => {
   it('keeps each kind once for the quote version, with the variation the link is shown', async () => {
-    const { token, jobId } = await quoted();
+    const { token, versionId } = await quoted();
     for (const interaction of [
       { name: 'quote_opened' },
       { name: 'skeleton_ms', ms: 640 },
@@ -331,7 +335,7 @@ describe('page interactions', () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ ok: true });
     }
-    const kept = await interactions(jobId);
+    const kept = await interactions(versionId);
     expect(kept.map(({ actor: _actor, variation: _variation, ...rest }) => rest)).toEqual([
       { name: 'quote_opened' },
       { name: 'skeleton_ms', ms: 640 },
@@ -352,14 +356,14 @@ describe('page interactions', () => {
   });
 
   it('records the variant a running test gave the link', async () => {
-    const { token, jobId } = await quoted();
+    const { token, versionId } = await quoted();
     await configure(ALL_RUNNING);
     await report(token, { name: 'quote_opened' });
-    expect((await interactions(jobId))[0]?.variation).toEqual(quotePageVariation(ALL_RUNNING, token));
+    expect((await interactions(versionId))[0]?.variation).toEqual(quotePageVariation(ALL_RUNNING, token));
   });
 
   it('refuses anything outside the closed vocabulary, and never a customer’s words or an amount', async () => {
-    const { token, jobId } = await quoted();
+    const { token, versionId } = await quoted();
     for (const body of [
       { name: 'made_up' },
       { name: 'paid', amountPence: 100, mode: 'deposit' },
@@ -382,7 +386,7 @@ describe('page interactions', () => {
       ).status,
     ).toBe(415);
     expect((await report('no-such-link', { name: 'quote_opened' })).status).toBe(404);
-    expect(await interactions(jobId)).toEqual([]);
+    expect(await interactions(versionId)).toEqual([]);
   });
 
   it('keeps a gift only when it is one on offer to this customer', async () => {
@@ -397,7 +401,7 @@ describe('page interactions', () => {
     expect((await report(fresh.token, { name: 'gift_changed', id: picked })).status).toBe(200);
     expect((await report(fresh.token, { name: 'gift_shown' })).status).toBe(200);
     expect((await report(fresh.token, { name: 'gift_removed' })).status).toBe(200);
-    expect((await interactions(fresh.jobId)).map(({ name, giftId }) => ({ name, giftId }))).toEqual([
+    expect((await interactions(fresh.versionId)).map(({ name, giftId }) => ({ name, giftId }))).toEqual([
       { name: 'gift_changed', giftId: picked },
       { name: 'gift_shown', giftId: undefined },
       { name: 'gift_removed', giftId: undefined },
@@ -405,7 +409,7 @@ describe('page interactions', () => {
   });
 
   it('records `paid` itself when the money lands, with the amount and the mode, once', async () => {
-    const { token, jobId } = await quoted();
+    const { token, jobId, versionId } = await quoted();
     const started = QuoteWalletCheckoutStarted.parse(
       await (await post(path('checkout', token), { ...DEPOSIT, wallet: true })).json(),
     );
@@ -414,7 +418,7 @@ describe('page interactions', () => {
     expect((await webhook(reference)).status).toBe(200);
     expect((await webhook(reference)).status).toBe(200);
     expect(errors).toEqual([]);
-    expect(await interactions(jobId)).toEqual([
+    expect(await interactions(versionId)).toEqual([
       {
         name: 'paid',
         variation: QUOTE_PAGE_BASELINE,
@@ -426,14 +430,14 @@ describe('page interactions', () => {
   });
 
   it('records a card payment in full the same way', async () => {
-    const { token, jobId } = await quoted();
+    const { token, versionId } = await quoted();
     const started = QuoteCheckoutStarted.parse(
       await (await post(path('checkout', token), { ...DEPOSIT, paymentOption: 'pay_in_full' })).json(),
     );
     const reference = started.payUrl.split('/').at(-1)!;
     payments.settlePayment(reference, NOW);
     expect((await webhook(reference)).status).toBe(200);
-    expect(await interactions(jobId)).toMatchObject([
+    expect(await interactions(versionId)).toMatchObject([
       { name: 'paid', amountPence: started.amountPence, mode: 'full' },
     ]);
   });

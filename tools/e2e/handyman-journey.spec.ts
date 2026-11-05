@@ -100,21 +100,28 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   expect(sent.token).toBeTruthy();
   expect(sent.linkSent).toBe(true);
   await her.goto(`/quote/${sent.token}`);
-  await expect(her.getByRole('radio', { name: /Flex/ })).toBeVisible();
+  const herBar = her.getByRole('region', { name: 'Book and pay' });
+  await expect(herBar).toBeVisible();
   const refresh = await (await request.post('/__e2e/journey/refresh-flex')).json();
   expect(refresh, JSON.stringify({ refresh, queued: (await journeyState()).queued })).toMatchObject({
     refreshed: 1,
   });
 
-  // The open page reads the fresh days as soon as they are there. She offers one on Flex and pays the
-  // deposit, which holds the route's pick.
-  await expect(her.getByRole('radio', { name: /Flex/ })).toHaveAttribute('aria-checked', 'true');
-  const flexDays = her.getByRole('list', { name: 'Dates that suit you' }).getByRole('button');
-  await expect(flexDays.first()).toBeVisible();
-  await flexDays.first().tap();
+  // The open page reads the fresh days as soon as they are there, and the nearest nearby one becomes
+  // her day, since she has not chosen another. She books it and pays the deposit, which holds the
+  // route's pick.
+  const strip = her.getByRole('list', { name: 'Pick a day' });
+  await expect(strip.locator('button[data-nearby="true"][aria-pressed="true"]')).toHaveCount(1);
   await shot(her, info, 'journey-06-customer-flex');
-  await her.getByRole('button', { name: /Hold my dates · pay £\d+ deposit/ }).tap();
+  await herBar.getByRole('button', { name: /^Book/ }).tap();
+  await her
+    .getByRole('dialog', { name: 'Review and pay' })
+    .getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ })
+    .tap();
   await her.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const herBooked = her.getByRole('dialog', { name: /^You’re booked/ });
+  await expect(herBooked).toBeVisible();
+  await herBooked.getByRole('button', { name: 'See my booking' }).tap();
   await expect(her.getByRole('region', { name: 'Your booking' })).toBeVisible();
   await shot(her, info, 'journey-07-customer-booked');
 
@@ -161,7 +168,9 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await her.getByRole('button', { name: 'Pay with fake provider' }).tap();
   // Paid, she comes back to her own quote page, as from the deposit.
   // The fake provider's form returns to the path it was given.
-  await expect(her).toHaveURL(new RegExp(`/quote/${sent.token}$`));
+  await expect(her).toHaveURL(new RegExp(`/quote/${sent.token}\\?paid=1$`));
+  // Back from the balance she sees the job, not the booked screen again.
+  await expect(her.getByRole('dialog')).toHaveCount(0);
   await expect(her.getByText('Nothing left to pay.')).toBeVisible();
   await shot(her, info, 'journey-12-balance-paid');
 

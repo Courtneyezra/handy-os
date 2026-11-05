@@ -1703,7 +1703,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             scope,
             {
               versionId: paid.versionId,
-              jobId: paid.jobId,
               name: 'paid',
               detail: { amountPence: event.amountPence, mode: paid.mode },
               variation,
@@ -1761,7 +1760,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         scope,
         {
           versionId: version.id,
-          jobId: standing.jobId,
           name: reported.name,
           detail: quotePageInteractionDetail(reported),
           variation,

@@ -315,7 +315,7 @@ describe('the sticky bar and Change', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Change' }));
     await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Remove Photo report' })).toHaveTextContent('Added ✓'),
+      expect(screen.getByRole('button', { name: 'Remove Photo report' })).toHaveTextContent('Added'),
     );
     const priced = priceOf(NO_GIFT, { tier: 'flex', declined: [], options: ['photo_report'] });
     await waitFor(() => expect(today()).toBe(pounds(priced.deposit.duePence)));
@@ -728,6 +728,13 @@ describe('booked', () => {
     await user.click(within(booked).getByRole('button', { name: 'See my booking' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('region', { name: "You're booked" })).toBeInTheDocument();
+  });
+
+  it('does not say "booked" again to a customer back from paying the balance of a finished job', async () => {
+    const { api } = show(expressView({ ...ACCEPTED, visit: 'done' }), { returned: true });
+    await waitFor(() => expect(document.querySelector('.ex-skeleton')).toBeNull());
+    await waitFor(() => expect(api.interactions).toContainEqual({ name: 'quote_opened' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows a paid quote without the booked screen on a later visit', async () => {

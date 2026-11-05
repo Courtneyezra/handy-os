@@ -45,12 +45,14 @@ export async function quotePageVariationFor(scope: BusinessScope, linkToken: str
  * Keep one page interaction. Each kind is kept once for a quote version (its first time), so the
  * record cannot grow past the closed vocabulary however often the page reports. Answers whether
  * this call was the one that recorded it.
+ *
+ * The event names its quote version and no job: the desk's timeline of a job is what happened to
+ * the job, and a customer's taps are not that. A reading joins version to job through the quote.
  */
 export async function recordQuotePageInteraction(
   scope: BusinessScope,
   input: {
     versionId: string;
-    jobId: string;
     name: QuotePageInteractionName;
     detail: QuotePageInteractionDetail;
     variation: QuotePageVariation;
@@ -66,7 +68,6 @@ export async function recordQuotePageInteraction(
       payload: { name: input.name, variation: input.variation, ...input.detail },
       idempotencyKey: `quote_page.interaction:${input.versionId}:${quotePageInteractionKey(input.name, input.detail)}`,
       occurredAt: now,
-      jobId: input.jobId,
     });
     return { recorded: true };
   } catch (error) {

@@ -177,18 +177,17 @@ export function useExpressChoice({
   const dates = repriced && choicePrice.data?.dates ? choicePrice.data.dates : view.dates;
   const liveTier = tierId ? tierNamed(tiers, tierId) : null;
 
-  // A choice the diary no longer offers is no choice; one the page made is made again.
+  // A choice the diary no longer offers is no choice. Until the customer chooses for themselves the
+  // page keeps its own default current: fresh nearby days, or a gift's extra time, can move it.
   useEffect(() => {
     if (settling) return;
-    const valid = validChoice(choice, tiers, dates);
-    if (valid !== choice) {
-      setChoice(valid.kind === 'none' && !touched.current && presetDay ? defaultChoice(tiers, dates) : valid);
+    if (!touched.current && presetDay) {
+      const standing = defaultChoice(tiers, dates);
+      if (JSON.stringify(standing) !== JSON.stringify(choice)) setChoice(standing);
       return;
     }
-    if (choice.kind === 'none' && !touched.current && presetDay) {
-      const again = defaultChoice(tiers, dates);
-      if (again.kind !== 'none') setChoice(again);
-    }
+    const valid = validChoice(choice, tiers, dates);
+    if (valid !== choice) setChoice(valid);
   }, [choice, tiers, dates, settling, presetDay]);
 
   // Pick a Day's route band for the day picked: a day that adds to the price is the API's to total.

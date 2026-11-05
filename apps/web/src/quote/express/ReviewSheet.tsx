@@ -7,7 +7,7 @@
  * the rows, the total and what is due today are the API's for the choice.
  */
 import type { QuotePageView } from '@handy-os/contracts';
-import { ChevronRight, Gift, Lock, ShieldCheck, Tag, X } from 'lucide-react';
+import { ArrowDown, Check, ChevronRight, Gift, Lock, ShieldCheck, Tag, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { pounds } from '../format';
 import { choiceLong, dateOf, weekdayOf, type Quote, type VisitChoice } from './choice';
@@ -111,7 +111,7 @@ export function ReviewSheet({
               {jobs.map((line) => (
                 <li key={line.key}>
                   <span className="ex-tickbox" aria-hidden="true">
-                    ✓
+                    <Check size={13} strokeWidth={3.4} />
                   </span>
                   {line.description}
                 </li>
@@ -142,7 +142,8 @@ export function ReviewSheet({
             </div>
             {state.savingPence > 0 && (
               <span className="ex-saving">
-                <span aria-hidden="true">↓</span>You’re saving {pounds(state.savingPence)} on this visit
+                <ArrowDown size={14} strokeWidth={2.6} aria-hidden="true" />
+                You’re saving {pounds(state.savingPence)} on this visit
               </span>
             )}
             <details className="ex-why">
