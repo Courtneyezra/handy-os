@@ -28,6 +28,35 @@ non-working days and today’s halves past their booking cut-offs are excluded. 
 not count as work, and handymen with no working capacity in the fortnight are left out of the average.
 See `day.ts` `forwardUtilisation` and the fully booked working-day cases in `day.test.ts`.
 
+## Moving a booked job
+
+Ben moves a job the customer has already booked from the job page (`POST /v1/desk/jobs/:jobId/move`,
+`job-move.ts` `moveBookedJob`). The rule is the captain's (Handy Street round 2), and it has two ways.
+
+**To another handyman, the same day** (`offers.ts` `moveJobToAnotherHandyman`). The handyman who
+holds the job is released at once (`released_reason` `moved`), and his pay for it with him:
+`assignment.pay_released` records the reason (`desk`, or `handyman_notice` when he gave notice) and a
+penalty of nothing. The job then goes round the others through the offer chain as it stands, for the
+version the customer accepted, so each sees fixed pay to accept or decline. A booked job keeps its
+day: `advance` asks only a handyman whose diary can take the booked place exactly as it stands
+(`@handy-os/scheduling` `bookingFits`), never the one who holds it, and whoever takes it, by
+accepting or by Ben placing it, is given the booking as it is (`transferBooking`). Nobody to ask, a
+decline with nobody after it, or three offers that ran out, and it is on Ben's queue as the existing
+`unassigned` exception. The released handyman is not messaged; Ben tells him. The tasks a booking
+makes name no skill, so `jobNeeds` reads a booked job's skills from its quote.
+
+**To another day** (`job-move.ts` `askCustomerForAnotherDay`). The customer must agree, so only the
+asking is recorded (`booking.move_requested`) and they are sent the link to their quote page's date
+picker. The booking, its handyman, its price and its deposit stand until they pick; while the move is
+open the picker charges no fee, however close the visit. It is refused for a booking not paid through
+its checkout (its page has no picker) and while the job is being passed to another handyman.
+
+Neither way writes a price, an invoice or a payment: the price lock and the deposit carry over
+because nothing touches them. Every step is an event on the job: `booking.move_requested`,
+`assignment.released`, `assignment.pay_released`, `offer.made`, `offer.responded`, `assignment.made`,
+`booking.handyman_changed`, `task.assignee_changed`, `booking.moved`, `booking.move_closed`. Proved by
+`apps/api/src/job-move.test.ts`.
+
 ## The seams other work packages fill
 
 - **Route density (WP5).** The matcher's and the offer pack's drive between jobs is the

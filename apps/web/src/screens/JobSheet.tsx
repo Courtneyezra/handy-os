@@ -32,6 +32,7 @@ import { JobFacts } from './JobFacts';
 import { RefundReasonPicker } from './PayoutReversal';
 import { DeskJobMoney, JobPay } from './JobMoney';
 import { MarkScoped } from './MarkScoped';
+import { MoveJob } from './MoveJob';
 import { CustomerContextBadge } from './CustomerContextBadge';
 import { ScopeChecks } from './ScopeChecks';
 import { ThreadControl } from './ThreadControl';
@@ -214,7 +215,7 @@ export function JobSheet({
       </div>
     );
 
-  const { job, viewer, scope, tasks, materials, photos, visit, lead, offers, timeline } = sheet.data;
+  const { job, viewer, scope, tasks, materials, photos, visit, lead, booking, offers, timeline } = sheet.data;
   return (
     <div className="hs-stack">
       {back}
@@ -350,6 +351,15 @@ export function JobSheet({
                 <CustomerContextBadge key={`context-${job.jobId}`} jobId={job.jobId} />
               </Card>
             </Section>
+          )}
+          {canDecide && booking && (
+            <MoveJob
+              key={`move-${job.jobId}`}
+              jobId={job.jobId}
+              booking={booking}
+              handymanName={lead?.name ?? null}
+              now={now}
+            />
           )}
           <ForBen jobId={job.jobId} />
           {['done', 'closed'].includes(job.stage) && <DeskJobMoney jobId={jobId} />}

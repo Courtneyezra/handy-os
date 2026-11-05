@@ -23,6 +23,9 @@ import {
   ESCALATION_REASONS,
   ENVELOPE_BREACH_KINDS,
   ENVELOPE_CHECKS,
+  BOOKING_MOVE_KINDS,
+  BOOKING_MOVE_OUTCOMES,
+  BOOKING_MOVE_REASONS,
   BOOKING_RELEASE_REASONS,
   CHECKOUT_STATUSES,
   DIARY_SLOTS,
@@ -378,6 +381,12 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ reason: z.enum(ESCALATION_REASONS) }),
   },
   'task.created': { subject: 'tasks', version: 1, payload: z.strictObject({ jobId: id }) },
+  /** A booked job passed to another handyman, and this task of it with the job. */
+  'task.assignee_changed': {
+    subject: 'tasks',
+    version: 1,
+    payload: z.strictObject({ jobId: id, fromPartyId: id, toPartyId: id }),
+  },
   'task.dependency_added': {
     subject: 'task_dependencies',
     version: 1,
@@ -408,6 +417,19 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ jobId: id, contractorPartyId: id, role: z.enum(ASSIGNMENT_ROLES) }),
   },
   'assignment.released': { subject: 'assignments', version: 1, payload: none },
+  /**
+   * A handyman taken off a booked job the desk is moving is owed nothing for it and charged nothing:
+   * his pay for the job is released with no penalty, whether the business moved it or he gave notice.
+   */
+  'assignment.pay_released': {
+    subject: 'assignments',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      reason: z.enum(BOOKING_MOVE_REASONS),
+      penaltyPence: z.literal(0),
+    }),
+  },
   /**
    * The customer was not told the handyman's name for this assignment, and why: he has no first name
    * on record, or his personal data was erased. Nothing stands in for a name (ruling 276).
@@ -1522,6 +1544,41 @@ export const EVENT_REGISTRY = {
     subject: 'bookings',
     version: 1,
     payload: z.strictObject({ reason: z.enum(BOOKING_RELEASE_REASONS) }),
+  },
+  /**
+   * The desk asked to move a booked job: to another handyman on the same day, or to another day.
+   * `contractorPartyId` is the handyman who held it when it was asked. Nothing about the booking's
+   * day, price or deposit changes with this event.
+   */
+  'booking.move_requested': {
+    subject: 'bookings',
+    version: 1,
+    payload: z.strictObject({
+      kind: z.enum(BOOKING_MOVE_KINDS),
+      reason: z.enum(BOOKING_MOVE_REASONS),
+      contractorPartyId: id,
+    }),
+  },
+  /** The booked place passed to another handyman: the same day, the same part of it. */
+  'booking.handyman_changed': {
+    subject: 'bookings',
+    version: 1,
+    payload: z.strictObject({
+      fromContractorPartyId: id,
+      toContractorPartyId: id,
+      day,
+      slot: z.enum(DIARY_SLOTS),
+    }),
+  },
+  /** A move the desk asked for is finished. The business moved it, so the fee is nothing. */
+  'booking.move_closed': {
+    subject: 'bookings',
+    version: 1,
+    payload: z.strictObject({
+      kind: z.enum(BOOKING_MOVE_KINDS),
+      outcome: z.enum(BOOKING_MOVE_OUTCOMES),
+      feePence: z.literal(0),
+    }),
   },
   /** Extra work found on site. `standing` is proposed for the customer, or held for the operator. */
   'extra.work_proposed': {

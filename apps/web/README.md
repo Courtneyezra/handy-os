@@ -226,6 +226,11 @@ tracker and the web form:
   escalation card, and the job page, offer **Mark scoped** while the job is an enquiry or being scoped.
   Ben confirms first; see [the gate](../../packages/desk/README.md) for what the mark does.
   `MarkScoped.test.tsx` and the iPhone journey cover both controls.
+  The job page of a booked job has **Move this job** (`MoveJob.tsx`, a component that needs only the
+  job's id and its booking, so another card can carry it): Ben says why, chooses another handyman on
+  the same day or another day, reads what will happen and confirms. See
+  [moving a booked job](../../packages/orchestration/README.md#moving-a-booked-job) for the rule;
+  `MoveJob.test.tsx` covers the control.
   Refunds require a reason selection. Paid payouts can be reversed from job money or an anomaly
   card, also with a reason; [the money guide](../../packages/money/README.md#the-rules)
   owns the accounting effect and separate bank recovery requirement.

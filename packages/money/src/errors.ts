@@ -72,7 +72,7 @@ export class PayoutNotDueError extends MoneyRuleError {
 
 export class NotAssignedError extends MoneyRuleError {
   constructor(jobId: string, partyId: string) {
-    super(`party ${partyId} was never assigned to job ${jobId}`);
+    super(`party ${partyId} was never assigned to job ${jobId}, or has been released from it`);
   }
 }
 

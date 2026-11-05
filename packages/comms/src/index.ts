@@ -150,9 +150,11 @@ export {
 export {
   HANDYMAN_ASSIGNED_TEMPLATE,
   handymanAssignedWords,
+  handymanChangedWords,
   notifyCustomerOfHandyman,
   type HandymanAssignedResult,
 } from './handyman-assigned-notice';
+export { dayMoveWords, sendDayMoveLink, type DayMoveLink } from './day-move-notice';
 export {
   handymanInvitationWords,
   sendHandymanInvitation,

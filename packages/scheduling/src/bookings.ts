@@ -10,7 +10,15 @@
  * and the place is anyone's. Paying after that still books the day if nobody has taken it.
  */
 import { randomUUID } from 'node:crypto';
-import { DIARY_SLOTS, isUuid, type Actor, type BookingReleaseReason } from '@handy-os/contracts';
+import {
+  DIARY_SLOTS,
+  isUuid,
+  type Actor,
+  type BookingMoveKind,
+  type BookingMoveOutcome,
+  type BookingMoveReason,
+  type BookingReleaseReason,
+} from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
 import { and, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
@@ -19,7 +27,7 @@ import { capacityOverDays, takenMinutes } from './resolver';
 import { dayHalves, SLOT_CAPACITY_MIN, SLOT_TIMES, type DayWindow, type SlotType } from './slot-times';
 import { isDay, ukInstant, weekdayOf } from './uk-time';
 
-const { bookings, tasks } = schema;
+const { bookings, events, tasks } = schema;
 
 /** UK slot start as an instant, including summer time. Slot starts never land in a DST gap. */
 export function bookedStart(day: string, slot: SlotType, window?: DayWindow): Date {
@@ -346,6 +354,230 @@ export async function lockedBooking(scope: BusinessScope, bookingId: string): Pr
     : [];
   if (!row) throw new BookingNotFoundError(bookingId);
   return row;
+}
+
+// ---------------------------------------------------------------- a move the desk asks for
+
+/** A move the desk has asked for on a confirmed booking, while it is still open. */
+export interface BookingMove {
+  kind: BookingMoveKind;
+  reason: BookingMoveReason;
+  requestedAt: Date;
+  requestedBy: Actor;
+}
+
+/**
+ * How many times something has already happened to a booking: the next one's place in the record,
+ * so an event's key is the same when the same step is retried and different for the step after it.
+ */
+async function recordedTimes(
+  scope: BusinessScope,
+  bookingId: string,
+  type: 'booking.move_requested' | 'booking.move_closed' | 'booking.handyman_changed',
+): Promise<number> {
+  const [row] = await scope.tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(events)
+    .where(
+      and(eq(events.businessId, scope.businessId), eq(events.subjectId, bookingId), eq(events.type, type)),
+    );
+  return row?.n ?? 0;
+}
+
+/** The move open on a booking, or null. */
+export function openMoveOf(
+  booking: Pick<BookingRow, 'moveKind' | 'moveReason' | 'moveRequestedAt' | 'moveRequestedBy'>,
+): BookingMove | null {
+  if (!booking.moveKind || !booking.moveReason || !booking.moveRequestedAt || !booking.moveRequestedBy)
+    return null;
+  return {
+    kind: booking.moveKind,
+    reason: booking.moveReason,
+    requestedAt: booking.moveRequestedAt,
+    requestedBy: booking.moveRequestedBy as Actor,
+  };
+}
+
+/**
+ * Record that the desk has asked to move a confirmed booking. The booking itself stands exactly as it
+ * was: its handyman, its day, its price and its deposit change only when the new handyman takes it
+ * (`transferBooking`) or the customer picks the new day (`confirmDateChange`). Asked again, the open
+ * move is replaced by this one. The caller holds the diary's lock and the booking's row.
+ */
+export async function requestBookingMove(
+  scope: BusinessScope,
+  input: { booking: BookingRow; kind: BookingMoveKind; reason: BookingMoveReason; by: Actor },
+  now: Date = new Date(),
+): Promise<BookingMove & { round: number }> {
+  const { booking, kind, reason, by } = input;
+  if (booking.status !== 'confirmed' || booking.changeOfBookingId)
+    throw new BookingNotConfirmedError(booking.id);
+  // Which asking this is, counted on the record: the first is 1.
+  const round = (await recordedTimes(scope, booking.id, 'booking.move_requested')) + 1;
+  await scope.tx
+    .update(bookings)
+    .set({ moveKind: kind, moveReason: reason, moveRequestedAt: now, moveRequestedBy: by })
+    .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
+  await appendEvent(scope, {
+    type: 'booking.move_requested',
+    actor: by,
+    subjectId: booking.id,
+    payload: { kind, reason, contractorPartyId: booking.contractorPartyId },
+    idempotencyKey: `booking.move_requested:${booking.id}:${round}`,
+    occurredAt: now,
+    jobId: booking.jobId,
+    partyId: booking.contractorPartyId,
+  });
+  return { kind, reason, requestedAt: now, requestedBy: by, round };
+}
+
+/**
+ * End the move open on a booking: the row's move is cleared and the event says how it ended. The
+ * business asked for the move, so its fee is nothing. A booking with no move open is left alone.
+ */
+export async function closeBookingMove(
+  scope: BusinessScope,
+  input: { booking: BookingRow; outcome: BookingMoveOutcome; by: Actor },
+  now: Date = new Date(),
+): Promise<boolean> {
+  const move = openMoveOf(input.booking);
+  if (!move) return false;
+  await scope.tx
+    .update(bookings)
+    .set({ moveKind: null, moveReason: null, moveRequestedAt: null, moveRequestedBy: null })
+    .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, input.booking.id)));
+  await appendEvent(scope, {
+    type: 'booking.move_closed',
+    actor: input.by,
+    subjectId: input.booking.id,
+    payload: { kind: move.kind, outcome: input.outcome, feePence: 0 },
+    idempotencyKey: `booking.move_closed:${input.booking.id}:${await recordedTimes(scope, input.booking.id, 'booking.move_closed')}`,
+    occurredAt: now,
+    jobId: input.booking.jobId,
+    partyId: input.booking.contractorPartyId,
+  });
+  return true;
+}
+
+/**
+ * Whether another handyman's diary can take a booked place exactly as it stands: the same days, the
+ * same part of the day. Read through the one resolver. Answers when his visit would start, by his own
+ * hours, or null when his diary cannot take it.
+ */
+export async function bookingFits(
+  scope: BusinessScope,
+  booking: Pick<BookingRow, 'id' | 'days' | 'firstDay' | 'slot' | 'minutes'>,
+  contractorPartyId: string,
+  now: Date = new Date(),
+): Promise<{ startsAt: Date } | null> {
+  const capacities = await capacityOverDays(
+    scope,
+    {
+      contractorPartyId,
+      from: booking.firstDay,
+      days: daysNeeded(booking.minutes) + MULTI_DAY_SLACK_DAYS,
+      ignoreBookingId: booking.id,
+    },
+    now,
+  );
+  const days = daysFor(capacities, booking.slot, booking.minutes);
+  if (!days || days.join() !== booking.days.join()) return null;
+  return { startsAt: bookedStart(booking.firstDay, booking.slot, capacities[0]?.window) };
+}
+
+/**
+ * Pass a confirmed booking to another handyman: the same job, the same days, the same part of the
+ * day. Refused (`SlotUnavailableError`) when his diary cannot take it there. A slot the customer was
+ * holding as a change of date in the first handyman's diary is given up, and a move the desk had
+ * open on the booking ends here. A booking already his is left alone.
+ */
+export async function transferBooking(
+  scope: BusinessScope,
+  input: { bookingId: string; toContractorPartyId: string; by: Actor },
+  now: Date = new Date(),
+): Promise<{ transferred: boolean; fromContractorPartyId: string }> {
+  if (!isUuid(input.toContractorPartyId)) throw new TypeError('a booking passes to a handyman: a uuid');
+  const [found] = isUuid(input.bookingId)
+    ? await scope.tx
+        .select({ contractorPartyId: bookings.contractorPartyId })
+        .from(bookings)
+        .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, input.bookingId)))
+    : [];
+  if (!found) throw new BookingNotFoundError(input.bookingId);
+  // Both diaries, always in the same order, so two transfers cannot wait on each other.
+  for (const partyId of [...new Set([found.contractorPartyId, input.toContractorPartyId])].sort())
+    await lockDiary(scope, partyId);
+  const booking = await lockedBooking(scope, input.bookingId);
+  if (booking.status !== 'confirmed' || booking.changeOfBookingId)
+    throw new BookingNotConfirmedError(booking.id);
+  const from = booking.contractorPartyId;
+  if (from === input.toContractorPartyId) return { transferred: false, fromContractorPartyId: from };
+  const fit = await bookingFits(scope, booking, input.toContractorPartyId, now);
+  if (!fit) throw new SlotUnavailableError(booking.firstDay, booking.slot);
+  const [held] = await scope.tx
+    .select()
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.changeOfBookingId, booking.id),
+        eq(bookings.status, 'held'),
+      ),
+    );
+  if (held) await release(scope, held, 'replaced', input.by, now);
+  await scope.tx
+    .update(bookings)
+    .set({ contractorPartyId: input.toContractorPartyId, startsAt: fit.startsAt })
+    .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
+  await appendEvent(scope, {
+    type: 'booking.handyman_changed',
+    actor: input.by,
+    subjectId: booking.id,
+    payload: {
+      fromContractorPartyId: from,
+      toContractorPartyId: input.toContractorPartyId,
+      day: booking.firstDay,
+      slot: booking.slot,
+    },
+    idempotencyKey: `booking.handyman_changed:${booking.id}:${await recordedTimes(scope, booking.id, 'booking.handyman_changed')}`,
+    occurredAt: now,
+    jobId: booking.jobId,
+    partyId: input.toContractorPartyId,
+  });
+  // The job's work goes with its place: the tasks the first handyman was to do are the new one's.
+  const passed = await scope.tx
+    .update(tasks)
+    .set({ assigneePartyId: input.toContractorPartyId })
+    .where(
+      and(
+        eq(tasks.businessId, scope.businessId),
+        eq(tasks.jobId, booking.jobId),
+        eq(tasks.assigneePartyId, from),
+      ),
+    )
+    .returning({ id: tasks.id });
+  const handover = await recordedTimes(scope, booking.id, 'booking.handyman_changed');
+  for (const task of passed)
+    await appendEvent(scope, {
+      type: 'task.assignee_changed',
+      actor: input.by,
+      subjectId: task.id,
+      payload: { jobId: booking.jobId, fromPartyId: from, toPartyId: input.toContractorPartyId },
+      idempotencyKey: `task.assignee_changed:${task.id}:${handover}`,
+      occurredAt: now,
+      jobId: booking.jobId,
+      partyId: input.toContractorPartyId,
+    });
+  await closeBookingMove(
+    scope,
+    {
+      booking: { ...booking, contractorPartyId: input.toContractorPartyId },
+      outcome: 'handyman_changed',
+      by: input.by,
+    },
+    now,
+  );
+  return { transferred: true, fromContractorPartyId: from };
 }
 
 /**

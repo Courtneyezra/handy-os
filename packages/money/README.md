@@ -103,6 +103,12 @@ number on it records the verification, so the two never disagree. Proved by
 `payout-run.test.ts` ("no payout without a verification record") and the V1 journey
 `weekly-payout-run-reconciles-to-ledger`.
 
+**A handyman released from a job is paid nothing for it.** Pay is worked for the handyman who holds
+the job at payout approval; `approvePayout` refuses one who never held it or was taken off it
+(`NotAssignedError`). So when the desk moves a booked job to another handyman, the first one's pay
+for it is released with the assignment, and no entry is posted: no penalty, whether the business
+moved it or he gave notice. Proved by `apps/api/src/job-move.test.ts`.
+
 **Labour and materials are separated per line** before anything is withheld: `payoutLines` splits
 the accepted lines, so a labour figure never carries materials inside it. Proved by
 `payout-lines.test.ts`.

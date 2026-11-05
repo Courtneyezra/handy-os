@@ -127,6 +127,16 @@ name on record, or whose personal data was erased, is never stood in for: the sk
 `assignment.customer_notice_skipped`. Proved by `apps/worker/src/handyman-assigned-notice.test.ts`
 and the V1 journey `accepted-offer-contact-and-review`.
 
+When the desk moved a booked job to him (the handyman before him was released as `moved`), the same
+notice says instead "Your handyman is now Dave." The day and the price are unchanged, so nothing else
+is said. That sentence has no approved template, and none is proposed: once her window has shut it is
+not sent as anything else, and a `message_unsent` card (`handyman_changed_window_shut`) tells Ben to
+ring her. When the desk asks her to choose another day, `sendDayMoveLink` (`src/day-move-notice.ts`)
+sends one WhatsApp message through the gate with the link to her quote page's date picker, saying her
+price and deposit stay the same and there is no fee. It too has no approved template: with her window
+shut, or on any refusal other than her own stop, nothing is sent and the card
+(`day_move_link_<refusal>`) is Ben's. Proved by `apps/api/src/job-move.test.ts`.
+
 Job-specific thread writes and call facts select the recorded job or bridge's case, even when a newer
 case is open for the same person. Proved by `src/multiple-case-records.test.ts`. Unsuccessful holding
 replies reach Ben as `inbound_holding_failed` (`src/sms-policy.test.ts`).

@@ -8,6 +8,12 @@
  * it goes as free text; once the window has shut it goes as the proposed utility template
  * `handyman_assigned_v1`, which sends only once it is approved and configured.
  *
+ * A BOOKED JOB THE DESK MOVED. When the handyman before him was taken off a booked job by the desk
+ * (released as `moved`), she is told plainly that her handyman has changed: "Your handyman is now
+ * {name}." The day and the price are the same, so nothing else is said. That sentence has no approved
+ * template, so once her window has shut it is not sent as anything else: it is held for Ben
+ * (`handyman_changed_window_shut`), who tells her himself.
+ *
  *   Nothing is sent     the assignment was released or the job has ended; Ben has taken her over
  *                       (he is speaking for us); she has opted out; she has no phone number. The
  *                       gate records its own refusals.
@@ -28,7 +34,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { firstNameOf, raiseMessageUnsent } from '@handy-os/desk';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { sendMessage, type GateDeps, type SendResult } from './gate';
 import { customerInputSequence } from './inbound-currentness';
 import { ENDED_JOB_STAGES } from './live-jobs';
@@ -38,6 +44,9 @@ export const HANDYMAN_ASSIGNED_TEMPLATE = 'handyman_assigned_v1';
 /** The words, with his first name in them. The template's copy is the same sentence. */
 export const handymanAssignedWords = (firstName: string): string =>
   `Good news, ${firstName}'s taking your job and will be in touch shortly.`;
+
+/** The words when the desk moved her booked job to him: the captain's own, with his first name. */
+export const handymanChangedWords = (firstName: string): string => `Your handyman is now ${firstName}.`;
 
 const NOTIFIER = systemActor('notification');
 
@@ -70,7 +79,21 @@ async function standingAssignment(scope: BusinessScope, assignmentId: string) {
     .innerJoin(jobs, and(eq(jobs.businessId, assignments.businessId), eq(jobs.id, assignments.jobId)))
     .where(and(eq(assignments.businessId, scope.businessId), eq(assignments.id, assignmentId)));
   if (!row || row.role !== 'lead' || row.releasedAt || ENDED.includes(row.stage)) return null;
-  return row;
+  // The desk took another handyman off this booked job before him: she is hearing of a change.
+  const [moved] = await scope.tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, row.jobId),
+        eq(assignments.role, 'lead'),
+        eq(assignments.releasedReason, 'moved'),
+        ne(assignments.id, assignmentId),
+      ),
+    )
+    .limit(1);
+  return { ...row, changed: !!moved };
 }
 
 class AssignmentNoLongerStandsError extends Error {
@@ -90,7 +113,14 @@ export async function notifyCustomerOfHandyman(
   const key = `customer.handyman_assigned:${assignmentId}`;
   type Prepared =
     | { skip: 'not_current' | 'no_first_name' | 'handyman_erased' }
-    | { jobId: string; customerPartyId: string; firstName: string; preparedThrough: number };
+    | {
+        jobId: string;
+        customerPartyId: string;
+        firstName: string;
+        preparedThrough: number;
+        /** The desk moved her booked job to him: she is told her handyman has changed. */
+        changed: boolean;
+      };
   const prepared = await withBusiness(db, context, async (scope): Promise<Prepared> => {
     const standing = await standingAssignment(scope, assignmentId);
     if (!standing) return { skip: 'not_current' };
@@ -118,6 +148,7 @@ export async function notifyCustomerOfHandyman(
       customerPartyId: standing.customerPartyId,
       firstName,
       preparedThrough: await customerInputSequence(scope, standing.customerPartyId),
+      changed: standing.changed,
     };
   });
   if ('skip' in prepared) return { outcome: 'skipped', reason: prepared.skip };
@@ -127,7 +158,7 @@ export async function notifyCustomerOfHandyman(
       raiseMessageUnsent(scope, {
         jobId: prepared.jobId,
         key,
-        refusal: `handyman_assigned_${refusal}`,
+        refusal: `${prepared.changed ? 'handyman_changed' : 'handyman_assigned'}_${refusal}`,
         by: NOTIFIER,
         ...(deps.now ? { at: deps.now() } : {}),
       }),
@@ -151,13 +182,16 @@ export async function notifyCustomerOfHandyman(
     approver: NOTIFIER,
     toPartyId: prepared.customerPartyId,
     channel: 'whatsapp' as const,
-    body: handymanAssignedWords(prepared.firstName),
+    body: prepared.changed
+      ? handymanChangedWords(prepared.firstName)
+      : handymanAssignedWords(prepared.firstName),
     jobId: prepared.jobId,
   };
   let result: SendResult;
   try {
     result = await sendMessage(db, context, { ...message, idempotencyKey: key }, gate);
-    if (result.outcome === 'refused' && result.reason === 'window_shut')
+    // The change of handyman has no approved template: nothing stands in for it.
+    if (result.outcome === 'refused' && result.reason === 'window_shut' && !prepared.changed)
       result = await sendMessage(
         db,
         context,
@@ -175,6 +209,11 @@ export async function notifyCustomerOfHandyman(
   // The window is shut and the template not yet approved in Twilio: nothing can go, and that is
   // no card for Ben on each assignment (firstmate's call, 26 Oct 2026): a quiet decision, with the
   // template shown as awaiting approval on the ops console.
+  // Her handyman changed on a booked job and she could not be told: that is Ben's to tell her.
+  if (result.outcome === 'refused' && result.reason === 'window_shut' && prepared.changed) {
+    await hold('window_shut');
+    return result;
+  }
   if (result.outcome === 'refused' && result.reason === 'window_shut') {
     await withBusiness(db, context, (scope) =>
       appendEvent(scope, {

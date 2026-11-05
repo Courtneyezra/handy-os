@@ -106,6 +106,7 @@ import {
 } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { JobMoveError, moveDeskJob } from './actions/job-move';
 import {
   DeskActionError,
   raiseJobComplaint,
@@ -1275,6 +1276,32 @@ export function createApp(options: AppOptions): Hono<Env> {
       ? (token) => `${quotePage.publicBaseUrl.replace(/\/+$/, '')}${quoteLinkPath(token)}`
       : null,
   };
+  // Ben moves a booked job: to another handyman on the same day, or to another day the customer picks.
+  const move = API_ROUTES.deskMoveJob;
+  app.post(move.path, async (c) => {
+    const principal = c.get('principal');
+    if (!move.anyOf.some((capability) => can(principal, capability))) return refuse(403, 'forbidden');
+    const jobId = c.req.param('jobId') ?? '';
+    if (!isUuid(jobId)) return refuse(404, 'not_found');
+    const body = move.body.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return refuse(400, 'bad_request');
+    const now = auth.now?.() ?? new Date();
+    try {
+      const answer = await moveDeskJob(
+        auth.db,
+        principal,
+        jobId,
+        body.data,
+        now,
+        notices && commands.quoteLinkUrl ? { ...notices, quoteLinkUrl: commands.quoteLinkUrl } : null,
+      );
+      return c.json(move.response.parse(answer));
+    } catch (error) {
+      if (error instanceof JobMoveError) return refuse(error.status, error.code);
+      throw error;
+    }
+  });
+
   const command = (
     key: 'jobProgress' | 'jobComplete' | 'jobExtraWork' | 'jobExtraWorkAccept' | 'jobExtraWorkDecline',
     run: (principal: Principal, jobId: string, request: Request) => Promise<unknown>,

@@ -66,6 +66,7 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
 });
 const dayLabel = (day: string) => DAY.format(new Date(`${day}T12:00:00Z`));
+const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day' } as const;
 
 /** The reasons he may give for declining, in his words. */
 export const DECLINE_REASONS: ReadonlyArray<{ reason: OfferDeclineReason; label: string }> = [
@@ -216,6 +217,14 @@ export function JobOffer({
         <ul className="hs-offer-chips" aria-label="When and where">
           {offer.outsideRadiusMiles !== null && (
             <li className="hs-offer-chip">{milesWords(offer.outsideRadiusMiles)} past your usual area</li>
+          )}
+          {pack.data?.booked && (
+            <li className="hs-offer-chip hs-offer-chip-day">
+              <b>
+                Booked: {dayLabel(pack.data.booked.day)}, {SLOT_WORDS[pack.data.booked.slot]}
+              </b>{' '}
+              <span>The customer has this day. Fixed pay: accept or decline.</span>
+            </li>
           )}
           {bestDay && (
             <li className="hs-offer-chip hs-offer-chip-day">

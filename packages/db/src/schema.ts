@@ -36,6 +36,8 @@ import {
   type CustomerTimeframe,
   ACTOR_PATTERN,
   ASSIGNMENT_ROLES,
+  BOOKING_MOVE_KINDS,
+  BOOKING_MOVE_REASONS,
   BOOKING_RELEASE_REASONS,
   BOOKING_STATUSES,
   BRIDGE_RECORDINGS,
@@ -1850,10 +1852,27 @@ export const bookings = pgTable(
       wording: string;
       requestedAt: string;
     }>(),
+    /**
+     * A move the desk has asked for and that is still open: to another handyman on the same day, or
+     * to another day the customer picks. All four are set together and cleared together when the
+     * move ends. While one is open the booking stands exactly as it was.
+     */
+    moveKind: text('move_kind', { enum: BOOKING_MOVE_KINDS }),
+    moveReason: text('move_reason', { enum: BOOKING_MOVE_REASONS }),
+    moveRequestedAt: at('move_requested_at'),
+    moveRequestedBy: text('move_requested_by'),
     createdAt: createdAt(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
+    oneOf('bookings_move_kind_check', t.moveKind, BOOKING_MOVE_KINDS),
+    oneOf('bookings_move_reason_check', t.moveReason, BOOKING_MOVE_REASONS),
+    isActor('bookings_move_requested_by_check', t.moveRequestedBy),
+    // A move is asked for by somebody, at a time, for a reason, on a booking that is confirmed.
+    check(
+      'bookings_move_check',
+      sql`(${t.moveKind} is null) = (${t.moveReason} is null) and (${t.moveKind} is null) = (${t.moveRequestedAt} is null) and (${t.moveKind} is null) = (${t.moveRequestedBy} is null) and (${t.moveKind} is null or ${t.status} = 'confirmed')`,
+    ),
     within('bookings_change_fk', [t.businessId, t.changeOfBookingId], [t.businessId, t.id]),
     check(
       'bookings_change_check',

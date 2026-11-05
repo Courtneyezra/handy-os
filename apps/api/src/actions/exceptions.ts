@@ -44,6 +44,7 @@ import {
 } from '@handy-os/desk';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { assertRefundable, MoneyRuleError, refundCustomer, type PaymentProvider } from '@handy-os/money';
+import { SlotUnavailableError } from '@handy-os/scheduling';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import {
   assignByOperator,
@@ -93,6 +94,8 @@ const badRequest = (error: unknown): DeskActionError | null => {
     error instanceof JobNotOpenError ||
     error instanceof JobAlreadyAssignedError ||
     error instanceof OfferStillOpenError ||
+    // A booked job is placed with its day: this handyman's diary cannot take it there.
+    error instanceof SlotUnavailableError ||
     error instanceof TypeError
   )
     return new DeskActionError(400, 'bad_request');

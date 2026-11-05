@@ -24,6 +24,7 @@ import { caseFileOfJob } from '@handy-os/desk';
 import { withoutContactDetails } from '@handy-os/domain';
 import type { Principal } from '@handy-os/identity';
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
+import { loadJobBooking } from '@handy-os/scheduling';
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import { offerDays } from './day';
 import { OfferClosedError, OfferNotFoundError, JobAlreadyAssignedError, JobNotOpenError } from './offers';
@@ -44,6 +45,8 @@ export interface OfferPack {
   }>;
   /** Days his diary could take it, best first, each with why in route terms. */
   suggestedDays: Array<{ day: string; grouped: boolean; reason: string }>;
+  /** The day the customer has already booked, when the job is being moved to him. Null for any other offer. */
+  booked: { day: string; slot: 'am' | 'pm' | 'full_day' } | null;
 }
 
 export type CallSummarySource = (scope: BusinessScope, jobId: string) => Promise<string | null>;
@@ -114,11 +117,16 @@ export async function offerPack(
   const names = row.customerName && row.customerName !== 'Unknown' ? [row.customerName] : [];
   const note = await (sources.callSummary ?? benCallSummary)(scope, row.jobId);
   const quote = (await loadCurrentQuoteVersions(scope, [row.jobId])).get(row.jobId);
-  const days = await (sources.days ?? offerDays)(
-    scope,
-    { jobId: row.jobId, contractorPartyId: row.contractorPartyId },
-    now,
-  );
+  // A job the customer has already booked is offered with its day: it is not his to choose.
+  const standing = await loadJobBooking(scope, row.jobId);
+  const booked = standing?.status === 'confirmed' ? { day: standing.firstDay, slot: standing.slot } : null;
+  const days = booked
+    ? []
+    : await (sources.days ?? offerDays)(
+        scope,
+        { jobId: row.jobId, contractorPartyId: row.contractorPartyId },
+        now,
+      );
   const summary = summaryOf(row.scope);
   return {
     offerId: row.offerId,
@@ -137,6 +145,7 @@ export async function offerPack(
       })),
     })),
     suggestedDays: days,
+    booked,
   };
 }
 

@@ -66,7 +66,9 @@ export {
   retryOfferChain,
   nextMorning,
   JobAlreadyAssignedError,
+  JobNotBookedError,
   JobNotOpenError,
+  moveJobToAnotherHandyman,
   OfferClosedError,
   OfferNotDueError,
   OfferNotFoundError,
@@ -83,6 +85,15 @@ export {
   type OfferClockReading,
   type UnassignedJob,
 } from './offers';
+export {
+  askCustomerForAnotherDay,
+  jobBookingState,
+  JobMoveRefusedError,
+  moveBookedJob,
+  type DayMoveAsked,
+  type JobBookingState,
+  type JobMoveStep,
+} from './job-move';
 export { normaliseSkill, setContractorProfile, type ContractorProfile } from './profiles';
 export {
   benCallSummary,
