@@ -357,12 +357,17 @@ const RE_HONEST_UNKNOWN = new RegExp(
  */
 export function paymentTermsIn(text: string): string | null {
   const when = WHEN.replace(
-    'the job|the work|it|we|everything|that',
-    'the job|the work|the visit|it|we|he|she|they|everything|that|(?:the|a|an|your|our) (?:handym[ae]n|workers?|contractors?|tradespeople|tradesperson|technicians?|engineers?|plumbers?|electricians?|installers?|fitters?|decorators?|carpenters?|builders?|operatives?|team)',
-  ).replace(
-    'done|finished|complete|completed|start|started|begin|arrive|arrived',
-    'done|finished|complete|completed|starts?|started|begins?|began|arrives?|arrived|finish(?:es)?|leaves?|left|gets? there|got there',
-  );
+    'on arrival|',
+    `on arrival|(?:on|upon|at|before|after) (?:acceptance|booking)\\b|(?:once|when|before|after|until|till)\\s+(?:you(?:${A}ve| have)?\\s+(?:accept(?:ed)?(?:\\s+(?:the|your)\\s+quote)?|book(?:ed)?(?:\\s+(?:the|your)\\s+(?:job|visit|day))?)|accepting(?:\\s+(?:the|your)\\s+quote)?|booking(?:\\s+(?:the|your)\\s+(?:job|visit|day))?|(?:the|your)\\s+(?:quote\\s+(?:is|has been)\\s+accepted|(?:job|visit|day)\\s+(?:is|has been)\\s+booked))\\b|`,
+  )
+    .replace(
+      'the job|the work|it|we|everything|that',
+      'the job|the work|the visit|it|we|he|she|they|everything|that|(?:the|a|an|your|our) (?:handym[ae]n|workers?|contractors?|tradespeople|tradesperson|technicians?|engineers?|plumbers?|electricians?|installers?|fitters?|decorators?|carpenters?|builders?|operatives?|team)',
+    )
+    .replace(
+      'done|finished|complete|completed|start|started|begin|arrive|arrived',
+      'done|finished|complete|completed|starts?|started|begins?|began|arrives?|arrived|finish(?:es)?|leaves?|left|gets? there|got there',
+    );
   const modifiers = `(?:${HEDGE}(?:will|would|can|could|should|must|may|might|shall|has|had|have|is|was|were|be|been|being|going to)\\s+)*${HEDGE}`;
   const purpose = `\\bdeposit(?:${A}s\\s+|\\s+)${modifiers}(?:cover(?:s|ed|ing)?|include(?:s|d)?|including|pay(?:s|ing)? for|paid for|go(?:es|ing)? (?:towards?|on|to|against)|went (?:towards?|on|to|against)|gone (?:towards?|on|to|against)|used for|put (?:towards?|on|to|against)|for|comes off|(?:taken|knocked) off|made up of|based on|worked out|calculated)\\b`;
   const source = PAYMENT_TERMS.source

@@ -3585,6 +3585,29 @@ describe('payment terms stand only on the approved entry or the case’s own quo
   });
 
   it.each([
+    'You pay when you accept your quote.',
+    'Payment is taken on acceptance.',
+    'Payment is taken upon acceptance.',
+    'Payment is taken on booking.',
+    'Payment is taken before booking.',
+    'You pay once you book your day.',
+    'Payment is charged after your quote is accepted.',
+    'Payment is taken when your visit is booked.',
+    "You pay once you've accepted your quote.",
+    'You pay after accepting your quote.',
+    'You pay after booking your visit.',
+    'Payment is taken once your quote has been accepted.',
+  ])('requires approved wording for acceptance- or booking-relative payment timing: %s', async (text) => {
+    for (const c of [scoping(), quoted()]) {
+      const ctx = context(c);
+      expect((await send(ctx, text)).refused).toMatch(/claim about the business/);
+      expect(ctx.state.reply).toBeNull();
+    }
+    const approved = context(scoping(), [{ ...PAYMENT, words: text }]);
+    expect((await send(approved, `${text} [kb:payment]`)).refused).toBeUndefined();
+  });
+
+  it.each([
     'You pay 30% on acceptance.',
     'You pay thirty percent on acceptance.',
     'You pay thirty per cent on acceptance.',
