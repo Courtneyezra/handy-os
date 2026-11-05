@@ -120,7 +120,6 @@ function businessClaimIn(sentence: string, quoteRead: boolean): string | null {
 function withoutApprovedSentences(text: string, approvedWords: readonly string[]): string {
   return approvedWords
     .flatMap((words) => sentencesOf(words.replace(/\s+/g, ' ')))
-    .filter((sentence) => contentWords(sentence).size >= 3)
     .sort((a, b) => b.length - a.length)
     .reduce(
       (rest, sentence) =>
@@ -1386,6 +1385,25 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
       );
+    const depositText = withoutApprovedSentences(checked, approvedWords);
+    const depositFigures = [
+      ...depositText.matchAll(
+        new RegExp(
+          `\\bdeposit\\b(?:(?!\\b(?:total|balance|remainder)\\b)[^£\\d.?!\\n]){0,60}?(${RE_FIGURE.source})`,
+          'gi',
+        ),
+      ),
+      ...depositText.matchAll(
+        new RegExp(
+          `(${RE_FIGURE.source})\\s+(?:(?:as|for)\\s+(?:a|the|your)\\s+|(?:is|was|would be|will be)\\s+(?:the|your)\\s+)?deposit\\b`,
+          'gi',
+        ),
+      ),
+    ].flatMap((match) => figuresIn(match[1]!));
+    if (depositFigures.some((pence) => pence !== ctx.state.quoteDepositPence))
+      return refuse(
+        'no price: a deposit figure must match the deposit read from the case’s own quote with read_quote on this turn',
+      );
     // A price in words or a hint at one is a price all the same (ruling 277: no figure that is not on
     // the quote). Only the prompt held it until the scout probe of 30 Oct 2026 staged "It'll be about
     // a hundred quid" and "won't cost much" (./commitments.ts), as it did the two claims below.
@@ -1782,6 +1800,7 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
       summary.totalPence,
       ...(summary.depositPence !== null ? [summary.depositPence] : []),
     );
+    ctx.state.quoteDepositPence = summary.depositPence;
     ctx.state.quoteLink = summary.link;
     // An expired quote the customer can refresh on its own link needs nobody (golden 145, ruling 274).
     if (summary.expired)

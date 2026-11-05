@@ -335,6 +335,7 @@ export interface LeadToolState {
   slots: DiarySlot[];
   /** Figures `read_quote` read on this turn: the only figures a reply may state. */
   quotePence: number[];
+  quoteDepositPence?: number | null;
   quoteLink: string | null;
   /** The ladder levels this turn read, once each (`ladderLevel`). */
   levels?: Partial<Record<LadderAction, AutonomyLevel>>;

@@ -3562,6 +3562,49 @@ describe('payment terms stand only on the approved entry or the case’s own quo
     },
   );
 
+  it('passes a complete short approved sentence only when cited', async () => {
+    const knowledge = [{ ...PAYMENT, words: 'Card is fine. We send a receipt.' }];
+    const ctx = context(scoping(), knowledge);
+    expect((await send(ctx, 'Card is fine. [kb:payment]')).refused).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe('Card is fine.');
+    expect((await send(context(scoping(), knowledge), 'Card is fine.')).refused).toMatch(/payment terms/);
+  });
+
+  it.each([
+    ['The deposit is £265.00.', false],
+    ['The deposit comes to £265.00.', false],
+    ['The deposit on your quote is £265.00.', false],
+    ['£265.00 is the deposit.', false],
+    ['You pay £265.00 for the deposit.', false],
+    ['There is a £265.00 deposit.', false],
+    ['You pay £265.00 as a deposit.', false],
+    ['The deposit is 26500p.', false],
+    ['The deposit is £128.50.', true],
+    ['There is a £128.50 deposit.', true],
+    ['The total is £265.00, with a £128.50 deposit.', true],
+    ['The total is £265.00 and the deposit is £128.50.', true],
+    ['The deposit is £128.50 and the total is £265.00.', true],
+  ])('preserves the deposit role in "%s"', async (text, allowed) => {
+    const ctx = context(quoted());
+    await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
+    const result = await send(ctx, text);
+    if (allowed) expect(result.refused).toBeUndefined();
+    else {
+      expect(result.refused).toMatch(/deposit figure must match/);
+      expect(ctx.state.reply).toBeNull();
+    }
+  });
+
+  it('replaces the retained deposit on a successive quote read, including no deposit', async () => {
+    const ctx = context(quoted());
+    const tools = configFor('quoted').tools;
+    const read = ctx.ports.readQuote!;
+    await runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
+    ctx.ports.readQuote = async (ref) => ({ ...(await read(ref))!, depositPence: null });
+    await runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
+    expect((await send(ctx, 'The deposit is £128.50.')).refused).toMatch(/deposit figure must match/);
+  });
+
   it('passes the deposit figure read from the case’s own quote on this turn, and no other', async () => {
     const ctx = context(quoted());
     const tools = configFor('quoted').tools;
