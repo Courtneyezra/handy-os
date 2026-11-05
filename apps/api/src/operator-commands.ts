@@ -1,0 +1,389 @@
+/**
+ * The operator program's commands: what a person with the server's shell does to a deployed business
+ * that no screen does (the go-live checklist's gaps G1 to G4).
+ *
+ *   staff-add              the first owner and operator: a party, its role, its Clerk login
+ *   setting-set            one of the settings in operator-settings.ts, through its owner's setter
+ *   vat-registration       the business's VAT number, or that it is not registered
+ *   sender-retire          retire the business's sender on a channel, so bootstrap can register another
+ *   attribution-preflight  the cutover's read-only list of inbound turns with no trustworthy job
+ *
+ * Every command names the business it means (`--business`), and it must be the one this environment
+ * is configured for. A command that writes prints what it would change and changes nothing until it
+ * is run again with `--confirm`: the preview runs the same services in a transaction that is rolled
+ * back, so what it prints is what the confirmed run does. Nothing here writes a row itself; each
+ * change goes through the service that owns it, with its event.
+ *
+ * Whoever runs this is not signed in, so every change is recorded as `system:operator-tool`, never as
+ * a person.
+ *
+ * Proved by operator.test.ts.
+ */
+import {
+  SENDER_CHANNELS,
+  isUuid,
+  systemActor,
+  type ProductionConfig,
+  type Role,
+  type SenderChannel,
+} from '@handy-os/contracts';
+import { retireSenderIdentity, senderIdentityFor } from '@handy-os/comms';
+import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { unresolvedAttributionPreflight } from '@handy-os/desk';
+import { assignRole, createParty, linkLogin, loadPrincipal, resolveLogin } from '@handy-os/identity';
+import { MoneySettingError, loadVatAccounting, setVatRegistration } from '@handy-os/money';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { OperatorRefusal } from './operator-refusal';
+import { OPERATOR_SETTINGS, settingChange, type SettingChange } from './operator-settings';
+
+export { OperatorRefusal };
+
+export const OPERATOR_ACTOR = systemActor('operator-tool');
+
+/** The roles this program gives: the founder and the desk. A handyman is added on the desk, by Ben. */
+export const OPERATOR_ROLES = ['owner', 'operator'] as const satisfies readonly Role[];
+type OperatorRole = (typeof OPERATOR_ROLES)[number];
+
+/** The preflight found inbound turns that still need a person: distinct from a failure (1) and a refusal (2). */
+export const EXIT_UNRESOLVED = 3;
+
+export const USAGE = `usage: node dist/operator.js <command> --business <HANDY_BUSINESS_ID> [options]
+
+A command that writes prints what it would change and changes nothing until it is given --confirm.
+
+  staff-add --name <name> --role <${OPERATOR_ROLES.join('|')}> --clerk-user <user_...> [--confirm]
+      Create a staff party with that role and link the Clerk user to it.
+  setting-set --key <key> --value <value> [--confirm]
+      Write one setting through its owner's checked setter. The keys:
+${OPERATOR_SETTINGS.map((entry) => `        ${entry.key}  (${entry.kind}) ${entry.about}`).join('\n')}
+  vat-registration (--number <VAT number> | --not-registered) [--confirm]
+      Record the business's VAT registration, or that it has none.
+  sender-retire --channels <${SENDER_CHANNELS.join(',')}> [--confirm]
+      Retire the business's sender on each channel named, so bootstrap registers the configured one.
+  attribution-preflight
+      Read-only. List inbound turns with no trustworthy job, as JSON. Exits ${EXIT_UNRESOLVED} when there are any.`;
+
+export type OperatorRequest = { businessId: string } & (
+  | { command: 'staff-add'; name: string; role: OperatorRole; clerkUser: string; confirm: boolean }
+  | { command: 'setting-set'; change: SettingChange; confirm: boolean }
+  | { command: 'vat-registration'; vatNumber: string | null; confirm: boolean }
+  | { command: 'sender-retire'; channels: SenderChannel[]; confirm: boolean }
+  | { command: 'attribution-preflight' }
+);
+
+/** Each command's options: the ones that take a value, and the ones that are a bare switch. */
+const OPTIONS = {
+  'staff-add': { values: ['--name', '--role', '--clerk-user'], switches: ['--confirm'] },
+  'setting-set': { values: ['--key', '--value'], switches: ['--confirm'] },
+  'vat-registration': { values: ['--number'], switches: ['--not-registered', '--confirm'] },
+  'sender-retire': { values: ['--channels'], switches: ['--confirm'] },
+  'attribution-preflight': { values: [], switches: [] },
+} as const satisfies Record<string, { values: readonly string[]; switches: readonly string[] }>;
+type Command = keyof typeof OPTIONS;
+
+const CLERK_USER = /^user_[A-Za-z0-9_]{1,64}$/;
+/** A UK VAT registration number: nine digits, or twelve for a branch, after an optional GB. */
+const VAT_NUMBER = /^(?:GB)?(\d{9}(?:\d{3})?)$/;
+
+/**
+ * Read the arguments into a request, or refuse. Nothing is defaulted: a command with an option
+ * missing, repeated or unknown is refused before anything is read or opened.
+ */
+export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
+  const [command, ...rest] = args;
+  if (!command) throw new OperatorRefusal(`no command given\n${USAGE}`);
+  if (!Object.hasOwn(OPTIONS, command))
+    throw new OperatorRefusal(`${JSON.stringify(command)} is not a command\n${USAGE}`);
+  const options = OPTIONS[command as Command];
+  const values: readonly string[] = ['--business', ...options.values];
+  const switches: readonly string[] = options.switches;
+  const given = new Map<string, string>();
+  for (let i = 0; i < rest.length; i++) {
+    const option = rest[i]!;
+    if (given.has(option)) throw new OperatorRefusal(`${option} is given twice`);
+    if (switches.includes(option)) given.set(option, 'true');
+    else if (values.includes(option)) {
+      const value = rest[++i];
+      if (value === undefined || value.startsWith('--')) throw new OperatorRefusal(`${option} needs a value`);
+      given.set(option, value);
+    } else throw new OperatorRefusal(`${JSON.stringify(option)} is not an option of ${command}`);
+  }
+  const need = (option: string): string => {
+    const value = given.get(option);
+    if (value === undefined) throw new OperatorRefusal(`${command} needs ${option}`);
+    return value;
+  };
+  const businessId = need('--business');
+  if (!isUuid(businessId)) throw new OperatorRefusal('--business must be the business id, a uuid');
+  const confirm = given.has('--confirm');
+
+  switch (command as Command) {
+    case 'staff-add': {
+      const name = need('--name').trim();
+      if (!name || name.length > 120) throw new OperatorRefusal('--name must be 1 to 120 characters');
+      const role = need('--role');
+      if (!(OPERATOR_ROLES as readonly string[]).includes(role))
+        throw new OperatorRefusal(
+          `--role must be ${OPERATOR_ROLES.join(' or ')}; a handyman is added on the desk`,
+        );
+      const clerkUser = need('--clerk-user');
+      if (!CLERK_USER.test(clerkUser))
+        throw new OperatorRefusal('--clerk-user must be the Clerk user id, user_...');
+      return { command: 'staff-add', businessId, name, role: role as OperatorRole, clerkUser, confirm };
+    }
+    case 'setting-set':
+      return {
+        command: 'setting-set',
+        businessId,
+        change: settingChange(need('--key'), need('--value')),
+        confirm,
+      };
+    case 'vat-registration': {
+      const number = given.get('--number');
+      if ((number === undefined) === !given.has('--not-registered'))
+        throw new OperatorRefusal('vat-registration needs exactly one of --number and --not-registered');
+      if (number === undefined) return { command: 'vat-registration', businessId, vatNumber: null, confirm };
+      const digits = VAT_NUMBER.exec(number.replace(/\s+/g, '').toUpperCase())?.[1];
+      if (!digits)
+        throw new OperatorRefusal(
+          '--number must be a UK VAT number: GB and nine digits (twelve for a branch)',
+        );
+      return { command: 'vat-registration', businessId, vatNumber: `GB${digits}`, confirm };
+    }
+    case 'sender-retire': {
+      const channels = need('--channels')
+        .split(',')
+        .map((part) => part.trim());
+      const unknown = channels.find((channel) => !(SENDER_CHANNELS as readonly string[]).includes(channel));
+      if (unknown !== undefined || new Set(channels).size !== channels.length)
+        throw new OperatorRefusal(
+          `--channels must be a comma-separated list of ${SENDER_CHANNELS.join(', ')}, each once`,
+        );
+      return { command: 'sender-retire', businessId, channels: channels as SenderChannel[], confirm };
+    }
+    case 'attribution-preflight':
+      return { command: 'attribution-preflight', businessId };
+  }
+}
+
+export type OperatorConfig = Pick<
+  ProductionConfig,
+  'businessId' | 'businessTradingName' | 'staging' | 'twilioFromNumber' | 'resendFromEmail'
+>;
+
+/** Thrown inside a preview's transaction so that everything it did is rolled back. */
+class PreviewOnly extends Error {}
+
+/**
+ * Run `work` in one business transaction. It says what it changes and answers whether it changed
+ * anything. Without `--confirm` the transaction is rolled back, so nothing it did remains.
+ */
+async function change(
+  db: Database,
+  request: { businessId: string; confirm: boolean },
+  say: (line: string) => void,
+  work: (scope: BusinessScope) => Promise<boolean>,
+): Promise<number> {
+  let pending = false;
+  try {
+    await withBusiness(db, request, async (scope) => {
+      pending = await work(scope);
+      if (pending && !request.confirm) throw new PreviewOnly();
+    });
+  } catch (error) {
+    if (!(error instanceof PreviewOnly)) throw error;
+    say('Nothing was changed. Run again with --confirm to make this change.');
+    return 0;
+  }
+  say(pending ? 'Done.' : 'Nothing to change.');
+  return 0;
+}
+
+const show = (value: unknown): string => (value === undefined ? '(not set)' : JSON.stringify(value));
+
+async function storedSetting(scope: BusinessScope, key: string): Promise<unknown> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, key)));
+  return row?.value;
+}
+
+/** The VAT settings must still read as a whole: registered on the Flat Rate Scheme needs its percentage. */
+async function requireVatReadable(scope: BusinessScope): Promise<void> {
+  try {
+    await loadVatAccounting(scope);
+  } catch (error) {
+    if (!(error instanceof MoneySettingError)) throw error;
+    throw new OperatorRefusal(`${error.message}. Every price would be refused: set it first.`);
+  }
+}
+
+async function staffAdd(
+  scope: BusinessScope,
+  request: Extract<OperatorRequest, { command: 'staff-add' }>,
+  say: (line: string) => void,
+): Promise<boolean> {
+  const { parties, roleAssignments } = schema;
+  const login = { provider: 'clerk', subject: request.clerkUser } as const;
+  const held = await resolveLogin(scope, login);
+  let partyId: string;
+  if (held) {
+    const principal = await loadPrincipal(scope, held);
+    const [party] = await scope.tx
+      .select({ displayName: parties.displayName })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, held)));
+    if (!principal || !party)
+      throw new OperatorRefusal('that Clerk user is linked to a party that can no longer sign in');
+    partyId = held;
+    say(
+      `  Clerk user ${request.clerkUser} is already party ${held}, ${JSON.stringify(party.displayName)}, holding: ${principal.roles.join(', ') || 'no role'}`,
+    );
+    if (party.displayName !== request.name) say('  its name is left as it is');
+  } else {
+    partyId = await createParty(scope, {
+      displayName: request.name,
+      createdFrom: 'staff',
+      by: OPERATOR_ACTOR,
+    });
+    say(`  creates the party ${JSON.stringify(request.name)}`);
+  }
+  const others = await scope.tx
+    .select({ partyId: roleAssignments.partyId })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.businessId, scope.businessId),
+        eq(roleAssignments.role, request.role),
+        isNull(roleAssignments.revokedAt),
+        ne(roleAssignments.partyId, partyId),
+      ),
+    );
+  const { assigned } = await assignRole(scope, { partyId, role: request.role, by: OPERATOR_ACTOR });
+  say(assigned ? `  gives it the ${request.role} role` : `  it already holds the ${request.role} role`);
+  if (assigned && others.length)
+    say(`  ${others.length} other ${others.length === 1 ? 'party holds' : 'parties hold'} that role already`);
+  if (!held) {
+    await linkLogin(scope, { partyId, ...login, by: OPERATOR_ACTOR });
+    say(`  links Clerk user ${request.clerkUser} to it`);
+  }
+  const changed = !held || assigned;
+  if (changed && request.confirm) say(`  party ${partyId}`);
+  return changed;
+}
+
+async function settingSet(
+  scope: BusinessScope,
+  { change: setting }: Extract<OperatorRequest, { command: 'setting-set' }>,
+  say: (line: string) => void,
+): Promise<boolean> {
+  const before = await storedSetting(scope, setting.key);
+  const { changed } = await setting.write(scope, OPERATOR_ACTOR);
+  if (setting.key.startsWith('vat.')) await requireVatReadable(scope);
+  say(`  ${setting.key}`);
+  say(`    now:  ${show(before)}`);
+  say(`    then: ${show(await storedSetting(scope, setting.key))}`);
+  if (changed && setting.warning) say(`  ${setting.warning}`);
+  return changed;
+}
+
+async function vatRegistration(
+  scope: BusinessScope,
+  { vatNumber }: Extract<OperatorRequest, { command: 'vat-registration' }>,
+  say: (line: string) => void,
+): Promise<boolean> {
+  const { businesses } = schema;
+  const [business] = await scope.tx
+    .select({ vatNumber: businesses.vatNumber })
+    .from(businesses)
+    .where(eq(businesses.id, scope.businessId));
+  const { changed } = await setVatRegistration(scope, { vatNumber, by: OPERATOR_ACTOR });
+  await requireVatReadable(scope);
+  const words = (number: string | null | undefined) => (number ? `registered, ${number}` : 'not registered');
+  say('  VAT registration');
+  say(`    now:  ${words(business?.vatNumber)}`);
+  say(`    then: ${words(vatNumber)}`);
+  if (changed)
+    say(
+      vatNumber
+        ? '  From this change, new invoices charge VAT. Quotes already issued are not repriced.'
+        : '  From this change, new invoices charge no VAT.',
+    );
+  return changed;
+}
+
+async function senderRetire(
+  scope: BusinessScope,
+  { channels }: Extract<OperatorRequest, { command: 'sender-retire' }>,
+  config: OperatorConfig,
+  say: (line: string) => void,
+): Promise<boolean> {
+  let retired = false;
+  for (const channel of channels) {
+    const live = await senderIdentityFor(scope, channel);
+    if (!live) {
+      say(`  ${channel}: no live sender, nothing to retire`);
+      continue;
+    }
+    await retireSenderIdentity(scope, { channel, by: OPERATOR_ACTOR });
+    retired = true;
+    const configured = channel === 'email' ? config.resendFromEmail : config.twilioFromNumber;
+    say(
+      live.address === configured
+        ? `  ${channel}: retires ${live.address}, which this environment is still configured with; bootstrap would register it again`
+        : `  ${channel}: retires ${live.address}; bootstrap will register ${configured}`,
+    );
+  }
+  if (retired)
+    say(
+      '  Until bootstrap next runs, nothing is sent on a retired channel and what arrives for it is refused.',
+    );
+  return retired;
+}
+
+/** Run one request against the business this environment is configured for. Answers the exit code. */
+export async function runOperator(
+  db: Database,
+  config: OperatorConfig,
+  request: OperatorRequest,
+  say: (line: string) => void,
+): Promise<number> {
+  if (request.businessId !== config.businessId)
+    throw new OperatorRefusal(
+      '--business is not the business this environment is configured for (HANDY_BUSINESS_ID)',
+    );
+  const present = await withBusiness(db, request, (scope) =>
+    scope.tx
+      .select({ id: schema.businesses.id })
+      .from(schema.businesses)
+      .where(eq(schema.businesses.id, scope.businessId)),
+  );
+  if (!present.length)
+    throw new OperatorRefusal('the business is not in this database yet: run bootstrap first');
+
+  if (request.command === 'attribution-preflight') {
+    const entries = await withBusiness(db, request, async (scope) => {
+      // The database itself refuses a write for the rest of this transaction.
+      await scope.tx.execute(sql`set transaction read only`);
+      return unresolvedAttributionPreflight(scope);
+    });
+    say(JSON.stringify({ businessId: request.businessId, unresolved: entries.length, entries }, null, 2));
+    return entries.length ? EXIT_UNRESOLVED : 0;
+  }
+
+  say(
+    `${config.businessTradingName} (business ${config.businessId}), ${config.staging ? 'staging' : 'production'}`,
+  );
+  say(`${request.command}${request.confirm ? '' : ' (preview)'}`);
+  switch (request.command) {
+    case 'staff-add':
+      return change(db, request, say, (scope) => staffAdd(scope, request, say));
+    case 'setting-set':
+      return change(db, request, say, (scope) => settingSet(scope, request, say));
+    case 'vat-registration':
+      return change(db, request, say, (scope) => vatRegistration(scope, request, say));
+    case 'sender-retire':
+      return change(db, request, say, (scope) => senderRetire(scope, request, config, say));
+  }
+}

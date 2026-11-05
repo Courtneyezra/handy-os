@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
+import { appendEvent, readSettingHistory, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -14,7 +14,10 @@ import {
   loadRetentionPolicy,
   retentionPolicyFrom,
   RETENTION_ENABLED_SETTING,
+  RetentionSettingError,
   retentionSetting,
+  setRetentionDays,
+  setRetentionEnabled,
   type RetentionPolicy,
 } from './retention-policy';
 import { seedCustomerHistory } from './testing';
@@ -255,13 +258,14 @@ describe('a retention pass', () => {
       at: recorded,
       files,
     });
+    const by = systemActor('test');
     await withBusiness(t.db, business, async (scope) => {
-      for (const [key, value] of [
-        [RETENTION_ENABLED_SETTING, true],
-        [retentionSetting('call_recording'), 7],
-      ] as const) {
-        await writeSetting(scope, { key, value, by: systemActor('test') });
-      }
+      expect(await setRetentionEnabled(scope, true, by)).toEqual({ changed: true });
+      expect(await setRetentionDays(scope, 'call_recording', 7, by)).toEqual({ changed: true });
+      expect(await setRetentionDays(scope, 'call_recording', 7, by)).toEqual({ changed: false });
+      expect(await readSettingHistory(scope, retentionSetting('call_recording'))).toEqual([
+        expect.objectContaining({ version: 1, value: 7, changedBy: by }),
+      ]);
     });
     const report = await sweepRetention(t.db, business, {
       files,
@@ -269,5 +273,21 @@ describe('a retention pass', () => {
     });
     expect(report).toEqual({ ran: true, documents: 1, turns: 0, caseFiles: 0 });
     expect(files.kept.has(history.documents.recording.storageKey)).toBe(false);
+  });
+
+  it('refuses a retention value the policy reader would ignore', async () => {
+    const by = systemActor('test');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      for (const days of [0, 3651, 1.5, '30' as unknown as number])
+        await expect(setRetentionDays(scope, 'transcript', days, by)).rejects.toThrow(RetentionSettingError);
+      await expect(setRetentionDays(scope, 'everything' as 'transcript', 30, by)).rejects.toThrow(
+        /the kinds are/,
+      );
+      await expect(setRetentionEnabled(scope, 'yes' as unknown as boolean, by)).rejects.toThrow(
+        RetentionSettingError,
+      );
+      // Nothing was stored: the first business still has the sweep off and its default periods.
+      expect(await loadRetentionPolicy(scope)).toEqual({ enabled: false, days: DEFAULT_RETENTION_DAYS });
+    });
   });
 });

@@ -1,0 +1,519 @@
+/**
+ * The operator program, against an embedded database: each command's preview, its confirmed run and
+ * its refusals. Every person, number and address here is invented.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadCallSettings, senderIdentityFor } from '@handy-os/comms';
+import { loadRetentionPolicy } from '@handy-os/compliance';
+import { partyActor } from '@handy-os/contracts';
+import { appendEvent, readSettingHistory, schema, withBusiness } from '@handy-os/db';
+import { ensureBusiness } from '@handy-os/db/production';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { can, loadPrincipal, resolveLogin } from '@handy-os/identity';
+import { loadVatAccounting } from '@handy-os/money';
+import { loadCostAssumptions } from '@handy-os/quoting';
+import {
+  EXIT_UNRESOLVED,
+  OPERATOR_ACTOR,
+  OperatorRefusal,
+  parseOperatorArgs,
+  runOperator,
+  type OperatorConfig,
+} from './operator-commands';
+import { OPERATOR_SETTINGS } from './operator-settings';
+import { ensureProductionSenders } from './production-senders';
+
+const SID = (digit: string) => `HX${digit.repeat(32)}`;
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+const config: OperatorConfig = {
+  businessId: '018f6c2e-7b4a-7c3d-8e1f-9a0b1c2d3e50',
+  businessTradingName: 'Invented Services',
+  staging: false,
+  twilioFromNumber: '+441632960000',
+  resendFromEmail: 'desk@example.invalid',
+};
+const business = ['--business', config.businessId];
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  await ensureBusiness(t.db, {
+    id: config.businessId,
+    slug: 'invented-services',
+    tradingName: config.businessTradingName,
+  });
+  await ensureProductionSenders(t.db, config);
+}, 120_000);
+afterAll(() => t?.close());
+
+async function operate(args: string[], as: OperatorConfig = config) {
+  const lines: string[] = [];
+  const code = await runOperator(t.db, as, parseOperatorArgs(args), (line) => lines.push(line));
+  return { code, lines, text: lines.join('\n') };
+}
+
+const counted = async (table: string): Promise<number> =>
+  (await t.admin<{ n: number }>(`select count(*)::int as n from ${table}`))[0]!.n;
+
+const settingRows = (key: string) =>
+  t.admin('select value from settings where business_id = $1 and key = $2', [config.businessId, key]);
+
+describe('the arguments', () => {
+  it.each([
+    [[], /no command given/],
+    [['drop-everything', ...business], /is not a command/],
+    [['attribution-preflight'], /needs --business/],
+    [['attribution-preflight', '--business', 'handy'], /a uuid/],
+    [['attribution-preflight', ...business, '--confirm'], /not an option of attribution-preflight/],
+    [['setting-set', ...business, '--key', 'vat.scheme'], /needs --value/],
+    [['setting-set', ...business, '--key', '--value', 'x'], /--key needs a value/],
+    [['setting-set', ...business, '--key', 'a', '--key', 'b', '--value', 'x'], /given twice/],
+    [['setting-set', ...business, '--key', 'vat.scheme', '--value', 'standard', '--force'], /not an option/],
+    [['staff-add', ...business, '--name', 'Bede Ashdown', '--role', 'owner'], /needs --clerk-user/],
+    [
+      ['staff-add', ...business, '--name', 'Bede Ashdown', '--role', 'contractor', '--clerk-user', 'user_a1'],
+      /owner or operator/,
+    ],
+    [
+      ['staff-add', ...business, '--name', 'Bede Ashdown', '--role', 'owner', '--clerk-user', 'bede'],
+      /Clerk user id/,
+    ],
+    [['staff-add', ...business, '--name', ' ', '--role', 'owner', '--clerk-user', 'user_a1'], /--name/],
+    [['vat-registration', ...business], /exactly one/],
+    [['vat-registration', ...business, '--number', 'GB123456789', '--not-registered'], /exactly one/],
+    [['vat-registration', ...business, '--number', '12345'], /UK VAT number/],
+    [['sender-retire', ...business, '--channels', 'whatsapp,fax'], /comma-separated/],
+    [['sender-retire', ...business, '--channels', 'sms,sms'], /each once/],
+  ])('refuses %j', (args, message) => {
+    expect(() => parseOperatorArgs(args)).toThrow(OperatorRefusal);
+    expect(() => parseOperatorArgs(args)).toThrow(message);
+  });
+
+  it('refuses a setting that is not on its list, and a value that does not read', () => {
+    // The deposit is the founder's, changed on screen with Ben's co-sign: not this program's.
+    for (const key of ['pricing.deposit_percent', 'quoting.price_card', 'no.such_setting'])
+      expect(() => parseOperatorArgs(['setting-set', ...business, '--key', key, '--value', '1'])).toThrow(
+        /not a setting this program writes/,
+      );
+    const bad: [string, string, RegExp][] = [
+      ['call.pool_numbers', '+447700900201', /must be JSON/],
+      ['compliance.retention_enabled', 'yes', /true or false/],
+      ['vat.flat_rate_bps', '9.5', /whole number/],
+      ['call.recording_notice', '  ', /must not be empty/],
+    ];
+    for (const [key, value, message] of bad)
+      expect(() => parseOperatorArgs(['setting-set', ...business, '--key', key, '--value', value])).toThrow(
+        message,
+      );
+  });
+
+  it('refuses a business other than the one configured, and one that is not there yet', async () => {
+    await expect(operate(['attribution-preflight', '--business', seeded.second.businessId])).rejects.toThrow(
+      /not the business this environment is configured for/,
+    );
+    const absent = { ...config, businessId: randomUUID() };
+    await expect(operate(['attribution-preflight', '--business', absent.businessId], absent)).rejects.toThrow(
+      /run bootstrap first/,
+    );
+  });
+});
+
+describe('staff-add', () => {
+  const founder = [
+    'staff-add',
+    ...business,
+    '--name',
+    'Bede Ashdown',
+    '--role',
+    'owner',
+    '--clerk-user',
+    'user_bede01',
+  ];
+
+  it('previews without writing, then creates the party, its role and its login once', async () => {
+    const before = await counted('events');
+    const preview = await operate(founder);
+    expect(preview.code).toBe(0);
+    expect(preview.text).toContain('staff-add (preview)');
+    expect(preview.text).toContain('creates the party "Bede Ashdown"');
+    expect(preview.text).toContain('gives it the owner role');
+    expect(preview.text).toContain('Nothing was changed. Run again with --confirm');
+    expect(await counted('events')).toBe(before);
+    expect(await t.admin('select id from parties where business_id = $1', [config.businessId])).toEqual([]);
+
+    const done = await operate([...founder, '--confirm']);
+    expect(done.code).toBe(0);
+    expect(done.lines.at(-1)).toBe('Done.');
+    const partyId = await withBusiness(t.db, config, (scope) =>
+      resolveLogin(scope, { provider: 'clerk', subject: 'user_bede01' }),
+    );
+    expect(done.text).toContain(`party ${partyId}`);
+    const principal = await withBusiness(t.db, config, (scope) => loadPrincipal(scope, partyId!));
+    expect(principal?.roles).toEqual(['owner']);
+    expect(
+      await t.admin(
+        `select type, actor from events where business_id = $1 and type in ('party.created', 'role.assigned', 'login.linked') order by type`,
+        [config.businessId],
+      ),
+    ).toEqual([
+      { type: 'login.linked', actor: OPERATOR_ACTOR },
+      { type: 'party.created', actor: OPERATOR_ACTOR },
+      { type: 'role.assigned', actor: OPERATOR_ACTOR },
+    ]);
+
+    // The same command again finds everything in place and records nothing.
+    const after = await counted('events');
+    const again = await operate([...founder, '--confirm']);
+    expect(again.lines.at(-1)).toBe('Nothing to change.');
+    expect(again.text).toContain('it already holds the owner role');
+    expect(await counted('events')).toBe(after);
+  });
+
+  it('gives a person who already signs in a second role without a second party', async () => {
+    const result = await operate([
+      'staff-add',
+      ...business,
+      '--name',
+      'B. Ashdown',
+      '--role',
+      'operator',
+      '--clerk-user',
+      'user_bede01',
+      '--confirm',
+    ]);
+    expect(result.text).toContain('is already party');
+    expect(result.text).toContain('its name is left as it is');
+    expect(result.text).toContain('gives it the operator role');
+    expect(
+      await t.admin('select display_name from parties where business_id = $1', [config.businessId]),
+    ).toEqual([{ display_name: 'Bede Ashdown' }]);
+  });
+
+  it('creates the operator the cutover import needs as its approver', async () => {
+    const result = await operate([
+      'staff-add',
+      ...business,
+      '--name',
+      'Ottoline Marsh',
+      '--role',
+      'operator',
+      '--clerk-user',
+      'user_ottoline01',
+      '--confirm',
+    ]);
+    expect(result.text).toContain('1 other party holds that role already');
+    await withBusiness(t.db, config, async (scope) => {
+      const partyId = await resolveLogin(scope, { provider: 'clerk', subject: 'user_ottoline01' });
+      const principal = await loadPrincipal(scope, partyId!);
+      expect(principal?.roles).toEqual(['operator']);
+      expect(can(principal!, 'approvals.decide')).toBe(true);
+    });
+    // Nothing reached another business.
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        resolveLogin(scope, { provider: 'clerk', subject: 'user_ottoline01' }),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('setting-set', () => {
+  const set = (key: string, value: string, ...more: string[]) =>
+    operate(['setting-set', ...business, '--key', key, '--value', value, ...more]);
+
+  it('previews without writing, then writes through the settings writer with its history', async () => {
+    const preview = await set('call.ben_e164', '07700 900123');
+    expect(preview.text).toContain('now:  (not set)');
+    expect(preview.text).toContain('then: "+447700900123"');
+    expect(preview.lines.at(-1)).toMatch(/^Nothing was changed/);
+    expect(await settingRows('call.ben_e164')).toEqual([]);
+
+    const done = await set('call.ben_e164', '07700 900123', '--confirm');
+    expect(done.lines.at(-1)).toBe('Done.');
+    await withBusiness(t.db, config, async (scope) => {
+      expect((await loadCallSettings(scope)).benPhone).toBe('+447700900123');
+      expect(await readSettingHistory(scope, 'call.ben_e164')).toEqual([
+        expect.objectContaining({ version: 1, value: '+447700900123', changedBy: OPERATOR_ACTOR }),
+      ]);
+    });
+
+    const changed = await set('call.ben_e164', '+447700900124', '--confirm');
+    expect(changed.text).toContain('now:  "+447700900123"');
+    expect(changed.text).toContain('then: "+447700900124"');
+    const same = await set('call.ben_e164', '+447700900124', '--confirm');
+    expect(same.lines.at(-1)).toBe('Nothing to change.');
+    expect(
+      (await withBusiness(t.db, config, (scope) => readSettingHistory(scope, 'call.ben_e164'))).map(
+        (version) => version.version,
+      ),
+    ).toEqual([2, 1]);
+  });
+
+  it('writes every setting on its list', async () => {
+    const template = {
+      id: SID('d'),
+      variables: { '1': 'number', '2': 'balance', '3': 'due_on', '4': 'pay_url' },
+    };
+    const costs = {
+      version: 2,
+      providerFeeBps: 160,
+      providerFixedPence: 20,
+      additionalTravelPence: 0,
+      reserveBps: 300,
+    };
+    const values: Record<string, [typed: string, stored: unknown]> = {
+      'call.ben_e164': ['+447700900125', '+447700900125'],
+      'call.business_fallback_e164': ['01632 960010', '+441632960010'],
+      'call.pool_numbers': ['["+447700900201","07700 900202"]', ['+447700900201', '+447700900202']],
+      'call.recording_notice': ['This call is recorded for the job.', 'This call is recorded for the job.'],
+      'app.public_origin': ['https://app.example.invalid', 'https://app.example.invalid'],
+      'comms.approved_templates': [
+        JSON.stringify({ handyman_assigned_v1: { id: SID('a'), approved: true } }),
+        { handyman_assigned_v1: { id: SID('a'), approved: true } },
+      ],
+      'comms.senders.system.inbound_holding.enabled': ['false', false],
+      'invoice.whatsapp_template': [JSON.stringify(template), template],
+      'invoice.reminder_whatsapp_template': [JSON.stringify(template), template],
+      'vat.scheme': ['standard', 'standard'],
+      'vat.flat_rate_bps': ['950', 950],
+      'cis.employer_reference': ['123/AB45678', '123/AB45678'],
+      'quoting.cost_assumptions': [JSON.stringify(costs), costs],
+      'compliance.retention_enabled': ['true', true],
+      'compliance.retention.call_recording_days': ['60', 60],
+    };
+    // The table above is the program's whole list: a key added to one without the other fails here.
+    expect(
+      Object.keys(values).map((key) =>
+        key.replace('system.inbound_holding', '<sender>').replace('call_recording_days', '<kind>_days'),
+      ),
+    ).toEqual(OPERATOR_SETTINGS.map((entry) => entry.key));
+    for (const [key, [typed, stored]] of Object.entries(values)) {
+      const result = await set(key, typed, '--confirm');
+      expect(result.code, key).toBe(0);
+      expect(await settingRows(key), key).toEqual([{ value: stored }]);
+    }
+    expect(
+      await t.admin('select distinct changed_by from setting_versions where business_id = $1', [
+        config.businessId,
+      ]),
+    ).toEqual([{ changed_by: OPERATOR_ACTOR }]);
+    await withBusiness(t.db, config, async (scope) => {
+      expect(await loadCostAssumptions(scope)).toEqual(costs);
+      expect(await loadRetentionPolicy(scope)).toMatchObject({ enabled: true, days: { call_recording: 60 } });
+      expect((await loadCallSettings(scope)).poolNumbers).toEqual(['+447700900201', '+447700900202']);
+    });
+    // The other businesses hold none of it.
+    expect(
+      await t.admin('select key from settings where business_id = $1 and key = $2', [
+        seeded.first.businessId,
+        'call.ben_e164',
+      ]),
+    ).toEqual([]);
+  });
+
+  it('says what switching retention on means before it is confirmed', async () => {
+    await set('compliance.retention_enabled', 'false', '--confirm');
+    const preview = await set('compliance.retention_enabled', 'true');
+    expect(preview.text).toContain('cannot be brought back');
+    expect(await settingRows('compliance.retention_enabled')).toEqual([{ value: false }]);
+  });
+
+  it("refuses a value the owner's setter refuses, and stores nothing", async () => {
+    const refused: [key: string, value: string, message: RegExp][] = [
+      ['call.business_fallback_e164', 'the office', /E\.164/],
+      ['call.pool_numbers', '["+441632960201"]', /UK mobile/],
+      ['app.public_origin', 'https://app.example.invalid/handyman', /https origin/],
+      ['comms.approved_templates', JSON.stringify({ handy_handyman_notice: SID('a') }), /approved/],
+      ['comms.approved_templates', JSON.stringify({ made_up_purpose: SID('a') }), /not a template purpose/],
+      ['comms.senders.no.such_sender.enabled', 'false', /no such sender/],
+      ['comms.senders.desk.human_reply.enabled', 'false', /cannot be switched off/],
+      ['invoice.whatsapp_template', JSON.stringify({ id: 'HX1', variables: {} }), /not a valid value/],
+      ['vat.scheme', 'cash', /not a valid value/],
+      ['vat.flat_rate_bps', '10001', /not a valid value/],
+      ['quoting.cost_assumptions', JSON.stringify({ version: 2, providerFeeBps: 160 }), /providerFixedPence/],
+      [
+        'quoting.cost_assumptions',
+        JSON.stringify({
+          version: 2,
+          providerFeeBps: 160,
+          providerFixedPence: 20,
+          additionalTravelPence: 0,
+          reserveBps: 0,
+          extra: 1,
+        }),
+        /quoting\.cost_assumptions/,
+      ],
+      ['compliance.retention.transcript_days', '0', /1 to 3650/],
+      ['compliance.retention.everything_days', '30', /the kinds are/],
+    ];
+    const before = await counted('setting_versions');
+    for (const [key, value, message] of refused) {
+      const attempt = set(key, value, '--confirm');
+      await expect(attempt, key).rejects.toThrow(OperatorRefusal);
+      await expect(set(key, value, '--confirm'), key).rejects.toThrow(message);
+    }
+    expect(await counted('setting_versions')).toBe(before);
+  });
+});
+
+describe('vat-registration', () => {
+  const vat = (...args: string[]) => operate(['vat-registration', ...business, ...args]);
+  const held = () =>
+    t.admin('select vat_registered, vat_number from businesses where id = $1', [config.businessId]);
+
+  it('previews, registers, and records that the business is no longer registered', async () => {
+    const preview = await vat('--number', 'gb 123 4567 89');
+    expect(preview.text).toContain('now:  not registered');
+    expect(preview.text).toContain('then: registered, GB123456789');
+    expect(await held()).toEqual([{ vat_registered: false, vat_number: null }]);
+
+    expect((await vat('--number', '123456789', '--confirm')).lines.at(-1)).toBe('Done.');
+    expect(await held()).toEqual([{ vat_registered: true, vat_number: 'GB123456789' }]);
+    expect((await vat('--number', 'GB123456789', '--confirm')).lines.at(-1)).toBe('Nothing to change.');
+    expect(
+      await t.admin(
+        `select actor from events where business_id = $1 and type = 'business.vat_registration_changed'`,
+        [config.businessId],
+      ),
+    ).toEqual([{ actor: OPERATOR_ACTOR }]);
+
+    expect((await vat('--not-registered', '--confirm')).lines.at(-1)).toBe('Done.');
+    expect(await held()).toEqual([{ vat_registered: false, vat_number: null }]);
+  });
+
+  it('refuses a change that would leave the Flat Rate Scheme without its percentage', async () => {
+    const other: OperatorConfig = { ...config, businessId: randomUUID() };
+    await ensureBusiness(t.db, { id: other.businessId, slug: 'invented-flat-rate', tradingName: 'Invented' });
+    const on = ['--business', other.businessId];
+    // Not registered, the scheme is not read, so naming it alone is accepted.
+    await operate(['setting-set', ...on, '--key', 'vat.scheme', '--value', 'flat_rate', '--confirm'], other);
+    await expect(
+      operate(['vat-registration', ...on, '--number', 'GB987654321', '--confirm'], other),
+    ).rejects.toThrow(/vat\.flat_rate_bps.*set it first/);
+    expect(await t.admin('select vat_registered from businesses where id = $1', [other.businessId])).toEqual([
+      { vat_registered: false },
+    ]);
+
+    await operate(['setting-set', ...on, '--key', 'vat.flat_rate_bps', '--value', '950', '--confirm'], other);
+    await operate(['vat-registration', ...on, '--number', 'GB987654321', '--confirm'], other);
+    expect(await withBusiness(t.db, other, loadVatAccounting)).toEqual({
+      scheme: 'flat_rate',
+      flatRateBps: 950,
+    });
+  });
+});
+
+describe('sender-retire', () => {
+  const live = () =>
+    withBusiness(t.db, config, async (scope) => ({
+      whatsapp: (await senderIdentityFor(scope, 'whatsapp'))?.address ?? null,
+      sms: (await senderIdentityFor(scope, 'sms'))?.address ?? null,
+      call: (await senderIdentityFor(scope, 'call'))?.address ?? null,
+      email: (await senderIdentityFor(scope, 'email'))?.address ?? null,
+    }));
+
+  it('retires the number so bootstrap can register its replacement', async () => {
+    const moved = { ...config, twilioFromNumber: '+441632960001' };
+    // The gap this closes: bootstrap refuses the new number while the old sender is live.
+    await expect(ensureProductionSenders(t.db, moved)).rejects.toThrow(/retire/);
+
+    const args = ['sender-retire', ...business, '--channels', 'whatsapp,sms,call'];
+    const preview = await operate(args, moved);
+    expect(preview.text).toContain('whatsapp: retires +441632960000; bootstrap will register +441632960001');
+    expect(preview.lines.at(-1)).toMatch(/^Nothing was changed/);
+    expect((await live()).whatsapp).toBe('+441632960000');
+
+    const done = await operate([...args, '--confirm'], moved);
+    expect(done.lines.at(-1)).toBe('Done.');
+    expect(await live()).toEqual({ whatsapp: null, sms: null, call: null, email: 'desk@example.invalid' });
+    expect(
+      await t.admin(`select actor from events where business_id = $1 and type = 'sender.retired'`, [
+        config.businessId,
+      ]),
+    ).toEqual([{ actor: OPERATOR_ACTOR }, { actor: OPERATOR_ACTOR }, { actor: OPERATOR_ACTOR }]);
+
+    await ensureProductionSenders(t.db, moved);
+    expect(await live()).toEqual({
+      whatsapp: '+441632960001',
+      sms: '+441632960001',
+      call: '+441632960001',
+      email: 'desk@example.invalid',
+    });
+    // The old address stays as history.
+    expect(
+      await t.admin(
+        `select count(*)::int as n from sender_identities where business_id = $1 and retired_at is not null`,
+        [config.businessId],
+      ),
+    ).toEqual([{ n: 3 }]);
+  });
+
+  it('has nothing to do for a channel with no live sender', async () => {
+    const other: OperatorConfig = { ...config, businessId: randomUUID() };
+    await ensureBusiness(t.db, {
+      id: other.businessId,
+      slug: 'invented-no-senders',
+      tradingName: 'Invented',
+    });
+    const result = await operate(
+      ['sender-retire', '--business', other.businessId, '--channels', 'email', '--confirm'],
+      other,
+    );
+    expect(result.text).toContain('email: no live sender, nothing to retire');
+    expect(result.lines.at(-1)).toBe('Nothing to change.');
+  });
+});
+
+describe('attribution-preflight', () => {
+  it('answers an empty list and exit 0 when no inbound turn is unresolved', async () => {
+    const result = await operate(['attribution-preflight', ...business]);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.text)).toEqual({ businessId: config.businessId, unresolved: 0, entries: [] });
+  });
+
+  it('lists an unattributed inbound turn, exits 3, and writes nothing', async () => {
+    const seededConfig: OperatorConfig = { ...config, businessId: seeded.first.businessId };
+    const args = ['attribution-preflight', '--business', seeded.first.businessId];
+    const baseline = JSON.parse((await operate(args, seededConfig)).text) as { unresolved: number };
+    const turnId = randomUUID();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.insert(schema.turns).values({
+        id: turnId,
+        businessId: scope.businessId,
+        conversationId: seeded.first.conversationId,
+        direction: 'inbound',
+        channel: 'sms',
+        status: 'received',
+        body: 'Not a problem',
+        retentionClass: 'conversation',
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: partyActor(seeded.first.parties.operator),
+        subjectId: turnId,
+        payload: { conversationId: seeded.first.conversationId, direction: 'inbound', channel: 'sms' },
+        idempotencyKey: `synthetic-legacy:${turnId}`,
+      });
+    });
+    const before = [await counted('events'), await counted('turns')];
+    const result = await operate(args, seededConfig);
+    expect(result.code).toBe(EXIT_UNRESOLVED);
+    const report = JSON.parse(result.text) as { unresolved: number; entries: { turnId: string }[] };
+    expect(report.unresolved).toBe(baseline.unresolved + 1);
+    expect(report.entries).toContainEqual({
+      turnId,
+      conversationId: seeded.first.conversationId,
+      status: 'UNKNOWN',
+      requiredEvidence: 'explicit_attribution_or_recorded_candidates_or_hold_and_owner_disposition',
+    });
+    expect([await counted('events'), await counted('turns')]).toEqual(before);
+  });
+});

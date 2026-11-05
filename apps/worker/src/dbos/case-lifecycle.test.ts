@@ -39,8 +39,9 @@ const configure = () => configureDbos({ pool: system, name: 'handy-worker-test',
 beforeAll(async () => {
   t = await realPostgres('handy_dbos');
   system = new Pool({ connectionString: t.url, max: 5 });
-  system.on('remove', (client) => {
-    systemDisconnected.push(new Promise<void>((resolve) => client.once('end', resolve)));
+  system.on('connect', (client) => {
+    // DBOS removes the notification client's listeners when it releases it.
+    systemDisconnected.push(new Promise<void>((resolve) => client.connection.once('end', resolve)));
   });
   business = (await seedTestBusinesses(t.db)).first;
   deps.db = t.db;

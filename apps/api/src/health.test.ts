@@ -19,7 +19,7 @@ function validEnv(): Record<string, string> {
     CLERK_JWT_KEY: '-----BEGIN PUBLIC KEY-----\\nline\\n-----END PUBLIC KEY-----',
     CLERK_AUTHORIZED_PARTIES: 'https://handy.example.invalid',
     CLERK_WEBHOOK_SIGNING_SECRET: 'whsec_test',
-    CLERK_PUBLISHABLE_KEY: 'pk_test_publishable',
+    CLERK_PUBLISHABLE_KEY: 'pk_live_publishable',
     STRIPE_SECRET_KEY: 'sk_live_secretvalue',
     STRIPE_WEBHOOK_SECRET: 'whsec_stripe',
     TWILIO_ACCOUNT_SID: 'ACexample',

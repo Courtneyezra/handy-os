@@ -8,7 +8,9 @@ references in this repository. Keep reports in the restricted operations directo
 ## Preparation
 
 Deploy the Handy OS migrations first. Create the destination business and its operator party before
-importing. Obtain a dedicated source database role with SELECT access only to the tables listed in
+importing: bootstrap creates the business, and the operator program's `staff-add` creates the
+operator and prints the party id the importer takes as `--approver`
+([deploy.md](deploy.md#the-operator-program)). Obtain a dedicated source database role with SELECT access only to the tables listed in
 `tools/cutover/source.ts`; the importer additionally opens `BEGIN READ ONLY`, sets repeatable-read
 isolation, and closes the snapshot with ROLLBACK. The destination uses `withBusiness`, the application
 role and row-level security. The two connection URLs must point to different databases.
@@ -73,10 +75,12 @@ has been performed. Keep inbound webhooks, consequential queue work, booking and
 payment traffic paused during this review, before switching channels or reopening
 payments. The founder's production-access and switchover approval above still applies.
 
-1. In the authorized business-scoped maintenance context, use the existing read-only
-   `unresolvedAttributionPreflight(scope)` to list unprocessed, unattributed inbound
+1. In the authorized business-scoped maintenance context, run the operator program's
+   read-only `attribution-preflight` command ([deploy.md](deploy.md#the-operator-program)).
+   It runs the existing `unresolvedAttributionPreflight(scope)` in a read-only transaction
+   and prints, as JSON, the unprocessed, unattributed inbound
    turns lacking trustworthy attribution, nonempty recorded candidates or hold
-   provenance. Include empty-candidate `UNKNOWN` entries. Keep the source turn and
+   provenance; it exits 3 while there are any. Include empty-candidate `UNKNOWN` entries. Keep the source turn and
    conversation IDs in the restricted cutover record, not this repository. Inspect
    existing routing holds and material recovery cards as well: absence from the
    UNKNOWN report does not mean an existing hold has been disposed of.
@@ -101,7 +105,8 @@ payments. The founder's production-access and switchover approval above still ap
    recovery `exception.resolved` records as applicable, including the actual owner's
    note in the erasable exception row for a material recovery. A routing event or
    disappearance from the UNKNOWN report alone is insufficient disposition evidence.
-5. Re-run the read-only inventory and review all outstanding holds/recovery cards.
+5. Re-run the read-only inventory (the same `attribution-preflight` command) and review all
+   outstanding holds/recovery cards.
    Ben signs off that every inventoried source has the required actual disposition;
    any unresolved entry prevents switchover. Keep this evidence with the final
    cutover reports before the founder authorizes real traffic.

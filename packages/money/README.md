@@ -227,13 +227,16 @@ keeps every request it was asked. It refuses to exist on the production host.
   client for the chosen bank is not, and the bank is not chosen. `stripe.ts` takes customer card
   payments and refunds; V1's manual bank-transfer recording is described under
   [the balance invoice](#the-balance-invoice) and remains Ben's way to pay while no bank is configured.
-- **The run is a queue job, not yet a durable scheduled workflow.** WP0's workflow engine is not on
-  main; `payout.weekly_run` enqueues the following week's run itself. The schedule moves onto the
-  engine when it lands and calls the same `runWeeklyPayouts`.
-- **The durable file store is configured by `FILE_STORE_*` variables.** `object-store.ts` is the one
-  S3-compatible adapter; with it configured, `documentStoreFromEnv` keeps invoice PDFs there and the
-  row says `stored`. Outside production, with none set, the in-memory fake remains and the row says
-  `local_only`: a restart loses the bytes. The variables and the boot rules are in
+- **The run is a queue job, not yet a durable scheduled workflow.** The durable workflow runtime
+  (DBOS Transact) is on main and the worker starts it, but the weekly run has not been moved onto
+  it: `payout.weekly_run` still enqueues the following week's run itself. When the schedule moves
+  it calls the same `runWeeklyPayouts`.
+- **The durable file store.** `object-store.ts` is the one S3-compatible adapter. The production
+  API and worker give it the boot-checked `OBJECT_STORAGE_*` variables
+  ([docs/deploy.md](../../docs/deploy.md)), and the row says `stored`. The `FILE_STORE_*`
+  variables are read only by `documentStoreFromEnv`, for local or standalone wiring: with none set,
+  outside production, the in-memory fake remains and the row says `local_only`, and a restart loses
+  the bytes. Those variables and their rules are in
   [docs/object-storage.md](../../docs/object-storage.md).
 - **Nothing is filed with HMRC.** No verification call (Ben records HMRC's answer), no monthly
   return (its figures are exported from `cisReturnFor`), no VAT return. The figures those need are in

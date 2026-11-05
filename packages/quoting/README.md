@@ -145,7 +145,9 @@ the gift's pay basis points. Paid-job revisions carry the existing gift and comm
 once. They model existing receipts plus the remaining invoice balance, retaining invoice fees
 and applying no second pay-in-full discount or new date-tier choice.
 
-`quoting.cost_assumptions`, changed through `setCostAssumptions`, defaults to version 1:
+`quoting.cost_assumptions`, changed through `setCostAssumptions`, defaults to version 1. No screen
+calls that setter: on a deployed business it is run by the operator program's `setting-set`
+([docs/deploy.md](../../docs/deploy.md#the-operator-program)). The defaults are
 1.5% plus 20p per actual card charge, £0 additional travel beyond agreed pay/route, and a 0% reserve
 (of retained net sales). These defaults were approved on 4 November 2026 and **await accountant
 review**. An absent settings row uses those approved defaults; an invalid stored configuration refuses the

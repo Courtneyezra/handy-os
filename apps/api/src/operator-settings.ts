@@ -1,0 +1,222 @@
+/**
+ * The settings the operator program may write: the ones a first production deploy needs and no screen
+ * sets (the go-live checklist's gap G2). A closed list. Each key names the owning package's checked
+ * setter, which holds the value to its shape and calls the one settings writer, so every change is in
+ * the setting's history. A key that is not here is refused: the founder's settings are changed on
+ * their screen, with their preview and co-sign.
+ */
+import type { Actor, MoneySettingKey, MoneySettingValue } from '@handy-os/contracts';
+import {
+  CallSettingError,
+  CommsSettingError,
+  setApprovedTemplates,
+  setCallSetting,
+  setPublicOrigin,
+  setSenderSwitch,
+  type CallSettingName,
+} from '@handy-os/comms';
+import {
+  RETENTION_KINDS,
+  RetentionSettingError,
+  setRetentionDays,
+  setRetentionEnabled,
+  type RetentionKind,
+} from '@handy-os/compliance';
+import type { BusinessScope } from '@handy-os/db';
+import { MoneySettingError, setMoneySetting } from '@handy-os/money';
+import { setCostAssumptions, type CostAssumptions } from '@handy-os/quoting';
+import { ZodError } from 'zod';
+import { OperatorRefusal } from './operator-refusal';
+
+type Written = Promise<{ changed: boolean }>;
+
+/** How `--value` is read for a key: as typed, as JSON, as true or false, or as a whole number. */
+type ValueKind = 'text' | 'json' | 'switch' | 'integer';
+
+interface SettingRule {
+  /** The key, or for a family what to type in its place. */
+  readonly key: string;
+  readonly kind: ValueKind;
+  readonly about: string;
+  /** A family of keys made from a name: the name is the first group. */
+  readonly family?: RegExp;
+  /** The owning package's setter. It checks the value; `name` is the key, or a family's name. */
+  readonly write: (scope: BusinessScope, value: unknown, by: Actor, name: string) => Written;
+  /** Said before the change when the value given has a consequence worth reading twice. */
+  readonly warning?: (value: unknown) => string | null;
+}
+
+const call =
+  (name: CallSettingName): SettingRule['write'] =>
+  (scope, value, by) =>
+    setCallSetting(scope, name, value, by);
+
+const money =
+  <K extends MoneySettingKey>(key: K): SettingRule['write'] =>
+  (scope, value, by) =>
+    setMoneySetting(scope, key, value as MoneySettingValue<K>, by);
+
+export const OPERATOR_SETTINGS: readonly SettingRule[] = [
+  { key: 'call.ben_e164', kind: 'text', about: "Ben's handset, E.164", write: call('benPhone') },
+  {
+    key: 'call.business_fallback_e164',
+    kind: 'text',
+    about: "the office handset used when Ben's is unset, E.164",
+    write: call('businessFallback'),
+  },
+  {
+    key: 'call.pool_numbers',
+    kind: 'json',
+    about: 'the masked-number pool: a JSON list of UK mobiles in E.164',
+    write: call('poolNumbers'),
+  },
+  {
+    key: 'call.recording_notice',
+    kind: 'text',
+    about: 'the sentence both legs hear before a recorded call',
+    write: call('recordingNotice'),
+  },
+  {
+    key: 'app.public_origin',
+    kind: 'text',
+    about: "the app's https origin, no path",
+    write: (scope, value, by) => setPublicOrigin(scope, value as string, by),
+  },
+  {
+    key: 'comms.approved_templates',
+    kind: 'json',
+    about: 'the whole map of template purpose to approved ContentSid; it replaces the map held',
+    write: setApprovedTemplates,
+  },
+  {
+    key: 'comms.senders.<sender>.enabled',
+    kind: 'switch',
+    about: 'one sender on (true) or off (false)',
+    family: /^comms\.senders\.(.+)\.enabled$/,
+    write: (scope, value, by, sender) => setSenderSwitch(scope, sender, value as boolean, by),
+    warning: (value) => (value === false ? 'Off, the gate refuses every send from this sender.' : null),
+  },
+  {
+    key: 'invoice.whatsapp_template',
+    kind: 'json',
+    about: 'the approved invoice template: { "id": "HX...", "variables": { "1": "number" } }',
+    write: money('invoice.whatsapp_template'),
+  },
+  {
+    key: 'invoice.reminder_whatsapp_template',
+    kind: 'json',
+    about: 'the same, for the balance reminder',
+    write: money('invoice.reminder_whatsapp_template'),
+  },
+  { key: 'vat.scheme', kind: 'text', about: 'standard or flat_rate', write: money('vat.scheme') },
+  {
+    key: 'vat.flat_rate_bps',
+    kind: 'integer',
+    about: 'the Flat Rate Scheme percentage in basis points (9.5% is 950)',
+    write: money('vat.flat_rate_bps'),
+  },
+  {
+    key: 'cis.employer_reference',
+    kind: 'text',
+    about: "the business's employer reference with HMRC",
+    write: money('cis.employer_reference'),
+  },
+  {
+    key: 'quoting.cost_assumptions',
+    kind: 'json',
+    about:
+      'the cost assumptions: { "version", "providerFeeBps", "providerFixedPence", "additionalTravelPence", "reserveBps" }',
+    write: async (scope, value, by) => {
+      const { changed } = await setCostAssumptions(scope, value as CostAssumptions, by);
+      return { changed };
+    },
+  },
+  {
+    key: 'compliance.retention_enabled',
+    kind: 'switch',
+    about: 'the retention sweep on (true) or off (false)',
+    write: (scope, value, by) => setRetentionEnabled(scope, value as boolean, by),
+    warning: (value) =>
+      value === true
+        ? 'On, the hourly sweep removes every record that has outlived its retention period. What it removes cannot be brought back.'
+        : null,
+  },
+  {
+    key: 'compliance.retention.<kind>_days',
+    kind: 'integer',
+    about: `how many days one kind of record is kept (${RETENTION_KINDS.join(', ')})`,
+    family: /^compliance\.retention\.([a-z_]+)_days$/,
+    write: (scope, value, by, kind) => setRetentionDays(scope, kind as RetentionKind, value as number, by),
+  },
+];
+
+function read(kind: ValueKind, key: string, raw: string): unknown {
+  const text = raw.trim();
+  if (kind === 'text') {
+    if (!text) throw new OperatorRefusal(`--value for ${key} must not be empty`);
+    return text;
+  }
+  if (kind === 'switch') {
+    if (text !== 'true' && text !== 'false')
+      throw new OperatorRefusal(`--value for ${key} must be true or false`);
+    return text === 'true';
+  }
+  if (kind === 'integer') {
+    if (!/^\d{1,9}$/.test(text)) throw new OperatorRefusal(`--value for ${key} must be a whole number`);
+    return Number(text);
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new OperatorRefusal(`--value for ${key} must be JSON`);
+  }
+}
+
+/** A setter's refusal of the value, as this program's refusal; anything else is a failure and is rethrown. */
+function refusalOf(key: string, error: unknown): unknown {
+  if (error instanceof ZodError)
+    return new OperatorRefusal(
+      `setting ${key}: ${error.issues
+        .map((issue) => `${issue.path.join('.') || 'value'}: ${issue.message}`)
+        .join('; ')}`,
+    );
+  if (
+    error instanceof CallSettingError ||
+    error instanceof CommsSettingError ||
+    error instanceof MoneySettingError ||
+    error instanceof RetentionSettingError
+  )
+    return new OperatorRefusal(error.message);
+  return error;
+}
+
+export interface SettingChange {
+  key: string;
+  warning: string | null;
+  write(scope: BusinessScope, by: Actor): Written;
+}
+
+/** The change a key and its typed value ask for, or a refusal: an unlisted key, or a value that does not read. */
+export function settingChange(key: string, raw: string): SettingChange {
+  for (const entry of OPERATOR_SETTINGS) {
+    const name = entry.family ? entry.family.exec(key)?.[1] : entry.key === key ? key : undefined;
+    if (name === undefined) continue;
+    const value = read(entry.kind, key, raw);
+    return {
+      key,
+      warning: entry.warning?.(value) ?? null,
+      write: async (scope, by) => {
+        try {
+          return await entry.write(scope, value, by, name);
+        } catch (error) {
+          throw refusalOf(key, error);
+        }
+      },
+    };
+  }
+  throw new OperatorRefusal(
+    `${JSON.stringify(key)} is not a setting this program writes. It writes:\n${OPERATOR_SETTINGS.map(
+      (entry) => `  ${entry.key}`,
+    ).join('\n')}`,
+  );
+}

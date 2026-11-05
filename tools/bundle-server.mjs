@@ -5,7 +5,7 @@
  *   node tools/bundle-server.mjs [outdir]
  */
 import { build } from 'esbuild';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -53,6 +53,8 @@ const result = await build({
     migrate: 'apps/api/src/migrate.ts',
     bootstrap: 'apps/api/src/bootstrap.ts',
     'staging-seed': 'apps/api/src/staging-seed.ts',
+    // The operator's one-off commands: first staff, settings, sender retirement, the preflight.
+    operator: 'apps/api/src/operator.ts',
     // The preload both processes start under: `node --import ./dist/telemetry.js dist/<process>.js`.
     telemetry: 'packages/telemetry/src/preload.ts',
   },
@@ -76,3 +78,5 @@ if (bundledTestDatabase.length) {
   console.error(`the production bundle includes the test database: ${bundledTestDatabase.join(', ')}`);
   process.exit(1);
 }
+
+writeFileSync(join(outdir, 'metafile.json'), JSON.stringify(result.metafile));

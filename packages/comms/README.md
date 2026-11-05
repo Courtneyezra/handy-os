@@ -192,6 +192,17 @@ regulatory bundle are the captain's to set up (PRD.md section 11), and every tes
 numbers. A number the captain buys is added to `call.pool_numbers` before Ben can give it to a
 handyman; its voice and SMS webhooks are the business's own (`docs/deploy.md`).
 
+## Settings with no screen (`src/settings.ts`)
+
+The operator-supported call settings listed in [the deployment guide](../../docs/deploy.md#settings-with-no-screen),
+`app.public_origin`, `comms.approved_templates` and each sender's switch have checked setters here.
+Each holds the value to what its reader accepts and writes
+it through the one settings writer: `setCallSetting`, `setPublicOrigin`, `setApprovedTemplates` and
+`setSenderSwitch`. The pool takes UK mobiles only and will not drop a number a handyman holds; a
+proposed template is taken only as `{ "id", "approved": true }`; only a sender the gate lets be
+switched has a switch. On a deployed business they are run by the
+[operator program](../../docs/deploy.md#the-operator-program). Proved by `src/settings.test.ts`.
+
 ## Automated send currentness (`src/gate.ts`)
 
 Every customer-facing automated `OutboundMessage` requires `preparedThrough`: the inbound event

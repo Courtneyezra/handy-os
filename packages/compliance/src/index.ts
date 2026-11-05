@@ -14,6 +14,9 @@ export {
   retentionCutoff,
   retentionPolicyFrom,
   retentionSetting,
+  RetentionSettingError,
+  setRetentionDays,
+  setRetentionEnabled,
   type RetentionKind,
   type RetentionPolicy,
 } from './retention-policy';

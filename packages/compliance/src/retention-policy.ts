@@ -14,7 +14,8 @@
  * The sweep itself is off until `compliance.retention_enabled` is set to true, so deploying this
  * deletes nothing until the DPIA has been reviewed and someone switches it on.
  */
-import { schema, type BusinessScope } from '@handy-os/db';
+import type { Actor } from '@handy-os/contracts';
+import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { and, eq, like } from 'drizzle-orm';
 
 const { settings } = schema;
@@ -76,6 +77,48 @@ export async function loadRetentionPolicy(scope: BusinessScope): Promise<Retenti
     .from(settings)
     .where(and(eq(settings.businessId, scope.businessId), like(settings.key, 'compliance.%')));
   return retentionPolicyFrom(new Map(rows.map((row) => [row.key, row.value])));
+}
+
+/** A retention setting was given a value its reader would ignore, so it is refused rather than stored. */
+export class RetentionSettingError extends Error {
+  constructor(
+    readonly key: string,
+    problem: string,
+  ) {
+    super(`setting ${key}: ${problem}`);
+    this.name = 'RetentionSettingError';
+  }
+}
+
+/**
+ * Switch the retention sweep on or off (`compliance.retention_enabled`). On, the hourly sweep removes
+ * every record that has outlived its period, and what it removes cannot be brought back.
+ */
+export async function setRetentionEnabled(
+  scope: BusinessScope,
+  enabled: boolean,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  if (typeof enabled !== 'boolean')
+    throw new RetentionSettingError(RETENTION_ENABLED_SETTING, 'true or false is needed');
+  const { changed } = await writeSetting(scope, { key: RETENTION_ENABLED_SETTING, value: enabled, by });
+  return { changed };
+}
+
+/** Set how long one kind of record is kept: a whole number of days the reader accepts, 1 to 3650. */
+export async function setRetentionDays(
+  scope: BusinessScope,
+  kind: RetentionKind,
+  days: number,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  const key = retentionSetting(kind);
+  if (!RETENTION_KINDS.includes(kind))
+    throw new RetentionSettingError(key, `the kinds are ${RETENTION_KINDS.join(', ')}`);
+  if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > MAX_DAYS)
+    throw new RetentionSettingError(key, `a whole number of days from 1 to ${MAX_DAYS} is needed`);
+  const { changed } = await writeSetting(scope, { key, value: days, by });
+  return { changed };
 }
 
 /** The instant before which a record of this kind has outlived its period. */

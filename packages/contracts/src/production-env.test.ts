@@ -16,7 +16,7 @@ function validEnv(overrides: Record<string, string> = {}): Record<string, string
     CLERK_JWT_KEY: '-----BEGIN PUBLIC KEY-----\\nline\\n-----END PUBLIC KEY-----',
     CLERK_AUTHORIZED_PARTIES: 'https://handy.example.invalid',
     CLERK_WEBHOOK_SIGNING_SECRET: 'whsec_test',
-    CLERK_PUBLISHABLE_KEY: 'pk_test_publishable',
+    CLERK_PUBLISHABLE_KEY: 'pk_live_publishable',
     STRIPE_SECRET_KEY: SECRET,
     STRIPE_WEBHOOK_SECRET: 'whsec_stripe',
     TWILIO_ACCOUNT_SID: 'ACexample',
@@ -162,12 +162,30 @@ describe('loadProductionConfig', () => {
   });
 });
 
+describe('production boot', () => {
+  it.each([
+    ['STRIPE_SECRET_KEY', 'sk_test_invented'],
+    ['STRIPE_SECRET_KEY', 'rk_test_invented'],
+    ['CLERK_PUBLISHABLE_KEY', 'pk_test_invented'],
+  ])('refuses a test-mode %s (%s), naming it and not its value', (key, value) => {
+    const boot = () => loadProductionConfig(validEnv({ [key]: value }));
+    expect(boot).toThrow(ProductionConfigError);
+    expect(boot).toThrow(new RegExp(`missing or invalid: ${key}$`));
+    expect(boot).not.toThrow(/invented/);
+  });
+
+  it.each(['sk_live_invented', 'rk_live_invented'])('accepts the live Stripe key %s', (key) => {
+    expect(loadProductionConfig(validEnv({ STRIPE_SECRET_KEY: key })).stripeSecretKey).toBe(key);
+  });
+});
+
 const stagingEnv = () =>
   validEnv({
     HANDY_HOST: 'staging',
     DATABASE_URL: 'postgres://handy:secret@ep-stage-marker.eu-central-1.aws.neon.tech/handy?sslmode=require',
     HANDY_STAGING_DATABASE_HOST: 'ep-stage-marker.eu-central-1.aws.neon.tech',
     STRIPE_SECRET_KEY: 'sk_test_invented',
+    CLERK_PUBLISHABLE_KEY: 'pk_test_invented',
     OBJECT_STORAGE_BUCKET: 'staging-handy',
     STAGING_ALLOWED_PHONES: '+447700900101, +447700900102',
     STAGING_ALLOWED_EMAILS: 'Founder@example.invalid',

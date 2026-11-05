@@ -12,20 +12,20 @@ Create these before the first boot. Use the direct Neon connection string for `D
 
 `HANDY_PRODUCTION_HOST_MARKER` is a fragment of that hostname, eight characters or more. A tool built for tests refuses to run when `HANDY_HOST` is `production`, when `NODE_ENV` is `production`, or when the database host contains that fragment.
 
-| Account                    | What to create                                                                                                                                                                                                 | Variables                                                                                                                                       |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Neon                       | A Postgres project and its direct connection string. Allow the VPS address if the project uses an IP allow list.                                                                                               | `DATABASE_URL`, `HANDY_PRODUCTION_HOST_MARKER`                                                                                                  |
-| This deploy                | The one production business. `HANDY_BUSINESS_ID` is a lowercase UUID (`uuidgen`). The slug is lowercase words separated by hyphens.                                                                            | `HANDY_HOST` (`production`), `HANDY_BUSINESS_ID`, `HANDY_BUSINESS_SLUG`, `HANDY_BUSINESS_TRADING_NAME`                                          |
-| DNS and Caddy              | An A or AAAA record for the hostname pointing at the VPS. Open TCP 80 and 443, and UDP 443. The hostname has no scheme, no path, and no space.                                                                 | `SITE_ADDRESS`                                                                                                                                  |
-| Clerk                      | An application, its JWT public key, the publishable key, and a webhook endpoint. Put the PEM on one line with `\n` where the line breaks were. Authorized parties must include `https://` plus `SITE_ADDRESS`. | `CLERK_JWT_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SIGNING_SECRET`                                            |
-| Stripe                     | A secret key and a webhook signing secret.                                                                                                                                                                     | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`                                                                                                    |
-| Twilio, including WhatsApp | An account, an auth token, and the business number in E.164. The WhatsApp sender is this number.                                                                                                               | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`                                                                                 |
-| Resend                     | An API key, the inbound webhook secret, and the mailbox address in its canonical form.                                                                                                                         | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `RESEND_FROM_EMAIL`                                                                                  |
-| Deepgram                   | An API key for call and voice-note transcription.                                                                                                                                                              | `DEEPGRAM_API_KEY`                                                                                                                              |
-| OpenRouter                 | An API key. The one model key: every model call goes through it.                                                                                                                                               | `OPENROUTER_API_KEY`                                                                                                                            |
-| Anthropic (optional)       | An API key for the gateway standby, and for the direct text route on a process that opts out of the gateway.                                                                                                   | `ANTHROPIC_API_KEY`                                                                                                                             |
-| Gemini (optional)          | Worker credential for the direct [media description route](object-storage.md), used only on a process that opts out of the gateway.                                                                            | `GEMINI_API_KEY`                                                                                                                                |
-| Object storage             | An S3-compatible bucket that accepts path-style requests (`https://endpoint/bucket/key`). The endpoint is `https` with a host.                                                                                 | `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_ACCESS_KEY_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY` |
+| Account                    | What to create                                                                                                                                                                                                                                                        | Variables                                                                                                                                       |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Neon                       | A Postgres project and its direct connection string. Allow the VPS address if the project uses an IP allow list.                                                                                                                                                      | `DATABASE_URL`, `HANDY_PRODUCTION_HOST_MARKER`                                                                                                  |
+| This deploy                | The one production business. `HANDY_BUSINESS_ID` is a lowercase UUID (`uuidgen`). The slug is lowercase words separated by hyphens.                                                                                                                                   | `HANDY_HOST` (`production`), `HANDY_BUSINESS_ID`, `HANDY_BUSINESS_SLUG`, `HANDY_BUSINESS_TRADING_NAME`                                          |
+| DNS and Caddy              | An A or AAAA record for the hostname pointing at the VPS. Open TCP 80 and 443, and UDP 443. The hostname has no scheme, no path, and no space.                                                                                                                        | `SITE_ADDRESS`                                                                                                                                  |
+| Clerk                      | A production application, its JWT public key, the publishable key, and a webhook endpoint. Put the PEM on one line with `\n` where the line breaks were. Authorized parties must include `https://` plus `SITE_ADDRESS`. Boot refuses a development key (`pk_test_`). | `CLERK_JWT_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SIGNING_SECRET`                                            |
+| Stripe                     | A live secret or restricted key and a webhook signing secret. Boot refuses a test-mode key (`sk_test_`, `rk_test_`): it would start and take no real money.                                                                                                           | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`                                                                                                    |
+| Twilio, including WhatsApp | An account, an auth token, and the business number in E.164. The WhatsApp sender is this number.                                                                                                                                                                      | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`                                                                                 |
+| Resend                     | An API key, the inbound webhook secret, and the mailbox address in its canonical form.                                                                                                                                                                                | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `RESEND_FROM_EMAIL`                                                                                  |
+| Deepgram                   | An API key for call and voice-note transcription.                                                                                                                                                                                                                     | `DEEPGRAM_API_KEY`                                                                                                                              |
+| OpenRouter                 | An API key. The one model key: every model call goes through it.                                                                                                                                                                                                      | `OPENROUTER_API_KEY`                                                                                                                            |
+| Anthropic (optional)       | An API key for the gateway standby, and for the direct text route on a process that opts out of the gateway.                                                                                                                                                          | `ANTHROPIC_API_KEY`                                                                                                                             |
+| Gemini (optional)          | Worker credential for the direct [media description route](object-storage.md), used only on a process that opts out of the gateway.                                                                                                                                   | `GEMINI_API_KEY`                                                                                                                                |
+| Object storage             | An S3-compatible bucket that accepts path-style requests (`https://endpoint/bucket/key`). The endpoint is `https` with a host.                                                                                                                                        | `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_ACCESS_KEY_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY` |
 
 Webhook URLs, with the business id in the path:
 
@@ -66,7 +66,9 @@ utility copy is defined by `HANDYMAN_NOTICE_COPY` in
 It has no default ContentSid and remains unsent outside that window until Meta approves
 that exact copy. After approval, configure the business setting `comms.approved_templates` with
 `{ "handy_handyman_notice": { "id": "<approved HX ContentSid>", "approved": true } }` and set
-`app.public_origin` to the HTTPS app origin. Merely entering a SID does not attest approval.
+`app.public_origin` to the HTTPS app origin. No screen writes either setting: both are written with
+the [operator program](#the-operator-program)'s `setting-set`. Merely entering a SID does not attest
+approval, and the setter refuses a proposed purpose given without `"approved": true`.
 A closed-window notice missing approval or origin, an unconfigured provider, a refusal, a pending
 send or a delivery failure puts the notice on Ben's queue;
 closed-window free text is never sent as SMS. No template submission is performed by the worker.
@@ -80,10 +82,13 @@ signs up without a link is still nobody to the API.
 
 Call-first delivery and bridge policy are owned by the [comms guide](../packages/comms/README.md#the-call-first-flow-wp2);
 callback deadlines are owned by the [scheduling guide](../packages/scheduling/README.md).
-Configure the pool and Ben's handset through the business settings described in
-[`call-settings.ts`](../packages/comms/src/call-settings.ts).
+Configure the pool (`call.pool_numbers`) and Ben's handset (`call.ben_e164`) with the
+[operator program](#the-operator-program)'s `setting-set`; the settings themselves are described in
+[`call-settings.ts`](../packages/comms/src/call-settings.ts). Until they are set, Ben's leg of a
+bridged call is skipped and Ben's calls and all handyman SMS are refused.
 For missed-call utility copy, and the customer's notice naming the handyman who has taken her job
-(`handyman_assigned_v1`), configure each proposed purpose using the approval object documented
+(`handyman_assigned_v1`), configure each proposed purpose in `comms.approved_templates` the same way,
+using the approval object documented
 in [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts), rather than a bare SID.
 Emergency behavior and customer wording are owned by the
 [product guide](../README.md#notification-and-message-tone).
@@ -92,12 +97,14 @@ The approved template copy, default ContentSids and variables are defined in
 The business setting `comms.approved_templates` can override each post-call purpose with its
 approved ContentSid, for example
 `{ "post_call_followup_v1": "<approved HX ContentSid>", "1_contact_generic": "<approved HX ContentSid>", "video_request": "<approved HX ContentSid>" }`.
+The setting is one map and `setting-set` replaces it whole, so give every purpose it should hold
+each time; the preview prints the map held beside the map given.
 
 Customer contact and accepted-offer review behavior are described in the product guide's
 [S9](../README.md#s9--messages-and-calls) and
 [assignment guidance](../README.md#assign-by-hand--not-drawn).
 
-Migrations run once, as their own container, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap creates the business row when it is absent and leaves it when it is already there. The API and the worker start after that. They do not migrate again.
+Migrations run once, as their own container, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap creates the business row when it is absent and leaves it when it is already there. The API and the worker start after that. They do not migrate again. Bootstrap creates no person: the first owner and operator are created with the [operator program](#the-operator-program)'s `staff-add`, and until then nobody can sign in.
 
 Stripe's keys are required at boot. The API and worker use the live card adapter for deposits, balances and refunds. For manual contractor payments, see [the money guide](../packages/money/README.md#not-built). See the Stripe card payments section below.
 
@@ -109,7 +116,7 @@ Stripe's keys are required at boot. The API and worker use the live card adapter
 key on that route. See the [agents guide](../packages/agents/README.md#model-routes-and-settings)
 for routing, optional standby, per-role model settings and their boot-time compatibility checks.
 
-`RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history.
+`RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history. Retire it with the [operator program](#changing-a-sender)'s `sender-retire`; because the API and the worker wait for bootstrap, a changed address stops the deploy until that is done.
 
 Fresh enquiries project their confirmed postcode into a service property before pricing queues an offer. Set the worker's optional `HANDY_POSTCODE_LOCATIONS` to a JSON object keyed by full postcode, with numeric `latitude` and `longitude` values from an operator-maintained local postcode directory. This is postcode placement for matching, not an address lookup: no customer address goes to an external geocoder. Scoping and pricing can proceed on supported job evidence even without placement. With the directory configured, an in-area postcode missing from it raises Ben's `nobody_to_offer` card when the postcode lands on a job; the lookup normalizes postcode casing and spacing. Later matching uses the same card key. With the directory unset, no early placement card is raised; unplaced priced work goes to Ben's unassigned queue instead of guessing an area fit. A directory miss is a placement data gap, not a scoping `no_source` hold. Invalid entries refuse worker startup.
 
@@ -156,6 +163,117 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml exec worker \
 ```
 
 Each command exits 0 only when the body says ready.
+
+Caddy serves the API's readiness at `https://SITE_ADDRESS/ready` and the worker's at
+`https://SITE_ADDRESS/worker/ready`, and nothing else of the worker. Compose marks a container
+unhealthy but restarts only one that exits, so point an outside uptime check at both addresses: a
+worker that has stopped answering is then seen by someone.
+
+Every service keeps at most five 10 MB log files (`x-logging` in `deploy/docker-compose.yml`).
+The API and the worker are given `HANDY_APPLICATION_VERSION`, the image tag, which the telemetry
+preload reports as the service version.
+
+## The operator program
+
+`dist/operator.js` is in the image for the things a deployed business needs that no screen does. It
+is a Compose service behind a profile, so `up` never starts it. Run one command at a time, on the
+VPS, after the first `up`:
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml run --rm operator \
+  <command> --business "$HANDY_BUSINESS_ID" [options]
+```
+
+- Every command names the business with `--business`. It must be the `HANDY_BUSINESS_ID` in
+  `deploy/.env`, or the command is refused. (`$HANDY_BUSINESS_ID` in the examples stands for that
+  value: the shell does not read `deploy/.env`.) With no arguments the program prints its usage and
+  exits.
+- A command that writes prints what it would change and changes nothing. Run the same command again
+  with `--confirm` to make the change. The preview runs the real services in a transaction that is
+  rolled back, so a value the setter would refuse is refused in the preview too.
+- Each change goes through the service that owns it, with its event, and each setting through its
+  owner's checked setter and the one settings writer, so it is in the setting's history. No command
+  writes SQL. The program is not signed in as anyone, so the history shows `system:operator-tool`,
+  never a person.
+- Exit codes: 0 done or previewed, 1 a failure, 2 a refusal (nothing changed), 3 the preflight found
+  unresolved turns.
+
+| Command                 | What it does                                                                                                                                                                            |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `staff-add`             | `--name`, `--role owner` or `operator`, `--clerk-user user_...`. Creates the party, gives it the role and links the Clerk user. Prints the party id when confirmed.                     |
+| `setting-set`           | `--key`, `--value`. Writes one of the settings below.                                                                                                                                   |
+| `vat-registration`      | `--number <VAT number>` or `--not-registered`. Records the business's VAT registration; this is what starts VAT being charged.                                                          |
+| `sender-retire`         | `--channels` with any of `whatsapp,sms,call,email`. Retires the business's sender on each. See [Changing a sender](#changing-a-sender).                                                 |
+| `attribution-preflight` | Read-only, no `--confirm`. Prints the [cutover's inventory](cutover.md#one-time-inbound-currentness-cutover-before-real-traffic) of unattributed inbound turns as JSON; exits 3 if any. |
+
+### First staff
+
+The founder and Ben each sign up in the production Clerk application first; copy each user id
+(`user_...`) from the Clerk dashboard. A Clerk user who has signed up is nobody to the API until this
+links them.
+
+```bash
+... run --rm operator staff-add --business "$HANDY_BUSINESS_ID" \
+  --name "<the founder's name>" --role owner --clerk-user user_... --confirm
+... run --rm operator staff-add --business "$HANDY_BUSINESS_ID" \
+  --name "<Ben's name>" --role operator --clerk-user user_... --confirm
+```
+
+Running it again for a Clerk user who is already linked changes nothing, or adds the role named to
+the party they already are. Handymen are not added here: Ben adds each one on the desk, which sends
+his invitation.
+
+### Settings with no screen
+
+`setting-set` writes only these keys. The founder's settings (price card, deposit, pay share, service
+area, cancellation, refund limit, call offer) are changed on the founder's screen, with their preview
+and co-sign, and are refused here.
+
+| Key                                                               | `--value`                                                                                                                                                                                      |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `call.ben_e164`                                                   | Ben's handset. Unset, with no fallback, his leg of every bridged call is skipped.                                                                                                              |
+| `call.business_fallback_e164`                                     | The office handset used when Ben's is unset.                                                                                                                                                   |
+| `call.pool_numbers`                                               | A JSON list of the masked numbers, UK mobiles in E.164. Keep at least one that no handyman holds, for Ben's calls. A number a handyman holds cannot be dropped.                                |
+| `call.recording_notice`                                           | The sentence both legs hear before a recorded call, up to 240 characters.                                                                                                                      |
+| `app.public_origin`                                               | `https://` plus `SITE_ADDRESS`, no path.                                                                                                                                                       |
+| `comms.approved_templates`                                        | The whole JSON map of purpose to approved ContentSid, as described under [What is ready](#what-is-ready-and-what-is-not).                                                                      |
+| `comms.senders.<sender>.enabled`                                  | `true` or `false`. Off, the gate refuses every send from that sender: the lever for pausing one. A person's own words and what a job requires cannot be switched.                              |
+| `invoice.whatsapp_template`, `invoice.reminder_whatsapp_template` | JSON: `{ "id": "<HX ContentSid>", "variables": { "1": "number", "2": "balance", "3": "due_on", "4": "pay_url" } }`.                                                                            |
+| `vat.scheme`                                                      | `standard` or `flat_rate`.                                                                                                                                                                     |
+| `vat.flat_rate_bps`                                               | The Flat Rate percentage in basis points: 9.5% is `950`.                                                                                                                                       |
+| `cis.employer_reference`                                          | The business's employer reference with HMRC.                                                                                                                                                   |
+| `quoting.cost_assumptions`                                        | JSON with all five fields: `version`, `providerFeeBps`, `providerFixedPence`, `additionalTravelPence`, `reserveBps`. `version` numbers the set of figures; the defaults in code are version 1. |
+| `compliance.retention_enabled`                                    | `true` or `false`. On, the hourly sweep removes records past their period, and that cannot be undone. Leave it off until the periods are agreed.                                               |
+| `compliance.retention.<kind>_days`                                | Whole days, 1 to 3650, for `call_recording`, `transcript`, `customer_media`, `conversation`, `transient` or `fixture`.                                                                         |
+
+```bash
+... run --rm operator setting-set --business "$HANDY_BUSINESS_ID" \
+  --key call.pool_numbers --value '["+447700900201","+447700900202"]'
+```
+
+VAT has an order. A new business is not registered and charges no VAT. For the Flat Rate Scheme set
+`vat.flat_rate_bps`, then `vat.scheme`, then run `vat-registration --number`: registered on the Flat
+Rate Scheme without its percentage, every price would be refused, so the program refuses a change
+that would leave it so. The registration is on the business record, not in `settings`: its history is
+the `business.vat_registration_changed` events.
+
+### Changing a sender
+
+`TWILIO_FROM_NUMBER` is the business's sender on `whatsapp`, `sms` and `call`; `RESEND_FROM_EMAIL` is
+its sender on `email`. To change one, for example to move from a soft-launch number to the main
+number:
+
+1. Choose a quiet moment. From the next step until bootstrap has run, nothing is sent on a retired
+   channel and what arrives for it is refused.
+2. Retire the old sender on every channel that address serves:
+
+   ```bash
+   ... run --rm operator sender-retire --business "$HANDY_BUSINESS_ID" \
+     --channels whatsapp,sms,call --confirm
+   ```
+
+3. Change the address in `deploy/.env` and run `up -d`. Bootstrap registers the new address; the
+   retired row stays as history.
 
 ## Stopping and redeploying
 
@@ -332,6 +450,6 @@ Approve refunds through Ben's exceptions queue, which retains the existing per-j
 
 Contractor payouts are not implemented by this adapter; `sendPayout` refuses rather than claiming success. Stripe's normal payouts to the merchant's own bank account are managed in Stripe. For handyman payouts, see [Weekly handyman payouts](#weekly-handyman-payouts).
 
-Tests use mocked SDK operations and the SDK's local webhook signature generator. Running `pnpm check` never calls Stripe and needs no Stripe credentials. Founder setup is the Stripe merchant account, live card processing approval, merchant bank account, restricted server secret key with Checkout, Payment Links, Products, Prices, Payment Intents, Charges and refund permissions, and the webhook endpoint above.
+Tests use mocked SDK operations and the SDK's local webhook signature generator. Running `pnpm check` never calls Stripe and needs no Stripe credentials. Founder setup is the Stripe merchant account, live card processing approval, merchant bank account, restricted server secret key with Checkout, Payment Links, Products, Prices, Payment Intents, Charges and refund permissions, and the webhook endpoint above. Production boot refuses a test-mode key; it cannot tell whether a live key has those permissions.
 
 References: [Stripe webhook signing](https://github.com/stripe/stripe-node#webhook-signing), [Checkout expiry](https://docs.stripe.com/api/checkout/sessions/create), [Payment Link restrictions](https://docs.stripe.com/api/payment_links/payment_links/create), and [refund events](https://docs.stripe.com/api/events/types).

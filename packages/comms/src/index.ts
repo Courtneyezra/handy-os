@@ -46,6 +46,15 @@ export {
   type CallSettings,
 } from './call-settings';
 export {
+  CallSettingError,
+  CommsSettingError,
+  setApprovedTemplates,
+  setCallSetting,
+  setPublicOrigin,
+  setSenderSwitch,
+  type CallSettingName,
+} from './settings';
+export {
   assignedMaskedLine,
   businessLines,
   handymanOnLine,

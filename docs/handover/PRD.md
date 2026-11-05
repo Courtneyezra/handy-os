@@ -168,7 +168,7 @@ See `EVALS.md`. The autonomy ladder at launch: scoping messages, call offers, nu
 
 ## 9. Technical approach
 
-See `TECHNICAL-DECISIONS.md`. In one line: TypeScript on Node 24, Postgres with an append-only event log and row-level security, DBOS Transact in the worker, the [model layer](../../packages/agents/README.md#model-routes-and-settings) with structured outputs, Twilio for every channel and the masked pool, Deepgram for speech, a VROOM sidecar for routing, Stripe in and a bank API out under CIS, Railway Pro in Amsterdam with OpenTelemetry.
+See `TECHNICAL-DECISIONS.md`. In one line: TypeScript on Node 24, Postgres with an append-only event log and row-level security, DBOS Transact in the worker, the [model layer](../../packages/agents/README.md#model-routes-and-settings) with structured outputs, Twilio for every channel and the masked pool, Deepgram for speech, a VROOM sidecar for routing, Stripe in and a bank API out under CIS, OpenTelemetry, and hosting as described in [the deployment guide](../deploy.md).
 
 ## 10. Success metrics and launch gate
 
