@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CustomerTimeframe } from './customer-timeframe';
 import { PRESENTATION_PROOF, QuotePagePresentation, standardQuotePresentation } from './customer-picture';
+import { QuotePageVariation } from './quote-express';
 import {
   ANOMALY_CHECKS,
   EXCEPTION_ASSIGNEES,
@@ -1678,6 +1679,11 @@ export const QuotePageView = z.object({
       amountPence: pence,
       payUrl: z.string(),
       holdExpiresAt: at,
+      /**
+       * True when it was started in the device wallet: there is no pay page to go back to, so the
+       * page offers only to wait or to cancel it. Absent for a payment on the provider's page.
+       */
+      wallet: z.boolean().optional(),
     })
     .nullable(),
   /**
@@ -1741,6 +1747,29 @@ export const QuotePageView = z.object({
    * one asked about. A kind the business has not written is absent, and the page never writes one.
    */
   proof: z.partialRecord(z.enum(PRESENTATION_PROOF), z.string().min(1).max(200)).optional(),
+  /**
+   * How the Express page is set out for this link (docs/handover/quote-express): the variant of
+   * each A/B test it is shown, and the device wallet when the payment provider offers one. None of
+   * it is a price. Absent from a page served before it was carried: the page is then the baseline,
+   * paid for by card.
+   */
+  express: z
+    .object({
+      variation: QuotePageVariation,
+      /**
+       * The device wallet (Apple Pay, Google Pay) through the provider's express element: its
+       * public key, and whether the wallet sheet offers the visit day as its delivery options
+       * (off unless the business has switched it on). Absent when the provider has none.
+       */
+      wallet: z
+        .object({
+          provider: z.enum(['stripe']),
+          publishableKey: z.string().min(1),
+          visitDays: z.boolean(),
+        })
+        .optional(),
+    })
+    .optional(),
   /**
    * Where "book again" goes: a WhatsApp message to the Handy desk naming the job, or the web form
    * carrying it when the business has no WhatsApp number. A form proves nothing of who sent it, so
@@ -1844,6 +1873,11 @@ export const QuoteCheckoutRequest = z
     startWithinCancellationPeriod: z.literal(true).optional(),
     /** The service options the customer adds: each one of `serviceOptions`. */
     options: serviceOptionChoice.optional(),
+    /**
+     * Pay in the device wallet: the answer is a `QuoteWalletCheckoutStarted`, whose secret the
+     * provider's script confirms the payment with, in place of a pay page.
+     */
+    wallet: z.literal(true).optional(),
   })
   .refine((request) => request.tier !== undefined || (request.day && request.slot), {
     message: 'a date and a part of the day, or a tier',
@@ -1900,6 +1934,18 @@ export const QuoteCheckoutStarted = z.object({ payUrl: z.string(), amountPence: 
 export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
 
 /**
+ * A wallet payment started: the date is held and the provider has a payment waiting to be
+ * confirmed. `clientSecret` is the provider's, for its own script and this one payment; the page
+ * hands it over and keeps it nowhere.
+ */
+export const QuoteWalletCheckoutStarted = z.object({
+  clientSecret: z.string().min(1),
+  amountPence: pence,
+  holdExpiresAt: at,
+});
+export type QuoteWalletCheckoutStarted = z.infer<typeof QuoteWalletCheckoutStarted>;
+
+/**
  * Why a book-and-pay was refused, as the page words it to the customer:
  *
  *   slot_unavailable  somebody else has that time now: pick another
@@ -1915,6 +1961,7 @@ export type QuoteCheckoutStarted = z.infer<typeof QuoteCheckoutStarted>;
  *   early_start_required  Priority was chosen without the express request to start inside the
  *                     cancellation period
  *   option_unavailable  a service option named is not on offer for this quote
+ *   wallet_unavailable  a wallet payment was asked for and the provider offers none: pay by card
  */
 export const QUOTE_CHECKOUT_REFUSALS = [
   'slot_unavailable',
@@ -1929,6 +1976,7 @@ export const QUOTE_CHECKOUT_REFUSALS = [
   'gift_unavailable',
   'early_start_required',
   'option_unavailable',
+  'wallet_unavailable',
 ] as const;
 export type QuoteCheckoutRefusal = (typeof QUOTE_CHECKOUT_REFUSALS)[number];
 
@@ -1965,6 +2013,8 @@ export const QUOTE_PAGE_ROUTES = {
   price: '/public/v1/quotes/:token/price',
   /** POST: the customer asks to message the business. Its WhatsApp goes to them through the gate. Answers `QuoteMessageUsSent`. */
   messageUs: '/public/v1/quotes/:token/message-us',
+  /** POST a `QuotePageInteraction`: something the customer did on the page, kept for the A/B tests. Answers `{ ok: true }`. */
+  interaction: '/public/v1/quotes/:token/interactions',
 } as const;
 
 /** Where a quote link points: the address that is sent, with the link preview in its head. */

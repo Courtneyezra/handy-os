@@ -172,6 +172,8 @@ export interface ProductionConfig {
   clerkPublishableKey: string;
   stripeSecretKey: string;
   stripeWebhookSecret: string;
+  /** Stripe's public key for the quote page's wallet payments. Null when unset: card only. */
+  stripePublishableKey: string | null;
   twilioAccountSid: string;
   twilioAuthToken: string;
   twilioFromNumber: string;
@@ -251,6 +253,20 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     if (/^(?:sk|rk)_test_/.test(input.STRIPE_SECRET_KEY)) problems.add('STRIPE_SECRET_KEY');
     if (input.CLERK_PUBLISHABLE_KEY.startsWith('pk_test_')) problems.add('CLERK_PUBLISHABLE_KEY');
   }
+  // Stripe's publishable key is optional: with it the quote page offers the device wallet, without
+  // it card only. It is public, but it must be a publishable key of the secret key's own mode, so a
+  // staging page can never start a live payment and a live page never a test one.
+  const stripePublishableKey = env.STRIPE_PUBLISHABLE_KEY?.trim() || null;
+  if (stripePublishableKey) {
+    const test = stripePublishableKey.startsWith('pk_test_');
+    const secretIsTest = (input.STRIPE_SECRET_KEY ?? '').includes('_test_');
+    if (
+      (!test && !stripePublishableKey.startsWith('pk_live_')) ||
+      test !== secretIsTest ||
+      (staging && !test)
+    )
+      problems.add('STRIPE_PUBLISHABLE_KEY');
+  }
   // OpenRouter is the one model key (answer 193). The direct Anthropic key is optional: it is the
   // silent standby when present (answer 198), and the text route itself only on a process that
   // opted out of the gateway, which therefore cannot start without it.
@@ -295,6 +311,7 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     clerkPublishableKey: value.CLERK_PUBLISHABLE_KEY,
     stripeSecretKey: value.STRIPE_SECRET_KEY,
     stripeWebhookSecret: value.STRIPE_WEBHOOK_SECRET,
+    stripePublishableKey,
     twilioAccountSid: value.TWILIO_ACCOUNT_SID,
     twilioAuthToken: value.TWILIO_AUTH_TOKEN,
     twilioFromNumber: value.TWILIO_FROM_NUMBER,

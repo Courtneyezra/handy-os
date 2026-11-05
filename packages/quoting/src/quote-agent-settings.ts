@@ -158,6 +158,34 @@ export const DEFAULT_WELCOME_GIFT: WelcomeGiftConfig = {
   handymanPayBps: 10_000,
 };
 
+/**
+ * How the customer's quote page is set out (docs/handover/quote-express): which A/B tests are
+ * running, and whether the wallet sheet offers the visit day. Nothing in it is a price.
+ *
+ * `experiments` names each test of `QUOTE_PAGE_EXPERIMENTS` that is running: a running test splits
+ * quote links evenly over its variants by a stable hash of the link; one that is not shows every
+ * link its baseline. `walletVisitDays` offers the visit day as the wallet's delivery options, which
+ * makes the wallet ask for a delivery address too; it stays off until that has been tried on a phone.
+ */
+export const QuotePageConfigSchema = z.strictObject({
+  walletVisitDays: z.boolean().default(false),
+  experiments: z
+    .strictObject({
+      page: z.boolean().default(false),
+      defaultDay: z.boolean().default(false),
+      barTheme: z.boolean().default(false),
+      giftCard: z.boolean().default(false),
+    })
+    .default({ page: false, defaultDay: false, barTheme: false, giftCard: false }),
+});
+export type QuotePageConfig = z.infer<typeof QuotePageConfigSchema>;
+
+/** The baseline for every link, and no visit day in the wallet: what a business has until it sets its own. */
+export const DEFAULT_QUOTE_PAGE: QuotePageConfig = {
+  walletVisitDays: false,
+  experiments: { page: false, defaultDay: false, barTheme: false, giftCard: false },
+};
+
 const percent = z.number().min(-100).max(100);
 const pence = z.number().int().min(0);
 const version = z.number().int().positive();
@@ -477,6 +505,7 @@ const QUOTING_SETTINGS = {
   'quoting.rate_card': RateCardSettingSchema,
   'quoting.drafter': z.enum(QUOTE_DRAFTERS),
   'quoting.welcome_gift': WelcomeGiftConfigSchema,
+  'quoting.quote_page': QuotePageConfigSchema,
   'quoting.price_factors': PriceFactorsSettingSchema,
   'quoting.price_card': PriceCardSettingSchema,
   'quoting.emergency_rate': EmergencyRateSchema,
@@ -515,6 +544,9 @@ export const loadDefaultRateCard = async (scope: BusinessScope): Promise<RateCar
 
 export const loadWelcomeGiftConfig = async (scope: BusinessScope): Promise<WelcomeGiftConfig> =>
   (await read(scope, 'quoting.welcome_gift')) ?? DEFAULT_WELCOME_GIFT;
+
+export const loadQuotePageConfig = async (scope: BusinessScope): Promise<QuotePageConfig> =>
+  (await read(scope, 'quoting.quote_page')) ?? DEFAULT_QUOTE_PAGE;
 
 export const loadPriceFactors = async (scope: BusinessScope): Promise<PriceFactorsConfig> =>
   (await read(scope, 'quoting.price_factors')) ?? DEFAULT_PRICE_FACTORS;

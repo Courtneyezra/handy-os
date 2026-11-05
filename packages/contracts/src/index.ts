@@ -28,6 +28,7 @@ export * from './money';
 export * from './production-env';
 export * from './public-error';
 export * from './queue';
+export * from './quote-express';
 export * from './roles';
 export * from './router';
 export * from './send-lines';

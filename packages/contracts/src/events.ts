@@ -79,6 +79,7 @@ import {
 import { KB_ENTRY_STATUSES, KB_FACT_CHECKS, KB_SIGNERS, KB_TOPICS } from './knowledge-base';
 import { ContextMarkedPayload, ContextReadPayload } from './customer-context';
 import { LEAD_STATES } from './lead-agent';
+import { QuotePageInteractionPayload } from './quote-express';
 import { ROLES } from './roles';
 import type { Actor } from './actors';
 
@@ -1335,6 +1336,16 @@ export const EVENT_REGISTRY = {
       contributionPence: z.number().int(),
       passed: z.boolean(),
     }),
+  },
+  /**
+   * Something the customer did on the quote page, or the payment landing (`paid`), with the page
+   * variation their link was shown (docs/handover/quote-express, section 6). No row changes: it is
+   * the first-party record the A/B tests are read from, kept once per kind for a quote version.
+   */
+  'quote_page.interaction': {
+    subject: 'quote_versions',
+    version: 1,
+    payload: QuotePageInteractionPayload,
   },
   'quote.flex_options_set': {
     subject: 'quote_versions',

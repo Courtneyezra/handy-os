@@ -97,6 +97,7 @@ export function workerComposition(
           secretKey: config.stripeSecretKey,
           businessId: config.businessId,
           returnUrl: config.webBaseUrl,
+          ...(config.stripePublishableKey ? { publishableKey: config.stripePublishableKey } : {}),
         })
       : createUnavailablePaymentProvider();
   const bridge: BridgeDeps = {
