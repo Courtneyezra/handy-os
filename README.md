@@ -1283,25 +1283,9 @@ Nothing in this section is decided.
 
 ### Time steps
 
-The captain's decision: time is edited with plus and minus, in easy fixed steps, and the old
-plus-or-minus 25% rule is being replaced by small fixed steps. The final figures are open. His words
-on the review: it "can be in 15 minute increments for small time frames and bigger for bigger time
-frames depending on the ai estimated range."
-
-The prototype draws 15-minute steps, one step under the AI's time and one step over, and assumes
-30-minute steps once a task is over about three hours and one-hour steps over a day. Those thresholds
-are the prototype's assumption. On a task under an hour, one 15-minute step is already more than 25%,
-so the old band and the new steps disagree. Ruling 261 still says plus or minus 25%. The persona
-playbook and the build use 15 minutes under 2 hours, 30 minutes from 2 to 6 hours and 1 hour above,
-one step either way; those sizes are a default the captain can change.
-
-The options left open on the prototype:
-
-- Always allow one step each way, even when that step is more than 25% on a short task (as drawn).
-- Keep strictly to 25%, so a short task cannot be changed without Ben.
-- Use smaller steps, 5 or 10 minutes, on tasks under an hour.
-
-This decides how S5, S13-A and Ben's comparison on S11 behave at the limit.
+The [quoting guide](packages/quoting/README.md#the-handymans-envelope) owns the settled server
+limits, replacing ruling 261's percentage band. The [web app guide](apps/web/README.md) owns the
+quote-check time controls.
 
 ### Who prices extra work found on the job
 

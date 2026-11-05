@@ -472,7 +472,7 @@ export const ENVELOPE_CHECKS = ['inside', 'outside'] as const;
 export type EnvelopeCheck = (typeof ENVELOPE_CHECKS)[number];
 
 /**
- * Why a version is outside the envelope. A time off the step grid, or further than the handyman
+ * Why a version is outside the envelope. A time further than the handyman
  * may move it, a line nothing estimated, and a line he sent to the operator himself. The old
  * percentage band is not a reason any more.
  */

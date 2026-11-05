@@ -45,10 +45,10 @@ quote, pick a date, pay, and afterwards rebook or recommend us.
 ## Handyman (the core worker)
 
 **Role and decisions.** The skilled person who does the job. He accepts or declines offers. On a quote
-he moves each line's time by at most one fixed step either way (15 minutes on a line under 2 hours,
-30 minutes from 2 hours through 6 hours, 1 hour above) and picks materials from the price list; the
-engine sets the price, he does not. The step table and the one-step cap are settings. Anything more,
-or off those steps, goes to Ben. On the job he flags extra work.
+he changes time and materials; the engine sets the price, he does not. The
+[quoting guide](../packages/quoting/README.md#the-handymans-envelope) owns his edit limits and
+when Ben must decide; the [web app guide](../apps/web/README.md) owns the quote-check controls.
+On the job he flags extra work.
 
 **Needs.**
 

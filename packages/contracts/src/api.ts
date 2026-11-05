@@ -637,7 +637,7 @@ export type UnassignedException = z.infer<typeof UnassignedException>;
 export const OutsideGuardrailsException = z.object({
   ...exception,
   kind: z.literal('outside_guardrails'),
-  /** Why it is outside: a time off the step grid, a line nothing estimated, or a line he sent to Ben. */
+  /** Why it is outside: a time beyond the allowed range, a line nothing estimated, or a line he sent to Ben. */
   reason: z.enum(ENVELOPE_BREACH_KINDS),
   handymanName: z.string(),
   /**
