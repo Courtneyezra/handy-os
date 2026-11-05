@@ -283,6 +283,23 @@ describe('a price in words or a hint at one', () => {
 });
 
 describe('a payment term', () => {
+  it.each(
+    ['before', 'after', 'when', 'once'].flatMap((connector) =>
+      [
+        'the handyman arrives',
+        'he gets there',
+        'they finish',
+        'the visit starts',
+        'our worker begins',
+        'she leaves',
+      ].flatMap((work) =>
+        ['taken', 'made', 'due', 'charged'].map((payment) => `Payment is ${payment} ${connector} ${work}.`),
+      ),
+    ),
+  )('reads worker-relative payment timing in "%s"', (text) => {
+    expect(paymentTermsIn(text)).not.toBeNull();
+  });
+
   it.each([
     ['The deposit covers all the materials plus a share of the labour.', 'deposit covers'],
     ['The deposit usually goes towards the materials.', 'deposit usually goes towards'],
@@ -298,6 +315,11 @@ describe('a payment term', () => {
     ['The deposit would normally be put towards the materials.', 'deposit would normally be put towards'],
     ['The deposit is usually just for the materials.', 'deposit is usually just for'],
     ['Payment is due immediately.', 'Payment is due'],
+    ['Payment is taken before the handyman arrives.', 'Payment is taken before the handyman arrives'],
+    ['Payment is made when he gets there.', 'Payment is made when he gets there'],
+    ['The balance once the contractor leaves.', 'balance once the contractor leaves'],
+    ['The remainder after the technician finishes.', 'remainder after the technician finishes'],
+    ['Payment is charged after they finish.', 'Payment is charged after they finish'],
     ['The deposit is due before we start.', 'deposit is due before we start'],
     ['Payment is owed tomorrow.', 'Payment is owed'],
     ['The deposit is required today.', 'deposit is required'],

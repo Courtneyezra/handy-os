@@ -356,6 +356,13 @@ const RE_HONEST_UNKNOWN = new RegExp(
  * deposit, and that books it in": ruling 12).
  */
 export function paymentTermsIn(text: string): string | null {
+  const when = WHEN.replace(
+    'the job|the work|it|we|everything|that',
+    'the job|the work|the visit|it|we|he|she|they|everything|that|(?:the|a|an|your|our) (?:handym[ae]n|workers?|contractors?|tradespeople|tradesperson|technicians?|engineers?|plumbers?|electricians?|installers?|fitters?|decorators?|carpenters?|builders?|operatives?|team)',
+  ).replace(
+    'done|finished|complete|completed|start|started|begin|arrive|arrived',
+    'done|finished|complete|completed|starts?|started|begins?|began|arrives?|arrived|finish(?:es)?|leaves?|left|gets? there|got there',
+  );
   const modifiers = `(?:${HEDGE}(?:will|would|can|could|should|must|may|might|shall|has|had|have|is|was|were|be|been|being|going to)\\s+)*${HEDGE}`;
   const purpose = `\\bdeposit(?:${A}s\\s+|\\s+)${modifiers}(?:cover(?:s|ed|ing)?|include(?:s|d)?|including|pay(?:s|ing)? for|paid for|go(?:es|ing)? (?:towards?|on|to|against)|went (?:towards?|on|to|against)|gone (?:towards?|on|to|against)|used for|put (?:towards?|on|to|against)|for|comes off|(?:taken|knocked) off|made up of|based on|worked out|calculated)\\b`;
   const source = PAYMENT_TERMS.source
@@ -366,7 +373,8 @@ export function paymentTermsIn(text: string): string | null {
     .replace(
       `\\b(?:${PAY}|charged|invoiced|billed|settle up)\\b[^.?!\\n]{0,80}\\b${WHEN}`,
       `\\b(?:${PAY}|deposit|balance|charged|invoiced|billed|settle up)\\b[^.?!\\n]{0,80}\\b(?:${WHEN}|due\\b|owed\\b|required\\b)`,
-    );
+    )
+    .replaceAll(WHEN, () => when);
   const terms = new RegExp(`${source}|\\bpay\\s+${METHOD}\\b`, 'i');
   const unknown = new RegExp(
     `^\\s*we(?:\\s+(?:(?:don${A}?t|do not)\\s+(?:have\\b[^,;:]*?\\bto hand\\b(?:\\s+on (?:what|whether|how)\\b[^,;:]*)?|know\\b[^,;:]*|want to (?:tell you wrong|guess)\\b)|would rather not guess\\b)|${A}d rather not guess\\b)`,
