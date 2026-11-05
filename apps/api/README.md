@@ -49,12 +49,10 @@ is open, its quote lines already carry the charged prices: `checkout.paymentOpti
 (`src/quote-page.test.ts`).
 
 The quote also carries `presentation`: how this version is set out for this customer (`leadWith`,
-`detail`, `tone`, `showProof`, `concernAnswers`, `payerNote`). It is the page's part of the
-directives kept when the version was drafted (the
-[desk guide](../../packages/desk/README.md) owns the receipt), read through
-`quotePagePresentation`; a version an edit or a reissue made keeps its source's, and a version with
-none kept is standard throughout. It is never chosen again from what the case learned since, it
-changes no figure, and no evidence id, picture fact, customer wording or context reading is sent.
+`detail`, `tone`, `showProof`, `concernAnswers`, `payerNote`). The
+[desk guide](../../packages/desk/README.md) owns how `quotePagePresentation` reads the version's
+receipt, including inheritance and the standard fallback. Presentation changes no figure, and no
+evidence id, picture fact, customer wording or context reading is sent.
 The page's `proof` holds the business's own words for each kind of proof, from settings only
 (`proof.invoice_records`, `proof.proof_of_work`, and `invoice.dbs` for vetting); an unset kind is
 absent, and it is the same for every customer. The web page does not render either yet
