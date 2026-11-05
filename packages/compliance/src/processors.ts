@@ -128,10 +128,35 @@ export const PROCESSORS: readonly Processor[] = [
     agreement: 'Choose the provider; agreement forbidding training on Handy data before the first payout',
   },
   {
+    id: 'hetzner',
+    name: 'Hetzner',
+    purpose:
+      'Production hosting (docs/deploy.md): the server the API, the worker and Caddy with the web app run on. The database is not on it',
+    data: ['everything the API and the worker handle in memory', 'container logs: ids and error text'],
+    location:
+      'The data centre of the server chosen; choose one in the EU and confirm it — a transfer outside the UK, under the UK adequacy regulations for the EEA',
+    noTraining: true,
+    status: 'planned',
+    agreement: 'Hetzner data processing agreement, before the first production deploy',
+  },
+  {
+    id: 'neon',
+    name: 'Neon',
+    purpose: 'Postgres: the production database (docs/deploy.md) and the staging database (docs/staging.md)',
+    data: ['everything the database holds'],
+    location:
+      'The region each project is created in; choose an EU region for production and confirm it — a transfer outside the UK, under the UK adequacy regulations for the EEA',
+    noTraining: true,
+    status: 'in_use',
+    agreement:
+      'Neon DPA; confirm the region of the production project and the transfer terms before the trial',
+  },
+  {
     id: 'railway',
     name: 'Railway',
-    purpose: 'Hosting: the API, web, worker and Postgres',
-    data: ['everything the database holds'],
+    purpose:
+      'Staging hosting only (docs/staging.md): the API, web and worker of the test-mode deployment. No production service and no database',
+    data: ['the phone numbers, email addresses and WhatsApp names of allowlisted consenting testers'],
     location: 'EU (Amsterdam) — a transfer outside the UK, under the UK adequacy regulations for the EEA',
     noTraining: true,
     status: 'in_use',

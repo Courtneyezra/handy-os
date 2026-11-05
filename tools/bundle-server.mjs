@@ -53,6 +53,8 @@ const result = await build({
     migrate: 'apps/api/src/migrate.ts',
     bootstrap: 'apps/api/src/bootstrap.ts',
     'staging-seed': 'apps/api/src/staging-seed.ts',
+    // The operator's one-off commands: first staff, settings, sender retirement, the preflight.
+    operator: 'apps/api/src/operator.ts',
     // The preload both processes start under: `node --import ./dist/telemetry.js dist/<process>.js`.
     telemetry: 'packages/telemetry/src/preload.ts',
   },

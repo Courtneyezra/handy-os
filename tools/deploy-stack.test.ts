@@ -42,6 +42,9 @@ interface ComposeService {
   healthcheck?: { test?: string | string[] };
   ports?: string[];
   volumes?: string[];
+  profiles?: string[];
+  entrypoint?: string | string[];
+  logging?: { driver?: string; options?: Record<string, string> };
 }
 
 interface ComposeFile {
@@ -322,6 +325,7 @@ describe('production deploy stack', () => {
       'bootstrap',
       'caddy',
       'migrate',
+      'operator',
       'web',
       'worker',
     ]);
@@ -329,7 +333,7 @@ describe('production deploy stack', () => {
     expect(images.some((image) => /postgres|neon/i.test(image))).toBe(false);
     expect(compose.services.postgres).toBeUndefined();
 
-    const ours = ['migrate', 'bootstrap', 'web', 'api', 'worker'] as const;
+    const ours = ['migrate', 'bootstrap', 'web', 'api', 'worker', 'operator'] as const;
     for (const name of ours) {
       expect(compose.services[name]?.image).toBe('handy-os:${HANDY_IMAGE_TAG:-local}');
       expect(compose.services[name]?.pull_policy).toBe('never');
@@ -375,7 +379,7 @@ describe('production deploy stack', () => {
       'http://127.0.0.1:3001/ready',
     ]);
 
-    for (const name of ['migrate', 'bootstrap', 'api', 'worker'] as const) {
+    for (const name of ['migrate', 'bootstrap', 'api', 'worker', 'operator'] as const) {
       expect(compose.services[name]?.env_file).toEqual(['.env']);
     }
     expect(compose.services.web?.env_file).toBeUndefined();
@@ -389,6 +393,53 @@ describe('production deploy stack', () => {
     expect(compose.services.caddy?.volumes?.some((volume) => volume.includes('Caddyfile'))).toBe(true);
     expect(compose.services.caddy?.volumes?.some((volume) => volume.startsWith('web:'))).toBe(true);
     expect(compose.volumes).toHaveProperty('web');
+  });
+
+  it('keeps the operator program in the image and out of `up`', () => {
+    const bundler = readFileSync(join(root, 'tools/bundle-server.mjs'), 'utf8');
+    expect(bundler).toContain("operator: 'apps/api/src/operator.ts'");
+    const operator = compose.services.operator!;
+    // A profile keeps it out of `up`; `run --rm operator <command>` gives the command its arguments.
+    expect(operator.profiles).toEqual(['operator']);
+    expect(operator.entrypoint).toEqual(['node', 'dist/operator.js']);
+    expect(operator.command).toBeUndefined();
+    expect(operator.restart).toBe('no');
+    // `run` starts what a service depends on: it must not run migrate or bootstrap again.
+    expect(operator.depends_on).toBeUndefined();
+    for (const [name, service] of Object.entries(compose.services)) {
+      if (name !== 'operator') expect(service.profiles, name).toBeUndefined();
+    }
+  });
+
+  it('rotates every container log, names the release, and leaves no empty key', () => {
+    for (const [name, service] of Object.entries(compose.services)) {
+      expect(service.logging, name).toEqual({
+        driver: 'json-file',
+        options: { 'max-size': '10m', 'max-file': '5' },
+      });
+      // An `environment:` with nothing under it parses as null.
+      for (const [key, value] of Object.entries(service)) expect(value, `${name}.${key}`).not.toBeNull();
+    }
+    for (const name of ['api', 'worker'] as const) {
+      expect(compose.services[name]?.environment).toEqual({
+        HANDY_APPLICATION_VERSION: '${HANDY_IMAGE_TAG:-local}',
+      });
+    }
+  });
+
+  it("shows the worker's readiness through Caddy, and nothing else of the worker", () => {
+    const caddyfile = readFileSync(join(root, 'deploy/Caddyfile'), 'utf8');
+    const routes = [...caddyfile.matchAll(/^\thandle (\S+) \{\n([^}]*)\}/gm)].map(([, path, body]) => ({
+      path,
+      body: body!
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith('#')),
+    }));
+    expect(routes.filter((route) => route.body.some((line) => line.includes('worker')))).toEqual([
+      { path: '/worker/ready', body: ['rewrite * /ready', 'reverse_proxy worker:3001'] },
+    ]);
+    expect(routes.find((route) => route.path === '/ready')?.body).toEqual(['reverse_proxy api:3000']);
   });
 
   it('lists exactly the boot variables in the env example, with no values filled in', () => {

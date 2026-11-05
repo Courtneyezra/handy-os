@@ -245,6 +245,11 @@ export function loadProductionConfig(env: Env): ProductionConfig {
       problems.add('STAGING_ALLOWED_PHONES');
     if (!stagingAllowlist.emails.length || !stagingAllowlist.emails.every(isCanonicalEmail))
       problems.add('STAGING_ALLOWED_EMAILS');
+  } else if (input.HANDY_HOST === PRODUCTION_HOST) {
+    // The mirror of staging's rule. A test-mode Stripe key (secret or restricted) boots and takes no
+    // real money; a Clerk development key signs nobody in on the production domain.
+    if (/^(?:sk|rk)_test_/.test(input.STRIPE_SECRET_KEY)) problems.add('STRIPE_SECRET_KEY');
+    if (input.CLERK_PUBLISHABLE_KEY.startsWith('pk_test_')) problems.add('CLERK_PUBLISHABLE_KEY');
   }
   // OpenRouter is the one model key (answer 193). The direct Anthropic key is optional: it is the
   // silent standby when present (answer 198), and the text route itself only on a process that

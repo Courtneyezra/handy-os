@@ -78,7 +78,7 @@ describe('production bundle', () => {
     const bundled = await run(['tools/bundle-server.mjs', join(out, 'dist')], process.env);
     expect(bundled.code, bundled.stderr).toBe(0);
     await hoistWorkspaceModules(join(out, 'node_modules'));
-    for (const name of ['api', 'worker', 'migrate', 'bootstrap']) {
+    for (const name of ['api', 'worker', 'migrate', 'bootstrap', 'operator']) {
       const checked = await run(['--check', join(out, 'dist', `${name}.js`)], process.env);
       expect(checked.code, checked.stderr).toBe(0);
       const source = await readFile(join(out, 'dist', `${name}.js`), 'utf8');
@@ -105,5 +105,26 @@ describe('production bundle', () => {
     expect(worker.code).toBe(1);
     expect(worker.stderr).not.toContain('ENOENT');
     expect(worker.stderr).toContain('refusing to start');
+
+    // The operator program, as the image runs it: with no arguments it refuses and prints its usage
+    // before it reads the environment; with a command it gets as far as the same boot check.
+    const bare = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '/tmp', NODE_ENV: 'production' };
+    const idle = await run([join(out, 'dist', 'operator.js')], bare);
+    expect(idle.code).toBe(2);
+    expect(idle.stderr).toContain('refused: no command given');
+    expect(idle.stderr).toContain('usage: node dist/operator.js');
+    expect(idle.stdout).toBe('');
+    const asked = await run(
+      [
+        join(out, 'dist', 'operator.js'),
+        'attribution-preflight',
+        '--business',
+        '018f6c2e-7b4a-7c3d-8e1f-9a0b1c2d3e4f',
+      ],
+      bare,
+    );
+    expect(asked.code).toBe(1);
+    expect(asked.stderr).toContain('refusing to start');
+    expect(asked.stderr).toContain('DATABASE_URL');
   }, 120_000);
 });

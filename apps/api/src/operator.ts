@@ -1,0 +1,30 @@
+/**
+ * The operator program's entry point, in the image as `dist/operator.js`. The arguments are read
+ * before the environment, so a bad command is refused without a database being opened. Exit codes:
+ * 0 done (or a preview), 1 a failure, 2 a refusal, 3 the preflight found unresolved turns.
+ */
+import { loadProductionConfig, reportAndExit } from '@handy-os/contracts';
+import { openDatabase } from '@handy-os/db/production';
+import { OperatorRefusal, parseOperatorArgs, runOperator } from './operator-commands';
+
+async function main(): Promise<number> {
+  const request = parseOperatorArgs(process.argv.slice(2));
+  const config = loadProductionConfig(process.env);
+  const handle = openDatabase(config.databaseUrl);
+  try {
+    return await runOperator(handle.db, config, request, (line) => console.log(line));
+  } finally {
+    await handle.close();
+  }
+}
+
+main().then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (error: unknown) => {
+    if (!(error instanceof OperatorRefusal)) reportAndExit(error);
+    console.error(`refused: ${error.message}`);
+    process.exit(2);
+  },
+);

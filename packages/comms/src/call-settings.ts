@@ -122,8 +122,9 @@ export const CALL_SETTING_KEYS = {
   keyterms: 'call.keyterms',
 } as const;
 
-const VOICE = /^[A-Za-z0-9._-]{1,40}$/;
-const KEYTERM = /^[\p{L}\p{N}][\p{L}\p{N} '.&-]{0,39}$/u;
+/** A text-to-speech voice name, and one trade word: the shapes the reader keeps and the setter requires. */
+export const VOICE = /^[A-Za-z0-9._-]{1,40}$/;
+export const KEYTERM = /^[\p{L}\p{N}][\p{L}\p{N} '.&-]{0,39}$/u;
 
 /** The pool as stored: UK mobiles only, each once. A row that is not a list leaves the pool empty. */
 function poolOf(value: unknown): string[] {

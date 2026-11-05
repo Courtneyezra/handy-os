@@ -4,6 +4,24 @@ The typed routes, the auth middleware and the webhooks. The module map and the d
 the repository's `AGENTS.md`. This file records the rules of the customer's quote page that WP7 added,
 each with the test or journey that proves it.
 
+## The operator program
+
+`src/operator.ts` is built into the image as `dist/operator.js`: the one-off commands a deployed
+business needs that no screen does (the first owner and operator, the settings with no screen, the
+VAT registration, retiring a sender, and the cutover's read-only attribution preflight). How to run
+it, and the settings it writes, are in [docs/deploy.md](../../docs/deploy.md#the-operator-program).
+
+| Rule                                                                                                                                                            | Where                                                  | Proved by                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------- |
+| Every command names its business, which must be the one configured; a missing, repeated or unknown option is refused before anything is opened                  | `src/operator-commands.ts` `parseOperatorArgs`         | `src/operator.test.ts` "the arguments"                      |
+| A command that writes changes nothing without `--confirm`: the preview runs the same services in a transaction that is rolled back                              | `src/operator-commands.ts` `change`                    | `src/operator.test.ts` (each command's preview)             |
+| First staff go through `createParty`, `assignRole` and `linkLogin`; only the owner and operator roles are given                                                 | `src/operator-commands.ts` `staffAdd`                  | `src/operator.test.ts` "staff-add"                          |
+| Only the listed settings are written, each by its owner's checked setter, so each change is in the setting's history; a value the setter refuses stores nothing | `src/operator-settings.ts`                             | `src/operator.test.ts` "setting-set"                        |
+| A VAT change that would leave the Flat Rate Scheme without its percentage is refused                                                                            | `src/operator-commands.ts` `requireVatReadable`        | `src/operator.test.ts` "vat-registration"                   |
+| A retired sender lets bootstrap register the configured address; the old row stays as history                                                                   | `src/operator-commands.ts` `senderRetire`              | `src/operator.test.ts` "sender-retire"                      |
+| The preflight runs in a read-only transaction and writes nothing; it exits 3 while any inbound turn is unresolved                                               | `src/operator-commands.ts` `runOperator`               | `src/operator.test.ts` "attribution-preflight"              |
+| The program is in the bundle and refuses to run with no arguments                                                                                               | `tools/bundle-server.mjs`, `deploy/docker-compose.yml` | `tools/bundle-server.test.ts`, `tools/deploy-stack.test.ts` |
+
 ## The customer's choices (WP7)
 
 The quote page (`src/quote-page.ts`) lets the customer answer each line of the approved quote, pick a

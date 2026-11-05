@@ -1,0 +1,249 @@
+/**
+ * The checked setters for the comms settings that have no screen: the call settings, the app's
+ * public origin, the approved-template overrides and a sender's switch. Each holds the value to what
+ * its reader accepts and writes it through the one settings writer, so the change is in the
+ * setting's history. Setting a value to what it already is changes nothing and records nothing.
+ *
+ * Proved by settings.test.ts.
+ */
+import {
+  APPROVED_TEMPLATES,
+  APPROVED_TEMPLATE_SETTING,
+  CONTENT_SID,
+  PROPOSED_TEMPLATES,
+  type Actor,
+} from '@handy-os/contracts';
+import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
+import { parsePhone } from '@handy-os/identity';
+import { and, eq, isNotNull } from 'drizzle-orm';
+import { CALL_SETTING_KEYS, KEYTERM, VOICE } from './call-settings';
+import { lockMasking } from './masked-sessions';
+import { isSwitchable, senderEntry, senderSwitchKey, type SenderKey } from './sender-registry';
+
+const { contractorProfiles } = schema;
+
+const PUBLIC_ORIGIN = 'app.public_origin';
+
+/** A comms setting was given a value its reader would ignore or misread, so it is refused. */
+export class CommsSettingError extends Error {
+  constructor(
+    readonly key: string,
+    problem: string,
+  ) {
+    super(`setting ${key}: ${problem}`);
+    this.name = 'CommsSettingError';
+  }
+}
+
+/**
+ * Set the app's public origin (`app.public_origin`): what a handyman's notice, his invitation and a
+ * quote link are built on. An https origin exactly as a browser spells it: no path, no trailing
+ * slash, lower case.
+ */
+export async function setPublicOrigin(
+  scope: BusinessScope,
+  origin: string,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  const parsed = typeof origin === 'string' && URL.canParse(origin) ? new URL(origin) : null;
+  if (parsed?.protocol !== 'https:' || parsed.origin !== origin)
+    throw new CommsSettingError(PUBLIC_ORIGIN, 'an https origin with no path is needed, in lower case');
+  const { changed } = await writeSetting(scope, { key: PUBLIC_ORIGIN, value: origin, by });
+  return { changed };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+const isContentSid = (value: unknown): value is string =>
+  typeof value === 'string' && CONTENT_SID.test(value);
+
+/**
+ * Set the approved-template overrides (`comms.approved_templates`), whole: the value given replaces
+ * the one held. Every key is a purpose the code sends (`APPROVED_TEMPLATES` or `PROPOSED_TEMPLATES`)
+ * and every id is a ContentSid. An approved purpose takes its ContentSid, bare or as `{ "id" }`. A
+ * proposed purpose takes only `{ "id", "approved": true }`: entering a SID alone does not attest
+ * that Meta approved that copy, so it is refused here rather than stored and silently never sent.
+ */
+export async function setApprovedTemplates(
+  scope: BusinessScope,
+  value: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  const refuse = (problem: string) => new CommsSettingError(APPROVED_TEMPLATE_SETTING, problem);
+  if (!isRecord(value)) throw refuse('an object of purpose to template is needed');
+  const checked: Record<string, string | { id: string; approved?: true }> = {};
+  for (const [purpose, entry] of Object.entries(value)) {
+    const proposed = Object.hasOwn(PROPOSED_TEMPLATES, purpose);
+    if (!proposed && !Object.hasOwn(APPROVED_TEMPLATES, purpose))
+      throw refuse(`${JSON.stringify(purpose)} is not a template purpose`);
+    if (!proposed && isContentSid(entry)) {
+      checked[purpose] = entry;
+      continue;
+    }
+    const extra = isRecord(entry)
+      ? Object.keys(entry).filter((name) => name !== 'id' && name !== 'approved')
+      : [];
+    if (!isRecord(entry) || !isContentSid(entry.id) || extra.length)
+      throw refuse(
+        proposed
+          ? `${purpose} needs { "id": "<HX ContentSid>", "approved": true }`
+          : `${purpose} needs its HX ContentSid, bare or as { "id" }`,
+      );
+    if (entry.approved !== undefined && entry.approved !== true)
+      throw refuse(`${purpose}: "approved" can only be true; leave the purpose out until it is`);
+    if (proposed && entry.approved !== true)
+      throw refuse(`${purpose} is proposed copy: it needs "approved": true beside its id`);
+    checked[purpose] = entry.approved ? { id: entry.id, approved: true } : { id: entry.id };
+  }
+  const { changed } = await writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value: checked, by });
+  return { changed };
+}
+
+/**
+ * Switch one sender on or off (`comms.senders.<sender>.enabled`). Only a sender the gate lets be
+ * switched has a switch: a person's own words and what a job requires always send.
+ */
+export async function setSenderSwitch(
+  scope: BusinessScope,
+  sender: string,
+  enabled: boolean,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  const entry = senderEntry(sender);
+  const key = `comms.senders.${sender}.enabled`;
+  if (!entry) throw new CommsSettingError(key, 'no such sender');
+  if (!isSwitchable(entry)) throw new CommsSettingError(key, 'this sender cannot be switched off');
+  if (typeof enabled !== 'boolean') throw new CommsSettingError(key, 'true or false is needed');
+  const { changed } = await writeSetting(scope, {
+    key: senderSwitchKey(sender as SenderKey),
+    value: enabled,
+    by,
+  });
+  return { changed };
+}
+
+export type CallSettingName = keyof typeof CALL_SETTING_KEYS;
+
+/** A call setting was given a value its reader would ignore, so it is refused rather than stored. */
+export class CallSettingError extends Error {
+  constructor(
+    readonly key: string,
+    problem: string,
+  ) {
+    super(`setting ${key}: ${problem}`);
+    this.name = 'CallSettingError';
+  }
+}
+
+const UK_MOBILE = /^\+447\d{9}$/;
+
+function wholeNumber(key: string, value: unknown, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max)
+    throw new CallSettingError(key, `a whole number from ${min} to ${max} is needed`);
+  return value;
+}
+
+function words(key: string, value: unknown, max: number): string {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+  if (!trimmed || trimmed.length > max)
+    throw new CallSettingError(key, `text of 1 to ${max} characters is needed`);
+  return trimmed;
+}
+
+function handset(key: string, value: unknown): string {
+  const phone = typeof value === 'string' ? parsePhone(value) : null;
+  if (!phone) throw new CallSettingError(key, 'a phone number that parses to E.164 is needed');
+  return phone;
+}
+
+/** The pool as it will be stored. A number a handyman holds as his masked number cannot be dropped. */
+async function checkedPool(scope: BusinessScope, key: string, value: unknown): Promise<string[]> {
+  if (!Array.isArray(value)) throw new CallSettingError(key, 'a list of UK mobile numbers is needed');
+  const pool = value.map((entry) => {
+    const phone = typeof entry === 'string' ? parsePhone(entry) : null;
+    if (!phone || !UK_MOBILE.test(phone))
+      throw new CallSettingError(key, 'every pool number must be a UK mobile in E.164 (+447...)');
+    return phone;
+  });
+  if (new Set(pool).size !== pool.length) throw new CallSettingError(key, 'a pool number is listed twice');
+  // The same lock as giving a handyman his number, so one is never given as it leaves the pool.
+  await lockMasking(scope);
+  const held = await scope.tx
+    .select({ number: contractorProfiles.maskedNumber })
+    .from(contractorProfiles)
+    .where(
+      and(eq(contractorProfiles.businessId, scope.businessId), isNotNull(contractorProfiles.maskedNumber)),
+    );
+  const dropped = held.filter((row) => row.number && !pool.includes(row.number)).length;
+  if (dropped)
+    throw new CallSettingError(
+      key,
+      `${dropped} masked number${dropped === 1 ? '' : 's'} held by a handyman would leave the pool; take ${dropped === 1 ? 'it' : 'them'} back on the desk first`,
+    );
+  return pool;
+}
+
+function checkedKeyterms(key: string, value: unknown): string[] {
+  if (!Array.isArray(value) || !value.length || value.length > 100)
+    throw new CallSettingError(key, 'a list of 1 to 100 trade words is needed');
+  return value.map((entry) => {
+    const term = typeof entry === 'string' ? entry.trim() : '';
+    if (!KEYTERM.test(term))
+      throw new CallSettingError(key, 'each trade word is 1 to 40 letters, digits or spaces');
+    return term;
+  });
+}
+
+/**
+ * Set one call setting. The value is held to what `loadCallSettings` accepts, so a row this writes is
+ * never one the reader ignores, and it goes through the one settings writer with its history.
+ * Setting it to what it already is changes nothing and records nothing.
+ */
+export async function setCallSetting(
+  scope: BusinessScope,
+  name: CallSettingName,
+  value: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  if (!Object.hasOwn(CALL_SETTING_KEYS, name)) throw new CallSettingError(String(name), 'not a call setting');
+  const key = CALL_SETTING_KEYS[name];
+  let checked: unknown;
+  switch (name) {
+    case 'enabled':
+    case 'recording':
+      if (typeof value !== 'boolean') throw new CallSettingError(key, 'true or false is needed');
+      checked = value;
+      break;
+    case 'recordingNotice':
+      checked = words(key, value, 240);
+      break;
+    case 'missedCallText':
+    case 'customerMissedText':
+      checked = words(key, value, 480);
+      break;
+    case 'businessFallback':
+    case 'benPhone':
+      checked = handset(key, value);
+      break;
+    case 'voice':
+      if (typeof value !== 'string' || !VOICE.test(value))
+        throw new CallSettingError(key, 'a text-to-speech voice name is needed');
+      checked = value;
+      break;
+    case 'poolNumbers':
+      checked = await checkedPool(scope, key, value);
+      break;
+    case 'maskedGraceDays':
+      checked = wholeNumber(key, value, 0, 90);
+      break;
+    case 'callbackTargetMinutes':
+      checked = wholeNumber(key, value, 1, 480);
+      break;
+    case 'keyterms':
+      checked = checkedKeyterms(key, value);
+      break;
+  }
+  const { changed } = await writeSetting(scope, { key, value: checked, by });
+  return { changed };
+}
