@@ -185,21 +185,26 @@ export function useExpressChoice({
 
   // The tiers as they stand for this choice: the API's when it priced it, else the quote's own.
   const tiers = useMemo(
-    () =>
-      repriced && choicePrice.data?.dateTiers
-        ? viewTiers.map(
-            (tier) => choicePrice.data.dateTiers!.find((priced) => priced.tier === tier.tier) ?? tier,
-          )
-        : viewTiers,
+    () => (repriced && choicePrice.data ? (choicePrice.data.dateTiers ?? []) : viewTiers),
     [repriced, choicePrice.data, viewTiers],
   );
-  const dates = repriced && choicePrice.data?.dates ? choicePrice.data.dates : view.dates;
+  const dates =
+    viewTiers.length && !tiers.length
+      ? []
+      : repriced && choicePrice.data?.dates
+        ? choicePrice.data.dates
+        : view.dates;
   const liveTier = tierId ? tierNamed(tiers, tierId) : null;
 
   // A choice the diary no longer offers is no choice. Until the customer chooses for themselves the
   // page keeps its own default current: fresh nearby days, or a gift's extra time, can move it.
   useEffect(() => {
     if (settling) return;
+    if (choice.kind !== 'none' && tierId && !tierNamed(tiers, tierId)) {
+      touched.current = true;
+      setChoice({ kind: 'none' });
+      return;
+    }
     if (!touched.current && presetDay) {
       const standing = defaultChoice(tiers, dates);
       if (JSON.stringify(standing) !== JSON.stringify(choice)) setChoice(standing);
@@ -207,7 +212,7 @@ export function useExpressChoice({
     }
     const valid = validChoice(choice, tiers, dates);
     if (valid !== choice) setChoice(valid);
-  }, [choice, tiers, dates, settling, presetDay]);
+  }, [choice, tiers, dates, settling, presetDay, tierId]);
 
   // Pick a Day's route band for the day picked: a day that adds to the price is the API's to total.
   const dayBand =
@@ -234,7 +239,7 @@ export function useExpressChoice({
     if (optionRefused) onOptionRefused();
   }, [optionRefused, onOptionRefused]);
 
-  const exact = !partial && adding.length === 0 && !banded;
+  const exact = !repriced && !banded;
   const fullPrice = (exact ? (priceTier ? priceTier.payInFull : quote.payInFull) : priced?.payInFull) ?? null;
   const depositPrice = exact
     ? {
@@ -270,11 +275,20 @@ export function useExpressChoice({
             balancePence: depositPrice.balancePence,
           }
         : null;
+  const pricing = settling || (repriced && choicePrice.isFetching) || (banded && dayPrice.isFetching);
+  const failed = (repriced && choicePrice.isError) || (banded && dayPrice.isError);
   // Pay in full is on offer only where the business gives a price for it: otherwise the deposit stands.
   useEffect(() => {
-    if (chosenPaymentOption === 'pay_in_full' && !fullPrice && !settling && !view.checkout)
+    if (
+      chosenPaymentOption === 'pay_in_full' &&
+      !fullPrice &&
+      !pricing &&
+      !failed &&
+      (exact || Boolean(priced)) &&
+      !view.checkout
+    )
       setPaymentOption('deposit_then_balance');
-  }, [chosenPaymentOption, fullPrice, settling, view.checkout]);
+  }, [chosenPaymentOption, fullPrice, pricing, failed, exact, priced, view.checkout]);
 
   const discountPence = exact ? (priceTier?.discountPence ?? 0) : (priced?.discountPence ?? 0);
   const premiumPence = exact ? (priceTier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
@@ -302,8 +316,6 @@ export function useExpressChoice({
   const rows = priceRows(parts, choice);
   const extras: ChoiceExtras = { paymentOption, declined, gift: activeGift, options };
 
-  const pricing = settling || (repriced && choicePrice.isFetching) || (banded && dayPrice.isFetching);
-  const failed = (repriced && choicePrice.isError) || (banded && dayPrice.isError);
   const blocker: ExpressChoice['blocker'] =
     choice.kind === 'none'
       ? 'day'
@@ -313,7 +325,7 @@ export function useExpressChoice({
           ? 'pricing'
           : null;
   const ready = blocker === null && !view.checkout;
-  const request = ready ? checkoutRequestFor(choice, viewTiers, extras) : null;
+  const request = ready ? checkoutRequestFor(choice, tiers, extras) : null;
 
   const choose = useCallback((next: VisitChoice) => {
     touched.current = true;

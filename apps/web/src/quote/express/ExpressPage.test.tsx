@@ -451,6 +451,89 @@ describe('the sticky bar and Change', () => {
     ]);
   });
 
+  it.each(['relax', 'day'] as const)(
+    'drops a removed %s tier without restoring its prices or dates',
+    async (kind) => {
+      const api = fakeApi(NO_GIFT);
+      const price = api.client.price!;
+      api.client.price = async (request) => {
+        const answer = await price(request);
+        return request.declined?.length
+          ? {
+              ...answer,
+              dateTiers: kind === 'day' ? [] : answer.dateTiers!.filter((tier) => tier.tier !== 'relax'),
+            }
+          : answer;
+      };
+      const { user } = show(NO_GIFT, { api });
+      await ready();
+      await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+      if (kind === 'relax') await user.click(screen.getByRole('button', { name: /Let us pick/ }));
+      else await user.click(calDay(/Mon 12 Oct/));
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+      await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
+      await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
+      await waitFor(() => expect(within(bar()).getByText('Pick a day')).toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: 'Done editing' }));
+      await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+      await waitFor(() => expect(total()).not.toBe('…'));
+      expect(screen.queryByRole('button', { name: /Let us pick/ })).toBeNull();
+      if (kind === 'day') {
+        expect(screen.queryByRole('button', { name: /Mon 12 Oct/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Priority/ })).toBeNull();
+      } else expect(calDay(/Wed 14 Oct/)).toBeEnabled();
+      expect(bookButton()).toHaveTextContent('Pick a day');
+      expect(api.checkouts).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['day', 'full'],
+    ['day', 'deposit'],
+    ['day', 'failure'],
+    ['option', 'full'],
+  ] as const)('preserves full payment while the %s price loads, then respects %s', async (kind, outcome) => {
+    const api = fakeApi(NO_GIFT);
+    const price = api.client.price!;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.client.price = async (request) => {
+      const target = kind === 'day' ? request.day === '2026-10-19' : Boolean(request.options?.length);
+      if (target) {
+        await pending;
+        if (outcome === 'failure') throw new Error('Price unavailable');
+      }
+      const answer = await price(request);
+      if (target && outcome === 'deposit') {
+        const { payInFull: _full, ...deposit } = answer;
+        return deposit;
+      }
+      return answer;
+    };
+    const { user } = show(NO_GIFT, { api });
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('radio', { name: /in full/ }));
+    if (kind === 'day') await user.click(calDay(/Mon 19 Oct/));
+    else await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    expect(total()).toBe('…');
+    await act(async () => {
+      release();
+      await pending;
+    });
+    if (outcome === 'failure') {
+      await screen.findByRole('alert');
+      await user.click(calDay(/Mon 12 Oct/));
+    }
+    await waitFor(() => expect(total()).not.toBe('…'));
+    if (outcome === 'deposit') {
+      expect(screen.queryByRole('radio', { name: /in full/ })).toBeNull();
+      expect(screen.getByRole('radio', { name: /after the job/ })).toHaveAttribute('aria-checked', 'true');
+    } else expect(screen.getByRole('radio', { name: /in full/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
   it('keeps the crosses behind "Edit jobs", and prices the jobs kept through the API', async () => {
     const { user, api } = show(NO_GIFT);
     await ready();

@@ -360,9 +360,7 @@ export function ExpressPage({
       const option = sheetOption.current;
       const booked = option?.choice ?? choice;
       const expected = option?.due.todayPence ?? due?.todayPence;
-      const request = option
-        ? checkoutRequestFor(option.choice, quote.dateTiers, state.extras)
-        : state.request;
+      const request = option ? checkoutRequestFor(option.choice, tiers, state.extras) : state.request;
       if (!request || expected === undefined) return null;
       try {
         const started = await client.checkoutWallet!(request);
