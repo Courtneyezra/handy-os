@@ -20,6 +20,12 @@ That function owns the split rules; each half holds at most four hours of work. 
 payment holds reduce the relevant half's capacity. Proved by `src/capacity.test.ts`; route-window
 coverage is in `packages/orchestration/src/suggest-slots.test.ts`.
 
+The resolver also returns `availableMinutes` before bookings and `bookedMinutes`, retaining the
+denominator on fully booked days. `capacityOverDays` accepts `bookedOnly: true` to exclude temporary
+checkout holds from that measurement; ordinary availability still includes live holds.
+The pricing use of these measurements belongs to the
+[quoting guide](../quoting/README.md#confirmed-commercial-pricing-off-by-default).
+
 Bookings record the `dayHalves` start from the resolver's working window when placed. Date changes
 use that recorded start for the late-fee clock and the check that work has already started, even
 if the diary's hours later change.

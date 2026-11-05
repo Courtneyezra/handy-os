@@ -1,3 +1,4 @@
+import { assertCommercialSelection } from '@handy-os/quoting';
 /**
  * What the customer chooses on the quote page, and where each choice is kept: the seam between the
  * page (WP7) and the quote's own records (WP5).
@@ -27,9 +28,11 @@ import type { BusinessScope } from '@handy-os/db';
 import { routeBandLabel, type RouteBand, type RouteBands, type TierPremium } from '@handy-os/domain';
 import { allocate, pricedLinesOfQuote, sumPence } from '@handy-os/money';
 import {
+  assertAcceptedCommercialEnvelope,
   decideQuoteLines,
   emergencyChargeLines,
   flexOptionsOf,
+  flexConfigForPricing,
   isServiceOptionLine,
   keptTierPrice,
   loadFlexConfig,
@@ -195,12 +198,22 @@ export const recordedQuoteChoices: QuoteChoices = {
       })),
     })),
   charge: async (scope, version, { accepted, tier, day }) => {
+    assertCommercialSelection(version, accepted);
     const kept = keptLines(version, accepted);
     const added = pricedLinesOfQuote(kept.filter(isServiceOptionLine));
     const work = kept.filter((line) => !isServiceOptionLine(line));
     const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);
     const lines = pricedLinesOfQuote(emergency ?? work);
     const charged = await chargeWork(scope, version, lines, tier, emergency !== null, day ?? null);
+    const option = flexOptionsOf(version.flexOptions)?.tiers.find((o) => o.tier === tier);
+    const band = option && day ? routeBandFor(option, day) : null;
+    assertAcceptedCommercialEnvelope(
+      version.pricing,
+      accepted,
+      sumPence(charged.lines.map((line) => line.grossPence)),
+      tier,
+      band && band !== 'unpriced' ? band.kind : undefined,
+    );
     return { ...charged, lines: [...charged.lines, ...added] };
   },
 };
@@ -240,7 +253,7 @@ async function chargeWork(
   }
   const base = sumPence(lines.map((line) => line.grossPence));
   const labourPence = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
-  const { roundToWholePounds } = await loadFlexConfig(scope);
+  const { roundToWholePounds } = flexConfigForPricing(await loadFlexConfig(scope), version.pricing).config;
   const { discountPence, premiumPence } = keptTierPrice(
     options,
     option,

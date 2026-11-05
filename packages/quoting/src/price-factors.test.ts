@@ -6,6 +6,7 @@
  * lists. The draft's steps and headline are kept too. An embedded Postgres; no model.
  */
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor, type JobStage } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -553,3 +554,280 @@ describe('the price factors on a quote agent draft', () => {
     }
   });
 });
+
+describe('confirmed commercial pricing through the one writer', () => {
+  it('starts off, accepts only staff-confirmed scoped facts, freezes the explained offer and neutral date comparator', async () => {
+    const { DEFAULT_COMMERCIAL_POLICY } = await import('@handy-os/domain');
+    const { commercialCohort, commercialProjectionFor, confirmCommercialFact, monitorCommercialPricing } =
+      await import('./commercial-policy');
+    const { PriceFactorInputsSchema } = await import('./quote-agent-settings');
+    const business = seeded.second;
+    const jobId = await newJob(business);
+    const now = new Date('2026-11-04T09:00:00Z');
+    const initial = structuredClone(DEFAULT_COMMERCIAL_POLICY);
+    initial.enabled = true;
+    initial.startedAt = '2026-11-01T09:00:00Z';
+    for (
+      let index = 0;
+      commercialCohort(business.businessId, business.parties.customer, initial) === 'standard';
+      index++
+    )
+      initial.assignmentSalt = `test-${index}`;
+    await withBusiness(t.db, business, async (scope) => {
+      await setQuotingSetting(
+        scope,
+        'quoting.price_factors',
+        {
+          commercial: initial,
+          minimum_margin: { enabled: false },
+          returning_cap: { enabled: false },
+          whole_pounds: { enabled: false },
+        },
+        TEST,
+      );
+      await expect(
+        confirmCommercialFact(scope, {
+          jobId,
+          byPartyId: business.parties.customer,
+          fact: 'portfolio',
+          attemptKey: 'unauthorised',
+        }),
+      ).rejects.toThrow('approvals.decide');
+      const evidenceId = await confirmCommercialFact(scope, {
+        jobId,
+        byPartyId: business.parties.operator,
+        fact: 'portfolio',
+        attemptKey: 'portfolio-1',
+      });
+      expect(
+        await commercialProjectionFor(scope, { id: jobId, customerPartyId: business.parties.customer }),
+      ).toEqual({ bundle: null, portfolio: { evidenceId } });
+      expect(
+        await commercialProjectionFor(scope, { id: jobId, customerPartyId: seeded.first.parties.customer }),
+      ).toEqual({ bundle: null, portfolio: null });
+      const bundleId = await confirmCommercialFact(scope, {
+        jobId,
+        byPartyId: business.parties.operator,
+        fact: 'bundle',
+        lineKeys: ['a', 'b'],
+        attemptKey: 'bundle-1',
+      });
+      const [job] = await scope.tx.select().from(schema.jobs).where(eq(schema.jobs.id, jobId));
+      const projected = await commercialProjectionFor(
+        scope,
+        { id: jobId, customerPartyId: business.parties.customer, scopeVersion: job!.scopeVersion },
+        ['a', 'b', 'c'],
+      );
+      expect(projected.bundle).toEqual({ evidenceId: bundleId, lineKeys: ['a', 'b'], visitCount: 1 });
+      const first = await monitorCommercialPricing(scope, jobId, now);
+      expect(first.config.commercial?.promotedAt).toBeNull();
+      expect(first.comparison.treatment.viewed).toBe(0);
+    });
+    const input = draftInput(business, jobId);
+    const drafted = await draftAgentQuote(t.db, business, input, now);
+    const v = await version(business, drafted.versionId);
+    const basis = recordOf(v).factorBasis;
+    expect(basis.inputs.commercial).toMatchObject({
+      profile: 'initial',
+      cohort: 'treatment',
+      projection: { portfolio: { evidenceId: expect.any(String) } },
+    });
+    expect(basis.inputs.commercial?.envelopeScaleBps).toBeGreaterThan(0);
+    const entry = priced(v).find((f) => f.name === 'commercial_portfolio')!;
+    expect(entry.effectPence).toBeLessThan(0);
+    expect(entry.label).toMatch(/Confirmed portfolio discount/);
+    const replayed = replayPriceFactors(basis);
+    expect(replayed.totalPence).toBe(v.totalPence);
+    const standard = replayPriceFactors({
+      ...basis,
+      config: { ...basis.config, commercial: { ...basis.config.commercial!, enabled: false } },
+    });
+    expect(replayed.totalPence).toBeLessThan(standard.totalPence);
+    for (const protectedKey of [
+      'OLDER_WOMAN',
+      'age',
+      'vulnerability',
+      'postcodeAffluence',
+      'customerSegment',
+    ])
+      expect(PriceFactorInputsSchema.safeParse({ ...basis.inputs, [protectedKey]: 'injected' }).success).toBe(
+        false,
+      );
+    await approveOrEditQuote(
+      t.db,
+      business,
+      { versionId: v.id, byPartyId: business.parties.contractor },
+      now,
+    );
+    const approved = await version(business, v.id);
+    await withBusiness(t.db, business, async (scope) => {
+      // A kill switch can be changed without reassigning the experiment or rewriting an issued offer.
+      await setQuotingSetting(scope, 'quoting.price_factors', { commercial: { enabled: false } }, TEST);
+      const stored = await loadPriceFactors(scope);
+      expect(stored.commercial?.startedAt).toBe(initial.startedAt);
+      expect(stored.commercial?.enabled).toBe(false);
+      await expect(
+        setQuotingSetting(
+          scope,
+          'quoting.price_factors',
+          { commercial: { assignmentSalt: 'reshuffle' } },
+          TEST,
+        ),
+      ).rejects.toThrow('keeps its assignment');
+    });
+    expect((await version(business, approved.id)).totalPence).toBe(approved.totalPence);
+    expect(recordOf(await version(business, approved.id)).factorBasis).toEqual(basis);
+    await withBusiness(t.db, business, (scope) => recordQuoteOpened(scope, approved, now));
+    const renewed = await reissueQuote(
+      t.db,
+      business,
+      { versionId: approved.id, by: TEST },
+      new Date(now.getTime() + 49 * 3600000),
+    );
+    const reissued = await version(business, renewed.versionId);
+    expect(renewed.kind).toBe('uplift');
+    expect(reissued.totalPence).toBeGreaterThan(approved.totalPence);
+    expect(recordOf(reissued).factorBasis.inputs).toEqual(basis.inputs);
+    expect(recordOf(reissued).factorBasis.config).toEqual(basis.config);
+  });
+});
+
+it('keeps the commercial basis through a pre-issue agent redraft after the live policy changes', async () => {
+  const business = seeded.second;
+  const now = new Date('2026-11-04T10:00:00Z');
+  await withBusiness(t.db, business, (scope) =>
+    setQuotingSetting(scope, 'quoting.price_factors', { commercial: { enabled: true } }, TEST),
+  );
+  const jobId = await newJob(business);
+  const input = draftInput(business, jobId);
+  const first = await draftAgentQuote(t.db, business, input, now);
+  const before = await version(business, first.versionId);
+  await withBusiness(t.db, business, (scope) =>
+    setQuotingSetting(scope, 'quoting.price_factors', { commercial: { enabled: false } }, TEST),
+  );
+  const next = await draftAgentQuote(
+    t.db,
+    business,
+    { ...input, sourceVersionId: before.id, attemptKey: `test:${jobId}:2` },
+    new Date('2026-11-05T10:00:00Z'),
+  );
+  const after = await version(business, next.versionId);
+  expect(after.totalPence).toBe(before.totalPence);
+  expect(recordOf(after).factorBasis.inputs).toEqual(recordOf(before).factorBasis.inputs);
+  expect(recordOf(after).factorBasis.config).toEqual(recordOf(before).factorBasis.config);
+  await approveOrEditQuote(
+    t.db,
+    business,
+    { versionId: after.id, byPartyId: business.parties.contractor },
+    new Date('2026-11-05T10:00:00Z'),
+  );
+  await withBusiness(t.db, business, async (scope) => {
+    await recordQuoteOpened(scope, { ...after, status: 'approved' }, new Date('2026-11-05T10:00:00Z'));
+    await setQuotingSetting(scope, 'quoting.price_factors', { commercial: { enabled: true } }, TEST);
+    const { monitorCommercialPricing } = await import('./commercial-policy');
+    const sample = await monitorCommercialPricing(scope, jobId, new Date('2026-11-14T10:00:00Z'));
+    // Only the prior verified-portfolio offer is an eligible exposure. An unchanged standard
+    // quote cannot supply experiment evidence merely because it was assigned to treatment.
+    expect(sample.comparison.treatment.viewed).toBe(1);
+  });
+});
+
+it.each([false, true])(
+  'excludes ineligible busy holdouts from portfolio promotion (zero scale: %s)',
+  async (zeroScale) => {
+    const { DEFAULT_COMMERCIAL_POLICY } = await import('@handy-os/domain');
+    const { monitorCommercialPricing } = await import('./commercial-policy');
+    const business = seeded.first;
+    const jobId = await newJob(business);
+    const policy = {
+      ...structuredClone(DEFAULT_COMMERCIAL_POLICY),
+      enabled: true,
+      startedAt: '2026-10-01T09:00:00Z',
+      factors: { ...DEFAULT_COMMERCIAL_POLICY.factors, demand: zeroScale },
+      scalesBps: { ...DEFAULT_COMMERCIAL_POLICY.scalesBps, demand: zeroScale ? 0 : 10000 },
+    };
+    const openedAt = new Date('2026-10-02T09:00:00Z');
+    const paidAt = new Date('2026-10-03T09:00:00Z');
+    const evidenceId = '00000000-0000-4000-8000-000000000001';
+    const rows = Array.from({ length: 200 }, (_, i) => ({
+      quoteId: `observation-${i}`,
+      openedAt,
+      pricing: {
+        factorBasis: {
+          config: { commercial: policy },
+          inputs: {
+            commercial: {
+              version: 1,
+              profile: 'initial',
+              cohort: i < 100 ? 'treatment' : 'standard',
+              capturedAt: openedAt.toISOString(),
+              projection: { bundle: null, portfolio: i < 120 ? { evidenceId } : null },
+              comparison: {
+                treatment: { viewed: 0, paid: 0 },
+                control: { viewed: 0, paid: 0 },
+                maturedDays: 0,
+              },
+              demand:
+                i < 120
+                  ? null
+                  : {
+                      utilisationBps: 9000,
+                      availableMinutes: 1000,
+                      bookedMinutes: 900,
+                      offeredDays: 10,
+                      quality: 'confirmed',
+                      from: '2026-10-03',
+                      days: 14,
+                      measuredAt: openedAt.toISOString(),
+                    },
+            },
+          },
+        },
+        factors: i < 100 ? [{ name: 'commercial_portfolio', effectPence: -500 }] : [],
+      },
+    }));
+    const payments = rows
+      .filter((_, i) => i < 40 || (i >= 100 && i < 108) || i >= 120)
+      .map((row) => ({ quoteId: row.quoteId, paidAt }));
+    const query = (values: unknown[]) => {
+      const promise = Promise.resolve(values);
+      const chain = {
+        from: () => chain,
+        innerJoin: () => chain,
+        where: () => chain,
+        orderBy: () => chain,
+        then: promise.then.bind(promise),
+      };
+      return chain;
+    };
+    const rollback = new Error('rollback monitor fixture');
+    await expect(
+      withBusiness(t.db, business, async (scope) => {
+        await setQuotingSetting(scope, 'quoting.price_factors', { commercial: policy }, TEST);
+        const tx = new Proxy(scope.tx, {
+          get(target, property) {
+            if (property === 'selectDistinct') return () => query([]);
+            if (property === 'select')
+              return (fields: Record<string, unknown>) => {
+                if ('pricing' in fields && 'openedAt' in fields) return query(rows);
+                if ('paidAt' in fields) return query(payments);
+                return target.select(fields as never);
+              };
+            const value = Reflect.get(target, property);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        const result = await monitorCommercialPricing(
+          { ...scope, tx },
+          jobId,
+          new Date('2026-11-01T09:00:00Z'),
+        );
+        expect(result.comparison.treatment).toEqual({ viewed: 100, paid: 40 });
+        expect(result.comparison.control).toEqual({ viewed: 20, paid: 8 });
+        expect(result.config.commercial?.promotedAt).toBe('2026-11-01T09:00:00.000Z');
+        expect((await loadPriceFactors(scope)).commercial?.promotedAt).toBe('2026-11-01T09:00:00.000Z');
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  },
+);

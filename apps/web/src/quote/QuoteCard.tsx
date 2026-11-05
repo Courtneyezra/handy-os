@@ -66,6 +66,8 @@ const REFUSALS: Partial<Record<QuoteCheckoutRefusal | string, string>> = {
   slot_unavailable: 'That time was just taken. Please pick another date or time.',
   quote_changed: 'Your quote has just been updated. Please check it again before you book.',
   tier_unavailable: 'Those dates are no longer on offer. Please pick again.',
+  scope_requote_needed:
+    'That changes the one-visit bundle. Message us for an updated quote for the jobs you want.',
   lines_fixed: 'Your answers to the jobs on this quote are already recorded. Message us to change them.',
   gift_unavailable: 'Your welcome gift is no longer on offer. Your quote is unchanged.',
   early_start_required:
@@ -445,6 +447,7 @@ export function QuoteCard({
           </motion.div>
         </AnimatePresence>
       </div>
+      <PriceAdjustments quote={quote} />
       {/* The VAT figure is the quote's own; a choice of fewer lines or a tier says only that VAT is in it. */}
       <p className="text-[11px] text-slate-400">
         {quote.vatPence > 0
@@ -730,6 +733,26 @@ export function QuoteCard({
   );
 }
 
+function PriceAdjustments({ quote }: { quote: Quote }) {
+  if (!quote.adjustments?.length) return null;
+  return (
+    <ul aria-label="Price adjustments" className="my-3 space-y-2 text-left text-xs text-slate-300">
+      {quote.adjustments.map((adjustment, index) => (
+        <li key={`${adjustment.label}-${index}`}>
+          <div className="flex justify-between gap-3">
+            <span>{adjustment.label}</span>
+            <span>
+              {adjustment.pence < 0 ? '−' : '+'}
+              {pounds(Math.abs(adjustment.pence))}
+            </span>
+          </div>
+          <p className="text-slate-400">{adjustment.reason}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * The agreed price once the quote is booked or has lapsed: the old card's price column, in its
  * dark theme, with the jobs as they were answered. Nothing on it can be changed.
@@ -750,6 +773,7 @@ export function AgreedPrice({ view, quote }: { view: QuotePageView; quote: Quote
       <p className="text-[11px] text-slate-400">
         {quote.vatPence > 0 ? `Includes ${pounds(quote.vatPence)} VAT` : 'No VAT to add'}
       </p>
+      <PriceAdjustments quote={quote} />
       <Lines
         quote={{ ...quote, answerable: false }}
         declined={[]}

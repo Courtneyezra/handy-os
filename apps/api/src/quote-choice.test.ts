@@ -1,3 +1,9 @@
+import {
+  DEFAULT_COMMERCIAL_POLICY,
+  NO_FACTOR_INPUTS,
+  NO_PRICE_FACTORS,
+  priceFactorBasis,
+} from '@handy-os/domain';
 /**
  * The customer's choice on the quote page (PRD requirements 20 to 22): the lines kept, the date
  * tier, the place held while they pay, and "message us" through the gate. Driven through the real
@@ -17,6 +23,7 @@ import {
   QuotePageView,
 } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
+import { setTestQuotePricing } from '@handy-os/quoting/testing';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -25,6 +32,12 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeDocumentStore, createFakePaymentProvider, paymentTermsOf } from '@handy-os/money';
 import {
+  DEFAULT_FLEX_CONFIG,
+  flexConfigForPricing,
+  flexOptionsFor,
+  setQuotingSetting,
+  loadFlexConfig,
+  decideQuoteLines,
   approveOrEditQuote,
   draftAgentQuote,
   loadQuoteForJob,
@@ -1166,5 +1179,229 @@ it('holds the reviewer partial-scope example: two £30 lines pass but one cannot
       grandfathered: false,
       basis: { passed: false, agreedContractorPayPence: 500, contributionPence: expect.any(Number) },
     });
+  });
+});
+
+it('refuses a retained small scope whose structural fees would inflate its date envelope', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const stored = (await loadQuoteVersion(scope, fixture.versionId))!;
+    const [large, small] = stored.lines;
+    const basis = priceFactorBasis(
+      [
+        {
+          key: large!.lineKey,
+          category: 'plumbing_minor',
+          minutes: 60,
+          materials: [],
+          categoryMinimumPence: null,
+        },
+        {
+          key: small!.lineKey,
+          category: 'plumbing_minor',
+          minutes: 9,
+          materials: [],
+          categoryMinimumPence: null,
+        },
+      ],
+      {
+        version: 1,
+        hourlyPence: 40000,
+        minimumChargePence: 0,
+        materialsMarkupBps: 0,
+        categoryHourlyPence: {},
+        categoryMinimumPence: {},
+        areas: { enabled: false, rules: [] },
+      },
+      {
+        ...NO_PRICE_FACTORS,
+        structural_costs: { ...NO_PRICE_FACTORS.structural_costs, enabled: true, attendanceFeePence: 46000 },
+        commercial: { ...DEFAULT_COMMERCIAL_POLICY, enabled: true, startedAt: '2026-10-01T00:00:00Z' },
+      },
+      {
+        ...NO_FACTOR_INPUTS,
+        visitCount: 1,
+        commercial: {
+          version: 1,
+          profile: 'stretch',
+          cohort: 'treatment',
+          capturedAt: '2026-11-04T09:00:00Z',
+          projection: { bundle: null, portfolio: null },
+          demand: null,
+          comparison: {
+            treatment: { viewed: 100, paid: 40 },
+            control: { viewed: 20, paid: 8 },
+            maturedDays: 21,
+          },
+          serviceOptions: [],
+        },
+      },
+    );
+    const version = {
+      ...stored,
+      pricing: { factorBasis: basis },
+      lines: [
+        { ...large!, labourPence: 40000, adjustmentPence: 40000, materialsPence: 0, linePence: 80000 },
+        { ...small!, labourPence: 6000, adjustmentPence: 6000, materialsPence: 0, linePence: 12000 },
+      ],
+      flexOptions: {
+        baseTotalPence: 92000,
+        tiers: [
+          {
+            tier: 'pick_a_day',
+            label: 'Pick a Day',
+            summary: '',
+            chooser: 'exact_date',
+            discountBps: 0,
+            discountLabel: '',
+            maxDates: 1,
+            windowDays: 1,
+            horizonDays: 14,
+            confirmNoticeHours: 0,
+            popular: false,
+            totalPence: 92000,
+            discountPence: 0,
+            premiumPence: 0,
+            premiumLabel: '',
+            depositPence: 0,
+            routeBands: {
+              nearbyMaxAddedMinutes: 15,
+              nearbyPence: 0,
+              workedPence: 1000,
+              newDayPence: 2000,
+              farRoundTripMinutes: 45,
+              farNewDayPence: 4000,
+              weekendPence: 1000,
+            },
+            days: [
+              { date: '2026-11-07', routeReason: 'Far weekend', band: { kind: 'new_day_far', pence: 5000 } },
+            ],
+          },
+        ],
+      },
+    };
+    await expect(
+      recordedQuoteChoices.charge(scope, version, {
+        accepted: [small!.lineKey],
+        tier: 'pick_a_day',
+        day: '2026-11-07',
+      }),
+    ).rejects.toThrow('combined envelope');
+    const base = await recordedQuoteChoices.charge(scope, version, {
+      accepted: [small!.lineKey],
+      tier: null,
+    });
+    expect(base.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(12000);
+    await setTestQuotePricing(scope, version.id, version.pricing, {
+      id: small!.id,
+      labourPence: 6000,
+      materialsPence: 0,
+      adjustmentPence: 8000,
+    });
+    await expect(
+      decideQuoteLines(scope, {
+        versionId: version.id,
+        declined: stored.lines.filter((line) => line.id !== small!.id).map((line) => line.lineKey),
+        by: systemActor('test'),
+      }),
+    ).rejects.toThrow('combined envelope');
+    const unchanged = (await loadQuoteVersion(scope, version.id))!;
+    expect(unchanged.lines.map((line) => line.status)).toEqual(stored.lines.map((line) => line.status));
+  });
+});
+
+it('keeps frozen rounding for a partial commercial Priority charge after live settings change', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const stored = (await loadQuoteVersion(scope, fixture.versionId))!;
+    const neutral = {
+      ...DEFAULT_FLEX_CONFIG,
+      roundToWholePounds: false,
+      tiers: DEFAULT_FLEX_CONFIG.tiers.map((rule) =>
+        rule.tier === 'priority'
+          ? { ...rule, premium: { labourBps: 1000, minPence: 1000, maxPence: 5000 } }
+          : rule,
+      ),
+    };
+    const lines = stored.lines.slice(0, 2).map((line, i) => ({
+      ...line,
+      minutes: i === 0 ? 400 : 353,
+      labourPence: i === 0 ? 40000 : 35300,
+      materialsPence: 0,
+      adjustmentPence: 0,
+      linePence: i === 0 ? 40000 : 35300,
+      materials: [],
+    }));
+    const pricing = {
+      factorBasis: priceFactorBasis(
+        lines.map((line) => ({
+          key: line.lineKey,
+          category: 'plumbing_minor',
+          minutes: line.minutes,
+          materials: [],
+          categoryMinimumPence: null,
+        })),
+        {
+          version: 1,
+          hourlyPence: 6000,
+          minimumChargePence: 0,
+          materialsMarkupBps: 0,
+          categoryHourlyPence: {},
+          categoryMinimumPence: {},
+          areas: { enabled: false, rules: [] },
+        },
+        {
+          ...NO_PRICE_FACTORS,
+          commercial: {
+            ...DEFAULT_COMMERCIAL_POLICY,
+            enabled: true,
+            startedAt: '2026-10-01T00:00:00Z',
+            scalesBps: { ...DEFAULT_COMMERCIAL_POLICY.scalesBps, date_product: 5000 },
+          },
+        },
+        {
+          ...NO_FACTOR_INPUTS,
+          commercial: {
+            version: 1,
+            profile: 'stretch',
+            cohort: 'treatment',
+            capturedAt: NOW.toISOString(),
+            projection: { bundle: null, portfolio: null },
+            demand: null,
+            comparison: {
+              treatment: { viewed: 100, paid: 40 },
+              control: { viewed: 20, paid: 8 },
+              maturedDays: 21,
+            },
+            serviceOptions: [],
+            neutralDateConfig: neutral,
+          },
+        },
+      ),
+    };
+    const config = flexConfigForPricing(neutral, pricing).config;
+    const flexOptions = flexOptionsFor(
+      config,
+      { finalPricePence: 75300, totalMaterialsWithMarginPence: 0 },
+      30,
+      {},
+      'labour',
+    );
+    const issued = { ...stored, pricing, lines, totalPence: 75300, flexOptions };
+    const previous = await loadFlexConfig(scope);
+    try {
+      await setQuotingSetting(
+        scope,
+        'quoting.flex_tiers',
+        { ...neutral, roundToWholePounds: true },
+        systemActor('test'),
+      );
+      const accepted = [lines[1]!.lineKey];
+      const charged = await recordedQuoteChoices.charge(scope, issued, { accepted, tier: 'priority' });
+      expect(charged.premiumPence).toBe(6178);
+      expect(charged.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(41478);
+    } finally {
+      await setQuotingSetting(scope, 'quoting.flex_tiers', previous, systemActor('test'));
+    }
   });
 });

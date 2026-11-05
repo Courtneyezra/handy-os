@@ -287,6 +287,7 @@ describe('the quote suite binding', () => {
     expect(factored.map((f) => f.id).sort()).toEqual([
       'quote-tap-and-shelves-time-block',
       'quote-tap-swap-out-of-area',
+      'quote-verified-portfolio-initial',
     ]);
     // A recorded answer: the label, with the steps and the headline the agent now drafts.
     const recorded = draftsTheLabel((fixture) => ({

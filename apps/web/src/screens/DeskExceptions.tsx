@@ -433,6 +433,28 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             'Record what was done to retry the completion check',
           ],
         };
+      if (item.reason === 'commercial_acceptance_pullback')
+        return {
+          happened: (
+            <div>
+              <p>
+                Quote acceptance fell below the standard-price comparison. The affected pricing factor has
+                automatically been halved for new offers.
+              </p>
+              {item.commercialPullback && (
+                <p>
+                  {wordsOf(item.commercialPullback.factor)} now uses {item.commercialPullback.scaleBps / 100}%
+                  of the original movement. Paid offers: {item.commercialPullback.treatmentPaid}/
+                  {item.commercialPullback.treatmentViewed} viewed, compared with{' '}
+                  {item.commercialPullback.controlPaid}/{item.commercialPullback.controlViewed} at standard
+                  prices.
+                </p>
+              )}
+            </div>
+          ),
+          stopped: 'Existing quotes and bookings keep their prices.',
+          options: ['Review the pricing comparison', 'Mark the notice checked'],
+        };
       if (item.reason === 'call_task')
         return {
           happened: (

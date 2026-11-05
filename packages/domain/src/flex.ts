@@ -21,6 +21,10 @@ export interface TierPremium {
   labourBps: number;
   minPence: number;
   maxPence: number;
+  pullback?: {
+    neutral: Pick<TierPremium, 'labourBps' | 'minPence' | 'maxPence'>;
+    scaleBps: number;
+  };
 }
 
 /**
@@ -59,9 +63,12 @@ export interface FlexTierRule {
  * Pick a Day's route bands (hos-day-packer-strategy; the captain's Q1 of 27 Oct 2026, "handyman keeps
  * premium"): a chosen date costs nothing extra on a day he already works near the job, and a
  * published sum more when it takes him further on a day he works, or opens a day he has no work on.
- * Set by route cost alone: the same for everyone, never moved by demand or by who the customer is.
+ * Commercial overrides are owned by packages/quoting/README.md#confirmed-commercial-pricing-off-by-default.
  */
 export interface RouteBands {
+  /** Weekend service premium, frozen with the date. Evening pricing is deferred; see the quoting guide. */
+  weekendPence?: number;
+  eveningPence?: number;
   /** A day he works where the job adds at most this much driving is nearby, at `nearbyPence`. */
   nearbyMaxAddedMinutes: number;
   nearbyPence: number;
@@ -138,6 +145,7 @@ export function tierDiscountLabel(discountBps: number): string {
 /** How a tier's premium is shown to the customer. */
 export function tierPremiumLabel(premium: TierPremium | undefined): string {
   if (!premium) return '';
+  if (premium.pullback) return 'Priority service premium';
   const percent = premium.labourBps / 100;
   return `+${Number.isInteger(percent) ? percent : percent.toFixed(1)}% on labour`;
 }
@@ -153,7 +161,10 @@ export function tierPremiumPence(
 ): number {
   const share = Math.round((Math.max(0, labourPence) * premium.labourBps) / 10_000);
   const rounded = roundToWholePounds ? wholePounds(share) : share;
-  return Math.min(premium.maxPence, Math.max(premium.minPence, rounded));
+  const full = Math.min(premium.maxPence, Math.max(premium.minPence, rounded));
+  if (!premium.pullback) return full;
+  const neutral = tierPremiumPence(premium.pullback.neutral, labourPence, roundToWholePounds);
+  return neutral + Math.round(((full - neutral) * premium.pullback.scaleBps) / 10000);
 }
 
 /**

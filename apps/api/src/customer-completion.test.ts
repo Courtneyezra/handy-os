@@ -448,3 +448,30 @@ it('cannot replay a stale happy signature after a rejection between worker trans
     await t.admin("select id from events where job_id=$1 and type='job.customer_signed_off'", [f.jobId]),
   ).toHaveLength(2);
 });
+
+it('keeps a business pricing pullback notice from holding customer completion', async () => {
+  const f = await fixture();
+  await f.command('jobComplete', { nothingToReport: true });
+  await withBusiness(t.db, f.business, (scope) =>
+    raiseException(scope, {
+      kind: 'held',
+      reason: 'commercial_acceptance_pullback',
+      key: `pricing_notice:${f.jobId}`,
+      jobId: f.jobId,
+      by: TEST,
+      context: {
+        commercialPullback: {
+          factor: 'demand',
+          scaleBps: 5000,
+          treatmentViewed: 100,
+          treatmentPaid: 36,
+          controlViewed: 20,
+          controlPaid: 8,
+        },
+      },
+    }),
+  );
+  const response = await f.publicPost('completion', { verdict: 'happy' });
+  expect(response.status).toBe(200);
+  expect(QuotePageView.parse(await response.json()).completion?.status).toBe('passed');
+});

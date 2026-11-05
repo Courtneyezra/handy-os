@@ -23,6 +23,8 @@ describe('one day', () => {
   it('a day the standing week opens is free in both halves', () => {
     expect(resolveDay(facts(), NOW)).toEqual({
       day: '2026-10-08',
+      availableMinutes: 480,
+      bookedMinutes: 0,
       offered: true,
       basis: 'standing_pattern',
       window: FULL,
@@ -121,6 +123,17 @@ describe('one day', () => {
     expect(resolveDay(facts({ day: '2026-09-04' }), lateEvening)).toMatchObject({ basis: 'past' });
     expect(resolveDay(facts({ day: '2026-09-05' }), lateEvening)).toMatchObject({ offered: true });
   });
+});
+
+it('retains the confirmed denominator on a fully booked day and respects short hours', () => {
+  const full = resolveDay(facts({ taken: { am: 240, pm: 240 } }), NOW);
+  expect(full).toMatchObject({ offered: false, availableMinutes: 480, bookedMinutes: 480 });
+  const short = resolveDay(
+    facts({ standing: { startTime: '09:00', endTime: '12:00' }, taken: { am: 90, pm: 0 } }),
+    NOW,
+  );
+  expect(short.availableMinutes).toBe(180);
+  expect(short.bookedMinutes).toBe(90);
 });
 
 describe('fitting work into days', () => {

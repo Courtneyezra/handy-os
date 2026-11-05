@@ -299,7 +299,8 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     legacy hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, whole pounds and the
     account-terms hook are off. The tier-capacity hook is Flex while thin (hos-day-packer-strategy):
     under 60% forward utilisation Flex is 15% off labour and Relax 20%, from there the published 10%
-    and 15%. No rule reads who the customer is, and none is a surge.
+    and 15%. Optional customer-type discounts and demand pricing are governed by the
+    [confirmed commercial policy](#confirmed-commercial-pricing-off-by-default).
   - The [final contribution floor](#final-contribution-floor) runs after these factors. The
     price-card adapter leaves `marginCheckPassed` false until that validator passes.
   - The arithmetic is `priceWithFactors` in `@handy-os/domain`. No model sees a figure.
@@ -365,8 +366,9 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     the route measured (`addedDriveMinutes`, `jobsThatDay`). Pick a Day gets every day of its reach;
   - for Pick a Day, its published `routeBands` and each day's `band` (hos-day-packer-strategy; the
     captain's Q1 of 27 Oct 2026, "handyman keeps premium"). The published amounts and route
-    thresholds belong to [`flex-tiers.json`](flex-tiers.json). Set by route cost only, the same for
-    everyone, never moved by demand. The band is priced when the day is stored and held from then:
+    thresholds belong to [`flex-tiers.json`](flex-tiers.json), with optional overrides owned by the
+    [confirmed commercial policy](#confirmed-commercial-pricing-off-by-default). The band is priced when the day is
+    stored and held from then:
     set, retain and renewal writes merge every priced date into the version's `pricedBands`
     history, never replacing an existing band. A date that leaves the suggestions and returns
     keeps its original price (`bandedDays`). Once banded, the version stays banded even with no
@@ -379,11 +381,11 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     A choice charged no band, including emergency-rate work, clears any previous band record.
     The handyman keeps the charged band net of its VAT (`dateRoutePayPence`, `src/pay.ts`). Proved
     by `src/route-bands.test.ts` and `apps/api/src/quote-choice.test.ts`;
-  - for Priority (call C3a, 22 Oct 2026): its published `premium` on labour (20% of it, at least £20
-    and at most £60, rounded to the pound when configured), the total with it (`premiumPence`,
-    "+20% on labour"), and no days, since its days are the diary's when the customer looks. The
-    premium is the same for everyone and never moves with the diary: the tier-capacity hook never
-    touches it. The version records it as its own `pricing.factors` entry, `priority_tier@v1`.
+  - for Priority (call C3a, 22 Oct 2026): its published `premium` on labour, the total with it
+    (`premiumPence`) and its label, and no days, since its days are the diary's when the customer
+    looks. The tier-capacity hook never touches it; optional commercial overrides are owned by the
+    [confirmed commercial policy](#confirmed-commercial-pricing-off-by-default). The version records
+    it as its own `pricing.factors` entry, `priority_tier@v1`.
     Only Priority may carry a premium, with no discount, on a day the customer picks.
 
   Legacy options without a labour basis retain their whole-price discount and bare percentage
@@ -434,9 +436,9 @@ a business can override them through `quoting.flex_tiers`.
 
 ## The service options
 
-The pricing-strategy calls of 22 Oct 2026 (all (a)) retire pricing by segment for good. What EVE's
-segments tried to guess, that different customers value different things, is sold instead as
-priced service options anyone can add to their quote (`SERVICE_OPTIONS` in `packages/contracts`):
+Priced service options are available to anyone who chooses them (`SERVICE_OPTIONS` in
+`packages/contracts`). Confirmed customer-type adjustments are governed separately by the
+[commercial policy](#confirmed-commercial-pricing-off-by-default).
 
 The [settings schema and `DEFAULT_SERVICE_OPTIONS`](src/quote-agent-settings.ts) own the
 available options, default prices, labels and minutes. Their legacy-price provenance and draft
@@ -444,14 +446,15 @@ status are recorded in [pricing provenance](../../docs/pricing-provenance.md#the
 Priority dates remain a [date tier](#the-quote-agents-draft-wp5), rather than an additional option.
 Contract account rate cards for landlords and agencies remain future work.
 
-- **One price, for everyone.** The prices are the `quoting.service_options` setting
+- **Shared option rules.** The prices are the `quoting.service_options` setting
   (`DEFAULT_SERVICE_OPTIONS` until a business sets its own; a row names only the options it
   changes, and an option switched off is not offered). An option's price is its fixed amount plus
   its percentage of what the work the customer keeps comes to at their date tier, including VAT
   and any Priority premium or charged Pick a Day route band
-  (`serviceOptionPence` in `@handy-os/domain`). Nothing reads who the customer is: no segment, no
-  account type, no history. Proved by `apps/api/src/service-options.test.ts`, which prices the same
-  work and options for a returning and a new customer.
+  (`serviceOptionPence` in `@handy-os/domain`). The option rules do not depend on customer type or
+  history; percentage charges reflect the work total, including any
+  [confirmed commercial adjustments](#confirmed-commercial-pricing-off-by-default).
+  `apps/api/src/service-options.test.ts` proves the shared rules for returning and new customers.
 - **Where they are offered.** On an approved version priced at Handy's price card
   (`pricing.factorBasis`): every quote agent draft and every edit of one. A version priced before
   the card, an engine draft or Ben's manual quote offers none, because its pay is a share of the
@@ -632,3 +635,76 @@ configuration returns `false` without sending or undoing approval. Within the Wh
 link goes as free text; outside it the outbound gate resolves the approved `quote_ready_link` template.
 
 Where the engine came from, and what changed on the way: `docs/pricing-provenance.md`.
+
+### Confirmed commercial pricing (off by default)
+
+`quoting.price_factors.commercial` enables the version-1 commercial policy. Production defaults to
+`enabled: false`; the invented `quote-verified-portfolio-initial` eval fixture explicitly enables the
+initial profile. Enabling needs an explicit `startedAt`. The original launch tariff and old replay
+bases retain their arithmetic when the switch is off. The tier-capacity hook keeps its original
+14-day horizon starting today and includes active checkout holds; only the commercial demand factor
+uses booked-only utilisation starting tomorrow.
+
+Only `confirmCommercialFact` can project bundle/portfolio eligibility. It checks the staff member's
+`approvals.decide` capability and records a business/job/customer-scoped confirmation event. This
+verifies a fact, rather than approving a non-standard price. Neither inferred customer context nor
+protected traits/proxies are price inputs. A bundle names at least two scope lines on one visit;
+declining a confirmed member needs a replacement quote, rather than retaining a vanished bundle
+discount. Confirmation events retain the exact member keys; legacy count-only events fall back to
+the current scope keys.
+An individual portfolio discount is 5% of eligible labour, capped at £20. The matching one-visit
+bundle discount uses the same limit. These are alternative eligibility reasons for one customer-type discount, sharing the segment
+ceiling of 5%/£20. When both apply, the larger enabled discount is used once (bundle wins a tie).
+
+Demand uses the resolver's confirmed booked minutes divided by its published available minutes
+for the next 14 complete UK dates, including fully booked days. Temporary checkout holds are excluded.
+No vouched capacity, inconsistent counts or stale measurements mean no demand premium. Initial busy
+pricing is +5% at 85% utilisation, capped at £20. Stretch steps to +10% at 90% and +15% at 95%, capped
+at £45. Baseline labour is after deterministic card/category/time-block rules, before commercial
+movements. Materials and the agreed handyman pay are unchanged.
+
+Service-option rules and date rounding are frozen with the commercial snapshot, including for
+partial acceptance; historical quotes without that snapshot retain the live-settings fallback.
+Percentage extras consume the same
+combined envelope, with exact rounding for every offered option.
+
+The default 5% standard-price holdout is a stable hash of business/customer identity and an immutable
+experiment salt. Fresh snapshots start at the initial profile. After 21 days (configurable from 14
+to 28), at least 100 eligible treatment views and 20 eligible control views with paid observations in both arms permit
+stretch. The metric is paid offers within seven days per first viewed quote, comparing the latest 28 days
+of equally matured first exposures. Renewed versions never count the same quote twice. Maturation is equal
+in both arms, one observation per quote, and 14 days of matured exposure coverage in each arm.
+A late burst of views cannot substitute for observed weeks. Quotes with no commercial movement
+eligibility do not supply promotion evidence. Counts and uncertainty can be replayed from the frozen
+comparison. `monitorCommercialPricing` runs before fresh drafts and can be called by a daily worker
+pass. A relative acceptance decline of at least 10% halves only the affected factor and raises an
+informational desk card. A fresh observation window of snapshots captured after that pullback is
+required for another pullback. Promotion and
+factor scales are written through the settings writer and its history, with the notice in the same
+transaction. Each of bundle, portfolio, demand and date-product changes has a kill switch.
+
+Date-product pullbacks scale movement from the frozen neutral tariff. Flex/Relax interpolate from
+each neutral discount; Priority scales the difference between the two computed premiums after
+each tariff applies its own rounding and caps, on the same accepted-labour basis. These rules also
+apply when the customer keeps only part of the scope (`src/commercial-composition.test.ts`).
+
+Stretch offers Priority at the configured 25–30% (default 25%), £25–£90; Flex/Relax at −5%/−10% when
+busy; ordinary −10%/−15% and quiet −15%/−20% remain. Pick a Day's far route band grows to £40 and an
+actually offered weekend adds its configured service premium (default £10). By the firstmate
+decision, evening premiums are deferred: `eveningPence` remains configured and will apply once
+evening service windows are offered. Current offers and their envelope use only the weekend premium.
+The proposer reduces coefficients before advertising, so every exact rounded date outcome fits
+−5%/+10%, £30 initially, or −5%/+20%, £60 at stretch, against the neutral same-scope/date comparator.
+The same envelope is enforced for the lines actually accepted, using neutral labour after its
+allocated time-block discount; structural fees, minimum-charge top-ups and other adjustments do not
+increase its bounds. Tier pricing keeps its inclusive basis. Existing reissue-uplift price locks
+retain their separate policy. Route/service changes also consume this envelope. The actual percentage
+and pence are displayed,
+including a combined-limit line if needed; no larger discount is advertised and silently reduced.
+
+The draft freezes policy, facts, diary quality/denominator, cohort, coefficients and the neutral date
+configuration in `pricing.factorBasis`. The price record explains every movement and replays it.
+Edits reuse that basis; route refreshes preserve stored prices; page visits never resample. The
+customer receives only `{label, pence, reason}` adjustment lines. Commercial pricing remains
+default-off. The separate [final contribution floor](#final-contribution-floor) (`hos-profit-floor`)
+owns the contribution check; commercial movement bounds do not replace it.

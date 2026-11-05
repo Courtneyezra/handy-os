@@ -106,7 +106,7 @@ export function priceLinesAtPriceCard(
     ...entry,
     settingsVersion: CARD_ENTRIES.has(entry.name)
       ? cardVersion
-      : `${entry.name}:${settingsVersionOf(factors.config[entry.name as keyof PriceFactorsConfig])}`,
+      : `${entry.name}:${settingsVersionOf(factors.config[entry.name.startsWith('commercial_') ? 'commercial' : (entry.name as keyof PriceFactorsConfig)])}`,
   }));
   const lineItems: PricedLine[] = lines.map((line, i) => {
     const priced = price.lines[i]!;

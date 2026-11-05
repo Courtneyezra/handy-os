@@ -45,6 +45,9 @@ export interface DayCapacity {
   window?: DayWindow;
   /** The minutes still free in each half of the day. */
   freeMinutes: Readonly<Record<HalfDay, number>>;
+  /** Resolver capacity before bookings, including fully booked days; present on new measurements. */
+  availableMinutes?: number;
+  bookedMinutes?: number;
 }
 
 /** Everything known about one day of one handyman's diary. */
@@ -67,6 +70,8 @@ const closed = (day: string, basis: CapacityBasis): DayCapacity => ({
   offered: false,
   basis,
   freeMinutes: NOTHING_FREE,
+  availableMinutes: 0,
+  bookedMinutes: 0,
 });
 
 /** What a day can take, from the facts about it. */
@@ -87,13 +92,23 @@ export function resolveDay(facts: DayFacts, now: Date): DayCapacity {
   const cutoff: Record<HalfDay, number> = { am: SAME_DAY_AM_CUTOFF_HOUR, pm: SAME_DAY_PM_CUTOFF_HOUR };
   const room = halfCapacity(window);
   const freeMinutes = { am: 0, pm: 0 };
+  let availableMinutes = 0;
   for (const half of HALF_DAYS) {
+    if (hour < cutoff[half]) availableMinutes += room[half];
     if (hour >= cutoff[half]) continue;
     // What is booked or held comes off the half it takes. Diary items of his own come off here too
     // when that table exists (plan 3.5).
     freeMinutes[half] = Math.max(0, room[half] - (facts.taken?.[half] ?? 0));
   }
-  return { day, offered: freeMinutes.am + freeMinutes.pm > 0, basis: offer.basis, window, freeMinutes };
+  return {
+    day,
+    offered: freeMinutes.am + freeMinutes.pm > 0,
+    basis: offer.basis,
+    window,
+    freeMinutes,
+    availableMinutes,
+    bookedMinutes: availableMinutes - freeMinutes.am - freeMinutes.pm,
+  };
 }
 
 /** How many working days a piece of work of this length takes. */

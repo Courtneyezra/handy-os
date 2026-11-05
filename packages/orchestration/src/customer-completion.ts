@@ -1,5 +1,10 @@
 /** Customer confirmation is independent of the handyman's completion tap. */
-import { partyActor, systemActor, type CustomerCompletionRequest } from '@handy-os/contracts';
+import {
+  partyActor,
+  systemActor,
+  INFORMATIONAL_EXCEPTION_REASONS,
+  type CustomerCompletionRequest,
+} from '@handy-os/contracts';
 import {
   appendEvent,
   enqueueJob,
@@ -10,7 +15,7 @@ import {
 } from '@handy-os/db';
 import { raiseException, transitionJobStage } from '@handy-os/desk';
 import { completionGate, validateCompletion } from '@handy-os/domain';
-import { and, eq, isNull } from 'drizzle-orm';
+import { notInArray, and, eq, isNull } from 'drizzle-orm';
 import { JobCommandError } from './job-progress';
 import { documentUploaded } from './storage';
 import type { DocumentStore } from '@handy-os/money';
@@ -122,6 +127,8 @@ async function validateCustomerCompletion(
         and(
           eq(exceptions.businessId, scope.businessId),
           eq(exceptions.jobId, job.id),
+          // An automatic pricing pullback is a business notice, not a hold on this job.
+          notInArray(exceptions.reason, [...INFORMATIONAL_EXCEPTION_REASONS]),
           isNull(exceptions.resolvedAt),
         ),
       );

@@ -6,12 +6,9 @@
  * read (ids, enums and numbers only), its effect and its effect on each line. The basis it kept
  * prices the same again (`replayPriceFactors`).
  *
- * No model is in here, and no rule is keyed on who the customer is (PRD section 7, non-negotiable 1;
- * the pricing-strategy calls of 22 Oct 2026): the inputs are the work, Handy's price card, the area
- * the work is in, the diary and the account the job is booked under. Never a person's age, sex,
- * circumstances or a guess at what they would pay, and never a surge: demand moves only the date
- * tiers' discounts, within published bounds (`tierCapacityDiscounts`). The handyman's own rate card
- * sets his pay, never this price.
+ * Commercial movements use only confirmed operational facts and resolver measurements, under the
+ * initial/stretch policy approved 4 November 2026. Protected traits, proxies and inferred willingness
+ * to pay are excluded. The handyman's own rate card sets pay, never this customer price.
  *
  * The stages run in this order, and the order is the rule:
  *
@@ -23,6 +20,7 @@
  *   line         materials_markup   price-list materials at the card's markup; a receipt at cost
  *   structural   structural_costs   attendance per visit, one collection trip, travel by distance
  *   bundle       time_block         a percentage off labour for a long job: 4 hours, 8 hours
+ *   bundle       commercial        confirmed discounts and demand, bounded by the frozen policy
  *   base         minimum_charge     the card's least a job is charged
  *   protection   returning_cap      at most a set percentage above what the customer paid before
  *   rounding     whole_pounds       the total in whole pounds
@@ -30,7 +28,7 @@
  * The date tier (Flex, Relax) is the customer's choice, applied after this to labour only
  * (`flexTierPrices` in ./flex.ts) and recorded beside these entries by the price writer. So is the
  * Priority tier's premium (`priority_tier`): a published share of labour within a least and a most,
- * the same for everyone, offered only when the diary has room and never moved by demand.
+ * offered only when the diary has room. Commercial date-product overrides are composed by quoting.
  * Also recorded are the
  * service options the customer adds (`serviceOptionPence` in ./service-options.ts): lines of their
  * own at the business's one price for each, after the tier.
@@ -38,6 +36,16 @@
  * With every switchable rule off and no per-category rates, the price is `priceAtRateCard`'s at the
  * card, penny for penny. Proved by `price-factors.test.ts`.
  */
+import {
+  DEFAULT_COMMERCIAL_POLICY,
+  commercialBounds,
+  commercialIsActive,
+  commercialLimits,
+  customerDiscountFactor,
+  demandBps,
+  type CommercialPolicy,
+  type CommercialSnapshot,
+} from './commercial-pricing';
 import { allocateBucketsToLines, computeStructuralBuckets, type TravelBand } from './cost-buckets';
 import { formatPence, roundToWholePounds } from './money';
 import { labourAtRate, materialAtMarkup, type RateCardMaterial } from './rate-card';
@@ -55,12 +63,17 @@ export const PRICE_FACTOR_NAMES = [
   'returning_cap',
   'whole_pounds',
   'tier_capacity',
+  'commercial',
 ] as const;
 export type PriceFactorName = (typeof PRICE_FACTOR_NAMES)[number];
 
 /** Every entry a record can carry: the switchable rules and the price card's own. */
 export type PriceFactorEntryName =
   | Exclude<PriceFactorName, 'tier_capacity'>
+  | 'commercial_bundle'
+  | 'commercial_portfolio'
+  | 'commercial_demand'
+  | 'commercial_limit'
   | 'rate_card_labour'
   | 'area_rate'
   | 'materials_markup'
@@ -79,6 +92,11 @@ export const PRICE_FACTOR_VERSIONS: Readonly<
     number
   >
 > = {
+  commercial: 1,
+  commercial_bundle: 1,
+  commercial_portfolio: 1,
+  commercial_demand: 1,
+  commercial_limit: 1,
   rate_card_labour: 1,
   area_rate: 1,
   category_floor: 1,
@@ -149,6 +167,8 @@ export interface TierCapacityBound {
 }
 
 export interface PriceFactorsConfig {
+  /** Absent on historical replay bases; off until explicitly enabled. */
+  commercial?: CommercialPolicy;
   category_floor: FactorSwitch;
   minimum_margin: FactorSwitch & { pencePerHour: number };
   /** Every matching rule's percentage on labour, summed, held within plus or minus `maxPercent`. */
@@ -218,6 +238,7 @@ export const DEFAULT_PRICE_FACTORS: PriceFactorsConfig = {
       { tier: 'relax', minDiscountBps: 1_500, maxDiscountBps: 2_000 },
     ],
   },
+  commercial: DEFAULT_COMMERCIAL_POLICY,
 };
 
 /** Every switchable rule off: the price card's arithmetic alone. */
@@ -228,6 +249,7 @@ export const NO_PRICE_FACTORS: PriceFactorsConfig = Object.fromEntries(
 // ---------------------------------------------------------------- inputs
 
 export interface PriceFactorInputs {
+  commercial?: CommercialSnapshot;
   /** The area the property is in, as the price card names it; null when none matched. */
   area: string | null;
   /** Separate visits the job needs. */
@@ -379,7 +401,7 @@ export function priceWithFactors(
 ): FactoredPrice {
   for (const name of PRICE_FACTOR_NAMES) {
     const f = config[name];
-    if (f.enabled && f.version !== PRICE_FACTOR_VERSIONS[name])
+    if (f?.enabled && f.version !== PRICE_FACTOR_VERSIONS[name])
       throw new PriceFactorVersionError(name, f.version);
   }
   const entries: PriceFactorEntry[] = [];
@@ -590,6 +612,88 @@ export function priceWithFactors(
     );
   }
 
+  // Commercial causes share one neutral baseline after the deterministic time block. Never compound
+  // the segment discounts or charge again for urgency (Priority is the sole urgency product).
+  const policy = config.commercial;
+  const snapshot = factorInputs.commercial;
+  if (commercialIsActive(policy, snapshot) && policy && snapshot) {
+    const baseline = Math.max(0, lines.reduce((sum, line) => sum + line.labourPence, 0) - discountPence);
+    const limits = commercialLimits(snapshot.profile);
+    const weights = lines.map((line) => line.labourPence);
+    const scale = (name: 'bundle' | 'portfolio' | 'demand', amount: number) =>
+      policy.factors[name]
+        ? Math.round(
+            (((amount * policy.scalesBps[name]) / 10_000) * (snapshot.envelopeScaleBps ?? 10000)) / 10000,
+          )
+        : 0;
+    const segment = Math.min(limits.segmentPence, Math.round((baseline * limits.segmentBps) / 10_000));
+    const bundle = snapshot.projection.bundle;
+    // A partial acceptance or added-work-only calculation must not retain a vanished bundle.
+    const bundleEligible =
+      bundle &&
+      bundle.visitCount === 1 &&
+      factorInputs.visitCount === 1 &&
+      new Set(bundle.lineKeys).size >= 2 &&
+      bundle.lineKeys.every((key) => input.some((line) => line.key === key));
+    const customerFactor = customerDiscountFactor(policy, {
+      bundle: !!bundleEligible,
+      portfolio: !!snapshot.projection.portfolio,
+    });
+    const busyBps = demandBps(snapshot.demand, snapshot.profile, snapshot.capturedAt);
+    const causes = [
+      {
+        name: 'commercial_bundle' as const,
+        amount: customerFactor === 'bundle' ? -scale('bundle', segment) : 0,
+        evidenceId: bundleEligible ? bundle.evidenceId : null,
+        label: 'Several jobs in one visit',
+      },
+      {
+        name: 'commercial_portfolio' as const,
+        amount: customerFactor === 'portfolio' ? -scale('portfolio', segment) : 0,
+        evidenceId: snapshot.projection.portfolio?.evidenceId ?? null,
+        label: 'Confirmed portfolio discount',
+      },
+      {
+        name: 'commercial_demand' as const,
+        amount: scale('demand', Math.min(limits.demandPence, Math.round((baseline * busyBps) / 10_000))),
+        evidenceId: null,
+        label: 'Busy week',
+      },
+    ];
+    for (const cause of causes)
+      onJob(
+        cause.name,
+        'bundle',
+        'labour',
+        {
+          baselineLabourPence: baseline,
+          profile: snapshot.profile,
+          evidenceId: cause.evidenceId,
+          envelopeScaleBps: snapshot.envelopeScaleBps ?? 10000,
+          customerFactor,
+          ...(cause.name === 'commercial_demand'
+            ? { measurement: snapshot.demand, requestedBps: busyBps }
+            : {}),
+        },
+        cause.amount,
+        weights,
+        `${cause.label}${cause.amount ? ` ${cause.amount > 0 ? '+' : '−'}${Number(((Math.abs(cause.amount) * 100) / Math.max(1, baseline)).toFixed(1))}%` : ': no adjustment'}`,
+      );
+    const movement = causes.reduce((sum, cause) => sum + cause.amount, 0);
+    const bounds = commercialBounds(baseline, snapshot.profile);
+    const allowed = Math.max(bounds.minPence, Math.min(bounds.maxPence, movement));
+    if (allowed !== movement)
+      onJob(
+        'commercial_limit',
+        'protection',
+        'labour',
+        { baselineLabourPence: baseline, ...bounds, requestedPence: movement },
+        allowed - movement,
+        weights,
+        'Combined adjustment limit',
+      );
+  }
+
   // ------------------------------------------------ the minimum, the cap, rounding
   const minimumTopUpPence = lines.length ? Math.max(0, card.minimumChargePence - total()) : 0;
   if (minimumTopUpPence > 0) lines[0]!.adjustmentPence += minimumTopUpPence;
@@ -779,7 +883,7 @@ export function tierCapacityDiscounts<T extends { tier: string; discountBps: num
   let moved = false;
   const next = tiers.map((t) => {
     const bound = hook.bounds.find((b) => b.tier === t.tier);
-    // Pick a Day and Priority are never bounded: neither price moves with the diary.
+    // This capacity hook bounds only Flex/Relax; commercial date pricing is applied separately.
     if (!bound || t.tier === 'pick_a_day' || t.tier === 'priority') return { ...t };
     const bps =
       utilisationBps < hook.lowUtilisationBps

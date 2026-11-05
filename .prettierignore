@@ -15,3 +15,6 @@ playwright-report/
 test-results/
 # Preserve the supplied handover formatting.
 docs/handover/
+
+# Generated evaluation runs and their reference copies.
+eval-results/

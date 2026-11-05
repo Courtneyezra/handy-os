@@ -1,4 +1,5 @@
 import { assessSkuAutoSend, reviewSkuDraft } from './sku-auto-send';
+import { assertCommercialSelection, monitorCommercialPricing } from './commercial-policy';
 /**
  * THE ONE PRICE WRITER. A price is stored in exactly this file. Every price it stores is one the
  * engine computed, or the reissue rule's fixed step from one, except `recordImportedQuote`, which
@@ -88,6 +89,7 @@ import {
   foldDeltaIntoLines,
   allocateBucketsToLines,
   replayPriceFactors,
+  CommercialEnvelopeError,
   serviceOptionEntry,
   type PriceFactorBasis,
   nextReissue,
@@ -156,6 +158,8 @@ import {
   dateRouteEntry,
   dateTierEntry,
   flexConfigForPricing,
+  assertAcceptedCommercialEnvelope,
+  assertCommercialEnvelope,
   flexDaysOf,
   bandedDays,
   flexOptionsOf,
@@ -171,7 +175,7 @@ import {
   loadEmergencyRate,
   loadFlexConfig,
   loadPriceCard,
-  loadPriceFactors,
+  loadServiceOptionsConfig,
   PriceCardSchema,
   PriceFactorInputsSchema,
   PriceFactorsConfigSchema,
@@ -863,6 +867,14 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
         })),
       };
   }
+  if (flexOptions)
+    assertCommercialEnvelope(
+      v.pricing,
+      flexOptions,
+      await loadFlexConfig(scope),
+      settings.depositPercent,
+      flexDays ?? {},
+    );
   const basis = PricingRecord.parse(v.pricing).factorBasis as PriceFactorBasis | undefined;
   const orderedPricing = basis
     ? pricingWithAdjustments(v.pricing, {
@@ -1409,6 +1421,62 @@ export async function draftQuote(
   });
 }
 
+/** Install an invented historical pricing snapshot for charge-boundary regression fixtures. */
+export async function setTestQuotePricing(
+  scope: BusinessScope,
+  versionId: string,
+  pricing: QuoteVersionView['pricing'],
+  amounts: { id: string; labourPence: number; materialsPence: number; adjustmentPence: number },
+): Promise<void> {
+  refuseProductionHost('setting synthetic quote pricing');
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version) throw new QuoteVersionNotFoundError(versionId);
+  const stored = version.lines.find((line) => line.id === amounts.id);
+  if (!stored) throw new QuoteLinesFixedError(versionId, 'the quote has no such line');
+  const line = { ...stored, ...amounts };
+  await scope.tx
+    .update(quoteVersions)
+    .set({ pricing: pricing })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await appendEvent(scope, {
+    type: 'quote.version_drafted',
+    actor: 'system:test',
+    subjectId: version.id,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      totalPence: version.totalPence,
+      depositPence: version.depositPence,
+    },
+    idempotencyKey: `structural-envelope:${version.id}`,
+  });
+  await scope.tx
+    .update(quoteLines)
+    .set({
+      labourPence: line.labourPence,
+      materialsPence: line.materialsPence,
+      adjustmentPence: line.adjustmentPence,
+    })
+    .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.id, line.id)));
+  await appendEvent(scope, {
+    type: 'quote.line_priced',
+    actor: 'system:test',
+    subjectId: line.id,
+    payload: {
+      quoteVersionId: version.id,
+      position: line.position,
+      category: line.category,
+      minutes: line.minutes,
+      labourPence: line.labourPence,
+      materialsPence: line.materialsPence,
+      floorPence: null,
+      ceilingPence: null,
+      vatRateBps: line.vatRateBps,
+    },
+    idempotencyKey: `structural-envelope:${line.id}`,
+  });
+}
+
 /** Synthetic fixture entry point; production must use draftQuote's transactions. */
 export async function draftQuoteInTestScope(
   scope: BusinessScope,
@@ -1689,10 +1757,15 @@ export async function draftAgentQuote(
     if (input.sourceVersionId && live.current?.id !== input.sourceVersionId)
       throw new StaleQuoteVersionError(input.sourceVersionId, 'superseded', 'the redraft source');
     const supersedes = input.sourceVersionId ? live.current : null;
+    const sourceVersion = supersedes ? await loadQuoteVersion(scope, supersedes.id) : null;
+    const priorBasis = sourceVersion
+      ? (PricingRecord.parse(sourceVersion.pricing).factorBasis as PriceFactorBasis | undefined)
+      : undefined;
+    const inheritedBasis = priorBasis?.inputs.commercial ? priorBasis : undefined;
 
     const { settings } = await loadPricingSettings(scope);
     // The customer's price is Handy's card; the handyman's own card is his pay (call C5a).
-    const card = await loadPriceCard(scope);
+    const card = inheritedBasis?.card ?? (await loadPriceCard(scope));
     const payCard = await rateCardFor(scope, input.pricedForPartyId);
     const skuLookup = await loadSkuLookup(scope);
     const lines: Array<{ line: AgentDraftLine; materials: PricedMaterial[] }> = [];
@@ -1713,26 +1786,103 @@ export async function draftAgentQuote(
       lines.push({ line, materials });
     }
     // The business's price factors, and what they read, kept on the version (`pricing.factors`).
-    const factorConfig = await loadPriceFactors(scope);
-    const factorInputs = await priceFactorInputsFor(scope, {
-      card,
-      config: factorConfig,
-      job,
-      handyman: input.pricedForPartyId,
-      ...(input.pricingContext ? { context: input.pricingContext } : {}),
-      now,
-    });
-    const totals = priceLinesAtPriceCard(
-      lines.map(({ line, materials }) => ({
-        lineId: line.lineKey,
-        description: line.description,
-        category: line.category,
-        minutes: line.minutes,
-        materials,
-      })),
-      card,
-      { config: factorConfig, inputs: factorInputs },
-    );
+    const { config: factorConfig, comparison } = inheritedBasis
+      ? { config: inheritedBasis.config, comparison: inheritedBasis.inputs.commercial!.comparison }
+      : await monitorCommercialPricing(scope, input.jobId, now);
+    const factorInputs =
+      inheritedBasis?.inputs ??
+      (await priceFactorInputsFor(scope, {
+        card,
+        config: factorConfig,
+        comparison,
+        job,
+        lineKeys: input.lines.map((line) => line.lineKey),
+        handyman: input.pricedForPartyId,
+        ...(input.pricingContext ? { context: input.pricingContext } : {}),
+        now,
+      }));
+    const rateLines = lines.map(({ line, materials }) => ({
+      lineId: line.lineKey,
+      description: line.description,
+      category: line.category,
+      minutes: line.minutes,
+      materials,
+    }));
+    const neutralFlex = factorInputs.commercial?.neutralDateConfig ?? (await loadFlexConfig(scope));
+    if (factorInputs.commercial && !inheritedBasis) {
+      factorInputs.commercial.neutralDateConfig = neutralFlex;
+      const optionConfig = await loadServiceOptionsConfig(scope);
+      factorInputs.commercial.serviceOptions = Object.entries(optionConfig).flatMap(([option, rule]) =>
+        rule.enabled
+          ? [
+              {
+                option,
+                label: rule.label,
+                summary: rule.summary,
+                fixedPence: rule.fixedPence,
+                percentBps: rule.percentBps,
+                minutes: rule.minutes,
+              },
+            ]
+          : [],
+      );
+    }
+    if (factorConfig.commercial?.enabled && card.areas.enabled)
+      throw new QuoteEditRejectedError(['Commercial pricing requires the legacy area-rate hook to be off.']);
+    const propose = (scaleBps: number) => {
+      if (factorInputs.commercial) factorInputs.commercial.envelopeScaleBps = scaleBps;
+      const result = priceLinesAtPriceCard(rateLines, card, { config: factorConfig, inputs: factorInputs });
+      const pricing = { factorBasis: result.factorBasis };
+      const tierConfig = flexConfigForPricing(neutralFlex, pricing).config;
+      const candidate = flexOptionsFor(
+        tierConfig,
+        result,
+        settings.depositPercent,
+        input.flexDays ?? {},
+        'labour',
+      );
+      assertCommercialEnvelope(
+        pricing,
+        candidate,
+        neutralFlex,
+        settings.depositPercent,
+        input.flexDays ?? {},
+      );
+      return result;
+    };
+    // Compute the advertised offer once. All causes share the envelope, including their effects on
+    // date products and exact rounding. The largest safe coefficient is frozen on the draft.
+    let totals: RateCardTotals;
+    const maximumScale = inheritedBasis?.inputs.commercial?.envelopeScaleBps ?? 10000;
+    try {
+      totals = propose(maximumScale);
+    } catch (error) {
+      if (!(error instanceof CommercialEnvelopeError)) throw error;
+      let low = 0;
+      let high = maximumScale - 1;
+      try {
+        totals = propose(0);
+      } catch (failure) {
+        if (!(failure instanceof CommercialEnvelopeError) || !factorInputs.commercial) throw failure;
+        factorInputs.commercial.fallbackReason = 'combined_envelope';
+        totals = propose(0);
+        high = -1;
+      }
+      while (low <= high) {
+        const middle = Math.floor((low + high) / 2);
+        try {
+          const candidate = propose(middle);
+          totals = candidate;
+          low = middle + 1;
+        } catch (failure) {
+          if (!(failure instanceof CommercialEnvelopeError)) throw failure;
+          high = middle - 1;
+        }
+      }
+      // `propose` copies its inputs into the basis; never keep the last rejected trial.
+      if (factorInputs.commercial && totals.factorBasis.inputs.commercial)
+        factorInputs.commercial.envelopeScaleBps = totals.factorBasis.inputs.commercial.envelopeScaleBps;
+    }
     const versionId = randomUUID();
     for (const version of [live.current, live.held]) {
       if (!version) continue;
@@ -3701,6 +3851,18 @@ export async function decideQuoteLines(scope: BusinessScope, input: QuoteLinesDe
   )
     throw new QuoteLinesFixedError(version.id, 'no line would be kept');
 
+  assertCommercialSelection(
+    version,
+    version.lines.filter((line) => !input.declined.includes(line.lineKey)).map((line) => line.lineKey),
+  );
+  const keptWork = version.lines.filter(
+    (line) => !isServiceOptionLine(line) && !input.declined.includes(line.lineKey),
+  );
+  assertAcceptedCommercialEnvelope(
+    version.pricing,
+    keptWork.map((line) => line.lineKey),
+    keptWork.reduce((sum, line) => sum + line.linePence, 0),
+  );
   // Held until this transaction ends, so two answers given at once cannot both be written.
   const rows = await scope.tx
     .select({ id: quoteLines.id, lineKey: quoteLines.lineKey, status: quoteLines.status })
@@ -3851,7 +4013,7 @@ export async function addServiceOptionLines(
                 }
               : factor,
           ),
-          serviceOptionEntry(priced, lineKeys, await serviceOptionsSettingsVersion(scope)),
+          serviceOptionEntry(priced, lineKeys, await serviceOptionsSettingsVersion(scope, version.pricing)),
         ],
       },
     })

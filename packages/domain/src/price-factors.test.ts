@@ -118,7 +118,7 @@ describe('the price factors', () => {
   });
 
   it('switch the launch set on by default: the category floor, the time block and the tier-capacity hook, nothing else', () => {
-    const switchedOn = PRICE_FACTOR_NAMES.filter((name) => DEFAULT_PRICE_FACTORS[name].enabled);
+    const switchedOn = PRICE_FACTOR_NAMES.filter((name) => DEFAULT_PRICE_FACTORS[name]?.enabled);
     expect(switchedOn).toEqual(['category_floor', 'time_block', 'tier_capacity']);
     const price = priceWithFactors([FENCE, SHELF], CARD, DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS);
     expect(price.entries.map((e) => [e.name, e.stage, e.appliesTo])).toEqual([
@@ -326,7 +326,7 @@ describe('the price factors', () => {
     expect(tierCapacityDiscounts(tiers, wide, 9000).moved).toBe(true);
   });
 
-  it('have a closed list of rules, none of them keyed on who the customer is', () => {
+  it('have a closed list including only the typed commercial policy', () => {
     expect(PRICE_FACTOR_NAMES).toEqual([
       'category_floor',
       'minimum_margin',
@@ -336,6 +336,7 @@ describe('the price factors', () => {
       'returning_cap',
       'whole_pounds',
       'tier_capacity',
+      'commercial',
     ]);
     expect(Object.keys(DEFAULT_PRICE_FACTORS)).toEqual(PRICE_FACTOR_NAMES);
     // The inputs are the work, the area, the diary and the account: nothing about a person.

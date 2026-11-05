@@ -727,6 +727,7 @@ export type AnomalyException = z.infer<typeof AnomalyException>;
 export const HeldException = z.object({
   ...exception,
   kind: z.literal('held'),
+  commercialPullback: EXCEPTION_CONTEXT.held.shape.commercialPullback,
   /** The hold's reason: a word of the desk's hold vocabulary (`refund_request`). Never a person's words. */
   reason: reasonWord,
   handymen: UnassignedException.shape.handymen.optional(),
@@ -1555,6 +1556,13 @@ export const QuoteDateTier = z.object({
 });
 export type QuoteDateTier = z.infer<typeof QuoteDateTier>;
 
+export const QuotePriceAdjustment = z.object({
+  label: z.string().min(1),
+  pence: z.number().int(),
+  reason: z.string().min(1),
+});
+export type QuotePriceAdjustment = z.infer<typeof QuotePriceAdjustment>;
+
 export const QuotePageView = z.object({
   dateChangeFeePence: pence.optional(),
   state: z.enum(QUOTE_PAGE_STATES),
@@ -1608,6 +1616,8 @@ export const QuotePageView = z.object({
       message: z.string().nullable(),
       bullets: z.array(z.string()),
       lines: z.array(QuotePageLine),
+      /** Frozen, explained commercial movements already included in the line prices. */
+      adjustments: z.array(QuotePriceAdjustment).default([]),
       totalPence: pence,
       /** The VAT inside the total. */
       vatPence: pence,
@@ -1766,6 +1776,7 @@ export const QuotePageView = z.object({
       pricePence: pence,
       otherWorkChanged: z.boolean(),
       lines: z.array(QuotePageLine),
+
       totalPence: pence,
     })
     .nullable(),
@@ -1897,6 +1908,7 @@ export const QUOTE_CHECKOUT_REFUSALS = [
   'service_address_required',
   'tier_unavailable',
   'lines_fixed',
+  'scope_requote_needed',
   'gift_unavailable',
   'early_start_required',
   'option_unavailable',

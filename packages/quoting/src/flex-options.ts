@@ -10,6 +10,17 @@
 import { FLEX_TIERS, type FlexTier } from '@handy-os/contracts';
 import { z } from 'zod';
 import {
+  DEFAULT_FLEX_CONFIG,
+  PriceFactorsConfigSchema,
+  PriceFactorInputsSchema,
+} from './quote-agent-settings';
+import {
+  commercialBounds,
+  commercialIsActive,
+  demandBps,
+  CommercialEnvelopeError,
+  replayPriceFactors,
+  type PriceFactorBasis,
   depositFor,
   flexTierPrices,
   formatPence,
@@ -209,11 +220,24 @@ export function flexOptionsOf(stored: unknown): FlexOptions | null {
 /** A stored premium, when it is whole. */
 function premiumOf(stored: unknown): TierPremium | undefined {
   if (!stored || typeof stored !== 'object') return undefined;
-  const { labourBps, minPence, maxPence } = stored as Partial<TierPremium>;
-  return [labourBps, minPence, maxPence].every((n) => Number.isInteger(n) && n! >= 0) &&
-    minPence! <= maxPence!
-    ? { labourBps: labourBps!, minPence: minPence!, maxPence: maxPence! }
-    : undefined;
+  const { labourBps, minPence, maxPence, pullback } = stored as Partial<TierPremium>;
+  if (![labourBps, minPence, maxPence].every((n) => Number.isInteger(n) && n! >= 0) || minPence! > maxPence!)
+    return undefined;
+  const premium: TierPremium = { labourBps: labourBps!, minPence: minPence!, maxPence: maxPence! };
+  if (pullback !== undefined) {
+    if (
+      !pullback ||
+      typeof pullback !== 'object' ||
+      !Number.isInteger(pullback.scaleBps) ||
+      pullback.scaleBps < 0 ||
+      pullback.scaleBps > 10000
+    )
+      return undefined;
+    const neutral = premiumOf(pullback.neutral);
+    if (!neutral || neutral.pullback) return undefined;
+    premium.pullback = { neutral, scaleBps: pullback.scaleBps };
+  }
+  return premium;
 }
 
 const wholeAtLeastZero = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
@@ -257,6 +281,8 @@ function routeBandsOf(stored: unknown): RouteBands | undefined {
         newDayPence: b.newDayPence!,
         farRoundTripMinutes: b.farRoundTripMinutes!,
         farNewDayPence: b.farNewDayPence!,
+        ...(wholeAtLeastZero(b.weekendPence) ? { weekendPence: b.weekendPence } : {}),
+        ...(wholeAtLeastZero(b.eveningPence) ? { eveningPence: b.eveningPence } : {}),
       }
     : undefined;
 }
@@ -278,9 +304,20 @@ export function bandedDays(
     const kept = priced[d.date] ?? d.band;
     if (kept) return { ...d, band: { ...kept } };
     if (d.addedDriveMinutes === undefined || d.jobsThatDay === undefined) return { ...d };
+    const weekend = [0, 6].includes(new Date(`${d.date}T12:00:00Z`).getUTCDay());
+    const weekendPence = weekend ? (bands.weekendPence ?? 0) : 0;
+    const reasons = [
+      d.routeReason,
+      ...(weekendPence ? [`Weekend service +${formatPence(weekendPence)}`] : []),
+    ];
+    const band = routeBandOf(bands, {
+      jobsThatDay: d.jobsThatDay,
+      addedDriveMinutes: d.addedDriveMinutes,
+    });
     return {
       ...d,
-      band: routeBandOf(bands, { jobsThatDay: d.jobsThatDay, addedDriveMinutes: d.addedDriveMinutes }),
+      routeReason: reasons.join('. '),
+      band: { ...band, pence: band.pence + weekendPence },
     };
   });
 }
@@ -349,20 +386,8 @@ export function keptTierPrice(
   };
 }
 
-const TierCapacityHook = z.object({
-  enabled: z.boolean(),
-  version: z.number(),
-  lowUtilisationBps: z.number(),
-  highUtilisationBps: z.number(),
-  bounds: z.array(
-    z.object({ tier: z.enum(['flex', 'relax']), minDiscountBps: z.number(), maxDiscountBps: z.number() }),
-  ),
-});
 const PricedWithBasis = z.object({
-  factorBasis: z.object({
-    config: z.object({ tier_capacity: TierCapacityHook }),
-    inputs: z.object({ diary: z.object({ utilisationBps: z.number().nullable() }).nullable() }),
-  }),
+  factorBasis: z.object({ config: PriceFactorsConfigSchema, inputs: PriceFactorInputsSchema }),
 });
 
 /**
@@ -376,10 +401,57 @@ export function flexConfigForPricing(
 ): { config: FlexConfig; utilisationBps: number | null; moved: boolean } {
   const parsed = PricedWithBasis.safeParse(pricing);
   if (!parsed.success) return { config, utilisationBps: null, moved: false };
-  const hook = parsed.data.factorBasis.config.tier_capacity;
-  const utilisationBps = parsed.data.factorBasis.inputs.diary?.utilisationBps ?? null;
-  const { tiers, moved } = tierCapacityDiscounts(config.tiers, hook, utilisationBps);
-  return { config: { ...config, tiers }, utilisationBps, moved };
+  const basis = parsed.data.factorBasis;
+  config = basis.inputs.commercial?.neutralDateConfig ?? config;
+  const hook = basis.config.tier_capacity;
+  const utilisationBps = basis.inputs.diary?.utilisationBps ?? null;
+  const normal = tierCapacityDiscounts(config.tiers, hook, utilisationBps);
+  const policy = basis.config.commercial;
+  const snapshot = basis.inputs.commercial;
+  if (!commercialIsActive(policy, snapshot) || !policy || !snapshot || !policy.factors.date_product)
+    return { config: { ...config, tiers: normal.tiers }, utilisationBps, moved: normal.moved };
+  const stretch = snapshot.profile === 'stretch';
+  const scale = policy.scalesBps.date_product / 10000;
+  const routeScale = (scale * (snapshot.envelopeScaleBps ?? 10000)) / 10000;
+  const routeMix = (initial: number, next: number) => Math.round(initial + (next - initial) * routeScale);
+  const mix = (initial: number, next: number) => Math.round(initial + (next - initial) * scale);
+  const busy = demandBps(snapshot.demand, snapshot.profile, snapshot.capturedAt) > 0;
+  const tiers = normal.tiers.map((rule) => {
+    if (!stretch) return rule;
+    if (rule.tier === 'priority' && rule.premium)
+      return {
+        ...rule,
+        premium: {
+          labourBps: policy.priorityBps,
+          minPence: 2500,
+          maxPence: 9000,
+          ...(scale < 1
+            ? { pullback: { neutral: rule.premium, scaleBps: policy.scalesBps.date_product } }
+            : {}),
+        },
+      };
+    if (rule.tier === 'pick_a_day' && rule.routeBands)
+      return {
+        ...rule,
+        routeBands: {
+          ...rule.routeBands,
+          farNewDayPence: routeMix(rule.routeBands.farNewDayPence, 4000),
+          weekendPence: routeMix(0, policy.weekendPence),
+          eveningPence: routeMix(0, policy.eveningPence),
+        },
+      };
+    if (busy && (rule.tier === 'flex' || rule.tier === 'relax'))
+      return {
+        ...rule,
+        discountBps: mix(rule.discountBps, rule.tier === 'flex' ? 500 : 1000),
+      };
+    return rule;
+  });
+  return {
+    config: { ...config, tiers },
+    utilisationBps,
+    moved: normal.moved || JSON.stringify(tiers) !== JSON.stringify(normal.tiers),
+  };
 }
 
 /**
@@ -435,7 +507,9 @@ export function priorityTierEntry(options: FlexOptions, settingsVersion: string)
     effectPence: 0,
     perLinePence: [] as number[],
     options: [{ tier: option.tier, effectPence: option.premiumPence, label: option.premiumLabel }],
-    label: `${option.label} ${option.premiumLabel}, at least ${formatPence(option.premium.minPence)} and at most ${formatPence(option.premium.maxPence)}`,
+    label: option.premium.pullback
+      ? `${option.label} ${option.premiumLabel}`
+      : `${option.label} ${option.premiumLabel}, at least ${formatPence(option.premium.minPence)} and at most ${formatPence(option.premium.maxPence)}`,
     settingsVersion,
   };
 }
@@ -467,4 +541,151 @@ export function dateRouteEntry(options: FlexOptions, settingsVersion: string) {
     ].join('; '),
     settingsVersion,
   };
+}
+
+/** Compare exact rounded outcomes with the same neutral scope, date product, route and payment
+ * basis. A renamed date premium cannot escape the combined commercial bounds. */
+export function assertCommercialEnvelope(
+  pricing: unknown,
+  candidate: FlexOptions,
+  neutralConfig: FlexConfig,
+  depositPercent: number,
+  days: FlexDays,
+): void {
+  const parsed = PricedWithBasis.safeParse(pricing);
+  if (!parsed.success) return;
+  const { config, inputs } = parsed.data.factorBasis;
+  if (!commercialIsActive(config.commercial, inputs.commercial)) return;
+  const basis = (pricing as { factorBasis: PriceFactorBasis }).factorBasis;
+  // The established one-time reissue uplift has its own price-lock policy. It reuses the frozen
+  // commercial basis, never resamples it, and must not be refused by fresh-offer commercial caps.
+  if (basis.adjustments?.some((adjustment) => adjustment.name === 'reissue_uplift')) return;
+  const neutralBasis: PriceFactorBasis = {
+    ...basis,
+    config: { ...basis.config, commercial: { ...basis.config.commercial!, enabled: false } },
+  };
+  neutralConfig = inputs.commercial?.neutralDateConfig ?? neutralConfig;
+  const neutral = replayPriceFactors(neutralBasis);
+  const neutralPricing = { factorBasis: neutralBasis };
+  const neutralTiers = flexConfigForPricing(neutralConfig, neutralPricing);
+  const standard = flexOptionsFor(
+    neutralTiers.config,
+    { finalPricePence: neutral.totalPence, totalMaterialsWithMarginPence: neutral.materialsPence },
+    depositPercent,
+    Object.fromEntries(
+      Object.entries(days).map(([tier, list]) => [
+        tier,
+        list?.map((day) => {
+          const copy = { ...day };
+          delete copy.band;
+          return copy;
+        }),
+      ]),
+    ),
+    'labour',
+  );
+  const baselineLabour = Math.max(0, neutral.labourPence - neutral.discountPence);
+  const bounds = commercialBounds(baselineLabour, inputs.commercial!.profile);
+  const check = (tier: string, proposed: number, control: number) => {
+    const movement = proposed - control;
+    if (movement < bounds.minPence || movement > bounds.maxPence)
+      throw new CommercialEnvelopeError(tier, movement);
+    // Fixed option charges cancel. Percentage extras consume the same envelope; all chosen is the
+    // largest absolute movement, so every subset is bounded too. Use exact per-option rounding.
+    const withExtras =
+      movement +
+      (inputs.commercial?.serviceOptions ?? []).reduce(
+        (sum, option) =>
+          sum +
+          Math.round((proposed * option.percentBps) / 10000) -
+          Math.round((control * option.percentBps) / 10000),
+        0,
+      );
+    if (withExtras < bounds.minPence || withExtras > bounds.maxPence)
+      throw new CommercialEnvelopeError(`${tier}:extras`, withExtras);
+  };
+  check('base', candidate.baseTotalPence, standard.baseTotalPence);
+  for (const option of candidate.tiers) {
+    const control = standard.tiers.find((t) => t.tier === option.tier);
+    if (!control) throw new CommercialEnvelopeError(option.tier, option.totalPence);
+    check(option.tier, option.totalPence, control.totalPence);
+    if (option.routeBands && control.routeBands) {
+      const c = option.routeBands;
+      const n = control.routeBands;
+      for (const key of ['nearbyPence', 'workedPence', 'newDayPence', 'farNewDayPence'] as const)
+        check(option.tier, option.totalPence + c[key] + (c.weekendPence ?? 0), control.totalPence + n[key]);
+    }
+    for (const day of option.days) {
+      if (!day.band) continue;
+      const band = control.days.find((d) => d.date === day.date)?.band;
+      if (band) check(option.tier, option.totalPence + day.band.pence, control.totalPence + band.pence);
+    }
+  }
+}
+
+export function assertAcceptedCommercialEnvelope(
+  pricing: unknown,
+  accepted: readonly string[],
+  proposedWorkPence: number,
+  tier: FlexTier | null = null,
+  bandKind?: RouteBandKind,
+): void {
+  const parsed = PricedWithBasis.safeParse(pricing);
+  if (!parsed.success) return;
+  const { config, inputs } = parsed.data.factorBasis;
+  if (!commercialIsActive(config.commercial, inputs.commercial)) return;
+  const basis = (pricing as { factorBasis: PriceFactorBasis }).factorBasis;
+  if (basis.adjustments?.some((a) => a.name === 'reissue_uplift')) return;
+  const neutralBasis = {
+    ...basis,
+    config: { ...basis.config, commercial: { ...basis.config.commercial!, enabled: false } },
+  };
+  const neutral = replayPriceFactors(neutralBasis);
+  const kept = neutral.lines.filter((line) => accepted.includes(line.key));
+  const base = kept.reduce((sum, line) => sum + line.totalPence, 0);
+  const tierLabour = kept.reduce((sum, line) => sum + line.totalPence - line.materialsPence, 0);
+  const timeBlock = neutral.entries.find((entry) => entry.name === 'time_block');
+  const baselineLabour = neutral.lines.reduce(
+    (sum, line, index) =>
+      accepted.includes(line.key) ? sum + line.labourPence + (timeBlock?.perLinePence[index] ?? 0) : sum,
+    0,
+  );
+  const dateConfig = inputs.commercial?.neutralDateConfig ?? DEFAULT_FLEX_CONFIG;
+  const options = flexOptionsFor(
+    flexConfigForPricing(dateConfig, { factorBasis: neutralBasis }).config,
+    { finalPricePence: neutral.totalPence, totalMaterialsWithMarginPence: neutral.materialsPence },
+    0,
+    {},
+    'labour',
+  );
+  let control = base;
+  const option = options.tiers.find((o) => o.tier === tier);
+  if (option) {
+    control = keptTierPrice(options, option, base, tierLabour, dateConfig.roundToWholePounds).totalPence;
+    if (tier === 'pick_a_day' && bandKind && option.routeBands) {
+      const key = {
+        nearby: 'nearbyPence',
+        worked: 'workedPence',
+        new_day: 'newDayPence',
+        new_day_far: 'farNewDayPence',
+      } as const;
+      control += option.routeBands[key[bandKind]];
+    }
+  }
+  const bounds = commercialBounds(Math.max(0, baselineLabour), inputs.commercial!.profile);
+  const movement = proposedWorkPence - control;
+  const extras = (inputs.commercial?.serviceOptions ?? []).reduce(
+    (sum, option) =>
+      sum +
+      Math.round((proposedWorkPence * option.percentBps) / 10000) -
+      Math.round((control * option.percentBps) / 10000),
+    0,
+  );
+  if (
+    movement < bounds.minPence ||
+    movement > bounds.maxPence ||
+    movement + extras < bounds.minPence ||
+    movement + extras > bounds.maxPence
+  )
+    throw new CommercialEnvelopeError(tier ?? 'base', movement + extras);
 }
