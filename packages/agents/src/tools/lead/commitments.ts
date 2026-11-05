@@ -356,11 +356,21 @@ const RE_HONEST_UNKNOWN = new RegExp(
  * deposit, and that books it in": ruling 12).
  */
 export function paymentTermsIn(text: string): string | null {
-  const terms = new RegExp(`${PAYMENT_TERMS.source}|\\bpay\\s+${METHOD}\\b`, 'i');
+  const purpose = `\\bdeposit(?:${A}s\\s+|\\s+(?:(?:will|would|can|could|should|must|may|might|shall|has|had|have|is|was|were|be|been|being|going to)\\s+)*)(?:cover(?:s|ed|ing)?|include(?:s|d)?|including|pay(?:s|ing)? for|paid for|go(?:es|ing)? (?:towards?|on|to|against)|went (?:towards?|on|to|against)|gone (?:towards?|on|to|against)|(?:is|was|be|been|being) for|for)\\b`;
+  const terms = new RegExp(`${PAYMENT_TERMS.source}|\\bpay\\s+${METHOD}\\b|${purpose}`, 'i');
+  const unknown = new RegExp(
+    `^\\s*we(?:\\s+(?:(?:don${A}?t|do not)\\s+(?:have\\b[^,;:]*?\\bto hand\\b(?:\\s+on (?:what|whether|how)\\b[^,;:]*)?|know\\b[^,;:]*|want to (?:tell you wrong|guess)\\b)|would rather not guess\\b)|${A}d rather not guess\\b)`,
+    'i',
+  );
   for (const sentence of sentencesOf(text)) {
     const assertions: string[] = [];
-    for (const clause of sentence.split(/[,;:\u2014\u2013]|\b(?:and|but|yet|however)\b/i)) {
-      if (RE_HONEST_UNKNOWN.test(clause)) continue;
+    for (const words of sentence.split(
+      /[,;:\u2014\u2013]|\b(?:and|but|yet|however|so|therefore|then|because|since|thus)\b/i,
+    )) {
+      const clause =
+        RE_HONEST_UNKNOWN.test(words) || /^\s*we (?:don't|do not) know\b/i.test(words)
+          ? words.replace(unknown, '')
+          : words;
       if (
         sentence.trim().endsWith('?') &&
         /^(?:would|could|can|do|does|did|have|has|had|is|are|was|were|will|shall|should|may|might|must|what|when|where|why|how|who|which)\b/i.test(
