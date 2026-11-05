@@ -20,7 +20,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { pounds } from '../format';
 import {
@@ -934,8 +934,9 @@ describe('booked', () => {
       await wallet.handlers!.onApprove(undefined);
     });
     act(() => wallet.handlers!.onPaid());
-    const waiting = await screen.findByRole('dialog', { name: 'Confirming your booking' });
-    expect(waiting).toHaveTextContent('Alex is coming');
+    const waiting = await screen.findByRole('dialog', { name: 'Confirming your payment' });
+    expect(waiting).toHaveTextContent('Your chosen visit');
+    expect(waiting).not.toHaveTextContent(/is coming|Booked for|Your date is held|payment is in|Paid £/);
     expect(waiting).toHaveTextContent('Wed 14 Oct · Alex confirms the time');
     expect(waiting).not.toHaveTextContent(/You’re booked/);
     api.page = ACCEPTED;
@@ -946,10 +947,75 @@ describe('booked', () => {
     show(ACCEPTED, { returned: true, api });
     const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
     expect(booked).toHaveTextContent('Paid £54 deposit · £126 after the job');
+    expect(booked).toHaveTextContent('Alex is coming');
+    expect(booked).toHaveTextContent('Booking confirmed');
+    expect(booked).toHaveTextContent('Your date is held and your payment is in.');
+    expect(booked).toHaveTextContent('Booked for Wed 14 Oct, afternoon');
     expect(booked).toHaveTextContent('Wed 14 Oct, afternoon');
     expect(within(booked).getByRole('link', { name: 'Add to calendar' })).toBeInTheDocument();
     expect(within(booked).getByRole('link', { name: /Message us on WhatsApp/ })).toBeInTheDocument();
     expect(booked).not.toHaveTextContent(/receipt on WhatsApp|Check your WhatsApp/);
+  });
+
+  it('shows no payment claims for an unpaid return and offers the quote', async () => {
+    const { user } = show(NO_GIFT, { returned: true });
+    const waiting = await screen.findByRole('dialog', { name: 'No payment received yet' });
+    expect(waiting).toHaveTextContent('No payment has reached us for this quote yet');
+    expect(waiting).not.toHaveTextContent(
+      /You’re booked|Booking confirmed|date is held|payment is in|is coming|Booked for|Paid £|payment is going through/,
+    );
+    await user.click(within(waiting).getByRole('button', { name: 'Back to my quote' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(bar()).toBeInTheDocument();
+  });
+
+  it('shows a checkout as a chosen visit while its payment is being confirmed', async () => {
+    show(
+      expressView({
+        welcomeGift: undefined,
+        checkout: {
+          day: '2026-10-14',
+          slot: 'pm',
+          paymentOption: 'deposit_then_balance',
+          amountPence: 5400,
+          payUrl: PAY_URL,
+          holdExpiresAt: '2026-10-06T10:15:00Z',
+          wallet: true,
+        },
+      }),
+      { returned: true },
+    );
+    const waiting = await screen.findByRole('dialog', { name: 'Confirming your payment' });
+    expect(waiting).toHaveTextContent('We are confirming your payment');
+    expect(waiting).toHaveTextContent('Your chosen visit');
+    expect(waiting).toHaveTextContent('Wed 14 Oct, afternoon');
+    expect(waiting).not.toHaveTextContent(
+      /You’re booked|Booking confirmed|date is held|payment is in|is coming|Booked for|Paid £/,
+    );
+  });
+
+  it('removes confirmation claims after the two-minute wait', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const wallet = fakeWallet('apple');
+      show(NO_GIFT, { wallet });
+      await ready();
+      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      act(() => wallet.handlers!.onPaid());
+      await screen.findByRole('dialog', { name: 'Confirming your payment' });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120001);
+      });
+      const waiting = screen.getByRole('dialog', { name: 'No payment received yet' });
+      expect(waiting).toHaveTextContent('Your payment has not reached us yet');
+      expect(waiting).not.toHaveTextContent(
+        /Your chosen visit|You’re booked|Booking confirmed|date is held|payment is in|is coming|Booked for|Paid £/,
+      );
+      expect(within(waiting).getByRole('button', { name: 'Back to my quote' })).toBeInTheDocument();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it('greets a customer back from the card page the same way, and steps aside for the booking', async () => {

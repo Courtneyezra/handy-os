@@ -110,23 +110,6 @@ export interface ExpressPageProps {
   pace?: typeof EXPRESS_PACE;
 }
 
-/** What the booked screen says of a choice until the API has the booking itself. */
-function paidForOf(choice: VisitChoice, quote: Quote, handymanName: string | null): PaidFor {
-  const who = handymanName ?? 'We';
-  const relax = tierNamed(quote.dateTiers, 'relax');
-  return {
-    when: choiceLong(choice, handymanName),
-    confirming:
-      choice.kind === 'nearby'
-        ? choice.days.length === 1
-          ? `${who} confirm${handymanName ? 's' : ''} the time`
-          : `${who} confirm${handymanName ? 's' : ''} one of your days`
-        : choice.kind === 'relax'
-          ? `We confirm your day${relax ? ` at least ${relax.confirmNoticeHours} hours ahead` : ''}`
-          : null,
-  };
-}
-
 export function ExpressPage({
   view,
   quote,
@@ -378,7 +361,7 @@ export function ExpressPage({
           return { kind: 'refused-and-explained' };
         }
         if (option) state.choose(option.choice);
-        paidFor.current = paidForOf(booked, quote, who);
+        paidFor.current = { when: choiceLong(booked, who) };
         return {
           kind: 'started',
           clientSecret: started.clientSecret,
@@ -397,7 +380,7 @@ export function ExpressPage({
         return { kind: 'unhandled' };
       }
     },
-    onPaid: () => onWalletPaid(paidFor.current ?? paidForOf(choice, quote, who)),
+    onPaid: () => onWalletPaid(paidFor.current ?? { when: choiceLong(choice, who) }),
     onFailed: (message) => {
       setProblem(message ? `${message} Nothing was taken.` : NOT_TAKEN);
       // The date held for the payment goes back: choosing again holds it afresh.

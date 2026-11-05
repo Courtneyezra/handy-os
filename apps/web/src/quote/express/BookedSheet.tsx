@@ -17,8 +17,6 @@ import './express.css';
 /** What the customer had chosen when they paid: shown until the API confirms the booking itself. */
 export interface PaidFor {
   when: string;
-  /** What "your day" will be confirmed as, for a choice with no single day yet. Null for an exact day. */
-  confirming: string | null;
 }
 
 export function BookedSheet({
@@ -34,13 +32,15 @@ export function BookedSheet({
   onClose: () => void;
 }) {
   const booking = view.state === 'accepted' ? view.booking : null;
+  const confirmingPayment = view.state === 'open' && !waitedTooLong && Boolean(paidFor || view.checkout);
   const first = view.customerFirstName;
   const skin = skinOf(view);
   const who = view.handymanName ?? view.business.name;
-  const when =
-    booking && booking.slot && booking.days.length > 0
+  const when = booking
+    ? booking.slot && booking.days.length > 0
       ? bookingLabel(booking.days, booking.slot)
-      : (paidFor?.when ?? null);
+      : null
+    : (paidFor?.when ?? (view.checkout ? bookingLabel([view.checkout.day], view.checkout.slot) : null));
   const calendar = booking ? calendarLink(view, booking) : null;
   const paid = booking
     ? booking.balancePence > 0
@@ -49,9 +49,9 @@ export function BookedSheet({
     : null;
   const title = booking
     ? `You’re booked${first ? `, ${first}` : ''}`
-    : waitedTooLong
-      ? 'Still confirming your payment'
-      : 'Confirming your booking';
+    : confirmingPayment
+      ? 'Confirming your payment'
+      : 'No payment received yet';
   return (
     <div className="cq-tw">
       <div className="ex ex-booked" role="dialog" aria-modal="true" aria-labelledby="ex-booked-title">
@@ -65,43 +65,55 @@ export function BookedSheet({
           <p className="ex-booked-paid">
             {paid ??
               (waitedTooLong
-                ? 'Your payment has not reached us yet. If you paid, it will show here shortly; you will not be charged twice.'
-                : 'Your payment is going through. This takes a few seconds.')}
+                ? 'Your payment has not reached us yet. If you paid, please check back shortly.'
+                : confirmingPayment
+                  ? 'We are confirming your payment. Your booking will appear once confirmed.'
+                  : 'No payment has reached us for this quote yet. If you paid, please check back shortly.')}
           </p>
-          <div className="ex-booked-who">
-            <span className="ex-avatar" aria-hidden="true">
-              {skin?.photoUrl ? <img src={skin.photoUrl} alt="" /> : who.charAt(0).toUpperCase()}
-            </span>
-            <span className="ex-booked-words">
-              <b>{view.handymanName ? `${view.handymanName} is coming` : 'Your visit'}</b>
-              <span>{when ?? 'We are confirming your date'}</span>
-            </span>
-          </div>
-          <ol className="ex-steps" aria-label="What happens next">
-            <li>
-              <span className="ex-step-mark" data-done={booking ? 'true' : undefined} aria-hidden="true">
-                {booking && <Check size={15} strokeWidth={3.2} />}
+          {(booking || confirmingPayment) && (
+            <div className="ex-booked-who">
+              <span className="ex-avatar" aria-hidden="true">
+                {skin?.photoUrl ? <img src={skin.photoUrl} alt="" /> : who.charAt(0).toUpperCase()}
               </span>
-              <span>
-                <b>{booking ? 'Booking confirmed' : 'Confirming your booking'}</b>
-                <span>Your date is held and your payment is in.</span>
+              <span className="ex-booked-words">
+                <b>
+                  {booking
+                    ? view.handymanName
+                      ? `${view.handymanName} is coming`
+                      : 'Your visit'
+                    : 'Your chosen visit'}
+                </b>
+                <span>{when ?? 'No date confirmed yet'}</span>
               </span>
-            </li>
-            <li>
-              <span className="ex-step-mark" aria-hidden="true" />
-              <span>
-                <b>{paidFor?.confirming ?? (when ? `Booked for ${when}` : 'We confirm your day')}</b>
-                <span>Move it free up to 24 hours before.</span>
-              </span>
-            </li>
-            <li>
-              <span className="ex-step-mark" aria-hidden="true" />
-              <span>
-                <b>Follow the visit on this link</b>
-                <span>It shows when {view.handymanName ?? 'your handyman'} is on the way.</span>
-              </span>
-            </li>
-          </ol>
+            </div>
+          )}
+          {booking && (
+            <ol className="ex-steps" aria-label="What happens next">
+              <li>
+                <span className="ex-step-mark" data-done="true" aria-hidden="true">
+                  <Check size={15} strokeWidth={3.2} />
+                </span>
+                <span>
+                  <b>Booking confirmed</b>
+                  <span>Your date is held and your payment is in.</span>
+                </span>
+              </li>
+              <li>
+                <span className="ex-step-mark" aria-hidden="true" />
+                <span>
+                  <b>{when ? `Booked for ${when}` : 'We confirm your day'}</b>
+                  <span>Move it free up to 24 hours before.</span>
+                </span>
+              </li>
+              <li>
+                <span className="ex-step-mark" aria-hidden="true" />
+                <span>
+                  <b>Follow the visit on this link</b>
+                  <span>It shows when {view.handymanName ?? 'your handyman'} is on the way.</span>
+                </span>
+              </li>
+            </ol>
+          )}
           <div className="ex-booked-actions">
             {calendar && (
               <a className="ex-outline" href={calendar} download="handy-booking.ics">
@@ -114,7 +126,7 @@ export function BookedSheet({
             {view.business.whatsapp && (
               <a
                 className="ex-ask"
-                href={whatsappLink(view.business.whatsapp, 'Hi, I have a question about my booking')}
+                href={whatsappLink(view.business.whatsapp, 'Hi, I have a question about my quote')}
                 target="_blank"
                 rel="noopener noreferrer"
               >
