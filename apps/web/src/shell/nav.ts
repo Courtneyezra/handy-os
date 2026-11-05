@@ -22,6 +22,10 @@ export const NAV: readonly NavItem[] = [
   { href: '/founder/scoreboard', label: 'Scoreboard', route: 'founderEvals' },
 ];
 
+/** The wall screen: the street with `?tv=1`. Nobody is at it, so nothing on it waits for a person. */
+export const isTvView = (location: string, search: string): boolean =>
+  location === '/desk/town' && new URLSearchParams(search).get('tv') === '1';
+
 /**
  * The navigation for someone with these capabilities. It follows what they may do, as the API said
  * it (`MeView.capabilities`), through the contract's own table of who may ask which route: nothing

@@ -32,7 +32,6 @@ import {
 } from '../lib/format';
 import { Eyebrow, PageTitle } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
-import { BenCalls } from './BenCalls';
 import { DeskTabs } from './DeskTabs';
 import { SettingProposalCard } from './SettingProposal';
 import { jobHref } from './HandymanWork';
@@ -43,7 +42,11 @@ import { ThreadControl } from './ThreadControl';
 import { OfferChain } from './JobSheet';
 import { RefundReasonPicker, ReversePayout } from './PayoutReversal';
 
-const KINDS: Record<ExceptionKind, { label: string; edge: ExceptionCardProps['kind'] }> = {
+/** Each kind as the queue names it. The street names a flagged house with the same words. */
+export const EXCEPTION_KIND_WORDS: Record<
+  ExceptionKind,
+  { label: string; edge: ExceptionCardProps['kind'] }
+> = {
   unassigned: { label: 'Unassigned', edge: 'unassigned' },
   outside_guardrails: { label: 'Outside guardrails', edge: 'range' },
   complaint: { label: 'Complaint', edge: 'complaint' },
@@ -912,7 +915,7 @@ export function ExceptionCard({
   /** The business's refund limit: past it on the job, a refund is the founder's. */
   refundLimitPence?: number;
 }) {
-  const kind = KINDS[item.kind];
+  const kind = EXCEPTION_KIND_WORDS[item.kind];
   const context = contextOf(item, now);
   const actions = actionsFor(item, canManage);
   const handymen = item.kind === 'unassigned' || item.kind === 'held' ? (item.handymen ?? []) : [];
@@ -1200,7 +1203,6 @@ export function DeskExceptions() {
     <div className="hs-stack hs-span">
       <DeskTabs />
       <OpeningInvoices />
-      <BenCalls />
       <p className="hs-ey">{longDateLabel(now)}</p>
       <PageTitle
         title="Needs you"

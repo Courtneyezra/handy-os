@@ -10,6 +10,7 @@ import {
   ApiError,
   BUSINESS_HEADER,
   type ApiResponse,
+  type ApiRoute,
   type ApiRouteKey,
 } from '@handy-os/contracts';
 import type { SignedIn } from '../session/session';
@@ -30,7 +31,12 @@ export class ApiFailure extends Error {
 }
 
 export interface ApiClient {
-  get<K extends ApiRouteKey>(key: K, params?: Readonly<Record<string, string>>): Promise<ApiResponse<K>>;
+  /** `query` is sent only for the names the route's contract says it reads. */
+  get<K extends ApiRouteKey>(
+    key: K,
+    params?: Readonly<Record<string, string>>,
+    query?: Readonly<Record<string, string>>,
+  ): Promise<ApiResponse<K>>;
   post<K extends ApiRouteKey>(
     key: K,
     params: Readonly<Record<string, string>>,
@@ -58,6 +64,17 @@ export function pathOf(key: ApiRouteKey, params: Readonly<Record<string, string>
   });
 }
 
+/** A route's query string: the parameters its contract names, and no others. Empty when there are none. */
+export function queryOf(key: ApiRouteKey, query: Readonly<Record<string, string>> = {}): string {
+  const search = new URLSearchParams();
+  for (const name of (API_ROUTES[key] as ApiRoute).query ?? []) {
+    const value = query[name];
+    if (value !== undefined) search.set(name, value);
+  }
+  const text = search.toString();
+  return text ? `?${text}` : '';
+}
+
 export function createApiClient({
   session,
   baseUrl = '',
@@ -67,6 +84,7 @@ export function createApiClient({
     key: K,
     params: Readonly<Record<string, string>> | undefined,
     init?: { method: 'POST'; body: string },
+    query?: Readonly<Record<string, string>>,
   ): Promise<ApiResponse<K>> {
     const token = await session.getToken();
     // A login that names no business, or has no credential, is nobody: the API would say the same.
@@ -74,7 +92,7 @@ export function createApiClient({
 
     let response: Response;
     try {
-      response = await request(`${baseUrl}${pathOf(key, params)}`, {
+      response = await request(`${baseUrl}${pathOf(key, params)}${queryOf(key, query)}`, {
         ...(init ? { method: init.method, body: init.body } : {}),
         headers: {
           authorization: `Bearer ${token}`,
@@ -101,7 +119,7 @@ export function createApiClient({
   }
 
   return {
-    get: (key, params) => call(key, params),
+    get: (key, params, query) => call(key, params, undefined, query),
     post: (key, params, body) => call(key, params, { method: 'POST', body: JSON.stringify(body) }),
     async put(url, body, headers) {
       let response: Response;

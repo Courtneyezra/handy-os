@@ -9,10 +9,11 @@
 import { joinTokenOf, routeOpenTo, type ApiRouteKey, type MeView } from '@handy-os/contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Redirect, Route, Switch, useLocation } from 'wouter';
+import { Redirect, Route, Switch, useLocation, useSearch } from 'wouter';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { createApiClient } from './api/client';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
+import { BenCalls } from './screens/BenCalls';
 import { DeskErasure } from './screens/DeskErasure';
 import { DeskBrief } from './screens/DeskBrief';
 import { DeskCisReturn } from './screens/DeskCisReturn';
@@ -23,6 +24,7 @@ import { DeskHandymen } from './screens/DeskHandymen';
 import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
+import { DeskTown } from './screens/DeskTown';
 import { FounderScoreboard } from './screens/FounderScoreboard';
 import { FounderSettings } from './screens/FounderSettings';
 import { FounderView } from './screens/FounderView';
@@ -45,7 +47,7 @@ import { SuggestedDay } from './screens/SuggestedDay';
 import { JobPage } from './screens/JobPage';
 import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
-import { navFor } from './shell/nav';
+import { isTvView, navFor } from './shell/nav';
 import { Button } from '@handy-os/ui';
 import { Empty, Loading, Notice } from './ui/states';
 
@@ -210,6 +212,22 @@ function NotHere() {
 
 function Screens({ me }: { me: MeView }) {
   const [home] = navFor(me.capabilities);
+  const [location] = useLocation();
+  const search = useSearch();
+  // The desk's phone shows on every desk screen, for whoever may see the desk's calls.
+  const calls =
+    (location === '/desk' || location.startsWith('/desk/')) &&
+    !isTvView(location, search) &&
+    routeOpenTo('deskCalls', me.capabilities);
+  return (
+    <>
+      {calls && <BenCalls />}
+      <ScreenRoutes me={me} home={home} />
+    </>
+  );
+}
+
+function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor>[number] | undefined }) {
   return (
     <Switch>
       <Route path="/">
@@ -290,6 +308,11 @@ function Screens({ me }: { me: MeView }) {
       <Route path="/desk/brief">
         <Gate me={me} route="deskBrief">
           <DeskBrief />
+        </Gate>
+      </Route>
+      <Route path="/desk/town">
+        <Gate me={me} route="deskTown">
+          <DeskTown capabilities={me.capabilities} />
         </Gate>
       </Route>
       <Route path="/desk/quality">

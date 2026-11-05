@@ -3,6 +3,7 @@ import { Link, useLocation } from 'wouter';
 
 const TABS = [
   { href: '/desk', label: 'Needs me' },
+  { href: '/desk/town', label: 'Street' },
   { href: '/desk/quality', label: 'Quality' },
   { href: '/desk/handymen', label: 'Handymen' },
   { href: '/desk/knowledge', label: 'Knowledge base' },

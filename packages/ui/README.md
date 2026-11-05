@@ -37,3 +37,14 @@ The offer clock does not animate. The screen that owns it re-renders each second
 The reference's customer line "ID checked · insured · rated 4.9" is not part of these components and
 is not hard-coded on a screen. A screen shows it only from business settings, when those settings
 carry it.
+
+## The street
+
+`TownPicture` draws the desk's street: one SVG of the ground, the houses, the handymen's homes and
+the vans. It is handed everything already placed, in grid units, by the screen that owns the layout
+engine (`apps/web/src/screens/town-scene.ts`); it places nothing and reads no data, and only what
+it is handed exists as elements. There is no filter, blur or drop shadow anywhere in it: a glow is a
+plain gradient. Motion is in `src/town.css` (a van's glide, the pulse of a house that needs a person
+now, the tapping hammer) and all of it stops under `prefers-reduced-motion`. Green only means good
+and red only means it needs a person. Houses, homes and vans are buttons with their words as the
+name, opened by tap, Enter or Space; with `tv` nothing can be pressed.

@@ -364,10 +364,40 @@ The page only reads; nothing on it starts a run. The
 [Screen coverage](src/screens/FounderScoreboard.test.tsx) and
 [API coverage](../api/src/founder-evals.test.ts) exercise the view and who may read it.
 
+## The street
+
+The **Street** tab (`/desk/town`) is the business at a glance, for whoever may see the desk
+(`desk.view_all`). Phase 1 draws one district: the whole business in one cell of sixteen plots. A job
+has a house according to the [domain rules](../../packages/domain/README.md#the-town-srctown-layoutts-srctown-picturets).
+Eligible jobs without a plot are counted on the signpost; All jobs also includes jobs outside the
+picture. There is no office and no yard: amber-roofed homes represent the districts handymen are
+based in, with a separate group for those whose area is not set. There are at most four homes;
+the fourth groups any remaining areas. Labels show the area and van number or count. A van is
+parked outside its home until its handyman taps **On my way**.
+
+A tap on a house opens its card, which leads to the job page, and to the queue item when the job
+needs a person. A tap on a van opens the handyman's card, which leads to his profile and working
+days. A home opens the Handymen screen. The cards take extra actions (`TownCardActions` in
+`src/screens/DeskTown.tsx`); nothing fills them yet. Moving a booked job will plug in there.
+
+`/desk/town?tv=1` is the wall screen: the street fills the window, nothing can be pressed, and the
+app's bar, navigation and call pop-up are not there. Both views show a place as a district and a
+street's name and a handyman as a van number. No customer and no handyman is named.
+
+The screen reads the town whole on arrival and once a minute, and asks every five seconds for only
+what the event record has added since (`?since=<cursor>`). Where things go and who has earned a house
+is the pure engine's in [the domain guide](../../packages/domain/README.md#the-town-srctown-layoutts-srctown-picturets);
+the drawing is [the design system's](../../packages/ui/README.md#the-street). Nothing moves under
+`prefers-reduced-motion`. [Screen coverage](src/screens/DeskTown.test.tsx) exercises the tab, the
+cards, the wall screen and the cursor; [API coverage](../api/src/town.test.ts) the read.
+
 ## Ben's call facts
 
-Above the exceptions queue at `/desk`, **Your calls** shows Ben's active calls and completed calls
-awaiting handoff. Name, postcode and work are prefilled from the enquiry or the post-call reading.
+On every desk screen, **Your calls** is a pop-up in the corner showing Ben's active calls and completed
+calls awaiting handoff. It asks every four seconds, so it shows while his phone is still ringing. The
+call is answered on the phone; the pop-up only takes the facts. **Hide** puts it aside without losing
+what he has typed, and a new call shows it again. It is not on the wall screen. Name, postcode and
+work are prefilled from the enquiry or the post-call reading.
 Ben can edit them, choose **Yes, it fits**, **Needs a check** or **No**, and select **Confirm call facts**.
 Refreshed facts update fields he has not edited, preserving unsaved edits. Confirmation during a live
 call saves the facts; follow-up waits until completion. Completed calls disappear once handed to

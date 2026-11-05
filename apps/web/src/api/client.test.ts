@@ -2,7 +2,7 @@
 import { BUSINESS_HEADER } from '@handy-os/contracts';
 import { describe, expect, it } from 'vitest';
 import { BUSINESS_ID, meAs } from '../test/fixtures';
-import { ApiFailure, createApiClient, pathOf } from './client';
+import { ApiFailure, createApiClient, pathOf, queryOf } from './client';
 
 const session = { businessId: BUSINESS_ID, getToken: async () => 'token-1' };
 const answering = (response: () => Response | Promise<Response>) => {
@@ -112,5 +112,15 @@ describe('the API client', () => {
     const down = answering(() => Promise.reject(new TypeError('fetch failed')));
     const unreachable = await failure(createApiClient({ session, fetch: down.fetch }).get('deskJobs'));
     expect([unreachable.status, unreachable.code]).toEqual([0, 'unreachable']);
+  });
+
+  it('sends only the query a route’s contract names', async () => {
+    expect(queryOf('deskTown', { since: '42', other: 'x' })).toBe('?since=42');
+    expect(queryOf('deskTown')).toBe('');
+    expect(queryOf('deskJobs', { since: '42' })).toBe('');
+    const api = answering(() => Response.json({ jobs: [] }));
+    const client = createApiClient({ session, fetch: api.fetch });
+    await client.get('deskJobs', undefined, { since: '42' });
+    expect(api.calls.map((call) => call.url)).toEqual(['/v1/desk/jobs']);
   });
 });
