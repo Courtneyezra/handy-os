@@ -19,6 +19,7 @@ import {
   HOUSE_RULE_SETTINGS,
   houseRulesFrom,
   QUOTE_CALL_LINE,
+  QUOTE_CLOSING_LINE,
   quoteLinkPath,
   systemActor,
 } from '@handy-os/contracts';
@@ -129,7 +130,7 @@ export async function deliverApprovedQuote(
 
     // Ben's offer to help rides after the link (ruling 264).
     const body = `Your quote is ready: ${quoteLink(prepared.token, prepared.origin)}\n\n${
-      prepared.callLine ? QUOTE_CALL_LINE : 'Any questions, happy to answer.'
+      prepared.callLine ? QUOTE_CALL_LINE : QUOTE_CLOSING_LINE
     }`;
     const deps = {
       providers: input.providers,

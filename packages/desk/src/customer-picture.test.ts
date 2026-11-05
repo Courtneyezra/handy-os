@@ -5,6 +5,8 @@ import { customerContextView } from './customer-context';
 import { customerSays, openConversation } from './testing';
 import {
   customerPictureAccess,
+  nextPictureQuestion,
+  pictureChangeNeedsCard,
   pictureGaps,
   pictureOf,
   presentationOf,
@@ -936,4 +938,108 @@ it('keeps an unknown staff concern slot authoritative against unconfirmed input'
   ).toThrow();
   recordCustomerPicture(file, [statement(later.id, 'concerns', 'proof_of_work', 'proof of work')], deps);
   expect(fact(file, 'concerns')).toMatchObject({ value: 'proof_of_work', status: 'confirmed' });
+});
+
+// The one functional chat question says why it is asked, so its answer can carry the rest in one go
+// (who pays, who approves, where the paperwork goes) without a second question.
+it('asks one approval or payer question, with its reason, only where the other is known to be someone else', () => {
+  const { file, turn } = openConversation({ text: 'The landlord needs to approve this repair.' }, deps);
+  expect(nextPictureQuestion(file)).toBeNull();
+  recordCustomerPicture(
+    file,
+    [statement(turn.id, 'decisionMaker', 'distinct', 'The landlord needs to approve')],
+    deps,
+  );
+  // Never while the job is still being scoped: it is asked once it can change the next action.
+  expect(nextPictureQuestion(file)).toBeNull();
+  file.stage = 'ready';
+  const payer = nextPictureQuestion(file)!;
+  expect(payer).toBe('Who will be paying for the work, so the quote and invoice go to the right place?');
+  expect(payer.match(/\?/g)).toHaveLength(1);
+  const answer = customerSays(file, 'The landlord will pay, and please send the invoice to him.', {}, deps);
+  recordCustomerPicture(
+    file,
+    [
+      statement(answer.id, 'payer', 'distinct', 'The landlord will pay'),
+      statement(answer.id, 'concerns', 'invoice_records', 'send the invoice to him'),
+    ],
+    deps,
+  );
+  expect(fact(file, 'payer')).toMatchObject({ value: 'distinct', status: 'confirmed' });
+  expect(fact(file, 'concerns')).toMatchObject({ value: 'invoice_records', status: 'confirmed' });
+  expect(nextPictureQuestion(file)).toBeNull();
+
+  const other = openConversation({ text: 'The company will pay for this.' }, deps);
+  recordCustomerPicture(
+    other.file,
+    [statement(other.turn.id, 'payer', 'distinct', 'The company will pay')],
+    deps,
+  );
+  other.file.stage = 'quoted';
+  expect(nextPictureQuestion(other.file)).toBe(
+    'Who needs to approve the quote, so we send it to the right person?',
+  );
+});
+
+// Firstmate, 5 Nov 2026: an ambiguous statement is a notice in the context view, never a queue card
+// or a hand-off, kept once per statement; a factual conflict with what staff set is still Ben's.
+describe('picture notices', () => {
+  it('keeps one notice per ambiguous statement, however often and in whatever span it is read again', () => {
+    const { file, turn } = openConversation({ text: "NG7 2AB. It's my own house, not a rental." }, deps);
+    const whole = statement(turn.id, 'property', 'own_home', "It's my own house, not a rental.");
+    const span = statement(turn.id, 'property', 'own_home', 'my own house');
+    expect(recordCustomerPicture(file, [whole], deps)).toEqual(['picture review: property']);
+    expect(fact(file, 'property')).toMatchObject({ value: 'own_home', status: 'supported' });
+    expect(pictureOf(file).notices).toMatchObject([
+      {
+        dimension: 'property',
+        value: 'own_home',
+        polarity: 'asserted',
+        quote: "It's my own house, not a rental.",
+        sourceTurnId: turn.id,
+      },
+    ]);
+    // Later turns read the whole thread again: the same words, the same span or a shorter one.
+    expect(recordCustomerPicture(file, [whole], deps)).toEqual([]);
+    expect(recordCustomerPicture(file, [span], deps)).toEqual([]);
+    expect(pictureOf(file).notices).toHaveLength(1);
+    // Never confirmed, so presentation and money see nothing of it.
+    expect(fact(file, 'property').status).not.toBe('confirmed');
+    expect(presentationOf(file).evidenceIds).toEqual([]);
+    // The notice is part of the picture Ben's context view and a subject-access copy carry.
+    expect(customerContextView(file).picture?.notices).toHaveLength(1);
+    expect(customerPictureAccess(file)?.picture?.notices).toHaveLength(1);
+  });
+
+  it('notes a second statement of its own, and drops a notice once its words are gone', () => {
+    const { file, turn } = openConversation({ text: "It's my own house, not a rental." }, deps);
+    recordCustomerPicture(
+      file,
+      [statement(turn.id, 'property', 'own_home', "It's my own house, not a rental.")],
+      deps,
+    );
+    const call = customerSays(
+      file,
+      'Customer: No rush at all, not urgent.',
+      { kind: 'call_transcript', channel: 'call' },
+      deps,
+    );
+    expect(recordCustomerPicture(file, [statement(call.id, 'urgency', 'none', 'not urgent')], deps)).toEqual([
+      'picture review: urgency',
+    ]);
+    expect(pictureOf(file).notices?.map((n) => n.dimension)).toEqual(['property', 'urgency']);
+    amendTurn(
+      file,
+      { turnId: call.id, kind: 'transcript', body: 'Customer: Sometime next month is fine.', by: 'Ben' },
+      deps,
+    );
+    recordCustomerPicture(file, [], deps);
+    expect(pictureOf(file).notices?.map((n) => n.dimension)).toEqual(['property']);
+  });
+
+  it('puts only a dispute with what staff set on the queue', () => {
+    expect(pictureChangeNeedsCard('picture dispute: property')).toBe(true);
+    expect(pictureChangeNeedsCard('picture review: property')).toBe(false);
+    expect(pictureChangeNeedsCard('property: unsupported customer evidence')).toBe(false);
+  });
 });

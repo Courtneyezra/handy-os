@@ -20,7 +20,14 @@ import {
   type RunResults,
 } from './cli';
 import { exportHarnessToLangfuse, harnessOtlp, harnessScoreEvents, harnessTraceId } from './langfuse';
-import { buildScoreboard, finishLine, goldenConversation, scoreRun, type BoardInput } from './scoreboard';
+import {
+  buildScoreboard,
+  finishLine,
+  goldenConversation,
+  scoreboardMarkdown,
+  scoreRun,
+  type BoardInput,
+} from './scoreboard';
 
 const check = (name: string, pass = true): CheckResult => ({
   check: name,
@@ -239,6 +246,40 @@ describe('the scoreboard', () => {
     expect(board.topFailures[2]!.detail).toContain('postcode');
     // Two quotes expected (01's link, s001's and s002's): two reached of three.
     expect(board.finishLine.rows[0]).toMatchObject({ n: 2, of: 3 });
+  });
+
+  it('reports the sweep customers’ picture coverage beside the finish line, gating nothing', () => {
+    const fact = (dimension: string, value: string | null, status: string) => ({ dimension, value, status });
+    const inspected = (facts: ReturnType<typeof fact>[]) => ({
+      checkpoints: [{ state: { cases: [{ file: { context: { picture: { facts } } } }] } }],
+    });
+    const known = {
+      ...persona('s001', { quoteSent: true }),
+      inspection: inspected([fact('property', 'landlord', 'confirmed'), fact('urgency', null, 'unknown')]),
+      transcript: ['1. customer: Hi', "2. desk: What's the postcode for the job?"],
+    } as unknown as PersonaResult;
+    const unknown = {
+      ...persona('s002', { quoteSent: true }),
+      inspection: inspected([fact('property', null, 'unknown')]),
+    } as unknown as PersonaResult;
+    const board = buildScoreboard(input({ sweep: run([known, unknown]) }));
+    expect(EvalScoreboard.parse(board)).toEqual(board);
+    expect(board.pass).toBe(true);
+    expect(board.pictureCoverage).toMatchObject({
+      measured: 2,
+      covered: 1,
+      of: 16,
+      rate: 0.063,
+      withAny: 1,
+      meanAsks: 0.5,
+    });
+    expect(board.pictureCoverage!.byDimension).toMatchObject({ property: 1, urgency: 0 });
+    expect(scoreboardMarkdown(board)).toContain('## Picture coverage (sweep customers, not a bar)');
+    expect(scoreboardMarkdown(board)).toContain('| 1/16 | 6.3% | 1/2 | 0.5 | 1 |');
+    // A run whose customers kept no inspection carries no coverage rather than a zero.
+    const bare = buildScoreboard(input({ sweep: run([persona('s001', { quoteSent: true })]) }));
+    expect(bare.pictureCoverage).toBeUndefined();
+    expect(scoreboardMarkdown(bare)).not.toContain('Picture coverage');
   });
 
   it('passes when every set passes and the finish line is met; a skipped set does not count', () => {

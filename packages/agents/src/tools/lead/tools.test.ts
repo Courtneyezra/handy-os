@@ -33,6 +33,7 @@ import {
   letGoQuestions,
   scopingStillNeeded,
   photoDue,
+  RE_MEDIA_ASK,
   wordsOnlyOf,
 } from './tools';
 import { listedJobs } from '@handy-os/domain';
@@ -668,6 +669,24 @@ describe('the guards', () => {
       ),
     ).toMatch(/a photo or video ask goes on its own/);
     expect(await ask("Lovely, thanks.\n\nWhat's the postcode for the job?", scoped)).toBeUndefined();
+  });
+
+  // The asks' invitations (prompt.ts, "Invitations") ride inside the ask's own sentence, so each
+  // still counts as the one ask it was: no second question, the media ask alone, the postcode alone.
+  it('takes an ask with its invitation as the same single ask', async () => {
+    const ask = async (text: string, c: LeadCase = underway()) =>
+      (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c))).refused;
+    const postcode =
+      "What's the postcode for the job, whether that's your own home or one you rent out or manage?";
+    const video =
+      "If you can send a quick video of the tap, talking us through it and anything you're worried about, that helps us price it.";
+    expect(jobDetailAsks(postcode)).toEqual([postcode]);
+    expect(jobDetailAsks(video)).toEqual([]);
+    expect(RE_MEDIA_ASK.test(video)).toBe(true);
+    expect(await ask(`Lovely, thanks.\n\n${video}`)).toBeUndefined();
+    const scoped = underway('The kitchen tap drips, it is a mixer and I have the new one');
+    expect(await ask(`Lovely, thanks.\n\n${postcode}`, scoped)).toBeUndefined();
+    expect(await ask(`${video}\n\n${postcode}`, scoped)).toMatch(/a photo or video ask goes on its own/);
   });
 
   it('records only fields the thread said, never a price, never from the agent’s own words', async () => {

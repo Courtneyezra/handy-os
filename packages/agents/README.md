@@ -120,6 +120,20 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   `update_brief` may record a reopened field as `not known`, citing the latest message from the
   customer, a call or Ben even if it predates the reopen (`reopenUnaskable`). Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts) and golden 03.
+- **The asks invite the customer's situation and never ask for it** (`LEAD_SYSTEM`, "Invitations",
+  in [`prompt.ts`](src/turn/prompt.ts)). Two of the asks the lead already makes carry one light
+  invitation inside their own sentence, made once in a conversation and left out when the thread
+  already says it: the video ask welcomes anything they are worried about, and the postcode ask
+  says whose place it may be ("whether that's your own home or one you rent out or manage"). The
+  quote link's closing line (`QUOTE_CLOSING_LINE`) offers more detail, and the one approval or
+  payer question says why it is asked. None adds a question, a sentence or a turn, so the question
+  budget, the one question a reply, the media ask on its own and the postcode on its own are
+  counted as before. Never about the person, never a deadline, never chased. A question about the
+  job carries none. What the customer volunteers goes through the same extraction and grounding
+  as anything else they say
+  ([the customer picture](../desk/README.md)). Proved by [`tools.test.ts`](src/tools/lead/tools.test.ts)
+  and [`next-step.test.ts`](src/turn/next-step.test.ts); measured by the sweep's
+  [picture coverage](../../tools/conversations/sweep/README.md#picture-coverage).
 - **A photo never holds up the quote.** The lead agent asks once for a short video with the
   customer talking through the job, saying it helps us price it. A photo is requested only where
   video adds nothing: a model label, serial plate or single measurement (ruling 282). Never ask in

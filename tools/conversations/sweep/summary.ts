@@ -3,6 +3,7 @@
  * bad they are, each with a few short excerpts from the transcripts.
  */
 import { FAULT_TYPES, type FaultType } from './judge';
+import { coverageMarkdown, pictureCoverage, summariseCoverage } from './picture-coverage';
 import { handedIn, type PersonaResult } from './play';
 
 const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : '-');
@@ -189,6 +190,7 @@ export function summarise(results: PersonaResult[]) {
       .map(([k, v]) => `${k} ${v}`)
       .join(', ')}`,
     '',
+    ...coverageMarkdown(results),
     '## Fault types, ranked by frequency x severity',
     '',
     ...ranked.flatMap((r) => [
@@ -224,6 +226,18 @@ export function summarise(results: PersonaResult[]) {
     quoteSent: r.quoteSent,
     faults: r.faults.map((f) => `${f.type}:${f.severity}`),
     misses: finishLineMisses(r),
+    pictureCoverage: pictureCoverage(r),
   }));
-  return { markdown: md, json: { scoreboard: board, rates, outcomes, ranked, byTwist, personas } };
+  return {
+    markdown: md,
+    json: {
+      scoreboard: board,
+      rates,
+      pictureCoverage: summariseCoverage(results),
+      outcomes,
+      ranked,
+      byTwist,
+      personas,
+    },
+  };
 }

@@ -51,6 +51,23 @@ export const PictureFact = z
       ctx.addIssue({ code: 'custom', message: 'Unknown has no value' });
   });
 export type PictureFact = z.infer<typeof PictureFact>;
+
+/**
+ * A customer statement the picture could not take at its word: a negation sits in or near the
+ * quoted words, or the statement denies a value rather than asserting one. Its fact stays supported
+ * at most, so it is never confirmed and never moves money. The notice is for Ben to read in the
+ * case's context view; it raises no queue card and is kept once per statement.
+ */
+export const PictureNotice = z.strictObject({
+  id: z.string(),
+  dimension: PictureDimension,
+  value: z.string(),
+  polarity: z.enum(['asserted', 'negated']),
+  quote: z.string().max(120),
+  sourceTurnId: z.string(),
+  observedAt: z.iso.datetime(),
+});
+export type PictureNotice = z.infer<typeof PictureNotice>;
 export const CustomerPicture = z.strictObject({
   schemaVersion: z.literal(1),
   version: z.number().int().positive(),
@@ -64,6 +81,8 @@ export const CustomerPicture = z.strictObject({
       sourceFingerprint: z.string().optional(),
     }),
   ),
+  /** Statements to check, once each; absent on a picture stored before notices were kept. */
+  notices: z.array(PictureNotice).optional(),
 });
 export type CustomerPicture = z.infer<typeof CustomerPicture>;
 

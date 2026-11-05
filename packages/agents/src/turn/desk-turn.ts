@@ -45,6 +45,7 @@ import {
   recordOffer,
   recordSaidContext,
   recordCustomerPicture,
+  pictureChangeNeedsCard,
   nextPictureQuestion,
   recordPresentation,
   setStage,
@@ -555,8 +556,9 @@ async function leadTurn(
           );
           for (const why of recordCustomerPicture(file, proposals, hooks.fileDeps)) {
             hooks.log(why);
-            if (why.startsWith('picture dispute:') || why.startsWith('picture review:'))
-              await hooks.card?.(why);
+            // A dispute with what staff set is Ben's; an ambiguous statement is a notice on the
+            // picture, read in his context view, and puts nothing on his queue.
+            if (pictureChangeNeedsCard(why)) await hooks.card?.(why);
           }
           readCaseContext(file, hooks.fileDeps);
           const presentation = recordPresentation(

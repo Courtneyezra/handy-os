@@ -2,6 +2,7 @@ import type { ThreadWhy } from '@handy-os/contracts';
 import { Message } from '@handy-os/ui';
 import { useRoute } from '../api/hooks';
 import { Empty, Failed, Loading } from '../ui/states';
+import { PictureNotices } from './CustomerContextBadge';
 
 export function ConversationThread({ conversationId }: { conversationId: string }) {
   const thread = useRoute('deskThread', { conversationId });
@@ -44,6 +45,7 @@ export function ConversationWhy({ why }: { why: ThreadWhy }) {
               {e.kind}: {String(e.value)} ({Math.round(e.confidence * 100)}%){e.quote ? ` — ${e.quote}` : ''}
             </p>
           ))}
+          <PictureNotices notices={item.context.picture?.notices} />
           {item.decisions.map((d) => (
             <p key={d.id}>
               <strong>

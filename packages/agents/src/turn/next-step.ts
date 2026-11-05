@@ -103,7 +103,7 @@ export function nextStepWords(step: NextStep): string {
     case 'offer_call':
       return "offer the call with offer_call, its invitation as the reply's last bubble, with no question about the job beside it";
     case 'ask_video':
-      return 'ask once for a short video with them talking us through it (a photo only for a label, a serial plate or a single measurement), as a light request, in a reply that asks nothing else';
+      return 'ask once for a short video with them talking us through it and anything they are worried about (a photo only for a label, a serial plate or a single measurement), as a light request, in a reply that asks nothing else';
     case 'settle':
       return `if their latest message answers ${step.question.id} (${JSON.stringify(step.question.text)}), settle it with update_brief settled_questions, then ${nextStepWords(step.then)}; if it does not, remind them of it once ("Just checking, ...") and ask nothing else`;
     case 'ask_field':
@@ -111,7 +111,7 @@ export function nextStepWords(step: NextStep): string {
     case 'ask_hidden':
       return `ask once about the hidden price detail ${hiddenDetailWords(step.detail)}, unless their latest message says it; it never holds the quote`;
     case 'ask_postcode':
-      return `ask for the postcode plainly and on its own ("What's the postcode for the job?"), with no other question beside it`;
+      return `ask for the postcode plainly and on its own ("What's the postcode for the job, whether that's your own home or one you rent out or manage?", or only its first half once the thread says whose place it is), with no other question beside it`;
     case 'let_go_ready':
       return `ask nothing more: record ${step.keys.join(', ')} as "${NOT_KNOWN}" with update_brief at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move the case to ready with transition and tell them you'll get their price over`;
     case 'ready':

@@ -74,6 +74,24 @@ a card or hold for Ben means `ben: yes`. The `why` starts with a TODO to say why
 loads approved records after the built-in personas; the converter can append further drafts
 without loading them into the sweep.
 
+## Picture coverage
+
+[`picture-coverage.ts`](picture-coverage.ts) measures how much of the
+[customer picture](../../../packages/desk/README.md) each customer's conversation ended with: the
+share of its eight customer-fillable dimensions (property, urgency, price sensitivity, detail,
+approval, payer, concerns, communication) holding a fact the desk's own extraction and grounding
+left `confirmed` or `supported`. Commercial facts are left out; only a verified record fills them.
+It is read off the journey inspection's last checkpoint, so a saved run is measured as a new one is,
+and it judges nothing itself: unknown stays unknown.
+
+Beside it go the asks the desk made (each question by its parts, and each request to send or
+tell, as `max_questions` counts them) and the customer's turns, so coverage bought by asking more
+would show. `summary.md` carries it overall, by way of writing and per customer; `summary.json`
+carries the overall and per-customer coverage. The harness scoreboard carries the overall figure,
+which is a measure and gates nothing.
+`npx tsx tools/conversations/sweep/compare.ts <before> <after>` puts two runs side by side, by
+dimension, by way of writing and per customer.
+
 `python3 tools/conversations/sweep/bycause.py <out>` counts, per cause, the personas that put
 something on Ben's desk (add any second argument for examples of each).
 

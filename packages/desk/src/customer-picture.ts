@@ -3,6 +3,7 @@ import {
   PICTURE_DIMENSIONS,
   PICTURE_VALUES,
   PictureFact,
+  PictureNotice,
   PresentationDirectives,
   type CustomerPicture,
   type PictureDimension,
@@ -182,6 +183,47 @@ function replace(picture: CustomerPicture, previous: PictureFact | undefined, ne
   picture.version++;
 }
 
+/**
+ * What a recorded picture change puts on Ben's queue. A factual conflict with what staff set does
+ * (a `picture dispute`). A statement that is only ambiguous does not (a `picture review`): it stays
+ * supported at most, confirms nothing and moves no money, and is read as a notice in the case's
+ * context view (`CustomerPicture.notices`), never as a hand-off.
+ */
+export const pictureChangeNeedsCard = (why: string): boolean => why.startsWith('picture dispute:');
+
+/** Keep one notice per customer statement; false when that statement already has one. */
+function noteForReview(
+  picture: CustomerPicture,
+  input: {
+    dimension: PictureDimension;
+    value: string;
+    polarity: 'asserted' | 'negated';
+    quote: string;
+    turnId: string;
+    at: string;
+  },
+): boolean {
+  const notices = (picture.notices ??= []);
+  const same = (n: PictureNotice) =>
+    n.dimension === input.dimension &&
+    n.value === input.value &&
+    n.polarity === input.polarity &&
+    n.sourceTurnId === input.turnId;
+  if (notices.some(same)) return false;
+  notices.push(
+    PictureNotice.parse({
+      id: `picture_notice_${randomUUID()}`,
+      dimension: input.dimension,
+      value: input.value,
+      polarity: input.polarity,
+      quote: input.quote,
+      sourceTurnId: input.turnId,
+      observedAt: input.at,
+    }),
+  );
+  return true;
+}
+
 /** Reuse the extraction's whole-thread proposals. Invalid/absent evidence never means false. */
 export function recordCustomerPicture(
   file: CaseFile,
@@ -215,6 +257,16 @@ export function recordCustomerPicture(
         supersedes: fact.id,
         observedAt: at,
       });
+  }
+  // A notice goes with its words: once the turn no longer says them, there is nothing to check.
+  if (picture.notices?.length) {
+    const kept = picture.notices.filter((n) =>
+      customerPictureWords(file, n.sourceTurnId).some((s) => plain(s).includes(plain(n.quote))),
+    );
+    if (kept.length !== picture.notices.length) {
+      picture.notices = kept;
+      picture.version++;
+    }
   }
   const order = turnsAsRead(file);
   const sorted = [...statements].sort(
@@ -317,7 +369,9 @@ export function recordCustomerPicture(
       )
         continue;
     }
-    if (review) left.push(`picture review: ${dimension}`);
+    // Once per statement: the same words read again on a later turn, in whatever span, add nothing.
+    if (review && noteForReview(picture, { dimension, value, polarity, quote, turnId, at }))
+      left.push(`picture review: ${dimension}`);
     if (withdrawal && previous?.value !== value) continue;
     if (
       previous?.basis === 'staff_set' &&
@@ -587,7 +641,10 @@ export async function recordVerifiedCommercialPicture(
   return true;
 }
 
-/** Extra chat questions are functional, never a classification questionnaire. */
+/**
+ * Extra chat questions are functional, never a classification questionnaire. Each says why it is
+ * asked, so the answer can name who approves, who pays and where the paperwork goes in one go.
+ */
 export function nextPictureQuestion(file: CaseFile): string | null {
   if (!['ready', 'quoted'].includes(file.stage)) return null;
   const facts = file.context ? pictureOf(file).facts : [];
@@ -600,8 +657,8 @@ export function nextPictureQuestion(file: CaseFile): string | null {
   );
   const unknown = (dimension: PictureDimension) => !active.some((f) => f.dimension === dimension);
   if (active.some((f) => f.dimension === 'decisionMaker' && f.value === 'distinct') && unknown('payer'))
-    return 'Who will be paying for the work?';
+    return 'Who will be paying for the work, so the quote and invoice go to the right place?';
   if (active.some((f) => f.dimension === 'payer' && f.value === 'distinct') && unknown('decisionMaker'))
-    return 'Who needs to approve the quote?';
+    return 'Who needs to approve the quote, so we send it to the right person?';
   return null;
 }

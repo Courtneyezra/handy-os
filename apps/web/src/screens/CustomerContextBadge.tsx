@@ -8,6 +8,7 @@ import {
   type ContextNeed,
   type ContextProperty,
   type CustomerContextView,
+  type CustomerPicture,
 } from '@handy-os/contracts';
 import { Button, Chip } from '@handy-os/ui';
 import { useState } from 'react';
@@ -250,6 +251,25 @@ function CallPictureChecklist({ jobId, view }: { jobId: string; view: CustomerCo
   );
 }
 
+/**
+ * Statements the picture could not take at its word (a "no" or "not" in or near the customer's
+ * words). They confirm nothing and move no money; they are here to read, not on the queue.
+ */
+export function PictureNotices({ notices }: { notices: CustomerPicture['notices'] }) {
+  if (!notices?.length) return null;
+  return (
+    <ul className="hs-tiny" aria-label="Customer statements to check">
+      {notices.map((notice) => (
+        <li key={notice.id}>
+          To check, not confirmed: {notice.dimension.replaceAll(/([a-z])([A-Z])/g, '$1 $2')}{' '}
+          {notice.polarity === 'negated' ? 'not ' : ''}
+          {notice.value.replaceAll('_', ' ')} — “{notice.quote}”
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function PictureDetails({ view }: { view: CustomerContextView | null }) {
   if (!view?.picture) return null;
   const picture = view.picture;
@@ -272,6 +292,7 @@ function PictureDetails({ view }: { view: CustomerContextView | null }) {
           ))}
         </ul>
       )}
+      <PictureNotices notices={picture.notices} />
       {view.presentation && (
         <Muted>
           Quote focus: {view.presentation.leadWith.replaceAll('_', ' ')}. Detail: {view.presentation.detail}.

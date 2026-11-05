@@ -466,6 +466,13 @@ export const QUOTE_CALL_LINE =
   'If it helps to talk it through, just reply here and whoever is doing the job will give you a ring.';
 
 /**
+ * The line a quote message ends on below the threshold (ruling 264: a line in the spirit of "Any
+ * questions, happy to answer."). It offers more detail once, so a customer who wants the quote
+ * explained, or kept short, can say so in their own words; it asks nothing.
+ */
+export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail on anything, happy to answer.";
+
+/**
  * The honest no for an address outside the service area (Q6a): said as written, with no quote, no
  * call offered and no promise to look into it; Ben approves the close.
  */

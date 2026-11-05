@@ -333,7 +333,11 @@ communication and concern evidence; unknown remains unknown. Commercial referenc
 verification, and are excluded from the presentation writer. Staff suggestions have no effect until
 customer agreement, and suggestion-only entries cannot erase disputed staff authority. Extraction
 carries asserted or negated polarity; source-quote grounding and bounded nearby-negation checks leave
-ambiguous facts supported and flagged for Ben. Only confirmed customer preference facts supersede
+ambiguous facts supported and noted for Ben. The note is a notice on the picture
+(`CustomerPicture.notices`), kept once per statement however often the thread is read again, shown
+in Ben's context panel and the conversation's "Why the desk chose this", and dropped once its turn
+no longer says those words. It raises no queue card and is no hand-off
+(`pictureChangeNeedsCard`). Only confirmed customer preference facts supersede
 staff presentation preferences, and only confirmed facts can move money. Factual conflicts retain
 the staff value as disputed and raise a desk notice. Lazy upgrade preserves
 explicit legacy staff property facts and their original temporal boundary, never weighted readings.
@@ -353,8 +357,13 @@ original directives and their evidence rather than selecting from a newer pictur
 Ben's context panel shows the evidence and an optional gaps-only call checklist. Its read revision
 includes lazy migration without persisting a read; saving accepts that revision and refuses it after
 a successful write. Initial callers may also send zero for a case with no persisted picture. Chat
-receives at most one functional approval/payer question, only when it can affect the next action. It never
-collects a demographic profile or an unvolunteered deadline.
+receives at most one functional approval/payer question, only when it can affect the next action; it
+says why it is asked, so one answer can name who approves, who pays and where the paperwork goes. It never
+collects a demographic profile or an unvolunteered deadline. The asks the desk already makes are worded
+to leave room for the customer's situation without asking for it
+([the lead agent's invitations](../agents/README.md)); what a customer volunteers in answer is
+extracted and grounded as anything else they say. The messaging sweep reports how much of the
+picture its customers end with ([picture coverage](../../tools/conversations/sweep/README.md#picture-coverage)).
 
 The complete context block, including history and presentation receipts, is included by
 `customerPictureAccess` for subject-access handling and removed by case-file erasure/retention.

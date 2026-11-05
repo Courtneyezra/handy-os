@@ -18,6 +18,9 @@
  *
  * The scoping fixtures measure the brief, not the conversation, so they count in their set's row and
  * not in the finish line. A run passes when the finish line is met and every set it played passed.
+ *
+ * The sweep customers' picture coverage (../conversations/sweep/picture-coverage.ts) is reported
+ * beside the finish line and gates nothing.
  */
 import {
   TOP_FAILURES,
@@ -32,6 +35,7 @@ import {
 import type { CaseReport } from '@handy-os/evals';
 import type { PathResult, ScenarioResult } from '../conversations/run';
 import { outsideGate } from '../conversations/run';
+import { summariseCoverage } from '../conversations/sweep/picture-coverage';
 import { finishLineMisses } from '../conversations/sweep/summary';
 import { handedIn, type PersonaResult } from '../conversations/sweep/play';
 
@@ -346,10 +350,10 @@ export function scoreRun(input: BoardInput): { board: EvalScoreboard; failures: 
   } else sets.push(row('golden', null, 0, 0, 0));
 
   const sweep = input.sweep;
+  const counted: PersonaResult[] = [];
   if (sweep) {
     let passed = 0;
     let outside = 0;
-    const counted: PersonaResult[] = [];
     for (const r of sweep.results) {
       if (unplayable(r.id)) {
         outside += 1;
@@ -389,6 +393,7 @@ export function scoreRun(input: BoardInput): { board: EvalScoreboard; failures: 
   } else sets.push(row('scoping', null, 0, 0, 0));
 
   const line = finishLine(conversations);
+  const coverage = summariseCoverage(counted);
   const ranked = rankFailures(failures);
   const played = sets.filter((s) => s.status !== 'skipped');
   const board: EvalScoreboard = {
@@ -404,6 +409,7 @@ export function scoreRun(input: BoardInput): { board: EvalScoreboard; failures: 
     topFailures: ranked.slice(0, TOP_FAILURES),
     failureCount: ranked.length,
     spentPence: Math.round(sets.reduce((s, r) => s + r.spentPence, 0) * 100) / 100,
+    ...(coverage.measured ? { pictureCoverage: coverage } : {}),
   };
   return { board, failures: ranked };
 }
@@ -426,6 +432,20 @@ export function scoreboardMarkdown(b: EvalScoreboard, links: Partial<Record<Eval
       (r) => `| ${r.label} | ${r.n}/${r.of} | ${pct(r.rate)} | ${r.bar} | ${r.pass ? 'yes' : 'no'} |`,
     ),
     '',
+    ...(b.pictureCoverage
+      ? [
+          '## Picture coverage (sweep customers, not a bar)',
+          '',
+          '| dimensions confirmed or supported | coverage | customers with any signal | asks a customer | customer turns |',
+          '| --- | --- | --- | --- | --- |',
+          `| ${b.pictureCoverage.covered}/${b.pictureCoverage.of} | ${pct(b.pictureCoverage.rate)} | ${b.pictureCoverage.withAny}/${b.pictureCoverage.measured} | ${b.pictureCoverage.meanAsks ?? '-'} | ${b.pictureCoverage.meanCustomerTurns ?? '-'} |`,
+          '',
+          `By dimension (customers covering it): ${Object.entries(b.pictureCoverage.byDimension)
+            .map(([d, n]) => `${d} ${n}`)
+            .join(', ')}`,
+          '',
+        ]
+      : []),
     '## Sets',
     '',
     '| set | result | passed | outside the gate | spend | time | report |',

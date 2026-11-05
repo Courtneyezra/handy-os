@@ -75,6 +75,28 @@ export const EvalFailure = z.object({
 });
 export type EvalFailure = z.infer<typeof EvalFailure>;
 
+/**
+ * How much of the customer picture the sweep's customers ended with (tools/conversations/sweep/
+ * picture-coverage.ts): dimension slots holding a confirmed or supported fact, over the slots there
+ * were, with what the desk asked to get there. A measure, not a bar: it gates nothing.
+ */
+export const EvalPictureCoverage = z.object({
+  /** Customers whose picture could be read. */
+  measured: z.number().int().nonnegative(),
+  covered: z.number().int().nonnegative(),
+  of: z.number().int().nonnegative(),
+  /** covered / of, or null when nothing was measured. */
+  rate: z.number().nullable(),
+  /** Customers with at least one dimension covered. */
+  withAny: z.number().int().nonnegative(),
+  /** Customers covering each dimension. */
+  byDimension: z.record(z.string(), z.number().int().nonnegative()),
+  /** Mean asks the desk made a customer (questions by their parts, and requests), and their turns. */
+  meanAsks: z.number().nullable(),
+  meanCustomerTurns: z.number().nullable(),
+});
+export type EvalPictureCoverage = z.infer<typeof EvalPictureCoverage>;
+
 export const EvalScoreboard = z.object({
   version: z.literal(1),
   runId: z.string(),
@@ -90,6 +112,8 @@ export const EvalScoreboard = z.object({
   topFailures: z.array(EvalFailure),
   failureCount: z.number().int().nonnegative(),
   spentPence: z.number().nonnegative(),
+  /** The sweep customers' picture coverage; absent on a run that played no sweep or predates it. */
+  pictureCoverage: EvalPictureCoverage.optional(),
 });
 export type EvalScoreboard = z.infer<typeof EvalScoreboard>;
 
