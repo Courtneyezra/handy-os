@@ -466,7 +466,7 @@ Founder setup, in addition to the list below, before wallets are switched on:
 3. Subscribe the webhook endpoint to the three `payment_intent` events above.
 4. Set `STRIPE_PUBLISHABLE_KEY` on the API and worker, and try a payment on a real phone on staging: the wallet sheet is the phone's own interface and no automated test can drive it.
 
-Offering the visit day inside the wallet sheet is a separate switch (`walletVisitDays` in the `quoting.quote_page` setting), off by default: the wallet shows delivery options only when it also asks for a delivery address. Try it on a phone before switching it on.
+Offering the visit day inside the wallet sheet is a separate switch (`walletVisitDays` in the `quoting.quote_page` setting), off by default: the wallet shows delivery options only when it also asks for a delivery address. Try it on a phone before switching it on. The page never reads that address, but the wallet hands it to Stripe with the payment, so add it to Stripe's entry in the processor register (`packages/compliance/src/processors.ts`) before the switch goes on.
 
 Contractor payouts are not implemented by this adapter; `sendPayout` refuses rather than claiming success. Stripe's normal payouts to the merchant's own bank account are managed in Stripe. For handyman payouts, see [Weekly handyman payouts](#weekly-handyman-payouts).
 
