@@ -507,7 +507,11 @@ async function vans(scope: BusinessScope): Promise<TownHandyman[]> {
 async function quotesSentSince(scope: BusinessScope, dayStart: Date): Promise<number> {
   const recorded = alias(events, 'quote_send_record');
   const rows = await scope.tx
-    .select({ key: recorded.idempotencyKey, payload: recorded.payload })
+    .select({
+      key: recorded.idempotencyKey,
+      payload: recorded.payload,
+      firstAt: sql<string>`min(${events.occurredAt})::text`,
+    })
     .from(recorded)
     .innerJoin(
       events,
@@ -518,13 +522,13 @@ async function quotesSentSince(scope: BusinessScope, dayStart: Date): Promise<nu
         eq(recorded.businessId, scope.businessId),
         eq(recorded.type, 'turn.recorded'),
         inArray(events.type, ['turn.sent', 'turn.delivered']),
-        gte(events.occurredAt, dayStart),
       ),
-    );
-  const sent = new Set<string>();
+    )
+    .groupBy(recorded.idempotencyKey, recorded.payload);
+  const sent = new Map<string, number>();
   for (const row of rows) {
     const versionId = (row.payload as { quoteVersionId?: unknown }).quoteVersionId;
-    if (typeof versionId !== 'string' || !isUuid(versionId) || sent.has(versionId)) continue;
+    if (typeof versionId !== 'string' || !isUuid(versionId)) continue;
     const keys = [
       `quote.link:${versionId}`,
       `quote.link:${versionId}:template`,
@@ -533,9 +537,10 @@ async function quotesSentSince(scope: BusinessScope, dayStart: Date): Promise<nu
     const key = keys.find((key) => row.key === `turn.recorded:send:${key}`);
     if (!key) continue;
     const statuses = await sendStatuses(scope, [key]);
-    if (statuses.some((status) => status === 'sent' || status === 'delivered')) sent.add(versionId);
+    if (statuses.some((status) => status === 'sent' || status === 'delivered'))
+      sent.set(versionId, Math.min(sent.get(versionId) ?? Infinity, Date.parse(row.firstAt)));
   }
-  return sent.size;
+  return [...sent.values()].filter((firstAt) => firstAt >= dayStart.getTime()).length;
 }
 
 /** Today's numbers, counted from the event record. */

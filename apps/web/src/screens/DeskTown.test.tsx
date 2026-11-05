@@ -333,6 +333,22 @@ describe('the cards', () => {
     since: NOW.getTime(),
   };
 
+  it('describes link creation without claiming the quote was sent', () => {
+    render(
+      <TownHouseCard
+        house={house}
+        van={1}
+        events={[event(1, 1, 'quote.link_created', 20)]}
+        now={NOW}
+        canDecide
+        onClose={() => undefined}
+      />,
+    );
+    const timeline = within(screen.getByRole('list', { name: 'Today on this job' }));
+    expect(timeline.getByRole('listitem')).toHaveTextContent('Quote link created');
+    expect(timeline.queryByText(/Quote sent/)).toBeNull();
+  });
+
   it('take extra actions: the place "Move this job" will go', async () => {
     const moved = vi.fn();
     render(

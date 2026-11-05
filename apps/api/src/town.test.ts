@@ -402,7 +402,9 @@ describe('GET /v1/desk/town', () => {
     const failed = await town();
     expect(failed.jobs.find((job) => job.jobId === quote.jobId)?.quote).toBe('drafted');
     expect(failed.today.quotesSent).toBe(baseline.today.quotesSent);
-    expect((await send(':email', false)).outcome).toBe('sent');
+    const successful = await send(':email', false);
+    expect(successful.outcome).toBe('sent');
+    if (successful.outcome !== 'sent') throw new Error('expected successful quote send');
     const sent = await town();
     expect(sent.jobs.find((job) => job.jobId === quote.jobId)?.quote).toBe('sent');
     expect(sent.today.quotesSent).toBe(baseline.today.quotesSent + 1);
@@ -425,5 +427,41 @@ describe('GET /v1/desk/town', () => {
     const revised = await town();
     expect(revised.jobs.find((job) => job.jobId === quote.jobId)?.quote).toBe('drafted');
     expect(revised.today.quotesSent).toBe(sent.today.quotesSent);
+    const firstSent = sent.events.find(
+      (event) => event.type === 'turn.sent' && event.subjectId === successful.turnId,
+    )!;
+    const nextDay = new Date(Date.parse(firstSent.at) + 24 * 60 * 60_000);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await appendEvent(scope, {
+        type: 'turn.delivered',
+        actor: BY,
+        subjectId: successful.turnId,
+        payload: { channel: 'email' },
+        occurredAt: nextDay,
+        idempotencyKey: `town:late-delivery:${successful.turnId}`,
+        jobId: quote.jobId,
+      });
+    });
+    const response = await createApp({
+      auth: {
+        ...auth,
+        now: () => nextDay,
+        provider: createStubAuthProvider({
+          operator: {
+            ...identity('user_ben'),
+            expiresAt: new Date(nextDay.getTime() + 3_600_000),
+          },
+        }),
+      },
+    }).request(`${ORIGIN}${API_ROUTES.deskTown.path}`, {
+      headers: { authorization: 'Bearer operator', [BUSINESS_HEADER]: seeded.first.businessId },
+    });
+    expect(response.status).toBe(200);
+    const later = API_ROUTES.deskTown.response.parse(await response.json());
+    expect(later.events.some((event) => event.id === firstSent.id)).toBe(false);
+    expect(
+      later.events.some((event) => event.type === 'turn.delivered' && event.subjectId === successful.turnId),
+    ).toBe(true);
+    expect(later.today.quotesSent).toBe(0);
   });
 });
