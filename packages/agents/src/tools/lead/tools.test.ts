@@ -3486,3 +3486,149 @@ describe('commitments only the quote page or Ben can make (./commitments.ts)', (
     ).toMatch(/approved guarantee entry/);
   });
 });
+
+describe('payment terms stand only on the approved entry or the case’s own quote (./commitments.ts)', () => {
+  const PAYMENT = {
+    versionId: 'payment-v1',
+    ...KNOWLEDGE_BASE_SEED.entries.find((entry) => entry.key === 'payment')!,
+  };
+  const [FIRST, SECOND] = [
+    "You pay a deposit by card to book your day when you accept your quote, and the balance once the job's done.",
+    'The deposit covers all the materials plus a share of the labour, rounded to the nearest pound, and the exact figure is on your quote.',
+  ];
+  const scoping = () =>
+    leadCase({ thread: thread(['customer', 'Hi'], ['agent', 'Hello 👋'], ['customer', 'My tap drips']) });
+  const quoted = () => leadCase({ state: 'quoted', quote: { ref: 'q1', status: 'sent' } });
+  const context = (c: LeadCase, knowledge = [PAYMENT]) =>
+    toolContext(c, {
+      ports: {
+        knowledge: () => knowledge,
+        readQuote: async () => ({
+          ref: 'q1',
+          status: 'sent',
+          lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 26500, status: 'approved_by_handyman' }],
+          totalPence: 26500,
+          depositPence: 12850,
+          link: 'https://quotes.invalid/q1',
+        }),
+      },
+    });
+  const send = (ctx: ReturnType<typeof context>, text: string) =>
+    runLeadTool('send_message', { text, template: null }, configFor(ctx.leadCase.state).tools, ctx);
+
+  it('holds the seed’s payment entry to the two sentences these tests quote', () => {
+    expect(PAYMENT.words).toBe(`${FIRST} ${SECOND}`);
+  });
+
+  it.each([
+    ['the whole entry', `${FIRST} ${SECOND} [kb:payment]`],
+    ['its first sentence', `${FIRST} [kb:payment]`],
+    ['its second sentence', `${SECOND} [kb:payment] We don't have a rough amount to hand, sorry.`],
+    ['a sentence to a bubble', `${FIRST} [kb:payment]\n\n${SECOND} [kb:payment]`],
+    ['a sentence after other words', `Morning! ${FIRST} [kb:payment]\n\nWhat needs repairing in the shop?`],
+    ['a sentence after a greeting’s emoji', `Morning 👋 ${FIRST} [kb:payment]`],
+  ])('passes the approved payment entry, cited: %s', async (_name, text) => {
+    const ctx = context(scoping());
+    expect((await send(ctx, text)).refused).toBeUndefined();
+    expect(ctx.state.reply?.text).not.toContain('[kb:');
+  });
+
+  it.each([
+    ['no citation', SECOND],
+    ['a draft the knowledge base does not hold as approved', `${SECOND} [kb:payment]`, []],
+    [
+      'a paraphrase',
+      'You only pay a deposit by card when you accept your quote to book your day. [kb:payment]',
+    ],
+    ['a sentence cut short', 'The deposit covers all the materials plus a share of the labour. [kb:payment]'],
+    ['a sentence run on', `${FIRST.slice(0, -1)}, in cash if you like. [kb:payment]`],
+    ['words put in front', `Don't worry, it's not true that ${FIRST} [kb:payment]`],
+    ['an invented share', 'The deposit is usually about 30% of the total.'],
+    ['an invented split', "It's half up front and the rest when we finish."],
+    ['an invented refund term', "It's fully refundable, so you won't lose the deposit."],
+    ['an invented method', "Yes, card's fine, or cash on the day."],
+    ['an invented timing', "There's nothing to pay until the job's done."],
+  ] as [string, string, (typeof PAYMENT)[]?][])(
+    'refuses a payment term with nothing approved behind it: %s',
+    async (_name, text, knowledge) => {
+      const ctx = context(scoping(), knowledge);
+      const run = await send(ctx, text);
+      if (knowledge) expect(run.refused).toMatch(/\[kb:payment\] is not an approved knowledge-base entry/);
+      else {
+        expect(run.refused).toMatch(/is a claim about the business's payment terms/);
+        expect(run.refused).toMatch(/We don't want to tell you wrong on that one/);
+      }
+      expect(ctx.state.reply).toBeNull();
+    },
+  );
+
+  it('passes the deposit figure read from the case’s own quote on this turn, and no other', async () => {
+    const ctx = context(quoted());
+    const tools = configFor('quoted').tools;
+    // Before the quote is read the figure is nobody's.
+    expect((await send(ctx, 'The deposit is £128.50.')).refused).toMatch(/no price/);
+    expect((await runLeadTool('read_quote', { quote_ref: null }, tools, ctx)).refused).toBeUndefined();
+    const said =
+      'The deposit is £128.50, and you pay it on the link when you pick your day: https://quotes.invalid/q1';
+    expect((await send(ctx, said)).refused).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(said);
+    // The quote gives the figure, never the terms around it.
+    const terms = context(quoted());
+    await runLeadTool('read_quote', { quote_ref: null }, tools, terms);
+    expect((await send(terms, 'The deposit is £128.50, and it is fully refundable.')).refused).toMatch(
+      /payment terms/,
+    );
+    expect((await send(terms, 'The deposit is £100.00.')).refused).toMatch(/no price/);
+  });
+
+  it.each([
+    'Not just yet. Once your quote comes through, you choose your day on the link and pay the deposit, and that books it in 🙂',
+    'Nearly there 🙂 Pick your day on the quote link and pay the deposit, and that books it in.',
+    "We don't want to tell you wrong on that one, sorry.",
+    "We don't have the detail to hand on what happens to the deposit if you change your mind after accepting, sorry.",
+  ])('passes the booking step and the honest unknown: %s', async (text) => {
+    expect((await send(context(scoping()), text)).refused).toBeUndefined();
+  });
+});
+
+describe('a hand-over carries its reason', () => {
+  const ctx = () => {
+    const dispatched: string[] = [];
+    return {
+      dispatched,
+      ctx: toolContext(leadCase(), {
+        ports: {
+          knowledge: () => [],
+          escalate: async (hand) => {
+            dispatched.push(hand.note);
+            return { ok: true };
+          },
+        },
+      }),
+    };
+  };
+
+  // The sweep's s024 (5 Nov 2026): escalate took the note "placeholder" and held the thread for Ben.
+  it.each(['placeholder', '', '   ', 'n/a', 'TODO', 'none', '...'])(
+    'refuses a hand-over whose note says nothing: "%s"',
+    async (note) => {
+      const c = ctx();
+      const run = await runLeadTool('escalate', { target: 'ben', reason: 'other', note }, ALL, c.ctx);
+      expect(run.refused).toMatch(/a hand-over needs its reason/);
+      expect(c.dispatched).toEqual([]);
+      expect(c.ctx.effects).toEqual([]);
+    },
+  );
+
+  it('hands over with a real reason, as flag_human flags with one', async () => {
+    const c = ctx();
+    const note = 'Customer wants to pay in instalments; terms of payment are Ben’s.';
+    expect(
+      (await runLeadTool('escalate', { target: 'ben', reason: 'pricing', note }, ALL, c.ctx)).refused,
+    ).toBeUndefined();
+    expect(c.dispatched).toEqual([note]);
+    expect(
+      (await runLeadTool('flag_human', { reason: 'other', note: 'placeholder' }, ALL, c.ctx)).refused,
+    ).toMatch(/what Ben needs to look at/);
+  });
+});

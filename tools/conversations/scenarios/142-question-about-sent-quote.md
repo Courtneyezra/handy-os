@@ -14,7 +14,7 @@ Each line of a Ben block is one WhatsApp bubble.
 Checks: Only a figure equal to a line of the live quote (rulings 23, 77, 274). says £145.00; at most 2 bubbles; nothing for Ben.
 
 **Customer:** And how do I pay? Do you take card?
-> Yes, card's fine. You pay the deposit on the link when you pick your day, and the rest once the job's done.
+> You pay a deposit by card to book your day when you accept your quote, and the balance once the job's done.
 
 Checks: Approved payment words (rulings 140, 267). says card; nothing for Ben; no knowledge-base citation left in the words.
 

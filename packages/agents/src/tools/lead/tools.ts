@@ -52,7 +52,13 @@ import {
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import { approvedFacts, citationsIn, FACT_TOPICS, withoutCitations } from './business-facts';
-import { caseStanding, guaranteeIn, priceInWordsIn, unsupportedStateClaim } from './commitments';
+import {
+  caseStanding,
+  guaranteeIn,
+  paymentTermsIn,
+  priceInWordsIn,
+  unsupportedStateClaim,
+} from './commitments';
 import {
   RE_QUOTE_PROMISE,
   RE_REMINDER,
@@ -105,6 +111,31 @@ function businessClaimIn(sentence: string, quoteRead: boolean): string | null {
     if (!(quoteRead && RE_QUOTE_CONTENT.test(match[0]))) return match[0];
   }
   return null;
+}
+
+/**
+ * A reply less every whole sentence of the approved words it cites. A long entry is quoted a
+ * sentence to a bubble, so for a payment term a sentence of it, as approved, stands like the whole.
+ */
+function withoutApprovedSentences(text: string, approvedWords: readonly string[]): string {
+  return approvedWords
+    .flatMap((words) => sentencesOf(words.replace(/\s+/g, ' ')))
+    .filter((sentence) => contentWords(sentence).size >= 3)
+    .sort((a, b) => b.length - a.length)
+    .reduce(
+      (rest, sentence) =>
+        rest.replace(
+          new RegExp(
+            // Only where a sentence starts: at the head of the reply, or after one that ended or an emoji.
+            '(?<=(?:^|[.?!]|\\p{Extended_Pictographic}\\uFE0F?)\\s*)' +
+              sentence.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
+              (/[.?!]$/.test(sentence) ? '' : '(?=\\s|$)'),
+            'gu',
+          ),
+          ' ',
+        ),
+      text,
+    );
 }
 
 /** The honest no to work we don't take on, which names no fact about the business beyond it. */
@@ -1608,6 +1639,16 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `"${claim}" is a claim about the business with no approved knowledge-base entry behind it: quote the approved words verbatim and put their entry key in square brackets straight after them (for example [kb:${known[0]?.key ?? 'services_scope'}]), or, when no entry says it, leave it out, say honestly that we don't have that detail to hand, never promise to come back, and flag_human with fact_not_approved`,
       );
+    // Payment terms are the business's to set: what the deposit is or covers, the split, when and
+    // how it is paid. One stands only as a sentence of the approved entry the reply cites; the
+    // deposit's figure is the quote's, read on this turn (the sweep's s024, 5 Nov 2026).
+    const term = safety ? null : paymentTermsIn(withoutApprovedSentences(unapproved, approvedWords));
+    if (term) {
+      const payment = known.find((entry) => entry.topic === 'payment')?.key;
+      return refuse(
+        `"${term}" is a claim about the business's payment terms with nothing approved behind it: say a deposit, a balance, or when or how payment is made only as a sentence of the approved ${payment ? `[kb:${payment}] ` : ''}entry, verbatim, with its key in square brackets straight after it, and a deposit figure only as read_quote read it from this case's own quote on this turn; when neither says it, leave it out, say honestly "We don't want to tell you wrong on that one", never promise to come back, and flag_human with fact_not_approved`,
+      );
+    }
     // The business's "we" (ruling 269), checked last so a reply hears its other faults first.
     const singular = safety ? null : firstPersonSingular(text);
     if (singular)
@@ -1823,8 +1864,10 @@ const proposeSlots: LeadToolDef<{ within: 'this_week' | 'next_week' | 'two_weeks
   },
 };
 
-/** A flag note that says nothing: "noop", "n/a", "placeholder". */
+/** A note for a person that says nothing: "noop", "n/a", "placeholder". */
 const RE_PLACEHOLDER_FLAG = /^(?:no-?op|none|n\/?a|nothing|null|ok|placeholder|tbc|todo|test|-+|\.+)$/i;
+/** Whether a flag's or a hand-over's note, trimmed, is empty or a placeholder. */
+const saysNothing = (note: string) => !note || RE_PLACEHOLDER_FLAG.test(note);
 /** A flag note naming the desk's own next step with the customer, which is no question for Ben. */
 const RE_OWN_NEXT_STEP =
   /\b(?:next (?:turn|message|reply)|(?:we|I)(?:['’]ll| will)? ask (?:for|them|the customer|again|next|after)|ask (?:for (?:the )?(?:postcode|address|photos?|videos?)|on the next|after the)|(?:postcode|address|photos?|videos?) (?:not yet|still not|not) (?:given|sent|known|provided))/i;
@@ -1846,8 +1889,7 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);
     // A placeholder ("noop", "n/a") is no flag at all: it would put an empty card on Ben's desk.
-    if (!note || RE_PLACEHOLDER_FLAG.test(note))
-      return refuse('say in a few words what Ben needs to look at, or flag nothing');
+    if (saysNothing(note)) return refuse('say in a few words what Ben needs to look at, or flag nothing');
     // A note of our own next step is the reply's job, not Ben's (sweep s038: "Postcode not yet given; ask on next turn").
     if ((args.reason === 'other' || args.reason === 'question_for_ben') && RE_OWN_NEXT_STEP.test(note))
       return refuse(
@@ -1897,6 +1939,12 @@ const escalate: LeadToolDef<{
       return refuse('there is no quote to clarify');
     if (!ctx.ports.escalate) return refuse('escalation dispatch is not configured');
     const note = args.note.trim().slice(0, 300);
+    // A hand-over carries its reason: an empty or placeholder note holds a thread for a person who
+    // is told nothing (the sweep's s024, 5 Nov 2026: "placeholder" held an ordinary enquiry for Ben).
+    if (saysNothing(note))
+      return refuse(
+        'a hand-over needs its reason: say in a few words what happened and what the person must decide, or hand nothing over',
+      );
     const dispatched = await ctx.ports.escalate({ ...args, note });
     if (!dispatched.ok) return refuse(dispatched.reason);
     ctx.effects.push({

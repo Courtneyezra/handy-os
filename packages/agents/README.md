@@ -430,7 +430,9 @@ below names the test or journey that proves it.
   `question_for_ben` and `other` beside a reply that went are a `lead_flag` card on Ben's desk
   that holds nothing (`leadFlagCard`); with no reply gone, or no card raised, they are held. A
   placeholder note, or one naming the desk's own next step (asking for the postcode or a video), is
-  refused.
+  refused. `escalate` refuses an empty or placeholder note the same way, before anything is
+  dispatched: a hand-over that holds a thread for a person says why (s024: the note "placeholder"
+  held an ordinary enquiry for Ben).
 - **Commitments only the quote page or Ben makes.** A scout probe (30 Oct 2026) found the prompt
   alone held these; `send_message` now refuses each with what to say instead, a fixed safety line
   aside, by the pure readers in [`commitments.ts`](src/tools/lead/commitments.ts):
@@ -451,7 +453,21 @@ below names the test or journey that proves it.
     hundreds or grand, slang ("under a ton", "a monkey"), and cost hints ("it's usually a cheap
     job", "won't cost much", "won't break the bank"), ruling 277. "One hundred percent", "a couple
     of shelves", "a grand job", a size ("it's not a big job") and the haggling line ("the Flex and
-    Relax dates on your quote come in cheaper") pass.
+    Relax dates on your quote come in cheaper") pass;
+  - a payment term with nothing approved behind it (`paymentTermsIn`): what the deposit is or
+    covers ("the deposit is usually about 30%", "a small deposit"), whether it comes back ("fully
+    refundable"), how the money is split and when the rest is due ("half up front", "the balance on
+    the day"), when it is paid ("nothing to pay until the job's done") and how ("card's fine", "we
+    take cash", instalments). One stands only as a whole sentence of an approved entry the reply
+    cites, verbatim, at the start of a sentence; a long entry may go a sentence to a bubble. The
+    deposit's figure is the quote's, held by the figure check to what `read_quote` read on the
+    turn. With neither, the refusal asks for the honest unknown ("We don't want to tell you wrong
+    on that one", ruling 273) and `flag_human` with `fact_not_approved`. A question, an honest
+    unknown, where the figure is found ("the exact figure is on your quote") and the booking step
+    the quote page takes ("pick your day on the link and pay the deposit, and that books it in",
+    ruling 12) pass. The sweep's s024 (5 Nov 2026) is replayed from its recorded model rounds in
+    [`s024-refusal-storm.test.ts`](src/turn/s024-refusal-storm.test.ts): its deposit sentence was
+    the approved payment entry's own and still goes, and one the entry does not say is refused.
 
   Ruling 269's voice ("we'll fit it", "We'll get that priced up and send it over") is none of
   these. Proved by [`commitments.test.ts`](src/tools/lead/commitments.test.ts) and
