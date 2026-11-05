@@ -3562,6 +3562,27 @@ describe('payment terms stand only on the approved entry or the case’s own quo
     },
   );
 
+  it.each([
+    ['We take cash.', /claim about the business/],
+    ['We guarantee our work.', /guarantee or a promise/],
+    ['The deposit is £128.50.', /no price/],
+  ])('exempts the cited approved sentence across claim guards: %s', async (sentence, refusal) => {
+    const knowledge = [{ ...PAYMENT, words: `${sentence} We send a receipt.` }];
+    const ctx = context(scoping(), knowledge);
+    expect((await send(ctx, `${sentence} [kb:payment]`)).refused).toBeUndefined();
+    expect(ctx.state.reply?.text).toBe(sentence);
+    expect((await send(context(scoping(), knowledge), sentence)).refused).toMatch(refusal);
+  });
+
+  it('checks assertions beside an approved payment sentence', async () => {
+    const knowledge = [{ ...PAYMENT, words: 'We take cash. We send a receipt.' }];
+    const ctx = context(scoping(), knowledge);
+    expect((await send(ctx, 'We take cash. The deposit is refundable. [kb:payment]')).refused).toMatch(
+      /payment terms/,
+    );
+    expect(ctx.state.reply).toBeNull();
+  });
+
   it('passes a complete short approved sentence only when cited', async () => {
     const knowledge = [{ ...PAYMENT, words: 'Card is fine. We send a receipt.' }];
     const ctx = context(scoping(), knowledge);

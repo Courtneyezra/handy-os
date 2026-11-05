@@ -1365,19 +1365,22 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     ]
       .filter(Boolean)
       .sort((a, b) => b.length - a.length);
-    const unapproved = approvedWords.reduce(
-      (rest, words) =>
-        rest.replace(
-          new RegExp(
-            '(?<![a-zA-Z0-9_.,])' +
-              words.replace(/\s+/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
-              '(?![a-zA-Z0-9_]|[.,]\\d)' +
-              (/\d$/.test(words) ? '(?!\\s+(?:million|billion|thousand)\\b)' : ''),
-            'g',
+    const unapproved = withoutApprovedSentences(
+      approvedWords.reduce(
+        (rest, words) =>
+          rest.replace(
+            new RegExp(
+              '(?<![a-zA-Z0-9_.,])' +
+                words.replace(/\s+/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
+                '(?![a-zA-Z0-9_]|[.,]\\d)' +
+                (/\d$/.test(words) ? '(?!\\s+(?:million|billion|thousand)\\b)' : ''),
+              'g',
+            ),
+            ' ',
           ),
-          ' ',
-        ),
-      text.replace(/\s+/g, ' '),
+        text.replace(/\s+/g, ' '),
+      ),
+      approvedWords,
     );
     const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
     const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
@@ -1385,15 +1388,14 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
       );
-    const depositText = withoutApprovedSentences(checked, approvedWords);
     const depositFigures = [
-      ...depositText.matchAll(
+      ...checked.matchAll(
         new RegExp(
           `\\bdeposit\\b(?:(?!\\b(?:total|balance|remainder)\\b)[^£\\d.?!\\n]){0,60}?(${RE_FIGURE.source})`,
           'gi',
         ),
       ),
-      ...depositText.matchAll(
+      ...checked.matchAll(
         new RegExp(
           `(${RE_FIGURE.source})\\s+(?:(?:as|for)\\s+(?:a|the|your)\\s+|(?:is|was|would be|will be)\\s+(?:the|your)\\s+)?deposit\\b`,
           'gi',
@@ -1660,7 +1662,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // Payment terms are the business's to set: what the deposit is or covers, the split, when and
     // how it is paid. One stands only as a sentence of the approved entry the reply cites; the
     // deposit's figure is the quote's, read on this turn (the sweep's s024, 5 Nov 2026).
-    const term = safety ? null : paymentTermsIn(withoutApprovedSentences(unapproved, approvedWords));
+    const term = safety ? null : paymentTermsIn(unapproved);
     if (term) {
       const payment = known.find((entry) => entry.topic === 'payment')?.key;
       return refuse(
