@@ -587,7 +587,10 @@ export async function recordVerifiedCommercialPicture(
   return true;
 }
 
-/** Extra chat questions are functional, never a classification questionnaire. */
+/**
+ * Extra chat questions are functional, never a classification questionnaire. Each says why it is
+ * asked, so the answer can name who approves, who pays and where the paperwork goes in one go.
+ */
 export function nextPictureQuestion(file: CaseFile): string | null {
   if (!['ready', 'quoted'].includes(file.stage)) return null;
   const facts = file.context ? pictureOf(file).facts : [];
@@ -600,8 +603,8 @@ export function nextPictureQuestion(file: CaseFile): string | null {
   );
   const unknown = (dimension: PictureDimension) => !active.some((f) => f.dimension === dimension);
   if (active.some((f) => f.dimension === 'decisionMaker' && f.value === 'distinct') && unknown('payer'))
-    return 'Who will be paying for the work?';
+    return 'Who will be paying for the work, so the quote and invoice go to the right place?';
   if (active.some((f) => f.dimension === 'payer' && f.value === 'distinct') && unknown('decisionMaker'))
-    return 'Who needs to approve the quote?';
+    return 'Who needs to approve the quote, so we send it to the right person?';
   return null;
 }

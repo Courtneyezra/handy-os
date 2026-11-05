@@ -164,6 +164,25 @@ describe('a turn locked to its step', () => {
     expect(
       offStep({ kind: 'ask_postcode' }, 'send_message', send("What's the postcode for the job?"), []),
     ).toBeNull();
+    // The postcode ask with its invitation is still the postcode, asked on its own.
+    expect(
+      offStep(
+        { kind: 'ask_postcode' },
+        'send_message',
+        send("What's the postcode for the job, whether that's your own home or one you rent out or manage?"),
+        [],
+      ),
+    ).toBeNull();
+    expect(
+      offStep(
+        { kind: 'ask_video' },
+        'send_message',
+        send(
+          "If you can send a quick video of the tap, talking us through it and anything you're worried about, that helps us price it.",
+        ),
+        [],
+      ),
+    ).toBeNull();
     expect(offStep({ kind: 'ask_postcode' }, 'send_message', send('Which room is it in?'), [])).toMatch(
       /postcode/,
     );

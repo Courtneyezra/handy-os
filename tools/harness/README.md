@@ -46,6 +46,10 @@ the handyman do not count as stalls. The scoping fixtures measure the brief, so 
 count in their own row and not in the finish line. A run passes when the finish line is met and every
 set it played passed: every golden scenario's checks, every scoping fixture's graders, and the sweep,
 which live is held to the finish line's rates and at the gate to every customer reaching it.
+The scoreboard also reports the sweep customers'
+[picture coverage](../conversations/sweep/README.md#picture-coverage): how much of the customer
+picture they ended with and the asks it took. It is a measure, not a bar, and gates nothing.
+
 A golden runner exception or a missing selected scenario result marks the golden set `error`;
 completed results from the other lanes are retained, but a successful subset cannot pass the set.
 
@@ -93,7 +97,7 @@ and there is a shared durable spend ledger. Without a model key it says so and s
 `eval-results/harness/<run id>/` (or `--out`):
 
 - `scoreboard.json`: the run (`EvalScoreboard` in `@handy-os/contracts`): the finish line, each set's
-  row and the twenty worst failures; `scoreboard.md`, the same to read;
+  row, the twenty worst failures and the sweep's picture coverage; `scoreboard.md`, the same to read;
 - `failures.json`: every failure, ranked, including selected items that produced no result after an
   error or spend stop. `--only-failed` reads this file beside the supplied scoreboard to retry them;
 - `results.json`: each set's results as played, which `--merge` reads back;

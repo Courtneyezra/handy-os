@@ -1017,9 +1017,13 @@ including its variables, retain their punctuation.
   from the diary and is offered without promising a booking; the customer books on the quote page.
 - No parking, keys, access or who will be in before the job is booked (V1 step 7). Volunteered details are kept.
 - The first reply is inside a minute and a half, at any hour (ruling 6, journey `quote-to-booking`). Hours do not delay the reply.
-- The quote link message ends "Any questions, happy to answer." unless the house rules enable a
-  call offer at its total. The [house-rule contract](packages/contracts/src/settings.ts) owns the
-  shared enquiry/quote threshold and call line. Outside the messaging window, the approved quote
+- The quote link message ends "Any questions, or if you'd like more detail on anything, happy to
+  answer." (`QUOTE_CLOSING_LINE`) unless the house rules enable a call offer at its total. The
+  [house-rule contract](packages/contracts/src/settings.ts) owns the shared enquiry/quote
+  threshold, the call line and the closing line.
+- The asks the desk already makes leave room for the customer's situation and never ask for it: one
+  light invitation inside the ask's own sentence, once a conversation, no extra question
+  ([the lead agent's invitations](packages/agents/README.md)). Outside the messaging window, the approved quote
   template retains its approved copy.
 - A holding line while the quote is prepared, then silence until the link (rulings 155 and 247).
   Exceptions when drafting cannot proceed follow the [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3).

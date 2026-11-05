@@ -353,8 +353,13 @@ original directives and their evidence rather than selecting from a newer pictur
 Ben's context panel shows the evidence and an optional gaps-only call checklist. Its read revision
 includes lazy migration without persisting a read; saving accepts that revision and refuses it after
 a successful write. Initial callers may also send zero for a case with no persisted picture. Chat
-receives at most one functional approval/payer question, only when it can affect the next action. It never
-collects a demographic profile or an unvolunteered deadline.
+receives at most one functional approval/payer question, only when it can affect the next action; it
+says why it is asked, so one answer can name who approves, who pays and where the paperwork goes. It never
+collects a demographic profile or an unvolunteered deadline. The asks the desk already makes are worded
+to leave room for the customer's situation without asking for it
+([the lead agent's invitations](../agents/README.md)); what a customer volunteers in answer is
+extracted and grounded as anything else they say. The messaging sweep reports how much of the
+picture its customers end with ([picture coverage](../../tools/conversations/sweep/README.md#picture-coverage)).
 
 The complete context block, including history and presentation receipts, is included by
 `customerPictureAccess` for subject-access handling and removed by case-file erasure/retention.

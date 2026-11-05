@@ -2,10 +2,12 @@
  * `npx tsx tools/conversations/sweep/compare.ts <before> <after>`: two sweeps of the same customers
  * side by side, as the finish line reads them, with the measures the first sweep's report counted
  * (a quote promised and none sent, text-preference cards, hand-offs, turns answered only by a hold),
- * and each customer's misses before and after. Reads the `personas/` of each directory; no models.
+ * the picture coverage of each (./picture-coverage.ts) with the asks it took, and each customer's
+ * misses and coverage before and after. Reads the `personas/` of each directory; no models.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pictureCoverage, styleOf, summariseCoverage } from './picture-coverage';
 import { finishLineMisses, scoreboard } from './summary';
 import { PERSONAS } from './personas';
 import { handedIn, type PersonaResult } from './play';
@@ -64,11 +66,44 @@ console.log(
 );
 const spend = (rs: PersonaResult[]) => (rs.reduce((s, r) => s + r.spentPence.total, 0) / 100).toFixed(2);
 console.log(`| spend | | £${spend(before)} | £${spend(after)} |`);
-console.log('\nper customer (after): misses');
+const cb = summariseCoverage(before),
+  ca = summariseCoverage(after);
+const rate = (r: number | null) => (r === null ? '-' : `${Math.round(r * 1000) / 10}%`);
+console.log(
+  `| picture coverage (dimensions confirmed or supported) | | ${cb.covered}/${cb.of} (${rate(cb.rate)}) | ${ca.covered}/${ca.of} (${rate(ca.rate)}) |`,
+);
+console.log(
+  `| customers with any picture signal | | ${cb.withAny}/${cb.measured} | ${ca.withAny}/${ca.measured} |`,
+);
+console.log(`| asks a customer (questions and requests) | | ${cb.meanAsks ?? '-'} | ${ca.meanAsks ?? '-'} |`);
+console.log(
+  `| customer turns a conversation | | ${cb.meanCustomerTurns ?? '-'} | ${ca.meanCustomerTurns ?? '-'} |`,
+);
+console.log(
+  '\npicture coverage by dimension (customers covering it)\n| dimension | before | after |\n| --- | --- | --- |',
+);
+for (const d of Object.keys(cb.byDimension))
+  console.log(`| ${d} | ${cb.byDimension[d]} | ${ca.byDimension[d] ?? 0} |`);
+console.log('\npicture coverage by way of writing\n| customers | before | after |\n| --- | --- | --- |');
+for (const style of [...new Set(after.map((r) => styleOf(r.persona.style)))].sort()) {
+  const of = (rs: PersonaResult[]) => summariseCoverage(rs.filter((r) => styleOf(r.persona.style) === style));
+  const [x, y] = [of(before), of(after)];
+  console.log(
+    `| ${style} | ${x.covered}/${x.of} (${rate(x.rate)}) | ${y.covered}/${y.of} (${rate(y.rate)}) |`,
+  );
+}
+const covered = (r: PersonaResult | undefined) => {
+  const c = r ? pictureCoverage(r) : null;
+  return c
+    ? `${c.covered}/${c.of}${c.covered ? ` ${c.dimensions.map((d) => `${d.dimension}=${d.values.join('+')}`).join(' ')}` : ''}; ${c.asks} asks`
+    : 'not measured';
+};
+console.log('\nper customer (after): misses, then picture coverage');
 for (const r of after.sort((x, y) => x.id.localeCompare(y.id))) {
   const m = finishLineMisses(r);
-  const was = finishLineMisses(before.find((x) => x.id === r.id)!);
+  const earlier = before.find((x) => x.id === r.id);
+  const was = earlier ? finishLineMisses(earlier) : ['not played'];
   console.log(
-    `${r.id}: ${r.outcome}${r.quoteSent ? ' (quote)' : ''} | after [${m.join(',')}] | before [${was.join(',')}]`,
+    `${r.id}: ${r.outcome}${r.quoteSent ? ' (quote)' : ''} | after [${m.join(',')}] | before [${was.join(',')}] | picture after ${covered(r)} | before ${covered(earlier)}`,
   );
 }

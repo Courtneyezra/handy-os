@@ -19,6 +19,7 @@ import {
   cancellationWords,
   emojiRuleWords,
   QUOTE_CALL_LINE,
+  QUOTE_CLOSING_LINE,
   FOUNDER_SETTING_EDITS,
   FOUNDER_SETTINGS,
   refundAssignee,
@@ -717,9 +718,7 @@ const quoteCall: Editable<'quote_call'> = {
             `A quote of ${pounds(threshold)} or more goes out with: “${QUOTE_CALL_LINE}”`,
             'When the customer asks for the call, it goes to whoever is doing the job, through the business number. Outside the 24-hour window only the approved quote template is sent.',
           ]
-        : [
-            'Quotes go out with “Any questions, happy to answer.” A customer who asks for a call is still rung.',
-          ],
+        : [`Quotes go out with “${QUOTE_CLOSING_LINE}” A customer who asks for a call is still rung.`],
     };
   },
   async apply(scope, edit, by, reason) {

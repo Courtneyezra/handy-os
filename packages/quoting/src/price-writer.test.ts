@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { exceptionKey, partyActor, systemActor } from '@handy-os/contracts';
+import { exceptionKey, partyActor, QUOTE_CLOSING_LINE, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import { openException } from '@handy-os/desk';
 import {
@@ -1668,8 +1668,8 @@ describe('sending the approved quote', () => {
     expect(low.body).not.toMatch(/£/);
     const high = await send(200_000, true);
     expect(high.total).toBeLessThan(200_000);
-    expect(high.body).toMatch(/Any questions, happy to answer\.$/);
-    expect((await send(10_000, false)).body).toMatch(/Any questions, happy to answer\.$/);
+    expect(high.body.endsWith(QUOTE_CLOSING_LINE)).toBe(true);
+    expect((await send(10_000, false)).body.endsWith(QUOTE_CLOSING_LINE)).toBe(true);
   });
 
   it('refuses delivery of a version nobody approved, whoever asks (WP5, non-negotiable 3)', async () => {
