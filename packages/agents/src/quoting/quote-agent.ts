@@ -584,9 +584,9 @@ export function assumeReopeningQuestions<
  * A draft whose questions are about a detail the quote assumes rather than asks (the taxonomy's
  * `assume`, `assumedFields` in @handy-os/domain): such a question never goes back to the customer.
  * It stays on the draft for the handyman at medium impact, and the taxonomy's own statement
- * ("Assumes solid brick or block wall") is on the lines of its kind of work, or on every line where
- * none is of that kind. The local messaging bench, 5 Nov 2026: a curtain pole draft asked what the
- * wall above the windows was, the customer was asked, and a second version was drafted from the answer.
+ * is attached to its owning line on a job list, only when that line is unambiguous. Deduplication
+ * is per owning line: two window jobs each need their own assumption. For a single job, category
+ * matching retains the fallback to all lines when none matches.
  */
 export function settleAssumedQuestions<
   D extends {

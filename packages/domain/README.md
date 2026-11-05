@@ -28,7 +28,10 @@ precedence over object matches; otherwise the first matching taxonomy category s
 fields. Unmatched jobs need their own `job_details`. Stored field keys distinguish the normalized
 job text and its occurrence, so identical jobs cannot share evidence. Removing an occurrence drops
 facts whose ownership is uncertain; moving from one job to a list drops unscoped category facts.
-Single-job behavior outside `odd_jobs` is unchanged. These rules are exercised in `src/gate.test.ts`.
+Single-job behavior outside `odd_jobs` is unchanged. For assumed details, an explicit per-job
+question field controls ownership; otherwise singular/plural word stems must identify exactly one
+job before the question can be treated as about its assumed field. These rules are exercised in
+`src/gate.test.ts`.
 
 When the caller sets `photoAskSpent`, unmet photo fields on the initial gate pass are returned in
 `fromDescription` instead of blocking the quote. This is an exception to the confidence rules
