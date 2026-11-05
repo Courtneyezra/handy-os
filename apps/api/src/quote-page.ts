@@ -1748,7 +1748,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const kept = await inBusinessOf(token, async (scope) => {
       const standing = await standingOf(scope, token);
       if (!standing) return null;
-      const { version } = standing;
+      const link = await findQuoteLink(scope, token);
+      const version = reported.versionId
+        ? await loadQuoteVersion(scope, reported.versionId)
+        : standing.version;
+      if (reported.versionId && (!version || version.quoteId !== link?.quoteId)) return 'invalid' as const;
       // Nothing to hang it on while the quote is being priced or revised.
       if (!version) return { recorded: false };
       if (reported.name === 'gift_changed') {

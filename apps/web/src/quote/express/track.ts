@@ -12,15 +12,16 @@ import type { QuoteClient } from '../api';
 
 export type Track = (interaction: QuotePageInteraction) => void;
 
-export function useTrack(client: QuoteClient): Track {
+export function useTrack(client: QuoteClient, versionId: string | undefined): Track {
   const sent = useRef(new Set<string>());
   return useCallback(
     (interaction) => {
-      const key = quotePageInteractionKey(interaction.name, quotePageInteractionDetail(interaction));
+      if (!versionId) return;
+      const key = `${versionId}:${quotePageInteractionKey(interaction.name, quotePageInteractionDetail(interaction))}`;
       if (sent.current.has(key)) return;
       sent.current.add(key);
-      void client.interaction?.(interaction).catch(() => undefined);
+      void client.interaction?.({ ...interaction, versionId }).catch(() => undefined);
     },
-    [client],
+    [client, versionId],
   );
 }

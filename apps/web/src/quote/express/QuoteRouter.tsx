@@ -67,8 +67,8 @@ export function QuoteRouter({
   const [bookedShown, setBookedShown] = useState(returnedFromPaying);
   const [waitedTooLong, setWaitedTooLong] = useState(false);
   const page = useQuoteView(client, paidAt);
-  const track = useTrack(client);
   const view = page.data;
+  const track = useTrack(client, view?.quote?.versionId);
   const variation = view?.express?.variation ?? QUOTE_PAGE_BASELINE;
   const express = walletActive || variation.page === 'express';
 

@@ -81,19 +81,39 @@ const SKELETON_MS_MAX = 10 * 60_000;
  * what was paid is the server's to say.
  */
 export const QuotePageInteraction = z.discriminatedUnion('name', [
-  z.strictObject({ name: z.literal('quote_opened') }),
-  z.strictObject({ name: z.literal('skeleton_ms'), ms: z.number().int().min(0).max(SKELETON_MS_MAX) }),
-  z.strictObject({ name: z.literal('gift_shown') }),
-  z.strictObject({ name: z.literal('gift_changed'), id: z.uuid() }),
-  z.strictObject({ name: z.literal('gift_removed') }),
-  z.strictObject({ name: z.literal('day_changed'), source: z.enum(QUOTE_DAY_CHANGE_SOURCES) }),
-  z.strictObject({ name: z.literal('panel_opened') }),
-  z.strictObject({ name: z.literal('addon_toggled'), id: z.enum(SERVICE_OPTIONS) }),
-  z.strictObject({ name: z.literal('pay_option'), option: z.enum(QUOTE_PAY_MODES) }),
-  z.strictObject({ name: z.literal('nudge_shown') }),
-  z.strictObject({ name: z.literal('book_tapped') }),
-  z.strictObject({ name: z.literal('wallet_shown'), wallet: z.enum(QUOTE_WALLET_KINDS) }),
-  z.strictObject({ name: z.literal('wallet_day_changed') }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('quote_opened') }),
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('skeleton_ms'),
+    ms: z.number().int().min(0).max(SKELETON_MS_MAX),
+  }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('gift_shown') }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('gift_changed'), id: z.uuid() }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('gift_removed') }),
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('day_changed'),
+    source: z.enum(QUOTE_DAY_CHANGE_SOURCES),
+  }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('panel_opened') }),
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('addon_toggled'),
+    id: z.enum(SERVICE_OPTIONS),
+  }),
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('pay_option'),
+    option: z.enum(QUOTE_PAY_MODES),
+  }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('nudge_shown') }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('book_tapped') }),
+  z.strictObject({
+    versionId: z.uuid().optional(),
+    name: z.literal('wallet_shown'),
+    wallet: z.enum(QUOTE_WALLET_KINDS),
+  }),
+  z.strictObject({ versionId: z.uuid().optional(), name: z.literal('wallet_day_changed') }),
 ]);
 export type QuotePageInteraction = z.infer<typeof QuotePageInteraction>;
 

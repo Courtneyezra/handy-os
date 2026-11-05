@@ -33,7 +33,12 @@ import {
   loadOpenCheckout,
   type FakePaymentProvider,
 } from '@handy-os/money';
-import { quotePageVariation, setQuotingSetting, type QuotePageConfig } from '@handy-os/quoting';
+import {
+  approveOrEditQuote,
+  quotePageVariation,
+  setQuotingSetting,
+  type QuotePageConfig,
+} from '@handy-os/quoting';
 import { and, asc, eq } from 'drizzle-orm';
 import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -313,6 +318,33 @@ describe('a wallet payment', () => {
 });
 
 describe('page interactions', () => {
+  it('attributes an older displayed version and refuses another quote version', async () => {
+    const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+    const first = await seedQuoteFixture(t.db, seeded.first, { handyman });
+    const newer = await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      {
+        versionId: first.versionId,
+        byPartyId: handyman,
+        edit: { lines: [{ lineKey: 'line_2', minutes: 105 }] },
+      },
+      NOW,
+    );
+    const other = await quoted();
+    expect((await report(first.token, { name: 'panel_opened', versionId: first.versionId })).status).toBe(
+      200,
+    );
+    expect((await interactions(first.versionId)).map((i) => i.name)).toEqual(['panel_opened']);
+    expect(await interactions(newer.versionId)).toEqual([]);
+    expect((await report(first.token, { name: 'panel_opened', versionId: other.versionId })).status).toBe(
+      422,
+    );
+    expect(await interactions(other.versionId)).toEqual([]);
+    expect((await report(first.token, { name: 'panel_opened' })).status).toBe(200);
+    expect((await interactions(newer.versionId)).map((i) => i.name)).toEqual(['panel_opened']);
+  });
+
   it('keeps each kind once for the quote version, with the variation the link is shown', async () => {
     const { token, versionId } = await quoted();
     for (const interaction of [
