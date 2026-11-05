@@ -92,6 +92,7 @@ import {
 import { addressesOfParty } from '@handy-os/identity';
 import {
   clearPaymentFailed,
+  quotePagePresentation,
   raiseComplaint,
   raiseDateClash,
   raiseNoBookableDates,
@@ -219,6 +220,7 @@ const {
   jobs,
   objectives,
   parties,
+  quoteVersions,
   senderIdentities,
 } = schema;
 
@@ -449,6 +451,41 @@ function adjustmentsOnPage(version: QuoteVersionView, accepted: readonly string[
 }
 
 /**
+ * How the version is set out for this customer: the directives kept for it when it was drafted, or
+ * for the version an edit or a reissue made it from (its words are that version's), never chosen
+ * again here. `quotePagePresentation` gives the page's part of them and nothing of the picture.
+ */
+async function presentationOnPage(scope: BusinessScope, version: QuoteVersionView) {
+  const made = await scope.tx
+    .select({ id: quoteVersions.id, from: quoteVersions.supersedesVersionId })
+    .from(quoteVersions)
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, version.quoteId)));
+  const from = new Map(made.map((row) => [row.id, row.from]));
+  const versionIds: string[] = [];
+  for (let id: string | null | undefined = version.id; id && !versionIds.includes(id); id = from.get(id))
+    versionIds.push(id);
+  return quotePagePresentation(scope, { jobId: version.jobId, versionIds });
+}
+
+/**
+ * The words the business has set for each kind of proof, and only those: an unset one is left out,
+ * so the page cannot say how records are kept or who is vetted when nobody recorded it.
+ */
+async function proofOnPage(scope: BusinessScope): Promise<QuotePageView['proof']> {
+  const [invoiceRecords, proofOfWork, vetting] = await Promise.all([
+    readMoneySetting(scope, 'proof.invoice_records'),
+    readMoneySetting(scope, 'proof.proof_of_work'),
+    readMoneySetting(scope, 'invoice.dbs'),
+  ]);
+  const proof = {
+    ...(invoiceRecords ? { invoice_records: invoiceRecords } : {}),
+    ...(proofOfWork ? { proof_of_work: proofOfWork } : {}),
+    ...(vetting ? { vetting } : {}),
+  };
+  return Object.keys(proof).length ? proof : undefined;
+}
+
+/**
  * The quote as the page shows it. Its price is the lines the customer keeps: every line until they
  * answer, and once paid, what they were charged (`charged`), the tier's discount included. The
  * tiers are offered only while the quote is open (`dates` given).
@@ -484,6 +521,7 @@ async function quoteOnPage(
   return {
     versionId: version.id,
     adjustments: adjustmentsOnPage(version, accepted),
+    presentation: await presentationOnPage(scope, version),
     explanation: words(choices.explanationOf(version)),
     answerable: answerable && !options.charged,
     dateTiers: options.dates
@@ -693,6 +731,7 @@ async function pageOf(
   choices: QuoteChoices,
 ): Promise<QuotePageView> {
   const trust = await trustOnPage(scope, now);
+  const proof = await proofOnPage(scope);
   const base = {
     business: standing.business,
     repeatHandymanUnavailable: standing.repeatHandymanUnavailable,
@@ -713,6 +752,7 @@ async function pageOf(
     booking: null,
     extraWork: null,
     ...(trust ? { trust } : {}),
+    ...(proof ? { proof } : {}),
   } satisfies Partial<QuotePageView>;
 
   const booking = await loadJobBooking(scope, standing.jobId);

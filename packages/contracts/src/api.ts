@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CustomerTimeframe } from './customer-timeframe';
+import { PRESENTATION_PROOF, QuotePagePresentation, standardQuotePresentation } from './customer-picture';
 import {
   ANOMALY_CHECKS,
   EXCEPTION_ASSIGNEES,
@@ -1618,6 +1619,14 @@ export const QuotePageView = z.object({
       lines: z.array(QuotePageLine),
       /** Frozen, explained commercial movements already included in the line prices. */
       adjustments: z.array(QuotePriceAdjustment).default([]),
+      /**
+       * How this version is set out for this customer: what leads, how much detail, the tone, the
+       * proof to show (its words are `proof`), the concerns to answer, and whether to say who
+       * approves or pays. They are the directives kept when the version was drafted, never chosen
+       * again from what was learned since; a version made from it by an edit or a reissue keeps
+       * them. Standard throughout where none were kept. They change no price, line or date.
+       */
+      presentation: QuotePagePresentation.default(standardQuotePresentation),
       totalPence: pence,
       /** The VAT inside the total. */
       vatPence: pence,
@@ -1724,6 +1733,14 @@ export const QuotePageView = z.object({
         .optional(),
     })
     .optional(),
+  /**
+   * The business's own words for each kind of proof a customer may want to see, from its settings:
+   * how invoices and job records are provided (`proof.invoice_records`), its photo record of the
+   * work (`proof.proof_of_work`), and who it vets (`invoice.dbs`, the same claim as
+   * `trust.identity`). The same for every customer; `quote.presentation.showProof` says which this
+   * one asked about. A kind the business has not written is absent, and the page never writes one.
+   */
+  proof: z.partialRecord(z.enum(PRESENTATION_PROOF), z.string().min(1).max(200)).optional(),
   /**
    * Where "book again" goes: a WhatsApp message to the Handy desk naming the job, or the web form
    * carrying it when the business has no WhatsApp number. A form proves nothing of who sent it, so

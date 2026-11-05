@@ -86,6 +86,10 @@ export const CustomerPicture = z.strictObject({
 });
 export type CustomerPicture = z.infer<typeof CustomerPicture>;
 
+/** The kinds of proof a customer may ask a quote to show: each is one of the picture's concerns. */
+export const PRESENTATION_PROOF = ['invoice_records', 'proof_of_work', 'vetting'] as const;
+export type PresentationProof = (typeof PRESENTATION_PROOF)[number];
+
 /** The complete, bounded interface to a reply/copy writer. Never a price or scope input. */
 export const PresentationDirectives = z.strictObject({
   version: z.literal(1),
@@ -94,12 +98,47 @@ export const PresentationDirectives = z.strictObject({
   detail: z.enum(['concise', 'standard', 'detailed']),
   tone: z.enum(['plain', 'reassuring']),
   channel: z.enum(['current', 'text_only', 'call_requested']),
-  showProof: z.array(z.enum(['invoice_records', 'proof_of_work', 'vetting'])),
+  showProof: z.array(z.enum(PRESENTATION_PROOF)),
   concernAnswers: z.array(z.enum(PICTURE_VALUES.concerns)),
   payerNote: z.enum(['none', 'confirm_approval', 'confirm_payer', 'confirm_both']),
   evidenceIds: z.array(z.string()),
 });
 export type PresentationDirectives = z.infer<typeof PresentationDirectives>;
+
+/**
+ * What the customer's quote page is told of a quote version's directives: how to set the quote out,
+ * and nothing of why. The evidence ids, the picture's version and the reply channel stay behind, and
+ * the shape is strict, so a picture fact, a customer's words or a context reading cannot ride along.
+ */
+export const QuotePagePresentation = PresentationDirectives.pick({
+  leadWith: true,
+  detail: true,
+  tone: true,
+  showProof: true,
+  concernAnswers: true,
+  payerNote: true,
+});
+export type QuotePagePresentation = z.infer<typeof QuotePagePresentation>;
+
+/** How a quote is set out when no directives were kept for its version: nothing is tailored. */
+export const standardQuotePresentation = (): QuotePagePresentation => ({
+  leadWith: 'standard',
+  detail: 'standard',
+  tone: 'plain',
+  showProof: [],
+  concernAnswers: [],
+  payerNote: 'none',
+});
+
+/** The page's part of a version's directives, field by field: nothing else of them is copied. */
+export const quotePagePresentationOf = (directives: PresentationDirectives): QuotePagePresentation => ({
+  leadWith: directives.leadWith,
+  detail: directives.detail,
+  tone: directives.tone,
+  showProof: [...directives.showProof],
+  concernAnswers: [...directives.concernAnswers],
+  payerNote: directives.payerNote,
+});
 
 /** One optional call prompt; choices are closed and unknown is always an option. */
 export const PictureGap = z.strictObject({

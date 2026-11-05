@@ -16,7 +16,15 @@
  * A stored row is read through `upgradeCaseFile`, so a record written in an older shape is read in
  * the current one and no row is migrated.
  */
-import { CustomerTimeframe, isUuid, type Actor } from '@handy-os/contracts';
+import {
+  CustomerTimeframe,
+  isUuid,
+  PresentationDirectives,
+  quotePagePresentationOf,
+  standardQuotePresentation,
+  type Actor,
+  type QuotePagePresentation,
+} from '@handy-os/contracts';
 import { appendEvent, DuplicateEventError, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, exists, inArray, or, sql } from 'drizzle-orm';
 import { isClosed, snapshot, upgradeCaseFile, type CaseFile, type Fact } from './case-file';
@@ -217,6 +225,36 @@ export async function saveQuotePresentation(
     partyId: held.partyId,
     ...(held.jobId ? { jobId: held.jobId } : {}),
   });
+}
+
+/**
+ * How the customer's page sets a quote version out: the page's part of the directives kept for it
+ * when it was drafted (`saveQuotePresentation`), as they were then. The picture is not read, so
+ * what was learned since changes nothing here. `versionIds` is the version, then the versions it was
+ * made from, nearest first: an edit or a reissue has no directives of its own and keeps its source's.
+ * Standard where none were kept. Only `quotePagePresentationOf`'s fields leave: no evidence id, no
+ * picture fact, none of the customer's words.
+ */
+export async function quotePagePresentation(
+  scope: BusinessScope,
+  input: { jobId: string; versionIds: readonly string[] },
+): Promise<QuotePagePresentation> {
+  const rows = await scope.tx
+    .select({ receipts: sql<unknown>`${caseFiles.record}->'context'->'presentations'` })
+    .from(caseFiles)
+    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.jobId, input.jobId)))
+    .orderBy(desc(caseFiles.openedAt), desc(caseFiles.createdAt));
+  const kept = new Map<string, PresentationDirectives>();
+  for (const { receipts } of rows)
+    for (const receipt of Array.isArray(receipts) ? (receipts as unknown[]) : []) {
+      const { purpose, quoteVersionId, directives } = (receipt ?? {}) as Record<string, unknown>;
+      if (purpose !== 'quote' || typeof quoteVersionId !== 'string' || kept.has(quoteVersionId)) continue;
+      // A receipt written in a shape this release does not read is no receipt: the page is standard.
+      const read = PresentationDirectives.safeParse(directives);
+      if (read.success) kept.set(quoteVersionId, read.data);
+    }
+  const versionId = input.versionIds.find((id) => kept.has(id));
+  return versionId ? quotePagePresentationOf(kept.get(versionId)!) : standardQuotePresentation();
 }
 
 /**
