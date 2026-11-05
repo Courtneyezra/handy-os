@@ -1478,12 +1478,12 @@
   height: 100%;
   object-fit: cover;
 }
-.ex-booked-who b {
+.ex-booked-words b {
   display: block;
   font-size: 15px;
   font-weight: 800;
 }
-.ex-booked-who span {
+.ex-booked-words span {
   display: block;
   font-size: 13px;
   color: var(--slate-300);
@@ -1535,6 +1535,7 @@
   align-items: stretch;
 }
 .ex-outline {
+  text-decoration: none;
   min-height: 52px;
   border-radius: 16px;
   border: 2px solid color-mix(in srgb, var(--white) 35%, transparent);

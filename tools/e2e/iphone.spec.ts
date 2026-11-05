@@ -233,14 +233,21 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await expect(calendar.getByRole('button', { name: /Mon 12 Oct/ })).toHaveAttribute('aria-pressed', 'true');
   // Nothing that costs extra is chosen for her: not Priority, not an add-on, and the deposit.
   await expect(page.getByRole('button', { name: /^Priority/ })).toHaveAttribute('aria-pressed', 'false');
-  // The grown bar scrolls to how to pay on a 390×844 screen, clear of the Book button below it.
+  // The grown bar scrolls to how to pay on a 390×844 screen (the handover's acceptance check): the
+  // whole section sits between the top of the bar and the Book button below it.
+  await page.setViewportSize({ width: 390, height: 844 });
   const howToPay = page.getByRole('radiogroup', { name: 'How would you like to pay?' });
-  await howToPay.scrollIntoViewIfNeeded();
-  await expect(howToPay).toBeInViewport({ ratio: 1 });
+  await page.locator('.ex-panel').evaluate((element) => {
+    const panel = element as unknown as { scrollTo(x: number, y: number): void; scrollHeight: number };
+    panel.scrollTo(0, panel.scrollHeight);
+  });
   await expect(howToPay.getByRole('radio', { name: /today/ })).toHaveAttribute('aria-checked', 'true');
   const payBox = (await howToPay.boundingBox())!;
+  const barBox = (await bar.boundingBox())!;
   const bookBox = (await bar.locator('.ex-book').boundingBox())!;
+  expect(payBox.y).toBeGreaterThanOrEqual(barBox.y);
   expect(payBox.y + payBox.height).toBeLessThanOrEqual(bookBox.y);
+  expect(bookBox.y + bookBox.height).toBeLessThanOrEqual(844);
   await shot(page, info, 'wp7-02a-how-to-pay');
   // She adds a photo report, at the one price for everyone, then offers a second nearby day.
   const add = page.getByRole('button', { name: 'Add Photo report' });
