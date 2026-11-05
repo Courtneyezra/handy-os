@@ -100,6 +100,8 @@ export const TOWN_EVENT_TYPES = [
   'quote.version_held',
   'quote.version_approved',
   'quote.link_created',
+  'turn.sent',
+  'turn.delivered',
   'quote.price_locked',
   'booking.confirmed',
   'booking.moved',

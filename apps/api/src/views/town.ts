@@ -28,10 +28,28 @@ import {
   type TownHandyman,
   type TownJob,
 } from '@handy-os/contracts';
+import { sendStatuses } from '@handy-os/comms';
+import { loadCurrentQuoteVersions, quoteLinkWasSent } from '@handy-os/quoting';
+import { alias } from 'drizzle-orm/pg-core';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { eventPayloadIds, readServiceArea } from '@handy-os/desk';
 import { postcodeDistrict, streetNameOf } from '@handy-os/domain';
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { addCalendarDays, londonDate, zonedInstant } from './london';
 import { speedToLead } from './speed-to-lead';
 
@@ -48,10 +66,7 @@ const {
   parties,
   payments,
   properties,
-  quoteLinks,
   quotePriceLocks,
-  quoteVersions,
-  quotes,
   roleAssignments,
 } = schema;
 
@@ -89,6 +104,31 @@ interface EventRow extends TownEvent {
   seq: number;
 }
 
+const quoteSendRecord = alias(events, 'town_quote_send');
+const townEventFilter = (scope: BusinessScope) =>
+  and(
+    inArray(events.type, [...TOWN_EVENT_TYPES]),
+    or(
+      notInArray(events.type, ['turn.sent', 'turn.delivered']),
+      exists(
+        scope.tx
+          .select({ id: quoteSendRecord.id })
+          .from(quoteSendRecord)
+          .where(
+            and(
+              eq(quoteSendRecord.businessId, events.businessId),
+              eq(quoteSendRecord.subjectId, events.subjectId),
+              eq(quoteSendRecord.type, 'turn.recorded'),
+              sql`${quoteSendRecord.idempotencyKey} in (
+          'turn.recorded:send:quote.link:' || (${quoteSendRecord.payload}->>'quoteVersionId'),
+          'turn.recorded:send:quote.link:' || (${quoteSendRecord.payload}->>'quoteVersionId') || ':template',
+          'turn.recorded:send:quote.link:' || (${quoteSendRecord.payload}->>'quoteVersionId') || ':email')`,
+            ),
+          ),
+      ),
+    ),
+  );
+
 /** Today's town events, oldest first, each with the job it is about: the newest ones when there are too many. */
 async function readEvents(
   scope: BusinessScope,
@@ -110,7 +150,7 @@ async function readEvents(
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        inArray(events.type, [...TOWN_EVENT_TYPES]),
+        townEventFilter(scope),
         // By type and time, which the record is indexed on. The cursor is applied to what comes back.
         gte(events.occurredAt, dayStart),
       ),
@@ -149,11 +189,7 @@ async function townTouches(scope: BusinessScope, dayStart: Date): Promise<Map<st
     .select({ jobId, at: sql<string>`max(${events.occurredAt})::text` })
     .from(events)
     .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        inArray(events.type, [...TOWN_EVENT_TYPES]),
-        gte(events.occurredAt, dayStart),
-      ),
+      and(eq(events.businessId, scope.businessId), townEventFilter(scope), gte(events.occurredAt, dayStart)),
     )
     .groupBy(jobId);
   return new Map(
@@ -314,38 +350,27 @@ async function standings(
   const offerOf = new Map(open.map((row) => [row.jobId, row.expiresAt]));
 
   // How far the quote has got: a version exists, its link has gone to the customer, they have opened it.
-  const versions = await scope.tx
-    .select({ jobId: quotes.jobId, versionId: quoteVersions.id, status: quoteVersions.status })
-    .from(quoteVersions)
-    .innerJoin(
-      quotes,
-      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
-    )
-    .where(and(eq(quoteVersions.businessId, scope.businessId), inArray(quotes.jobId, ids)));
-  const linked = await scope.tx
-    .select({ jobId: quotes.jobId })
-    .from(quoteLinks)
-    .innerJoin(quotes, and(eq(quotes.businessId, quoteLinks.businessId), eq(quotes.id, quoteLinks.quoteId)))
-    .where(and(eq(quoteLinks.businessId, scope.businessId), inArray(quotes.jobId, ids)));
-  const sent = new Set(linked.map((row) => row.jobId));
-  const approved = versions.filter((row) => row.status === 'approved').map((row) => row.versionId);
-  const opened = approved.length
+  const versions = await loadCurrentQuoteVersions(scope, ids);
+  const sent = new Set<string>();
+  for (const version of versions.values())
+    if (version.status === 'approved' && (await quoteLinkWasSent(scope, version.id))) sent.add(version.id);
+  const opened = sent.size
     ? await scope.tx
         .select({ versionId: quotePriceLocks.quoteVersionId })
         .from(quotePriceLocks)
         .where(
           and(
             eq(quotePriceLocks.businessId, scope.businessId),
-            inArray(quotePriceLocks.quoteVersionId, approved),
+            inArray(quotePriceLocks.quoteVersionId, [...sent]),
           ),
         )
     : [];
   const openedVersions = new Set(opened.map((row) => row.versionId));
   const quoteOf = (jobId: string): TownJob['quote'] => {
-    const own = versions.filter((row) => row.jobId === jobId);
-    if (!own.length) return 'none';
-    if (!sent.has(jobId)) return 'drafted';
-    return own.some((row) => openedVersions.has(row.versionId)) ? 'viewed' : 'sent';
+    const version = versions.get(jobId);
+    if (!version) return 'none';
+    if (!sent.has(version.id)) return 'drafted';
+    return openedVersions.has(version.id) ? 'viewed' : 'sent';
   };
 
   const raised = await scope.tx
@@ -479,6 +504,40 @@ async function vans(scope: BusinessScope): Promise<TownHandyman[]> {
     .sort((a, b) => a.van - b.van);
 }
 
+async function quotesSentSince(scope: BusinessScope, dayStart: Date): Promise<number> {
+  const recorded = alias(events, 'quote_send_record');
+  const rows = await scope.tx
+    .select({ key: recorded.idempotencyKey, payload: recorded.payload })
+    .from(recorded)
+    .innerJoin(
+      events,
+      and(eq(events.businessId, recorded.businessId), eq(events.subjectId, recorded.subjectId)),
+    )
+    .where(
+      and(
+        eq(recorded.businessId, scope.businessId),
+        eq(recorded.type, 'turn.recorded'),
+        inArray(events.type, ['turn.sent', 'turn.delivered']),
+        gte(events.occurredAt, dayStart),
+      ),
+    );
+  const sent = new Set<string>();
+  for (const row of rows) {
+    const versionId = (row.payload as { quoteVersionId?: unknown }).quoteVersionId;
+    if (typeof versionId !== 'string' || !isUuid(versionId) || sent.has(versionId)) continue;
+    const keys = [
+      `quote.link:${versionId}`,
+      `quote.link:${versionId}:template`,
+      `quote.link:${versionId}:email`,
+    ];
+    const key = keys.find((key) => row.key === `turn.recorded:send:${key}`);
+    if (!key) continue;
+    const statuses = await sendStatuses(scope, [key]);
+    if (statuses.some((status) => status === 'sent' || status === 'delivered')) sent.add(versionId);
+  }
+  return sent.size;
+}
+
 /** Today's numbers, counted from the event record. */
 async function numbers(
   scope: BusinessScope,
@@ -491,7 +550,7 @@ async function numbers(
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        inArray(events.type, ['job.created', 'quote.link_created', 'booking.confirmed', 'job.completed']),
+        inArray(events.type, ['job.created', 'booking.confirmed', 'job.completed']),
         gte(events.occurredAt, dayStart),
       ),
     )
@@ -499,7 +558,7 @@ async function numbers(
   const of = (type: string) => rows.find((row) => row.type === type)?.n ?? 0;
   return {
     enquiries: of('job.created'),
-    quotesSent: of('quote.link_created'),
+    quotesSent: await quotesSentSince(scope, dayStart),
     booked: of('booking.confirmed'),
     done: of('job.completed'),
     takingsPence,

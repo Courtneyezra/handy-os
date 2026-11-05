@@ -3,6 +3,10 @@
  * changed after a cursor; for the desk and nobody else; one business and no other; and nothing about
  * a place or a person past a district, a street's name and a van number.
  */
+import { customerInputSequence, sendMessage } from '@handy-os/comms';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { priceTestJob } from '@handy-os/quoting/testing';
+import { seedQuoteFixture } from './quote-fixtures';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { API_ROUTES, BUSINESS_HEADER, systemActor, type DeskTownView } from '@handy-os/contracts';
@@ -361,5 +365,65 @@ describe('GET /v1/desk/town', () => {
       });
     });
     expect((await read()).jobs.some((job) => job.jobId === fixtures.jobs.worktop)).toBe(false);
+  });
+  it('uses successful version-specific gate sends for quote status and today’s count', async () => {
+    const quote = await seedQuoteFixture(t.db, seeded.first, { handyman: seeded.first.parties.contractor });
+    const baseline = await town();
+    expect(baseline.jobs.find((job) => job.jobId === quote.jobId)?.quote).toBe('drafted');
+    const send = async (suffix: string, fail: boolean, stale = false) => {
+      const providers = createFakeProviders(`town-${suffix}`);
+      if (fail)
+        providers.email.sendEmail = async () => {
+          throw new Error('synthetic send failed');
+        };
+      const preparedThrough = await withBusiness(t.db, seeded.first, (scope) =>
+        customerInputSequence(scope, seeded.first.parties.customer),
+      );
+      return sendMessage(
+        t.db,
+        seeded.first,
+        {
+          sender: 'system.quote',
+          approver: systemActor('quote'),
+          toPartyId: seeded.first.parties.customer,
+          body: `Your quote is ready: https://quotes.example.invalid/q/${quote.token}`,
+          channel: 'email',
+          subject: 'Your quote',
+          jobId: quote.jobId,
+          quoteVersionId: quote.versionId,
+          preparedThrough: stale ? preparedThrough - 1 : preparedThrough,
+          idempotencyKey: `quote.link:${quote.versionId}${suffix}`,
+        },
+        { providers, now: () => NOW },
+      );
+    };
+    expect((await send(':template', false, true)).outcome).toBe('refused');
+    expect((await send('', true)).outcome).not.toBe('sent');
+    const failed = await town();
+    expect(failed.jobs.find((job) => job.jobId === quote.jobId)?.quote).toBe('drafted');
+    expect(failed.today.quotesSent).toBe(baseline.today.quotesSent);
+    expect((await send(':email', false)).outcome).toBe('sent');
+    const sent = await town();
+    expect(sent.jobs.find((job) => job.jobId === quote.jobId)?.quote).toBe('sent');
+    expect(sent.today.quotesSent).toBe(baseline.today.quotesSent + 1);
+    const delta = await town(`?since=${failed.cursor}`);
+    expect(delta.jobs.find((job) => job.jobId === quote.jobId)?.quote).toBe('sent');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ scopeVersion: 2 })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, quote.jobId)));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: BY,
+        subjectId: quote.jobId,
+        payload: { from: 'quoted', to: 'quoted' },
+        idempotencyKey: `town:revision:${quote.jobId}`,
+      });
+      await priceTestJob(scope, quote.jobId);
+    });
+    const revised = await town();
+    expect(revised.jobs.find((job) => job.jobId === quote.jobId)?.quote).toBe('drafted');
+    expect(revised.today.quotesSent).toBe(sent.today.quotesSent);
   });
 });
