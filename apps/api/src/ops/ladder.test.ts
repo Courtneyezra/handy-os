@@ -18,7 +18,7 @@ import { createStubAuthProvider, linkLogin, type AuthIdentity } from '@handy-os/
 import { createApp } from '../app';
 import type { Auth } from '../auth';
 
-let NOW: Date;
+let now: Date;
 const ORIGIN = 'https://api.handy-os.example.invalid';
 const by = systemActor('test');
 let t: TestDatabase;
@@ -30,7 +30,7 @@ let decisionEventId: string;
 const identity = (subject: string): AuthIdentity => ({
   provider: 'clerk',
   subject,
-  expiresAt: new Date(NOW.getTime() + 3_600_000),
+  expiresAt: new Date(now.getTime() + 3_600_000),
 });
 
 beforeAll(async () => {
@@ -48,7 +48,8 @@ beforeAll(async () => {
     await withBusiness(t.db, seeded.first, (scope) => readDecisionLog(scope, seeded.first.caseFileId))
   )[0]!;
   decisionEventId = decision.eventId;
-  NOW = new Date(new Date(decision.decidedAt).getTime() + 60_000);
+  // The seed uses the real clock; the review must follow its decision on every run date.
+  now = new Date(Date.parse(decision.decidedAt) + 60_000);
   auth = {
     db: t.db,
     provider: createStubAuthProvider({
@@ -57,7 +58,7 @@ beforeAll(async () => {
       handyman: identity('user_handy'),
     }),
     clerkWebhookSigningSecret: null,
-    now: () => NOW,
+    now: () => now,
   };
 }, 180_000);
 afterAll(() => t.close());
