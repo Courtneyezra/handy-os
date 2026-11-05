@@ -86,8 +86,9 @@ and it judges nothing itself: unknown stays unknown.
 
 Beside it go the asks the desk made (each question by its parts, and each request to send or
 tell, as `max_questions` counts them) and the customer's turns, so coverage bought by asking more
-would show. `summary.md` and `summary.json` carry it overall, by way of writing and per customer;
-the harness scoreboard carries the overall figure, which is a measure and gates nothing.
+would show. `summary.md` carries it overall, by way of writing and per customer; `summary.json`
+carries the overall and per-customer coverage. The harness scoreboard carries the overall figure,
+which is a measure and gates nothing.
 `npx tsx tools/conversations/sweep/compare.ts <before> <after>` puts two runs side by side, by
 dimension, by way of writing and per customer.
 

@@ -129,9 +129,8 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   payer question says why it is asked. None adds a question, a sentence or a turn, so the question
   budget, the one question a reply, the media ask on its own and the postcode on its own are
   counted as before. Never about the person, never a deadline, never chased. A question about the
-  job carries none: put about their place ("at yours") it drew no signal in the live sweep, and it
-  invites a correction, which the picture's negation rule sends to Ben for review. What the
-  customer volunteers goes through the same extraction and grounding as anything else they say
+  job carries none. What the customer volunteers goes through the same extraction and grounding
+  as anything else they say
   ([the customer picture](../desk/README.md)). Proved by [`tools.test.ts`](src/tools/lead/tools.test.ts)
   and [`next-step.test.ts`](src/turn/next-step.test.ts); measured by the sweep's
   [picture coverage](../../tools/conversations/sweep/README.md#picture-coverage).
