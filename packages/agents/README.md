@@ -454,20 +454,17 @@ below names the test or journey that proves it.
     job", "won't cost much", "won't break the bank"), ruling 277. "One hundred percent", "a couple
     of shelves", "a grand job", a size ("it's not a big job") and the haggling line ("the Flex and
     Relax dates on your quote come in cheaper") pass;
-  - a payment term with nothing approved behind it (`paymentTermsIn`): what the deposit is or
-    covers ("the deposit is usually about 30%", "a small deposit"), whether it comes back ("fully
-    refundable"), how the money is split and when the rest is due ("half up front", "the balance on
-    the day"), when it is paid ("nothing to pay until the job's done") and how ("card's fine", "we
-    take cash", instalments). One stands only as a whole sentence of an approved entry the reply
-    cites, verbatim, at the start of a sentence; a long entry may go a sentence to a bubble. The
-    deposit's figure is the quote's, held by the figure check to what `read_quote` read on the
-    turn. With neither, the refusal asks for the honest unknown ("We don't want to tell you wrong
-    on that one", ruling 273) and `flag_human` with `fact_not_approved`. A question, an honest
-    unknown, where the figure is found ("the exact figure is on your quote") and the booking step
-    the quote page takes ("pick your day on the link and pay the deposit, and that books it in",
-    ruling 12) pass. The sweep's s024 (5 Nov 2026) is replayed from its recorded model rounds in
+  - a payment term with nothing approved behind it (`paymentTermsIn`). Figure-free payment
+    knowledge is sent only as a complete sentence of a cited approved entry, verbatim. Quote
+    amounts are sent only as `read_quote`'s exact `paymentSentence`: the total, deposit and balance
+    rendered from the quote returned on this turn. A subsequent read replaces that sentence;
+    a missing deposit or failed read leaves none authorized. Free-form amounts, deposit, balance
+    and split sentences are refused, including correct figures rearranged into another sentence.
+    The agent may send the quote link without amounts. There is no free-text deposit-role parser.
+    The escalation placeholder guard remains in force. Proved by
+    [`tools.test.ts`](src/tools/lead/tools.test.ts). The sweep's s024 (5 Nov 2026) is replayed in
     [`s024-refusal-storm.test.ts`](src/turn/s024-refusal-storm.test.ts): its deposit sentence was
-    the approved payment entry's own and still goes, and one the entry does not say is refused.
+    the figure-free approved payment entry's own and still goes.
 
   Ruling 269's voice ("we'll fit it", "We'll get that priced up and send it over") is none of
   these. Proved by [`commitments.test.ts`](src/tools/lead/commitments.test.ts) and

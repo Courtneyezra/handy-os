@@ -335,7 +335,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     leadCase,
     config,
     ports: input.ports,
-    state: { reply: null, slots: [], quotePence: [], quoteDepositPence: null, quoteLink: null },
+    state: { reply: null, slots: [], quotePence: [], quotePaymentSentence: null, quoteLink: null },
     effects: [],
     now: input.now,
     trigger: input.trigger,

@@ -1365,46 +1365,24 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     ]
       .filter(Boolean)
       .sort((a, b) => b.length - a.length);
-    const unapproved = withoutApprovedSentences(
-      approvedWords.reduce(
-        (rest, words) =>
-          rest.replace(
-            new RegExp(
-              '(?<![a-zA-Z0-9_.,])' +
-                words.replace(/\s+/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
-                '(?![a-zA-Z0-9_]|[.,]\\d)' +
-                (/\d$/.test(words) ? '(?!\\s+(?:million|billion|thousand)\\b)' : ''),
-              'g',
-            ),
-            ' ',
-          ),
-        text.replace(/\s+/g, ' '),
-      ),
-      approvedWords,
-    );
+    const approvedPaymentSentence = ctx.state.quotePaymentSentence;
+    const unapproved = withoutApprovedSentences(text.replace(/\s+/g, ' '), [
+      ...approvedWords.filter((words) => {
+        const entry = known.find((item) => item.words === words);
+        return (
+          (entry?.topic === 'insurance' &&
+            !/\b(?:pay|pays|paying|paid|payment|payments|payable|fees?|deposits?|balances?|splits?|charg(?:e|es|ed))\b/i.test(
+              words,
+            )) ||
+          (!figuresIn(words).length && (entry?.topic !== 'payment' || !/\d/.test(words)))
+        );
+      }),
+      ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
+    ]);
     const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
-    const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
-    if (figures.length)
+    if (figuresIn(checked).length)
       return refuse(
-        'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
-      );
-    const depositFigures = [
-      ...checked.matchAll(
-        new RegExp(
-          `\\bdeposit\\b(?:\\s+total\\b)?(?:(?!\\b(?:total|balance|remainder)\\b)[^£\\d.?!\\n]){0,60}?(${RE_FIGURE.source})`,
-          'gi',
-        ),
-      ),
-      ...checked.matchAll(
-        new RegExp(
-          `(${RE_FIGURE.source})\\s+(?:(?:is|was|would be|will be)\\s+)?(?:(?:needed|required|due|owed)\\s+)?(?:(?:as|for)\\s+)?(?:(?:a|the|your)\\s+)?deposit\\b`,
-          'gi',
-        ),
-      ),
-    ].flatMap((match) => figuresIn(match[1]!));
-    if (depositFigures.some((pence) => pence !== ctx.state.quoteDepositPence))
-      return refuse(
-        'no price: a deposit figure must match the deposit read from the case’s own quote with read_quote on this turn',
+        'no price: payment amounts are sent only as the exact paymentSentence returned by read_quote on this turn; quote that sentence verbatim, never write amounts yourself',
       );
     // A price in words or a hint at one is a price all the same (ruling 277: no figure that is not on
     // the quote). Only the prompt held it until the scout probe of 30 Oct 2026 staged "It'll be about
@@ -1662,11 +1640,14 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // Payment terms are the business's to set: what the deposit is or covers, the split, when and
     // how it is paid. One stands only as a sentence of the approved entry the reply cites; the
     // deposit's figure is the quote's, read on this turn (the sweep's s024, 5 Nov 2026).
-    const term = safety ? null : paymentTermsIn(unapproved);
+    const term =
+      paymentTermsIn(unapproved) ??
+      /\b(?:deposits?|balances?|remainder|splits?|splitting)\b/i.exec(unapproved)?.[0] ??
+      null;
     if (term) {
       const payment = known.find((entry) => entry.topic === 'payment')?.key;
       return refuse(
-        `"${term}" is a claim about the business's payment terms with nothing approved behind it: say a deposit, a balance, or when or how payment is made only as a sentence of the approved ${payment ? `[kb:${payment}] ` : ''}entry, verbatim, with its key in square brackets straight after it, and a deposit figure only as read_quote read it from this case's own quote on this turn; when neither says it, leave it out, say honestly "We don't want to tell you wrong on that one", never promise to come back, and flag_human with fact_not_approved`,
+        `"${term}" is a claim about the business's payment terms with nothing approved behind it: say a deposit, a balance, or when or how payment is made only as a sentence of the approved ${payment ? `[kb:${payment}] ` : ''}entry, verbatim, with its key in square brackets straight after it, and any amounts only as the exact paymentSentence returned by read_quote on this turn; when neither says it, leave it out, say honestly "We don't want to tell you wrong on that one", never promise to come back, and flag_human with fact_not_approved`,
       );
     }
     // The business's "we" (ruling 269), checked last so a reply hears its other faults first.
@@ -1785,10 +1766,11 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
 const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
   name: 'read_quote',
   description:
-    "Read the case's own quote: its lines, total, deposit and link. Only once the contact is proven, and only this case's quote.",
+    "Read the case's own quote: its lines and link, plus paymentSentence, the only sentence you may send with amounts. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited figure-free approved entry. Only once the contact is proven, and only this case's quote.",
   input: z.strictObject({ quote_ref: z.string().nullable() }),
   precondition: 'contact_identity',
   async run(args, ctx) {
+    ctx.state.quotePaymentSentence = null;
     const quote = ctx.leadCase.quote;
     if (!quote) return refuse('this case has no quote');
     if (args.quote_ref && args.quote_ref !== quote.ref)
@@ -1802,12 +1784,18 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
       summary.totalPence,
       ...(summary.depositPence !== null ? [summary.depositPence] : []),
     );
-    ctx.state.quoteDepositPence = summary.depositPence;
+    const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
+    const paymentSentence =
+      summary.depositPence === null
+        ? null
+        : `Your quote total is ${pounds(summary.totalPence)}, with a deposit of ${pounds(summary.depositPence)} and a balance of ${pounds(summary.totalPence - summary.depositPence)}.`;
+    ctx.state.quotePaymentSentence = paymentSentence;
     ctx.state.quoteLink = summary.link;
     // An expired quote the customer can refresh on its own link needs nobody (golden 145, ruling 274).
     if (summary.expired)
       return ok({
         ...summary,
+        paymentSentence,
         picker: undefined,
         note: summary.expired.canRefresh
           ? 'the quote has expired: the link shows a button that gives them a fresh quote, which they can then book; tell them to tap it and send the link; this needs nothing from Ben'
@@ -1816,9 +1804,10 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     if (summary.picker === 'no_days')
       return ok({
         ...summary,
+        paymentSentence,
         note: "the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we're on it, and name no day, date or time frame (not even a usual lead time); Ben is told and finds them one",
       });
-    return ok(summary);
+    return ok({ ...summary, paymentSentence });
   },
 };
 

@@ -328,7 +328,7 @@ describe('the guards', () => {
     // The day on a sent quote is picked on its link (ruling 12; golden conversation 143), even one the diary has.
     const named = await runLeadTool(
       'send_message',
-      { text: 'The tap line is £95 with a £25 deposit, and Thursday is free.', template: null },
+      { text: `${ctx.state.quotePaymentSentence} Thursday is free.`, template: null },
       tools,
       ctx,
     );
@@ -336,7 +336,7 @@ describe('the guards', () => {
     const reply = await runLeadTool(
       'send_message',
       {
-        text: 'The tap line is £95 with a £25 deposit, and you can pick your day on the link.',
+        text: `${ctx.state.quotePaymentSentence} You can pick your day on the link.`,
         template: null,
       },
       tools,
@@ -481,14 +481,8 @@ describe('the guards', () => {
     });
     await runLeadTool('read_quote', { quote_ref: null }, ALL, ctx);
     expect(
-      (
-        await runLeadTool(
-          'send_message',
-          { text: 'The total is £138.00, with a £41.40 deposit.', template: null },
-          ALL,
-          ctx,
-        )
-      ).refused,
+      (await runLeadTool('send_message', { text: ctx.state.quotePaymentSentence!, template: null }, ALL, ctx))
+        .refused,
     ).toBeUndefined();
   });
 
@@ -1649,7 +1643,7 @@ describe('a business claim in a reply', () => {
   });
 
   it.each(['£15,', '£2,500,', '£2M,', '£2.5 million,'])(
-    'accepts punctuation in verbatim approved wording: %s',
+    'refuses a payment amount despite punctuation and an insurance citation: %s',
     async (amount) => {
       const words = `The fee is ${amount} payable when moving the booking.`;
       const c = toolContext(leadCase(), { ports: { knowledge: () => [{ ...INSURANCE, words }] } });
@@ -1659,8 +1653,8 @@ describe('a business claim in a reply', () => {
         ALL,
         c,
       );
-      expect(run.refused).toBeUndefined();
-      expect(c.state.reply?.text).toBe(words);
+      expect(run.refused).toMatch(/no price/);
+      expect(c.state.reply).toBeNull();
     },
   );
 
@@ -1909,7 +1903,7 @@ describe('a business claim in a reply', () => {
     expect(c.state.reply).toBeNull();
   });
 
-  it('lets a figure or a time the cited entry says stand, and no other', async () => {
+  it('allows an approved insurance limit but refuses a payment amount from a booking entry', async () => {
     const reschedule = {
       versionId: 'reschedule-v1',
       key: 'reschedule',
@@ -1935,7 +1929,7 @@ describe('a business claim in a reply', () => {
       ALL,
       toolContext(leadCase(), { ports: { knowledge: () => [reschedule] } }),
     );
-    expect(moved.refused).toBeUndefined();
+    expect(moved.refused).toMatch(/no price/);
     const other = await runLeadTool(
       'send_message',
       { text: 'We have cover, and the job is £90. [kb:insurance]', template: null },
@@ -3443,9 +3437,9 @@ describe('commitments only the quote page or Ben can make (./commitments.ts)', (
     expect((await send(cases.quoted(), "You're booked in.")).refused).toMatch(/on their quote link/);
   });
 
-  it('lets a booked case hear its booking and its deposit, but never a refund', async () => {
+  it('lets a booked case hear its booking, with deposit wording requiring approved words', async () => {
     const booked = () => leadCase({ state: 'booked', quote: { ref: 'q1', status: 'accepted' } });
-    expect((await send(booked(), 'Your deposit has gone through, thanks.')).refused).toBeUndefined();
+    expect((await send(booked(), 'Your deposit has gone through, thanks.')).refused).toMatch(/payment terms/);
     expect((await send(booked(), "You're all booked in.")).refused).toBeUndefined();
     // The day itself is still the diary's to give (the date rule); this rule no longer refuses it.
     expect((await send(booked(), "You're booked in for Thursday.")).refused ?? '').not.toMatch(/quote page/);
@@ -3565,7 +3559,6 @@ describe('payment terms stand only on the approved entry or the case’s own quo
   it.each([
     ['We take cash.', /claim about the business/],
     ['We guarantee our work.', /guarantee or a promise/],
-    ['The deposit is £128.50.', /no price/],
   ])('exempts the cited approved sentence across claim guards: %s', async (sentence, refusal) => {
     const knowledge = [{ ...PAYMENT, words: `${sentence} We send a receipt.` }];
     const ctx = context(scoping(), knowledge);
@@ -3591,95 +3584,115 @@ describe('payment terms stand only on the approved entry or the case’s own quo
     expect((await send(context(scoping(), knowledge), 'Card is fine.')).refused).toMatch(/payment terms/);
   });
 
-  it.each([
-    ['The deposit is £265.00.', false],
-    ['£265.00 is needed for the deposit.', false],
-    ['The deposit total is £265.00.', false],
-    ['£265.00 is required for the deposit.', false],
-    ['£265.00 is needed for deposit.', false],
-    ['£265.00 would be needed for the deposit.', false],
-    ['The deposit comes to £265.00.', false],
-    ['The deposit on your quote is £265.00.', false],
-    ['£265.00 is the deposit.', false],
-    ['You pay £265.00 for the deposit.', false],
-    ['There is a £265.00 deposit.', false],
-    ['You pay £265.00 as a deposit.', false],
-    ['The deposit is 26500p.', false],
-    ['The deposit is £128.50.', true],
-    ['£128.50 is needed for the deposit.', true],
-    ['The deposit total is £128.50.', true],
-    ['There is a £128.50 deposit.', true],
-    ['The total is £265.00, with a £128.50 deposit.', true],
-    ['The total is £265.00 and the deposit is £128.50.', true],
-    ['The deposit is £128.50 and the total is £265.00.', true],
-  ])('preserves the deposit role in "%s"', async (text, allowed) => {
+  const canonical = 'Your quote total is £265.00, with a deposit of £128.50 and a balance of £136.50.';
+
+  it('returns and authorizes one deterministic payment sentence from the quote', async () => {
     const ctx = context(quoted());
-    await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
-    const result = await send(ctx, text);
-    if (allowed) expect(result.refused).toBeUndefined();
-    else {
-      expect(result.refused).toMatch(/deposit figure must match/);
-      expect(ctx.state.reply).toBeNull();
-    }
+    expect((await send(ctx, canonical)).refused).toMatch(/no price/);
+    const read = await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
+    expect(read.result).toMatchObject({ paymentSentence: canonical });
+    expect(
+      (await send(ctx, `${canonical} Pick your day here: https://quotes.invalid/q1`)).refused,
+    ).toBeUndefined();
+    expect(ctx.state.reply?.text).toContain(canonical);
   });
 
   it.each([
-    ['The total is £138.00, with a £41.40 deposit.', 13800, 4140],
-    ['The tap line is £95 with a £25 deposit, and you can pick your day on the link.', 9500, 2500],
-    ['The £25 deposit and the total of £95 are on your quote.', 9500, 2500],
-  ])('keeps neighbouring total and line amounts separate: %s', async (text, total, deposit) => {
+    'The £128.50 deposit and £265.00 total are on your quote.',
+    '£265.00 is needed for the deposit.',
+    'The deposit total is £265.00.',
+    'The deposit is £128.50.',
+    'The total is £265.00 and the deposit is £128.50.',
+    'The total is £138.00, with a £41.40 deposit.',
+    'The tap line is £95 with a £25 deposit, and you can pick your day on the link.',
+    'Your quote total is £265.00, with a deposit of £265.00 and a balance of £0.00.',
+    'Your quote total is £265.00, with a deposit of £128.50 and a balance of £136.50, refundable in full.',
+    'The deposit is on your quote.',
+    'You pay the balance later.',
+    'The split is half up front.',
+  ])('refuses free-form amount, deposit, balance or split wording: %s', async (text) => {
+    const ctx = context(quoted());
+    await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
+    expect((await send(ctx, text)).refused).toMatch(/no price|payment terms/);
+    expect(ctx.state.reply).toBeNull();
+  });
+
+  it.each(['expired', 'no_days'] as const)(
+    'exposes the same payment sentence for %s quotes',
+    async (mode) => {
+      const ctx = context(quoted());
+      const read = ctx.ports.readQuote!;
+      ctx.ports.readQuote = async (ref) => ({
+        ...(await read(ref))!,
+        ...(mode === 'expired' ? { expired: { canRefresh: true } } : { picker: 'no_days' as const }),
+      });
+      const result = await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
+      expect(result.result).toMatchObject({ paymentSentence: canonical });
+      expect((await send(ctx, canonical)).refused).toBeUndefined();
+    },
+  );
+
+  it('checks additional bubbles after staging the canonical sentence', async () => {
+    const ctx = context(quoted());
+    await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
+    expect((await send(ctx, canonical)).refused).toBeUndefined();
+    expect((await send(ctx, 'The deposit is refundable.')).refused).toMatch(/payment terms/);
+    expect(ctx.state.reply?.text).toBe(canonical);
+  });
+
+  it('does not authorize a numeric payment entry even when cited verbatim', async () => {
+    const ctx = context(scoping(), [{ ...PAYMENT, words: 'The deposit is £265.00.' }]);
+    expect((await send(ctx, 'The deposit is £265.00. [kb:payment]')).refused).toMatch(/no price/);
+  });
+
+  it.each([
+    [13800, 4140, 'Your quote total is £138.00, with a deposit of £41.40 and a balance of £96.60.'],
+    [9500, 2500, 'Your quote total is £95.00, with a deposit of £25.00 and a balance of £70.00.'],
+    [9500, 0, 'Your quote total is £95.00, with a deposit of £0.00 and a balance of £95.00.'],
+  ])('renders the current quote amounts deterministically: %s, %s', async (total, deposit, expected) => {
     const ctx = context(quoted());
     const read = ctx.ports.readQuote!;
-    ctx.ports.readQuote = async (ref) => {
-      const summary = (await read(ref))!;
-      return {
-        ...summary,
-        totalPence: total,
-        depositPence: deposit,
-        lines: summary.lines.map((line) => ({ ...line, pence: total })),
-      };
-    };
-    await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
-    expect((await send(ctx, text)).refused).toBeUndefined();
-    expect(ctx.state.reply?.text).toBe(text);
+    ctx.ports.readQuote = async (ref) => ({
+      ...(await read(ref))!,
+      totalPence: total,
+      depositPence: deposit,
+    });
+    const result = await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
+    expect(result.result).toMatchObject({ paymentSentence: expected });
+    expect((await send(ctx, expected)).refused).toBeUndefined();
   });
 
-  it('replaces the retained deposit on a successive quote read, including no deposit', async () => {
+  it('replaces the authorized sentence on a new quote read and clears it without a deposit', async () => {
     const ctx = context(quoted());
     const tools = configFor('quoted').tools;
     const read = ctx.ports.readQuote!;
     await runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
+    ctx.ports.readQuote = async (ref) => ({ ...(await read(ref))!, depositPence: 10000 });
+    const result = await runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
+    expect(result.result).toMatchObject({
+      paymentSentence: 'Your quote total is £265.00, with a deposit of £100.00 and a balance of £165.00.',
+    });
+    expect((await send(ctx, canonical)).refused).toMatch(/no price/);
     ctx.ports.readQuote = async (ref) => ({ ...(await read(ref))!, depositPence: null });
-    await runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
-    expect((await send(ctx, 'The deposit is £128.50.')).refused).toMatch(/deposit figure must match/);
+    expect((await runLeadTool('read_quote', { quote_ref: null }, tools, ctx)).result).toMatchObject({
+      paymentSentence: null,
+    });
+    expect((await send(ctx, canonical)).refused).toMatch(/no price/);
   });
 
-  it('passes the deposit figure read from the case’s own quote on this turn, and no other', async () => {
+  it('clears the authorized sentence when the next quote read fails', async () => {
     const ctx = context(quoted());
     const tools = configFor('quoted').tools;
-    // Before the quote is read the figure is nobody's.
-    expect((await send(ctx, 'The deposit is £128.50.')).refused).toMatch(/no price/);
-    expect((await runLeadTool('read_quote', { quote_ref: null }, tools, ctx)).refused).toBeUndefined();
-    const said =
-      'The deposit is £128.50, and you pay it on the link when you pick your day: https://quotes.invalid/q1';
-    expect((await send(ctx, said)).refused).toBeUndefined();
-    expect(ctx.state.reply?.text).toBe(said);
-    // The quote gives the figure, never the terms around it.
-    const terms = context(quoted());
-    await runLeadTool('read_quote', { quote_ref: null }, tools, terms);
-    expect((await send(terms, 'The deposit is £128.50, and it is fully refundable.')).refused).toMatch(
-      /payment terms/,
-    );
-    expect((await send(terms, 'The deposit is £100.00.')).refused).toMatch(/no price/);
+    await runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
+    ctx.ports.readQuote = async () => null;
+    await runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
+    expect((await send(ctx, canonical)).refused).toMatch(/no price/);
   });
 
-  it.each([
-    'Not just yet. Once your quote comes through, you choose your day on the link and pay the deposit, and that books it in 🙂',
-    'Nearly there 🙂 Pick your day on the quote link and pay the deposit, and that books it in.',
-    "We don't want to tell you wrong on that one, sorry.",
-    "We don't have the detail to hand on what happens to the deposit if you change your mind after accepting, sorry.",
-  ])('passes the booking step and the honest unknown: %s', async (text) => {
-    expect((await send(context(scoping()), text)).refused).toBeUndefined();
+  it('allows figure-free approved payment wording, but checks added claims', async () => {
+    const ctx = context(quoted());
+    await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
+    expect((await send(ctx, `${canonical} The deposit is refundable.`)).refused).toMatch(/payment terms/);
   });
 });
 
