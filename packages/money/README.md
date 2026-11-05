@@ -334,7 +334,9 @@ invoice collection and its stricter opt-out rules are owned by
 - A customer date change confirmed inside 24 elapsed hours of the
   [booked UK slot start](../scheduling/README.md#working-days-and-capacity) adds £15
   (VAT inclusive) to the existing invoice through `addLateDateChangeFee`, once per confirmed change.
-  Exactly 24 hours ahead is free (rulings 136, 230, 252; `date-change`). The fee is a `fee` line,
+  Exactly 24 hours ahead is free (rulings 136, 230, 252; `date-change`). While a desk-requested
+  move to another day is open, confirmation is free regardless of the time remaining
+  (`apps/api/src/job-move.test.ts`). The fee is a `fee` line,
   so it never increases the handyman's labour or materials. A later accepted extra-work quote keeps
   it. A paid invoice reopens for the fee; the existing balance-payment path collects it. Holding a
   proposed date charges nothing and leaves the original booking in place.

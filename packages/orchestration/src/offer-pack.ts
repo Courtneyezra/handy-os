@@ -46,7 +46,7 @@ export interface OfferPack {
   }>;
   /** Days his diary could take it, best first, each with why in route terms. */
   suggestedDays: Array<{ day: string; grouped: boolean; reason: string }>;
-  /** The day the customer has already booked, when the job is being moved to him. Null for any other offer. */
+  /** The days the customer has already booked, when the job is being moved to him. Null for any other offer. */
   booked: { days: string[]; slot: 'am' | 'pm' | 'full_day' } | null;
 }
 

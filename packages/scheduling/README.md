@@ -35,9 +35,9 @@ the [money guide](../money/README.md#the-balance-invoice) owns the fee and its i
 
 A move the desk asked for is kept on the booking (`move_kind`, `move_reason`, when and by whom) until
 it ends, and the booking itself stands unchanged meanwhile (`src/bookings.ts` `requestBookingMove`,
-`closeBookingMove`). While a move to another day is open the customer's picker charges no fee,
-whatever the clock says, because the business asked for it; confirming the new day ends the move
-(`booking.move_closed`, fee nothing). While a move to another handyman is open the picker is closed:
+`closeBookingMove`). Confirming a new day ends the move
+(`booking.move_closed`); the [money guide](../money/README.md#the-balance-invoice) owns the fee exemption.
+While a move to another handyman is open the picker is closed:
 its days would be read from a diary that is no longer the job's. `transferBooking` passes a confirmed
 booking to another handyman on the same days and the same part of the day, only when the resolver
 says his diary can take it there (`bookingFits`), passes the job's tasks to him with it, and gives up
