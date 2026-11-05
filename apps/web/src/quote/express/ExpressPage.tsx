@@ -426,7 +426,7 @@ export function ExpressPage({
               >
                 <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl overflow-hidden shadow-2xl">
                   <div className="p-6 text-center" role="region" aria-label="Your price">
-                    <PresentationLead view={view} quote={quote} />
+                    <PresentationLead view={view} quote={quote} tiers={tiers} />
                     <div className="text-slate-400 text-sm mb-1">
                       {view.customerFirstName ? `${view.customerFirstName}, your quote` : 'Your quote'}
                     </div>
@@ -443,7 +443,7 @@ export function ExpressPage({
                         </span>
                       )}
                     </div>
-                    <PriceAdjustments quote={quote} />
+                    {!state.pricing && <PriceAdjustments quote={quote} />}
                     <p className="text-[11px] text-slate-400 mt-1">
                       {quote.vatPence > 0 ? 'Includes VAT' : 'No VAT to add'}
                     </p>

@@ -84,6 +84,25 @@ export interface ExpressChoice {
   refresh: () => void;
 }
 
+type ExpressPrices = Pick<
+  ExpressChoice,
+  'due' | 'depositPrice' | 'fullPrice' | 'tiers' | 'calendar' | 'rows' | 'optionPrices' | 'savingPence'
+>;
+
+function selectExpressPrices(current: ExpressPrices, pending: boolean): ExpressPrices {
+  if (!pending) return current;
+  return {
+    due: null,
+    depositPrice: null,
+    fullPrice: null,
+    tiers: [],
+    calendar: current.calendar.map((day) => ({ ...day, pricePence: null })),
+    rows: [],
+    optionPrices: undefined,
+    savingPence: 0,
+  };
+}
+
 export interface ExpressChoiceOptions {
   view: QuotePageView;
   quote: Quote;
@@ -283,7 +302,7 @@ export function useExpressChoice({
   const rows = priceRows(parts, choice);
   const extras: ChoiceExtras = { paymentOption, declined, gift: activeGift, options };
 
-  const pricing = settling || (banded && dayPrice.isPending);
+  const pricing = settling || (repriced && choicePrice.isFetching) || (banded && dayPrice.isFetching);
   const failed = (repriced && choicePrice.isError) || (banded && dayPrice.isError);
   const blocker: ExpressChoice['blocker'] =
     choice.kind === 'none'
@@ -308,26 +327,33 @@ export function useExpressChoice({
     if (banded) void refetchDay();
   }, [repriced, banded, client.price, refetchChoice, refetchDay]);
 
+  const prices = selectExpressPrices(
+    {
+      due,
+      depositPrice,
+      fullPrice,
+      tiers,
+      calendar: useMemo(() => calendarDays(tiers, dates), [tiers, dates]),
+      rows,
+      optionPrices,
+      savingPence: discountPence,
+    },
+    pricing || failed,
+  );
+
   return {
+    ...prices,
     choice,
     choose,
     paymentOption,
     setPaymentOption,
-    fullPrice,
-    depositPrice,
-    due,
-    tiers,
-    calendar: useMemo(() => calendarDays(tiers, dates), [tiers, dates]),
-    rows,
     parts,
     extras,
-    savingPence: discountPence,
     earlyStart,
     setEarlyStart,
     activeGift,
     giftPaused,
     adding,
-    optionPrices,
     pricing,
     priceFailed: failed && !giftRefused && !optionRefused ? (refusedCode ?? 'error') : null,
     ready,

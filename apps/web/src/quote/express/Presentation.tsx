@@ -11,7 +11,7 @@ import type { QuotePageView } from '@handy-os/contracts';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { pounds } from '../format';
-import { longDay, tierNamed, type Quote } from './choice';
+import { longDay, tierNamed, type Quote, type Tier } from './choice';
 
 type Concern = Quote['presentation']['concernAnswers'][number];
 
@@ -37,11 +37,19 @@ function factsOf(view: QuotePageView, quote: Quote): Facts {
 }
 
 /** What leads the price card, above the price. Nothing for the standard order. */
-export function PresentationLead({ view, quote }: { view: QuotePageView; quote: Quote }) {
+export function PresentationLead({
+  view,
+  quote,
+  tiers,
+}: {
+  view: QuotePageView;
+  quote: Quote;
+  tiers: readonly Tier[];
+}) {
   const facts = factsOf(view, quote);
   const who = view.handymanName ?? 'we';
-  const flex = tierNamed(quote.dateTiers, 'flex');
-  const priority = tierNamed(quote.dateTiers, 'priority');
+  const flex = tierNamed(tiers, 'flex');
+  const priority = tierNamed(tiers, 'priority');
   const lead: { title: string; points: string[] } | null =
     quote.presentation.leadWith === 'timing'
       ? {

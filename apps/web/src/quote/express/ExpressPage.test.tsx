@@ -906,6 +906,70 @@ async function journey(page: View) {
 }
 
 describe('pricing is identical across every presentation variation (section 4)', () => {
+  it('selects current server prices for every choice surface and hides them while repricing', async () => {
+    const page = expressView({ welcomeGift: undefined }, { presentation: PRESETS.urgent! });
+    const api = fakeApi(page);
+    const price = api.client.price!;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.client.price = async (request) => {
+      if (request.options?.length) await pending;
+      return price(request);
+    };
+    const wallet = fakeWallet('apple');
+    const { user } = show(page, { api, wallet });
+    await ready();
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    expect(screen.getByText('Days Alex is nearby: from £180')).toBeInTheDocument();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    expect(total()).toBe('…');
+    expect(screen.queryByText('Days Alex is nearby: from £180')).toBeNull();
+    expect(screen.queryByText('Need it sooner? Priority, £237')).toBeNull();
+    expect(calDay(/Wed 14 Oct, Alex is nearby/)).not.toHaveAccessibleName(/£/);
+    expect(screen.queryByRole('radio', { name: /£/ })).toBeNull();
+    let blocked: unknown;
+    act(() => {
+      blocked = wallet.handlers!.onClick('apple');
+    });
+    expect(blocked).toBeNull();
+    await act(async () => {
+      release();
+      await pending;
+    });
+    const answer = priceOf(page, { tier: 'flex', options: ['photo_report'] });
+    await waitFor(() => expect(total()).toBe(pounds(answer.totalPence)));
+    const flex = answer.dateTiers!.find((tier) => tier.tier === 'flex')!;
+    const priority = answer.dateTiers!.find((tier) => tier.tier === 'priority')!;
+    const relax = answer.dateTiers!.find((tier) => tier.tier === 'relax')!;
+    expect(screen.getByText(`Days Alex is nearby: from ${pounds(flex.totalPence)}`)).toBeInTheDocument();
+    expect(screen.getByText(`Need it sooner? Priority, ${pounds(priority.totalPence)}`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Priority/ })).toHaveTextContent(pounds(priority.totalPence));
+    expect(screen.getByRole('button', { name: /Let us pick/ })).toHaveTextContent(pounds(relax.totalPence));
+    expect(calDay(/Wed 14 Oct, Alex is nearby/)).toHaveAccessibleName(new RegExp(pounds(flex.totalPence)));
+    expect(today()).toBe(pounds(answer.deposit.duePence));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
+    act(() => {
+      sheet = wallet.handlers!.onClick('apple');
+    });
+    const option = answer.serviceOptions!.find((option) => option.option === 'photo_report')!;
+    expect(sheet!.lineItems).toEqual([
+      { name: '3 jobs, standard price', amount: 19900 },
+      { name: 'Photo report', amount: option.pricePence },
+      { name: 'Flexible day saving', amount: -answer.discountPence },
+      { name: 'Due after the job', amount: -answer.deposit.balancePence },
+    ]);
+    await user.click(within(bar()).getByRole('button', { name: /Card and more options/ }));
+    const receipt = within(screen.getByRole('dialog', { name: 'Review and pay' })).getByRole('region', {
+      name: 'Your price',
+    });
+    expect(receipt).toHaveTextContent(`Photo report${pounds(option.pricePence)}`);
+    expect(receipt).toHaveTextContent(`Total${pounds(answer.totalPence)}`);
+  });
+
   const proof = {
     proof: { invoice_records: 'An invoice for every job.', vetting: 'Every handyman is ID-checked.' },
   };

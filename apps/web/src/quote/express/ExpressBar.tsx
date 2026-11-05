@@ -310,7 +310,7 @@ function Panel({
               return (
                 <li key={offer.option}>
                   <span className="ex-addon-name">
-                    {offer.label} <b>· {optionPriceWords(offer, price)}</b>
+                    {offer.label} <b>· {state.pricing ? '…' : optionPriceWords(offer, price)}</b>
                   </span>
                   <button
                     type="button"
