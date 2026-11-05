@@ -534,7 +534,6 @@ and is counted ("1 of 2"). It does not appear beside the first.
   outside the limits. The [quoting guide](packages/quoting/README.md#the-handymans-envelope) owns
   the current envelope. The [settled pay and materials decision](#handyman-pay-and-materials) applies here too.
 
-
 #### S5-C — Materials
 
 [Prototype](docs/design/v1-screens.html#S5C).
