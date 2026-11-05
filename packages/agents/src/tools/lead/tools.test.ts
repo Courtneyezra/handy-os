@@ -3660,6 +3660,48 @@ describe('payment terms stand only on the approved entry or the case’s own quo
     expect((await send(ctx, 'The tap line is £145.00.')).refused).toMatch(/no price/);
   });
 
+  it.each([
+    ['The kitchen tap line is £145.00.', true],
+    ['The kitchen tap line is £120.00.', false],
+    ['The bathroom tap line is £120.00.', true],
+    ['The bathroom tap line is £145.00.', false],
+    ['The tap line is £145.00.', true],
+    ['The tap line is £120.00.', true],
+    ['The line is £145.00.', true],
+    ['The line is £265.00.', false],
+  ])('uses the strongest line-label match before comparing the price: %s', async (text, allowed) => {
+    for (const reverse of [false, true]) {
+      const ctx = context(quoted());
+      const read = ctx.ports.readQuote!;
+      ctx.ports.readQuote = async (ref) => {
+        const lines = [
+          {
+            id: 'kitchen',
+            label: 'Replace kitchen tap',
+            pence: 14500,
+            status: 'approved_by_handyman' as const,
+          },
+          {
+            id: 'bathroom',
+            label: 'Replace bathroom tap',
+            pence: 12000,
+            status: 'approved_by_handyman' as const,
+          },
+        ];
+        return { ...(await read(ref))!, lines: reverse ? lines.reverse() : lines };
+      };
+      await runLeadTool('read_quote', { quote_ref: null }, configFor('quoted').tools, ctx);
+      const result = await send(ctx, text);
+      if (allowed) {
+        expect(result.refused).toBeUndefined();
+        expect(ctx.state.reply?.text).toBe(text);
+      } else {
+        expect(result.refused).toMatch(/no price/);
+        expect(ctx.state.reply).toBeNull();
+      }
+    }
+  });
+
   const canonical = 'Your quote total is £265.00, with a deposit of £128.50 and a balance of £136.50.';
 
   it('returns and authorizes one deterministic payment sentence from the quote', async () => {

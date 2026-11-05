@@ -1382,14 +1382,17 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         const figures = figuresIn(clause);
         if (figures.length !== 1) return [];
         const named = contentWords(clause.replace(new RegExp(RE_FIGURE.source, 'gi'), ''));
-        const lines = (ctx.state.quoteLines ?? []).filter((line) =>
-          [...contentWords(line.label)].some(
-            (word) =>
-              !['replace', 'supply', 'fit', 'install', 'line', 'part', 'item'].includes(word) &&
-              named.has(word),
-          ),
-        );
-        return lines.length === 1 && lines[0]!.pence === figures[0] ? [clause] : [];
+        const lines = (ctx.state.quoteLines ?? [])
+          .map((line) => ({
+            line,
+            score: [...contentWords(line.label)].filter((word) => named.has(word)).length,
+          }))
+          .sort((a, b) => b.score - a.score);
+        const candidates =
+          lines[0] && lines[0].score > (lines[1]?.score ?? 0)
+            ? [lines[0].line]
+            : lines.map(({ line }) => line);
+        return candidates.some((line) => line.pence === figures[0]) ? [clause] : [];
       }),
     );
     const amountCheck = lineAmounts.reduce((rest, clause) => rest.replace(clause, ''), checked);
