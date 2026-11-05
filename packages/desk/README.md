@@ -333,7 +333,11 @@ communication and concern evidence; unknown remains unknown. Commercial referenc
 verification, and are excluded from the presentation writer. Staff suggestions have no effect until
 customer agreement, and suggestion-only entries cannot erase disputed staff authority. Extraction
 carries asserted or negated polarity; source-quote grounding and bounded nearby-negation checks leave
-ambiguous facts supported and flagged for Ben. Only confirmed customer preference facts supersede
+ambiguous facts supported and noted for Ben. The note is a notice on the picture
+(`CustomerPicture.notices`), kept once per statement however often the thread is read again, shown
+in Ben's context panel and the conversation's "Why the desk chose this", and dropped once its turn
+no longer says those words. It raises no queue card and is no hand-off
+(`pictureChangeNeedsCard`). Only confirmed customer preference facts supersede
 staff presentation preferences, and only confirmed facts can move money. Factual conflicts retain
 the staff value as disputed and raise a desk notice. Lazy upgrade preserves
 explicit legacy staff property facts and their original temporal boundary, never weighted readings.
