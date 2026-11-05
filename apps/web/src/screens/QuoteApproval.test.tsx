@@ -37,7 +37,11 @@ describe('checking a quote', () => {
     const answers = {
       ...ME,
       ...answer('handymanQuote', quote, { jobId: JOB }),
-      ...answer('handymanQuotePreview', { payPence: 5000, needsBen: false }, { jobId: JOB }),
+      ...answer(
+        'handymanQuotePreview',
+        { payPence: 5000, needsBen: false, welcomeGift: false },
+        { jobId: JOB },
+      ),
     };
     const first = renderApp({ at: `/jobs/${JOB}/quote`, answers });
     await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
@@ -102,7 +106,11 @@ describe('checking a quote', () => {
     const answers = {
       ...ME,
       ...answer('handymanQuote', quote, { jobId: JOB }),
-      ...answer('handymanQuotePreview', { payPence: 5000, needsBen: false }, { jobId: JOB }),
+      ...answer(
+        'handymanQuotePreview',
+        { payPence: 5000, needsBen: false, welcomeGift: false },
+        { jobId: JOB },
+      ),
       [`POST /v1/jobs/${JOB}/quote`]: refusal(500, 'internal'),
     };
     const { calls } = renderApp({ at: `/jobs/${JOB}/quote`, answers });
@@ -173,7 +181,11 @@ describe('checking a quote', () => {
     const answers = {
       ...ME,
       ...answer('handymanQuote', quote, { jobId: JOB }),
-      ...answer('handymanQuotePreview', { payPence: 5000, needsBen: false }, { jobId: JOB }),
+      ...answer(
+        'handymanQuotePreview',
+        { payPence: 5000, needsBen: false, welcomeGift: false },
+        { jobId: JOB },
+      ),
       ...answer('handymanQuoteDecision', { status: 'approved', payPence: 5000, sent: true }, { jobId: JOB }),
     };
     renderApp({ at: `/jobs/${JOB}/quote`, answers });
@@ -223,7 +235,11 @@ describe('checking a quote', () => {
       answers: {
         ...ME,
         ...answer('handymanQuote', { ...quote, lines: [...quote.lines, other] }, { jobId: JOB }),
-        ...answer('handymanQuotePreview', { payPence: 5000, needsBen: false }, { jobId: JOB }),
+        ...answer(
+          'handymanQuotePreview',
+          { payPence: 5000, needsBen: false, welcomeGift: false },
+          { jobId: JOB },
+        ),
         ...answer(
           'handymanQuoteDecision',
           { status: 'approved', payPence: 5000, sent: true },
@@ -291,7 +307,11 @@ describe('checking a quote', () => {
       answers: {
         ...ME,
         ...answer('handymanQuote', quote, { jobId: JOB }),
-        ...answer('handymanQuotePreview', { payPence: 8000, needsBen: false }, { jobId: JOB }),
+        ...answer(
+          'handymanQuotePreview',
+          { payPence: 8000, needsBen: false, welcomeGift: false },
+          { jobId: JOB },
+        ),
         ...answer(
           'handymanQuoteDecision',
           { status: 'approved', payPence: 8000, sent: true },
@@ -340,7 +360,11 @@ describe('checking a quote', () => {
       answers: {
         ...ME,
         ...answer('handymanQuote', quote, { jobId: JOB }),
-        ...answer('handymanQuotePreview', { payPence: 8000, needsBen: false }, { jobId: JOB }),
+        ...answer(
+          'handymanQuotePreview',
+          { payPence: 8000, needsBen: false, welcomeGift: false },
+          { jobId: JOB },
+        ),
       },
     });
     const more = await screen.findByRole('button', { name: 'More time' });
@@ -370,7 +394,11 @@ describe('checking a quote', () => {
       answers: {
         ...ME,
         ...answer('handymanQuote', quote, { jobId: JOB }),
-        ...answer('handymanQuotePreview', { payPence: 8500, needsBen: true }, { jobId: JOB }),
+        ...answer(
+          'handymanQuotePreview',
+          { payPence: 8500, needsBen: true, welcomeGift: false },
+          { jobId: JOB },
+        ),
         ...answer('handymanQuoteDecision', { status: 'held', payPence: 8500, sent: false }, { jobId: JOB }),
       },
     });
@@ -404,7 +432,11 @@ describe('checking a quote', () => {
       answers: {
         ...ME,
         ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }),
-        ...answer('handymanQuotePreview', { payPence: 7000, needsBen: false }, { jobId: JOB }),
+        ...answer(
+          'handymanQuotePreview',
+          { payPence: 7000, needsBen: false, welcomeGift: false },
+          { jobId: JOB },
+        ),
       },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Less time' }));
@@ -509,6 +541,30 @@ describe('checking a quote', () => {
     expect(within(ready).getByText('Not on offer with this quote.')).toBeInTheDocument();
   });
 
+  it.each([true, false])('uses the edited gift state instead of the original %s state', async (original) => {
+    const quote = { ...handymanQuote(JOB), welcomeGift: original };
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer('handymanQuote', quote, { jobId: JOB }),
+        ...answer(
+          'handymanQuotePreview',
+          { payPence: 8000, needsBen: false, welcomeGift: !original },
+          { jobId: JOB },
+        ),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
+    await review();
+    expect(await screen.findByText(original ? 'Welcome gift off' : 'Welcome gift on')).toBeInTheDocument();
+    expect(screen.queryByText(original ? 'Welcome gift on' : 'Welcome gift off')).not.toBeInTheDocument();
+    await linePage();
+    await userEvent.click(screen.getByRole('button', { name: 'Less time' }));
+    await review();
+    expect(screen.getByText(original ? 'Welcome gift on' : 'Welcome gift off')).toBeInTheDocument();
+  });
+
   it('adds from the price list and a receipt with what he paid, and goes back to his work', async () => {
     const quote = handymanQuote(JOB);
     const { path, calls } = renderApp({
@@ -517,7 +573,11 @@ describe('checking a quote', () => {
         ...ME,
         ...answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] }),
         ...answer('handymanQuote', quote, { jobId: JOB }),
-        ...answer('handymanQuotePreview', { payPence: 7950, needsBen: false }, { jobId: JOB }),
+        ...answer(
+          'handymanQuotePreview',
+          { payPence: 7950, needsBen: false, welcomeGift: false },
+          { jobId: JOB },
+        ),
         ...answer(
           'handymanQuoteDecision',
           { status: 'approved', payPence: 7950, sent: true },
@@ -622,7 +682,11 @@ describe('checking a quote', () => {
       answers: {
         ...ME,
         ...answer('handymanQuote', quote, { jobId: JOB }),
-        ...answer('handymanQuotePreview', { payPence: 9000, needsBen: false }, { jobId: JOB }),
+        ...answer(
+          'handymanQuotePreview',
+          { payPence: 9000, needsBen: false, welcomeGift: false },
+          { jobId: JOB },
+        ),
       },
     });
     await screen.findByRole('button', { name: 'More time' });

@@ -2779,7 +2779,7 @@ describe('the handyman’s pay preview', () => {
     const { jobId, versionId } = await freshDraft();
     const quote = await read('handymanQuote', { as: 'handyman', jobId });
     const preview = await command('handymanQuotePreview', { versionId }, { as: 'handyman', jobId });
-    expect(preview).toEqual({ payPence: quote.payPence, needsBen: false });
+    expect(preview).toEqual({ payPence: quote.payPence, needsBen: false, welcomeGift: quote.welcomeGift });
     const decided = await command('handymanQuoteDecision', { versionId }, { as: 'handyman', jobId });
     expect(decided.payPence).toBe(preview.payPence);
   });

@@ -1019,7 +1019,7 @@ describe('a preview of his edit', () => {
       edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
     });
     expect(await written()).toEqual(before);
-    expect(asIs).toEqual({ status: 'approved', payPence: await payOfVersion(versionId) });
+    expect(asIs).toEqual({ status: 'approved', payPence: await payOfVersion(versionId), welcomeGift: false });
     expect(oneStep.status).toBe('approved');
     expect(oneStep.payPence).toBeGreaterThan(asIs.payPence);
     expect(twoSteps.status).toBe('held');

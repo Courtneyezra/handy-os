@@ -53,6 +53,7 @@ import { addValidatedCompletion, addCompletionPhoto, TEST } from '@handy-os/mone
 import { proposeExtraWork, reportProgress, setContractorProfile } from '@handy-os/orchestration';
 import {
   approveOrEditQuote,
+  previewQuoteEdit,
   newQuoteLinkToken,
   reissueQuote,
   reviewQuoteScope,
@@ -2385,6 +2386,25 @@ describe('the welcome gift', () => {
       ],
       minQuotePence: 20_000,
     });
+  });
+
+  it.each([75, 105])('previews gift eligibility for an edit to %i minutes', async (minutes) => {
+    const { versionId, handyman, token } = await newcomer();
+    const original = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, versionId)))!;
+    const minQuotePence = original.totalPence + (minutes > 90 ? 1 : 0);
+    await giftSetting({ minQuotePence });
+    try {
+      expect(Boolean((await page(token)).welcomeGift)).toBe(minutes < 90);
+      const input = { versionId, byPartyId: handyman, edit: { lines: [{ lineKey: 'line_2', minutes }] } };
+      const preview = await previewQuoteEdit(t.db, seeded.first, input);
+      expect(preview.welcomeGift).toBe(minutes > 90);
+      expect(preview).not.toHaveProperty('totalPence');
+      expect(preview).not.toHaveProperty('options');
+      await approveOrEditQuote(t.db, seeded.first, input, now);
+      expect(Boolean((await page(token)).welcomeGift)).toBe(preview.welcomeGift);
+    } finally {
+      await giftSetting({});
+    }
   });
 
   it('can offer a quoted category when the business allows it', async () => {

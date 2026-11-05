@@ -935,7 +935,11 @@ export function createApp(options: AppOptions): Hono<Env> {
       const edit = await standingEdit(principal, jobId, await c.req.json().catch(() => null));
       const preview = await previewQuoteEdit(auth.db, principal, edit);
       return c.json(
-        quotePreview.response.parse({ payPence: preview.payPence, needsBen: preview.status === 'held' }),
+        quotePreview.response.parse({
+          payPence: preview.payPence,
+          needsBen: preview.status === 'held',
+          welcomeGift: preview.welcomeGift,
+        }),
       );
     } catch (error) {
       const refused = refusalOf(error);

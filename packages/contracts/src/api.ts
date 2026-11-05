@@ -2615,6 +2615,7 @@ export const HandymanQuoteVisitResult = z.object({ status: z.literal('with_ben')
  * `needsBen` is whether deciding it now would be held for Ben. Never the customer's price.
  */
 export const HandymanQuotePreview = z.object({
+  welcomeGift: z.boolean(),
   payPence: z.number().int().nonnegative(),
   needsBen: z.boolean(),
 });

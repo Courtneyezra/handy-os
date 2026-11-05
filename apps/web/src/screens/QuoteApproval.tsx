@@ -916,9 +916,12 @@ function PersistedQuoteCheck({
   const [page, setPage] = useState(saved?.page ?? 0);
   const track = useRef<HTMLDivElement>(null);
   const [drafts, setDrafts] = useState<DraftLine[]>(() => saved?.drafts ?? view.lines.map(toDraft));
-  const [previewed, setPreviewed] = useState<{ payPence: number; needsBen: boolean; forBody: string } | null>(
-    null,
-  );
+  const [previewed, setPreviewed] = useState<{
+    payPence: number;
+    needsBen: boolean;
+    welcomeGift: boolean;
+    forBody: string;
+  } | null>(null);
   const [updating, setUpdating] = useState(false);
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(() => new Set());
   if (view.editable !== forEditable || (view.versionId !== forVersion && !decide.isPending && !decide.data)) {
@@ -998,6 +1001,7 @@ function PersistedQuoteCheck({
   const benLines = drafts.filter(isForBen).length;
   const firstName = me.data?.displayName.trim().split(/\s+/)[0];
   const who = customerName ?? 'the customer';
+  const welcomeGift = changed ? currentPreview?.welcomeGift : view.welcomeGift;
   const pay = decide.data?.payPence ?? (changed ? currentPreview?.payPence : view.payPence);
   const photos = (sheet.data?.photos ?? []).flatMap((photo, index) =>
     photo.url && (photo.kind === 'customer_photo' || photo.kind === 'customer_video')
@@ -1333,7 +1337,7 @@ function PersistedQuoteCheck({
                     : 'Only you see your pay.'}
               </p>
             </header>
-            {(view.customerVersion || view.welcomeGift !== undefined) && (
+            {(view.customerVersion || changed || welcomeGift !== undefined) && (
               <dl className="hq-ready-facts">
                 {view.customerVersion && (
                   <div>
@@ -1344,15 +1348,25 @@ function PersistedQuoteCheck({
                     </dd>
                   </div>
                 )}
-                {view.welcomeGift !== undefined && (
-                  <div className={view.welcomeGift ? 'on' : undefined}>
+                {(changed || welcomeGift !== undefined) && (
+                  <div className={welcomeGift ? 'on' : undefined}>
                     <dt>Welcome gift</dt>
                     <dd>
-                      <b>{view.welcomeGift ? 'Welcome gift on' : 'Welcome gift off'}</b>
+                      <b>
+                        {welcomeGift == null
+                          ? updating
+                            ? 'Updating welcome gift'
+                            : 'Welcome gift unavailable'
+                          : welcomeGift
+                            ? 'Welcome gift on'
+                            : 'Welcome gift off'}
+                      </b>
                       <span>
-                        {view.welcomeGift
-                          ? 'A small free job they can add. Handy pays you for it.'
-                          : 'Not on offer with this quote.'}
+                        {welcomeGift == null
+                          ? 'The current quote preview is needed.'
+                          : welcomeGift
+                            ? 'A small free job they can add. Handy pays you for it.'
+                            : 'Not on offer with this quote.'}
                       </span>
                     </dd>
                   </div>
