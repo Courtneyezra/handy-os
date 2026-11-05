@@ -751,6 +751,27 @@ describe('a detail the quote assumes', () => {
     ).toBe(false);
   });
 
+  it('keeps another job’s wall question open on a list', () => {
+    const brief = {
+      ...poles(),
+      category: 'odd_jobs',
+      fields: {
+        job_type: { value: 'mount TV; fit curtain pole', confidence: 0.95 },
+      },
+    };
+    for (const field of [jobFieldKey('wall_type', 'mount TV'), 'assumptions', 'wall_type']) {
+      const question = { id: 'tv', question: 'Is the TV wall plasterboard?', impact: 'high', field };
+      expect(questionAbout(question, assumedFields(rules, brief))).toBe(false);
+      expect(reopenGate(rules, brief, [question], { revision: 3 }).reopened).toHaveLength(1);
+    }
+    expect(
+      questionAbout(
+        { question: 'Is the curtain pole wall brick?', field: 'assumptions' },
+        assumedFields(rules, brief),
+      ),
+    ).toBe(true);
+  });
+
   it('never reopens the gate on a quoter’s question about it, so the first draft stands', () => {
     const { brief, reopened, ignored } = reopenGate(rules, poles(), asked, { revision: 3 });
     expect(reopened).toEqual([]);

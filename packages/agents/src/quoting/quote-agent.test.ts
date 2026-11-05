@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { JOB_CATEGORIES } from '@handy-os/contracts';
-import { DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS } from '@handy-os/domain';
+import { DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS, jobFieldKey } from '@handy-os/domain';
 import { FakeModelClient } from '../models/clients';
 import {
   assumeReopeningQuestions,
@@ -211,6 +211,28 @@ describe('the quote agent', () => {
         { question: 'Is it a fire door?', impact: 'high' as const, field: 'door_type' },
       ],
     };
+    const mixedWall = {
+      ...wall,
+      key: jobFieldKey('wall_type', 'fit curtain pole'),
+      questionJobs: ['mount TV', 'fit curtain pole'],
+    };
+    const mixed = {
+      ...draft,
+      openQuestions: [
+        {
+          question: 'Is the TV wall plasterboard?',
+          impact: 'high' as const,
+          field: jobFieldKey('wall_type', 'mount TV'),
+        },
+        { question: 'Is the TV wall plasterboard?', impact: 'high' as const, field: 'assumptions' },
+        { question: 'Is the curtain pole wall brick?', impact: 'high' as const, field: 'assumptions' },
+      ],
+    };
+    expect(settleAssumedQuestions(mixed, [mixedWall]).openQuestions.map((q) => q.impact)).toEqual([
+      'high',
+      'high',
+      'medium',
+    ]);
     const settled = settleAssumedQuestions(draft, [wall]);
     // Stated once, on the line of its own kind of work, with no "Still to confirm" beside it.
     expect(settled.lines.map((l) => l.assumptions)).toEqual([

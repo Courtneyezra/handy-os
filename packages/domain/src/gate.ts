@@ -59,6 +59,7 @@ export interface GateFieldRule {
   assume?: string;
   /** The customer's words, as a case-blind pattern, that put the assumed detail in doubt, so it is asked once. */
   askWhenSaid?: string;
+  questionJobs?: readonly string[];
 }
 
 export interface GateCategoryRule {
@@ -350,7 +351,10 @@ export function assumedFields(
   rules: Pick<GateRules, 'categories'>,
   brief: Pick<GateBriefInput, 'category' | 'fields'>,
 ): GateFieldRule[] {
-  return acceptedFields(rules, brief).filter((rule) => !!rule.assume && unrecorded(brief.fields[rule.key]));
+  const jobs = listedJobs(rules, brief.category, brief.fields.job_type?.value);
+  return acceptedFields(rules, brief)
+    .filter((rule) => !!rule.assume && unrecorded(brief.fields[rule.key]))
+    .map((rule) => (jobs.length > 1 ? { ...rule, questionJobs: jobs.map((j) => j.job) } : rule));
 }
 
 /**
@@ -361,12 +365,31 @@ export function questionAbout(
   question: Pick<QuoterOpenQuestion, 'question' | 'field'>,
   fields: readonly GateFieldRule[],
 ): boolean {
-  const named = gateFieldSlug(question.field ?? '');
-  return fields.some(
-    (rule) =>
+  const raw = question.field?.trim().toLowerCase() ?? '';
+  const named = gateFieldSlug(raw);
+  return fields.some((rule) => {
+    if (raw.includes('__')) return raw === rule.key;
+    if (rule.questionJobs) {
+      const words = new Set(question.question.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+      const scores = rule.questionJobs.map((job) => ({
+        job,
+        score: (job.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+          .filter(
+            (word) =>
+              !['fit', 'a', 'the', 'on', 'in', 'up', 'put', 'install', 'mount', 'hang'].includes(word),
+          )
+          .filter((word) => words.has(word)).length,
+      }));
+      const best = Math.max(...scores.map((j) => j.score));
+      const owners = scores.filter((j) => j.score === best);
+      if (best === 0 || owners.length !== 1 || !rule.key.endsWith(jobFieldKey('', owners[0]!.job)))
+        return false;
+    }
+    return (
       (!!named && (rule.key === named || rule.key.startsWith(`${named}__`))) ||
-      (!!rule.askMatch && new RegExp(rule.askMatch, 'i').test(question.question)),
-  );
+      (!!rule.askMatch && new RegExp(rule.askMatch, 'i').test(question.question))
+    );
+  });
 }
 
 /**

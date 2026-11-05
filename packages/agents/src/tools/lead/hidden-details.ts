@@ -9,7 +9,7 @@
  */
 import { contentWords } from '@handy-os/desk';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
-import { hiddenDetails, type GateFieldRule } from '@handy-os/domain';
+import { hiddenDetails, listedJobs, type GateFieldRule } from '@handy-os/domain';
 import { jobDetailAsks } from './tools';
 import type { LeadCase } from './types';
 
@@ -34,18 +34,15 @@ export function hiddenDetailsOf(c: Pick<LeadCase, 'brief' | 'thread' | 'settledQ
   const asks = c.thread
     .filter((m) => m.from === 'agent')
     .flatMap((m) => jobDetailAsks(m.text).map((q) => ({ n: m.n, q })));
-  // A detail the quote assumes (taxonomy version 8) is a question only once the customer's own
-  // words put it in doubt: a curtain pole's wall when they mention plasterboard or a stud wall.
-  const inDoubt = (field: GateFieldRule) =>
-    !field.askWhenSaid ||
-    c.thread.some((m) => m.from !== 'agent' && new RegExp(field.askWhenSaid!, 'i').test(m.text));
-  const jobs = hiddenDetails(GATE_TAXONOMY, c.brief)
-    .map((job) => ({ ...job, fields: job.fields.filter(inDoubt) }))
-    .filter((job) => job.fields.length > 0);
-  const evidenceFor = (text: string, position: number | null, field: GateFieldRule) => {
-    const candidates = jobs.filter((j) => j.fields.some((f) => f.askMatch === field.askMatch));
+  const jobs = hiddenDetails(GATE_TAXONOMY, c.brief);
+  const listed = listedJobs(GATE_TAXONOMY, c.brief.category, c.brief.fields.job_type?.value);
+  const evidenceFor = (text: string, position: number | null, field: GateFieldRule, doubt = false) => {
+    const candidates =
+      doubt && listed.length > 1
+        ? listed
+        : jobs.filter((j) => j.fields.some((f) => f.askMatch === field.askMatch));
     return text.split(/[.;!?]|\bbut\b/i).some((part) => {
-      if (!about(field, part)) return false;
+      if (doubt ? !new RegExp(field.askWhenSaid!, 'i').test(part) : !about(field, part)) return false;
       if (candidates.length === 1) return true;
       const words = contentWords(part);
       const scores = candidates.map((j) => ({
@@ -60,7 +57,12 @@ export function hiddenDetailsOf(c: Pick<LeadCase, 'brief' | 'thread' | 'settledQ
       );
     });
   };
-  return jobs.flatMap(({ job, position, fields }) => {
+  return jobs.flatMap(({ job, position, fields: allFields }) => {
+    const fields = allFields.filter(
+      (field) =>
+        !field.askWhenSaid ||
+        c.thread.some((m) => m.from !== 'agent' && evidenceFor(m.text, position, field, true)),
+    );
     const askedIn = asks.find(({ q }) => fields.some((f) => evidenceFor(q, position, f)))?.n ?? null;
     return fields.map((field) => ({
       field,

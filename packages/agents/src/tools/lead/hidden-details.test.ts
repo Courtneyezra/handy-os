@@ -113,6 +113,24 @@ describe('the hidden price detail', () => {
     expect(hiddenDetailsOf(ours)).toEqual([]);
   });
 
+  it('attributes wall doubts to the pole job on a list', () => {
+    const c = leadCase({
+      thread: thread(['customer', 'The wardrobe sits beside a stud partition.']),
+      brief: {
+        category: 'odd_jobs',
+        fields: {
+          job_type: { value: 'assemble wardrobe; fit curtain pole', confidence: 0.95, evidence: 1 },
+        },
+        questions: [],
+      },
+    });
+    expect(hiddenDetailsOpen(c).some((d) => d.position === 2)).toBe(false);
+    c.thread = thread(['customer', 'The curtain pole is on a stud partition.']);
+    expect(hiddenDetailsOpen(c).some((d) => d.position === 2)).toBe(true);
+    c.thread = thread(['customer', 'It is plasterboard.']);
+    expect(hiddenDetailsOpen(c).some((d) => d.position === 2)).toBe(false);
+  });
+
   it.each(['agent', 'customer', 'call', 'ben'] as const)(
     'keeps same-type jobs separate for %s evidence',
     (from) => {
