@@ -1366,10 +1366,15 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       .filter(Boolean)
       .sort((a, b) => b.length - a.length);
     const approvedPaymentSentence = ctx.state.quotePaymentSentence;
-    const unapproved = withoutApprovedSentences(text.replace(/\s+/g, ' '), [
-      ...approvedWords,
-      ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
-    ]);
+    const unapproved = text
+      .split(/\n\s*\n/)
+      .map((bubble) =>
+        withoutApprovedSentences(bubble.replace(/\s+/g, ' '), [
+          ...approvedWords,
+          ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
+        ]),
+      )
+      .join(' ');
     const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
     const lineAmounts = sentencesOf(checked).flatMap((sentence) =>
       sentence.split(/[,;](?!\d)|\b(?:and|with|but)\b/i).flatMap((clause) => {

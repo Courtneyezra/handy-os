@@ -3521,6 +3521,7 @@ describe('payment terms stand only on the approved entry or the case’s own quo
     ['a sentence to a bubble', `${FIRST} [kb:payment]\n\n${SECOND} [kb:payment]`],
     ['a sentence after other words', `Morning! ${FIRST} [kb:payment]\n\nWhat needs repairing in the shop?`],
     ['a sentence after a greeting’s emoji', `Morning 👋 ${FIRST} [kb:payment]`],
+    ['a bubble after unpunctuated text', `Morning\n\n${FIRST} [kb:payment]`],
   ])('passes the approved payment entry, cited: %s', async (_name, text) => {
     const ctx = context(scoping());
     expect((await send(ctx, text)).refused).toBeUndefined();
