@@ -454,17 +454,15 @@ below names the test or journey that proves it.
     job", "won't cost much", "won't break the bank"), ruling 277. "One hundred percent", "a couple
     of shelves", "a grand job", a size ("it's not a big job") and the haggling line ("the Flex and
     Relax dates on your quote come in cheaper") pass;
-  - a payment term with nothing approved behind it (`paymentTermsIn`). Figure-free payment
-    knowledge is sent only as a complete sentence of a cited approved entry, verbatim. Quote
-    amounts are sent only as `read_quote`'s exact `paymentSentence`: the total, deposit and balance
-    rendered from the quote returned on this turn. A subsequent read replaces that sentence;
-    a missing deposit or failed read leaves none authorized. Free-form amounts, deposit, balance
-    and split sentences are refused, including correct figures rearranged into another sentence.
-    The agent may send the quote link without amounts. There is no free-text deposit-role parser.
-    The escalation placeholder guard remains in force. Proved by
-    [`tools.test.ts`](src/tools/lead/tools.test.ts). The sweep's s024 (5 Nov 2026) is replayed in
-    [`s024-refusal-storm.test.ts`](src/turn/s024-refusal-storm.test.ts): its deposit sentence was
-    the figure-free approved payment entry's own and still goes.
+  - a payment term with nothing approved behind it (`paymentTermsIn`). Whole sentences of cited
+    approved entries may be sent verbatim, including their figures. Otherwise total, deposit,
+    balance and split figures are sent only as `read_quote`'s exact `paymentSentence`. A line price
+    must identify its matching line on the current quote. A subsequent read replaces those line
+    prices and the payment sentence; a failed read clears their authorization. Invented numeric
+    and worded payment percentages and splits are refused. Figure-free booking steps, honest
+    unknowns and payment-made confirmations on booked cases still pass. The escalation placeholder
+    guard remains in force. Proved by [`tools.test.ts`](src/tools/lead/tools.test.ts) and
+    [`s024-refusal-storm.test.ts`](src/turn/s024-refusal-storm.test.ts).
 
   Ruling 269's voice ("we'll fit it", "We'll get that priced up and send it over") is none of
   these. Proved by [`commitments.test.ts`](src/tools/lead/commitments.test.ts) and

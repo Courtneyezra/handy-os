@@ -375,7 +375,14 @@ export function paymentTermsIn(text: string): string | null {
       `\\b(?:${PAY}|deposit|balance|charged|invoiced|billed|settle up)\\b[^.?!\\n]{0,80}\\b(?:${WHEN}|due\\b|owed\\b|required\\b)`,
     )
     .replaceAll(WHEN, () => when);
-  const terms = new RegExp(`${source}|\\bpay\\s+${METHOD}\\b`, 'i');
+  const numberWords =
+    '(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
+  const share = `(?:${SHARE}|(?:a|one|two|three) (?:thirds?|quarters?|fifths?|tenths?)(?!\\s+party\\b)|${numberWords}(?:[\\s-]+${numberWords})*\\s+(?:per\\s?cent|percent))`;
+  const payment = `(?:${PAY}|owe|owed|charge|charged|collect|collected|require|ask for|acceptance|balance|remainder|splits?|splitting)`;
+  const terms = new RegExp(
+    `${source}|\\bpay\\s+${METHOD}\\b|\\b${payment}\\b[^.?!\\n]{0,60}\\b${share}|\\b${share}[^.?!\\n]{0,60}\\b${payment}\\b`,
+    'i',
+  );
   const unknown = new RegExp(
     `^\\s*we(?:\\s+(?:(?:don${A}?t|do not)\\s+(?:have\\b[^,;:]*?\\bto hand\\b(?:\\s+on (?:what|whether|how)\\b[^,;:]*)?|know\\b[^,;:]*|want to (?:tell you wrong|guess)\\b)|would rather not guess\\b)|${A}d rather not guess\\b)`,
     'i',

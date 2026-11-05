@@ -77,23 +77,13 @@ async function replay(n: number, rounds?: RecordedTurn['rounds']) {
 }
 
 describe('the sweep’s s024, replayed through the lead turn', () => {
-  it.each([6, 12])(
-    'turn %i: recorded calls retain their outcomes except unapproved deposit wording',
-    async (n) => {
-      const { turn, calls, held } = await replay(n);
-      const unchanged = (_call: unknown, index: number) => n !== 12 || index !== 5;
-      expect(calls.filter(unchanged).map((call) => [call.name, call.refused?.slice(0, 60) ?? null])).toEqual(
-        turn.recorded.filter(unchanged).map((call) => [call.name, call.refused]),
-      );
-      if (n === 12) {
-        expect(calls[5]?.args).toMatchObject({
-          text: "We don't have the detail to hand on what happens to the deposit if you change your mind after accepting, sorry.",
-        });
-        expect(calls[5]?.refused).toMatch(/payment terms/);
-      }
-      expect(held).toEqual([]);
-    },
-  );
+  it.each([6, 12])('turn %i: every recorded call returns what it returned in the sweep', async (n) => {
+    const { turn, calls, held } = await replay(n);
+    expect(calls.map((call) => [call.name, call.refused?.slice(0, 60) ?? null])).toEqual(
+      turn.recorded.map((call) => [call.name, call.refused]),
+    );
+    expect(held).toEqual([]);
+  });
 
   it('turn 7: the refusals repeat, and the hand-over to Ben with the note "placeholder" is refused', async () => {
     const { turn, result, calls, held } = await replay(7);

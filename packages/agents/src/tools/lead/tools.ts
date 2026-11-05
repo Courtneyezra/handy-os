@@ -1367,22 +1367,35 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       .sort((a, b) => b.length - a.length);
     const approvedPaymentSentence = ctx.state.quotePaymentSentence;
     const unapproved = withoutApprovedSentences(text.replace(/\s+/g, ' '), [
-      ...approvedWords.filter((words) => {
-        const entry = known.find((item) => item.words === words);
-        return (
-          (entry?.topic === 'insurance' &&
-            !/\b(?:pay|pays|paying|paid|payment|payments|payable|fees?|deposits?|balances?|splits?|charg(?:e|es|ed))\b/i.test(
-              words,
-            )) ||
-          (!figuresIn(words).length && (entry?.topic !== 'payment' || !/\d/.test(words)))
-        );
-      }),
+      ...approvedWords,
       ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
     ]);
     const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
-    if (figuresIn(checked).length)
+    const lineAmounts = sentencesOf(checked).flatMap((sentence) =>
+      sentence.split(/[,;](?!\d)|\b(?:and|with|but)\b/i).flatMap((clause) => {
+        if (
+          /\b(?:totals?|deposits?|balances?|remainder|remaining|splits?|splitting|pay|pays|paid|paying|payments?|payable)\b/i.test(
+            clause,
+          )
+        )
+          return [];
+        const figures = figuresIn(clause);
+        if (figures.length !== 1) return [];
+        const named = contentWords(clause.replace(new RegExp(RE_FIGURE.source, 'gi'), ''));
+        const lines = (ctx.state.quoteLines ?? []).filter((line) =>
+          [...contentWords(line.label)].some(
+            (word) =>
+              !['replace', 'supply', 'fit', 'install', 'line', 'part', 'item'].includes(word) &&
+              named.has(word),
+          ),
+        );
+        return lines.length === 1 && lines[0]!.pence === figures[0] ? [clause] : [];
+      }),
+    );
+    const amountCheck = lineAmounts.reduce((rest, clause) => rest.replace(clause, ''), checked);
+    if (figuresIn(amountCheck).length)
       return refuse(
-        'no price: payment amounts are sent only as the exact paymentSentence returned by read_quote on this turn; quote that sentence verbatim, never write amounts yourself',
+        'no price: totals, deposits, balances and splits use the exact paymentSentence returned by read_quote; a line price must name the matching current quote line',
       );
     // A price in words or a hint at one is a price all the same (ruling 277: no figure that is not on
     // the quote). Only the prompt held it until the scout probe of 30 Oct 2026 staged "It'll be about
@@ -1640,10 +1653,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     // Payment terms are the business's to set: what the deposit is or covers, the split, when and
     // how it is paid. One stands only as a sentence of the approved entry the reply cites; the
     // deposit's figure is the quote's, read on this turn (the sweep's s024, 5 Nov 2026).
-    const term =
-      paymentTermsIn(unapproved) ??
-      /\b(?:deposits?|balances?|remainder|splits?|splitting)\b/i.exec(unapproved)?.[0] ??
-      null;
+    const term = paymentTermsIn(unapproved);
     if (term) {
       const payment = known.find((entry) => entry.topic === 'payment')?.key;
       return refuse(
@@ -1766,11 +1776,12 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
 const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
   name: 'read_quote',
   description:
-    "Read the case's own quote: its lines and link, plus paymentSentence, the only sentence you may send with amounts. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited figure-free approved entry. Only once the contact is proven, and only this case's quote.",
+    "Read the case's own quote: its lines and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. Only once the contact is proven, and only this case's quote.",
   input: z.strictObject({ quote_ref: z.string().nullable() }),
   precondition: 'contact_identity',
   async run(args, ctx) {
     ctx.state.quotePaymentSentence = null;
+    ctx.state.quoteLines = [];
     const quote = ctx.leadCase.quote;
     if (!quote) return refuse('this case has no quote');
     if (args.quote_ref && args.quote_ref !== quote.ref)
@@ -1779,6 +1790,8 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     const summary = await ctx.ports.readQuote(quote.ref);
     if (!summary) return refuse('the quote could not be read; flag it for Ben');
     if (summary.status === 'draft') return refuse('an unapproved draft cannot be read back; flag it for Ben');
+    ctx.state.quoteLines = summary.lines.map(({ label, pence }) => ({ label, pence }));
+    ctx.state.quotePence = [];
     ctx.state.quotePence.push(
       ...summary.lines.map((l) => l.pence),
       summary.totalPence,

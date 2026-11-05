@@ -410,6 +410,8 @@ describe('a payment term', () => {
     'Would you rather pay by card?',
     'Have you paid the deposit on the link?',
     // The work, not the money.
+    "We'll split the work into two tasks.",
+    'We can balance the radiator.',
     "We'll do the rest when we arrive.",
     "We'll check the rest of the pipework once we're there.",
     "Send the full name and size over once you've checked the box.",

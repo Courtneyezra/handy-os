@@ -336,6 +336,7 @@ export interface LeadToolState {
   /** Figures `read_quote` read on this turn: the only figures a reply may state. */
   quotePence: number[];
   quotePaymentSentence?: string | null;
+  quoteLines?: { label: string; pence: number }[];
   quoteLink: string | null;
   /** The ladder levels this turn read, once each (`ladderLevel`). */
   levels?: Partial<Record<LadderAction, AutonomyLevel>>;
