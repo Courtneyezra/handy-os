@@ -68,6 +68,7 @@ const {
   properties,
   quotePriceLocks,
   roleAssignments,
+  turns,
 } = schema;
 
 /** The most events one answer carries. A cursor further behind than this is answered with the whole town. */
@@ -129,10 +130,32 @@ const townEventFilter = (scope: BusinessScope) =>
     ),
   );
 
+async function townTurnJobs(scope: BusinessScope, dayStart: Date): Promise<Map<string, string>> {
+  const rows = await scope.tx
+    .selectDistinct({ turnId: turns.id, jobId: turns.jobId })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.type, ['turn.sent', 'turn.delivered']),
+        townEventFilter(scope),
+        gte(events.occurredAt, dayStart),
+        eq(turns.direction, 'outbound'),
+        isNotNull(turns.jobId),
+      ),
+    );
+  return new Map(rows.flatMap((row) => (row.jobId ? [[row.turnId, row.jobId] as const] : [])));
+}
+
+const withTurnJob = (jobId: string | null, turnId: string | null, turnJobs: ReadonlyMap<string, string>) =>
+  jobId ?? (turnId ? (turnJobs.get(turnId) ?? null) : null);
+
 /** Today's town events, oldest first, each with the job it is about: the newest ones when there are too many. */
 async function readEvents(
   scope: BusinessScope,
   dayStart: Date,
+  turnJobs: ReadonlyMap<string, string>,
 ): Promise<{ rows: EventRow[]; clipped: boolean }> {
   const found = await scope.tx
     .select({
@@ -163,8 +186,11 @@ async function readEvents(
     .reverse()
     .flatMap((row): EventRow[] => {
       const named = (row.payload as { jobId?: unknown } | null)?.jobId;
-      const jobId =
-        row.jobId ?? (row.subject === 'jobs' ? row.subjectId : typeof named === 'string' ? named : null);
+      const jobId = withTurnJob(
+        row.jobId ?? (row.subject === 'jobs' ? row.subjectId : typeof named === 'string' ? named : null),
+        row.type === 'turn.sent' || row.type === 'turn.delivered' ? row.subjectId : null,
+        turnJobs,
+      );
       if (!jobId || !isUuid(jobId)) return [];
       return [
         {
@@ -183,18 +209,30 @@ async function readEvents(
   return { rows, clipped };
 }
 
-async function townTouches(scope: BusinessScope, dayStart: Date): Promise<Map<string, string>> {
+async function townTouches(
+  scope: BusinessScope,
+  dayStart: Date,
+  turnJobs: ReadonlyMap<string, string>,
+): Promise<Map<string, string>> {
   const jobId = sql<string>`coalesce(${events.jobId}::text, case when ${events.subjectTable} = 'jobs' then ${events.subjectId}::text else ${events.payload}->>'jobId' end)`;
+  const turnId = sql<
+    string | null
+  >`case when ${events.type} in ('turn.sent', 'turn.delivered') then ${events.subjectId}::text end`;
   const rows = await scope.tx
-    .select({ jobId, at: sql<string>`max(${events.occurredAt})::text` })
+    .select({ jobId, turnId, at: sql<string>`max(${events.occurredAt})::text` })
     .from(events)
     .where(
       and(eq(events.businessId, scope.businessId), townEventFilter(scope), gte(events.occurredAt, dayStart)),
     )
-    .groupBy(jobId);
-  return new Map(
-    rows.flatMap((row) => (isUuid(row.jobId) ? [[row.jobId, new Date(row.at).toISOString()] as const] : [])),
-  );
+    .groupBy(jobId, turnId);
+  const touches = new Map<string, string>();
+  for (const row of rows) {
+    const id = withTurnJob(row.jobId, row.turnId, turnJobs);
+    if (!id || !isUuid(id)) continue;
+    const at = new Date(row.at).toISOString();
+    if (!touches.has(id) || at > touches.get(id)!) touches.set(id, at);
+  }
+  return touches;
 }
 
 /** The jobs that could be on the board today, apart from the ones today's events name. */
@@ -617,7 +655,8 @@ export async function deskTown(
   since?: string | null,
 ): Promise<DeskTownView> {
   const { day, dayStart } = londonDay(now);
-  const today = await readEvents(scope, dayStart);
+  const turnJobs = await townTurnJobs(scope, dayStart);
+  const today = await readEvents(scope, dayStart, turnJobs);
   const after = cursorOf(since);
   // The newest event this answer has seen. With none today the cursor stays where the asker had it.
   const cursor = today.rows.reduce((max, row) => Math.max(max, row.seq), after ?? 0);
@@ -626,7 +665,7 @@ export async function deskTown(
   const full = after === null || behind;
   const shown = full ? today.rows : today.rows.filter((row) => row.seq > after);
 
-  const touches = await townTouches(scope, dayStart);
+  const touches = await townTouches(scope, dayStart, turnJobs);
   const jobIds = new Set(full ? touches.keys() : shown.map((row) => row.jobId));
   // A cursor answer with nothing new reads no job, so it does not ask who is waiting either.
   const waiting = full || jobIds.size ? await waitingJobs(scope, now) : new Set<string>();

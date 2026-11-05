@@ -476,7 +476,6 @@ describe('GET /v1/desk/town', () => {
         payload: { channel: 'email' },
         occurredAt: nextDay,
         idempotencyKey: `town:late-delivery:${successful.turnId}`,
-        jobId: quote.jobId,
       });
     });
     const response = await createApp({
@@ -499,6 +498,17 @@ describe('GET /v1/desk/town', () => {
     expect(
       later.events.some((event) => event.type === 'turn.delivered' && event.subjectId === successful.turnId),
     ).toBe(true);
+    expect(later.jobs.find((job) => job.jobId === quote.jobId)?.lastTownEventAt).toBe(nextDay.toISOString());
+    const callback = later.events.find(
+      (event) => event.type === 'turn.delivered' && event.subjectId === successful.turnId,
+    )!;
+    expect(callback.jobId).toBe(quote.jobId);
+    const cursorRead = await withBusiness(t.db, seeded.first, (scope) =>
+      deskTown(scope, nextDay, revised.cursor),
+    );
+    expect(cursorRead.full).toBe(false);
+    expect(cursorRead.jobs.some((job) => job.jobId === quote.jobId)).toBe(true);
+    expect(cursorRead.events.find((event) => event.id === callback.id)?.jobId).toBe(quote.jobId);
     expect(later.today.quotesSent).toBe(0);
   });
 });
