@@ -1020,7 +1020,11 @@ async function preparePlay(
         : null,
       quoteAmounts: [
         ...lines.map((l) => Number(l.amount)),
-        ...versions.flatMap((v) => [Number(v.total_pence), Number(v.deposit_pence)]),
+        ...versions.flatMap((v) => [
+          Number(v.total_pence),
+          Number(v.deposit_pence),
+          Number(v.total_pence) - Number(v.deposit_pence),
+        ]),
       ],
       booked: !!booking,
       bookedFor: booking
@@ -1098,6 +1102,8 @@ async function preparePlay(
       const entries = await listKnowledgeBase(scope);
       for (const key of signed) {
         const entry = entries.find((e) => e.key === key);
+        // An entry the seed already holds approved (payment, since 4 Nov 2026) is signed as it stands.
+        if (entry?.approved && !entry.draft) continue;
         if (!entry?.draft) throw new Error(`setup: no seeded knowledge-base draft "${key}" to approve`);
         if (entry.factCheck === 'needed') await markKnowledgeFactChecked(scope, entry.id, by);
         await approveKnowledgeEntry(scope, entry.id, entry.draft, by, () => true);

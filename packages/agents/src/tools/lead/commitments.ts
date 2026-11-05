@@ -282,3 +282,136 @@ export function priceInWordsIn(text: string): string | null {
   add(RE_PRICE_HINT);
   return found.sort((a, b) => a.at - b.at)[0]?.words ?? null;
 }
+
+const PAY = '(?:pay|pays|paid|paying|payment|payments|payable)';
+const METHOD =
+  '(?:(?:credit|debit)\\s+)?(?:cards?|cash|bank transfers?|transfer|bacs|cheques?|paypal|apple pay|google pay|direct debit)';
+/** A share of a sum: "30%", "half", "a third". Read only beside a payment word, never on its own. */
+const SHARE =
+  '(?:\\d{1,3}(?:\\.\\d+)?\\s?(?:%|per\\s?cent|percent)|half|a (?:third|quarter|fifth|tenth)|one[\\s-](?:third|quarter|fifth)|two[\\s-]thirds)(?!\\w)';
+/** When money changes hands, set against the work: "up front", "on the day", "once the job's done". */
+const WHEN = `(?:up[\\s-]?front|in advance|on the day|on completion|on arrival|at the end|afterwards|(?:once|after|when|until|till|before)\\s+(?:the job|the work|it|we|everything|that)(?:${A}s|${A}re|${A}ve| is| are| has| have)?\\s+(?:all\\s+)?(?:been\\s+)?(?:done|finished|complete|completed|start|started|begin|arrive|arrived)|(?:after|before|until|till)\\s+(?:the job|the work|the visit|completion|we (?:start|finish|arrive)))`;
+const HEDGE = '(?:(?:usually|normally|typically|generally|always|only|just|about|around|roughly|also)\\s+)*';
+
+/**
+ * The shapes a payment term is said in. Written narrow, like the claims above: each names what the
+ * deposit is or covers, what happens to it, how the money is split, when it is paid, or how.
+ */
+const PAYMENT_TERMS = new RegExp(
+  [
+    // What the deposit covers or is worked out from: "the deposit covers the materials".
+    `\\bdeposit\\s+${HEDGE}(?:covers?|includes?|goes (?:towards?|to|against)|comes off|is (?:taken|knocked) off|is made up of|is based on|is worked out|is calculated|pays for)\\b`,
+    // How big it is, in a share or a word: "the deposit is 30%", "a small deposit", "half up front".
+    `\\bdeposit\\s+(?:is|will be|would be|comes to|works out (?:at|as)|of|at)\\s+${HEDGE}(?:${SHARE}|a\\s+(?:small|fixed|flat|set|standard|percentage|portion|share|fraction|part)\\b|(?:small|fixed|standard|the (?:materials|labour|cost of)|all (?:of )?the|part of|based on|worked out|calculated)\\b)`,
+    `\\b(?:a|the|our)\\s+(?:small|fixed|flat|standard|usual|typical|token|holding|nominal|minimal|percentage)\\s+deposit\\b`,
+    `\\b${SHARE}[^.?!\\n]{0,40}\\b(?:deposit|up[\\s-]?front|in advance|balance)\\b`,
+    `\\b(?:deposit|up[\\s-]?front|balance)\\b[^.?!\\n]{0,30}\\b${SHARE}`,
+    // Whether there is one: "no deposit", "we don't take a deposit", "the deposit isn't needed".
+    `\\b(?:no|zero|without (?:a|any))\\s+deposit\\b`,
+    `\\b(?:don${A}?t|do not|won${A}?t|will not|never|needn${A}?t)\\s+(?:need|take|ask for|require|charge|want)\\s+(?:a|any)\\s+deposit\\b`,
+    `\\bdeposit\\s+(?:isn${A}?t|is not|won${A}?t be|will not be|is never)\\s+(?:needed|required|taken|charged|necessary)\\b`,
+    // What happens to it: "the deposit is refundable", "you get your deposit back", "you'd lose the deposit".
+    `\\bdeposit(?:${A}s| is| isn${A}?t| is not| gets| will be| won${A}?t be| would be| can be| can${A}?t be| cannot be)\\s+(?:(?:then|fully|partly|always|never|not)\\s+|non[\\s-]?)*(?:refund(?:ed|able)|kept|lost|returned|forfeit(?:ed)?|safe|protected|transferable|transferred|carried over|given back|paid back)\\b`,
+    `\\b(?:lose|loses|losing|keep|keeps|forfeit|forfeits)\\s+(?:your|the|that|any of (?:your|the)|all (?:of )?(?:your|the))\\s+(?:full\\s+|whole\\s+|entire\\s+)?deposit\\b`,
+    `\\bdeposit\\s+back\\b`,
+    `\\b(?:non[\\s-]?)?refundable\\b`,
+    `\\b(?:refund(?:ed|able|s)?|non[\\s-]?refundable)\\b[^.?!\\n]{0,40}\\bdeposit\\b`,
+    `\\bdeposit\\b[^.?!\\n]{0,40}\\b(?:refund(?:ed|able|s)?|non[\\s-]?refundable)\\b`,
+    // How the money is split and when the rest is due: "the balance once the job's done".
+    // "The rest" is the money only beside a payment word: "we'll do the rest when we arrive" is the work.
+    `\\b(?:balance|remainder|remaining (?:amount|balance|sum))\\b[^.?!\\n]{0,50}\\b(?:${PAY}\\b|due\\b|owed\\b|settled?\\b|${WHEN}|by ${METHOD}\\b|in cash\\b|on (?:the|your) (?:link|invoice)\\b)`,
+    `\\bthe rest\\b[^.?!\\n]{0,50}\\b(?:${PAY}\\b|due\\b|owed\\b|by ${METHOD}\\b|in cash\\b|on (?:the|your) (?:link|invoice)\\b)`,
+    `\\b${PAY}\\b[^.?!\\n]{0,60}\\b(?:the balance|the remainder|the rest)\\b`,
+    // When it is paid: "payment on the day", "nothing to pay until the job's done", "half up front".
+    `\\b(?:${PAY}|charged|invoiced|billed|settle up)\\b[^.?!\\n]{0,80}\\b${WHEN}`,
+    `\\b(?:nothing|no (?:money|payment|charge)|not a penny)\\b[^.?!\\n]{0,40}\\b(?:to pay|until|till|before|up[\\s-]?front|in advance)\\b`,
+    `\\b(?:don${A}?t|do not|won${A}?t|will not|needn${A}?t|never)\\s+(?:have to\\s+|need to\\s+)?pay\\b[^.?!\\n]{0,40}\\b(?:until|till|before|up[\\s-]?front|in advance|anything|a penny|unless)\\b`,
+    // How it is paid: "you pay by card", "card's fine", "we take cash".
+    `\\b${PAY}\\b[^.?!\\n]{0,40}\\b(?:by|in|with|via|using|through)\\s+${METHOD}\\b`,
+    `\\b${METHOD}(?:${A}s| is| are| payments? (?:is|are))?\\s+(?:fine|ok|okay|accepted|welcome|no problem|not accepted|preferred|only|works)\\b`,
+    `\\b(?:we|i|ben)\\s+(?:(?:also|only|do|don${A}?t|do not|can|can${A}?t|cannot)\\s+)*(?:take|accept|prefer)\\s+${METHOD}\\b`,
+    // Paying over time: "you can pay in instalments", "we don't do payment plans".
+    `\\b(?:can|can${A}?t|cannot|could|do|don${A}?t|do not|offer|take|accept|allow|happy to|able to|fine to)\\b[^.?!\\n]{0,30}\\b(?:instal(?:l)?ments?|payment plans?|pay(?:ing)? (?:it )?(?:off )?(?:monthly|weekly)|spread(?:ing)? the (?:cost|payments?))\\b`,
+  ].join('|'),
+  'gi',
+);
+
+/** An honest "we don't know": it names the subject and states no term (ruling 273). */
+const RE_HONEST_UNKNOWN = new RegExp(
+  `\\bto hand\\b|\\b(?:don${A}?t|do not) want to (?:tell you wrong|guess)\\b|\\b(?:we${A}d|we would) rather not guess\\b`,
+  'i',
+);
+
+/**
+ * The first payment term a reply states, or null: what the deposit is or covers, whether it comes
+ * back, how the money is split, and when or how it is paid. Such a term is the business's to set,
+ * so `send_message` lets one through only as a sentence of the approved entry the reply cites
+ * (ruling 267), which is taken out before this reads the rest. The sweep's s024 (5 Nov 2026) showed
+ * nothing but the prompt held it: a sentence about the deposit carried no claim the guard knew, so
+ * "You only pay a deposit by card when you accept your quote" would have staged as written.
+ *
+ * Not a term: a question, an honest "we don't have that to hand", a figure (the quote's, which
+ * `figuresIn` checks against `read_quote`), where the figure is found ("the exact figure is on your
+ * quote"), and the booking step the quote page takes ("pick your day on the link and pay the
+ * deposit, and that books it in": ruling 12).
+ */
+export function paymentTermsIn(text: string): string | null {
+  const when = WHEN.replace(
+    'on arrival|',
+    `on arrival|(?:on|upon|at|before|after) (?:acceptance|booking)\\b|(?:once|when|before|after|until|till)\\s+(?:you(?:${A}ve| have)?\\s+(?:accept(?:ed)?(?:\\s+(?:the|your)\\s+quote)?|book(?:ed)?(?:\\s+(?:the|your)\\s+(?:job|visit|day))?)|accepting(?:\\s+(?:the|your)\\s+quote)?|booking(?:\\s+(?:the|your)\\s+(?:job|visit|day))?|(?:the|your)\\s+(?:quote\\s+(?:is|has been)\\s+accepted|(?:job|visit|day)\\s+(?:is|has been)\\s+booked))\\b|`,
+  )
+    .replace(
+      'the job|the work|it|we|everything|that',
+      'the job|the work|the visit|it|we|he|she|they|everything|that|(?:the|a|an|your|our) (?:handym[ae]n|workers?|contractors?|tradespeople|tradesperson|technicians?|engineers?|plumbers?|electricians?|installers?|fitters?|decorators?|carpenters?|builders?|operatives?|team)',
+    )
+    .replace(
+      'done|finished|complete|completed|start|started|begin|arrive|arrived',
+      'done|finished|complete|completed|starts?|started|begins?|began|arrives?|arrived|finish(?:es)?|leaves?|left|gets? there|got there',
+    );
+  const modifiers = `(?:${HEDGE}(?:will|would|can|could|should|must|may|might|shall|has|had|have|is|was|were|be|been|being|going to)\\s+)*${HEDGE}`;
+  const purpose = `\\bdeposit(?:${A}s\\s+|\\s+)${modifiers}(?:cover(?:s|ed|ing)?|include(?:s|d)?|including|pay(?:s|ing)? for|paid for|go(?:es|ing)? (?:towards?|on|to|against)|went (?:towards?|on|to|against)|gone (?:towards?|on|to|against)|used for|put (?:towards?|on|to|against)|for|comes off|(?:taken|knocked) off|made up of|based on|worked out|calculated)\\b`;
+  const source = PAYMENT_TERMS.source
+    .replace(
+      `\\bdeposit\\s+${HEDGE}(?:covers?|includes?|goes (?:towards?|to|against)|comes off|is (?:taken|knocked) off|is made up of|is based on|is worked out|is calculated|pays for)\\b`,
+      purpose,
+    )
+    .replace(
+      `\\b(?:${PAY}|charged|invoiced|billed|settle up)\\b[^.?!\\n]{0,80}\\b${WHEN}`,
+      `\\b(?:${PAY}|deposit|balance|charged|invoiced|billed|settle up)\\b[^.?!\\n]{0,80}\\b(?:${WHEN}|due\\b|owed\\b|required\\b)`,
+    )
+    .replaceAll(WHEN, () => when);
+  const numberWords =
+    '(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
+  const share = `(?:${SHARE}|(?:a|one|two|three) (?:thirds?|quarters?|fifths?|tenths?)(?!\\s+party\\b)|${numberWords}(?:[\\s-]+${numberWords})*\\s+(?:per\\s?cent|percent))`;
+  const payment = `(?:${PAY}|owe|owed|charge|charged|collect|collected|require|ask for|acceptance|balance|remainder|splits?|splitting)`;
+  const terms = new RegExp(
+    `${source}|\\bpay\\s+${METHOD}\\b|\\b${payment}\\b[^.?!\\n]{0,60}\\b${share}|\\b${share}[^.?!\\n]{0,60}\\b${payment}\\b`,
+    'i',
+  );
+  const unknown = new RegExp(
+    `^\\s*we(?:\\s+(?:(?:don${A}?t|do not)\\s+(?:have\\b[^,;:]*?\\bto hand\\b(?:\\s+on (?:what|whether|how)\\b[^,;:]*)?|know\\b[^,;:]*|want to (?:tell you wrong|guess)\\b)|would rather not guess\\b)|${A}d rather not guess\\b)`,
+    'i',
+  );
+  for (const sentence of sentencesOf(text)) {
+    const assertions: string[] = [];
+    for (const words of sentence.split(
+      /[,;:\u2014\u2013]|\b(?:and|but|yet|however|so|therefore|then|because|since|thus)\b/i,
+    )) {
+      const clause =
+        RE_HONEST_UNKNOWN.test(words) || /^\s*we (?:don't|do not) know\b/i.test(words)
+          ? words.replace(unknown, '')
+          : words;
+      if (
+        sentence.trim().endsWith('?') &&
+        /^(?:would|could|can|do|does|did|have|has|had|is|are|was|were|will|shall|should|may|might|must|what|when|where|why|how|who|which)\b/i.test(
+          clause.trim(),
+        )
+      )
+        continue;
+      assertions.push(clause);
+    }
+    const match = terms.exec(assertions.join(','));
+    if (match) return match[0];
+  }
+  return null;
+}

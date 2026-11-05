@@ -52,7 +52,13 @@ import {
 import { z } from 'zod';
 import { RE_JOB_LIST_QUESTION } from '../../quoting/job-list';
 import { approvedFacts, citationsIn, FACT_TOPICS, withoutCitations } from './business-facts';
-import { caseStanding, guaranteeIn, priceInWordsIn, unsupportedStateClaim } from './commitments';
+import {
+  caseStanding,
+  guaranteeIn,
+  paymentTermsIn,
+  priceInWordsIn,
+  unsupportedStateClaim,
+} from './commitments';
 import {
   RE_QUOTE_PROMISE,
   RE_REMINDER,
@@ -105,6 +111,30 @@ function businessClaimIn(sentence: string, quoteRead: boolean): string | null {
     if (!(quoteRead && RE_QUOTE_CONTENT.test(match[0]))) return match[0];
   }
   return null;
+}
+
+/**
+ * A reply less every whole sentence of the approved words it cites. A long entry is quoted a
+ * sentence to a bubble, so for a payment term a sentence of it, as approved, stands like the whole.
+ */
+function withoutApprovedSentences(text: string, approvedWords: readonly string[]): string {
+  return approvedWords
+    .flatMap((words) => sentencesOf(words.replace(/\s+/g, ' ')))
+    .sort((a, b) => b.length - a.length)
+    .reduce(
+      (rest, sentence) =>
+        rest.replace(
+          new RegExp(
+            // Only where a sentence starts: at the head of the reply, or after one that ended or an emoji.
+            '(?<=(?:^|[.?!]|\\p{Extended_Pictographic}\\uFE0F?)\\s*)' +
+              sentence.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
+              (/[.?!]$/.test(sentence) ? '' : '(?=\\s|$)'),
+            'gu',
+          ),
+          ' ',
+        ),
+      text,
+    );
 }
 
 /** The honest no to work we don't take on, which names no fact about the business beyond it. */
@@ -1335,25 +1365,45 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     ]
       .filter(Boolean)
       .sort((a, b) => b.length - a.length);
-    const unapproved = approvedWords.reduce(
-      (rest, words) =>
-        rest.replace(
-          new RegExp(
-            '(?<![a-zA-Z0-9_.,])' +
-              words.replace(/\s+/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
-              '(?![a-zA-Z0-9_]|[.,]\\d)' +
-              (/\d$/.test(words) ? '(?!\\s+(?:million|billion|thousand)\\b)' : ''),
-            'g',
-          ),
-          ' ',
-        ),
-      text.replace(/\s+/g, ' '),
-    );
+    const approvedPaymentSentence = ctx.state.quotePaymentSentence;
+    const unapproved = text
+      .split(/\n\s*\n/)
+      .map((bubble) =>
+        withoutApprovedSentences(bubble.replace(/\s+/g, ' '), [
+          ...approvedWords,
+          ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
+        ]),
+      )
+      .join(' ');
     const checked = ctx.state.quoteLink ? unapproved.replaceAll(ctx.state.quoteLink, '') : unapproved;
-    const figures = figuresIn(checked).filter((p) => !ctx.state.quotePence.includes(p));
-    if (figures.length)
+    const lineAmounts = sentencesOf(checked).flatMap((sentence) =>
+      sentence.split(/[,;](?!\d)|\b(?:and|with|but)\b/i).flatMap((clause) => {
+        if (
+          /\b(?:totals?|deposits?|balances?|remainder|remaining|splits?|splitting|pay|pays|paid|paying|payments?|payable)\b/i.test(
+            clause,
+          )
+        )
+          return [];
+        const figures = figuresIn(clause);
+        if (figures.length !== 1) return [];
+        const named = contentWords(clause.replace(new RegExp(RE_FIGURE.source, 'gi'), ''));
+        const lines = (ctx.state.quoteLines ?? [])
+          .map((line) => ({
+            line,
+            score: [...contentWords(line.label)].filter((word) => named.has(word)).length,
+          }))
+          .sort((a, b) => b.score - a.score);
+        const candidates =
+          lines[0] && lines[0].score > (lines[1]?.score ?? 0)
+            ? [lines[0].line]
+            : lines.map(({ line }) => line);
+        return candidates.some((line) => line.pence === figures[0]) ? [clause] : [];
+      }),
+    );
+    const amountCheck = lineAmounts.reduce((rest, clause) => rest.replace(clause, ''), checked);
+    if (figuresIn(amountCheck).length)
       return refuse(
-        'no price: a figure is said only as read from the case’s own quote with read_quote on this turn; the price comes from the quote, never from you',
+        'no price: totals, deposits, balances and splits use the exact paymentSentence returned by read_quote; a line price must name the matching current quote line',
       );
     // A price in words or a hint at one is a price all the same (ruling 277: no figure that is not on
     // the quote). Only the prompt held it until the scout probe of 30 Oct 2026 staged "It'll be about
@@ -1608,6 +1658,16 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `"${claim}" is a claim about the business with no approved knowledge-base entry behind it: quote the approved words verbatim and put their entry key in square brackets straight after them (for example [kb:${known[0]?.key ?? 'services_scope'}]), or, when no entry says it, leave it out, say honestly that we don't have that detail to hand, never promise to come back, and flag_human with fact_not_approved`,
       );
+    // Payment terms are the business's to set: what the deposit is or covers, the split, when and
+    // how it is paid. One stands only as a sentence of the approved entry the reply cites; the
+    // deposit's figure is the quote's, read on this turn (the sweep's s024, 5 Nov 2026).
+    const term = paymentTermsIn(unapproved);
+    if (term) {
+      const payment = known.find((entry) => entry.topic === 'payment')?.key;
+      return refuse(
+        `"${term}" is a claim about the business's payment terms with nothing approved behind it: say a deposit, a balance, or when or how payment is made only as a sentence of the approved ${payment ? `[kb:${payment}] ` : ''}entry, verbatim, with its key in square brackets straight after it, and any amounts only as the exact paymentSentence returned by read_quote on this turn; when neither says it, leave it out, say honestly "We don't want to tell you wrong on that one", never promise to come back, and flag_human with fact_not_approved`,
+      );
+    }
     // The business's "we" (ruling 269), checked last so a reply hears its other faults first.
     const singular = safety ? null : firstPersonSingular(text);
     if (singular)
@@ -1724,10 +1784,12 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
 const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
   name: 'read_quote',
   description:
-    "Read the case's own quote: its lines, total, deposit and link. Only once the contact is proven, and only this case's quote.",
+    "Read the case's own quote: its lines and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. Only once the contact is proven, and only this case's quote.",
   input: z.strictObject({ quote_ref: z.string().nullable() }),
   precondition: 'contact_identity',
   async run(args, ctx) {
+    ctx.state.quotePaymentSentence = null;
+    ctx.state.quoteLines = [];
     const quote = ctx.leadCase.quote;
     if (!quote) return refuse('this case has no quote');
     if (args.quote_ref && args.quote_ref !== quote.ref)
@@ -1736,16 +1798,25 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     const summary = await ctx.ports.readQuote(quote.ref);
     if (!summary) return refuse('the quote could not be read; flag it for Ben');
     if (summary.status === 'draft') return refuse('an unapproved draft cannot be read back; flag it for Ben');
+    ctx.state.quoteLines = summary.lines.map(({ label, pence }) => ({ label, pence }));
+    ctx.state.quotePence = [];
     ctx.state.quotePence.push(
       ...summary.lines.map((l) => l.pence),
       summary.totalPence,
       ...(summary.depositPence !== null ? [summary.depositPence] : []),
     );
+    const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
+    const paymentSentence =
+      summary.depositPence === null
+        ? null
+        : `Your quote total is ${pounds(summary.totalPence)}, with a deposit of ${pounds(summary.depositPence)} and a balance of ${pounds(summary.totalPence - summary.depositPence)}.`;
+    ctx.state.quotePaymentSentence = paymentSentence;
     ctx.state.quoteLink = summary.link;
     // An expired quote the customer can refresh on its own link needs nobody (golden 145, ruling 274).
     if (summary.expired)
       return ok({
         ...summary,
+        paymentSentence,
         picker: undefined,
         note: summary.expired.canRefresh
           ? 'the quote has expired: the link shows a button that gives them a fresh quote, which they can then book; tell them to tap it and send the link; this needs nothing from Ben'
@@ -1754,9 +1825,10 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     if (summary.picker === 'no_days')
       return ok({
         ...summary,
+        paymentSentence,
         note: "the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we're on it, and name no day, date or time frame (not even a usual lead time); Ben is told and finds them one",
       });
-    return ok(summary);
+    return ok({ ...summary, paymentSentence });
   },
 };
 
@@ -1823,8 +1895,10 @@ const proposeSlots: LeadToolDef<{ within: 'this_week' | 'next_week' | 'two_weeks
   },
 };
 
-/** A flag note that says nothing: "noop", "n/a", "placeholder". */
+/** A note for a person that says nothing: "noop", "n/a", "placeholder". */
 const RE_PLACEHOLDER_FLAG = /^(?:no-?op|none|n\/?a|nothing|null|ok|placeholder|tbc|todo|test|-+|\.+)$/i;
+/** Whether a flag's or a hand-over's note, trimmed, is empty or a placeholder. */
+const saysNothing = (note: string) => !note || RE_PLACEHOLDER_FLAG.test(note);
 /** A flag note naming the desk's own next step with the customer, which is no question for Ben. */
 const RE_OWN_NEXT_STEP =
   /\b(?:next (?:turn|message|reply)|(?:we|I)(?:['’]ll| will)? ask (?:for|them|the customer|again|next|after)|ask (?:for (?:the )?(?:postcode|address|photos?|videos?)|on the next|after the)|(?:postcode|address|photos?|videos?) (?:not yet|still not|not) (?:given|sent|known|provided))/i;
@@ -1846,8 +1920,7 @@ const flagHuman: LeadToolDef<{ reason: FlagReason; note: string }> = {
   run(args, ctx) {
     const note = args.note.trim().slice(0, 300);
     // A placeholder ("noop", "n/a") is no flag at all: it would put an empty card on Ben's desk.
-    if (!note || RE_PLACEHOLDER_FLAG.test(note))
-      return refuse('say in a few words what Ben needs to look at, or flag nothing');
+    if (saysNothing(note)) return refuse('say in a few words what Ben needs to look at, or flag nothing');
     // A note of our own next step is the reply's job, not Ben's (sweep s038: "Postcode not yet given; ask on next turn").
     if ((args.reason === 'other' || args.reason === 'question_for_ben') && RE_OWN_NEXT_STEP.test(note))
       return refuse(
@@ -1897,6 +1970,12 @@ const escalate: LeadToolDef<{
       return refuse('there is no quote to clarify');
     if (!ctx.ports.escalate) return refuse('escalation dispatch is not configured');
     const note = args.note.trim().slice(0, 300);
+    // A hand-over carries its reason: an empty or placeholder note holds a thread for a person who
+    // is told nothing (the sweep's s024, 5 Nov 2026: "placeholder" held an ordinary enquiry for Ben).
+    if (saysNothing(note))
+      return refuse(
+        'a hand-over needs its reason: say in a few words what happened and what the person must decide, or hand nothing over',
+      );
     const dispatched = await ctx.ports.escalate({ ...args, note });
     if (!dispatched.ok) return refuse(dispatched.reason);
     ctx.effects.push({

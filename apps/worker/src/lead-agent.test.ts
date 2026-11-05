@@ -1163,7 +1163,7 @@ it('reads only the last approved and sent figures when a draft replaces it mid-t
     expect(read.refused).toBeUndefined();
     // The figures are the sent version's; a lapsed price lock adds only its note.
     expect(read.result).toMatchObject(sent!);
-    const text = `The total is £${(sent!.totalPence / 100).toFixed(2)}, with a £${(sent!.depositPence! / 100).toFixed(2)} deposit.`;
+    const text = (read.result as { paymentSentence: string }).paymentSentence;
     expect(
       (await runLeadTool('send_message', { text, template: null }, ctx.config.tools, ctx)).refused,
     ).toBeUndefined();

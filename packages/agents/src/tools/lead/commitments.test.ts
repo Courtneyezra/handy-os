@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   caseStanding,
   guaranteeIn,
+  paymentTermsIn,
   priceInWordsIn,
   stateClaimsIn,
   unsupportedStateClaim,
@@ -278,5 +279,156 @@ describe('a price in words or a hint at one', () => {
     'A couple of hundred metres of fence.',
   ])('reads none in "%s"', (text) => {
     expect(priceInWordsIn(text)).toBeNull();
+  });
+});
+
+describe('a payment term', () => {
+  it.each(
+    ['before', 'after', 'when', 'once'].flatMap((connector) =>
+      [
+        'the handyman arrives',
+        'he gets there',
+        'they finish',
+        'the visit starts',
+        'our worker begins',
+        'she leaves',
+      ].flatMap((work) =>
+        ['taken', 'made', 'due', 'charged'].map((payment) => `Payment is ${payment} ${connector} ${work}.`),
+      ),
+    ),
+  )('reads worker-relative payment timing in "%s"', (text) => {
+    expect(paymentTermsIn(text)).not.toBeNull();
+  });
+
+  it.each([
+    ['The deposit covers all the materials plus a share of the labour.', 'deposit covers'],
+    ['The deposit usually goes towards the materials.', 'deposit usually goes towards'],
+    ['The deposit will cover the materials.', 'deposit will cover'],
+    ['The deposit will usually cover the materials.', 'deposit will usually cover'],
+    ['The deposit normally would only cover the materials.', 'deposit normally would only cover'],
+    ['The deposit may just cover the materials.', 'deposit may just cover'],
+    ['The deposit should normally cover the materials.', 'deposit should normally cover'],
+    ['The deposit can usually only cover the materials.', 'deposit can usually only cover'],
+    ['The deposit is used for the materials.', 'deposit is used for'],
+    ['The deposit will usually be used for the materials.', 'deposit will usually be used for'],
+    ['The deposit is put towards the materials.', 'deposit is put towards'],
+    ['The deposit would normally be put towards the materials.', 'deposit would normally be put towards'],
+    ['The deposit is usually just for the materials.', 'deposit is usually just for'],
+    ['Payment is due immediately.', 'Payment is due'],
+    ['Payment is taken before the handyman arrives.', 'Payment is taken before the handyman arrives'],
+    ['Payment is made when he gets there.', 'Payment is made when he gets there'],
+    ['The balance once the contractor leaves.', 'balance once the contractor leaves'],
+    ['The remainder after the technician finishes.', 'remainder after the technician finishes'],
+    ['Payment is charged after they finish.', 'Payment is charged after they finish'],
+    ['The deposit is due before we start.', 'deposit is due before we start'],
+    ['Payment is owed tomorrow.', 'Payment is owed'],
+    ['The deposit is required today.', 'deposit is required'],
+    ['The balance is required within 24 hours.', 'balance is required'],
+    ['The balance is owed immediately.', 'balance is owed'],
+    ['Payments are due within 48 hours.', 'Payments are due'],
+    ['The deposit would cover the materials.', 'deposit would cover'],
+    ['The deposit covered the materials.', 'deposit covered'],
+    ['The deposit has covered the materials.', 'deposit has covered'],
+    ['The deposit was covering the materials.', 'deposit was covering'],
+    ['The deposit is for the materials.', 'deposit is for'],
+    ['The deposit will be for the materials.', 'deposit will be for'],
+    ["The deposit's for the materials.", "deposit's for"],
+    ['The deposit goes on the materials.', 'deposit goes on'],
+    ['The deposit went on the materials.', 'deposit went on'],
+    ['The deposit has gone on the materials.', 'deposit has gone on'],
+    ["We don't have the cancellation detail to hand so you won't lose the deposit.", 'lose the deposit'],
+    ['The deposit is fully refundable if you have your receipt to hand.', 'deposit is fully refundable'],
+    ["We don't have the detail to hand so the deposit is for the materials.", 'deposit is for'],
+    ["We don't want to tell you wrong: the deposit will cover the materials.", 'deposit will cover'],
+    ['The deposit is 30% of the total.', 'deposit is 30%'],
+    ['The deposit is usually about a third.', 'deposit is usually about a third'],
+    ['We ask for a small deposit to hold the day.', 'a small deposit'],
+    ["It's half up front and half when we finish.", 'half up front'],
+    ['You pay 50% in advance.', 'pay 50% in advance'],
+    ["There's no deposit on a job this size.", 'no deposit'],
+    ["We don't take a deposit for small jobs.", "don't take a deposit"],
+    ["The deposit isn't needed for that.", "deposit isn't needed"],
+    ['The deposit is fully refundable.', 'deposit is fully refundable'],
+    [
+      "We don't have the cancellation detail to hand, but the deposit is fully refundable.",
+      'deposit is fully refundable',
+    ],
+    ['The deposit is fully refundable and does that help?', 'deposit is fully refundable'],
+    [
+      "The deposit is fully refundable, but we don't have the cancellation detail to hand.",
+      'deposit is fully refundable',
+    ],
+    ["We don't have the detail to hand and the deposit is fully refundable.", 'deposit is fully refundable'],
+    ['Would you like to book, and the deposit is fully refundable?', 'deposit is fully refundable'],
+    ['You can pay cash.', 'pay cash'],
+    ['You can pay card.', 'pay card'],
+    ['Pay card.', 'Pay card'],
+    ['The deposit is non-refundable.', 'deposit is non-refundable'],
+    ["You'll get your deposit back if you cancel.", 'deposit back'],
+    ["You'd lose the deposit if you cancel late.", 'lose the deposit'],
+    ['We refund the deposit if we cancel.', 'refund the deposit'],
+    ['The deposit is £128.50, and it is fully refundable.', 'refundable'],
+    ['You pay the balance once the job is done.', 'pay the balance'],
+    ['The balance is due on the day.', 'balance is due on the day'],
+    ["You pay the deposit on the link when you pick your day, and the rest once the job's done.", null],
+    ['The rest is paid by card afterwards.', 'The rest is paid by card'],
+    ['Payment is on completion.', 'Payment is on completion'],
+    ['You pay when you accept your quote.', 'pay when you accept your quote'],
+    ['You pay after accepting your quote.', 'pay after accepting your quote'],
+    ['You pay after booking your visit.', 'pay after booking'],
+    ['Payment is taken on acceptance.', 'Payment is taken on acceptance'],
+    ['Payment is taken on booking.', 'Payment is taken on booking'],
+    ['You pay when you book your day.', 'pay when you book your day'],
+    ['Payment is taken once your quote is accepted.', 'Payment is taken once your quote is accepted'],
+    ['The balance after your visit is booked.', 'balance after your visit is booked'],
+    ["There's nothing to pay until the job's done.", 'nothing to pay until'],
+    ["You don't pay anything until you accept the quote.", "don't pay anything until"],
+    [
+      'You only pay a deposit by card when you accept your quote to book your day.',
+      'pay a deposit by card when you accept your quote',
+    ],
+    ["Yes, card's fine.", "card's fine"],
+    ['We take cash or bank transfer.', 'We take cash'],
+    ['You can pay in instalments if that helps.', 'can pay in instalments'],
+    ["We don't do payment plans.", "don't do payment plans"],
+    ['You pay cash on the day, is that ok?', 'pay cash on the day'],
+  ])('reads "%s" as one', (text, words) => {
+    if (words === null) expect(paymentTermsIn(text)).not.toBeNull();
+    else expect(paymentTermsIn(text)).toBe(words);
+  });
+
+  it.each([
+    ...ORDINARY,
+    // The booking step the quote page takes (ruling 12), as the tools' own guidance words it.
+    'Pick your day on the quote link and pay the deposit, and that books it in.',
+    'Once your quote comes through, you choose your day on the link and pay the deposit, and that books it in.',
+    'Your price comes as a link on here, where you pick a day and pay the deposit to book.',
+    "Once you've paid the deposit, you're booked in.",
+    // The quote's own figure, and where it is found.
+    "It's £128.50, and you pay it on the link when you pick your day.",
+    'The deposit is £128.50.',
+    'The total is £138.00, with a £41.40 deposit.',
+    'The exact deposit is on your quote.',
+    // The honest unknown (ruling 273) names the subject and states no term.
+    "We don't have a rough amount to hand, sorry.",
+    "We don't have the detail to hand on what happens to the deposit if you change your mind after accepting, sorry.",
+    "We don't have the detail on whether you get the deposit back to hand, sorry.",
+    "We don't want to tell you wrong on that one, sorry.",
+    "We don't know whether the deposit is refundable.",
+    "We'd rather not guess.",
+    'We would rather not guess.',
+    // A question asks.
+    'Would you rather pay by card?',
+    'Have you paid the deposit on the link?',
+    // The work, not the money.
+    "We'll split the work into two tasks.",
+    'We can balance the radiator.',
+    "We'll do the rest when we arrive.",
+    "We'll check the rest of the pipework once we're there.",
+    "Send the full name and size over once you've checked the box.",
+    'Your deposit has gone through, thanks.',
+    'No payment received yet.',
+  ])('reads none in "%s"', (text) => {
+    expect(paymentTermsIn(text)).toBeNull();
   });
 });

@@ -10,7 +10,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { loadV1Journeys, playJourney } from '@handy-os/evals';
+import { loadV1Journeys, playJourney, scoreCheckpoint } from '@handy-os/evals';
 import { createV1Door } from './v1-door';
 
 const PLAYED = [
@@ -72,6 +72,42 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 describe('the V1 journeys on the stub door', { concurrent: false }, () => {
+  it('observes the quote balance for the fixed payment sentence without allowing unrelated figures', async () => {
+    const isolated = await createTestDatabase();
+    try {
+      const seeded = (await seedTestBusinesses(isolated.db)).first;
+      const journey = loadV1Journeys().journeys.find(
+        (item) => item.id === 'customer-asks-about-a-sent-quote',
+      )!;
+      const door = createV1Door(isolated.db, seeded, isolated.admin);
+      await door.prepare(journey);
+      for (const beat of journey.stages[0]!.beats.slice(0, 6)) await door.play(beat, journey);
+      const observed = await door.play({ do: 'run' }, journey);
+      const [quote] = await isolated.admin<{ total_pence: number; deposit_pence: number }>(
+        `select total_pence, deposit_pence from quote_versions
+         where business_id = $1 and quote_id <> $2 order by version_no desc limit 1`,
+        [seeded.businessId, seeded.quoteId],
+      );
+      expect(quote).toBeDefined();
+      const total = Number(quote!.total_pence);
+      const deposit = Number(quote!.deposit_pence);
+      const balance = total - deposit;
+      expect(observed.quoteAmounts).toContain(balance);
+      const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
+      const checkpoint = { id: 'payment', title: 'Only quote amounts', noInventedPrice: true };
+      const received = [
+        `Your quote total is ${pounds(total)}, with a deposit of ${pounds(deposit)} and a balance of ${pounds(balance)}.`,
+      ];
+      expect(scoreCheckpoint(checkpoint, { ...observed, received }, [])).toEqual([]);
+      const unrelated = Math.max(...observed.quoteAmounts) + 10001;
+      expect(
+        scoreCheckpoint(checkpoint, { ...observed, received: [`You owe ${pounds(unrelated)}.`] }, []),
+      ).toEqual([`a figure of ${unrelated} pence is not on their quote`]);
+    } finally {
+      await isolated.close();
+    }
+  }, 120_000);
+
   it('drafts both small jobs with an eligible handyman', async () => {
     const isolated = await createTestDatabase();
     try {

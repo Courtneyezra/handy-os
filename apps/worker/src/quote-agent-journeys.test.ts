@@ -265,7 +265,9 @@ function createQuoteAgentDoor(t: TestDatabase, business: SeededBusiness) {
         forBen: false,
         notices: [],
         quoteLines: (version?.lines ?? []).map((l) => ({ label: l.description, amountPence: l.linePence })),
-        quoteAmounts: version ? [version.totalPence, version.depositPence] : [],
+        quoteAmounts: version
+          ? [version.totalPence, version.depositPence, version.totalPence - version.depositPence]
+          : [],
         hasQuoteLink: false,
         recordedOnJob: false,
         handymanQuote: version
