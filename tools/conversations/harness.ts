@@ -1020,7 +1020,11 @@ async function preparePlay(
         : null,
       quoteAmounts: [
         ...lines.map((l) => Number(l.amount)),
-        ...versions.flatMap((v) => [Number(v.total_pence), Number(v.deposit_pence)]),
+        ...versions.flatMap((v) => [
+          Number(v.total_pence),
+          Number(v.deposit_pence),
+          Number(v.total_pence) - Number(v.deposit_pence),
+        ]),
       ],
       booked: !!booking,
       bookedFor: booking

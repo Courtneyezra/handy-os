@@ -2650,7 +2650,11 @@ export function createV1Door(
     );
     const quoteAmounts = [
       ...quoteLines.map((line) => line.amountPence),
-      ...quotes.flatMap((row) => [Number(row.total_pence), Number(row.deposit_pence)]),
+      ...quotes.flatMap((row) => [
+        Number(row.total_pence),
+        Number(row.deposit_pence),
+        Number(row.total_pence) - Number(row.deposit_pence),
+      ]),
     ];
     const approved = quotes.some((row) => row.status === 'approved');
     const quote = quotes.length === 0 ? 'none' : approved && play.linkSent ? 'sent' : 'draft';
