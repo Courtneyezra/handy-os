@@ -16,8 +16,8 @@
  * shown so he can answer them.
  *
  * Each line is a card. Swiping it right says it looks right; swiping it left sends that line to Ben.
- * The rabbit and the turtle move its time a step at a time: one step either way is his, and a line
- * moved further goes to Ben as well. The last card, "Ready to send", shows his pay, how the quote
+ * Time controls and line decisions follow the web app guide; the server envelope is owned by
+ * packages/domain/src/envelope.ts. The last card, "Ready to send", shows his pay, how the quote
  * is set out for the customer and whether the welcome gift is on, with one button: he sends it in
  * his own name, or, when any line is Ben's, Ben finishes and sends it. That is the server's own
  * rule (the envelope): a quote with a line for Ben is held on Ben's queue and nothing reaches the

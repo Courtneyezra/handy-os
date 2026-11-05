@@ -1,4 +1,4 @@
-Handy OS has two surfaces with one voice. The quote-link experience follows [the contextual port](../quote-page-port/README.md). Other customer pages (including the web form) wear the **Handy Services** brand: a `navy` top bar, `amber` price, cream notes, on `page-customer`. The handyman app, Ben's desk and the founder view are **slate and amber** (ruling 95): a `slate-900` top bar on `slate-50`, with `amber-400` for what matters. Poppins runs across both, so a screen that moves from the van to the desk does not change voice.
+Handy OS has two surfaces with one voice. The quote-link experience follows [the contextual port](../quote-page-port/README.md). Other customer pages (including the web form) wear the **Handy Services** brand: a `navy` top bar, `amber` price, cream notes, on `page-customer`. The handyman app, Ben's desk and the founder view generally use **slate and amber** (ruling 95): a `slate-900` top bar on `slate-50`, with `amber-400` for what matters. Poppins runs across both, so a screen that moves from the van to the desk does not change voice.
 
 ## Content fundamentals
 
@@ -13,7 +13,7 @@ Handy OS has two surfaces with one voice. The quote-link experience follows [the
 
 ## Visual foundations
 
-**Surfaces.** Build every screen as `Screen` → `TopBar` → `Body` → cards → optional `TabBar`. The offer (S4) and the job in progress (S8) are `dark` (`slate-900`, cards `slate-800`); the quote check, job sheet, messages, Ben's queue and the founder view are `internal` (light). Keep that split.
+**Surfaces.** Build every screen as `Screen` → `TopBar` → `Body` → cards → optional `TabBar`. The offer (S4) and the job in progress (S8) are `dark` (`slate-900`, cards `slate-800`); the job sheet, messages, Ben's queue and the founder view are `internal` (light). Quote check uses the treatment described in [the web app guide](../../apps/web/README.md).
 
 **Colour, customer.** Text `slate-900` on white cards; headings and the top bar `navy`; the price `amber` on `navy` only. The main action is `Button variant="hy"` (amber, navy label); secondary actions `line` or `navy`. Day-of questions go in `Card tone="note"` (cream, amber edge). `amber` is never text on white.
 

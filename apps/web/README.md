@@ -44,11 +44,14 @@ tracker and the web form:
   send** card. Swiping a card right, or the green round button, says the line **Looks right**;
   swiping it left, or the left round button, sends that line to Ben (**Send to Ben**), and **Looks
   right** takes it back. Every rabbit tap removes 15 minutes and every turtle tap adds 15 minutes.
+  Its navy surface uses shared UI green for **Looks right** and yellow for the final primary button.
   Times within the server's allowed range are his; going beyond it is not blocked and marks
   the line **Goes to Ben**. **Ready to send** lists the lines (a line
   of Ben's says **For Ben**), his pay from the server, the version the customer gets in plain words
   (short, standard or detailed, and what it leads with, from the directives kept with the quote
-  version, never why), and whether the welcome gift is on. Its one yellow button reads **Send as
+  version, never why), and whether the welcome gift is on. After edits, gift eligibility comes
+  from the same server preview as his pay; until that preview arrives it shows an updating or
+  unavailable state. Its one yellow button reads **Send as
   {his first name}**, or **Ben finishes and sends it** when any line is Ben's: the quote is then
   held on Ben's queue with those lines named and nothing reaches the customer. The card's tilt is
   dropped when the device asks for reduced motion. Job photos retain whole-photo framing over blurred fill; media

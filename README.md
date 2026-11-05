@@ -519,12 +519,8 @@ and is counted ("1 of 2"). It does not appear beside the first.
 
 - **Purpose.** Let him own the draft before it is sent: time and materials, then approve.
 - **Who.** The handyman who accepted the offer.
-- **Shown.** Who it is for, and the area. Each task with plus and minus, the AI's time marked, and the
-  steps either side. Materials on the task, and a way into S5-C. A total of time, what he earns, and
-  the materials paid back. A line that the customer's price is worked out for him. Approve and send.
-  Call and message, which go to S9.
-- **Actions.** Step a task up or down. Open materials. Ask Ben for more time, with a reason, when he is
-  past the last step. Approve and send. Call. Message.
+- **Shown and actions.** See [the web app guide](apps/web/README.md) for the quote-check cards,
+  time controls, materials, line decisions and final send.
 - **Empty.** A draft with no tasks is a fault. He sees a plain explanation and the job goes to Ben. He is not given an empty stepper.
 - **Loading.** The draft is being prepared from the thread and the photos. The steppers appear when the tasks do.
 - **Error.** Approve did not send. The draft is still his and nothing has gone to the customer.
@@ -534,15 +530,10 @@ and is counted ("1 of 2"). It does not appear beside the first.
   holding line. When Ben decides, the handyman is told and, if Ben approves, the quote goes to the customer.
 - **No photos.** See the [web app guide](apps/web/README.md) for the description-only review
   and assumption checks.
-- **Further state.** At the last upward step the plus control is inactive and "Ask Ben" is on the task.
-- **Rules.** Ruling 261 (he changes inputs, the engine sets the price, Ben takes what is outside the
-  limits). The captain's later decision replaces the plus-or-minus 25% band with fixed steps. The step
-  sizes are open (section 6). The prototype draws 15-minute steps, one step either side of the AI's
-  time, and greys the plus at that limit. The
-  [settled pay and materials decision](#handyman-pay-and-materials) applies here too.
-- **Chosen variant.** Plus and minus. Sliders were the variant not chosen. The captain's words: it
-  "doesn't need to be as granular can be in 15 minute increments for small time frames and bigger for
-  bigger time frames depending on the ai estimated range."
+- **Rules.** Ruling 261: he changes inputs, the engine sets the price, and Ben takes what is
+  outside the limits. The [quoting guide](packages/quoting/README.md#the-handymans-envelope) owns
+  the current envelope. The [settled pay and materials decision](#handyman-pay-and-materials) applies here too.
+
 
 #### S5-C — Materials
 
