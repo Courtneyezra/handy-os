@@ -11,9 +11,6 @@
  */
 import '@testing-library/jest-dom/vitest';
 import '../../test/dom';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   QUOTE_PAGE_BASELINE,
   type QuotePagePresentation,
@@ -1245,35 +1242,6 @@ describe('every variation completes loading → Book → paid with no errors (se
   it.each(Object.keys(PRESETS))('%s', async (name) => {
     const got = await journey(expressView({}, { presentation: PRESETS[name]! }));
     expect(got.request).toMatchObject({ tier: 'flex', days: ['2026-10-14'] });
-  });
-});
-
-describe('reduced motion (section 9)', () => {
-  const css = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'express.css'), 'utf8');
-  const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
-
-  it('switches off the shimmer, the sweep and the toast’s animation', () => {
-    expect(reduced).not.toBe('');
-    for (const moving of [
-      '.ex-bone',
-      '.ex-skeleton-dot',
-      '.ex-gift-sweep',
-      '.ex-toast',
-      '.ex-nudge',
-      '.ex-sheet-body',
-    ])
-      expect(reduced).toContain(moving);
-    expect(reduced).toMatch(/animation: none/);
-    expect(reduced).toMatch(/\.ex-bar,\s*\.ex-gift-tile \{\s*transition: none/);
-  });
-
-  it('covers every animation and transition the stylesheet declares', () => {
-    const before = css.slice(0, css.indexOf('@media (prefers-reduced-motion: reduce)'));
-    const animated = [...before.matchAll(/\n(\.[^{}\n]+?) \{[^}]*?\n {2}(?:animation|transition): /g)].map(
-      (m) => m[1]!.split(',')[0]!.trim().split(/[[: ]/)[0]!,
-    );
-    expect(animated.length).toBeGreaterThan(5);
-    for (const selector of new Set(animated)) expect(reduced).toContain(selector);
   });
 });
 

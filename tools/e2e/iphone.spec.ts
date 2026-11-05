@@ -281,6 +281,73 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await shot(page, info, 'wp7-05-message-us');
 });
 
+test('Express respects reduced motion across loading, choices and waiting for booking', async ({
+  page,
+  request,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  const still = async (locator: Locator) => {
+    await expect(locator).toHaveCSS('animation-name', 'none');
+    expect(
+      await locator.evaluate((node) => {
+        const browser = globalThis as unknown as {
+          getComputedStyle(element: unknown): { transitionDuration: string; transitionProperty: string };
+        };
+        const style = browser.getComputedStyle(node);
+        const durations = style.transitionDuration.split(',').map((duration) => parseFloat(duration));
+        return style.transitionProperty
+          .split(',')
+          .filter(
+            (property, index) => property.trim() !== 'none' && durations[index % durations.length]! > 0,
+          );
+      }),
+    ).toEqual([]);
+  };
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/public/v1/quotes/*/open', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/quote/${fixture.welcome.token}`);
+  await expect(page.locator('.ex-skeleton')).toBeVisible();
+  const bones = page.locator('.ex-bone');
+  expect(await bones.count()).toBeGreaterThan(0);
+  for (const bone of await bones.all()) await still(bone);
+  await still(page.locator('.ex-skeleton-dot'));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(bones.first()).not.toHaveCSS('animation-name', 'none');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  release();
+  await expect(page.getByRole('heading', { level: 1, name: 'Hi Nia,' })).toBeVisible();
+  await page.unroute('**/public/v1/quotes/*/open');
+  await still(page.locator('.ex-gift-sweep'));
+  for (const tile of await page.locator('.ex-gift-tile').all()) await still(tile);
+  await expect(page.locator('.ex-toast')).toBeVisible();
+  await still(page.locator('.ex-toast'));
+  await expect(page.locator('.ex-nudge')).toBeVisible({ timeout: 25_000 });
+  await still(page.locator('.ex-nudge'));
+  await bookBar(page).getByRole('button', { name: 'Change' }).tap();
+  await expect(page.locator('.ex-panel')).toBeVisible();
+  await still(page.locator('.ex-bar'));
+  await still(page.locator('.ex-panel'));
+  await still(page.locator('.ex-scrim'));
+  await page.getByRole('button', { name: 'Done', exact: true }).tap();
+  await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
+  await expect(page.getByRole('dialog', { name: 'Review and pay' })).toBeVisible();
+  await still(page.locator('.ex-sheet'));
+  await still(page.locator('.ex-sheet-body'));
+  await page.goto(`/quote/${fixture.welcome.token}?paid=1`);
+  const tick = page.locator('.ex-booked-tick[data-waiting="true"]');
+  await expect(tick).toBeVisible();
+  await still(tick);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(tick).not.toHaveCSS('animation-name', 'none');
+});
+
 // The Express flow for a first-time customer: the skeleton, the quote with its welcome gift already
 // picked, one tap to book, then the deposit with the gift on the visit.
 test('first-time customer: loading, the welcome gift, one tap to book, then the deposit with the gift', async ({

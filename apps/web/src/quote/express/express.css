@@ -1657,6 +1657,7 @@
   .ex-booked-tick,
   .ex-booked-tick[data-waiting='true'] {
     animation: none;
+    transition: none;
   }
   .ex-gift-sweep {
     display: none;
