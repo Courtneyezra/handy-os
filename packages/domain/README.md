@@ -30,8 +30,9 @@ job text and its occurrence, so identical jobs cannot share evidence. Removing a
 facts whose ownership is uncertain; moving from one job to a list drops unscoped category facts.
 Single-job behavior outside `odd_jobs` is unchanged. For assumed details, an explicit per-job
 question field controls ownership; otherwise singular/plural word stems must identify exactly one
-job before the question can be treated as about its assumed field. These rules are exercised in
-`src/gate.test.ts`.
+job before the question can be treated as about its assumed field. Text matching applies only when
+the question names no field or uses `assumption` or `assumptions`; a specific other field remains
+about that field. These rules are exercised in `src/gate.test.ts`.
 
 When the caller sets `photoAskSpent`, unmet photo fields on the initial gate pass are returned in
 `fromDescription` instead of blocking the quote. This is an exception to the confidence rules

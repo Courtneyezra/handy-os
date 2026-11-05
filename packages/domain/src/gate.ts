@@ -359,9 +359,10 @@ export function assumedFields(
 
 /**
  * Whether a quoter's question is about one of these fields: it names the field (or, on a list, the
- * field of one of its jobs), or its words fit the field's `askMatch`. An explicit per-job key
- * controls ownership. Otherwise, on a job list, singular/plural word stems must identify exactly
- * one owning job before a field name or text match can apply.
+ * field of one of its jobs), or its words fit the field's `askMatch` when no field is named or the
+ * field is `assumption` or `assumptions`. A specific other field never uses text fallback. An explicit
+ * per-job key controls ownership. Otherwise, on a job list, singular/plural word stems must identify
+ * exactly one owning job before a field name or text match can apply.
  */
 export function questionAbout(
   question: Pick<QuoterOpenQuestion, 'question' | 'field'>,
