@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { exceptionKey, isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { openException, resolveException } from '@handy-os/desk';
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { checkJobMoney } from './anomalies';
 import { latestCisVerification } from './cis-verification-store';
 import { getContractorTaxProfile, latestAcceptedAgreement, selfBillingInForce } from './contractors';
@@ -199,6 +199,8 @@ async function preparePayout(
         eq(assignments.businessId, scope.businessId),
         eq(assignments.jobId, jobId),
         eq(assignments.contractorPartyId, contractorPartyId),
+        // A handyman taken off the job is paid nothing for it: his pay went with the assignment.
+        isNull(assignments.releasedAt),
       ),
     );
   if (!assigned) throw new NotAssignedError(jobId, contractorPartyId);

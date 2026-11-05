@@ -22,8 +22,10 @@ import { isUuid, type BenCallFacts } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { caseFileOfJob } from '@handy-os/desk';
 import { withoutContactDetails } from '@handy-os/domain';
+import { loadPaidCheckout } from '@handy-os/money';
 import type { Principal } from '@handy-os/identity';
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
+import { loadJobBooking } from '@handy-os/scheduling';
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import { offerDays } from './day';
 import { OfferClosedError, OfferNotFoundError, JobAlreadyAssignedError, JobNotOpenError } from './offers';
@@ -44,6 +46,8 @@ export interface OfferPack {
   }>;
   /** Days his diary could take it, best first, each with why in route terms. */
   suggestedDays: Array<{ day: string; grouped: boolean; reason: string }>;
+  /** The days the customer has already booked, when the job is being moved to him. Null for any other offer. */
+  booked: { days: string[]; slot: 'am' | 'pm' | 'full_day' } | null;
 }
 
 export type CallSummarySource = (scope: BusinessScope, jobId: string) => Promise<string | null>;
@@ -114,29 +118,46 @@ export async function offerPack(
   const names = row.customerName && row.customerName !== 'Unknown' ? [row.customerName] : [];
   const note = await (sources.callSummary ?? benCallSummary)(scope, row.jobId);
   const quote = (await loadCurrentQuoteVersions(scope, [row.jobId])).get(row.jobId);
-  const days = await (sources.days ?? offerDays)(
-    scope,
-    { jobId: row.jobId, contractorPartyId: row.contractorPartyId },
-    now,
-  );
-  const summary = summaryOf(row.scope);
+  // A job the customer has already booked is offered with its day: it is not his to choose.
+  const standing = await loadJobBooking(scope, row.jobId);
+  const booked = standing?.status === 'confirmed' ? { days: standing.days, slot: standing.slot } : null;
+  const days = booked
+    ? []
+    : await (sources.days ?? offerDays)(
+        scope,
+        { jobId: row.jobId, contractorPartyId: row.contractorPartyId },
+        now,
+      );
+  const lines = (quote?.lines ?? []).filter((line) => !booked || line.status !== 'declined');
+  const gift = booked ? (await loadPaidCheckout(scope, row.jobId))?.welcomeGift : null;
+  const work = lines.map((line) => ({
+    description: withoutContactDetails(line.description, names),
+    minutes: line.minutes,
+    materials: line.materials.map((material) => ({
+      name: withoutContactDetails(material.name, names),
+      quantity: material.quantity,
+    })),
+  }));
+  if (gift)
+    work.push({
+      description: withoutContactDetails(gift.label, names),
+      minutes: gift.minutes,
+      materials: [],
+    });
+  const summary = booked ? work.map((line) => line.description).join('\n') : summaryOf(row.scope);
   return {
     offerId: row.offerId,
     jobId: row.jobId,
     brief: {
-      title: withoutContactDetails(row.title, names),
+      title: booked
+        ? work.map((line) => line.description).join('; ')
+        : withoutContactDetails(row.title, names),
       summary: summary === null ? null : withoutContactDetails(summary, names),
     },
     callSummary: note === null ? null : withoutContactDetails(note, names),
-    draftQuote: (quote?.lines ?? []).map((line) => ({
-      description: withoutContactDetails(line.description, names),
-      minutes: line.minutes,
-      materials: line.materials.map((material) => ({
-        name: withoutContactDetails(material.name, names),
-        quantity: material.quantity,
-      })),
-    })),
+    draftQuote: work,
     suggestedDays: days,
+    booked,
   };
 }
 

@@ -103,6 +103,12 @@ number on it records the verification, so the two never disagree. Proved by
 `payout-run.test.ts` ("no payout without a verification record") and the V1 journey
 `weekly-payout-run-reconciles-to-ledger`.
 
+**A handyman released from a job is paid nothing for it.** Pay is worked for the handyman who holds
+the job at payout approval; `approvePayout` refuses one who never held it or was taken off it
+(`NotAssignedError`). So when the desk moves a booked job to another handyman, the first one's pay
+for it is released with the assignment, and no entry is posted: no penalty, whether the business
+moved it or he gave notice. Proved by `apps/api/src/job-move.test.ts`.
+
 **Labour and materials are separated per line** before anything is withheld: `payoutLines` splits
 the accepted lines, so a labour figure never carries materials inside it. Proved by
 `payout-lines.test.ts`.
@@ -328,7 +334,9 @@ invoice collection and its stricter opt-out rules are owned by
 - A customer date change confirmed inside 24 elapsed hours of the
   [booked UK slot start](../scheduling/README.md#working-days-and-capacity) adds £15
   (VAT inclusive) to the existing invoice through `addLateDateChangeFee`, once per confirmed change.
-  Exactly 24 hours ahead is free (rulings 136, 230, 252; `date-change`). The fee is a `fee` line,
+  Exactly 24 hours ahead is free (rulings 136, 230, 252; `date-change`). While a desk-requested
+  move to another day is open, confirmation is free regardless of the time remaining
+  (`apps/api/src/job-move.test.ts`). The fee is a `fee` line,
   so it never increases the handyman's labour or materials. A later accepted extra-work quote keeps
   it. A paid invoice reopens for the fee; the existing balance-payment path collects it. Holding a
   proposed date charges nothing and leaves the original booking in place.

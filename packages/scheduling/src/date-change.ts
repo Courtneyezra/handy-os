@@ -6,6 +6,7 @@ import { addLateDateChangeFee } from '@handy-os/money';
 import { and, eq, isNull } from 'drizzle-orm';
 import {
   BookingNotConfirmedError,
+  closeBookingMove,
   daysFor,
   loadJobBooking,
   lockDiary,
@@ -100,6 +101,14 @@ export async function backfillBookingStarts(scope: BusinessScope): Promise<void>
   }
 }
 
+/**
+ * The fee for moving this booking at `now`. A move the desk asked for is the business's doing, so
+ * there is none while it is open, however close the visit; any other move pays the late fee inside
+ * the free hours.
+ */
+const feeFor = (booking: Pick<BookingRow, 'moveKind'>, start: Date, now: Date): number =>
+  booking.moveKind === 'day' ? 0 : feeBefore(start, now);
+
 /** The late fee the customer accepted is not the one that applies now. */
 export class DateChangeFeeChangedError extends Error {
   constructor(
@@ -112,14 +121,16 @@ export class DateChangeFeeChangedError extends Error {
 }
 
 async function bookedJob(scope: BusinessScope, jobId: string) {
-  const booking = await loadJobBooking(scope, jobId);
-  if (!booking || booking.status !== 'confirmed') throw new BookingNotConfirmedError(booking?.id ?? jobId);
   const [job] = await scope.tx
     .select({ stage: jobs.stage })
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
+  const booking = await loadJobBooking(scope, jobId);
+  if (!booking || booking.status !== 'confirmed') throw new BookingNotConfirmedError(booking?.id ?? jobId);
   if (job?.stage !== 'scheduled') throw new BookingNotConfirmedError(booking.id);
+  // The desk is passing it to another handyman: the diary the days would be read from is no longer its own.
+  if (booking.moveKind === 'handyman') throw new BookingNotConfirmedError(booking.id);
   return booking;
 }
 
@@ -142,7 +153,9 @@ export async function dateChangePicker(scope: BusinessScope, jobId: string, now:
   );
   return {
     bookingId: booking.id,
-    feePence: feeBefore(start, now),
+    feePence: feeFor(booking, start, now),
+    /** The business asked for this move: the customer is choosing because we asked them to. */
+    asked: booking.moveKind === 'day',
     dates: dates
       .map((d) => ({
         ...d,
@@ -229,7 +242,7 @@ export async function holdDateChange(
   return {
     changeId: id,
     holdExpiresAt: holdExpiresAt.toISOString(),
-    feePence: feeBefore(await bookingStart(scope, original), now),
+    feePence: feeFor(original, await bookingStart(scope, original), now),
   };
 }
 
@@ -250,7 +263,7 @@ export async function confirmDateChange(
       return { moved: false, feePence: 0, bookingId: current.id };
     throw new SlotUnavailableError(held.firstDay, held.slot);
   }
-  const feePence = feeBefore(await bookingStart(scope, current), now);
+  const feePence = feeFor(current, await bookingStart(scope, current), now);
   if (input.acceptedFeePence !== feePence) throw new DateChangeFeeChangedError(input.jobId, feePence);
   if (
     held.holdExpiresAt <= now ||
@@ -291,6 +304,9 @@ export async function confirmDateChange(
     partyId: current.contractorPartyId,
   });
   await release(scope, held, 'replaced', input.by, now);
+  // The customer picked the day the desk asked them to choose: that move is done, with no fee.
+  if (current.moveKind === 'day')
+    await closeBookingMove(scope, { booking: current, outcome: 'day_changed', by: input.by }, now);
   if (feePence)
     await addLateDateChangeFee(scope, { jobId: current.jobId, changeId: held.id, by: input.by }, now);
   await enqueueJob(

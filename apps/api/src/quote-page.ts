@@ -783,6 +783,7 @@ async function pageOf(
       state: 'accepted',
       dates: picker?.dates ?? [],
       ...(picker ? { dateChangeFeePence: picker.feePence } : {}),
+      ...(picker?.asked ? { dateChangeAsked: true as const } : {}),
       // What they were charged is the price: the lines they kept, at their tier. Extra work is the whole job as it now stands.
       quote: agreed
         ? await quoteOnPage(scope, agreed, choices, {

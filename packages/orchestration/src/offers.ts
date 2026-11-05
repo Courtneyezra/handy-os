@@ -9,6 +9,7 @@
  *   expireOffer       the clock ran out (the queue calls this when the offer's time comes)
  *   assignByOperator  the operator places a job by hand once the chain has stopped
  *   retryOfferChain   the morning after it went to the operator, ask again who did not answer
+ *   moveJobToAnotherHandyman  the desk passes a booked job to another handyman, the same day
  *
  * Every step is a row change and its event in one `withBusiness` transaction, with the queue work
  * that follows it (the notice to send, the clock to run) queued in that same transaction. Each step
@@ -29,6 +30,11 @@
  * asked again: when Ben offers it round again, and once by itself at the next morning's opening
  * (`offer.retry`). With two or three handymen, the man who was up a ladder is otherwise never asked
  * again. A handyman who declined is not asked again for that job.
+ *
+ * A BOOKED JOB KEEPS ITS DAY. Once the customer has a confirmed booking the chain only asks a
+ * handyman whose diary can take that place exactly as it stands, never the handyman who holds it,
+ * and the offer is for the version the customer accepted: fixed pay, to accept or decline. Whoever
+ * takes it is given the booking as it is (`transferBooking`): the same day and the same price.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -37,6 +43,7 @@ import {
   partyActor,
   systemActor,
   type Actor,
+  type BookingMoveReason,
   type EscalationReason,
   type JobStage,
   type UnassignedReason,
@@ -60,11 +67,19 @@ import {
 } from '@handy-os/identity';
 import {
   addWorkingMinutes,
+  bookingFits,
+  bookingStart,
   isWithinClock,
+  loadJobBooking,
+  lockDiary,
+  lockedBooking,
+  requestBookingMove,
+  transferBooking,
   ukDay,
   ukParts,
   workingMillisBetween,
   OFFICE_HOURS,
+  type BookingRow,
 } from '@handy-os/scheduling';
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
@@ -153,6 +168,14 @@ export class JobNotOpenError extends Error {
   ) {
     super(`job ${jobId} is ${stage}: it is not looking for a handyman`);
     this.name = 'JobNotOpenError';
+  }
+}
+
+/** The job has no confirmed booking still ahead of it: there is no booked place to move. */
+export class JobNotBookedError extends Error {
+  constructor(readonly jobId: string) {
+    super(`job ${jobId} has no booking that can still be moved`);
+    this.name = 'JobNotBookedError';
   }
 }
 
@@ -275,6 +298,11 @@ interface Advance {
   /** The offer just answered, which the next one follows. */
   after?: Offer;
   match: JobMatcher;
+  /**
+   * The job has left a handyman's hands since it was last with the operator (the desk is moving a
+   * booked job): a hand-over now is a new one, even with nobody offered it in between.
+   */
+  fresh?: boolean;
 }
 
 const UNASSIGNED_BY_REASON: Record<EscalationReason, UnassignedReason> = {
@@ -294,7 +322,9 @@ async function escalate(
   const { now } = step;
   // Already with the operator, and nobody has been offered it since: nothing has changed.
   const since = job.escalatedToOperatorAt;
-  if (since && !made.some((o) => o.offeredAt > since)) return { outcome: 'escalated', reason };
+  if (!step.fresh && since && !made.some((o) => o.offeredAt > since)) return { outcome: 'escalated', reason };
+  // A hand-over with no offer since the last one has that one's count: the moment tells them apart.
+  const round = step.fresh ? `${made.length}:${now.toISOString()}` : `${made.length}`;
   await scope.tx
     .update(jobs)
     .set({ escalatedToOperatorAt: now })
@@ -304,7 +334,7 @@ async function escalate(
     actor: step.by,
     subjectId: job.id,
     payload: { reason },
-    idempotencyKey: `job.escalated_to_operator:${job.id}:${made.length}`,
+    idempotencyKey: `job.escalated_to_operator:${job.id}:${round}`,
     occurredAt: now,
     jobId: job.id,
   });
@@ -313,7 +343,7 @@ async function escalate(
     {
       type: 'escalation.notify',
       payload: { jobId: job.id, reason },
-      dedupeKey: `escalation.notify:${job.id}:${made.length}`,
+      dedupeKey: `escalation.notify:${job.id}:${round}`,
     },
     now,
   );
@@ -330,6 +360,12 @@ async function escalate(
       runAt: nextMorning(now),
     });
   return { outcome: 'escalated', reason };
+}
+
+/** The job's confirmed place in the diary, or null while the customer has not booked. */
+async function confirmedBooking(scope: BusinessScope, jobId: string): Promise<BookingRow | null> {
+  const booking = await loadJobBooking(scope, jobId);
+  return booking?.status === 'confirmed' ? booking : null;
 }
 
 /**
@@ -349,7 +385,18 @@ async function advance(scope: BusinessScope, job: LockedJob, step: Advance): Pro
     (o) => o.response === 'timed_out' && (!since || o.offeredAt.getTime() > since.getTime()),
   ).length;
   if (expiries >= 3) return escalate(scope, job, step, 'expiries_exhausted', made);
-  const matched = await step.match(scope, { jobId: job.id, exclude: notAskedAgain(made, since) }, now);
+  // A booked job keeps its day: only somebody whose diary can take the booked place, and never the
+  // handyman who holds it now.
+  const booked = await confirmedBooking(scope, job.id);
+  const matched = await step.match(
+    scope,
+    {
+      jobId: job.id,
+      booking: booked ?? undefined,
+      exclude: [...notAskedAgain(made, since), ...(booked ? [booked.contractorPartyId] : [])],
+    },
+    now,
+  );
   // Somebody never asked comes before somebody asked again; each keeps the matcher's order.
   const asked = new Set(made.map((o) => o.contractorPartyId));
   const candidates = [
@@ -592,6 +639,15 @@ async function assign(
     jobId: input.jobId,
     partyId: input.contractorPartyId,
   });
+  // A job the customer has already booked comes with its place: the same day, now in his diary.
+  // Refused when his diary cannot take it there; the price and the deposit are not touched.
+  const booked = await confirmedBooking(scope, input.jobId);
+  if (booked && booked.contractorPartyId !== input.contractorPartyId)
+    await transferBooking(
+      scope,
+      { bookingId: booked.id, toContractorPartyId: input.contractorPartyId, by: input.by },
+      now,
+    );
   const [customer] = await scope.tx
     .select({ partyId: jobs.customerPartyId })
     .from(jobs)
@@ -774,6 +830,14 @@ export async function respondToOffer(
     const current = (await loadCurrentQuoteVersions(scope, [job.id])).get(job.id);
     if (!versionId || !current || current.id !== versionId)
       throw new OfferClosedError(offer.id, 'scope_changed');
+    // A booked job is taken with its day. His diary has filled since it was offered: it is not his.
+    const booked = await confirmedBooking(scope, job.id);
+    if (
+      booked &&
+      booked.contractorPartyId !== by.partyId &&
+      !(await bookingFits(scope, booked, by.partyId, now))
+    )
+      throw new OfferClosedError(offer.id, 'diary_full');
     await close(scope, offer, 'accepted', himself, now);
     const assignmentId = await assign(
       scope,
@@ -876,8 +940,8 @@ async function releaseLead(
   jobId: string,
   by: Actor,
   now: Date,
-  reason: 'declined' | 'reassigned',
-): Promise<void> {
+  reason: 'declined' | 'reassigned' | 'moved',
+): Promise<string[]> {
   const released = await scope.tx
     .update(assignments)
     .set({ releasedAt: now, releasedReason: reason })
@@ -921,6 +985,56 @@ async function releaseLead(
       by,
       at: now,
     });
+  return released.map((lead) => lead.id);
+}
+
+/**
+ * The desk moves a booked job to another handyman, the same day. The handyman who holds it is
+ * released at once, and his pay for the job with him: no penalty, whether the business moved it or
+ * he gave notice. The job then goes round the others through the chain as it stands, for the version
+ * the customer accepted, and falls to the operator's queue when nobody can be asked. The booking,
+ * its day, its price and its deposit are not touched here; the place passes to whoever takes it.
+ *
+ * Asked again while it is with the operator, it is offered round again. Refused while it is in
+ * front of a handyman, and for a job with no confirmed booking still ahead of it.
+ */
+export async function moveJobToAnotherHandyman(
+  scope: BusinessScope,
+  input: { jobId: string; reason: BookingMoveReason; by: Principal },
+  now: Date = new Date(),
+  options: OfferChainOptions = {},
+): Promise<ChainStep> {
+  requireCapability(input.by, 'approvals.decide');
+  if (input.by.businessId !== scope.businessId)
+    throw new PermissionDeniedError(input.by.partyId, 'approvals.decide');
+  const job = await lockJob(scope, input.jobId);
+  if (!isJobOpen(job) || job.stage !== 'scheduled') throw new JobNotBookedError(job.id);
+  const standing = await confirmedBooking(scope, job.id);
+  if (!standing) throw new JobNotBookedError(job.id);
+  await lockDiary(scope, standing.contractorPartyId);
+  const booking = await lockedBooking(scope, standing.id);
+  if (booking.status !== 'confirmed' || (await bookingStart(scope, booking)) <= now)
+    throw new JobNotBookedError(job.id);
+  const open = (await offersOf(scope, job.id)).find((offer) => offer.response === null);
+  if (open) throw new OfferStillOpenError(job.id, open.id);
+  // The offer is for the version the customer accepted: with none, there is nothing to offer.
+  const priced = (await loadCurrentQuoteVersions(scope, [job.id])).get(job.id);
+  if (!priced || priced.lines.length === 0) throw new JobNotBookedError(job.id);
+
+  const by = partyActor(input.by.partyId);
+  await requestBookingMove(scope, { booking, kind: 'handyman', reason: input.reason, by }, now);
+  for (const assignmentId of await releaseLead(scope, job.id, by, now, 'moved'))
+    await appendEvent(scope, {
+      type: 'assignment.pay_released',
+      actor: by,
+      subjectId: assignmentId,
+      payload: { jobId: job.id, reason: input.reason, penaltyPence: 0 },
+      idempotencyKey: `assignment.pay_released:${assignmentId}`,
+      occurredAt: now,
+      jobId: job.id,
+      partyId: booking.contractorPartyId,
+    });
+  return advance(scope, job, { now, by, match: options.match ?? routedDayMatch, fresh: true });
 }
 
 /** Ben offers an unreviewed accepted job again, or places it with another handyman. */

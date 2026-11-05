@@ -30,7 +30,14 @@
 import { isUuid, type CustomerTimeframe } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { onSiteMinutes } from '@handy-os/quoting';
-import { capacityOverDays, isEngaged, startDays, ukDay } from '@handy-os/scheduling';
+import {
+  bookingFits,
+  capacityOverDays,
+  isEngaged,
+  loadJobBooking,
+  startDays,
+  ukDay,
+} from '@handy-os/scheduling';
 import { and, desc, eq, max, ne } from 'drizzle-orm';
 import { distanceMiles, type LatLng } from './distance';
 import { normaliseSkill } from './profiles';
@@ -62,6 +69,7 @@ export interface MatchCandidate {
 
 export interface MatchQuery {
   jobId: string;
+  booking?: Parameters<typeof bookingFits>[1];
   /** Handymen not to consider: the ones this job has already been put to. */
   exclude?: readonly string[];
 }
@@ -90,6 +98,8 @@ export interface JobNeeds {
 /**
  * Non-cancelled tasks own skills, accreditations and duration. With none, the latest quote version
  * supplies skills from categories and duration via onSiteMinutes; it supplies no accreditations.
+ * Tasks that name no skill at all (the ones a booking makes from the quote's lines) keep their own
+ * duration and leave the skills to the quote, so a booked job the desk moves can still be matched.
  * Matching and day planning share this fallback so a new lead's work still consumes capacity.
  * See matcher.test.ts for draft-duration and task-precedence regressions.
  */
@@ -117,7 +127,9 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
     );
   let categories: string[] = [];
   let quoteMinutes = 0;
-  if (work.length === 0) {
+  // The tasks a booking makes from the quote's lines name no skill: the quote still says what the work is.
+  const unskilled = work.every((task) => task.requiredSkills.length === 0);
+  if (unskilled) {
     const [quote] = await scope.tx
       .select({ id: quotes.id })
       .from(quotes)
@@ -130,23 +142,26 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
         .orderBy(desc(quoteVersions.versionNo))
         .limit(1);
       if (version) {
+        const booked = (await loadJobBooking(scope, jobId))?.status === 'confirmed';
         const lines = await scope.tx
           .select({
             category: quoteLines.category,
+            status: quoteLines.status,
             minutes: quoteLines.minutes,
             allowanceMinutes: quoteLines.allowanceMinutes,
           })
           .from(quoteLines)
           .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)));
-        categories = lines.map((line) => line.category.replace(/_minor$/, ''));
-        quoteMinutes = onSiteMinutes(lines);
+        const kept = booked ? lines.filter((line) => line.status !== 'declined') : lines;
+        categories = kept.map((line) => line.category.replace(/_minor$/, ''));
+        quoteMinutes = onSiteMinutes(kept);
       }
     }
   }
   const distinct = (values: string[]) => [...new Set(values.map(normaliseSkill).filter(Boolean))].sort();
   return {
     customerTimeframe: job.customerTimeframe,
-    skills: distinct(work.length ? work.flatMap((t) => t.requiredSkills) : categories),
+    skills: distinct(unskilled ? categories : work.flatMap((t) => t.requiredSkills)),
     accreditations: distinct(work.flatMap((t) => t.requiredAccreditations)),
     minutes: work.length ? work.reduce((sum, t) => sum + (t.estimatedMinutes ?? 0), 0) : quoteMinutes,
     location:
@@ -225,12 +240,18 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
 
     // Availability: through the one resolver. It also answers for whether he still works here.
     if (!(await isEngaged(scope, profile.partyId))) continue;
-    const diary = await capacityOverDays(
-      scope,
-      { contractorPartyId: profile.partyId, from: today, days: MATCH_HORIZON_DAYS },
-      now,
-    );
-    const starts = startDays(diary, Math.max(needs.minutes, 1));
+    let starts: string[];
+    if (query.booking) {
+      if (!(await bookingFits(scope, query.booking, profile.partyId, now))) continue;
+      starts = [query.booking.firstDay];
+    } else {
+      const diary = await capacityOverDays(
+        scope,
+        { contractorPartyId: profile.partyId, from: today, days: MATCH_HORIZON_DAYS },
+        now,
+      );
+      starts = startDays(diary, Math.max(needs.minutes, 1));
+    }
     const [firstFreeDay] = starts;
     if (!firstFreeDay) continue;
 

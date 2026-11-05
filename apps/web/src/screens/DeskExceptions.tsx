@@ -219,6 +219,30 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           stopped: 'He is quoting from the description until they arrive.',
           options: ['Ask the customer for photos another way'],
         };
+      if (item.reason.startsWith('handyman_changed_'))
+        return {
+          happened: (
+            <p>
+              This booked job was moved to another handyman and the customer could not be told (
+              {wordsOf(item.reason.slice('handyman_changed_'.length)).toLowerCase()}). There is no approved
+              template for that message.
+            </p>
+          ),
+          stopped: 'They still expect the first handyman.',
+          options: ['Ring the customer and tell them who is coming'],
+        };
+      if (item.reason.startsWith('day_move_link_'))
+        return {
+          happened: (
+            <p>
+              The customer was asked to choose another day and the link could not be sent (
+              {wordsOf(item.reason.slice('day_move_link_'.length)).toLowerCase()}). There is no approved
+              template for that message.
+            </p>
+          ),
+          stopped: 'Their booking stands as it was until they choose.',
+          options: ['Ring the customer, then send the link again from the job'],
+        };
       if (item.reason.startsWith('handyman_notice_'))
         return {
           happened: (

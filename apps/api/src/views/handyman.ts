@@ -17,7 +17,9 @@ import {
 import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, OPEN_STAGES } from './jobs';
-import { jobPays } from '../job-money';
+import { loadJobBooking } from '@handy-os/scheduling';
+import { loadPaidCheckout } from '@handy-os/money';
+import { payAmounts, jobPays } from '../job-money';
 import { payOf } from './quotes';
 
 const { assignments, bookings, documents, jobs, offers } = schema;
@@ -180,7 +182,13 @@ export async function handymanWork(
     const record = records.get(offer.jobId);
     if (!record) continue;
     const version = versions.get(offer.jobId);
-    const payPence = version && settings ? payOf(version, settings.handymanLabourSharePercent) : null;
+    const booked = (await loadJobBooking(scope, offer.jobId))?.status === 'confirmed';
+    const gift = booked ? (await loadPaidCheckout(scope, offer.jobId))?.welcomeGift : null;
+    const payPence = booked
+      ? payAmounts(version, [], gift).approvedPayPence
+      : version && settings
+        ? payOf(version, settings.handymanLabourSharePercent)
+        : null;
     if (payPence === null) continue;
     view.offers.push({
       offerId: offer.offerId,
@@ -192,7 +200,8 @@ export async function handymanWork(
       ...reasons(offer.reasons),
       payPence,
       payMinutes: version
-        ? onSiteMinutes(version.lines.filter((line) => line.status !== 'declined')) || null
+        ? onSiteMinutes(version.lines.filter((line) => line.status !== 'declined')) + (gift?.minutes ?? 0) ||
+          null
         : null,
       materialsBackPence: null,
     });

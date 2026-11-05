@@ -33,6 +33,16 @@ An 08:00–17:00 afternoon starts at 13:00 UK time; a standard 09:00–18:00 aft
 14:00. Morning and Full day use the morning start. Proved by `src/date-change.test.ts`;
 the [money guide](../money/README.md#the-balance-invoice) owns the fee and its invoice treatment.
 
+A move the desk asked for is kept on the booking (`move_kind`, `move_reason`, when and by whom) until
+it ends, and the booking itself stands unchanged meanwhile (`src/bookings.ts` `requestBookingMove`,
+`closeBookingMove`). Confirming a new day ends the move
+(`booking.move_closed`); the [money guide](../money/README.md#the-balance-invoice) owns the fee exemption.
+While a move to another handyman is open the picker is closed:
+its days would be read from a diary that is no longer the job's. `transferBooking` passes a confirmed
+booking to another handyman on the same days and the same part of the day, only when the resolver
+says his diary can take it there (`bookingFits`), passes the job's tasks to him with it, and gives up
+any change of date the customer was holding in the first handyman's diary. Proved by `apps/api/src/job-move.test.ts`.
+
 Migration backfills older bookings through the resolver. If a start remains unresolved, date changes
 use the available window opening (or midnight if no window is known), without substituting standard
 hours. Covered by `src/date-change-diary.test.ts`.

@@ -10,7 +10,7 @@
 import type { EventActorKind, JobSheet, JobStage, JobViewer, ProgressStep } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, type Principal } from '@handy-os/identity';
-import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import { jobBookingState, signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
 import { loadJobs, PHOTO_KINDS } from './jobs';
@@ -198,6 +198,22 @@ export async function jobSheet(
   };
   if (viewer !== 'desk') return sheet;
 
+  const place = await jobBookingState(scope, jobId, now);
+  sheet.booking = place
+    ? {
+        days: place.days,
+        slot: place.slot,
+        movable: place.movable,
+        dayMovable: place.dayMovable,
+        move: place.move
+          ? {
+              kind: place.move.kind,
+              reason: place.move.reason,
+              requestedAt: place.move.requestedAt.toISOString(),
+            }
+          : null,
+      }
+    : null;
   sheet.offers = (await loadOfferTrails(scope, [jobId])).get(jobId) ?? [];
   const recorded = await scope.tx
     .select({ type: events.type, occurredAt: events.occurredAt, actor: events.actor, seq: events.seq })

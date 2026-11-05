@@ -489,11 +489,13 @@ function ChangeDate({
   const chosen = view.dates.find((d) => d.day === day);
   return (
     <section id="change-date" aria-label="Change your date" className="hs-stack">
-      <h2>Change your date</h2>
+      <h2>{view.dateChangeAsked ? 'Choose a new day' : 'Change your date'}</h2>
       <p>
-        {view.dateChangeFeePence
-          ? 'Moving inside 24 hours adds £15 to your invoice.'
-          : 'You can move your date free of charge at least 24 hours ahead.'}{' '}
+        {view.dateChangeAsked
+          ? 'We need to move your booking to another day. Your price and your deposit stay the same, and there is no fee.'
+          : view.dateChangeFeePence
+            ? 'Moving inside 24 hours adds £15 to your invoice.'
+            : 'You can move your date free of charge at least 24 hours ahead.'}{' '}
         Your current booking stays until you confirm.
       </p>
       {held ? (

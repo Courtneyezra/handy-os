@@ -19,7 +19,13 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { revokeRole } from '@handy-os/identity';
-import { addDays, setStandingDay, setTypedDay } from '@handy-os/scheduling';
+import {
+  addDays,
+  loadJobBooking,
+  recordImportedBooking,
+  setStandingDay,
+  setTypedDay,
+} from '@handy-os/scheduling';
 import { distanceMiles } from './distance';
 import { JobNotFoundError, jobNeeds, matchJob, rankCandidates, type MatchCandidate } from './matcher';
 import { setContractorProfile } from './profiles';
@@ -54,6 +60,56 @@ const job = (j: Omit<TestJob, 'customerPartyId'>) =>
 const match = (jobId: string, exclude: string[] = [], now: Date = NOW) =>
   inFirst((scope) => matchJob(scope, { jobId, exclude }, now));
 const ids = async (jobId: string) => (await match(jobId)).map((c) => c.contractorPartyId);
+
+it('matches an imported booking on its exact days beyond the normal horizon', async () => {
+  const skill = newSkill();
+  const original = await handyman({ skills: [skill] });
+  const replacement = await handyman({ skills: [skill], accreditations: ['part_p'] });
+  const jobId = await job({ skills: [skill], accreditations: ['part_p'], minutes: 600 });
+  const days = ['2026-11-18', '2026-11-20'];
+  const by = systemActor('test');
+  await inFirst(async (scope) => {
+    for (const dayOfWeek of [1, 2, 3, 4, 5])
+      await setStandingDay(
+        scope,
+        { partyId: replacement, dayOfWeek, startTime: '09:00', endTime: '18:00', isActive: false, by },
+        new Date(NOW.getTime() + 1),
+      );
+    for (const day of days)
+      await setTypedDay(scope, { partyId: replacement, day, isAvailable: true, by }, NOW);
+    expect(
+      await recordImportedBooking(
+        scope,
+        {
+          jobId,
+          contractorPartyId: original,
+          days,
+          slot: 'full_day',
+          minutes: 600,
+          by,
+        },
+        NOW,
+      ),
+    ).toMatchObject({ created: true });
+  });
+  expect(await ids(jobId)).toEqual([]);
+  const booking = (await inFirst((scope) => loadJobBooking(scope, jobId)))!;
+  const candidates = await inFirst((scope) => matchJob(scope, { jobId, booking }, NOW));
+  expect(candidates.map((candidate) => candidate.contractorPartyId)).toEqual([replacement]);
+  await inFirst((scope) =>
+    setTypedDay(
+      scope,
+      {
+        partyId: replacement,
+        day: days[1]!,
+        isAvailable: false,
+        by,
+      },
+      new Date(NOW.getTime() + 1),
+    ),
+  );
+  expect(await inFirst((scope) => matchJob(scope, { jobId, booking }, NOW))).toEqual([]);
+});
 
 describe('skills', () => {
   it('offers a job only to a handyman with every skill and accreditation it names', async () => {

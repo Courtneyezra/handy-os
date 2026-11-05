@@ -163,9 +163,9 @@ Along the way, other journeys shape the same thread:
 - `stop-and-opt-out`: see the [communication preference policy](#notification-and-message-tone).
 - `old-stop-new-enquiry`: someone who once texted stop to a campaign, and now writes for a quote, is answered.
 - `returning-customer`: she is recognised and asked whether it is the same address, without the address being said back.
-- `date-change` and rulings 136, 230 and 252: moving a booked date is a link to pick a new one. Free up
-  to 24 hours before. A £15 fee inside 24 hours, stated in the reply. The reply does not claim the date
-  has already moved. The handyman is told of the new date.
+- `date-change` and rulings 136, 230 and 252: moving a booked date is a link to pick a new one. The
+  [money guide](packages/money/README.md#the-balance-invoice) owns the fee and its exemption; any fee
+  is stated in the reply. The reply does not claim the date has already moved. The handyman is told of the new date.
 - `price-haggle` and `knowledge-base-question`: see the [message policy](#notification-and-message-tone).
 
 ### Handyman
@@ -413,8 +413,9 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
   takes. A tracker: quote accepted (with the deposit), booked, on the way, arrived, done (photos, then
   the balance). After booking, the day-of questions follow the [message rules](#notification-and-message-tone).
   The guarantee.
-- **Actions.** Change the date (journey `date-change`: the picker link, the £15 fee only inside 24
-  hours, the reply does not claim the move is done). Message us (the thread).
+- **Actions.** Change the date (journey `date-change`: the picker link and
+  [fee rules](packages/money/README.md#the-balance-invoice), the reply does not claim the move is done).
+  Message us (the thread).
 - **Empty.** Not used. This page exists because a booking exists. Before that, she is on S2.
 - **Loading.** The tracker is catching up with a tap the handyman just made. The last confirmed step stays visible.
 - **Error.** The page cannot load. She can message from the thread she already has, and the page can be opened again.

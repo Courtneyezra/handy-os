@@ -569,6 +569,21 @@ export const BOOKING_RELEASE_REASONS = ['replaced', 'payment_failed', 'slot_take
 export type BookingReleaseReason = (typeof BOOKING_RELEASE_REASONS)[number];
 
 /**
+ * Where the desk is moving a booked job: to another handyman on the same day, or to another day with
+ * the same handyman. One move is open on a booking at a time.
+ */
+export const BOOKING_MOVE_KINDS = ['handyman', 'day'] as const;
+export type BookingMoveKind = (typeof BOOKING_MOVE_KINDS)[number];
+
+/** Why the desk is moving it: the business chose to, or the handyman gave notice that he cannot do it. */
+export const BOOKING_MOVE_REASONS = ['desk', 'handyman_notice'] as const;
+export type BookingMoveReason = (typeof BOOKING_MOVE_REASONS)[number];
+
+/** How an open move ended: the new handyman has the place, or the customer chose the new day. */
+export const BOOKING_MOVE_OUTCOMES = ['handyman_changed', 'day_changed'] as const;
+export type BookingMoveOutcome = (typeof BOOKING_MOVE_OUTCOMES)[number];
+
+/**
  * Where a customer's book-and-pay stands. `open` is waiting for the money; `paid` is the money
  * received and the invoice issued; `abandoned` was replaced by another choice of date or way to
  * pay; `failed` is a payment the provider refused; `expired` outlived the price lock it was opened

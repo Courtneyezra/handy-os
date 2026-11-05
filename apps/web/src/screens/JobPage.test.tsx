@@ -15,6 +15,7 @@ import {
   offerPack,
   sheet,
 } from '../test/fixtures';
+import { pathOf } from '../api/client';
 import { answer, refusal, renderApp } from '../test/harness';
 
 const ME = answer('me', meAs('contractor', 'Test Handyman'));
@@ -80,6 +81,69 @@ const offerAnswers = (over: Partial<JobSheet> = {}) => ({
 describe('the job page, with an open offer', () => {
   beforeAll(() => {
     if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
+  });
+
+  it('shows every booked day before a replacement accepts a job', async () => {
+    renderApp({
+      at,
+      answers: {
+        ...offerAnswers(),
+        ...answer(
+          'handymanOfferPack',
+          {
+            ...offerPack(OFFER.offerId, JOB),
+            suggestedDays: [],
+            booked: { days: ['2026-10-07', '2026-10-09'], slot: 'full_day' },
+          },
+          { offerId: OFFER.offerId },
+        ),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'New job offer' });
+    expect(await within(panel).findByText(/Booked:/)).toHaveTextContent(
+      'Booked: Wed 7 Oct, Fri 9 Oct, full day',
+    );
+    expect(within(panel).getByRole('button', { name: /Accept/ })).toBeEnabled();
+  });
+
+  it('waits for all booked days before enabling acceptance', async () => {
+    let release!: (value: ReturnType<typeof offerPack>) => void;
+    const pending = new Promise<ReturnType<typeof offerPack>>((resolve) => {
+      release = resolve;
+    });
+    const scheduled = { ...OFFER, job: { ...OFFER.job, stage: 'scheduled' as const } };
+    const { calls } = renderApp({
+      at,
+      answers: {
+        ...offerAnswers(),
+        ...work({ offers: [scheduled] }),
+        [pathOf('handymanOfferPack', { offerId: OFFER.offerId })]: pending,
+      },
+    });
+    const accept = await screen.findByRole('button', { name: 'Accept job' });
+    expect(accept).toBeDisabled();
+    await userEvent.click(accept);
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([]);
+    release(
+      offerPack(OFFER.offerId, JOB, {
+        booked: { days: ['2026-10-07', '2026-10-09'], slot: 'full_day' },
+        suggestedDays: [],
+      }),
+    );
+    await waitFor(() => expect(accept).toBeEnabled());
+    expect(screen.getByText(/Booked:/)).toHaveTextContent('Wed 7 Oct, Fri 9 Oct');
+  });
+
+  it('keeps booked acceptance disabled when the offer pack fails', async () => {
+    renderApp({
+      at,
+      answers: {
+        ...offerAnswers(),
+        ...work({ offers: [{ ...OFFER, job: { ...OFFER.job, stage: 'scheduled' } }] }),
+        [pathOf('handymanOfferPack', { offerId: OFFER.offerId })]: refusal(503, 'unavailable'),
+      },
+    });
+    expect(await screen.findByRole('button', { name: 'Accept job' })).toBeDisabled();
   });
 
   it('opens on the offer from a deep link, with his pay first and the biggest thing on it', async () => {

@@ -47,6 +47,8 @@ import {
   PAYOUT_RUN_STATUSES,
 } from './money';
 import {
+  BOOKING_MOVE_KINDS,
+  BOOKING_MOVE_REASONS,
   BRIDGE_STATUSES,
   CHANNELS,
   CONVERSATION_CONTROLS,
@@ -463,6 +465,54 @@ export type JobViewer = (typeof JOB_VIEWERS)[number];
 export const EVENT_ACTOR_KINDS = ['person', 'agent', 'system'] as const;
 export type EventActorKind = (typeof EVENT_ACTOR_KINDS)[number];
 
+/** A move the desk has asked for on a booked job, still open: nothing has changed for the customer yet. */
+export const JobMoveOpen = z.object({
+  kind: z.enum(BOOKING_MOVE_KINDS),
+  reason: z.enum(BOOKING_MOVE_REASONS),
+  requestedAt: at,
+});
+export type JobMoveOpen = z.infer<typeof JobMoveOpen>;
+
+/** The booked place as the desk sees it, with whether it may be moved and any move already asked for. */
+export const JobBookingView = z.object({
+  days: z.array(z.iso.date()).min(1),
+  slot: z.enum(DIARY_SLOTS),
+  /** Booked, not yet started, and the job still scheduled: the desk may move it. */
+  movable: z.boolean(),
+  /**
+   * Whether the customer can be sent the link to choose another day: only a booking paid through its
+   * checkout has the date picker on its quote page.
+   */
+  dayMovable: z.boolean(),
+  move: JobMoveOpen.nullable(),
+});
+export type JobBookingView = z.infer<typeof JobBookingView>;
+
+/** Where Ben moves a booked job, and why. */
+export const MoveJobRequest = z.strictObject({
+  to: z.enum(BOOKING_MOVE_KINDS),
+  reason: z.enum(BOOKING_MOVE_REASONS),
+});
+export type MoveJobRequest = z.infer<typeof MoveJobRequest>;
+
+/**
+ * What the move did. To another handyman: `offered` to the next one, or `with_ben` when nobody could
+ * be asked. To another day: `link_sent` to the customer, or `link_held` when it could not be sent and
+ * is on Ben's queue. In every case the booking, its price and its deposit stand until somebody answers.
+ */
+export const MOVE_JOB_OUTCOMES = ['offered', 'with_ben', 'link_sent', 'link_held'] as const;
+export type MoveJobOutcome = (typeof MOVE_JOB_OUTCOMES)[number];
+export const MoveJobResult = z.object({
+  jobId: id,
+  to: z.enum(BOOKING_MOVE_KINDS),
+  outcome: z.enum(MOVE_JOB_OUTCOMES),
+});
+export type MoveJobResult = z.infer<typeof MoveJobResult>;
+
+/** Why a move was refused (409). */
+export const MOVE_JOB_REFUSALS = ['not_booked', 'offer_open', 'not_paid_online'] as const;
+export type MoveJobRefusal = (typeof MOVE_JOB_REFUSALS)[number];
+
 export const JobSheet = z.object({
   job: JobCard,
   viewer: z.enum(JOB_VIEWERS),
@@ -532,6 +582,8 @@ export const JobSheet = z.object({
     })
     .nullable(),
   lead: z.object({ partyId: id, name: z.string(), assignedAt: at }).nullable(),
+  /** The booked place and any move of it. Staff only; absent for a handyman, null when nothing is booked. */
+  booking: JobBookingView.nullable().optional(),
   /** The offer chain. Staff only; empty for a handyman. */
   offers: z.array(OfferTrail),
   /** What has happened to the job, oldest first, from the event record. Staff only; empty for a handyman. */
@@ -1566,6 +1618,8 @@ export type QuotePriceAdjustment = z.infer<typeof QuotePriceAdjustment>;
 
 export const QuotePageView = z.object({
   dateChangeFeePence: pence.optional(),
+  /** The business has asked to move this booking to another day: the customer chooses one, with no fee. */
+  dateChangeAsked: z.literal(true).optional(),
   state: z.enum(QUOTE_PAGE_STATES),
   business: z.object({
     name: z.string(),
@@ -2190,6 +2244,11 @@ export const OfferPackView = z.object({
   ),
   /** Days his diary could take it, best first, each with its route reason. */
   suggestedDays: z.array(z.object({ day: z.iso.date(), grouped: z.boolean(), reason: z.string() })),
+  /** The day the customer has already booked, when the job is being moved to him: it is not his to choose. */
+  booked: z
+    .object({ days: z.array(z.iso.date()).min(1), slot: z.enum(DIARY_SLOTS) })
+    .nullable()
+    .optional(),
 });
 export type OfferPackView = z.infer<typeof OfferPackView>;
 
@@ -3148,6 +3207,20 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['quotes.accept', 'approvals.decide'],
     response: ExtraDeclinedResponse,
+  },
+  /**
+   * Ben moves a booked job. To another handyman, the same day: the handyman who held it is released
+   * and the job is put round the others through the offer chain as it stands, falling to Ben's queue
+   * when nobody takes it. To another day: the customer is sent the link to choose one, and nothing
+   * changes until they do. The price lock and the deposit carry over and there is no fee. 409 with a
+   * reason (`MOVE_JOB_REFUSALS`); 503 `notices_not_configured` when the link cannot be sent at all.
+   */
+  deskMoveJob: {
+    path: '/v1/desk/jobs/:jobId/move',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: MoveJobRequest,
+    response: MoveJobResult,
   },
   /** Ben opens a complaint on a job. A second ask while it is open returns the same card. */
   raiseJobComplaint: {
