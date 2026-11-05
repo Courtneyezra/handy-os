@@ -391,7 +391,9 @@ export function questionAbout(
     }
     return (
       (!!named && (rule.key === named || rule.key.startsWith(`${named}__`))) ||
-      (!!rule.askMatch && new RegExp(rule.askMatch, 'i').test(question.question))
+      (['', 'assumption', 'assumptions'].includes(raw) &&
+        !!rule.askMatch &&
+        new RegExp(rule.askMatch, 'i').test(question.question))
     );
   });
 }

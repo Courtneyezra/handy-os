@@ -751,6 +751,25 @@ describe('a detail the quote assumes', () => {
     ).toBe(false);
   });
 
+  it('preserves a specific unrelated field despite words matching an assumed detail', () => {
+    const brief = poles();
+    const fields = assumedFields(rules, brief);
+    const question = {
+      id: 'position',
+      question: 'Are the curtain poles being mounted on the wall or ceiling?',
+      field: 'mounting_position',
+      impact: 'high',
+    };
+    expect(questionAbout(question, fields)).toBe(false);
+    expect(reopenGate(rules, brief, [question], { revision: 3 }).reopened).toHaveLength(1);
+    expect(questionAbout({ question: 'Solid or hollow?', field: 'wall_type' }, fields)).toBe(true);
+    for (const field of [null, 'assumption', 'assumptions']) {
+      const material = { ...question, question: 'What are the walls above the windows made of?', field };
+      expect(questionAbout(material, fields)).toBe(true);
+      expect(reopenGate(rules, brief, [material], { revision: 3 }).reopened).toEqual([]);
+    }
+  });
+
   it('keeps another job’s wall question open on a list', () => {
     const brief = {
       ...poles(),
