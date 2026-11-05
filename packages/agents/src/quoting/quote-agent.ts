@@ -598,16 +598,17 @@ export function settleAssumedQuestions<
   if (!stated.length) return draft;
   const lines = draft.lines.map((line) => ({ ...line, assumptions: [...line.assumptions] }));
   for (const field of stated) {
-    if (lines.some((line) => line.assumptions.includes(field.assume!))) continue;
     if (field.questionJobs) {
       const owner = field.questionJobs.find((job) => field.key.endsWith(jobFieldKey('', job)));
       const own = owner
         ? lines.filter((line) => lineCovers({ title: line.description ?? '', detail: null }, owner))
         : [];
-      if (own.length === 1) own[0]!.assumptions.push(field.assume!);
+      if (own.length === 1 && !own[0]!.assumptions.includes(field.assume!))
+        own[0]!.assumptions.push(field.assume!);
     } else {
       const own = lines.filter((line) => !!field.jobCategory && line.category === field.jobCategory);
-      for (const line of own.length ? own : lines) line.assumptions.push(field.assume!);
+      for (const line of own.length ? own : lines)
+        if (!line.assumptions.includes(field.assume!)) line.assumptions.push(field.assume!);
     }
   }
   return {

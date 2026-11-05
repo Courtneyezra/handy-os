@@ -282,6 +282,28 @@ describe('the quote agent', () => {
     },
   );
 
+  it('keeps the same wall assumption once on each owning window-job line', () => {
+    const assumption = 'Assumes solid brick or block wall';
+    const jobs = ['fit curtain poles', 'fit blinds', 'fit door'];
+    const fields = jobs.slice(0, 2).map((job) => ({
+      key: jobFieldKey('wall_type', job),
+      label: 'Wall',
+      evidence: 'answer' as const,
+      minConfidence: 0.7,
+      assume: assumption,
+      questionJobs: jobs,
+      jobCategory: 'curtain_blinds',
+    }));
+    const draft = {
+      lines: jobs.map((description) => ({ description, assumptions: [] as string[] })),
+      openQuestions: [{ question: 'Is the door a fire door?', field: 'door_type', impact: 'high' as const }],
+    };
+    const settled = settleAssumedQuestions(draft, fields);
+    expect(settled.lines.map((line) => line.assumptions)).toEqual([[assumption], [assumption], []]);
+    expect(settleAssumedQuestions(settled, fields)).toEqual(settled);
+    expect(settled.openQuestions).toEqual(draft.openQuestions);
+  });
+
   it('keeps the prior attempt’s key for the same work on a redraft, and gives new work a new key', async () => {
     const prior: PriorAttempt = {
       versionNo: 1,
