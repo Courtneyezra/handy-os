@@ -106,6 +106,7 @@ export {
 export {
   deliverApprovedQuote,
   quoteLinkWasSent,
+  quoteLinksWereSent,
   lastSentQuote,
   quoteLink,
   type DeliverQuoteInput,

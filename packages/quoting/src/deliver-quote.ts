@@ -23,7 +23,7 @@ import {
   quoteLinkPath,
   systemActor,
 } from '@handy-os/contracts';
-import { sendMessage, sendStatuses, customerInputSequence, type Providers } from '@handy-os/comms';
+import { sendMessage, sendStatusesByKey, customerInputSequence, type Providers } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { createQuoteLink } from './quote-links';
@@ -198,12 +198,23 @@ export async function deliverApprovedQuote(
 
 /** Delivery truth for the current quote version, read through the outbound gate's own record. */
 export async function quoteLinkWasSent(scope: BusinessScope, versionId: string): Promise<boolean> {
-  const statuses = await sendStatuses(scope, [
-    `quote.link:${versionId}`,
-    `quote.link:${versionId}:template`,
-    `quote.link:${versionId}:email`,
-  ]);
-  return statuses.some((status) => status === 'sent' || status === 'delivered');
+  return (await quoteLinksWereSent(scope, [versionId])).has(versionId);
+}
+
+export async function quoteLinksWereSent(
+  scope: BusinessScope,
+  versionIds: readonly string[],
+): Promise<Set<string>> {
+  const keys = (id: string) => [`quote.link:${id}`, `quote.link:${id}:template`, `quote.link:${id}:email`];
+  const statuses = await sendStatusesByKey(scope, versionIds.flatMap(keys));
+  return new Set(
+    versionIds.filter((id) =>
+      keys(id).some((key) => {
+        const status = statuses.get(key);
+        return status === 'sent' || status === 'delivered';
+      }),
+    ),
+  );
 }
 
 export async function lastSentQuote(scope: BusinessScope, quoteId: string) {

@@ -5,12 +5,14 @@
  */
 import { customerInputSequence, sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
+import { quoteLinksWereSent } from '@handy-os/quoting';
+import { deskTown } from './views/town';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { seedQuoteFixture } from './quote-fixtures';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { API_ROUTES, BUSINESS_HEADER, systemActor, type DeskTownView } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -104,6 +106,28 @@ async function town(query = '', as = 'operator', business = seeded.first): Promi
   const response = await ask(as, query, business);
   expect(response.status).toBe(200);
   return API_ROUTES.deskTown.response.parse(await response.json());
+}
+
+async function countSelects<T>(read: (scope: BusinessScope) => Promise<T>) {
+  let queries = 0;
+  const value = await withBusiness(t.db, seeded.first, (scope) =>
+    read({
+      ...scope,
+      tx: new Proxy(scope.tx, {
+        get(target, property, receiver) {
+          const value = Reflect.get(target, property, receiver);
+          if (property !== 'select') return value;
+          return new Proxy(value, {
+            apply(fn, _receiver, args) {
+              queries++;
+              return Reflect.apply(fn, target, args);
+            },
+          });
+        },
+      }),
+    }),
+  );
+  return { queries, value };
 }
 
 describe('GET /v1/desk/town', () => {
@@ -369,6 +393,9 @@ describe('GET /v1/desk/town', () => {
   it('uses successful version-specific gate sends for quote status and today’s count', async () => {
     const quote = await seedQuoteFixture(t.db, seeded.first, { handyman: seeded.first.parties.contractor });
     const baseline = await town();
+    const quiet = () => countSelects((scope) => deskTown(scope, new Date('2026-12-01T10:00:00Z'), '0'));
+    const beforeHistory = await quiet();
+
     expect(baseline.jobs.find((job) => job.jobId === quote.jobId)?.quote).toBe('drafted');
     const send = async (suffix: string, fail: boolean, stale = false) => {
       const providers = createFakeProviders(`town-${suffix}`);
@@ -427,6 +454,16 @@ describe('GET /v1/desk/town', () => {
     const revised = await town();
     expect(revised.jobs.find((job) => job.jobId === quote.jobId)?.quote).toBe('drafted');
     expect(revised.today.quotesSent).toBe(sent.today.quotesSent);
+    const afterHistory = await quiet();
+    expect(afterHistory.value).toMatchObject({ full: false, jobs: [], events: [], today: { quotesSent: 0 } });
+    expect(afterHistory.queries).toBe(beforeHistory.queries);
+    expect(afterHistory.queries).toBeLessThan(20);
+    const batch = await countSelects((scope) =>
+      quoteLinksWereSent(scope, [quote.versionId, ...Array.from({ length: 1000 }, () => randomUUID())]),
+    );
+    expect(batch.value).toEqual(new Set([quote.versionId]));
+    expect(batch.queries).toBe(1);
+
     const firstSent = sent.events.find(
       (event) => event.type === 'turn.sent' && event.subjectId === successful.turnId,
     )!;

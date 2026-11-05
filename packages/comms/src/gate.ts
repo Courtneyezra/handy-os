@@ -1905,9 +1905,16 @@ export async function deliveryReported(
  * over current-attempt state; acceptance and uncertainty do not prove customer receipt.
  */
 export async function sendStatuses(scope: BusinessScope, keys: readonly string[]): Promise<TurnStatus[]> {
-  if (keys.length === 0) return [];
+  return [...(await sendStatusesByKey(scope, keys)).values()];
+}
+
+export async function sendStatusesByKey(
+  scope: BusinessScope,
+  keys: readonly string[],
+): Promise<Map<string, TurnStatus>> {
+  if (keys.length === 0) return new Map();
   const rows = await scope.tx
-    .select({ status: turns.status, receipts: turns.deliveryReceipts })
+    .select({ key: events.idempotencyKey, status: turns.status, receipts: turns.deliveryReceipts })
     .from(events)
     .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
     .where(
@@ -1920,12 +1927,15 @@ export async function sendStatuses(scope: BusinessScope, keys: readonly string[]
         ),
       ),
     );
-  return rows.map((row) =>
-    row.receipts.some((receipt) => receipt.bubble !== undefined)
-      ? (row.status as TurnStatus)
-      : row.receipts.some((receipt) => receipt.status === 'delivered')
-        ? 'delivered'
-        : (row.status as TurnStatus),
+  return new Map(
+    rows.map((row) => [
+      row.key.slice(recordedKey('').length),
+      row.receipts.some((receipt) => receipt.bubble !== undefined)
+        ? (row.status as TurnStatus)
+        : row.receipts.some((receipt) => receipt.status === 'delivered')
+          ? 'delivered'
+          : (row.status as TurnStatus),
+    ]),
   );
 }
 

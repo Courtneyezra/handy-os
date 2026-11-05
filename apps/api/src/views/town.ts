@@ -28,8 +28,8 @@ import {
   type TownHandyman,
   type TownJob,
 } from '@handy-os/contracts';
-import { sendStatuses } from '@handy-os/comms';
-import { loadCurrentQuoteVersions, quoteLinkWasSent } from '@handy-os/quoting';
+import { sendStatusesByKey } from '@handy-os/comms';
+import { loadCurrentQuoteVersions, quoteLinksWereSent } from '@handy-os/quoting';
 import { alias } from 'drizzle-orm/pg-core';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { eventPayloadIds, readServiceArea } from '@handy-os/desk';
@@ -351,9 +351,10 @@ async function standings(
 
   // How far the quote has got: a version exists, its link has gone to the customer, they have opened it.
   const versions = await loadCurrentQuoteVersions(scope, ids);
-  const sent = new Set<string>();
-  for (const version of versions.values())
-    if (version.status === 'approved' && (await quoteLinkWasSent(scope, version.id))) sent.add(version.id);
+  const sent = await quoteLinksWereSent(
+    scope,
+    [...versions.values()].filter((version) => version.status === 'approved').map((version) => version.id),
+  );
   const opened = sent.size
     ? await scope.tx
         .select({ versionId: quotePriceLocks.quoteVersionId })
@@ -506,6 +507,8 @@ async function vans(scope: BusinessScope): Promise<TownHandyman[]> {
 
 async function quotesSentSince(scope: BusinessScope, dayStart: Date): Promise<number> {
   const recorded = alias(events, 'quote_send_record');
+  const todayRecord = alias(events, 'today_quote_record');
+  const todayEvidence = alias(events, 'today_quote_evidence');
   const rows = await scope.tx
     .select({
       key: recorded.idempotencyKey,
@@ -522,9 +525,38 @@ async function quotesSentSince(scope: BusinessScope, dayStart: Date): Promise<nu
         eq(recorded.businessId, scope.businessId),
         eq(recorded.type, 'turn.recorded'),
         inArray(events.type, ['turn.sent', 'turn.delivered']),
+        sql`${recorded.idempotencyKey} in (
+          'turn.recorded:send:quote.link:' || (${recorded.payload}->>'quoteVersionId'),
+          'turn.recorded:send:quote.link:' || (${recorded.payload}->>'quoteVersionId') || ':template',
+          'turn.recorded:send:quote.link:' || (${recorded.payload}->>'quoteVersionId') || ':email')`,
+        exists(
+          scope.tx
+            .select({ id: todayRecord.id })
+            .from(todayRecord)
+            .innerJoin(
+              todayEvidence,
+              and(
+                eq(todayEvidence.businessId, todayRecord.businessId),
+                eq(todayEvidence.subjectId, todayRecord.subjectId),
+              ),
+            )
+            .where(
+              and(
+                eq(todayRecord.businessId, scope.businessId),
+                eq(todayRecord.type, 'turn.recorded'),
+                sql`${todayRecord.payload}->>'quoteVersionId' = ${recorded.payload}->>'quoteVersionId'`,
+                inArray(todayEvidence.type, ['turn.sent', 'turn.delivered']),
+                gte(todayEvidence.occurredAt, dayStart),
+              ),
+            ),
+        ),
       ),
     )
     .groupBy(recorded.idempotencyKey, recorded.payload);
+  const statuses = await sendStatusesByKey(
+    scope,
+    rows.map((row) => row.key.slice('turn.recorded:send:'.length)),
+  );
   const sent = new Map<string, number>();
   for (const row of rows) {
     const versionId = (row.payload as { quoteVersionId?: unknown }).quoteVersionId;
@@ -536,8 +568,8 @@ async function quotesSentSince(scope: BusinessScope, dayStart: Date): Promise<nu
     ];
     const key = keys.find((key) => row.key === `turn.recorded:send:${key}`);
     if (!key) continue;
-    const statuses = await sendStatuses(scope, [key]);
-    if (statuses.some((status) => status === 'sent' || status === 'delivered'))
+    const status = statuses.get(key);
+    if (status === 'sent' || status === 'delivered')
       sent.set(versionId, Math.min(sent.get(versionId) ?? Infinity, Date.parse(row.firstAt)));
   }
   return [...sent.values()].filter((firstAt) => firstAt >= dayStart.getTime()).length;

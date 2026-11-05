@@ -110,6 +110,7 @@ export {
   reconcilePendingSends,
   PENDING_SEND_MAX_AGE_MS,
   sendStatuses,
+  sendStatusesByKey,
   leadOwnsQuote,
   sendResultOf,
   NOT_A_WHATSAPP_RECIPIENT_CODES,
