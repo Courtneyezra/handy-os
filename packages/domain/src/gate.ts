@@ -27,6 +27,9 @@
  * questions put back only the fields they are about, and the gate then asks for nothing else. A
  * reopened field is met only by evidence recorded after the reopen (a later brief revision), so
  * the answer that left the quoter unsure cannot close it again. A reopen keeps the case's remaining budget.
+ * A question about a detail the taxonomy assumes (`assumedFields`) never reopens it: the quote states
+ * the assumption and the handyman checks it on arrival (the local messaging bench, 5 Nov 2026: a
+ * curtain pole case was drafted, asked what the wall was, and drafted again).
  *
  * The rules are data: the taxonomy (`GATE_TAXONOMY` in @handy-os/contracts, a versioned file
  * reviewed like code). The shapes here are structural because this package imports nothing.
@@ -49,6 +52,14 @@ export interface GateFieldRule {
   askMatch?: string;
   /** The jobs, as a case-blind pattern over their words, the hidden detail applies to; every job when absent. */
   whenJob?: string;
+  /**
+   * What the quote says it assumes while the detail is not on the brief ("Assumes solid brick or
+   * block wall"): the detail is then not asked about, by the lead or by the quoter (`assumedFields`).
+   */
+  assume?: string;
+  /** The customer's words, as a case-blind pattern, that put the assumed detail in doubt, so it is asked once. */
+  askWhenSaid?: string;
+  questionJobs?: readonly string[];
 }
 
 export interface GateCategoryRule {
@@ -322,6 +333,72 @@ export function hiddenDetails(
   });
 }
 
+/** Not on the brief, or there as not known (the listed value, or the lead's let-go words). */
+const unrecorded = (field: Pick<GateBriefField, 'value'> | undefined): boolean =>
+  !field ||
+  field.value === null ||
+  field.value === undefined ||
+  field.value === '' ||
+  field.value === 'not_known' ||
+  field.value === 'not known';
+
+/**
+ * The details the quote assumes rather than asks (the taxonomy's `assume`, since version 8), keyed
+ * as the brief records them: each one the brief's category or its listed jobs carry that is not on
+ * the brief, or is there as not known. One the customer has answered is no longer assumed.
+ */
+export function assumedFields(
+  rules: Pick<GateRules, 'categories'>,
+  brief: Pick<GateBriefInput, 'category' | 'fields'>,
+): GateFieldRule[] {
+  const jobs = listedJobs(rules, brief.category, brief.fields.job_type?.value);
+  return acceptedFields(rules, brief)
+    .filter((rule) => !!rule.assume && unrecorded(brief.fields[rule.key]))
+    .map((rule) => (jobs.length > 1 ? { ...rule, questionJobs: jobs.map((j) => j.job) } : rule));
+}
+
+/**
+ * Whether a quoter's question is about one of these fields: it names the field (or, on a list, the
+ * field of one of its jobs), or its words fit the field's `askMatch` when no field is named or the
+ * field is `assumption` or `assumptions`. A specific other field never uses text fallback. An explicit
+ * per-job key controls ownership. Otherwise, on a job list, singular/plural word stems must identify
+ * exactly one owning job before a field name or text match can apply.
+ */
+export function questionAbout(
+  question: Pick<QuoterOpenQuestion, 'question' | 'field'>,
+  fields: readonly GateFieldRule[],
+): boolean {
+  const raw = question.field?.trim().toLowerCase() ?? '';
+  const named = gateFieldSlug(raw);
+  return fields.some((rule) => {
+    if (raw.includes('__')) return raw === rule.key;
+    if (rule.questionJobs) {
+      const stems = (text: string) =>
+        (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).map((word) => word.replace(/s$/, ''));
+      const words = new Set(stems(question.question));
+      const scores = rule.questionJobs.map((job) => ({
+        job,
+        score: stems(job)
+          .filter(
+            (word) =>
+              !['fit', 'a', 'the', 'on', 'in', 'up', 'put', 'install', 'mount', 'hang'].includes(word),
+          )
+          .filter((word) => words.has(word)).length,
+      }));
+      const best = Math.max(...scores.map((j) => j.score));
+      const owners = scores.filter((j) => j.score === best);
+      if (best === 0 || owners.length !== 1 || !rule.key.endsWith(jobFieldKey('', owners[0]!.job)))
+        return false;
+    }
+    return (
+      (!!named && (rule.key === named || rule.key.startsWith(`${named}__`))) ||
+      (['', 'assumption', 'assumptions'].includes(raw) &&
+        !!rule.askMatch &&
+        new RegExp(rule.askMatch, 'i').test(question.question))
+    );
+  });
+}
+
 /**
  * The questions a case may ask before a call or a visit: the taxonomy's budget, and one more for
  * each job on a list that is scoped against its own kind of work.
@@ -467,7 +544,8 @@ function reopenKey(fields: readonly GateFieldRule[], q: QuoterOpenQuestion): str
  * about: the category's own rule when the taxonomy names that field, otherwise an answer the
  * customer gives (keyed by the field it names as a slug, or `open_question_<id>`). A field from an earlier
  * reopen that is still not met stays open. Reopening clears Ben's mark, because the quoter has
- * asked something the mark did not settle; Ben may mark the case scoped again.
+ * asked something the mark did not settle; Ben may mark the case scoped again. A question about a
+ * detail the quote assumes, or one the customer could not say, reopens nothing.
  */
 export function reopenGate(
   rules: GateRules,
@@ -479,6 +557,7 @@ export function reopenGate(
   const ignored = questions.filter((q) => !rules.reopenImpacts.includes(q.impact));
   if (!reopening.length) return { brief, reopened: [], ignored };
   const accepted = acceptedFields(rules, brief);
+  const assumed = assumedFields(rules, brief);
   const fields = new Map<string, GateFieldRule>();
   const previous = brief.reopened;
   if (previous)
@@ -488,7 +567,8 @@ export function reopenGate(
   for (const q of reopening) {
     const base = reopenKey(accepted, q);
     const canonical = accepted.find((f) => f.key === base);
-    if (isOpenGateField(q.field ?? '', brief.fields)) {
+    // What the quote assumes, or the customer could not say, is the handyman's to check on arrival.
+    if (questionAbout(q, assumed) || isOpenGateField(q.field ?? '', brief.fields)) {
       ignored.push(q);
       continue;
     }
@@ -514,6 +594,8 @@ export function reopenGate(
     if (!reopened.some((r) => r.key === key)) reopened.push(rule);
     fields.set(key, rule);
   }
+  // Every question was the quote's to assume: nothing is put back and Ben's mark stands.
+  if (!reopened.length) return { brief, reopened: [], ignored };
   return {
     brief: {
       ...brief,

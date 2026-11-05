@@ -315,6 +315,8 @@ describe('the check vocabulary', () => {
     expect(passes('quote_drafted', o)).toBe(true);
     expect(passes('no_quote_drafted', o)).toBe(false);
     expect(passes('quote_lines:2', o)).toBe(true);
+    expect(passes('quote_versions:1', o)).toBe(true);
+    expect(passes('quote_versions:2', o)).toBe(false);
     expect(evaluate(parseCheck('rate_card_priced'), o)).toMatchObject({
       pass: false,
       detail: 'Fit a Ring doorbell: model',

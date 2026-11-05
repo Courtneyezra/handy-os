@@ -17,6 +17,7 @@ import {
   type CaseFile,
   type Turn,
 } from '@handy-os/desk';
+import { jobFieldKey } from '@handy-os/domain';
 import { DRAMA_PHONE } from '@handy-os/desk/testing';
 import { Desk } from './desk';
 import { FakeModelClient } from './models/clients';
@@ -160,6 +161,51 @@ describe('every job the thread named is a line of the quote', () => {
     );
   const draft = (file: CaseFile, client: FakeModelClient, quoting: QuotingLane) =>
     quote(file, file.turns[0]!, file.parties[0]!, routeOf(), client, { lane: quoting, jobId: 'job-1' });
+
+  it.each(['Install roller blinds', 'Window dressing'])(
+    'keeps the assumed wall off other jobs during intake: %s',
+    async (title) => {
+      const file = fixture('fit blinds and mount TV, NG9 2AB', 'fit blinds; mount TV');
+      const turn = file.turns[0]!;
+      for (const [key, value] of [
+        ['category', 'odd_jobs'],
+        ['job_type', 'fit blinds; mount TV'],
+        [jobFieldKey('wall_type', 'mount TV'), 'plasterboard'],
+      ] as const)
+        expect(
+          recordFact(file, {
+            key,
+            value,
+            by: 'agent:lead',
+            confidence: 0.95,
+            source: { kind: 'thread', turnId: turn.id },
+          }).ok,
+        ).toBe(true);
+      const client = new FakeModelClient({
+        specialist: () => ({
+          lines: [
+            { ...gateLine, title, category: 'curtain_blinds' },
+            { ...gateLine, title: 'Mount TV on plasterboard', category: 'tv_mounting' },
+          ],
+          missing: [],
+        }),
+      });
+      const { lane: quoting, drafts } = lane();
+      await quote(file, turn, file.parties[0]!, routeOf(), client, {
+        lane: quoting,
+        jobId: 'job-1',
+        gatePassed: true,
+      });
+      expect(drafts).toHaveLength(1);
+      expect(
+        drafts[0]!.lines.find((line) => line.title === 'Mount TV on plasterboard')!.assumptions,
+      ).not.toContain('Assumes solid brick or block wall');
+      const blind = drafts[0]!.lines.find((line) => line.title === title)!;
+      expect(blind.assumptions?.includes('Assumes solid brick or block wall')).toBe(
+        title === 'Install roller blinds',
+      );
+    },
+  );
 
   it.each(['matched', 'unmatched', 'duplicate'])(
     'keeps description assumptions on their job with safe fallback: %s',

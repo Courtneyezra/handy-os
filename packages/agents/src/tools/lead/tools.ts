@@ -677,6 +677,52 @@ function scopingVerdict(
 
 const RE_POSTCODE_ASK = /\bpost\s?code\b/i;
 
+/** The postcode ask as it is once the case says whose place the job is at. */
+export const POSTCODE_ASK = "What's the postcode for the job?";
+/**
+ * The one invitation an ask carries (the captain, 5 Nov 2026: anything more is "too aggressive to get
+ * the context signals out of them"): the postcode ask says whose place it may be, and only while
+ * nothing on the case says it already (`LeadCase.whosePlaceSaid`).
+ */
+export const POSTCODE_ASK_INVITING =
+  "What's the postcode for the job, whether that's your own home or one you rent out or manage?";
+/** A postcode ask that also asks whose place it is. */
+const RE_WHOSE_PLACE =
+  /\bown (?:home|house|place|property)\b|\brent(?:ed|ing)? out\b|\byou (?:rent|let|manage)\b/i;
+
+/**
+ * The customer's own words saying whose place the job is at, whatever the extraction pass made of
+ * them: their home ("my house", "I've moved into a new house", "we live in"), one they let or rent
+ * ("my tenant", "I rent it out", "my landlord"), one they manage, or their business's premises.
+ */
+const RE_SAID_WHOSE_PLACE = new RegExp(
+  [
+    '\\b(?:my|our) (?:own |new |old |little )?(?:home|house|flat(?![- ]?pack)|bungalow|apartment|cottage|place|property)\\b',
+    "\\b(?:i|we)(?:['’]ve| have)? (?:just |recently |only just )?moved in(?:to)?\\b",
+    '\\b(?:i|we) live\\b',
+    '\\bmy (?:tenants?|landlord|letting agent|rental)\\b',
+    '\\b(?:i|we) rent\\b',
+    '\\b(?:rent(?:ed|ing)?|let(?:ting)?) (?:it |them |this |that )?out\\b',
+    "\\b(?:i|we)(?:['’]m| am|['’]re| are) (?:renting|a tenant|the tenant|the landlord|a landlord)\\b",
+    '\\b(?:i|we) manage\\b',
+    '\\b(?:my|our) (?:office|shop|salon|cafe|restaurant|premises)\\b',
+  ].join('|'),
+  'i',
+);
+
+/**
+ * The postcode ask may still invite whose place it is: nothing on the case says (the extraction
+ * pass's reading, `whosePlaceSaid`), no message of theirs says it in so many words, and no earlier
+ * reply of ours invited it (once in a conversation, never chased).
+ */
+export const postcodeInviteDue = (c: Pick<LeadCase, 'whosePlaceSaid' | 'thread'>): boolean =>
+  !c.whosePlaceSaid &&
+  !c.thread.some(
+    (m) =>
+      (m.from === 'agent' && RE_WHOSE_PLACE.test(m.text)) ||
+      (m.from === 'customer' && RE_SAID_WHOSE_PLACE.test(m.text)),
+  );
+
 /**
  * The gate's missing fields with what the brief already holds for each: a field recorded too unsure
  * to price on is named with its value and confidence, and what to do when the customer can say no
@@ -1588,6 +1634,12 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     if (postcodeAsk && scoped.length > 1)
       return refuse(
         `"${postcodeAsk}": ask for the postcode plainly and on its own, once the job is understood: no other question and no first photo or video ask beside it; ask for the photo now and the postcode once they have replied`,
+      );
+    // The invitation to say whose place it is goes only while the case does not say (the local
+    // messaging bench, 5 Nov 2026: "I've moved into a new house", then asked whether it was their own home).
+    if (postcodeAsk && RE_WHOSE_PLACE.test(postcodeAsk) && !postcodeInviteDue(c))
+      return refuse(
+        `"${postcodeAsk}": the thread already says whose place it is, or you have left room to say it once already, so ask for the postcode and nothing else: "${POSTCODE_ASK}"`,
       );
     const budget = caseQuestionBudget(c, ctx.config);
     if (scoped.length && c.questionsAsked + scoped.length > budget)

@@ -92,7 +92,7 @@ const result = (over: Partial<PersonaResult> = {}): PersonaResult => ({
     '1. customer: My tap drips',
     '2. desk: Thanks, we can sort that. Is it a mixer, and is it leaking at the base?',
     '3. customer: A mixer, at the spout',
-    "4. desk: If you can send a quick video of the tap, talking us through it and anything you're worried about, that helps us price it.",
+    '4. desk: If you can send a quick video of the tap, talking us through it, that helps us price it.',
     "5. desk: What's the postcode for the job, whether that's your own home or one you rent out or manage?",
     '6. customer: NG7 2AB, it is my own home',
     "7. desk: Your quote is ready: https://quotes.example.invalid/q/abc\n\nAny questions, or if you'd like more detail on anything, happy to answer.",

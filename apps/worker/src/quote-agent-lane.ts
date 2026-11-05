@@ -21,6 +21,7 @@
  */
 import {
   assumeReopeningQuestions,
+  settleAssumedQuestions,
   reopensGate,
   runQuoteAgent,
   type ModelClient,
@@ -98,6 +99,11 @@ export interface QuoteAgentLaneInput {
    */
   assumeOpenQuestions?: boolean;
   briefFields?: Readonly<Record<string, { value: unknown }>>;
+  /**
+   * The details the quote assumes rather than asks (`assumedFieldsOf`): a question about one stays
+   * with the handyman and the lines state the assumption (`settleAssumedQuestions`).
+   */
+  assumedFields?: Parameters<typeof settleAssumedQuestions>[1];
   /** The customer's answers to the questions a reopened gate asked, for the redraft. */
   answers?: Array<{ question: string; answer: string }>;
 }
@@ -454,7 +460,7 @@ export async function draftWithQuoteAgent(
   if (!run.draft)
     return { drafted: null, run, handymanPartyId: job.handyman, awaitingAnswers: false, openQuestions: [] };
   const draft = assumeReopeningQuestions(
-    run.draft,
+    settleAssumedQuestions(run.draft, input.assumedFields ?? []),
     (question) =>
       !!input.assumeOpenQuestions || isOpenGateField(question.field ?? '', input.briefFields ?? {}),
   );

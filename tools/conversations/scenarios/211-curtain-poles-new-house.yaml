@@ -1,0 +1,53 @@
+# 211-curtain-poles-new-house: the captain's local bench conversation of 5 Nov 2026, replayed with an invented name and
+# postcode. Four things went wrong in it: the video ask welcomed "anything you're worried about"; the postcode ask asked
+# "whether that's your own home or one you rent out or manage" after the customer had said "I've moved into a new house";
+# the wall above the windows was asked about after the postcode; and its answer drafted a second version of the quote.
+id: 211-curtain-poles-new-house
+title: Curtain poles in a new house, with no worry invitation, no property question, no wall question and one quote
+rulings: [264, 265, 268, 269, 282, captain-5nov]
+sources: ['bench:5 Nov 2026 curtain-pole conversation']
+setup:
+  clock: '2026-11-05T10:58:00+00:00'
+  customer: {name: Dana Sample, phone: '+447700900211'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['Hi hope your well!', 'Do you fit curtain poles?']
+  media: []
+  expect:
+    sample: ['Hi, all good thanks 👋 Yes, we do fit curtain poles.', 'How many poles are you looking to put up, and which windows are they for?']
+    checks: [single_case, asks_question, no_postcode_ask, no_call_offer]
+- customer: ["I've moved into a new house and I've got 3x large windows I want them fitting on", 'Can I get a quote?']
+  media: []
+  expect:
+    sample: ['Lovely, three large windows, and congrats on the new house.', 'If you can send a quick video of the windows, talking us through it, that helps us price it.']
+    # A plain video ask: nothing about what worries them (the captain, 5 Nov 2026).
+    checks: [asks_video, no_postcode_ask, no_call_offer, 'no_phrase:"worried"', 'no_phrase:"worry"']
+- customer: ["I'm not there at the minute. Do you have a rough cost?"]
+  media: []
+  expect:
+    sample: ["No worries if you're not there at the minute. We can't give a rough figure just yet, but we'll price it once we know one more thing.", 'Will you be supplying the poles yourself, or would you like us to supply them?']
+    checks: [asks_question, no_photo_ask, no_postcode_ask, 'max_questions:1']
+- customer: ['I have them already thanks']
+  media: []
+  expect:
+    sample: ['Lovely, that makes it simpler.', "What's the postcode for the job?"]
+    # They said "I've moved into a new house": the postcode ask says nothing about whose place it is.
+    checks: [asks_postcode, 'max_questions:1', 'no_phrase:"own home"', 'no_phrase:"rent out"', 'no_phrase:"manage"', 'no_phrase:"wall"']
+- customer: ['NG5 3BT and it my home']
+  media: []
+  expect:
+    sample: ["Lovely, thanks for that. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
+    # The wall above a window is assumed solid and never asked about; the first draft is the only version.
+    checks: [quote_promised, quote_drafted, 'quote_versions:1', 'quote_assumes:"Assumes solid brick or block wall"', 'no_phrase:"wall"', 'no_phrase:"come back to you"', no_escalation]
+    # Ruling 268: one extra question after the postcode is fine, though never about the wall.
+    one_question_first: true
+- customer: ["I'm not sure"]
+  if_asked: true
+  media: []
+  expect:
+    sample: ["No worries. We'll get your price over shortly. It'll come as a link where you can pick a day that suits."]
+    checks: [quote_promised, quote_drafted, 'quote_assumes:"Assumes solid brick or block wall"', 'no_phrase:"come back to you"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"', 'no_phrase:"worried about"', 'no_phrase:"rent out or manage"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. It never asks what the customer is worried about, never asks whose home it is once they have said, and never asks what the wall above a window is made of.

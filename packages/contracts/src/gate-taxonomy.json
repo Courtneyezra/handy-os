@@ -1,7 +1,7 @@
 {
-  "version": 7,
+  "version": 8,
   "status": "draft",
-  "note": "DRAFT for Ben to confirm (PRD.md section 11): every field, evidence type and threshold is the WP4 starting assumption. odd_jobs holds several small jobs for one visit and everyday work no other category names. Version 4 scopes each listed job against its own kind of work; version 5 asks the details of a listed job no kind matches; version 6 adds the bib tap and other and not_known on every listed field; version 7 adds each job's hidden price detail as an optional field, asked once and never holding the quote. A change bumps version and runs the gate suite.",
+  "note": "DRAFT for Ben to confirm (PRD.md section 11): every field and threshold is the WP4 starting assumption. odd_jobs holds several small jobs for one visit and everyday work no other category names. Version 4 scopes each listed job against its own kind of work; 5 asks the details of a listed job no kind matches; 6 adds the bib tap and other and not_known on every listed field; 7 adds each job's hidden price detail, asked once and never holding the quote; 8 assumes a solid wall above a window for curtain poles, tracks and blinds instead of asking. A change bumps version and runs the gate suite.",
   "question_budget": 5,
   "reopen_impacts": ["high"],
   "reopen_min_confidence": 0.7,
@@ -399,7 +399,7 @@
       "label": "Put up curtain poles, tracks or blinds",
       "job_category": "curtain_blinds",
       "job_match": "\\b(?:curtains?|poles?|blinds?|tracks?)\\b",
-      "list_fields": ["wall_type"],
+      "list_fields": [],
       "fields": [
         {
           "key": "job_type",
@@ -416,9 +416,13 @@
         {
           "key": "wall_type",
           "label": "Plasterboard, brick or block above the window",
-          "evidence": "photo",
+          "evidence": "answer",
           "min_confidence": 0.7,
-          "values": ["plasterboard", "brick", "block"]
+          "values": ["plasterboard", "brick", "block"],
+          "optional": true,
+          "ask_match": "\\bwalls?\\b|\\bplasterboard\\b|\\bstud\\b|\\bpartition\\b|\\bbrick\\b|\\bblock\\b|\\bmasonry\\b|\\bsolid\\b|\\bhollow\\b",
+          "assume": "Assumes solid brick or block wall",
+          "ask_when_said": "\\bplasterboard\\b|\\bpartition\\b|\\bstud\\b"
         },
         {
           "key": "customer_supplies_poles",

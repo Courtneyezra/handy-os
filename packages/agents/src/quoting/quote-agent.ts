@@ -1,3 +1,4 @@
+import { lineCovers } from '../job-coverage';
 import { PresentationDirectives } from '@handy-os/contracts';
 /**
  * The quote agent (WP5, PRD requirements 13 and 14): one structured-generation step that drafts a
@@ -40,6 +41,9 @@ import {
   DEFAULT_PRICE_FACTORS,
   NO_FACTOR_INPUTS,
   priceWithFactors,
+  questionAbout,
+  jobFieldKey,
+  type GateFieldRule,
   type PriceCard,
   type PriceFactorInputs,
   type PriceFactorsConfig,
@@ -572,6 +576,48 @@ export function assumeReopeningQuestions<
     lines: draft.lines.map((line) => ({ ...line, assumptions: [...line.assumptions, ...assumed] })),
     openQuestions: draft.openQuestions.map((q) =>
       reopening.includes(q) ? { ...q, impact: 'medium' as const } : q,
+    ),
+  };
+}
+
+/**
+ * A draft whose questions are about a detail the quote assumes rather than asks (the taxonomy's
+ * `assume`, `assumedFields` in @handy-os/domain): such a question never goes back to the customer.
+ * It stays on the draft for the handyman at medium impact, and the taxonomy's own statement
+ * is attached to its owning line on a job list, only when that line is unambiguous. Deduplication
+ * is per owning line: two window jobs each need their own assumption. For a single job, category
+ * matching retains the fallback to all lines when none matches.
+ */
+export function settleAssumedQuestions<
+  D extends {
+    lines: ReadonlyArray<{ assumptions: string[]; category?: string | null; description?: string }>;
+    openQuestions: DraftOpenQuestion[];
+  },
+>(draft: D, assumed: ReadonlyArray<GateFieldRule & { jobCategory?: string | null }>): D {
+  const stated = assumed.filter((field) => !!field.assume);
+  if (!stated.length) return draft;
+  const lines = draft.lines.map((line) => ({ ...line, assumptions: [...line.assumptions] }));
+  for (const field of stated) {
+    if (field.questionJobs) {
+      const owner = field.questionJobs.find((job) => field.key.endsWith(jobFieldKey('', job)));
+      const own = owner
+        ? lines.filter((line) => lineCovers({ title: line.description ?? '', detail: null }, owner))
+        : [];
+      if (own.length === 1 && !own[0]!.assumptions.includes(field.assume!))
+        own[0]!.assumptions.push(field.assume!);
+    } else {
+      const own = lines.filter((line) => !!field.jobCategory && line.category === field.jobCategory);
+      for (const line of own.length ? own : lines)
+        if (!line.assumptions.includes(field.assume!)) line.assumptions.push(field.assume!);
+    }
+  }
+  return {
+    ...draft,
+    lines,
+    openQuestions: draft.openQuestions.map((q) =>
+      GATE_TAXONOMY.reopenImpacts.includes(q.impact) && questionAbout(q, stated)
+        ? { ...q, impact: 'medium' as const }
+        : q,
     ),
   };
 }

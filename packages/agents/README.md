@@ -120,20 +120,36 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   `update_brief` may record a reopened field as `not known`, citing the latest message from the
   customer, a call or Ben even if it predates the reopen (`reopenUnaskable`). Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts) and golden 03.
-- **The asks invite the customer's situation and never ask for it** (`LEAD_SYSTEM`, "Invitations",
-  in [`prompt.ts`](src/turn/prompt.ts)). Two of the asks the lead already makes carry one light
-  invitation inside their own sentence, made once in a conversation and left out when the thread
-  already says it: the video ask welcomes anything they are worried about, and the postcode ask
-  says whose place it may be ("whether that's your own home or one you rent out or manage"). The
-  quote link's closing line (`QUOTE_CLOSING_LINE`) offers more detail, and the one approval or
-  payer question says why it is asked. None adds a question, a sentence or a turn, so the question
-  budget, the one question a reply, the media ask on its own and the postcode on its own are
-  counted as before. Never about the person, never a deadline, never chased. A question about the
-  job carries none. What the customer volunteers goes through the same extraction and grounding
-  as anything else they say
+- **The customer's situation comes from listening, and one ask leaves room for it** (`LEAD_SYSTEM`,
+  "Invitations", in [`prompt.ts`](src/turn/prompt.ts); the captain, 5 Nov 2026: anything more is
+  "too aggressive to get the context signals out of them"). The lead never asks whose place it is,
+  who pays, their timing or their worries. The only invitation is in the postcode ask, which may
+  say whose place it may be ("whether that's your own home or one you rent out or manage"), and
+  code decides whether it does: the next step carries it only while nothing on the case says whose
+  place it is (`whosePlaceSaid` in @handy-os/desk: a said signal the extraction pass read, the
+  context reading, or a property fact on the picture), `send_message` refuses it once the case says,
+  and otherwise the ask is the plain "What's the postcode for the job?". The video ask is a plain
+  ask with no invitation. The quote link's closing line (`QUOTE_CLOSING_LINE`) offers more detail,
+  and the one approval or payer question says why it is asked. The invitation adds no question,
+  sentence or turn, so the question budget, the one question a reply and the postcode on its own
+  are counted as before. Never about the person, never a deadline, never chased. What the customer
+  volunteers goes through the same extraction and grounding as anything else they say
   ([the customer picture](../desk/README.md)). Proved by [`tools.test.ts`](src/tools/lead/tools.test.ts)
   and [`next-step.test.ts`](src/turn/next-step.test.ts); measured by the sweep's
   [picture coverage](../../tools/conversations/sweep/README.md#picture-coverage).
+- **A detail the taxonomy assumes needs no routine question** (taxonomy version 8, `assume`). The wall
+  above a window is assumed solid for a curtain pole, track or blind: the gate does not need it,
+  the lead does not ask it unless the customer's words about that job put it in doubt
+  (`hiddenDetailsOf`). The quote carries the taxonomy's assumption (`assumedFieldAssumptions`),
+  and a quote-agent question about the assumed field stays with the handyman instead of reopening
+  the gate (`settleAssumedQuestions`). On a list, an assumption goes only on its unambiguously
+  identified owning line; an unmatched assumption is omitted, and each owning line gets its own
+  copy even when another line already states it. Question ownership follows the
+  [domain gate](../domain/README.md), so another job's clarification can still require a redraft.
+  Proved by [`hidden-details.test.ts`](src/tools/lead/hidden-details.test.ts),
+  [`desk-case.test.ts`](src/turn/desk-case.test.ts),
+  [`quote-agent.test.ts`](src/quoting/quote-agent.test.ts) and the worker's
+  [`quote-agent-journeys.test.ts`](../../apps/worker/src/quote-agent-journeys.test.ts).
 - **A photo never holds up the quote.** The lead agent asks once for a short video with the
   customer talking through the job, saying it helps us price it. A photo is requested only where
   video adds nothing: a model label, serial plate or single measurement (ruling 282). Never ask in
@@ -321,12 +337,11 @@ below names the test or journey that proves it.
   and a list-completion-only question on an older thread is never open; a compound question with
   a substantive ask stays open (the captain, 23 Oct 2026, superseding answer 187);
   in scoping the postcode is asked only once the gate needs nothing else (`scopingStillNeeded`,
-  ruling 264) and the hidden price detail has been asked for each applicable job, unless
-  the brief records it or a customer reply settles our question about it. A topic mention alone
-  is not answer evidence. The hidden details are the taxonomy's optional fields
-  (version 7: an isolation valve, the wall, the paint there now, wired or battery, a fire door),
-  never a readiness gate: [`hidden-details.ts`](src/tools/lead/hidden-details.ts) reads which one is
-  still open (asked, said or recorded) and the case names it (golden 209).
+  ruling 264) and any applicable hidden price detail is settled under the rules above
+  (including the exception for assumed details). A topic mention alone is not answer evidence.
+  The hidden details are the taxonomy's optional fields, never a readiness gate:
+  [`hidden-details.ts`](src/tools/lead/hidden-details.ts) reads which one is still open
+  (asked, said or recorded) and the case names it (golden 209).
   On WhatsApp at most three short bubbles, with a call offer lifted into a bubble of its own,
   last, and a paragraph of more than two sentences broken into bubbles of two. The
   [product message rules](../../README.md#notification-and-message-tone) own call eligibility,

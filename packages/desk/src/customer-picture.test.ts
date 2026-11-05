@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PictureFact, PictureStatement } from '@handy-os/contracts';
 import { amendTurn } from './case-file';
-import { customerContextView } from './customer-context';
+import { customerContextView, readCaseContext, recordSaidContext } from './customer-context';
 import { customerSays, openConversation } from './testing';
 import {
   customerPictureAccess,
@@ -13,6 +13,7 @@ import {
   recordCustomerPicture,
   recordPresentation,
   setStaffPicture,
+  whosePlaceSaid,
 } from './customer-picture';
 
 const deps = { now: () => new Date('2026-11-04T10:00:00Z') };
@@ -1042,4 +1043,60 @@ describe('picture notices', () => {
     expect(pictureChangeNeedsCard('picture review: property')).toBe(false);
     expect(pictureChangeNeedsCard('property: unsupported customer evidence')).toBe(false);
   });
+});
+
+// The local messaging bench, 5 Nov 2026: the customer said "I've moved into a new house", the
+// extraction pass read it as their own home, and the postcode ask still asked whose place it was.
+it('knows whose place the job is at from a said signal, the context reading or a property fact', () => {
+  const said = openConversation(
+    { text: "I've moved into a new house and I've got 3 large windows I want poles fitting on" },
+    deps,
+  );
+  expect(whosePlaceSaid(said.file)).toBe(false);
+  expect(
+    recordSaidContext(
+      said.file,
+      [
+        {
+          kind: 'says_own_home',
+          quote: "I've moved into a new house",
+          confidence: 0.95,
+          turnId: said.turn.id,
+        },
+      ],
+      deps,
+    ),
+  ).toEqual([]);
+  expect(whosePlaceSaid(said.file)).toBe(true);
+  expect(readCaseContext(said.file, deps)!.property.value).toBe('own_home');
+  // The reading alone says it, with the signal gone.
+  said.file.context!.signals = [];
+  expect(whosePlaceSaid(said.file)).toBe(true);
+
+  const pictured = openConversation({ text: 'It is a flat I rent out' }, deps);
+  recordCustomerPicture(
+    pictured.file,
+    [statement(pictured.turn.id, 'property', 'landlord', 'a flat I rent out')],
+    deps,
+  );
+  expect(whosePlaceSaid(pictured.file)).toBe(true);
+
+  // Something else about their situation says nothing of whose place it is.
+  const other = openConversation({ text: 'I am not there at the minute, can I get a quote?' }, deps);
+  expect(
+    recordSaidContext(
+      other.file,
+      [
+        {
+          kind: 'says_wont_be_there',
+          quote: 'I am not there at the minute',
+          confidence: 0.95,
+          turnId: other.turn.id,
+        },
+      ],
+      deps,
+    ),
+  ).toEqual([]);
+  readCaseContext(other.file, deps);
+  expect(whosePlaceSaid(other.file)).toBe(false);
 });

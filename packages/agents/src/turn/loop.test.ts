@@ -808,9 +808,11 @@ it.each([null, 'legacy_category', ...GATE_TAXONOMY.categories.map((c) => c.id)])
       if (category && category !== 'legacy_category' && entry.id !== category) continue;
       for (const field of entry.fields) {
         expect(message).toContain(
-          field.optional
-            ? `- ${field.key}: ${field.label}; evidence ${field.evidence}; optional: a hidden price detail`
-            : `- ${field.key}: ${field.label}; evidence ${field.evidence}; minimum confidence ${field.minConfidence}`,
+          field.assume
+            ? `- ${field.key}: ${field.label}; evidence ${field.evidence}; assumed, never asked`
+            : field.optional
+              ? `- ${field.key}: ${field.label}; evidence ${field.evidence}; optional: a hidden price detail`
+              : `- ${field.key}: ${field.label}; evidence ${field.evidence}; minimum confidence ${field.minConfidence}`,
         );
       }
     }

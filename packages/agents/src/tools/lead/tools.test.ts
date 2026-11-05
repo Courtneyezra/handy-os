@@ -33,6 +33,9 @@ import {
   letGoQuestions,
   scopingStillNeeded,
   photoDue,
+  POSTCODE_ASK,
+  POSTCODE_ASK_INVITING,
+  postcodeInviteDue,
   RE_MEDIA_ASK,
   wordsOnlyOf,
 } from './tools';
@@ -665,22 +668,66 @@ describe('the guards', () => {
     expect(await ask("Lovely, thanks.\n\nWhat's the postcode for the job?", scoped)).toBeUndefined();
   });
 
-  // The asks' invitations (prompt.ts, "Invitations") ride inside the ask's own sentence, so each
-  // still counts as the one ask it was: no second question, the media ask alone, the postcode alone.
-  it('takes an ask with its invitation as the same single ask', async () => {
+  // The postcode ask's invitation (prompt.ts, "Invitations") rides inside the ask's own sentence, so
+  // it still counts as the one ask it was: no second question, and the postcode alone.
+  it('takes the postcode ask with its invitation as the same single ask', async () => {
     const ask = async (text: string, c: LeadCase = underway()) =>
       (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c))).refused;
-    const postcode =
-      "What's the postcode for the job, whether that's your own home or one you rent out or manage?";
-    const video =
-      "If you can send a quick video of the tap, talking us through it and anything you're worried about, that helps us price it.";
-    expect(jobDetailAsks(postcode)).toEqual([postcode]);
+    const video = 'If you can send a quick video of the tap, talking us through it, that helps us price it.';
+    expect(jobDetailAsks(POSTCODE_ASK_INVITING)).toEqual([POSTCODE_ASK_INVITING]);
     expect(jobDetailAsks(video)).toEqual([]);
     expect(RE_MEDIA_ASK.test(video)).toBe(true);
     expect(await ask(`Lovely, thanks.\n\n${video}`)).toBeUndefined();
     const scoped = underway('The kitchen tap drips, it is a mixer and I have the new one');
-    expect(await ask(`Lovely, thanks.\n\n${postcode}`, scoped)).toBeUndefined();
-    expect(await ask(`${video}\n\n${postcode}`, scoped)).toMatch(/a photo or video ask goes on its own/);
+    expect(await ask(`Lovely, thanks.\n\n${POSTCODE_ASK_INVITING}`, scoped)).toBeUndefined();
+    expect(await ask(`${video}\n\n${POSTCODE_ASK_INVITING}`, scoped)).toMatch(
+      /a photo or video ask goes on its own/,
+    );
+  });
+
+  // The local messaging bench, 5 Nov 2026: "I've moved into a new house" was on the thread, and the
+  // postcode ask still said "whether that's your own home or one you rent out or manage?".
+  it('refuses the invitation in the postcode ask once the case says whose place it is', async () => {
+    const said = {
+      ...underway('The kitchen tap drips, it is a mixer and I have the new one'),
+      whosePlaceSaid: true,
+    };
+    const ask = async (text: string) =>
+      (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(said))).refused;
+    expect(await ask(`Lovely, thanks.\n\n${POSTCODE_ASK_INVITING}`)).toMatch(
+      /the thread already says whose place it is/,
+    );
+    expect(await ask("Lovely.\n\nWhat's the postcode, if it's your own home or one you rent out?")).toMatch(
+      /the thread already says whose place it is/,
+    );
+    expect(await ask(`Lovely, thanks.\n\n${POSTCODE_ASK}`)).toBeUndefined();
+  });
+
+  // Their own words count whatever the extraction pass made of them, and so does our own earlier ask.
+  it.each([
+    ["I've moved into a new house and I've got 3x large windows I want them fitting on", false],
+    ['Its for my house, the tap in the kitchen drips', false],
+    ['We live in Beeston, the kitchen tap drips', false],
+    ['My tenant says the kitchen tap drips', false],
+    ['It is a flat I rent out, the kitchen tap drips', false],
+    ['The tap in our office kitchen drips', false],
+    ['The kitchen tap drips all the time', true],
+    ['Can you fit a house number plaque by the front door?', true],
+    ['I have bought a new mixer tap, can you fit it?', true],
+    ['Can you build my flat-pack wardrobe and let me know the price?', true],
+  ])('reads whose place it is from "%s": the invitation is due %s', (text, due) => {
+    expect(postcodeInviteDue(underway(text))).toBe(due);
+  });
+
+  it('never invites whose place it is twice', () => {
+    const c = leadCase({
+      thread: thread(
+        ['customer', 'The kitchen tap drips all the time'],
+        ['agent', `Lovely.\n\n${POSTCODE_ASK_INVITING}`],
+        ['customer', 'NG5'],
+      ),
+    });
+    expect(postcodeInviteDue(c)).toBe(false);
   });
 
   it('records only fields the thread said, never a price, never from the agent’s own words', async () => {
@@ -1452,7 +1499,7 @@ describe('the guards', () => {
     const ask = async (text: string) =>
       (await runLeadTool('send_message', { text, template: null }, ALL, toolContext(c))).refused;
     expect(await ask("Lovely, that makes it simpler. What's the full postcode?")).toMatch(
-      /the postcode is asked last, once every job is scoped, and the brief still needs door_type__.*existing_frames__.*wall_type__.*paint_surfaces__.*room_size__/,
+      /the postcode is asked last, once every job is scoped, and the brief still needs door_type__.*existing_frames__.*paint_surfaces__.*room_size__/,
     );
     expect(await ask('Lovely. Are the doors internal ones, going into the existing frames?')).toBeUndefined();
     // The list's brief takes each kind of work's fields, and only the values the taxonomy lists.
@@ -1488,9 +1535,10 @@ describe('the guards', () => {
         jobFieldKey('room_size', 'paint room'),
       ],
     });
-    expect(scopingStillNeeded(c).map((f) => f.key)).toEqual([jobFieldKey('wall_type', 'fit curtain pole')]);
+    // The wall above a window is assumed solid, never needed (taxonomy version 8), so every job is scoped.
+    expect(scopingStillNeeded(c)).toEqual([]);
     expect(renderCase(c, 'inbound', configFor('chat_scoping'))).toMatch(
-      /- Job 2: fit curtain pole \(curtain_poles\): wall_type: Plasterboard, brick or block above the window[\s\S]*Scoping still needs, before the postcode .*: wall_type/,
+      /- Job 2: fit curtain pole \(curtain_poles\): nothing more of its own[\s\S]*Scoping still needs: nothing the gate asks for/,
     );
     c.brief.fields[jobFieldKey('wall_type', 'fit curtain pole')] = {
       value: 'brick',

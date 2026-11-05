@@ -95,6 +95,11 @@ export type LeadChannel = 'whatsapp' | 'sms' | 'email' | 'form' | 'call';
 export interface LeadCase {
   presentation?: PresentationDirectives;
   presentationQuestion?: string;
+  /**
+   * The case already says whose place the job is at (`whosePlaceSaid` in @handy-os/desk): the
+   * postcode ask then carries no invitation to say it. Absent reads as not said.
+   */
+  whosePlaceSaid?: boolean;
 
   releasedQuestion?: {
     itemId: string;

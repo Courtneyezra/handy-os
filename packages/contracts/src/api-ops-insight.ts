@@ -162,6 +162,9 @@ export const OpsConfigSection = z.object({
               optional: z.boolean().optional(),
               askMatch: z.string().optional(),
               whenJob: z.string().optional(),
+              /** What the quote assumes instead of asking (taxonomy version 8), and the words that make it a question. */
+              assume: z.string().optional(),
+              askWhenSaid: z.string().optional(),
             }),
           ),
         }),

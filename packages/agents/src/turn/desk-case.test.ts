@@ -6,7 +6,14 @@ import { appendTurn, customerVisibleFacts, recordFact, reopenAnswers, reopenCase
 import { customerSays, openConversation } from '@handy-os/desk/testing';
 import { questionAfterPostcode, runLeadTool } from '../tools/lead';
 import { leadCase, toolContext } from '../tools/lead/test-case';
-import { fromDescriptionAssumptions, leadBriefOf, leadThreadOf, recordLeadBrief } from './desk-case';
+import {
+  assumedFieldAssumptions,
+  assumedFieldsOf,
+  fromDescriptionAssumptions,
+  leadBriefOf,
+  leadThreadOf,
+  recordLeadBrief,
+} from './desk-case';
 
 it('persists field and note values, confidence and source through the case record', () => {
   const { file, turn } = openConversation({ text: 'Two shelves in the study, NG9 2AB' });
@@ -424,5 +431,65 @@ it('states each photo field taken from the description as an assumption once the
       assumption:
         'Quoted from your description, without a photo: whether the posts are sound. The handyman checks this on arrival.',
     },
+  ]);
+});
+
+// The captain, 5 Nov 2026: "curtains pole windows are mainly solid brick as they are on exterior
+// walls so the question wasnt needed". The wall above a window is assumed, and the quote says so.
+it('states the solid wall a curtain pole quote assumes, until the customer says what the wall is', () => {
+  const { file, turn } = openConversation({ text: 'I have 3 large windows I want curtain poles fitting on' });
+  const fact = (key: string, value: string) =>
+    expect(
+      recordFact(file, {
+        key,
+        value,
+        source: { kind: 'thread', turnId: turn.id },
+        by: 'agent:lead',
+        confidence: 0.95,
+      }).ok,
+    ).toBe(true);
+  fact('category', 'curtain_poles');
+  fact('job_type', 'fit curtain poles');
+  fact('pole_count', '3');
+  fact('customer_supplies_poles', 'true');
+  expect(assumedFieldAssumptions(file)).toEqual([
+    { task: null, category: null, assumption: 'Assumes solid brick or block wall' },
+  ]);
+  expect(assumedFieldsOf(file)).toEqual([
+    expect.objectContaining({ key: 'wall_type', jobCategory: 'curtain_blinds' }),
+  ]);
+  // They could not say: the assumption stands, for the handyman to check.
+  fact('wall_type', 'not_known');
+  expect(assumedFieldAssumptions(file).map((a) => a.assumption)).toEqual([
+    'Assumes solid brick or block wall',
+  ]);
+  fact('wall_type', 'plasterboard');
+  expect(assumedFieldAssumptions(file)).toEqual([]);
+  expect(assumedFieldsOf(file)).toEqual([]);
+});
+
+it('puts the assumed wall on the curtain pole’s own line when it is one job of several', () => {
+  const { file, turn } = openConversation({ text: 'Can you fit a door and put up a curtain pole?' });
+  for (const [key, value] of [
+    ['category', 'odd_jobs'],
+    ['job_type', 'fit door; fit curtain pole'],
+  ])
+    expect(
+      recordFact(file, {
+        key: key!,
+        value: value!,
+        source: { kind: 'thread', turnId: turn.id },
+        by: 'agent:lead',
+        confidence: 0.95,
+      }).ok,
+    ).toBe(true);
+  expect(assumedFieldAssumptions(file)).toEqual([
+    { task: 'fit curtain pole', category: 'curtain_blinds', assumption: 'Assumes solid brick or block wall' },
+  ]);
+  expect(assumedFieldsOf(file)).toEqual([
+    expect.objectContaining({
+      key: jobFieldKey('wall_type', 'fit curtain pole'),
+      jobCategory: 'curtain_blinds',
+    }),
   ]);
 });

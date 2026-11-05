@@ -363,9 +363,8 @@ includes lazy migration without persisting a read; saving accepts that revision 
 a successful write. Initial callers may also send zero for a case with no persisted picture. Chat
 receives at most one functional approval/payer question, only when it can affect the next action; it
 says why it is asked, so one answer can name who approves, who pays and where the paperwork goes. It never
-collects a demographic profile or an unvolunteered deadline. The asks the desk already makes are worded
-to leave room for the customer's situation without asking for it
-([the lead agent's invitations](../agents/README.md)); what a customer volunteers in answer is
+collects a demographic profile or an unvolunteered deadline. Existing asks follow
+[the lead agent's invitations](../agents/README.md); what a customer volunteers is
 extracted and grounded as anything else they say. The messaging sweep reports how much of the
 picture its customers end with ([picture coverage](../../tools/conversations/sweep/README.md#picture-coverage)).
 

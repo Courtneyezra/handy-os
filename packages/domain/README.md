@@ -21,13 +21,18 @@ file reviewed like code; a draft until Ben confirms it, PRD.md section 11).
 | High-impact questions reopen only their fields, except fields answered `other` or `not_known`; low-impact questions do not reopen | `src/gate.test.ts`; `fixtures/gate/gate-tap-reopened-*.json`; `packages/desk/src/gate.test.ts`     |
 | A reopened field needs evidence after the reopen, except an open answer below; the remaining case budget is kept                  | `src/gate.test.ts`                                                                                 |
 | A reopen clears Ben's mark                                                                                                        | `src/gate.test.ts`                                                                                 |
+| A detail the taxonomy assumes (`assume`, version 8) is never required, and a quoter's question about it reopens nothing           | `src/gate.test.ts`; `fixtures/gate/gate-curtain-poles-wall-unknown.json`                           |
 
 Listed jobs are separated by semicolons in `job_type`. A painting action at the start takes
 precedence over object matches; otherwise the first matching taxonomy category supplies the job's
 fields. Unmatched jobs need their own `job_details`. Stored field keys distinguish the normalized
 job text and its occurrence, so identical jobs cannot share evidence. Removing an occurrence drops
 facts whose ownership is uncertain; moving from one job to a list drops unscoped category facts.
-Single-job behavior outside `odd_jobs` is unchanged. These rules are exercised in `src/gate.test.ts`.
+Single-job behavior outside `odd_jobs` is unchanged. For assumed details, an explicit per-job
+question field controls ownership; otherwise singular/plural word stems must identify exactly one
+job before the question can be treated as about its assumed field. Text matching applies only when
+the question names no field or uses `assumption` or `assumptions`; a specific other field remains
+about that field. These rules are exercised in `src/gate.test.ts`.
 
 When the caller sets `photoAskSpent`, unmet photo fields on the initial gate pass are returned in
 `fromDescription` instead of blocking the quote. This is an exception to the confidence rules

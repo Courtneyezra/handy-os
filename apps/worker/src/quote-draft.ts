@@ -36,6 +36,7 @@ import {
 import {
   asEstimatorRunner,
   leadBriefOf,
+  assumedFieldsOf,
   asQuotingModel,
   type DraftedLines,
   type DraftInput,
@@ -115,6 +116,7 @@ export async function draftScopedQuote(
             jobId: input.jobId,
             caseFile: input.caseFile,
             briefFields: input.caseFile ? leadBriefOf(input.caseFile, new Map()).fields : {},
+            assumedFields: input.caseFile ? assumedFieldsOf(input.caseFile) : [],
             intakeLines: input.lines.map((l) => ({ ...l, lineKey: l.lineId })),
             ...(input.gate
               ? {

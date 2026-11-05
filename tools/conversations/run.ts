@@ -136,6 +136,8 @@ const QUOTE_CHECKS = new Set<Check['kind']>([
   'quote_promised',
   'quote_drafted',
   'quote_lines',
+  'quote_versions',
+  'quote_assumes',
   'rate_card_priced',
   'excluded_line',
 ]);
