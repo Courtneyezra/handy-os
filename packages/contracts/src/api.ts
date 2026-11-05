@@ -646,7 +646,7 @@ export const OutsideGuardrailsException = z.object({
    */
   estimatedMinutes: minutes,
   proposedMinutes: minutes,
-  /** The step that line moves by, and how many of them he may take himself. */
+  /** The server step size and count defining the allowed time range around the estimate. */
   stepMinutes: z.number().int().positive(),
   maxSteps: z.number().int().nonnegative(),
   /**
@@ -2369,7 +2369,7 @@ export const HandymanMaterial = z.object({
 });
 export type HandymanMaterial = z.infer<typeof HandymanMaterial>;
 
-/** One line, with the step he may move its time by. No price. */
+/** One line, with its server-defined time envelope. No price. */
 export const HandymanQuoteLine = z.object({
   lineKey: z.string(),
   description: z.string(),
@@ -2378,7 +2378,7 @@ export const HandymanQuoteLine = z.object({
   notIncluded: z.array(z.string()).optional(),
   minutes: minutes,
   aiMinutes: minutes.nullable(),
-  /** Null when the line has no estimate to step from. */
+  /** Server step defining the envelope width, not the UI tap size. Null without an estimate. */
   stepMinutes: z.number().int().positive().nullable(),
   allowedLowMinutes: minutes.nullable(),
   allowedHighMinutes: minutes.nullable(),
@@ -2612,7 +2612,8 @@ export const HandymanQuoteVisitResult = z.object({ status: z.literal('with_ben')
 
 /**
  * What his edit would pay him, priced by the same engine as the decision and written nowhere.
- * `needsBen` is whether deciding it now would be held for Ben. Never the customer's price.
+ * `needsBen` is whether deciding it now would be held for Ben; `welcomeGift` says whether the
+ * edited quote would offer a gift. Never the customer's price or gift options.
  */
 export const HandymanQuotePreview = z.object({
   welcomeGift: z.boolean(),

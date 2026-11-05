@@ -98,8 +98,8 @@ export function stepMinutesFor(aiMinutes: number, steps: readonly TimeStepBand[]
 }
 
 /**
- * The times a line may stand at: the estimate plus or minus whole steps, up to `maxSteps`, and
- * never below one minute. A time between the ends that is not on a step is not in this list.
+ * Reference points defining the envelope endpoints: the estimate plus or minus whole steps, up
+ * to `maxSteps`, never below one minute. Intermediate times are allowed but omitted from this list.
  */
 export function allowedMinutes(aiMinutes: number, stepMinutes: number, maxSteps: number): number[] {
   if (!Number.isInteger(maxSteps) || maxSteps < 0) throw new RangeError('the step cap is a whole number');

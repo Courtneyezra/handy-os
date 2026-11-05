@@ -58,8 +58,7 @@ On the job he flags extra work.
 **Sees in V1.**
 
 - Offers he can accept or decline, each with photos, scope and the materials list.
-- The quote for his approval: the time on each line, adjustable by one fixed step either way (see
-  above), and materials chosen from the price list.
+- The quote for his approval: time and materials on each line, under the edit limits linked above.
 - A suggested day, routed by area, and what it adds up to against the £200 aim.
 - A way to flag extra work found on the job.
 
