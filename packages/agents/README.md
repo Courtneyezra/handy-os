@@ -121,16 +121,17 @@ binding answers them from `recorded-tools/`. The rules are held in code:
   customer, a call or Ben even if it predates the reopen (`reopenUnaskable`). Proved by
   [`tools.test.ts`](src/tools/lead/tools.test.ts) and golden 03.
 - **The asks invite the customer's situation and never ask for it** (`LEAD_SYSTEM`, "Invitations",
-  in [`prompt.ts`](src/turn/prompt.ts)). The asks the lead already makes each carry at most one
-  light invitation inside their own sentence, made once in a conversation and left out when the
-  thread already says it: the first question about the job is put about their place ("at yours"),
-  the video ask welcomes anything they are worried about, and the postcode ask says whose place it
-  may be ("whether that's your own home or one you rent out or manage"). The quote link's closing
-  line (`QUOTE_CLOSING_LINE`) offers more detail, and the one approval or payer question says why
-  it is asked. None adds a question, a sentence or a turn, so the question budget, the one
-  question a reply, the media ask on its own and the postcode on its own are counted as before.
-  Never about the person, never a deadline, never chased. What the customer volunteers goes
-  through the same extraction and grounding as anything else they say
+  in [`prompt.ts`](src/turn/prompt.ts)). Two of the asks the lead already makes carry one light
+  invitation inside their own sentence, made once in a conversation and left out when the thread
+  already says it: the video ask welcomes anything they are worried about, and the postcode ask
+  says whose place it may be ("whether that's your own home or one you rent out or manage"). The
+  quote link's closing line (`QUOTE_CLOSING_LINE`) offers more detail, and the one approval or
+  payer question says why it is asked. None adds a question, a sentence or a turn, so the question
+  budget, the one question a reply, the media ask on its own and the postcode on its own are
+  counted as before. Never about the person, never a deadline, never chased. A question about the
+  job carries none: put about their place ("at yours") it drew no signal in the live sweep, and it
+  invites a correction, which the picture's negation rule sends to Ben for review. What the
+  customer volunteers goes through the same extraction and grounding as anything else they say
   ([the customer picture](../desk/README.md)). Proved by [`tools.test.ts`](src/tools/lead/tools.test.ts)
   and [`next-step.test.ts`](src/turn/next-step.test.ts); measured by the sweep's
   [picture coverage](../../tools/conversations/sweep/README.md#picture-coverage).

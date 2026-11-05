@@ -683,7 +683,6 @@ describe('the guards', () => {
     expect(jobDetailAsks(postcode)).toEqual([postcode]);
     expect(jobDetailAsks(video)).toEqual([]);
     expect(RE_MEDIA_ASK.test(video)).toBe(true);
-    expect(jobDetailAsks('Is there an isolation valve under the sink at yours?')).toHaveLength(1);
     expect(await ask(`Lovely, thanks.\n\n${video}`)).toBeUndefined();
     const scoped = underway('The kitchen tap drips, it is a mixer and I have the new one');
     expect(await ask(`Lovely, thanks.\n\n${postcode}`, scoped)).toBeUndefined();
