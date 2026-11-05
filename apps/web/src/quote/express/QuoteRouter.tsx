@@ -118,7 +118,7 @@ export function QuoteRouter({
   useEffect(() => {
     if (!failureRead) return;
     if (view?.state === 'accepted') {
-      if (view.booking) setBookedShown(true);
+      if (view.booking?.slot && view.booking.days.length > 0) setBookedShown(true);
       setPaidAt(null);
     } else if (view?.state === 'open' && !view.checkout) setPaidAt(null);
   }, [failureRead, view]);
@@ -141,7 +141,10 @@ export function QuoteRouter({
   const open = currentOpen ?? (walletActive ? lastOpen.current : null);
   // The booked screen is for a visit just booked. A customer back from paying the balance of a
   // finished job comes back to the job, not to "you're booked".
-  const justBooked = view?.state === 'accepted' && (view.visit ?? 'booked') === 'booked';
+  const justBooked =
+    view?.state === 'accepted' &&
+    Boolean(view.booking?.slot && view.booking.days.length > 0) &&
+    (view.visit ?? 'booked') === 'booked';
   const booked =
     express && bookedShown && view && (justBooked || confirming) ? (
       <BookedSheet

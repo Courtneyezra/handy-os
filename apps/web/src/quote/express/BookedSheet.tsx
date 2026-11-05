@@ -32,6 +32,7 @@ export function BookedSheet({
   onClose: () => void;
 }) {
   const booking = view.state === 'accepted' ? view.booking : null;
+  if (view.state === 'accepted' && !(booking?.slot && booking.days.length > 0)) return null;
   const confirmingPayment = view.state === 'open' && !waitedTooLong && Boolean(paidFor || view.checkout);
   const first = view.customerFirstName;
   const skin = skinOf(view);

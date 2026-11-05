@@ -1083,6 +1083,41 @@ describe('booked', () => {
     booking: { days: ['2026-10-14'], slot: 'pm', paidPence: 5_400, balancePence: 12_600, invoiceUrl: null },
   });
 
+  it.each(['return', 'wallet', 'uncertain'])(
+    'shows payment received without a booking when the slot was taken: %s',
+    async (path) => {
+      const undated = expressView({
+        ...ACCEPTED,
+        booking: { ...ACCEPTED.booking!, days: [], slot: null },
+      });
+      if (path === 'return') show(undated, { returned: true });
+      else {
+        const wallet = fakeWallet('apple');
+        const { api } = show(NO_GIFT, { wallet });
+        await ready('£54');
+        await waitFor(() => expect(wallet.handlers).not.toBeNull());
+        act(() => void wallet.handlers!.onClick('apple'));
+        await act(async () => {
+          await wallet.handlers!.onApprove(undefined);
+        });
+        api.page = undated;
+        await act(async () => {
+          if (path === 'wallet') wallet.handlers!.onPaid();
+          else wallet.handlers!.onFailed(null);
+        });
+      }
+      expect(await screen.findByRole('heading', { name: 'We have your payment' })).toBeInTheDocument();
+      expect(
+        screen.getByText(/The date you chose was taken while your payment went through/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(
+        screen.queryByText(/You’re booked|Alex is coming|Your date is held|Booking confirmed/),
+      ).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Add to calendar' })).toBeNull();
+    },
+  );
+
   it.each([false, true])(
     'polls an uncertain wallet payment until the booking lands, first read fails: %s',
     async (firstReadFails) => {
