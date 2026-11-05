@@ -31,6 +31,11 @@ export interface WalletSheet {
   visitDays?: WalletVisitDay[];
 }
 
+export type WalletApproval =
+  | { kind: 'started'; clientSecret: string; returnUrl: string }
+  | { kind: 'refused-and-explained' }
+  | { kind: 'unhandled' };
+
 export interface WalletHandlers {
   /** The button is ready: which wallet this device has, or null when it has none. */
   onReady(kind: WalletKind | null): void;
@@ -45,9 +50,9 @@ export interface WalletHandlers {
   onCancel(): void;
   /**
    * The customer approved the sheet: hold the date and start the payment. Answers the provider's
-   * secret for it, or null when it could not be started (the page has then said why).
+   * secret for it in an explicit approval outcome.
    */
-  onApprove(visitDayId: string | undefined): Promise<{ clientSecret: string; returnUrl: string } | null>;
+  onApprove(visitDayId: string | undefined): Promise<WalletApproval>;
   /** The provider confirmed the payment. The booking is the API's to confirm. */
   onPaid(): void;
   /** The provider could not take the payment: its own words for why, when it gave any. */

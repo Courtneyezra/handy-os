@@ -89,16 +89,18 @@ export const loadStripeWallet: WalletLoader = async (start) => {
           if (submitted.error) failure = submitted.error.message ?? null;
           else {
             const started = await handlers.onApprove(event.shippingRate?.id);
-            if (!started) return event.paymentFailed({ reason: 'fail' });
-            const { error } = await stripe.confirmPayment({
-              elements,
-              clientSecret: started.clientSecret,
-              confirmParams: { return_url: started.returnUrl },
-              redirect: 'if_required',
-            });
-            confirmationReturned = true;
-            if (error) failure = error.message ?? null;
-            else paid = true;
+            if (started.kind === 'refused-and-explained') return event.paymentFailed({ reason: 'fail' });
+            if (started.kind === 'started') {
+              const { error } = await stripe.confirmPayment({
+                elements,
+                clientSecret: started.clientSecret,
+                confirmParams: { return_url: started.returnUrl },
+                redirect: 'if_required',
+              });
+              confirmationReturned = true;
+              if (error) failure = error.message ?? null;
+              else paid = true;
+            }
           }
         } catch (error) {
           failure = error instanceof Error ? error.message : null;

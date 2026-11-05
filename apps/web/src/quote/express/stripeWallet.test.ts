@@ -15,6 +15,7 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { expressView, fakeApi } from './fixtures';
+import { QuoteFailure } from '../api';
 import { QuoteRouter } from './QuoteRouter';
 import type { WalletHandlers, WalletStart } from './wallet';
 
@@ -82,6 +83,7 @@ function handlers(over: Partial<WalletHandlers> = {}): Mocked {
     })),
     onCancel: vi.fn(),
     onApprove: vi.fn(async () => ({
+      kind: 'started',
       clientSecret: 'pi_invented_secret',
       returnUrl: 'https://quote.example.invalid/?paid=1',
     })),
@@ -252,7 +254,10 @@ describe('the moments of the sheet', () => {
   });
 
   it('only notifies the wallet when the page has handled the approval refusal', async () => {
-    const { fire, given } = await mounted(START, handlers({ onApprove: async () => null }));
+    const { fire, given } = await mounted(
+      START,
+      handlers({ onApprove: async () => ({ kind: 'refused-and-explained' }) }),
+    );
     const paymentFailed = vi.fn();
     await fire('confirm', { paymentFailed });
     expect(paymentFailed).toHaveBeenCalledExactlyOnceWith({ reason: 'fail' });
@@ -311,7 +316,7 @@ describe('the moments of the sheet', () => {
 });
 
 describe('approval failures through the quote page and Stripe adapter', () => {
-  it.each(['slot', 'amount', 'decline'] as const)(
+  it.each(['slot', 'amount', 'unreachable', 'unexpected', 'thrown', 'decline'] as const)(
     'preserves the %s explanation and cleans up once',
     async (failure) => {
       const { loadStripeWallet } = await import('./stripeWallet');
@@ -344,6 +349,13 @@ describe('approval failures through the quote page and Stripe adapter', () => {
       });
       if (failure === 'slot') api.refuse = 'slot_unavailable';
       if (failure === 'amount') api.walletAmount = 5500;
+      if (['unreachable', 'unexpected', 'thrown'].includes(failure)) {
+        api.client.checkoutWallet = async () => {
+          if (failure === 'thrown') throw new Error('Unknown checkout outcome');
+          throw new QuoteFailure(0, failure);
+        };
+      }
+      const viewsBefore = api.views;
       if (failure === 'decline')
         stripe.confirmPayment.mockResolvedValueOnce({ error: { message: 'Card declined.' } });
       await act(async () => {
@@ -362,9 +374,12 @@ describe('approval failures through the quote page and Stripe adapter', () => {
           ? 'That time was just taken'
           : failure === 'amount'
             ? 'The price changed while you were paying'
-            : 'Card declined. Nothing was taken.';
+            : failure === 'decline'
+              ? 'Card declined. Nothing was taken.'
+              : 'Your payment did not go through and nothing was taken.';
       expect(await screen.findByRole('alert')).toHaveTextContent(message);
       await waitFor(() => expect(api.cancels).toBe(failure === 'slot' ? 0 : 1));
+      await waitFor(() => expect(api.views).toBeGreaterThan(viewsBefore));
       expect(paymentFailed).toHaveBeenCalledTimes(failure === 'decline' ? 0 : 1);
       expect(stripe.confirmPayment).toHaveBeenCalledTimes(failure === 'decline' ? 1 : 0);
       expect(screen.queryByRole('dialog', { name: /booked/i })).toBeNull();

@@ -12,7 +12,12 @@
  * The sections under the price (why not cheaper, the handyman, the guarantee, the comparison) are
  * the live page's own, unchanged.
  */
-import type { QuotePageVariation, QuotePageView, ServiceOption } from '@handy-os/contracts';
+import {
+  QUOTE_CHECKOUT_REFUSALS,
+  type QuotePageVariation,
+  type QuotePageView,
+  type ServiceOption,
+} from '@handy-os/contracts';
 import { useMutation } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { MessageCircle, ShieldCheck } from 'lucide-react';
@@ -361,7 +366,7 @@ export function ExpressPage({
       const booked = option?.choice ?? choice;
       const expected = option?.due.todayPence ?? due?.todayPence;
       const request = option ? checkoutRequestFor(option.choice, tiers, state.extras) : state.request;
-      if (!request || expected === undefined) return null;
+      if (!request || expected === undefined) return { kind: 'unhandled' };
       try {
         const started = await client.checkoutWallet!(request);
         // The payment is for what the sheet showed, or it is not confirmed at all.
@@ -370,17 +375,26 @@ export function ExpressPage({
           setProblem(PRICE_MOVED);
           state.refresh();
           onChanged();
-          return null;
+          return { kind: 'refused-and-explained' };
         }
         if (option) state.choose(option.choice);
         paidFor.current = paidForOf(booked, quote, who);
         return {
+          kind: 'started',
           clientSecret: started.clientSecret,
           returnUrl: `${window.location.href.split('?')[0]}?paid=1`,
         };
       } catch (error) {
-        refused(error, COULD_NOT_START);
-        return null;
+        if (
+          error instanceof QuoteFailure &&
+          error.status >= 400 &&
+          error.status < 500 &&
+          QUOTE_CHECKOUT_REFUSALS.some((code) => code === error.code)
+        ) {
+          refused(error, COULD_NOT_START);
+          return { kind: 'refused-and-explained' };
+        }
+        return { kind: 'unhandled' };
       }
     },
     onPaid: () => onWalletPaid(paidFor.current ?? paidForOf(choice, quote, who)),

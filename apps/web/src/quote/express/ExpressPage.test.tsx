@@ -703,7 +703,7 @@ describe('one tap to pay (section 9)', () => {
     await act(async () => {
       started = await wallet.handlers!.onApprove(undefined);
     });
-    expect(started).toBeNull();
+    expect(started).toEqual({ kind: 'refused-and-explained' });
     expect(api.cancels).toBe(1);
     expect(await screen.findByRole('alert')).toHaveTextContent('The price changed while you were paying');
   });
@@ -719,7 +719,7 @@ describe('one tap to pay (section 9)', () => {
     await act(async () => {
       started = await wallet.handlers!.onApprove(undefined);
     });
-    expect(started).toBeNull();
+    expect(started).toEqual({ kind: 'refused-and-explained' });
     expect(await screen.findByRole('alert')).toHaveTextContent('That time was just taken');
   });
 
