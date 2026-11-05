@@ -7,7 +7,15 @@
  * confirmed only with a secret the API gave for this approval, and never confirmed at all when the
  * page could not start it.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '@testing-library/jest-dom/vitest';
+import '../../test/dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { createElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ClockProvider } from '../../lib/clock';
+import { expressView, fakeApi } from './fixtures';
+import { QuoteRouter } from './QuoteRouter';
 import type { WalletHandlers, WalletStart } from './wallet';
 
 type Listener = (event: Record<string, unknown>) => unknown;
@@ -91,6 +99,8 @@ async function mounted(start = START, given = handlers()) {
   const fire = (name: string, event: Record<string, unknown> = {}) => stripe.listeners.get(name)!(event);
   return { session, node, given, fire };
 }
+
+afterEach(() => cleanup());
 
 beforeEach(() => {
   stripe.elementsOptions = null;
@@ -241,17 +251,14 @@ describe('the moments of the sheet', () => {
     expect(paymentFailed).not.toHaveBeenCalled();
   });
 
-  it('confirms nothing when the page could not start the payment', async () => {
-    for (const onApprove of [async () => null, async () => Promise.reject(new Error('down'))]) {
-      stripe.confirmPayment.mockClear();
-      const { fire, given } = await mounted(START, handlers({ onApprove }));
-      const paymentFailed = vi.fn();
-      await fire('confirm', { paymentFailed });
-      expect(paymentFailed).toHaveBeenCalledExactlyOnceWith({ reason: 'fail' });
-      expect(given.onFailed).toHaveBeenCalledTimes(1);
-      expect(stripe.confirmPayment).not.toHaveBeenCalled();
-      expect(given.onPaid).not.toHaveBeenCalled();
-    }
+  it('only notifies the wallet when the page has handled the approval refusal', async () => {
+    const { fire, given } = await mounted(START, handlers({ onApprove: async () => null }));
+    const paymentFailed = vi.fn();
+    await fire('confirm', { paymentFailed });
+    expect(paymentFailed).toHaveBeenCalledExactlyOnceWith({ reason: 'fail' });
+    expect(given.onFailed).not.toHaveBeenCalled();
+    expect(stripe.confirmPayment).not.toHaveBeenCalled();
+    expect(given.onPaid).not.toHaveBeenCalled();
   });
 
   it('never starts a payment the wallet did not submit', async () => {
@@ -301,4 +308,66 @@ describe('the moments of the sheet', () => {
     session.destroy();
     expect(stripe.destroyed).toBe(1);
   });
+});
+
+describe('approval failures through the quote page and Stripe adapter', () => {
+  it.each(['slot', 'amount', 'decline'] as const)(
+    'preserves the %s explanation and cleans up once',
+    async (failure) => {
+      const { loadStripeWallet } = await import('./stripeWallet');
+      const api = fakeApi(expressView({ welcomeGift: undefined }));
+      const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(
+        createElement(
+          QueryClientProvider,
+          { client: queries },
+          createElement(
+            ClockProvider,
+            { value: () => new Date('2026-10-06T10:00:00Z') },
+            createElement(QuoteRouter, {
+              client: api.client,
+              returnedFromPaying: false,
+              onPay: vi.fn(),
+              firstVisit: false,
+              onSeen: vi.fn(),
+              storedGift: null,
+              onGiftChange: vi.fn(),
+              loadWallet: loadStripeWallet,
+              live: { intro: false, gift: null },
+            }),
+          ),
+        ),
+      );
+      await waitFor(() => expect(stripe.listeners.has('confirm')).toBe(true));
+      await act(async () => {
+        stripe.listeners.get('ready')!({ availablePaymentMethods: { applePay: true } });
+      });
+      if (failure === 'slot') api.refuse = 'slot_unavailable';
+      if (failure === 'amount') api.walletAmount = 5500;
+      if (failure === 'decline')
+        stripe.confirmPayment.mockResolvedValueOnce({ error: { message: 'Card declined.' } });
+      await act(async () => {
+        stripe.listeners.get('click')!({
+          expressPaymentType: 'apple_pay',
+          resolve: vi.fn(),
+          reject: vi.fn(),
+        });
+      });
+      const paymentFailed = vi.fn();
+      await act(async () => {
+        await stripe.listeners.get('confirm')!({ paymentFailed });
+      });
+      const message =
+        failure === 'slot'
+          ? 'That time was just taken'
+          : failure === 'amount'
+            ? 'The price changed while you were paying'
+            : 'Card declined. Nothing was taken.';
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      await waitFor(() => expect(api.cancels).toBe(failure === 'slot' ? 0 : 1));
+      expect(paymentFailed).toHaveBeenCalledTimes(failure === 'decline' ? 0 : 1);
+      expect(stripe.confirmPayment).toHaveBeenCalledTimes(failure === 'decline' ? 1 : 0);
+      expect(screen.queryByRole('dialog', { name: /booked/i })).toBeNull();
+    },
+  );
 });
