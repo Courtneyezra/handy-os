@@ -6,9 +6,8 @@
  * config of one cell, not a different engine. Everything here is pure: the same state, clock and
  * earlier plots give the same scene.
  *
- * There is no office and no yard: the business has no premises. Each district a handyman is based in
- * has one amber-roofed home on the street, labelled with the district and the van numbers, and his
- * van starts and ends its day outside it. A home is a district, never an address.
+ * Home grouping and labels are documented in apps/web/README.md under "The street".
+ * A home represents a base district, never an address.
  */
 import type { TownEvent } from '@handy-os/contracts';
 import {

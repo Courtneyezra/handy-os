@@ -365,9 +365,10 @@ The **Street** tab (`/desk/town`) is the business at a glance, for whoever may s
 (`desk.view_all`). Phase 1 draws one district: the whole business in one cell of sixteen plots. A job
 has a house according to the [domain rules](../../packages/domain/README.md#the-town-srctown-layoutts-srctown-picturets).
 Eligible jobs without a plot are counted on the signpost; All jobs also includes jobs outside the
-picture. There is no office and no yard: each district a handyman is based in has one amber-roofed
-home, labelled with the district and the van numbers, and his van is parked outside it until he
-taps **On my way**.
+picture. There is no office and no yard: amber-roofed homes represent the districts handymen are
+based in, with a separate group for those whose area is not set. There are at most four homes;
+the fourth groups any remaining areas. Labels show the area and van number or count. A van is
+parked outside its home until its handyman taps **On my way**.
 
 A tap on a house opens its card, which leads to the job page, and to the queue item when the job
 needs a person. A tap on a van opens the handyman's card, which leads to his profile and working

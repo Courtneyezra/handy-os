@@ -96,4 +96,11 @@ displace an at-risk incumbent, while an incumbent with an open exception keeps i
 unstarted visit remains late after its booked start, including across midnight and while its
 handyman is on another job. The priority and lateness regressions are in `src/town.test.ts`.
 
+A job booked for another day leaves thirty minutes after booking. Finished jobs qualify on today's
+completion or payment evidence; paid jobs leave twenty-five minutes after the later of completion
+and payment. An unrelated event never qualifies an old finished job or restarts paid retention.
+These rules use standing evidence even when the event timeline is clipped, while enquiries still
+use general touch evidence. Proved by the retention cases in `src/town.test.ts` and
+`apps/api/src/town.test.ts`.
+
 `src/town-day.fixture.ts` is the made-up day the replays play: seeded, invented streets, nobody named.
