@@ -57,7 +57,7 @@ through different engines (the new one adds a Flex tier).
 
 ## Accepted differences
 
-The decision-maker accepted the honesty exclusions and deferred items below. Inline card and wallet forms, quote PDF, the old add-on menu, tenant upsell, address step and cash on the day are deferred. Hard-coded ratings, job counts, galleries, verified reviews, testimonial video, the Others column and unclassified stock photos are excluded. Screenshot pairs below predate the restored payment choice and paid-card actions.
+The decision-maker accepted the honesty exclusions and deferred items below. Inline card forms, quote PDF, the old add-on menu, tenant upsell, address step and cash on the day are deferred. Hard-coded ratings, job counts, galleries, verified reviews, testimonial video, the Others column and unclassified stock photos are excluded. Screenshot pairs below predate the restored payment choice and paid-card actions.
 
 1. **Sticky header:** the old header shows the estimator's photo and name and a WhatsApp call button. Handy
    OS shows the business's name and initial and messages the business's WhatsApp; the sticky header
@@ -66,8 +66,8 @@ The decision-maker accepted the honesty exclusions and deferred items below. Inl
    slot is dark and the guarantee's image slot appears only when the handyman's photo is set.
 3. **Price seal** reads PRICE LOCKED (the old DATES LOCKED): Handy OS holds the price, not dates.
 4. **Payment choice:** deposit then balance or pay in full, priced by [the money package](../../packages/money/README.md#the-rules) for every tier and selection. Cash on the day is deferred.
-5. **Inline card form and wallet buttons:** Handy OS pays through the payment provider's page, so "Complete
-   your booking" leads there.
+5. **Payment surface:** this legacy arm uses hosted Checkout. The
+   [customer quote guide](../../apps/web/README.md#the-customers-quote-page) owns the Express wallet path.
 6. **Download quote PDF:** no customer quote PDF exists in Handy OS.
 7. **Cover pill and "You're covered for £2M, underwritten by AXA":** shown with the insurance the business
    has set, and only when set.

@@ -78,7 +78,7 @@ These are the choices from the prototype review. The variants that were not chos
 
 | Choice                          | What to design                                                                                                                                              |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Quote page                      | The existing contextual quote page, iterated. The date is on the quote. One button books and pays the chosen amount.                                        |
+| Quote page                      | The Express quote page; see the [customer quote guide](apps/web/README.md#the-customers-quote-page).                                        |
 | Offer                           | One offer fills the handyman's screen, with the 30-minute clock.                                                                                            |
 | Time                            | Plus and minus buttons, in easy fixed steps. The old plus-or-minus 25% rule is being replaced by small fixed steps. The final figures are open (section 6). |
 | Suggested day                   | A timeline. The day total is shown against the £200 aim. The total is his pay.                                                                              |
@@ -399,9 +399,8 @@ For SMS and email holding replies and handoff to Ben, see the [channel policy](p
 - **Waiting.** A slot is held while the payment completes. The button shows that the payment is in progress.
 - **Rules.** 142, 144, 153, 141, 243, 257. The customer's price, the handyman's name and the date are
   the point of the page. Deposit size is open (section 6).
-- **Chosen variant.** The existing contextual quote page, with the date and one book-and-pay step added.
-  The captain's words: "We will be using the existing contextual quotes but will iterate slightly."
-  Design the two additions onto that page. The prototype shows where they sit.
+- **Chosen variant.** The Express baseline; the [customer quote guide](apps/web/README.md#the-customers-quote-page)
+  owns its current presentation and payment paths.
 
 #### S3 — Booked tracker
 

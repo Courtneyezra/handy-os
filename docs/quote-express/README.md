@@ -45,8 +45,8 @@ price" in `apps/api/src/quote-express.test.ts`.
 
 ## Analytics (section 6)
 
-Every event goes to the API's own record (`quote_page.interaction` on the event record) and nowhere
-else. Each kind is kept once for a quote version, with the variation the link was shown.
+The [API guide](../../apps/api/README.md#the-express-pages-server-side) owns interaction storage,
+version attribution and deduplication. The event meanings from section 6 are:
 
 | Event                | When                                                                          | Detail                                            |
 | -------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------- |
@@ -106,8 +106,9 @@ Beyond the decisions listed in [the handover's README](../handover/quote-express
   shown.
 - **The gift's deadline.** The card says the price is held until the lock ends. It does not say
   "book by … to keep it": the gift does not lapse with the price.
-- **The booked screen.** It says "booked" once the API has the booking, and "confirming" until
-  then. It names no channel ("receipt on WhatsApp"): a customer may have come by email.
+- **The booked screen.** Booking and payment recovery states follow
+  [the web guide](../../apps/web/README.md#the-customers-quote-page). Confirmation names no receipt
+  channel: a customer may have come by email.
 - **Job steps and "from your photo".** A quote line carries no step list and no source, so the page
   shows what it has: the line, its materials, what it assumes and what it leaves out.
 - **Desktop.** The price card and the bar keep to a phone-width column on a wide screen.

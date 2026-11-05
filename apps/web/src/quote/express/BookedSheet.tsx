@@ -2,8 +2,8 @@
  * The booked screen (the handoff's section 3.7): the tick, what was paid, who is coming and when,
  * and what happens next.
  *
- * It says "booked" only when the API does. A wallet that closes, or a customer back from the card
- * page, is a payment the provider still has to tell the API about: until the page reads `accepted`
+ * It says "booked" only for an accepted quote with booking days and a slot. A wallet that closes, or a customer back from the card
+ * page, is a payment the provider still has to tell the API about: while the quote remains open
  * the screen says it is confirming, and it says so plainly if that takes longer than it should.
  * Nothing on it names a channel the customer may not have: the steps are what this link shows.
  */

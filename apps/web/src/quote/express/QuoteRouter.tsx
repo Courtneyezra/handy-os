@@ -1,10 +1,10 @@
 /**
  * Which page a quote link shows, and the two things every page shares: the skeleton while the
- * quote loads, and the booked screen once it is paid for.
+ * quote loads, and payment confirmation once the customer pays.
  *
  * The Express page is the baseline (docs/handover/quote-express). The page that was live before it
  * stays reachable as the other arm of the first A/B test, and is still what shows a quote that is
- * paid, expired or being revised: those states were not redesigned. Which arm a link is in is the
+ * accepted, expired or being revised, with a new booked overlay only for a dated booking. Which arm a link is in is the
  * API's answer (`express.variation`), so it is known only once the quote has loaded; until then
  * both arms show the same skeleton.
  */
@@ -72,7 +72,7 @@ export function QuoteRouter({
   const variation = view?.express?.variation ?? QUOTE_PAGE_BASELINE;
   const express = walletActive || variation.page === 'express';
 
-  // The quote is on screen: reported once, for both arms, with how long the skeleton showed.
+  // Report opening once per displayed version in either arm, with how long the skeleton showed.
   const loaded = view !== undefined;
   useEffect(() => {
     if (!loaded) return;
