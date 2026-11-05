@@ -46,8 +46,9 @@ const BUSINESS = randomUUID();
 beforeAll(async () => {
   t = await realPostgres('handy_dbos_nudges');
   system = new Pool({ connectionString: t.url, max: 5 });
-  system.on('remove', (client) => {
-    systemDisconnected.push(new Promise<void>((resolve) => client.once('end', resolve)));
+  system.on('connect', (client) => {
+    // DBOS removes the notification client's listeners when it releases it.
+    systemDisconnected.push(new Promise<void>((resolve) => client.connection.once('end', resolve)));
   });
   configure();
   nudges = registerLeadNudges(deps);
