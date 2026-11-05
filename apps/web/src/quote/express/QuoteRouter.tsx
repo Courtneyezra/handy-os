@@ -57,6 +57,8 @@ export function QuoteRouter({
   live,
   pace,
 }: QuoteRouterProps) {
+  const [walletActive, setWalletActive] = useState(false);
+  const lastOpen = useRef<QuotePageView | null>(null);
   const mountedAt = useRef(Date.now());
   /** A payment made here or on the card page whose booking the API has still to confirm: since when. */
   const [paidAt, setPaidAt] = useState<number | null>(() => (returnedFromPaying ? Date.now() : null));
@@ -67,7 +69,7 @@ export function QuoteRouter({
   const track = useTrack(client);
   const view = page.data;
   const variation = view?.express?.variation ?? QUOTE_PAGE_BASELINE;
-  const express = variation.page === 'express';
+  const express = walletActive || variation.page === 'express';
 
   // The quote is on screen: reported once, for both arms, with how long the skeleton showed.
   const loaded = view !== undefined;
@@ -101,7 +103,9 @@ export function QuoteRouter({
 
   if (page.isPending) return <ExpressSkeleton />;
   // An error, and every state but an open quote, is the live page's: those were not redesigned.
-  const open = view?.state === 'open' && view.quote ? view : null;
+  const currentOpen = view?.state === 'open' && view.quote ? view : null;
+  if (currentOpen) lastOpen.current = currentOpen;
+  const open = currentOpen ?? (walletActive ? lastOpen.current : null);
   // The booked screen is for a visit just booked. A customer back from paying the balance of a
   // finished job comes back to the job, not to "you're booked".
   const justBooked = view?.state === 'accepted' && (view.visit ?? 'booked') === 'booked';
@@ -141,6 +145,7 @@ export function QuoteRouter({
         track={track}
         loadWallet={loadWallet}
         onWalletPaid={walletPaid}
+        onWalletActive={setWalletActive}
         {...(pace ? { pace } : {})}
       />
       {booked}

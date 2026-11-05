@@ -745,6 +745,90 @@ describe('one tap to pay (section 9)', () => {
     expect(api.cancels).toBe(0);
   });
 
+  it.each(['checkout', 'accepted', 'expired', 'wallet removed'] as const)(
+    'keeps the live wallet mounted when refresh returns %s mid-approval',
+    async (change) => {
+      const wallet = fakeWallet('apple');
+      const { api, queries } = show(NO_GIFT, { wallet });
+      await ready('£54');
+      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      const checkout = api.client.checkoutWallet!;
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      api.client.checkoutWallet = async (request) => {
+        const started = await checkout(request);
+        await pending;
+        return started;
+      };
+      act(() => {
+        wallet.handlers!.onClick('apple');
+      });
+      let approval!: ReturnType<NonNullable<typeof wallet.handlers>['onApprove']>;
+      act(() => {
+        approval = wallet.handlers!.onApprove(undefined);
+      });
+      await waitFor(() => expect(api.walletCheckouts).toHaveLength(1));
+      api.page =
+        change === 'checkout'
+          ? expressView({
+              ...NO_GIFT,
+              checkout: {
+                day: '2026-10-14',
+                slot: 'am',
+                paymentOption: 'deposit_then_balance',
+                amountPence: 5400,
+                payUrl: PAY_URL,
+                holdExpiresAt: '2026-10-06T10:15:00Z',
+                wallet: true,
+              },
+            })
+          : change === 'wallet removed'
+            ? expressView({ ...NO_GIFT }, { wallet: null })
+            : expressView({
+                ...NO_GIFT,
+                state: change,
+                ...(change === 'accepted'
+                  ? {
+                      booking: {
+                        days: ['2026-10-14'],
+                        slot: 'am',
+                        paidPence: 5400,
+                        balancePence: 12600,
+                        invoiceUrl: null,
+                      },
+                    }
+                  : {}),
+              });
+      await act(async () => {
+        await queries.refetchQueries({ queryKey: ['quote'] });
+      });
+      expect(wallet.destroyed).toBe(0);
+      expect(screen.getByTestId('wallet-slot')).toBeInTheDocument();
+      expect(wallet.starts).toHaveLength(1);
+      await act(async () => {
+        release();
+        expect(await approval).toMatchObject({ kind: 'started' });
+      });
+      expect(wallet.destroyed).toBe(0);
+      act(() => wallet.handlers!.onPaid());
+      if (change === 'checkout') {
+        await waitFor(() => expect(wallet.destroyed).toBe(1));
+        expect(screen.queryByTestId('wallet-slot')).toBeNull();
+        expect(await screen.findByRole('dialog', { name: 'Confirming your payment' })).toBeInTheDocument();
+      } else if (change === 'accepted') {
+        expect(await screen.findByRole('dialog', { name: 'You’re booked, Priya' })).toBeInTheDocument();
+        expect(wallet.destroyed).toBe(1);
+      } else if (change === 'wallet removed') {
+        await waitFor(() => expect(wallet.destroyed).toBe(1));
+      } else {
+        await waitFor(() => expect(screen.queryByTestId('wallet-slot')).toBeNull());
+        expect(wallet.destroyed).toBe(1);
+      }
+    },
+  );
+
   it('holds the date and confirms the payment for exactly what the sheet showed', async () => {
     const wallet = fakeWallet('apple');
     const { api } = show(NO_GIFT, { wallet });

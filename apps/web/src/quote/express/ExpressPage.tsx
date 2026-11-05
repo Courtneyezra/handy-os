@@ -71,7 +71,7 @@ import { presentationFacts, PresentationAnswers, PresentationLead } from './Pres
 import { ReviewSheet } from './ReviewSheet';
 import type { Track } from './track';
 import { useExpressChoice } from './useExpressChoice';
-import type { WalletHandlers, WalletKind, WalletLoader } from './wallet';
+import type { WalletHandlers, WalletKind, WalletLoader, WalletStart } from './wallet';
 import { WalletButton } from './WalletButton';
 import { rowsAtTier, walletLineItems, walletVisitOptions, type VisitOption } from './walletSheet';
 
@@ -108,6 +108,7 @@ export interface ExpressPageProps {
   loadWallet?: WalletLoader | undefined;
   /** The wallet took the payment: show the booked screen and wait for the API to confirm it. */
   onWalletPaid: (paidFor: PaidFor) => void;
+  onWalletActive: (active: boolean) => void;
   pace?: typeof EXPRESS_PACE;
 }
 
@@ -129,6 +130,7 @@ export function ExpressPage({
   track,
   loadWallet,
   onWalletPaid,
+  onWalletActive,
   pace = EXPRESS_PACE,
 }: ExpressPageProps) {
   const [picked, setPicked] = useState<ServiceOption[]>([]);
@@ -140,6 +142,7 @@ export function ExpressPage({
   const [walletKind, setWalletKind] = useState<WalletKind | null>(null);
   const [toast, setToast] = useState(false);
   const [nudge, setNudge] = useState(false);
+  const activeWallet = useRef<WalletStart | null>(null);
   const sheetOption = useRef<WalletSelection | null>(null);
   const sheetOptions = useRef<(VisitOption & WalletSelection)[]>([]);
   /** What the customer had chosen when the wallet took the payment. */
@@ -293,12 +296,14 @@ export function ExpressPage({
 
   // ---- the wallet
   const wallet = view.express?.wallet;
-  const walletOffered = Boolean(wallet && loadWallet && client.checkoutWallet && !view.checkout);
+  const walletOffered = Boolean(
+    activeWallet.current || (wallet && loadWallet && client.checkoutWallet && !view.checkout),
+  );
   // The wallet button stays mounted while a choice is being priced: it keeps the last amount.
   const lastAmount = useRef<number | null>(null);
   if (due) lastAmount.current = due.todayPence;
   const walletAmount = due?.todayPence ?? lastAmount.current;
-  const walletStart = useMemo(
+  const currentWalletStart = useMemo(
     () =>
       wallet && walletAmount !== null
         ? {
@@ -310,6 +315,14 @@ export function ExpressPage({
         : null,
     [wallet, walletAmount, variation.barTheme],
   );
+  const walletStart = activeWallet.current ?? currentWalletStart;
+  const endWallet = () => {
+    activeWallet.current = null;
+    sheetOption.current = null;
+    sheetOptions.current = [];
+    paidFor.current = null;
+    onWalletActive(false);
+  };
   const walletHandlers: WalletHandlers = {
     onReady: setWalletKind,
     onClick: (kind) => {
@@ -318,13 +331,15 @@ export function ExpressPage({
         const selected = sheetOption.current;
         return {
           lineItems: walletLineItems(selected.rows, selected.due, selected.request.paymentOption),
-          ...(wallet?.visitDays ? { visitDays: sheetOptions.current } : {}),
+          ...(walletStart?.visitDays ? { visitDays: sheetOptions.current } : {}),
         };
       }
-      if (!state.ready || !due || !state.request) {
+      if (!state.ready || !due || !state.request || !walletStart) {
         openPanel();
         return null;
       }
+      activeWallet.current = walletStart;
+      onWalletActive(true);
       setProblem(null);
       setOpen(false);
       sheetOption.current = structuredClone({
@@ -338,7 +353,7 @@ export function ExpressPage({
       paidFor.current = null;
       track({ name: 'wallet_shown', wallet: kind });
       const lineItems = walletLineItems(state.rows, due, state.paymentOption);
-      if (!wallet?.visitDays) return { lineItems };
+      if (!walletStart.visitDays) return { lineItems };
       sheetOptions.current = walletVisitOptions({
         choice,
         due,
@@ -365,9 +380,8 @@ export function ExpressPage({
       };
     },
     onCancel: () => {
-      sheetOption.current = null;
-      sheetOptions.current = [];
-      paidFor.current = null;
+      endWallet();
+      onChanged();
     },
     onApprove: async () => {
       const selected = sheetOption.current;
@@ -377,8 +391,7 @@ export function ExpressPage({
         // The payment is for what the sheet showed, or it is not confirmed at all.
         if (started.amountPence !== selected.due.todayPence) {
           await client.cancel().catch(() => undefined);
-          sheetOption.current = null;
-          sheetOptions.current = [];
+          endWallet();
           setProblem(PRICE_MOVED);
           state.refresh();
           onChanged();
@@ -398,8 +411,7 @@ export function ExpressPage({
           error.status < 500 &&
           QUOTE_CHECKOUT_REFUSALS.some((code) => code === error.code)
         ) {
-          sheetOption.current = null;
-          sheetOptions.current = [];
+          endWallet();
           refused(error, COULD_NOT_START);
           return { kind: 'refused-and-explained' };
         }
@@ -408,15 +420,11 @@ export function ExpressPage({
     },
     onPaid: () => {
       const chosen = paidFor.current ?? { when: sheetOption.current?.when ?? choiceLong(choice, who) };
-      sheetOption.current = null;
-      sheetOptions.current = [];
-      paidFor.current = null;
+      endWallet();
       onWalletPaid(chosen);
     },
     onFailed: (message) => {
-      sheetOption.current = null;
-      sheetOptions.current = [];
-      paidFor.current = null;
+      endWallet();
       setProblem(message ? `${message} Nothing was taken.` : NOT_TAKEN);
       // The date held for the payment goes back: choosing again holds it afresh.
       void client
@@ -657,7 +665,7 @@ export function ExpressPage({
           <div className="h-32" aria-hidden="true" />
           <Footer business={view.business} />
 
-          {!view.checkout && !review && (
+          {(activeWallet.current || (!view.checkout && !review)) && (
             <ExpressBar
               theme={variation.barTheme}
               open={open}
@@ -689,7 +697,7 @@ export function ExpressPage({
               problem={shownProblem}
             />
           )}
-          {review && (
+          {review && !activeWallet.current && (
             <ReviewSheet
               view={view}
               quote={quote}
