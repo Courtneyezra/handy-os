@@ -456,10 +456,12 @@ below names the test or journey that proves it.
     Relax dates on your quote come in cheaper") pass;
   - a payment term with nothing approved behind it (`paymentTermsIn`). Whole sentences of cited
     approved entries may be sent verbatim, including their figures. Otherwise total, deposit,
-    balance and split figures are sent only as `read_quote`'s exact `paymentSentence`. A line price
-    must identify its matching line on the current quote. A subsequent read replaces those line
-    prices and the payment sentence; a failed read clears their authorization. Invented numeric
-    and worded payment percentages and splits are refused. Figure-free booking steps, honest
+    balance and split figures are sent only as `read_quote`'s exact `paymentSentence` (null when no
+    deposit figure is available). A line price is checked against the current quote line whose label
+    shares the most content words with the clause; without a unique best match, any current line's
+    amount is allowed. A subsequent read replaces those line prices and the payment sentence; a
+    failed read clears their authorization. Numeric and worded shares matched by `paymentTermsIn`
+    are refused without approved wording. Figure-free booking steps, honest
     unknowns and payment-made confirmations on booked cases still pass. The escalation placeholder
     guard remains in force. Proved by [`tools.test.ts`](src/tools/lead/tools.test.ts) and
     [`s024-refusal-storm.test.ts`](src/turn/s024-refusal-storm.test.ts).
