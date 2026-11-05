@@ -97,9 +97,12 @@ function replay(config: TownConfig, nJobs: number, nHandymen: number) {
       if (next.plot.has(w.id) === over.has(w.id)) broken.push(`${w.id} is lost at minute ${minute}`);
     // Nothing that needs a person or is at risk is left off while a calmer house has a plot.
     for (const [code, ids] of next.over) {
-      if (!ids.some((id) => rankOf.get(id)! <= TOWN_PRESSING_RANK)) continue;
-      if (wanted.some((w) => w.code === code && next.plot.has(w.id) && w.rank > TOWN_PRESSING_RANK))
-        broken.push(`a calmer house kept its plot in ${code} at minute ${minute}`);
+      for (const id of ids) {
+        const rank = rankOf.get(id)!;
+        if (rank > TOWN_PRESSING_RANK) continue;
+        if (wanted.some((w) => w.code === code && next.plot.has(w.id) && w.rank > rank))
+          broken.push(`a calmer house kept its plot in ${code} at minute ${minute}`);
+      }
     }
     for (const id of plots.keys())
       if (!next.plot.has(id) && over.has(id) && rankOf.get(id) !== null) seen.evicted++;
@@ -189,6 +192,56 @@ describe('the layout rules on a replayed day', () => {
     }
     // The budget is under a millisecond on a laptop; the bound here leaves room for a loaded CI machine.
     expect((performance.now() - started) / rounds).toBeLessThan(25);
+  });
+});
+
+describe('priority on a full district', () => {
+  it.each([
+    [0, 1, true],
+    [0, 0, false],
+    [1, 0, false],
+    [1, 1, false],
+    [1, 5, true],
+    [2, 5, false],
+  ])('new rank %i against incumbent rank %i displaces: %s', (rank, incumbentRank, displaces) => {
+    const town = buildTown(ONE);
+    const incumbents = Array.from({ length: TOWN_PLOTS_PER_CELL }, (_, i) => ({
+      id: `job:${i}`,
+      code: 'TOWN',
+      rank: incumbentRank,
+      since: i,
+    }));
+    const before = assignPlots(town, new Map(), incumbents).plot;
+    const newcomer = { id: 'new', code: 'TOWN', rank, since: 100 };
+    const after = assignPlots(town, before, [...incumbents, newcomer]);
+    const leastPressing = incumbents[incumbents.length - 1]!;
+    expect(after.plot.size).toBe(TOWN_PLOTS_PER_CELL);
+    expect(after.plot.has(newcomer.id)).toBe(displaces);
+    expect(after.over.get('TOWN')).toEqual([displaces ? leastPressing.id : newcomer.id]);
+    if (displaces) expect(after.plot.get(newcomer.id)).toBe(before.get(leastPressing.id));
+    for (const incumbent of incumbents) {
+      if (displaces && incumbent.id === leastPressing.id) continue;
+      expect(after.plot.get(incumbent.id)).toBe(before.get(incumbent.id));
+    }
+  });
+
+  it('protects existing exceptions and chooses the least urgent at-risk incumbent', () => {
+    const town = buildTown(ONE);
+    const incumbents = Array.from({ length: TOWN_PLOTS_PER_CELL }, (_, i) => ({
+      id: `job:${i}`,
+      code: 'TOWN',
+      rank: i < 8 ? 0 : 1,
+      since: i,
+    }));
+    const before = assignPlots(town, new Map(), incumbents).plot;
+    const after = assignPlots(town, before, [
+      ...incumbents,
+      { id: 'complaint', code: 'TOWN', rank: 0, since: 100 },
+    ]);
+    expect(after.plot.get('complaint')).toBe(before.get('job:15'));
+    expect(after.over.get('TOWN')).toEqual(['job:15']);
+    for (const incumbent of incumbents.slice(0, -1))
+      expect(after.plot.get(incumbent.id)).toBe(before.get(incumbent.id));
   });
 });
 

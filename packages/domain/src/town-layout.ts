@@ -245,7 +245,7 @@ export function assignPlots(
       if (at < 0 && w.rank <= TOWN_PRESSING_RANK) {
         let worst = -1;
         taken.forEach((t, p) => {
-          if (!t || t.rank <= TOWN_PRESSING_RANK) return;
+          if (!t || t.rank <= w.rank) return;
           const held = worst < 0 ? null : taken[worst]!;
           if (!held || t.rank > held.rank || (t.rank === held.rank && t.since > held.since)) worst = p;
         });
