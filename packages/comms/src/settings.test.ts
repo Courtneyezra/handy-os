@@ -18,6 +18,7 @@ import {
   setCallSetting,
   setPublicOrigin,
   setSenderSwitch,
+  type CallSettingName,
 } from './settings';
 
 const BY = systemActor('test');
@@ -53,16 +54,20 @@ describe("comms's checked setters", () => {
       await expect(setCallSetting(scope, 'recordingNotice', 'x'.repeat(241), BY)).rejects.toThrow(
         CallSettingError,
       );
-      await expect(setCallSetting(scope, 'recording', 'yes', BY)).rejects.toThrow(/true or false/);
-      await expect(setCallSetting(scope, 'maskedGraceDays', 91, BY)).rejects.toThrow(/0 to 90/);
-      await expect(setCallSetting(scope, 'callbackTargetMinutes', 1.5, BY)).rejects.toThrow(CallSettingError);
-      await expect(setCallSetting(scope, 'voice', 'a voice with spaces', BY)).rejects.toThrow(
-        CallSettingError,
-      );
-      await expect(setCallSetting(scope, 'keyterms', [], BY)).rejects.toThrow(CallSettingError);
-      await expect(setCallSetting(scope, 'nonsense' as 'voice', 'x', BY)).rejects.toThrow(
-        /not a call setting/,
-      );
+      for (const name of [
+        'enabled',
+        'recording',
+        'missedCallText',
+        'customerMissedText',
+        'voice',
+        'maskedGraceDays',
+        'callbackTargetMinutes',
+        'keyterms',
+        'nonsense',
+      ])
+        await expect(setCallSetting(scope, name as CallSettingName, true, BY)).rejects.toThrow(
+          /not a call setting/,
+        );
     });
   });
 

@@ -16,7 +16,7 @@ import {
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { parsePhone } from '@handy-os/identity';
 import { and, eq, isNotNull } from 'drizzle-orm';
-import { CALL_SETTING_KEYS, KEYTERM, VOICE } from './call-settings';
+import { CALL_SETTING_KEYS } from './call-settings';
 import { lockMasking } from './masked-sessions';
 import { isSwitchable, senderEntry, senderSwitchKey, type SenderKey } from './sender-registry';
 
@@ -123,7 +123,14 @@ export async function setSenderSwitch(
   return { changed };
 }
 
-export type CallSettingName = keyof typeof CALL_SETTING_KEYS;
+const WRITABLE_CALL_SETTINGS = {
+  benPhone: CALL_SETTING_KEYS.benPhone,
+  businessFallback: CALL_SETTING_KEYS.businessFallback,
+  poolNumbers: CALL_SETTING_KEYS.poolNumbers,
+  recordingNotice: CALL_SETTING_KEYS.recordingNotice,
+} as const;
+
+export type CallSettingName = keyof typeof WRITABLE_CALL_SETTINGS;
 
 /** A call setting was given a value its reader would ignore, so it is refused rather than stored. */
 export class CallSettingError extends Error {
@@ -137,12 +144,6 @@ export class CallSettingError extends Error {
 }
 
 const UK_MOBILE = /^\+447\d{9}$/;
-
-function wholeNumber(key: string, value: unknown, min: number, max: number): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max)
-    throw new CallSettingError(key, `a whole number from ${min} to ${max} is needed`);
-  return value;
-}
 
 function words(key: string, value: unknown, max: number): string {
   const trimmed = typeof value === 'string' ? value.trim() : '';
@@ -184,17 +185,6 @@ async function checkedPool(scope: BusinessScope, key: string, value: unknown): P
   return pool;
 }
 
-function checkedKeyterms(key: string, value: unknown): string[] {
-  if (!Array.isArray(value) || !value.length || value.length > 100)
-    throw new CallSettingError(key, 'a list of 1 to 100 trade words is needed');
-  return value.map((entry) => {
-    const term = typeof entry === 'string' ? entry.trim() : '';
-    if (!KEYTERM.test(term))
-      throw new CallSettingError(key, 'each trade word is 1 to 40 letters, digits or spaces');
-    return term;
-  });
-}
-
 /**
  * Set one call setting. The value is held to what `loadCallSettings` accepts, so a row this writes is
  * never one the reader ignores, and it goes through the one settings writer with its history.
@@ -206,42 +196,20 @@ export async function setCallSetting(
   value: unknown,
   by: Actor,
 ): Promise<{ changed: boolean }> {
-  if (!Object.hasOwn(CALL_SETTING_KEYS, name)) throw new CallSettingError(String(name), 'not a call setting');
-  const key = CALL_SETTING_KEYS[name];
+  if (!Object.hasOwn(WRITABLE_CALL_SETTINGS, name))
+    throw new CallSettingError(String(name), 'not a call setting');
+  const key = WRITABLE_CALL_SETTINGS[name];
   let checked: unknown;
   switch (name) {
-    case 'enabled':
-    case 'recording':
-      if (typeof value !== 'boolean') throw new CallSettingError(key, 'true or false is needed');
-      checked = value;
-      break;
     case 'recordingNotice':
       checked = words(key, value, 240);
-      break;
-    case 'missedCallText':
-    case 'customerMissedText':
-      checked = words(key, value, 480);
       break;
     case 'businessFallback':
     case 'benPhone':
       checked = handset(key, value);
       break;
-    case 'voice':
-      if (typeof value !== 'string' || !VOICE.test(value))
-        throw new CallSettingError(key, 'a text-to-speech voice name is needed');
-      checked = value;
-      break;
     case 'poolNumbers':
       checked = await checkedPool(scope, key, value);
-      break;
-    case 'maskedGraceDays':
-      checked = wholeNumber(key, value, 0, 90);
-      break;
-    case 'callbackTargetMinutes':
-      checked = wholeNumber(key, value, 1, 480);
-      break;
-    case 'keyterms':
-      checked = checkedKeyterms(key, value);
       break;
   }
   const { changed } = await writeSetting(scope, { key, value: checked, by });
