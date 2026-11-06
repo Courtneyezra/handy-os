@@ -40,6 +40,16 @@ describe('carrier keyword boundary', () => {
 // Ruling 277: a clear yes to the stop's one question lifts the stop; anything else leaves it.
 describe("the stop's question", () => {
   it.each([
+    'Please continue',
+    'Carry on',
+    'I want to keep going',
+    "I'd still like to hear",
+    'Yes please, sent stop by mistake',
+    'Yes please, my son sent stop',
+    "Yes please, didn't mean to send stop",
+    'Yes please, continue with fixing my blocked sink',
+    'Yes please, the drain is still blocked',
+    'Yes, the door will not block the hallway',
     'Yes',
     'YES',
     'Yup',
@@ -84,6 +94,20 @@ describe("the stop's question", () => {
     'Yes please, I do want to keep hearing. Could we pick up where we left off?',
   ])('reads %s as a clear yes', (body) => expect(isClearYes(body)).toBe(true));
   it.each([
+    'I need to decide whether to continue',
+    'not sure whether to carry on',
+    'thinking about whether to keep going',
+    'should we continue',
+    'I am considering continuing',
+    'I am wondering about continuing',
+    'I sent stop',
+    'Yes I sent stop',
+    'block this number',
+    'block you',
+    'I have blocked you',
+    'Yes please, block this number',
+    'Yes please, block you',
+    'Yes please, I have blocked you',
     'no thanks',
     'No',
     'Not really',

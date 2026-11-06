@@ -146,15 +146,39 @@ export function isClearYes(text: string | null | undefined): boolean {
     .toLowerCase()
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201c\u201d]/g, '"');
-  if (onlyConsentWords(said)) return true;
-  const rest = said.replace(TAKES_STOP_BACK, ' ').replace(QUALIFIES_NOTHING, ' ');
+  if (/\b(?:whether|decide|deciding|thinking about|considering|wondering|should we)\b/.test(said)) {
+    return false;
+  }
+  const rest = said
+    .replace(TAKES_STOP_BACK, (match: string, offset: number) => {
+      if (
+        /^(?:sent|typed|wrote|pressed|hit|put|texted)\b/.test(match) &&
+        !/\b(?:mistake|accident|error)\b/.test(match) &&
+        !/\bmy (?:son|daughter|child|kid|husband|wife|partner)\s+$/.test(said.slice(0, offset))
+      ) {
+        return match;
+      }
+      return ' ';
+    })
+    .replace(QUALIFIES_NOTHING, ' ')
+    .replace(
+      /\b(?:not\s+)?block(?:ed|ing)?\b(?!\s+(?:you|us|me|this number|your number|the number)\b)/g,
+      ' ',
+    );
+  if (!CARRY_ON.test(rest) && onlyConsentWords(rest)) return true;
   if (NOT_A_YES.test(rest)) return false;
   // Each sentence with its closing mark, so a questioning "Yes?" is told from a yes.
   const sentences = rest.match(/[^.!?;\n]+[.!?;\n]*/g) ?? [];
   return sentences.some((sentence) => {
     if (/\?\s*$/.test(sentence)) return false;
     const words = wordsOf(sentence).join(' ');
-    return OPENS_WITH_YES.test(words) || WISH_TO_CARRY_ON.test(words);
+    return (
+      OPENS_WITH_YES.test(words) ||
+      (WISH_TO_CARRY_ON.test(words) &&
+        /^(?:please\s+)?(?:keep|carry on|continue|go ahead|stay in touch)\b/.test(words)) ||
+      (WISH_TO_CARRY_ON.test(words) &&
+        /\bi(?:'d| would)?\s+(?:do\s+)?(?:still\s+)?(?:want|need|like|love)\b/.test(words))
+    );
   });
 }
 
