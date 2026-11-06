@@ -1289,6 +1289,7 @@ async function contactMayDeliver(
   channel: MessageChannel,
   assertCurrent?: GateDeps['assertCurrent'],
 ): Promise<boolean> {
+  await assertCurrent?.(scope);
   if (plan.bursts && channel === 'whatsapp') {
     const [turn] = await scope.tx
       .select({ status: turns.status, channel: turns.channel })
@@ -1316,7 +1317,6 @@ async function contactMayDeliver(
   )
     return false;
   await lockContact(scope, plan.partyId, plan.jobId);
-  await assertCurrent?.(scope);
   if (plan.sender === 'contractor.message' && channel === 'sms') {
     const session = plan.jobId ? await maskedSessionForJob(scope, plan.jobId, now()) : null;
     if (

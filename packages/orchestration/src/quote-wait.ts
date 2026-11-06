@@ -332,17 +332,8 @@ async function withBen(scope: BusinessScope, jobId: string): Promise<boolean> {
 export type QuoteWaitUpdateResult =
   { outcome: 'skipped'; reason: QuoteWaitSettled } | { outcome: 'sent' | 'not_sent'; result: SendResult };
 
-class QuoteWaitSettledError extends Error {
-  override name = 'QuoteWaitSettledError';
-  constructor(readonly reason: QuoteWaitSettled) {
-    super(`the quote wait is settled: ${reason}`);
-  }
-}
-
 /**
- * The one update to a customer still waiting for their price. The read happens first; the send is
- * the gate's own transaction, which checks the wait again before anything goes on the wire, so a
- * quote sent between the two wins. Run twice, it sends once: the key is the wait message's.
+ * The one update to a customer still waiting for their price.
  *
  * Inside the customer's WhatsApp window the fixed line goes as free text; with the window shut it
  * goes as the proposed template `quote_wait_update_v1`, and where that is not yet approved nothing
@@ -356,23 +347,17 @@ export async function sendQuoteWaitUpdate(
 ): Promise<QuoteWaitUpdateResult> {
   const key = `quote_wait_update:${input.turnId}`;
   const now = deps.now ?? (() => new Date());
-  /** Still waiting, and nobody but the desk speaking to them: or why the update does not go. */
-  const due = async (scope: BusinessScope): Promise<StandingWait | { settled: QuoteWaitSettled }> => {
+  const prepared = await withBusiness(db, context, async (scope) => {
+    await deps.assertCurrent?.(scope);
     const wait = await standingWait(scope, input, 'quote.wait_update', now());
     if ('settled' in wait) return wait;
     const conversation = await conversationOf(scope, wait.customerPartyId);
     if (conversation?.control === 'human' || conversation?.humanHoldsThread)
-      return { settled: 'held_for_ben' };
+      return { settled: 'held_for_ben' as const };
     if (((await caseFileOfJob(scope, input.jobId))?.file.held.length ?? 0) > 0)
-      return { settled: 'held_for_ben' };
+      return { settled: 'held_for_ben' as const };
     if ((await optOutsOfParty(scope, wait.customerPartyId)).some((optOut) => optOut.scope === 'all'))
-      return { settled: 'opted_out' };
-    return wait;
-  };
-  const prepared = await withBusiness(db, context, async (scope) => {
-    await deps.assertCurrent?.(scope);
-    const wait = await due(scope);
-    if ('settled' in wait) return wait;
+      return { settled: 'opted_out' as const };
     const [customer] = await scope.tx
       .select({ name: parties.displayName })
       .from(parties)
@@ -385,14 +370,6 @@ export async function sendQuoteWaitUpdate(
     };
   });
   if ('settled' in prepared) return { outcome: 'skipped', reason: prepared.settled };
-  const gate: GateDeps = {
-    ...deps,
-    assertCurrent: async (scope) => {
-      await deps.assertCurrent?.(scope);
-      const wait = await due(scope);
-      if ('settled' in wait) throw new QuoteWaitSettledError(wait.settled);
-    },
-  };
   const message = {
     sender: 'system.quote_wait' as const,
     preparedThrough: prepared.preparedThrough,
@@ -402,34 +379,21 @@ export async function sendQuoteWaitUpdate(
     body: prepared.line,
     jobId: input.jobId,
   };
-  let result: SendResult;
-  try {
-    result = await sendMessage(db, context, { ...message, idempotencyKey: key }, gate);
-    if (result.outcome === 'refused' && result.reason === 'window_shut')
-      result = await sendMessage(
-        db,
-        context,
-        {
-          ...message,
-          template: {
-            id: QUOTE_WAIT_UPDATE_TEMPLATE,
-            variables: { ...(prepared.firstName ? { '1': prepared.firstName } : {}) },
-          },
-          idempotencyKey: `${key}:template`,
+  let result = await sendMessage(db, context, { ...message, idempotencyKey: key }, deps);
+  if (result.outcome === 'refused' && result.reason === 'window_shut')
+    result = await sendMessage(
+      db,
+      context,
+      {
+        ...message,
+        template: {
+          id: QUOTE_WAIT_UPDATE_TEMPLATE,
+          variables: { ...(prepared.firstName ? { '1': prepared.firstName } : {}) },
         },
-        gate,
-      );
-  } catch (error) {
-    if (error instanceof QuoteWaitSettledError) {
-      if (error.reason === 'quote_pending')
-        await withBusiness(db, context, async (scope) => {
-          await deps.assertCurrent?.(scope);
-          await deferQuoteWait(scope, input, 'quote.wait_update', now());
-        });
-      return { outcome: 'skipped', reason: error.reason };
-    }
-    throw error;
-  }
+        idempotencyKey: `${key}:template`,
+      },
+      deps,
+    );
   return { outcome: result.outcome === 'sent' ? 'sent' : 'not_sent', result };
 }
 

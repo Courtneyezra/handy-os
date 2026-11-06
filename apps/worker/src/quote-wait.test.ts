@@ -829,6 +829,77 @@ describe('the update outside the 24-hour WhatsApp window', () => {
     expect(sentTo(job.phone)).not.toContain(QUOTE_WAIT_UPDATE_LINE);
     expect(PROPOSED_TEMPLATES[QUOTE_WAIT_UPDATE_TEMPLATE]).toMatchObject({ category: 'utility' });
   });
+  it.each([false, true])(
+    'keeps the quote decision outside the transport guard (template: %s)',
+    async (template) => {
+      clock = MORNING.getTime();
+      const job = await scoped({ assigned: true });
+      const turnId = await told(job);
+      await approveOrEditQuote(
+        t.db,
+        business,
+        {
+          versionId: job.versionId,
+          byPartyId: business.parties.contractor,
+        },
+        now(),
+      );
+      if (template) pass(25 * 60 * MINUTE);
+      else pass(46 * MINUTE);
+      let checks = 0;
+      let delivered = false;
+      const result = await sendQuoteWaitUpdate(
+        t.db,
+        business,
+        {
+          jobId: job.jobId,
+          versionId: job.versionId,
+          turnId,
+        },
+        {
+          providers,
+          now,
+          assertCurrent: async () => {
+            checks++;
+            if (checks === (template ? 4 : 3)) {
+              delivered = await deliverApprovedQuote(t.db, business, {
+                providers,
+                publicSiteOrigin: 'https://handy.example.invalid',
+                now: now(),
+                jobId: job.jobId,
+                quoteId: job.quoteId,
+                versionId: job.versionId,
+              });
+            }
+          },
+        },
+      );
+      expect(delivered).toBe(true);
+      expect(result).toMatchObject({ outcome: 'sent' });
+      const updates = sentTo(job.phone).filter(
+        (body) => body === QUOTE_WAIT_UPDATE_LINE || body === TEMPLATE_WORDS,
+      );
+      expect(updates).toHaveLength(1);
+      const cards = await within((scope) => listOpenExceptions(scope));
+      expect(cards.some((card) => card.jobId === job.jobId && card.reason === 'message_unsent')).toBe(false);
+      expect(await waitCard(job.jobId)).toBeNull();
+      expect(
+        await sendQuoteWaitUpdate(
+          t.db,
+          business,
+          {
+            jobId: job.jobId,
+            versionId: job.versionId,
+            turnId,
+          },
+          { providers, now },
+        ),
+      ).toEqual({ outcome: 'skipped', reason: 'quote_sent' });
+      expect(
+        sentTo(job.phone).filter((body) => body === QUOTE_WAIT_UPDATE_LINE || body === TEMPLATE_WORDS),
+      ).toHaveLength(1);
+    },
+  );
 });
 
 describe("Ben's alert, 90 minutes after the wait message", () => {
