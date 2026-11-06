@@ -1853,6 +1853,10 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
           'the reply this turn still asks the customer something: the case is not ready while a question is open',
         );
       const open = ctx.trigger === 'scoped' ? [] : unansweredQuestions(c);
+      if (!briefHasPostcode(c) && open.some((q) => RE_POSTCODE_ASK.test(q.text)))
+        return refuse(
+          `no postcode on the case yet: the postcode question is never let go or settled without an answer; remind them of it on its own ("Just checking, what's the postcode for the job?")`,
+        );
       if (open.length)
         return refuse(
           c.questionsAsked >= caseQuestionBudget(c, ctx.config)
@@ -1867,7 +1871,9 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
             questionAfterPostcode(c)?.answered
               ? `. Your one question after the postcode is answered (ruling 268): record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, then move to ready`
               : c.questionsAsked >= caseQuestionBudget(c, ctx.config)
-                ? `. The question budget is spent: record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
+                ? !briefHasPostcode(c)
+                  ? `. The question budget is spent, but the postcode is still required: record missing job details as "${NOT_KNOWN}" with update_brief, then ask for the postcode on its own; if already asked, remind them ("Just checking, what's the postcode for the job?"), never settle it without an answer`
+                  : `. The question budget is spent: record each of those the thread does not give as "${NOT_KNOWN}" with update_brief, at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
                 : c.brief.reopened?.fields.length
                   ? `. Those are the quoter's questions: ask the one that matters most, once; one the customer has already said they cannot tell, record as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready; never hand it to Ben for that`
                   : `. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as "${NOT_KNOWN}" with update_brief for the handyman to check on arrival, then move to ready`

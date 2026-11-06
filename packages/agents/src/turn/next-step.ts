@@ -82,7 +82,9 @@ export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigE
   const settled = afterQuestions(c, config);
   const open = unansweredQuestions(c)[0];
   if (!open) return settled;
-  const spent = c.questionsAsked >= caseQuestionBudget(c, config);
+  const spent =
+    c.questionsAsked >= caseQuestionBudget(c, config) &&
+    (briefHasPostcode(c) || !RE_POSTCODE_ASK.test(open.text));
   return { kind: 'settle', question: open, then: settled, ...(spent ? { letGo: true } : {}) };
 }
 
@@ -203,7 +205,7 @@ export function offStep(
     !(step.kind === 'settle' && step.letGo) &&
     asks.length <= 1 &&
     !media &&
-    !postcode
+    (!postcode || (step.kind === 'settle' && RE_POSTCODE_ASK.test(step.question.text)))
   )
     return null;
   switch (target.kind) {

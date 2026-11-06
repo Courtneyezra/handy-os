@@ -3239,6 +3239,20 @@ describe('a spent question budget', () => {
       expect(job.refused).toMatch(/Never hand it to Ben/);
     });
 
+    it('reminds an unanswered postcode ask after five job questions without settling it', async () => {
+      const c = scoped();
+      c.thread.push(
+        ...thread(['agent', POSTCODE_ASK], ['customer', 'How much will it be?']).map((m) => ({
+          ...m,
+          n: m.n + c.thread.length,
+        })),
+      );
+      const ready = await runLeadTool('transition', { to_stage: 'ready' }, ALL, toolContext(c));
+      expect(ready.refused).toMatch(/no postcode.*never let go.*remind them/);
+      const reminder = await send("Just checking, what's the postcode for the job?", c);
+      expect(reminder.refused).toBeUndefined();
+    });
+
     it('holds the budget on a postcode question once the postcode is in', async () => {
       const c = scoped();
       c.brief.fields.postcode = { value: 'NG8 3BE', confidence: 0.95, evidence: 1 };

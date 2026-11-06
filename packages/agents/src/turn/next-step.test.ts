@@ -211,6 +211,32 @@ describe('the next step', () => {
       expect(offStep(step, 'transition', { to_stage: 'ready' }, [])).toMatch(/that step is not ready/);
     });
 
+    it('keeps the unanswered postcode ask remindable after the job budget is spent', () => {
+      const c = spent();
+      c.thread.push(
+        ...thread(['agent', POSTCODE_ASK], ['customer', 'How much will it be?']).map((m) => ({
+          ...m,
+          n: m.n + c.thread.length,
+        })),
+      );
+      const step = nextStep(c, 'inbound', config)!;
+      expect(step).toMatchObject({ kind: 'settle', then: { kind: 'ask_postcode' } });
+      expect(step).not.toHaveProperty('letGo');
+      expect(nextStepLine(step)).toMatch(/remind them/);
+      expect(
+        offStep(
+          step,
+          'send_message',
+          {
+            text: "Just checking, what's the postcode for the job?",
+            template: null,
+          },
+          [],
+        ),
+      ).toBeNull();
+      expect(offStep(step, 'transition', { to_stage: 'ready' }, [])).toMatch(/not ready/);
+    });
+
     it('lets an open question go instead of reminding them of it', () => {
       const c = spent({
         thread: thread(

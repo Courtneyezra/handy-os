@@ -396,7 +396,7 @@ const PRESSING_FOR_PRICE = [
 /** The words of a message that press for the price or remark on the wait for it, or null. */
 export function pressingForPrice(text: string): string | null {
   const sentences = text
-    .split(/[.!?;\n]+/)
+    .split(/[.!?;,\n]+|\b(?:and|but)\b/i)
     .map((sentence) => sentence.trim())
     .filter(Boolean);
   let pressed: string | null = null;
