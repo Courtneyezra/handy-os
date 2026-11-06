@@ -626,6 +626,38 @@ function latestFromThem(c: Pick<LeadCase, 'thread'>): LeadCase['thread'][number]
   return c.thread.findLast((m) => m.from === 'customer' || m.from === 'call' || m.from === 'ben');
 }
 
+/**
+ * Whether a field was the customer's answer, in words, to a question of ours: its evidence is a
+ * message of theirs with no photo or video, the message of ours before it asked about the job (a
+ * photo ask or a call invitation is no question) and that question is no longer open (settled, or let
+ * go after its reminder), and the one photo or video ask is no longer open either (they sent one,
+ * said they cannot, or replied to the ask). The gate then takes a photo field from that answer,
+ * hedged or not ("think its chipboard"), and it is never asked again. A reply that left our question
+ * open is still an inference, and before the photo ask has had its turn the field waits for it (the
+ * local messaging bench, 23 Oct 2026: "yes just one door please", then "Its just a normal door").
+ */
+export function answeredInWords(
+  leadCase: Pick<LeadCase, 'thread' | 'brief'> & Partial<Pick<LeadCase, 'settledQuestions'>>,
+  evidence: number | null | undefined,
+): boolean {
+  if (evidence === null || evidence === undefined) return false;
+  const { thread } = leadCase;
+  const answer = thread.find((m) => m.n === evidence);
+  if (!answer || answer.from !== 'customer' || answer.media.length > 0) return false;
+  const ours = thread.findLast((m) => m.n < answer.n && m.from !== 'customer');
+  if (!ours || ours.from !== 'agent' || !jobDetailAsks(ours.text).some((q) => !RE_MEDIA_ASK.test(q)))
+    return false;
+  const open = openQuestionsOf(
+    { thread, brief: leadCase.brief, settledQuestions: leadCase.settledQuestions ?? [] },
+    (q) => !jobDetailAsks(q).length,
+  );
+  if (open.some((q) => q.message === ours.n || q.lastAsked === ours.n)) return false;
+  const theirs = thread.filter((m) => m.from === 'customer');
+  if (theirs.some((m) => m.media.length > 0 || RE_MEDIA_DECLINED.test(m.text))) return true;
+  const ask = thread.findIndex(isMediaAsk);
+  return ask >= 0 && thread.slice(ask + 1).some((m) => m.from === 'customer');
+}
+
 export function wordsOnlyOf(
   thread: readonly Pick<LeadCase['thread'][number], 'n' | 'from' | 'media'>[],
   evidence: number | null | undefined,
@@ -640,7 +672,8 @@ export function wordsOnlyOf(
  * no category yet, once Ben has marked the case scoped, and while the quoter's questions hold it.
  */
 export function scopingStillNeeded(
-  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> & Partial<Pick<LeadCase, 'thread'>>,
+  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> &
+    Partial<Pick<LeadCase, 'thread' | 'settledQuestions'>>,
 ): GateMissingField[] {
   const verdict = scopingVerdict(leadCase);
   return verdict?.reason === 'fields_missing' ? verdict.missing : [];
@@ -651,20 +684,23 @@ export function scopingStillNeeded(
  * the one ask: the quote states each as an assumption. Empty while scoping has no category.
  */
 export function scopedFromDescription(
-  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> & Partial<Pick<LeadCase, 'thread'>>,
+  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> &
+    Partial<Pick<LeadCase, 'thread' | 'settledQuestions'>>,
 ): GateMissingField[] {
   return scopingVerdict(leadCase)?.fromDescription ?? [];
 }
 
 function scopingVerdict(
-  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> & Partial<Pick<LeadCase, 'thread'>>,
+  leadCase: Pick<LeadCase, 'brief' | 'benMarkedScoped'> &
+    Partial<Pick<LeadCase, 'thread' | 'settledQuestions'>>,
 ): GateResult | null {
   const { brief, thread } = leadCase;
   if (!brief.category || brief.reopened?.fields.length || leadCase.benMarkedScoped) return null;
   const fields = Object.fromEntries(
     Object.entries(brief.fields).map(([key, f]) => {
       const wordsOnly = thread ? wordsOnlyOf(thread, f.evidence) : undefined;
-      return [key, wordsOnly === undefined ? f : { ...f, wordsOnly }];
+      const answered = !!thread && answeredInWords({ ...leadCase, thread }, f.evidence);
+      return [key, wordsOnly === undefined ? f : { ...f, wordsOnly, ...(answered ? { answered } : {}) }];
     }),
   );
   return gate(GATE_TAXONOMY, {
@@ -734,7 +770,7 @@ function missingWhy(c: LeadCase, missing: readonly string[]): string {
     .map((key) => {
       const held = c.brief.fields[key];
       return held
-        ? `${key} (recorded "${String(held.value)}" at ${held.confidence}, too unsure to price on: confirm it, or if the customer cannot say for sure, record not_known for the handyman to check on arrival)`
+        ? `${key} (recorded "${String(held.value)}" at ${held.confidence}, too unsure to price on: ask about it once if you have not; once they have answered, however unsure, never ask again and record not_known for the handyman to check on arrival)`
         : key;
     })
     .join(', ');
@@ -1567,7 +1603,14 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
     const reasked = unaskable.find((f) => {
       // A label's "whether" or "which" frames the field; it is not what a question asks about.
       const about = new Set([...contentWords(f.label)].filter((w) => !FRAMING_WORDS.has(w)));
-      return about.size > 0 && questions.some((q) => [...about].every((w) => contentWords(q).has(w)));
+      // What they answered is on the brief: a question that puts their own answer back to them asks it again.
+      const held = c.brief.fields[f.key]?.value;
+      const said = typeof held === 'string' && held !== NOT_KNOWN ? contentWords(held) : new Set<string>();
+      return questions.some(
+        (q) =>
+          (about.size > 0 && [...about].every((w) => contentWords(q).has(w))) ||
+          (said.size > 0 && [...said].every((w) => contentWords(q).has(w))),
+      );
     });
     if (reasked)
       return refuse(
@@ -1621,7 +1664,9 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       postcodeAsk && c.state === 'chat_scoping' && ctx.trigger !== 'scoped' ? scopingStillNeeded(c) : [];
     if (stillNeeded.length)
       return refuse(
-        `"${postcodeAsk}": the postcode is asked last, once every job is scoped, and the brief still needs ${stillNeeded.map((f) => `${f.key} (${f.label})`).join('; ')}. Ask about the most useful of those instead, one question at a time`,
+        c.questionsAsked >= caseQuestionBudget(c, ctx.config)
+          ? `"${postcodeAsk}": the brief still needs ${stillNeeded.map((f) => `${f.key} (${f.label})`).join('; ')}, and the question budget is spent, so none of it is asked: record each as "${NOT_KNOWN}" with update_brief first, at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then ask for the postcode on its own`
+          : `"${postcodeAsk}": the postcode is asked last, once every job is scoped, and the brief still needs ${stillNeeded.map((f) => `${f.key} (${f.label})`).join('; ')}. Ask about the most useful of those instead, one question at a time`,
       );
     // The one video ask comes before the postcode (rulings 265, 270, 282; batch 5's live re-play, 30 Oct
     // 2026: golden 159 turn 2 asked for the postcode with the video ask due, and none was ever made).
@@ -1641,10 +1686,19 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return refuse(
         `"${postcodeAsk}": the thread already says whose place it is, or you have left room to say it once already, so ask for the postcode and nothing else: "${POSTCODE_ASK}"`,
       );
+    // The budget is for questions about the job. The postcode is none: ready needs it, nothing can
+    // stand in for it, and it is asked once, last and on its own, so the budget never holds it back
+    // (the sweep of 5 Nov 2026, s015: five questions asked, the postcode ask refused as over budget,
+    // the move to ready refused for want of a postcode, and the turn failed with no quote).
     const budget = caseQuestionBudget(c, ctx.config);
-    if (scoped.length && c.questionsAsked + scoped.length > budget)
+    const budgeted = briefHasPostcode(c) ? scoped : scoped.filter((q) => !RE_POSTCODE_ASK.test(q));
+    if (budgeted.length && c.questionsAsked + budgeted.length > budget)
       return refuse(
-        `the question budget of ${budget} is spent: ask nothing more. Offer a call (offer_call) if none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and move the case to ready with transition. Never hand it to Ben for that`,
+        `the question budget of ${budget} is spent: ask nothing more about the job. Offer a call (offer_call) if none was offered and they have not asked for text only; otherwise record each detail the gate still needs as "${NOT_KNOWN}" with update_brief, for the handyman to check on arrival, and ${
+          briefHasPostcode(c)
+            ? 'move the case to ready with transition'
+            : 'ask for the postcode on its own, which the budget never holds back; the case moves to ready once it is in'
+        }. Never hand it to Ben for that`,
       );
     const open = unansweredQuestions(c);
     const reminder = RE_REMINDER.test(text);
@@ -1662,7 +1716,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         !open.some((o) => sameAsk(q, o.text, String(c.brief.fields.job_type?.value ?? ''))) &&
         asked.some((a) => sameAsk(q, a, String(c.brief.fields.job_type?.value ?? ''))),
     );
-    if (repeat) return refuse(`"${repeat}" was asked already: read the customer's answer on the thread`);
+    if (repeat)
+      return refuse(
+        `"${repeat}" was asked already: read the customer's answer on the thread and record it with update_brief as they said it, or as "${NOT_KNOWN}" when they could not say for sure ("think it's chipboard"); never ask it again`,
+      );
     if (c.state === 'chat_scoping' && ctx.trigger !== 'scoped' && open.length && RE_QUOTE_PROMISE.test(text))
       return refuse(
         `the quote cannot follow yet: the customer has not answered ${listed(open)}. Ask the one that matters most, as a reminder, instead of saying the quote will follow; if their messages answer it, mark it with update_brief settled_questions first`,
@@ -1789,7 +1846,9 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
       const open = ctx.trigger === 'scoped' ? [] : unansweredQuestions(c);
       if (open.length)
         return refuse(
-          `the customer has not answered ${listed(open)}: the case is not ready while a question is open. If their messages answer it or make it moot, mark it with update_brief settled_questions; otherwise ask it as a reminder`,
+          c.questionsAsked >= caseQuestionBudget(c, ctx.config)
+            ? `the customer has not answered ${listed(open)}, and the question budget is spent, so it is let go, never asked again: record what their messages say of it, or its detail as "${NOT_KNOWN}" at confidence 0.9 from the customer's latest message, and mark it with update_brief settled_questions; then move to ready`
+            : `the customer has not answered ${listed(open)}: the case is not ready while a question is open. If their messages answer it or make it moot, mark it with update_brief settled_questions; otherwise ask it as a reminder`,
         );
       if (!ctx.ports.gate) return refuse('the gate is not wired: the case stays in scoping');
       const gate = ctx.ports.gate(c.brief, c);

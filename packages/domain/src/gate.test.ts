@@ -88,6 +88,46 @@ describe('the gate', () => {
     expect(gate(RULES, answered).verdict).toBe('pass');
   });
 
+  // The sweep of 5 Nov 2026 (s013): "think its chipboard", said when we asked, did not meet a photo
+  // field's bar for words, so the question was asked again and the case went to Ben with no quote.
+  it('takes a photo field the customer answered in words when asked from that answer, however unsure', () => {
+    const hedged = (answered?: boolean) =>
+      gate(
+        RULES,
+        tapBrief({
+          fields: {
+            ...tapBrief().fields,
+            tap_type: { value: 'mixer', confidence: 0.6, wordsOnly: true, ...(answered ? { answered } : {}) },
+          },
+        }),
+      );
+    expect(hedged().verdict).toBe('fail');
+    expect(hedged(true)).toMatchObject({
+      verdict: 'pass',
+      reason: 'fields_met',
+      missing: [],
+      fromDescription: [{ key: 'tap_type', evidence: 'photo', minConfidence: 0.7, confidence: 0.6 }],
+    });
+    // Only a photo field: one settled by an answer keeps its own threshold.
+    const access = tapBrief({
+      fields: {
+        ...tapBrief().fields,
+        under_sink_access: { value: true, confidence: 0.5, wordsOnly: true, answered: true },
+      },
+    });
+    expect(gate(RULES, access)).toMatchObject({ verdict: 'fail', missing: [{ key: 'under_sink_access' }] });
+    // A reopen asks for fresh evidence, so the earlier answer does not close it.
+    const rule = RULES.categories[0]!.fields.find((f) => f.key === 'tap_type')!;
+    const reopened = tapBrief({
+      fields: {
+        ...tapBrief().fields,
+        tap_type: { value: 'mixer', confidence: 0.6, wordsOnly: true, answered: true, revision: 1 },
+      },
+      reopened: { fields: [rule], atRevision: 2 },
+    });
+    expect(gate(RULES, reopened).verdict).toBe('fail');
+  });
+
   // The local messaging bench (25 Oct 2026): a fence panel case asked once for a photo of the posts,
   // none came, and the case sat unquoted with the photo field the only one missing.
   it('takes a photo field from the description once the photo ask is spent, and names it', () => {

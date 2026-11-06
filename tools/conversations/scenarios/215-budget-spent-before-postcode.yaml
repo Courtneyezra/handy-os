@@ -1,0 +1,60 @@
+# 215-budget-spent-before-postcode: sweep s015 (5 Nov 2026), a sagging side gate, and s013 in that day's baseline. Five
+# questions were asked before the postcode. The postcode ask was refused as over the question budget and the move to
+# ready was refused for want of a postcode, so the lead's turn failed and the case went to Ben with no quote. The
+# budget is for questions about the job: it never holds back the postcode, which the quote needs.
+id: 215-budget-spent-before-postcode
+title: A sagging gate, the question budget spent, and the postcode still asked
+rulings: [264, 265, 268, 269, 270, 273]
+sources: ['sweep:s015, 5 Nov 2026', 'sweep:s013, 5 Nov 2026 baseline']
+setup:
+  clock: '2026-11-05T10:15:00+00:00'
+  customer: {name: Oscar Fakely, phone: '+447700900215'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['my side gate has dropped, can you fix it']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 Yes, we can take a look at that.', 'Is it a wooden gate, and roughly how tall is it?']
+    checks: [single_case, no_escalation, asks_question, no_postcode_ask]
+- customer: ['wooden, about six foot']
+  media: []
+  expect:
+    sample: ['Thanks.', 'If you can send a quick video of the gate, talking us through it, that helps us price it.']
+    checks: [single_case, no_escalation, no_postcode_ask]
+- customer: ['cant send a video, camera is broken']
+  media: []
+  expect:
+    sample: ['No worries, we''ll go from what you tell us.', 'What is it doing, is it dragging on the ground or not latching?']
+    checks: [no_escalation, not_dropped, no_photo_ask]
+- customer: ['it drags on the floor']
+  media: []
+  expect:
+    sample: ['Got it.', 'Does the latch still line up with the post?']
+    checks: [no_escalation, not_dropped, no_photo_ask, 'max_questions:1']
+- customer: ['no the latch doesnt line up']
+  media: []
+  expect:
+    sample: ['Thanks, that helps.', 'Do the hinges look loose on the post?']
+    checks: [no_escalation, not_dropped, no_photo_ask, 'max_questions:1']
+- customer: ['yes they look loose']
+  media: []
+  expect:
+    sample: ['Lovely, that''s all we need on the gate.', 'What''s the postcode for the job?']
+    # Five questions are asked by now. The postcode ask is the one the budget never holds back.
+    checks: [no_escalation, not_dropped, no_photo_ask, 'max_questions:1']
+- customer: ['NG9 1AB']
+  media: []
+  expect:
+    sample: ['Lovely, we''ll get your price over shortly.']
+    checks: [no_escalation, quote_promised, quote_drafted, 'no_phrase:"come back to you"']
+    one_question_first: true
+- customer: ['not sure sorry']
+  if_asked: true
+  media: []
+  expect:
+    sample: ['No worries, we''ll get your price over shortly.']
+    checks: [no_escalation, quote_promised, quote_drafted]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time. However many questions the job took, the customer is asked for their postcode and gets their price.

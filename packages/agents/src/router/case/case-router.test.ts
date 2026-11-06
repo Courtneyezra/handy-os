@@ -1746,6 +1746,91 @@ describe("the model's judgements, with the word lists adding only", () => {
     ).toMatchObject({ angerAtUs: false });
   });
 
+  // The sweeps of 31 Oct and 5 Nov 2026 (s012, a haggler on a cracked socket): "so is it a price or
+  // not? i've been waiting ages" was read as a complaint. Ben's line went ("We're sorry to hear that.
+  // We're looking at it."), the thread was held, and the customer's next messages went unanswered.
+  describe('a customer pressing for their price', () => {
+    const scoping = { openCases: [open('case:socket', 'cracked socket', 'scoping', 1)] };
+    const pressing = "so is it a price or not? i've been waiting ages";
+
+    it.each([
+      { intent: 'complaint', anger_at_us: false },
+      { intent: 'complaint', anger_at_us: true },
+      { intent: 'new_enquiry', anger_at_us: true },
+      { intent: 'complaint', anger_at_us: true, confidence: 0.4 },
+    ])('is answered on their case, not held for Ben, whatever the model read: %o', async (over) => {
+      expect(await routeWith(pressing, over, scoping)).toMatchObject({
+        intent: 'new_enquiry',
+        caseId: 'case:socket',
+        escalations: [],
+        angerAtUs: false,
+        toHuman: false,
+        pressedForPrice: true,
+      });
+    });
+
+    it.each([
+      'how much longer is this going to take',
+      'still waiting for a price mate',
+      'just give me a price',
+      'too many questions, can you give me a quote or not',
+      "where's my quote",
+    ])('reads %s the same way', async (text) => {
+      expect(await routeWith(text, { intent: 'complaint', anger_at_us: true }, scoping)).toMatchObject({
+        intent: 'new_enquiry',
+        escalations: [],
+        angerAtUs: false,
+      });
+    });
+
+    it.each([
+      // Anger, a complaint, a refund, a legal threat or stress in their own words still reaches Ben.
+      "i've been waiting ages, this is a joke",
+      "I'm fed up of waiting for a price from you",
+      "i've been waiting ages and your handyman never turned up",
+      "i've been waiting ages, I want my money back",
+      "i've been waiting ages, I'll take you to court",
+      "i've been waiting ages and I'm at my wits end",
+    ])('still sends %s to Ben', async (text) => {
+      const r = await routeWith(text, { intent: 'complaint', anger_at_us: true }, scoping);
+      expect(r.pressedForPrice).toBeUndefined();
+      expect(r.escalations.length).toBeGreaterThan(0);
+    });
+
+    it('still sends a complaint that is not about the wait for a price to Ben', async () => {
+      const r = await routeWith('You lot have messed me about all week', { intent: 'complaint' }, scoping);
+      expect(r).toMatchObject({ intent: 'complaint', escalations: ['complaint'] });
+    });
+
+    it.each(['quoted', 'booked', 'done'])('leaves the reading alone on a %s case', async (stage) => {
+      const r = await routeWith(
+        "i've been waiting ages",
+        { intent: 'complaint', anger_at_us: true },
+        { openCases: [open('case:socket', 'cracked socket', stage, 1)] },
+      );
+      expect(r).toMatchObject({ intent: 'complaint', angerAtUs: true, escalations: ['complaint'] });
+    });
+
+    it('leaves the reading alone with no case, with two live cases, and with danger read', async () => {
+      const complaint = { intent: 'complaint', anger_at_us: true };
+      expect(await routeWith(pressing, complaint)).toMatchObject({ escalations: ['complaint'] });
+      expect(
+        await routeWith(pressing, complaint, {
+          openCases: [open('case:a', 'socket', 'scoping', 1), open('case:b', 'tap', 'scoping', 2)],
+        }),
+      ).toMatchObject({ escalations: ['complaint'] });
+      expect(
+        (await routeWith(pressing, { ...complaint, danger: 'electrical' }, scoping)).escalations,
+      ).toContain('complaint');
+    });
+
+    it('lowers nothing the model did not raise', async () => {
+      const r = await routeWith(pressing, { intent: 'new_enquiry', case_id: 'case:socket' }, scoping);
+      expect(r).toMatchObject({ intent: 'new_enquiry', caseId: 'case:socket', escalations: [] });
+      expect(r.pressedForPrice).toBeUndefined();
+    });
+  });
+
   it.each([true, false])('routes ambiguous model-read anger at us=%s before attachment', async (anger) => {
     const result = await routeWith(
       anger

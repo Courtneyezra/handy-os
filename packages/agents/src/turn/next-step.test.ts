@@ -153,9 +153,87 @@ describe('the next step', () => {
       kind: 'ask_field',
       field: { key: 'under_sink_access' },
     });
-    expect(nextStep({ ...c, questionsAsked: 99 }, 'inbound', config)).toEqual({
+    // With the postcode in, what is still missing is let go and the case moves to ready.
+    const located = {
+      ...c,
+      questionsAsked: 99,
+      brief: {
+        ...c.brief,
+        fields: { ...c.brief.fields, postcode: { value: 'NG9 2AB', confidence: 0.95, evidence: 1 } },
+      },
+    };
+    expect(nextStep(located, 'inbound', config)).toEqual({
       kind: 'let_go_ready',
       keys: ['under_sink_access'],
+    });
+  });
+
+  // The sweep of 5 Nov 2026 (s015, a sagging gate; s013 in that day's baseline): the question budget
+  // was spent before the postcode was asked. The step was the postcode or ready, the budget refused
+  // the ask, ready was refused for want of a postcode, and the turn failed with no quote.
+  describe('with the question budget spent and no postcode yet', () => {
+    const spent = (over: Partial<LeadCase> = {}, fields: Record<string, unknown> = {}) =>
+      tap(
+        {
+          questionsAsked: 5,
+          thread: thread(
+            ['customer', 'Please replace my kitchen tap'],
+            [
+              'agent',
+              'If you can send a quick video of the tap, talking us through it, that helps us price it.',
+            ],
+            ['customer', 'I will later'],
+          ),
+          ...over,
+        },
+        { isolation_valve: { value: 'not known', confidence: 0.9, evidence: 3 }, ...fields },
+      );
+
+    it('asks for the postcode, the one ask the budget never holds back', () => {
+      const step = nextStep(spent(), 'inbound', config)!;
+      expect(step).toEqual({ kind: 'ask_postcode', invite: true });
+      // Under the lock the postcode ask is the step, and nothing about the job is.
+      const send = (text: string) => offStep(step, 'send_message', { text, template: null }, []);
+      expect(send(POSTCODE_ASK)).toBeNull();
+      expect(send('Is it a mixer tap?')).toMatch(/the step is the postcode/);
+    });
+
+    it('lets go what the gate still needs, then asks for the postcode: never ready without one', () => {
+      const c = spent();
+      delete c.brief.fields.under_sink_access;
+      const step = nextStep(c, 'inbound', config)!;
+      expect(step).toEqual({ kind: 'ask_postcode', invite: true, letGo: ['under_sink_access'] });
+      expect(nextStepLine(step)).toMatch(
+        /question budget is spent, so first record under_sink_access as "not known" with update_brief.*then ask for the postcode on its own/,
+      );
+      expect(offStep(step, 'update_brief', {}, [])).toBeNull();
+      expect(offStep(step, 'send_message', { text: POSTCODE_ASK, template: null }, [])).toBeNull();
+      expect(offStep(step, 'transition', { to_stage: 'ready' }, [])).toMatch(/that step is not ready/);
+    });
+
+    it('lets an open question go instead of reminding them of it', () => {
+      const c = spent({
+        thread: thread(
+          ['customer', 'Please replace my kitchen tap'],
+          [
+            'agent',
+            'If you can send a quick video of the tap, talking us through it, that helps us price it.',
+          ],
+          ['customer', 'I will later'],
+          ['agent', 'Is there room to work under the sink?'],
+          ['customer', 'How much will it be?'],
+        ),
+      });
+      const step = nextStep(c, 'inbound', config)!;
+      expect(step).toMatchObject({ kind: 'settle', letGo: true, then: { kind: 'ask_postcode' } });
+      expect(nextStepLine(step)).toMatch(/is not asked again/);
+      expect(nextStepLine(step)).not.toMatch(/remind them/);
+      // Under the lock a reminder is off the step; the postcode ask is on it.
+      const send = (text: string) => offStep(step, 'send_message', { text, template: null }, []);
+      expect(send('Just checking, is there room to work under the sink?')).toMatch(
+        /the step is the postcode/,
+      );
+      expect(send(POSTCODE_ASK)).toBeNull();
     });
   });
 

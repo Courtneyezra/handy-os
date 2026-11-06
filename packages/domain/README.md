@@ -35,7 +35,9 @@ the question names no field or uses `assumption` or `assumptions`; a specific ot
 about that field. These rules are exercised in `src/gate.test.ts`.
 
 When the caller sets `photoAskSpent`, unmet photo fields on the initial gate pass are returned in
-`fromDescription` instead of blocking the quote. This is an exception to the confidence rules
+`fromDescription` instead of blocking the quote. So is a photo field the caller marks `answered`:
+the customer gave it in words when asked, however unsure ("think its chipboard"), so it is never
+asked again (`fixtures/gate/gate-door-type-hedged-answer.json`). This is an exception to the confidence rules
 above, not a new supported fact on the brief. A reopen still requires fresh evidence and does not
 use this fallback. Proved by `src/gate.test.ts`; the [lead-agent media policy](../agents/README.md#the-quote-agent-wp5)
 owns when the ask is spent and how the quote carries the assumptions.

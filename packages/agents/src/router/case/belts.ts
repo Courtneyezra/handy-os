@@ -6,8 +6,9 @@
  * recall on complaints and on urgent jobs never rests on one model reading (the router suite's
  * recall line, EVALS.md section 5).
  *
- * The separate lowering rules, `ordinaryFenceDamage`, `contentFreeGreeting`, `scopingContinuation`
- * and `acknowledgementContinuation`, are documented in the package README's "The case router (WP1)" section.
+ * The separate lowering rules, `ordinaryFenceDamage`, `contentFreeGreeting`, `scopingContinuation`,
+ * `acknowledgementContinuation` and `pressingForPrice`, are documented in the package README's "The
+ * case router (WP1)" section.
  *
  * The desk's own lexicon (complaint, refund, gas and asbestos) is read first; the patterns here add
  * what a first message to the business says that a turn inside a conversation does not.
@@ -377,6 +378,38 @@ export function plainAcknowledgement(text: string, mediaCount: number): string |
  */
 export function acknowledgementContinuation(openCases: readonly OpenCase[]): OpenCase | null {
   return openCases.length === 1 ? openCases[0]! : null;
+}
+
+/**
+ * Pressing for the price, or remarking on the wait for it: "so is it a price or not?", "i've been
+ * waiting ages", "how much longer?", "just give me a price", "too many questions".
+ */
+const PRESSING_FOR_PRICE = [
+  /\b(?:a |the |my |any )?(?:price|quote|figure|cost) or (?:not|what)\b/i,
+  /\b(?:been |still |kept |keep )?wait(?:ing|ed)\b[^.?!\n]{0,30}\b(?:ages|forever|for ?ever|so long|too long|long enough|a (?:long )?while|all (?:day|morning|afternoon|week)|(?:\d+|an?|a few|a couple of|two|three|several|some) (?:min(?:ute)?s?|hours?|days?))\b|\bstill waiting\b/i,
+  /\bhow (?:much )?longer\b|\bhow long (?:does|will|is|do|can|must|should)\b[^.?!\n]{0,40}\b(?:price|quote|take|be|wait)\b/i,
+  /\b(?:just|simply) (?:give|tell|send) (?:me|us) (?:a|the|my|some) (?:price|quote|figure|number|cost)\b|\b(?:can|could|will|do|am|are) (?:you|i|we) (?:just |ever |actually )?(?:going to )?(?:give|get|getting|have|tell|send) (?:me |us )?(?:a|the|my) (?:price|quote|figure)\b/i,
+  /\bwhere(?:['’]s| is) (?:my|the|that) (?:price|quote)\b|\b(?:any|a) (?:price|quote) (?:yet|today|soon)\b|\bstill no (?:price|quote|figure)\b/i,
+  /\b(?:too|so) many questions\b|\b(?:all these|enough|more) questions\b|\bget on with it\b|\bhurry up\b/i,
+];
+
+/** The words of a message that press for the price or remark on the wait for it, or null. */
+export function pressingForPrice(text: string): string | null {
+  for (const pattern of PRESSING_FOR_PRICE) {
+    const match = pattern.exec(text);
+    if (match) return match[0];
+  }
+  return null;
+}
+
+/**
+ * The one case a price can be pressed for: the sender's only unfinished case, with no quote sent
+ * yet. Nothing of ours is there to complain about but the wait: no visit, no work, no price. Null
+ * with several, or once it is quoted or booked, where "I've been waiting ages" may be a no-show.
+ */
+export function unquotedCase(openCases: readonly OpenCase[]): OpenCase | null {
+  const live = unfinishedCases(openCases);
+  return live.length === 1 && SCOPING_STAGES.has(live[0]!.stage) ? live[0]! : null;
 }
 
 /** An isolated electrical incident's damage update, with no fresh danger in its words. */

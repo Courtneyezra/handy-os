@@ -198,12 +198,15 @@ const BriefField = z
     revision: z.number().int().min(0).optional(),
     /** Its evidence is words alone, no photo or video: a photo field then needs an explicit answer. */
     words_only: z.boolean().optional(),
+    /** The customer gave it in words when we asked, with the photo ask no longer open: a photo field stands as described. */
+    answered: z.boolean().optional(),
   })
   .transform((f) => ({
     value: f.value,
     confidence: f.confidence,
     revision: f.revision ?? null,
     ...(f.words_only === undefined ? {} : { wordsOnly: f.words_only }),
+    ...(f.answered === undefined ? {} : { answered: f.answered }),
   }));
 
 const BriefReopen = z

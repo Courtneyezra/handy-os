@@ -4,12 +4,14 @@
  * local messaging bench, 23 Oct 2026: "Its just a normal door" passed door_type at 0.75).
  */
 import { describe, expect, it } from 'vitest';
-import { GATE_TAXONOMY } from '@handy-os/contracts';
+import { GATE_TAXONOMY, LEAD_TOOLS } from '@handy-os/contracts';
 import { gate } from '@handy-os/domain';
-import { leadCase, thread } from '../tools/lead/test-case';
+import { runLeadTool } from '../tools/lead/index';
+import { configFor, leadCase, thread, toolContext } from '../tools/lead/test-case';
 import { scopingStillNeeded } from '../tools/lead/tools';
 import type { LeadBrief } from '../tools/lead/types';
 import { gateBriefOf } from './desk-case';
+import { renderCase } from './prompt';
 
 const door = thread(
   ['customer', 'I need a door planing after new carpets.\n\nI live in carlton'],
@@ -126,5 +128,105 @@ describe('a reopened field the customer could not answer in our terms', () => {
     expect(
       gate(GATE_TAXONOMY, gateBriefOf(leadCase({ thread: door, brief: reopened('internal') }))).verdict,
     ).toBe('fail');
+  });
+});
+
+// The sweep of 5 Nov 2026 (s013): kitchen cupboard doors, scoped as a door repair. The customer sent
+// a photo that did not show what the doors are made of, was asked, and said "think its chipboard".
+// Recorded below an explicit answer's 0.9, it did not meet door_type, the question was asked again,
+// and the case went to Ben with no quote.
+describe('a photo field the customer answered in words when asked', () => {
+  const cupboards = (answer: string, ...more: [from: 'agent' | 'customer', text: string][]) => [
+    ...thread(
+      ['customer', 'Four of my kitchen cupboard doors have dropped and one hinge has pulled out'],
+      ['agent', 'If you can send a quick video of the doors, talking us through it, that helps us price it.'],
+    ),
+    {
+      n: 3,
+      from: 'customer' as const,
+      text: 'here you go',
+      at: null,
+      media: [
+        {
+          id: 'media-1',
+          kind: 'image' as const,
+          description: 'kitchen wall cupboards, two doors hanging low',
+        },
+      ],
+    },
+    ...thread(['agent', 'What are the cupboard doors made of?'], ['customer', answer], ...more).map((m) => ({
+      ...m,
+      n: m.n + 3,
+    })),
+  ];
+  const hedged = (confidence: number, evidence = 5): LeadBrief => ({
+    category: 'door_repair',
+    fields: {
+      job_type: { value: 'fix dropped kitchen cupboard doors', confidence: 0.95, evidence: 1 },
+      fault: { value: 'hinge', confidence: 0.95, evidence: 1 },
+      door_type: { value: 'chipboard', confidence, evidence },
+    },
+    questions: [],
+  });
+
+  it.each([0.75, 0.5])('takes a hedged answer recorded at %s from their description', (confidence) => {
+    const c = leadCase({
+      thread: cupboards('think its chipboard'),
+      brief: hedged(confidence),
+      settledQuestions: ['q4.1'],
+    });
+    expect(gateBriefOf(c).fields.door_type).toMatchObject({ wordsOnly: true, answered: true });
+    expect(gate(GATE_TAXONOMY, gateBriefOf(c))).toMatchObject({
+      verdict: 'pass',
+      missing: [],
+      fromDescription: [expect.objectContaining({ key: 'door_type' })],
+    });
+    // Nothing is left to ask, so the next step moves on and the question is never put again.
+    expect(scopingStillNeeded(c)).toEqual([]);
+  });
+
+  it('never asks about it again, in words or for a photo', async () => {
+    const c = leadCase({
+      thread: cupboards('think its chipboard'),
+      brief: hedged(0.75),
+      questionsAsked: 1,
+      settledQuestions: ['q4.1'],
+    });
+    const again = await runLeadTool(
+      'send_message',
+      { text: 'Just to be sure, are the doors made of chipboard or solid wood?', template: null },
+      LEAD_TOOLS,
+      toolContext(c),
+    );
+    expect(again.refused).toMatch(/door_type .* is quoted from their description.*never ask about it again/);
+    expect(renderCase(c, 'inbound', configFor('chat_scoping'))).toMatch(
+      /They answered these in words when we asked, sure or not, so we quote them from what they told us, and the quote says so: door_type/,
+    );
+  });
+
+  it('still waits for the one photo ask before a reading from words stands', () => {
+    // No photo ask yet: the field is the photo ask's to settle first (the bench, 23 Oct 2026).
+    const early = leadCase({
+      thread: thread(
+        ['customer', 'Four of my kitchen cupboard doors have dropped'],
+        ['agent', 'What are the cupboard doors made of?'],
+        ['customer', 'think its chipboard'],
+      ),
+      brief: hedged(0.75, 3),
+    });
+    expect(gateBriefOf(early).fields.door_type).not.toHaveProperty('answered');
+    expect(scopingStillNeeded(early).map((f) => f.key)).toEqual(['door_type']);
+    // Said in their opening description, not in answer to a question: an inference, as before.
+    const unasked = leadCase({
+      thread: cupboards('think its chipboard'),
+      brief: hedged(0.75, 1),
+      settledQuestions: ['q4.1'],
+    });
+    expect(gateBriefOf(unasked).fields.door_type).not.toHaveProperty('answered');
+    expect(scopingStillNeeded(unasked).map((f) => f.key)).toEqual(['door_type']);
+    // A reply that left our question open has not answered it: reminded once, then let go.
+    const open = leadCase({ thread: cupboards('how much will it be?'), brief: hedged(0.75) });
+    expect(gateBriefOf(open).fields.door_type).not.toHaveProperty('answered');
+    expect(scopingStillNeeded(open).map((f) => f.key)).toEqual(['door_type']);
   });
 });

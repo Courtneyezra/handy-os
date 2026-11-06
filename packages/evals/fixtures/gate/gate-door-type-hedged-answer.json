@@ -1,0 +1,33 @@
+{
+  "id": "gate-door-type-hedged-answer",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2026-11-06",
+  "category": "door_repair",
+  "notes": "The sweep of 5 Nov 2026 (s013): kitchen cupboard doors. The photo did not show what they are made of, so it was asked in words and answered \"think its chipboard\", recorded at 0.75: pass. An answer in words when asked stands as described, hedged or not, and is never asked again.",
+  "brief": {
+    "category": "door_repair",
+    "fields": {
+      "job_type": {
+        "value": "fix dropped kitchen cupboard doors",
+        "confidence": 0.95,
+        "words_only": true
+      },
+      "door_type": {
+        "value": "chipboard",
+        "confidence": 0.75,
+        "words_only": true,
+        "answered": true
+      },
+      "fault": {
+        "value": "hinge",
+        "confidence": 0.95,
+        "words_only": true
+      }
+    },
+    "questions_asked": 2
+  },
+  "expected": "pass",
+  "labelled_by": "draft",
+  "labelled_on": "2026-11-06"
+}

@@ -3202,6 +3202,88 @@ describe('a spent question budget', () => {
     expect(askable.refused).toBe('open_question_q1: a reopened field needs evidence after the reopen');
   });
 
+  // The sweep of 5 Nov 2026 (s015, a sagging gate; s013 in that day's baseline): five questions were
+  // asked before the postcode. The postcode ask was refused as over budget and the move to ready was
+  // refused for want of a postcode, so the lead's turn failed and the case went to Ben with no quote.
+  describe('before the postcode is in', () => {
+    const scoped = (over: Partial<LeadCase> = {}) => {
+      const c = shelves({
+        questionsAsked: 5,
+        thread: thread(
+          ['customer', 'Please put up three floating shelves, brick wall, I have the shelves'],
+          [
+            'agent',
+            'If you can send a quick video of the wall, talking us through it, that helps us price it.',
+          ],
+          ['customer', 'Sorry, no camera on this phone'],
+        ),
+        ...over,
+      });
+      delete c.brief.fields.postcode;
+      Object.assign(c.brief.fields, {
+        shelf_count: { value: 3, confidence: 0.95, evidence: 1 },
+        wall_type: { value: 'brick', confidence: 0.95, evidence: 1 },
+        customer_supplies_shelves: { value: true, confidence: 0.95, evidence: 1 },
+      });
+      return c;
+    };
+    const send = (text: string, c: LeadCase) =>
+      runLeadTool('send_message', { text, template: null }, ALL, toolContext(c));
+
+    it('never refuses the postcode ask for the budget, and still refuses a question about the job', async () => {
+      expect((await send(`Thanks for that.\n\n${POSTCODE_ASK}`, scoped())).refused).toBeUndefined();
+      const job = await send('How heavy are the things going on the shelves?', scoped());
+      expect(job.refused).toMatch(/question budget of 5 is spent: ask nothing more about the job/);
+      // The refusal names the way out: the postcode, never Ben.
+      expect(job.refused).toMatch(/ask for the postcode on its own, which the budget never holds back/);
+      expect(job.refused).toMatch(/Never hand it to Ben/);
+    });
+
+    it('holds the budget on a postcode question once the postcode is in', async () => {
+      const c = scoped();
+      c.brief.fields.postcode = { value: 'NG8 3BE', confidence: 0.95, evidence: 1 };
+      expect((await send('Is NG8 3BE the postcode for the job?', c)).refused).toMatch(
+        /question budget of 5 is spent/,
+      );
+    });
+
+    it('takes the postcode ask once what the gate still needs is let go as not known', async () => {
+      const c = scoped();
+      delete c.brief.fields.customer_supplies_shelves;
+      const ctx = toolContext(c);
+      // Asked with a detail still missing: told to let it go first, not to ask about it.
+      const early = await runLeadTool('send_message', { text: POSTCODE_ASK, template: null }, ALL, ctx);
+      expect(early.refused).toMatch(
+        /question budget is spent, so none of it is asked: record each as "not known"/,
+      );
+      expect(
+        (
+          await runLeadTool(
+            'update_brief',
+            {
+              category: 'shelving',
+              fields: [
+                {
+                  key: 'customer_supplies_shelves',
+                  value: 'not known',
+                  confidence: 0.9,
+                  evidence_message: 3,
+                },
+              ],
+              notes: '',
+              settled_questions: [],
+            },
+            ALL,
+            ctx,
+          )
+        ).refused,
+      ).toBeUndefined();
+      expect(
+        (await runLeadTool('send_message', { text: POSTCODE_ASK, template: null }, ALL, ctx)).refused,
+      ).toBeUndefined();
+    });
+  });
+
   it('tells the agent at the gate to record what is missing as not_known when the budget is spent', async () => {
     const ctx = toolContext(shelves({ questionsAsked: 5 }), {
       ports: { knowledge: () => [], gate: () => ({ pass: false, missing: ['wall_type'] }) },

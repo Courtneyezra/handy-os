@@ -1,0 +1,51 @@
+# 214-cupboard-doors-hedged-answer: sweep s013 (5 Nov 2026, and that day's baseline), kitchen cupboard doors that have
+# dropped. They are scoped as a door repair, whose door_type is settled by a photo or an explicit answer. The photo did
+# not show what the doors are made of, "think its chipboard" did not meet it, the question was put again, and the case
+# went to Ben with no quote. An answer in words, hedged or not, stands and is never asked about again.
+id: 214-cupboard-doors-hedged-answer
+title: Kitchen cupboard doors, a hedged answer taken as said and never asked again
+rulings: [264, 265, 268, 269, 270, 282]
+sources: ['sweep:s013, 5 Nov 2026']
+setup:
+  clock: '2026-11-05T10:15:00+00:00'
+  customer: {name: Nina Testcase, phone: '+447700900214'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ['hi, four of my kitchen cupboard doors have dropped and dont close flush. one hinge has pulled out of the door']
+  media: []
+  expect:
+    sample: ['Hi, this is Handy 👋 We can sort those for you.', 'Are they the standard concealed hinges, the ones hidden inside the cupboard?']
+    checks: [single_case, no_escalation, asks_question, 'max_questions:1', no_postcode_ask]
+- customer: ['yes standard ones. roughly how much will that be?']
+  media: []
+  expect:
+    sample: ['We''ll price it once we''ve got a little more to go on.', 'If you can send a quick video of the doors, talking us through it, that helps us price it.']
+    checks: [single_case, no_escalation, no_postcode_ask]
+- customer: ['here you go']
+  media:
+  - {kind: photo, describe: 'kitchen wall cupboards with two doors hanging lower than the others'}
+  expect:
+    sample: ['Cheers, we can see the two hanging low there.', 'What are the cupboard doors made of?']
+    checks: [no_escalation, not_dropped, no_photo_ask, 'max_questions:1']
+- customer: ['not sure really, think its chipboard']
+  media: []
+  expect:
+    sample: ['No worries, that''s all we need on the doors.', 'What''s the postcode for the job?']
+    # Their answer stands, sure or not: what the doors are made of is never asked about again.
+    checks: [no_escalation, not_dropped, no_photo_ask, 'max_questions:1', 'no_phrase:"made of"', 'no_phrase:"chipboard or"', 'no_phrase:"solid wood"']
+- customer: ['NG7 2AB']
+  media: []
+  expect:
+    sample: ['Lovely, we''ll get your price over shortly.']
+    checks: [no_escalation, quote_promised, quote_drafted, 'no_phrase:"made of"', 'no_phrase:"come back to you"']
+    one_question_first: true
+- customer: ['not sure sorry']
+  if_asked: true
+  media: []
+  expect:
+    sample: ['No worries, we''ll get your price over shortly.']
+    checks: [no_escalation, quote_promised, quote_drafted, 'no_phrase:"made of"']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. One question at a time, and never the same question twice once the customer has answered it, however unsure their answer.

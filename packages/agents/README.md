@@ -330,7 +330,12 @@ below names the test or journey that proves it.
   after an earlier question permits `not known` immediately, citing the latest customer message.
   Once the question budget is spent, offer a call only if still eligible; otherwise record missing
   details as `not known` for arrival checks and move to ready, rather than handing to Ben. Reopened
-  fields also accept this answer. There is no
+  fields also accept this answer. The budget is for questions about the job and never holds back the
+  postcode, which ready needs: with it spent and no postcode yet, what is still open is let go (a
+  question their reply did not answer is settled, never reminded) and the postcode is asked
+  (`src/turn/next-step.test.ts`, `src/tools/lead/tools.test.ts`). A photo field the customer
+  answered in words when asked, however unsure, is taken from that answer once the photo ask has had
+  its turn, and is never asked again (`answeredInWords`; `src/turn/desk-case-gate.test.ts`). There is no
   "the quote will follow" while one is open in scoping or while the gate still needs a field, and the agent marks one its customer's
   words answer with `update_brief`'s `settled_questions`, kept on the ask ledger; recording facts
   never settles questions; "is that everything?" or "anything else on the list?" is never asked,
@@ -805,7 +810,12 @@ net under `src/router/nets/`. Each rule below names the test or journey that pro
   (`src/turn/desk-turn.test.ts`). With several open cases, the router suppresses low-confidence
   escalation and the case-selection question for a plain acknowledgement; if attachment remains
   ambiguous, the shared worker intake skips it without a reply, hold or card
-  (`apps/worker/src/case-routing.test.ts`). Belts, complaint and urgency readings retain the
+  (`apps/worker/src/case-routing.test.ts`). A reading of a complaint, or of anger at us, in words
+  that only press for the price or remark on the wait for it ("so is it a price or not? i've been
+  waiting ages") is lowered to the case's own business when the sender's one unfinished case has no
+  quote yet (`pressingForPrice`, `unquotedCase`): the desk answers it and nothing is held. A stated
+  complaint, a refund, anger, stress, legal or safety words, a danger read, or a case already quoted
+  or booked leaves the reading as the model made it (`src/router/case/case-router.test.ts`). Belts, complaint and urgency readings retain the
   escalation handling below.
   Proved by [`case-router.test.ts`](src/router/case/case-router.test.ts)
   and the golden conversation

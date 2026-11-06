@@ -42,6 +42,7 @@ import {
   angerAtUsMatch,
   angerMatch,
   emergencyCallNeeded,
+  refundMatch,
   stressMatch,
   trustDoubtMatch,
   type ModelCallRecord,
@@ -60,6 +61,8 @@ import {
   ordinaryFenceDamage,
   plainAcknowledgement,
   ownCaseContinuation,
+  pressingForPrice,
+  unquotedCase,
   isolatedElectricalFollowup,
   scopingContinuation,
   containedDrip,
@@ -68,7 +71,7 @@ import {
   type CaseBelts,
 } from './belts';
 import { escalationsOf } from './escalate';
-import { readCase, type CaseReading, type CaseRouterInput } from './reading';
+import { readCase, type CaseReading, type CaseRouterInput, type OpenCase } from './reading';
 
 export { attachCase, RECENCY_WINDOW_MS, type AttachInput, type Attached } from './attach';
 export {
@@ -79,8 +82,10 @@ export {
   ordinaryFenceDamage,
   plainAcknowledgement,
   ownCaseContinuation,
+  pressingForPrice,
   safetyEmergencyIn,
   scopingContinuation,
+  unquotedCase,
   type CaseBelts,
 } from './belts';
 export { escalationsOf, type EscalationInput } from './escalate';
@@ -155,6 +160,12 @@ export interface CaseRoute {
    * routing record carries the low reading as a note for Ben that holds nothing.
    */
   unsure: boolean;
+  /**
+   * The model read a complaint, or anger at us, in words that only press for the price or remark on
+   * the wait for it, on the sender's one case with no quote yet (`pressedForPrice`): the reading was
+   * lowered to that case's own business, and the desk answers it.
+   */
+  pressedForPrice?: boolean;
   /** The pre-filter stopped it before the model; null when it reached the model. */
   prefiltered: Prefiltered | null;
   belts: CaseBelts;
@@ -177,6 +188,33 @@ const STAGE_INTENT: Readonly<Record<string, RouterIntent>> = {
 };
 
 const NO_BELTS: CaseBelts = { complaint: null, safety: null, legal: null, urgency: null };
+
+/**
+ * A customer pressing for their price is no complaint (the sweep of 5 Nov 2026, s012, and of 31 Oct:
+ * "so is it a price or not? i've been waiting ages" was read as a complaint, Ben's line went, the
+ * thread was held and the customer's next messages went unanswered, with no quote). The model's
+ * reading of a complaint, or of anger at us, is lowered to the case's own business when the words
+ * only press for the price or remark on the wait for it (`pressingForPrice`) and the sender's one
+ * unfinished case has no quote yet (`unquotedCase`). It lowers nothing the words themselves carry:
+ * a stated complaint, a refund, anger, stress, legal or safety words, or danger in the reading, each
+ * leaves the reading as the model made it, and so does a case already quoted or booked. Returns the
+ * case the message carries on with, or null.
+ */
+function pressedForPrice(input: CaseRouterInput, reading: CaseReading, belts: CaseBelts): OpenCase | null {
+  if (reading.intent !== 'complaint' && !reading.anger_at_us) return null;
+  if (input.contact.kind !== 'customer' && input.contact.kind !== 'unknown') return null;
+  if (belts.complaint || belts.legal || belts.safety || belts.urgency || reading.danger !== 'none')
+    return null;
+  if (
+    complaintStated(input.text) ||
+    refundMatch(input.text) ||
+    angerMatch(input.text) ||
+    stressMatch(input.text) ||
+    trustDoubtMatch(input.text)
+  )
+    return null;
+  return pressingForPrice(input.text) ? unquotedCase(input.openCases) : null;
+}
 
 export async function routeCase(
   input: CaseRouterInput,
@@ -238,10 +276,15 @@ async function readRoute(
       call: null,
       error: null,
     };
-  const { reading, call, error } = await readCase(input, client);
+  const { reading: modelReading, call, error } = await readCase(input, client);
+  const found = caseBelts(input.text);
+  const pressed = modelReading ? pressedForPrice(input, modelReading, found) : null;
+  const reading: CaseReading | null =
+    modelReading && pressed
+      ? { ...modelReading, intent: 'new_enquiry', case_id: pressed.ref, anger_at_us: false }
+      : modelReading;
   const read: RouterIntent = reading?.intent ?? 'unclear';
   const floor = options.lowConfidence ?? DEFAULT_ROUTER_LOW_CONFIDENCE;
-  const found = caseBelts(input.text);
   const belts =
     found.complaint &&
     reading &&
@@ -451,6 +494,7 @@ async function readRoute(
     greeting,
     continuation: !!carried,
     unsure: unsureOnly,
+    ...(pressed ? { pressedForPrice: true } : {}),
     prefiltered: null,
     belts,
     call,
