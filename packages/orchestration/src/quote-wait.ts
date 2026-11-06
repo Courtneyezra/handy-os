@@ -392,6 +392,11 @@ export async function raiseQuoteWaitAlert(
   input: { jobId: string; turnId: string },
   now: Date,
 ): Promise<QuoteWaitAlertResult> {
+  await scope.tx
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+    .for('no key update');
   const wait = await standingWait(scope, input);
   if ('settled' in wait) return { outcome: 'skipped', reason: wait.settled };
   if (await withBen(scope, input.jobId)) return { outcome: 'skipped', reason: 'with_ben' };

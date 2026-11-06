@@ -71,7 +71,8 @@ import {
   type PartyIdentifier,
 } from '@handy-os/identity';
 import { raiseCommunicationRecovery, raiseMessageUnsent } from '@handy-os/desk';
-import { and, asc, desc, eq, gt, gte, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gt, gte, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
@@ -409,7 +410,9 @@ export async function sendMessage(
     }
     throw error;
   }
-  return withBusiness(db, context, (scope) => settle(scope, decision.plan, delivery, now));
+  return withBusiness(db, context, (scope) =>
+    settle(scope, decision.plan, delivery, (deps.now ?? (() => new Date()))()),
+  );
 }
 
 // ---------------------------------------------------------------- deciding
@@ -1216,7 +1219,7 @@ async function guardedDelivery(
   const track = async (send: () => Promise<SendAttempt>, scope?: BusinessScope) => {
     const tried = await send();
     completed.push(tried);
-    if (plan.bursts && scope && tried.channel === 'whatsapp' && tried.ok && tried.deliveryId) {
+    if (scope && tried.ok && tried.deliveryId) {
       const record = (scope: BusinessScope) =>
         noteReport(
           scope,
@@ -1289,7 +1292,6 @@ async function contactMayDeliver(
   channel: MessageChannel,
   assertCurrent?: GateDeps['assertCurrent'],
 ): Promise<boolean> {
-  await assertCurrent?.(scope);
   if (plan.bursts && channel === 'whatsapp') {
     const [turn] = await scope.tx
       .select({ status: turns.status, channel: turns.channel })
@@ -1317,6 +1319,7 @@ async function contactMayDeliver(
   )
     return false;
   await lockContact(scope, plan.partyId, plan.jobId);
+  await assertCurrent?.(scope);
   if (plan.sender === 'contractor.message' && channel === 'sms') {
     const session = plan.jobId ? await maskedSessionForJob(scope, plan.jobId, now()) : null;
     if (
@@ -1718,7 +1721,23 @@ async function settle(
   ) {
     const recorded = await recordedSend(scope, turn.id);
     if (!recorded.idempotencyKey) throw new Error('send intent missing its stable key');
-    return (await sendResultOf(scope, recorded.idempotencyKey))!;
+    const result = (await sendResultOf(scope, recorded.idempotencyKey))!;
+    if (
+      result.outcome === 'sent' &&
+      delivery.sent &&
+      result.channel === delivery.sent.channel &&
+      result.deliveryId === delivery.sent.deliveryId
+    )
+      return {
+        outcome: 'sent',
+        turnId: plan.turnId,
+        channel: delivery.sent.channel,
+        deliveryId: delivery.sent.deliveryId,
+        fellBack: delivery.sent.channel === 'sms' && plan.channel === 'whatsapp',
+        ...failure,
+        attempts: delivery.attempts,
+      };
+    return result;
   }
   if (!delivery.sent) {
     const channel = delivery.attempts.at(-1)?.channel ?? plan.channel;
@@ -1806,6 +1825,7 @@ async function settle(
     .where(mine);
   await appendEvent(scope, {
     type: 'turn.sent',
+    occurredAt: now,
     actor: plan.approver,
     subjectId: plan.turnId,
     payload: {
@@ -1914,6 +1934,7 @@ export async function sendStatusesByKey(
   since?: Date,
 ): Promise<Map<string, TurnStatus>> {
   if (keys.length === 0) return new Map();
+  const evidence = alias(events, 'send_evidence');
   const rows = await scope.tx
     .select({ key: events.idempotencyKey, status: turns.status, receipts: turns.deliveryReceipts })
     .from(events)
@@ -1922,7 +1943,27 @@ export async function sendStatusesByKey(
       and(
         eq(events.businessId, scope.businessId),
         eq(events.type, 'turn.recorded'),
-        since ? gte(turns.occurredAt, since) : undefined,
+        since
+          ? exists(
+              scope.tx
+                .select({ id: evidence.id })
+                .from(evidence)
+                .where(
+                  and(
+                    eq(evidence.businessId, scope.businessId),
+                    eq(evidence.subjectId, turns.id),
+                    or(
+                      inArray(evidence.type, ['turn.sent', 'turn.delivered']),
+                      and(
+                        eq(evidence.type, 'turn.delivery_receipt_reconciled'),
+                        sql<boolean>`${evidence.payload}->>'status' = 'delivered'`,
+                      ),
+                    ),
+                    gte(evidence.occurredAt, since),
+                  ),
+                ),
+            )
+          : undefined,
         inArray(
           events.idempotencyKey,
           keys.map((key) => recordedKey(key.trim())),
@@ -2112,6 +2153,7 @@ async function noteReport(
     ) {
       await appendEvent(scope, {
         type: 'turn.delivered',
+        occurredAt: now,
         actor: systemGate,
         subjectId: turn.id,
         payload: { channel },
@@ -2121,6 +2163,7 @@ async function noteReport(
     } else if (report.status === 'delivered') {
       await appendEvent(scope, {
         type: 'turn.delivery_receipt_reconciled',
+        occurredAt: now,
         actor: systemGate,
         subjectId: turn.id,
         payload: { channel, deliveryId: report.deliveryId, status: 'delivered' },
@@ -2130,6 +2173,7 @@ async function noteReport(
     } else {
       await appendEvent(scope, {
         type: 'turn.sent',
+        occurredAt: now,
         actor: systemGate,
         subjectId: turn.id,
         payload: { channel, providerCodes: [] },
