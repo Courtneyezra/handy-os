@@ -552,11 +552,13 @@ describe('the one update, 45 minutes after the wait message', () => {
   });
 
   it.each([
-    ['update', 'pending', false],
-    ['alert', 'pending', true],
+    ['update', 'delivered', false],
+    ['alert', 'delivered', true],
+    ['update', 'failed', true],
+    ['alert', 'failed', false],
     ['update', 'unknown', true],
     ['alert', 'unknown', false],
-  ] as const)('retries %s while a quote link is %s (later version: %s)', async (kind, status, later) => {
+  ] as const)('handles %s with pending then %s (later version: %s)', async (kind, status, later) => {
     clock = MORNING.getTime();
     const job = await scoped({ assigned: true });
     const turnId = await told(job);
@@ -602,44 +604,73 @@ describe('the one update, 45 minutes after the wait message', () => {
     pass((kind === 'update' ? 46 : 91) * MINUTE);
     if (status === 'unknown') await reconcilePendingSends(t.db, business, now());
     const [quoteTurn] = await t.admin('select status from turns where id=$1', [wire.turnId]);
-    expect(quoteTurn).toMatchObject({ status });
+    expect(quoteTurn).toMatchObject({ status: status === 'unknown' ? 'unknown' : 'pending' });
     const before = sentTo(job.phone);
-    expect((await queuePass()).retried).toBeGreaterThan(0);
+    const input = { jobId: job.jobId, versionId: job.versionId, turnId };
+    const work = () =>
+      t.admin<{ status: string; attempts: number; run_at: Date }>(
+        "select status, attempts, run_at from queue.jobs where business_id=$1 and type=$2 and payload->>'turnId'=$3 order by run_at",
+        [business.businessId, `quote.wait_${kind}`, turnId],
+      );
+    expect((await queuePass()).retried).toBe(0);
+    expect(sentTo(job.phone)).toEqual(before);
+    if (status === 'unknown') {
+      expect(await work()).toMatchObject([{ status: 'done', attempts: 1 }]);
+      expect(await sendQuoteWaitUpdate(t.db, business, input, { providers, now })).toEqual({
+        outcome: 'skipped',
+        reason: 'quote_unknown',
+      });
+      if (kind === 'update') {
+        expect(await waitCard(job.jobId)).toBeNull();
+        pass(46 * MINUTE);
+        await queuePass();
+      }
+      expect(await waitCard(job.jobId)).not.toBeNull();
+      expect(sentTo(job.phone)).toEqual(before);
+      return;
+    }
+    expect(await waitCard(job.jobId)).toBeNull();
+    for (let check = 0; check < 9; check++) {
+      const pending = (await work()).at(-1)!;
+      expect(pending).toMatchObject({ status: 'pending', attempts: 0 });
+      expect(new Date(pending.run_at).getTime()).toBeGreaterThan(clock);
+      pass(3 * MINUTE);
+      expect((await queuePass()).retried).toBe(0);
+    }
     expect(sentTo(job.phone)).toEqual(before);
     expect(await waitCard(job.jobId)).toBeNull();
-    const work = async () =>
-      (
-        await t.admin<{ status: string; attempts: number; run_at: Date }>(
-          "select status, attempts, run_at from queue.jobs where business_id=$1 and type=$2 and payload->>'turnId'=$3",
-          [business.businessId, `quote.wait_${kind}`, turnId],
-        )
-      )[0]!;
-    const retry = await work();
-    expect(retry).toMatchObject({ status: 'pending', attempts: 1 });
-    expect(new Date(retry.run_at).getTime()).toBeGreaterThan(clock);
     expect(
       await deliveryReported(
         t.db,
         business,
         {
           deliveryId: wire.id,
-          status: 'delivered',
+          status,
           correlation: { turnId: wire.turnId!, channel: 'whatsapp' },
         },
         { providers, now },
       ),
-    ).toMatchObject({ outcome: 'delivered' });
-    pass(MINUTE);
+    ).toMatchObject({ outcome: status });
+    pass(3 * MINUTE);
     await queuePass();
-    expect(await work()).toMatchObject({ status: 'done', attempts: 2 });
-    const input = { jobId: job.jobId, versionId: job.versionId, turnId };
-    const settled =
-      kind === 'update'
-        ? await sendQuoteWaitUpdate(t.db, business, input, { providers, now })
-        : await within((scope) => raiseQuoteWaitAlert(scope, input, now()));
-    expect(settled).toEqual({ outcome: 'skipped', reason: 'quote_sent' });
-    expect(sentTo(job.phone)).toEqual(before);
-    expect(await waitCard(job.jobId)).toBeNull();
+    expect((await work()).every((row) => row.status === 'done' && row.attempts === 1)).toBe(true);
+    pass(30 * MINUTE);
+    await queuePass();
+    if (status === 'delivered') {
+      expect(await sendQuoteWaitUpdate(t.db, business, input, { providers, now })).toEqual({
+        outcome: 'skipped',
+        reason: 'quote_sent',
+      });
+      expect(await within((scope) => raiseQuoteWaitAlert(scope, input, now()))).toEqual({
+        outcome: 'skipped',
+        reason: 'quote_sent',
+      });
+      expect(sentTo(job.phone)).toEqual(before);
+      expect(await waitCard(job.jobId)).toBeNull();
+    } else {
+      expect(sentTo(job.phone).filter((body) => body === QUOTE_WAIT_UPDATE_LINE)).toHaveLength(1);
+      expect(await waitCard(job.jobId)).not.toBeNull();
+    }
   });
 
   it.each(['update', 'alert'] as const)('rechecks %s after a contending quote commits', async (kind) => {
@@ -688,10 +719,7 @@ describe('the one update, 45 minutes after the wait message', () => {
         : within((scope) =>
             raiseQuoteWaitAlert(scope, { jobId: job.jobId, versionId: job.versionId, turnId }, now()),
           );
-    const followup = attempt().then(
-      (value) => ({ value }),
-      (error: unknown) => ({ error }),
-    );
+    const followup = attempt();
     try {
       await expect
         .poll(
@@ -708,10 +736,10 @@ describe('the one update, 45 minutes after the wait message', () => {
       release();
     }
     expect(await delivery).toBe(true);
-    const first = await followup;
-    if ('error' in first)
-      expect(first.error).toMatchObject({ message: 'quote link delivery is still pending or unknown' });
-    else expect(first.value).toEqual({ outcome: 'skipped', reason: 'quote_sent' });
+    expect(await followup).toMatchObject({
+      outcome: 'skipped',
+      reason: expect.stringMatching(/^quote_(sent|pending)$/),
+    });
     expect(await attempt()).toEqual({ outcome: 'skipped', reason: 'quote_sent' });
     expect(sentTo(job.phone)).not.toContain(QUOTE_WAIT_UPDATE_LINE);
     expect(await waitCard(job.jobId)).toBeNull();

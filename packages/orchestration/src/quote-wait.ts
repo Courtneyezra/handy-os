@@ -203,12 +203,38 @@ export async function startQuoteWait(
 
 /** Why a wait needs nothing more, when it does not. */
 export type QuoteWaitSettled =
-  'no_wait_message' | 'job_closed' | 'quote_sent' | 'held_for_ben' | 'with_ben' | 'opted_out';
+  | 'no_wait_message'
+  | 'job_closed'
+  | 'quote_sent'
+  | 'quote_pending'
+  | 'quote_unknown'
+  | 'held_for_ben'
+  | 'with_ben'
+  | 'opted_out';
 
 interface StandingWait {
   customerPartyId: string;
   conversationId: string | null;
   waitingSince: Date;
+}
+
+async function deferQuoteWait(
+  scope: BusinessScope,
+  input: { jobId: string; versionId: string; turnId: string },
+  type: 'quote.wait_update' | 'quote.wait_alert',
+  now: Date,
+): Promise<void> {
+  const runAt = new Date(now.getTime() + 3 * 60_000);
+  await enqueueJob(
+    scope,
+    {
+      type,
+      payload: input,
+      dedupeKey: `${type}:${input.turnId}:pending:${runAt.toISOString()}`,
+      runAt,
+    },
+    now,
+  );
 }
 
 /**
@@ -218,6 +244,8 @@ interface StandingWait {
 async function standingWait(
   scope: BusinessScope,
   input: { jobId: string; versionId: string; turnId: string },
+  type: 'quote.wait_update' | 'quote.wait_alert',
+  now: Date,
 ): Promise<StandingWait | { settled: QuoteWaitSettled }> {
   const [message] = await scope.tx
     .select({ occurredAt: turns.occurredAt, conversationId: turns.conversationId })
@@ -269,8 +297,11 @@ async function standingWait(
   ];
   if (statuses.some((status) => status === 'sent' || status === 'delivered'))
     return { settled: 'quote_sent' };
-  if (statuses.some((status) => status === 'pending' || status === 'unknown'))
-    throw new Error('quote link delivery is still pending or unknown');
+  if (type === 'quote.wait_update' && statuses.includes('unknown')) return { settled: 'quote_unknown' };
+  if (!statuses.includes('unknown') && statuses.includes('pending')) {
+    await deferQuoteWait(scope, input, type, now);
+    return { settled: 'quote_pending' };
+  }
   return {
     customerPartyId: job.customerPartyId,
     conversationId: message.conversationId,
@@ -324,9 +355,10 @@ export async function sendQuoteWaitUpdate(
   deps: GateDeps,
 ): Promise<QuoteWaitUpdateResult> {
   const key = `quote_wait_update:${input.turnId}`;
+  const now = deps.now ?? (() => new Date());
   /** Still waiting, and nobody but the desk speaking to them: or why the update does not go. */
   const due = async (scope: BusinessScope): Promise<StandingWait | { settled: QuoteWaitSettled }> => {
-    const wait = await standingWait(scope, input);
+    const wait = await standingWait(scope, input, 'quote.wait_update', now());
     if ('settled' in wait) return wait;
     const conversation = await conversationOf(scope, wait.customerPartyId);
     if (conversation?.control === 'human' || conversation?.humanHoldsThread)
@@ -388,7 +420,14 @@ export async function sendQuoteWaitUpdate(
         gate,
       );
   } catch (error) {
-    if (error instanceof QuoteWaitSettledError) return { outcome: 'skipped', reason: error.reason };
+    if (error instanceof QuoteWaitSettledError) {
+      if (error.reason === 'quote_pending')
+        await withBusiness(db, context, async (scope) => {
+          await deps.assertCurrent?.(scope);
+          await deferQuoteWait(scope, input, 'quote.wait_update', now());
+        });
+      return { outcome: 'skipped', reason: error.reason };
+    }
     throw error;
   }
   return { outcome: result.outcome === 'sent' ? 'sent' : 'not_sent', result };
@@ -409,7 +448,7 @@ export async function raiseQuoteWaitAlert(
   input: { jobId: string; versionId: string; turnId: string },
   now: Date,
 ): Promise<QuoteWaitAlertResult> {
-  const wait = await standingWait(scope, input);
+  const wait = await standingWait(scope, input, 'quote.wait_alert', now);
   if ('settled' in wait) return { outcome: 'skipped', reason: wait.settled };
   if (await withBen(scope, input.jobId)) return { outcome: 'skipped', reason: 'with_ben' };
   const key = exceptionKey.quoteWait(input.jobId);
