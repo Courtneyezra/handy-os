@@ -1610,11 +1610,12 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         if (about.size > 0 && [...about].every((w) => contentWords(q).has(w))) return true;
         if (!said.size) return false;
         const answer = [...said].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
-        const confirmation = new RegExp(
-          `(?:\\b(?:is (?:it|this|that)|are (?:they|these|those)|(?:is|are) [^?]*?made (?:of|from))\\s+|^(?:just to (?:be sure|confirm)[,\\s]+)?)${answer}(?=\\s|[?.!,]|$)`,
-          'i',
+        const locatedAnswer = new RegExp(
+          `\\b(?:out of|in|into|from|behind|through|on|to|against|under|at)\\s+(?:the|that|this)\\s+${answer}\\b`,
+          'gi',
         );
-        return confirmation.test(q);
+        const asked = contentWords(q.replace(locatedAnswer, ' '));
+        return [...said].every((w) => asked.has(w));
       });
     });
     if (reasked)

@@ -204,34 +204,38 @@ describe('a photo field the customer answered in words when asked', () => {
     );
   });
 
-  it.each(['Is it chipboard?', 'Just to be sure, chipboard?', 'What are the cupboard doors made of?'])(
-    'refuses a repeated material question: %s',
-    async (text) => {
+  it.each([
+    'Are the cupboard doors chipboard or solid wood?',
+    'Is it chipboard?',
+    'Chipboard, are you sure?',
+    'Are the doors made of chipboard or solid wood?',
+    'Just to be sure, chipboard?',
+    'What are the cupboard doors made of?',
+  ])('refuses a repeated material question: %s', async (text) => {
+    const c = leadCase({
+      thread: cupboards('think its chipboard'),
+      brief: hedged(0.75),
+      questionsAsked: 1,
+      settledQuestions: ['q4.1'],
+    });
+    const result = await runLeadTool('send_message', { text, template: null }, LEAD_TOOLS, toolContext(c));
+    expect(result.refused).toMatch(/never ask.*again/);
+  });
+
+  describe.each([0.75, 0.95])('material recorded at %s', (confidence) => {
+    it.each([
+      'Has the hinge pulled out of the chipboard?',
+      'Is the screw hole in the chipboard chipped out?',
+    ])('allows a fault question: %s', async (text) => {
       const c = leadCase({
         thread: cupboards('think its chipboard'),
-        brief: hedged(0.75),
+        brief: hedged(confidence),
         questionsAsked: 1,
         settledQuestions: ['q4.1'],
       });
       const result = await runLeadTool('send_message', { text, template: null }, LEAD_TOOLS, toolContext(c));
-      expect(result.refused).toMatch(/never ask.*again/);
-    },
-  );
-
-  it.each([0.75, 0.95])('allows a fault question mentioning material recorded at %s', async (confidence) => {
-    const c = leadCase({
-      thread: cupboards('think its chipboard'),
-      brief: hedged(confidence),
-      questionsAsked: 1,
-      settledQuestions: ['q4.1'],
+      expect(result.refused).toBeUndefined();
     });
-    const result = await runLeadTool(
-      'send_message',
-      { text: 'Has the hinge pulled out of the chipboard?', template: null },
-      LEAD_TOOLS,
-      toolContext(c),
-    );
-    expect(result.refused).toBeUndefined();
   });
 
   it('still waits for the one photo ask before a reading from words stands', () => {
