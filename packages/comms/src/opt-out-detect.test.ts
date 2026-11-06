@@ -74,6 +74,9 @@ describe("the stop's question", () => {
     'Yeah go on then, it is a 55 inch telly on a brick wall',
     "Sorry about that, the stop was a mistake. I'd still like to hear about the job",
     'Absolutely, keep me posted',
+    'Yes, I never wanted you to stop messaging me',
+    "Yes please, I don't want you to stop",
+    'Yes, please, I would very much like to keep going. I did not mean to send that stop message at all, it was a mistake.',
     "Yes please, if that's ok",
     'Yes, no worries',
     // A question in another sentence does not unsay the yes: as two messages it always lifted the stop.
@@ -110,6 +113,8 @@ describe("the stop's question", () => {
     "No, I don't want to keep going",
     "I didn't want to keep going",
     'Yes I do want you to stop',
+    "Yes I sent it, I don't want it",
+    "I don't want you to keep going",
     'Yes, unsubscribe me please',
     'Please stop',
     'No more messages please, I have found someone else',

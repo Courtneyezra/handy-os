@@ -85,7 +85,9 @@ function onlyConsentWords(text: string): boolean {
  */
 const TAKES_STOP_BACK = new RegExp(
   [
-    String.raw`\b(?:did ?n'?t|did not|never|was ?n'?t|was not|not)\s+(?:(?:actually|really|even)\s+)?(?:mean|meant|meaning|intend|intended|intending|want|wanted|wanting|supposed|trying)\s+(?:to\s+|for\s+)?(?:(?:say|send|sending|type|typing|write|writing|text|put|press|hit|do)\s+)?(?:(?:that|the|a|any|it|this)\s+)?(?:(?:word|message|text)\s+)?(?:["']?stop["']?(?:\s+(?:message|text))?|that|it|this)\b`,
+    String.raw`\b(?:did ?n'?t|did not|never|was ?n'?t|was not|not)\s+(?:(?:actually|really|even)\s+)?(?:mean|meant|meaning|intend|intended|intending|supposed|trying)\s+(?:for\s+)?(?:you\s+)?(?:to\s+)?(?:(?:say|send|sending|type|typing|write|writing|text|put|press|hit|do)\s+)?(?:(?:that|the|a|any|it|this)\s+)?(?:(?:word|message|text)\s+)?(?:["']?stop["']?(?:\s+(?:message|text))?|that|it|this)\b`,
+    // Not wanting the stop names it outright: "I don't want it" is a refusal.
+    String.raw`\b(?:did ?n'?t|did not|do ?n'?t|do not|dont|never|not)\s+(?:(?:actually|really|even)\s+)?(?:want|wanted|wanting|wish|wished)\s+(?:for\s+)?(?:you\s+)?(?:to\s+)?(?:(?:say|send|sending|type|typing|write|writing|text|put|press|hit)\s+)?(?:(?:that|the|a|any)\s+)?["']?stop["']?(?:\s+(?:message|text))?\b`,
     String.raw`\b(?:ignore|disregard|forget|scrap|sorry (?:about|for)|apologies for|apologise for)\s+(?:(?:that|the|my|this)\s+)?(?:last\s+)?["']?stop["']?(?:\s+(?:message|text))?\b`,
     String.raw`\b["']?stop["']?\s+(?:message\s+|text\s+)?(?:was|is)\s+(?:sent\s+)?(?:a|an|by|in|my)\s+(?:complete\s+|total\s+|honest\s+|silly\s+)?(?:mistake|accident|error|typo|slip)\b`,
     String.raw`\b(?:sent|typed|wrote|pressed|hit|put|texted)\s+(?:(?:that|the|a)\s+)?["']?stop["']?(?:\s+(?:by|in)\s+(?:mistake|accident|error))?\b`,
