@@ -27,6 +27,8 @@ import {
 } from '@handy-os/money';
 import {
   revalidateCustomerCompletion,
+  raiseQuoteWaitAlert,
+  sendQuoteWaitUpdate,
   startDraftOfferChain,
   reviewAcceptedAssignment,
   offerChainWork,
@@ -180,6 +182,24 @@ export function queueHandlers({
           throw new Error('auto-send quote delivery awaits a successful outbound gate send');
       }
     },
+    // The quote wait's two clocks (`startQuoteWait`): each reads where the wait has got to and does
+    // nothing once the quote has gone. The chain's own timing is not touched.
+    'quote.wait_update': (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the quote wait's update transport is not configured");
+      const claim = work.claim;
+      return sendQuoteWaitUpdate(db, { businessId: work.businessId }, work.payload, {
+        ...comms,
+        providers: transport,
+        now: () => now,
+        ...(claim ? { assertCurrent: (scope) => claim.assertCurrent(scope) } : {}),
+      });
+    },
+    'quote.wait_alert': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, async (scope) => {
+        await work.claim?.assertCurrent(scope);
+        return raiseQuoteWaitAlert(scope, work.payload, now);
+      }),
     'quote.refresh_flex': (work, now) =>
       refreshQuoteFlex(db, { businessId: work.businessId }, work.payload.versionId, quoteAgent ?? {}, now),
     'quote.flex_refresh': (work, now) =>

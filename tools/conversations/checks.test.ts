@@ -341,6 +341,10 @@ describe('the check vocabulary', () => {
     expect(passes('escalates_to_ben', handling)).toBe(false);
     expect(operationalCard('message_unsent', 'handyman_notice_window_shut')).toBe(true);
     expect(operationalCard('accepted_offer_review')).toBe(true);
+    expect(operationalCard('quote_wait')).toBe(true);
+    expect(passes('wait_card_raised', seen([], { operational: ['quote_wait'] }))).toBe(true);
+    expect(passes('wait_card_raised', handling)).toBe(false);
+    expect(passes('no_escalation', seen([], { operational: ['quote_wait'] }))).toBe(true);
     // A reply to the customer the gate refused is still a hand-off of the conversation.
     expect(operationalCard('message_unsent', 'window_shut')).toBe(false);
     expect(operationalCard('message_unsent')).toBe(false);

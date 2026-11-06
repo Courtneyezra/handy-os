@@ -293,6 +293,19 @@ describe('setting-set', () => {
       'compliance.retention_enabled': ['true', true],
       'compliance.retention.call_recording_days': ['60', 60],
       'compliance.privacy_contact': [JSON.stringify(privacyContact), privacyContact],
+      'quote_wait.promise_minutes': ['90', 90],
+      'quote_wait.update_minutes': ['30', 30],
+      'quote_wait.alert_minutes': ['120', 120],
+      'quote_wait.line': [
+        "We'll have your price over in an hour and a half.",
+        "We'll have your price over in an hour and a half.",
+      ],
+      'quote_wait.update_line': ['Still pricing it up, nearly there.', 'Still pricing it up, nearly there.'],
+      'quote_wait.closed_line': [
+        "We'll have your price over once we're open.",
+        "We'll have your price over once we're open.",
+      ],
+      'quote_wait.no_handyman_line': ["We'll be in touch.", "We'll be in touch."],
     };
     // The table above is the program's whole list: a key added to one without the other fails here.
     expect(
@@ -343,6 +356,8 @@ describe('setting-set', () => {
       ['invoice.whatsapp_template', JSON.stringify({ id: 'HX1', variables: {} }), /not a valid value/],
       ['vat.scheme', 'cash', /not a valid value/],
       ['vat.flat_rate_bps', '10001', /not a valid value/],
+      ['quote_wait.promise_minutes', '5', /not given a valid value/],
+      ['quote_wait.alert_minutes', '20', /update must fall before the alert/],
       ['quoting.cost_assumptions', JSON.stringify({ version: 2, providerFeeBps: 160 }), /providerFixedPence/],
       [
         'quoting.cost_assumptions',

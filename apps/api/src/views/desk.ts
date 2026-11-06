@@ -482,6 +482,7 @@ function toItem(
         ...(row.reason === 'accepted_offer_review' ? { handymen } : {}),
         ...(row.context.reviewDueAt ? { reviewDueAt: row.context.reviewDueAt } : {}),
         ...(row.context.callback ? { callback: row.context.callback } : {}),
+        ...(row.context.quoteWait ? { quoteWait: { waitingSince: row.context.quoteWait.waitingSince } } : {}),
         ...(row.reason === 'completion_validation_failed'
           ? {
               completionFailures: completion?.validationFailures ?? [],

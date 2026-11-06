@@ -23,6 +23,7 @@ import { rethrowObsoleteWork } from '../currentness';
 import {
   APPROVED_TEMPLATES,
   GATE_TAXONOMY,
+  QUOTE_WAIT_NO_HANDYMAN_LINE,
   type LeadState,
   type StateConfigEntry,
 } from '@handy-os/contracts';
@@ -37,6 +38,7 @@ import {
   startFromPerson,
   quoterReopensSpent,
   reopenCaseGate,
+  BUBBLE_CEILING,
   render,
   sentencesOf,
   stressMatch,
@@ -65,7 +67,7 @@ import {
 import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { isCallInvitation, questionAfterPostcode } from '../tools/lead/tools';
 import type { ModelClient } from '../models/shape';
-import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger } from '../tools/lead/types';
+import type { LeadCase, LeadEffect, LeadPorts, LeadTrigger, QuoteWaitLine } from '../tools/lead/types';
 import { gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
 import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
 import { confirmSameAddress } from '../scoping-tools';
@@ -124,6 +126,11 @@ export interface LeadDeskDeps {
     turn: { turnId: string | null; runId: string; jobId: string | null; configVersion: number },
     decisions: LeadDecision[],
   ): Promise<void>;
+  /**
+   * The reply carrying the wait line for a handyman's price has gone (`turnId`): the host starts the
+   * wait's clocks from it, the customer's one update and Ben's alert. Absent, nothing follows it.
+   */
+  quoteWaitSent?(file: CaseFile, wait: { jobId: string; turnId: string; sentAt: string }): Promise<void>;
   /**
    * The nudge schedule (WP3: DBOS sleeps with cancellation on reply). `sent` starts the state's
    * schedule after a reply to a customer's turn; `replied` cancels the schedule a customer's new
@@ -230,6 +237,33 @@ export function withoutQuotePromise(text: string): string {
     )
     .filter(Boolean)
     .join('\n\n');
+}
+
+/**
+ * The reply with the wait line said in place of its own words for when the quote is coming: the
+ * first sentence that says so ("We'll get your price over shortly.") becomes the line, and any
+ * later one is dropped. What else the reply says about the quote (how it arrives, what it covers)
+ * stays, and the reply has no more bubbles than it had. A reply that never said when ends on the line.
+ */
+export function withQuoteWait(text: string, line: string): string {
+  let said = false;
+  const bubbles = text
+    .split(/\n\s*\n/)
+    .map((bubble) =>
+      sentencesOf(bubble)
+        .flatMap((sentence) => {
+          if (!RE_QUOTE_PROMISE.test(sentence)) return [sentence];
+          if (said) return [];
+          said = true;
+          return [line];
+        })
+        .join(' '),
+    )
+    .filter(Boolean);
+  if (said) return bubbles.join('\n\n');
+  // Nothing to replace: its own last bubble while the reply has room for one, else the end of the last.
+  if (bubbles.length < BUBBLE_CEILING) return [...bubbles, line].join('\n\n');
+  return [...bubbles.slice(0, -1), `${bubbles.at(-1)} ${line}`].join('\n\n');
 }
 
 const briefWords = (leadCase: LeadCase, key: string): string | null => {
@@ -590,6 +624,8 @@ async function leadTurn(
   // The turn's decisions, in the order it made them, for the log once the turn has run its course.
   const logged: LeadLogEntry[] = [];
   let uncovered = false;
+  /** The wait line the draft's reply carries, when the quote does not send itself. */
+  let wait = null as QuoteWaitLine | null;
   const flush = async () => {
     const entries = logged.splice(0);
     if (!entries.length) return;
@@ -704,8 +740,16 @@ async function leadTurn(
     try {
       const reopened = reopen(drafted, c);
       if (!reopened.reopened && !reopened.held) {
-        const coverage = lead.ports(file, c).coverage;
-        uncovered = coverage ? !(await coverage()) : false;
+        const ports = lead.ports(file, c);
+        uncovered = ports.coverage ? !(await ports.coverage()) : false;
+        // The wait line is the host's to choose. Should it not be read, the reply stands as written.
+        wait = await Promise.resolve(
+          ports.quoteWait?.({ versionId: drafted.versionId, covered: !uncovered }) ?? null,
+        ).catch((error: unknown) => {
+          rethrowObsoleteWork(error);
+          hooks.log(`lead agent: the quote wait line was not read (${messageOf(error)})`);
+          return null;
+        });
         if (uncovered) {
           hooks.hold(
             'lead_turn_failed',
@@ -857,11 +901,21 @@ async function leadTurn(
     !result.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
     RE_QUOTE_PROMISE.test(result.reply.text);
   const corrected = undrafted || unbacked ? withoutQuotePromise(result.reply.text) : result.reply.text;
+  // A handyman has to price it: the reply's "shortly" gives way to the honest wait line, said where
+  // the reply said it. A reply Ben approves first goes later, so it keeps its words; so does one
+  // that would not render with the line in it, and then nothing is timed.
+  const withWait =
+    wait && !uncovered && !undrafted && !unbacked && !template && result.replyAutonomy !== 'approve'
+      ? withQuoteWait(result.reply.text, wait.line)
+      : null;
+  const waited = withWait !== null && render(channel, withWait, { name: party.name }).ok ? wait : null;
   // A promise nobody can be offered to keep is put off in the business's voice (ruling 269).
   const text =
     uncovered && RE_QUOTE_PROMISE.test(result.reply.text)
-      ? [corrected, "We'll come back to you."].filter(Boolean).join('\n\n')
-      : corrected;
+      ? [corrected, wait?.line ?? QUOTE_WAIT_NO_HANDYMAN_LINE].filter(Boolean).join('\n\n')
+      : waited && withWait !== null
+        ? withWait
+        : corrected;
   if (!template && !text) {
     const why =
       'the quote promise was removed: the case moved back to scoping or the draft could not proceed, and nothing else was said';
@@ -914,6 +968,15 @@ async function leadTurn(
     hooks.hold('send_refused', `the lead agent's reply was not sent: ${sent.reason}`);
     return { result, sent: null, held: true, note: `lead agent: the reply was refused (${sent.reason})` };
   }
+  // The wait message has gone: its clocks start from it (the one update, then Ben's alert). A job
+  // nobody was promised a time for (`no_handyman`) is already Ben's, so nothing is timed.
+  if (waited && waited.promise !== 'no_handyman' && hooks.jobId && lead.quoteWaitSent)
+    await lead
+      .quoteWaitSent(file, { jobId: hooks.jobId, turnId: sent.turnId, sentAt: hooks.now.toISOString() })
+      .catch((error: unknown) => {
+        rethrowObsoleteWork(error);
+        hooks.log(`lead agent: the quote wait's clocks did not start (${messageOf(error)})`);
+      });
   const receipt = file.context?.presentations?.find((r) => r.id === `presentation:${hooks.runId}`);
   if (receipt) receipt.replyTurnId = sent.turnId;
   if (hooks.nudge) {

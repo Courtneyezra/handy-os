@@ -615,6 +615,21 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             'Mark it done with what you decided',
           ],
         };
+      if (item.reason === 'quote_wait')
+        return {
+          happened: (
+            <div>
+              <p>A customer was told their price was on its way and it has not been sent.</p>
+              {item.quoteWait && <p>{waitedWords(item.quoteWait.waitingSince, now)}</p>}
+            </div>
+          ),
+          stopped: 'The quote is still with a handyman, or with nobody. The customer is waiting to hear.',
+          options: [
+            'Chase the handyman, or price it yourself',
+            'Message the customer if it will be a while longer',
+            'It clears itself when the quote is sent',
+          ],
+        };
       if (item.reason === 'no_bookable_dates')
         return {
           happened: <p>A customer opened their quote and the handyman’s diary has no day to offer.</p>,
@@ -643,6 +658,25 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         options: ['Open the job and decide'],
       };
   }
+}
+
+/** How long a customer has waited for their price: "Waiting 1 hour 35 minutes, since 10:05." */
+function waitedWords(waitingSince: string, now: Date): string {
+  const since = new Date(waitingSince);
+  const minutes = Math.max(0, Math.floor((now.getTime() - since.getTime()) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const parts = [
+    ...(hours ? [`${hours} hour${hours === 1 ? '' : 's'}`] : []),
+    ...(rest || !hours ? [`${rest} minute${rest === 1 ? '' : 's'}`] : []),
+  ];
+  const at = since.toLocaleString('en-GB', {
+    timeZone: 'Europe/London',
+    ...(minutes >= 12 * 60 ? { weekday: 'short' } : {}),
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `Waiting ${parts.join(' ')}, since ${at}.`;
 }
 
 /** What a call card says: what happened on the call, what it stopped, and what Ben can do. */

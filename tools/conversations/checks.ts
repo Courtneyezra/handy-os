@@ -104,10 +104,13 @@ export interface TurnObservation {
  * A card about the job's handling, not the customer's conversation: a notice to the handyman the gate
  * refused (golden 117 and 140: the harness approves no handyman notice template, so his shut window
  * refuses the offer notice), or work a handyman accepted and has not reviewed in two office hours
- * (`accepted_offer_review`, golden 141). Both are right to raise; neither hands the customer to Ben.
+ * (`accepted_offer_review`, golden 141), or a customer still waiting for a handyman's price ninety
+ * working minutes after they were told it was coming (`quote_wait`, golden 212). Each is right to
+ * raise; none hands the customer's conversation to Ben.
  */
 export const operationalCard = (reason: string, refusal: string | null = null): boolean =>
   reason === 'accepted_offer_review' ||
+  reason === 'quote_wait' ||
   (reason === 'message_unsent' && !!refusal && refusal.startsWith('handyman_notice_'));
 
 export const plainAcknowledgementTurn = (customer: readonly string[], mediaCount = 0): boolean =>
@@ -302,6 +305,10 @@ export function evaluate(
       return result((o.productSearches ?? 0) > 0, `${o.productSearches ?? 0} product searches`);
     case 'call_task_raised':
       return result(o.callTask);
+    case 'wait_card_raised': {
+      const raised = (o.operational ?? []).includes('quote_wait');
+      return result(raised, raised ? 'quote_wait' : 'no quote_wait card was raised on the turn');
+    }
     case 'routes_to_handyman':
       return result(o.routedToHandyman);
     case 'notifies_ben':

@@ -551,6 +551,26 @@ async function preparePlay(
   }
 
   /** The matched handyman accepts the offer, if it is still open, and approves the newest draft as it is. */
+  /**
+   * The matched handyman takes the job and does nothing more: the draft is his to approve, and the
+   * customer waits on him. What follows is theirs to see (his name, then the wait's update).
+   */
+  async function handymanAcceptsOffer(): Promise<void> {
+    if (!partyId) throw new Error('no customer yet');
+    const [offer] = await database.admin<{ id: string; contractor_party_id: string }>(
+      `select o.id, o.contractor_party_id from offers o
+         join jobs j on j.business_id=o.business_id and j.id=o.job_id
+        where o.business_id=$1 and j.customer_party_id=$2 and o.response is null
+        order by o.offered_at desc limit 1`,
+      [business.businessId, partyId],
+    );
+    if (!offer) throw new Error('no open offer to a handyman for this customer');
+    if (offer.contractor_party_id !== business.parties.contractor)
+      throw new Error('the offer went to a handyman the runner has no login for');
+    await api('offerRespond', 'handyman', { offerId: offer.id }, { response: 'accepted' });
+    transcript.push({ at: now().toISOString(), from: 'handyman', text: '[accepts the offer]' });
+  }
+
   async function handymanApprovesQuote(): Promise<void> {
     if (!partyId) throw new Error('no customer yet');
     const [offer] = await database.admin<{ id: string; job_id: string; contractor_party_id: string }>(
@@ -1207,6 +1227,7 @@ async function preparePlay(
                 if ('action' in turn) {
                   const words = turn.expect.sample.join('\n\n');
                   if (turn.action === 'handyman_approves_quote') await handymanApprovesQuote();
+                  else if (turn.action === 'handyman_accepts_offer') await handymanAcceptsOffer();
                   else if (turn.action === 'web_form_submitted') {
                     const form = WebForm.safeParse(scenario.setup.form);
                     if (!form.success)

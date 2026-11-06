@@ -167,3 +167,19 @@ export {
   type VroomSolver,
   type VroomVehicle,
 } from './vroom';
+export {
+  QUOTE_WAIT,
+  QUOTE_WAIT_SETTING_KEYS,
+  QuoteWaitSettingError,
+  quoteWaitFor,
+  raiseQuoteWaitAlert,
+  readQuoteWaitSettings,
+  sendQuoteWaitUpdate,
+  setQuoteWaitSetting,
+  startQuoteWait,
+  type QuoteWaitAlertResult,
+  type QuoteWaitPromise,
+  type QuoteWaitSettled,
+  type QuoteWaitUpdateResult,
+  type QuoteWaitWords,
+} from './quote-wait';

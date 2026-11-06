@@ -59,7 +59,7 @@ import {
   transitionJobStage,
   type EnquiryLocation,
 } from '@handy-os/desk';
-import { matchJob } from '@handy-os/orchestration';
+import { matchJob, quoteWaitFor, startQuoteWait } from '@handy-os/orchestration';
 import { onSiteMinutes, loadPriceLock, loadQuoteForJob, lastSentQuote, quoteLink } from '@handy-os/quoting';
 import {
   quoteDiary,
@@ -257,6 +257,15 @@ export function leadAgentFor(
           },
         }
       : {}),
+    // The reply with the wait line went: the customer's one update and Ben's alert go on the clock.
+    quoteWaitSent: (_file, wait) =>
+      withBusiness(db, context, (scope) =>
+        startQuoteWait(
+          scope,
+          { jobId: wait.jobId, turnId: wait.turnId, sentAt: new Date(wait.sentAt) },
+          now(),
+        ),
+      ),
     async config(state: LeadState) {
       await syncOnce(db, context);
       return withBusiness(db, context, (scope) => stateConfigFor(scope, state));
@@ -424,6 +433,14 @@ export function leadAgentFor(
           !!c.jobId &&
           (await withBusiness(db, context, (scope) => matchJob(scope, { jobId: c.jobId! }, now()))).length >
             0,
+        // The wait line for a draft a handyman has to price: decided in code from the draft, the
+        // offer clock and whether anybody can be offered the job. Null for a quote that sends itself.
+        quoteWait: async ({ versionId, covered }) =>
+          c.jobId
+            ? withBusiness(db, context, (scope) =>
+                quoteWaitFor(scope, { jobId: c.jobId!, versionId, covered }, now()),
+              )
+            : null,
         transitionStage: async (to) => {
           if (!c.jobId) throw new Error('the case has no job to transition');
           await withBusiness(db, context, async (scope) => {

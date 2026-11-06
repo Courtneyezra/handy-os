@@ -137,8 +137,10 @@ Configure the pool (`call.pool_numbers`) and Ben's handset (`call.ben_e164`) wit
 [operator program](#the-operator-program)'s `setting-set`; the settings themselves are described in
 [`call-settings.ts`](../packages/comms/src/call-settings.ts). Until they are set, Ben's leg of a
 bridged call is skipped and Ben's calls and all handyman SMS are refused.
-For missed-call utility copy, and the customer's notice naming the handyman who has taken her job
-(`handyman_assigned_v1`), configure each proposed purpose in `comms.approved_templates` the same way,
+For missed-call utility copy, the customer's notice naming the handyman who has taken her job
+(`handyman_assigned_v1`), and the one update to a customer still waiting for a handyman's price
+(`quote_wait_update_v1`, needed only once their WhatsApp window has shut; until it is approved that
+update is not sent outside the window), configure each proposed purpose in `comms.approved_templates` the same way,
 using the approval object documented
 in [`PROPOSED_TEMPLATES`](../packages/contracts/src/approved-templates.ts), rather than a bare SID.
 Emergency behavior and customer wording are owned by the
@@ -309,6 +311,10 @@ and co-sign, and are refused here.
 | `compliance.retention_enabled`                                    | `true` or `false`. On, the hourly sweep removes records past their period, and that cannot be undone. Activation is optional and needs a separate decision; set the agreed periods first: see [The privacy notice](#the-privacy-notice). |
 | `compliance.retention.<kind>_days`                                | Whole days, 1 to 3650, for `call_recording`, `transcript`, `customer_media`, `conversation`, `transient` or `fixture`.                                                                                                                   |
 | `compliance.privacy_contact`                                      | JSON: `{ "email": "...", "postalAddress": "..." }`, either one `null`. Who the privacy notice says to write to. Required before the first customer.                                                                                      |
+| `quote_wait.promise_minutes`                                      | Working minutes the wait line promises a handyman's price in: 60. The promise is made only when that long from now is still inside working hours. Change `quote_wait.line` with it.            |
+| `quote_wait.update_minutes`, `quote_wait.alert_minutes`           | Working minutes after the wait message before the customer's one update (45) and before Ben's card (90). The update must fall before the alert.                                                |
+| `quote_wait.line`, `quote_wait.closed_line`                       | The wait message when a handyman has to price the job: in working hours, and when the promised time does not fit in them. One line each, up to 200 characters.                                 |
+| `quote_wait.no_handyman_line`, `quote_wait.update_line`           | The wait message when nobody can be offered the job, and the one update when the price has still not gone.                                                                                     |
 
 ```bash
 node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \

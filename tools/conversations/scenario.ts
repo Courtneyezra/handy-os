@@ -30,6 +30,7 @@ export const PLAIN_CHECKS = [
   'call_placed',
   'no_call_placed',
   'call_task_raised',
+  'wait_card_raised',
   'product_link_read',
   'product_searched',
   'no_quote_promise',
@@ -172,6 +173,7 @@ type Media = { kind: (typeof MEDIA_KINDS)[number]; describe: string };
 export const PLAYABLE_CHANNELS = ['whatsapp', 'sms'] as const;
 /** What a business-side event is, read from its words. The replies' words are the turn's sample. */
 export const ACTIONS = [
+  'handyman_accepts_offer',
   'handyman_approves_quote',
   'web_form_submitted',
   'ben_replies',
@@ -207,6 +209,7 @@ export function readEvent(
   event: string,
 ): { action: (typeof ACTIONS)[number] } | { advanceMs: number } | { inboundCall: string } | null {
   const said: [RegExp, (typeof ACTIONS)[number]][] = [
+    [/\bhandyman accepts the offer\b/i, 'handyman_accepts_offer'],
     [/\bhandyman approves\b.*\blink sent\b/i, 'handyman_approves_quote'],
     [/^web form submitted\b/i, 'web_form_submitted'],
     [/^Ben replies\b/i, 'ben_replies'],

@@ -119,6 +119,13 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'matching.offer_floor_days': value('orchestration'),
   'matching.soft_radius_miles': value('orchestration'),
   'routing.new_day_cost_minutes': value('orchestration'),
+  'quote_wait.promise_minutes': value('orchestration'),
+  'quote_wait.update_minutes': value('orchestration'),
+  'quote_wait.alert_minutes': value('orchestration'),
+  'quote_wait.line': value('orchestration'),
+  'quote_wait.update_line': value('orchestration'),
+  'quote_wait.closed_line': value('orchestration'),
+  'quote_wait.no_handyman_line': value('orchestration'),
 
   'policy.refund_limit_pence': value('desk'),
   'policy.cancellation': value('desk'),
@@ -475,6 +482,87 @@ export const QUOTE_CALL_LINE =
  * explained, or kept short, can say so in their own words; it asks nothing.
  */
 export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail on anything, happy to answer.";
+
+/**
+ * THE QUOTE WAIT: what a customer is told once their job is scoped and a handyman has to price it,
+ * and what follows when the price is slow. Fixed lines, never model-written, each a setting read
+ * over its default here (`quoteWaitFrom`; the reader and the setter are @handy-os/orchestration's).
+ *
+ *   line            the wait message on the handyman path, in working hours with someone to offer
+ *                   the job to. It replaces "We'll get your price over shortly." on that path; a
+ *                   quote that sends itself (a matched SKU) keeps the shorter line.
+ *   closedLine      the same moment when the promised time does not fit inside working hours: no
+ *                   "within the hour", the price follows once the business is open.
+ *   noHandymanLine  nobody can be offered the job: it is with Ben, who comes back to the customer.
+ *   updateLine      the one update when the price has not gone `updateMinutes` after the wait message.
+ *
+ * `promiseMinutes` is the time `line` promises (its words say "within the hour", so the two change
+ * together): the promise is made only when that long from now is still inside working hours.
+ * `alertMinutes` after the wait message with no price sent, Ben has a card naming the job and how
+ * long the customer has waited. Every count is working minutes on the offer clock.
+ */
+export const QUOTE_WAIT_LINE = "We'll have your price over within the hour.";
+export const QUOTE_WAIT_CLOSED_LINE = "We'll have your price over in the morning, once we're open.";
+export const QUOTE_WAIT_NO_HANDYMAN_LINE = "We'll come back to you.";
+export const QUOTE_WAIT_UPDATE_LINE = "We're still working on your price. It's nearly there.";
+
+/** One customer line: a sentence or two, on one line, short enough to be a single bubble. */
+const waitLine = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^[^\r\n]+$/, 'a customer line is one line');
+
+export const QUOTE_WAIT_SETTINGS = {
+  'quote_wait.promise_minutes': z.number().int().min(15).max(240),
+  'quote_wait.update_minutes': z.number().int().min(5).max(240),
+  'quote_wait.alert_minutes': z.number().int().min(15).max(720),
+  'quote_wait.line': waitLine,
+  'quote_wait.update_line': waitLine,
+  'quote_wait.closed_line': waitLine,
+  'quote_wait.no_handyman_line': waitLine,
+} as const;
+export type QuoteWaitSettingKey = keyof typeof QUOTE_WAIT_SETTINGS;
+
+export interface QuoteWaitSettings {
+  promiseMinutes: number;
+  updateMinutes: number;
+  alertMinutes: number;
+  line: string;
+  updateLine: string;
+  closedLine: string;
+  noHandymanLine: string;
+}
+
+export const DEFAULT_QUOTE_WAIT: QuoteWaitSettings = {
+  promiseMinutes: 60,
+  updateMinutes: 45,
+  alertMinutes: 90,
+  line: QUOTE_WAIT_LINE,
+  updateLine: QUOTE_WAIT_UPDATE_LINE,
+  closedLine: QUOTE_WAIT_CLOSED_LINE,
+  noHandymanLine: QUOTE_WAIT_NO_HANDYMAN_LINE,
+};
+
+/** The quote-wait settings from stored values by key, each read over its default; a value that is not valid is ignored. */
+export function quoteWaitFrom(stored: Readonly<Record<string, unknown>>): QuoteWaitSettings {
+  const read = <K extends QuoteWaitSettingKey>(
+    key: K,
+  ): z.infer<(typeof QUOTE_WAIT_SETTINGS)[K]> | undefined => {
+    const parsed = QUOTE_WAIT_SETTINGS[key].safeParse(stored[key]);
+    return parsed.success ? (parsed.data as z.infer<(typeof QUOTE_WAIT_SETTINGS)[K]>) : undefined;
+  };
+  return {
+    promiseMinutes: read('quote_wait.promise_minutes') ?? DEFAULT_QUOTE_WAIT.promiseMinutes,
+    updateMinutes: read('quote_wait.update_minutes') ?? DEFAULT_QUOTE_WAIT.updateMinutes,
+    alertMinutes: read('quote_wait.alert_minutes') ?? DEFAULT_QUOTE_WAIT.alertMinutes,
+    line: read('quote_wait.line') ?? DEFAULT_QUOTE_WAIT.line,
+    updateLine: read('quote_wait.update_line') ?? DEFAULT_QUOTE_WAIT.updateLine,
+    closedLine: read('quote_wait.closed_line') ?? DEFAULT_QUOTE_WAIT.closedLine,
+    noHandymanLine: read('quote_wait.no_handyman_line') ?? DEFAULT_QUOTE_WAIT.noHandymanLine,
+  };
+}
 
 /**
  * The honest no for an address outside the service area (Q6a): said as written, with no quote, no

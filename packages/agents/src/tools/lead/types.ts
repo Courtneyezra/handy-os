@@ -209,6 +209,12 @@ export interface FactAnswer {
   answer: string;
 }
 
+/** The wait line a ready case's reply carries, and the promise its words make. */
+export interface QuoteWaitLine {
+  promise: 'within_the_hour' | 'when_open' | 'no_handyman';
+  line: string;
+}
+
 /** The services the tools read through. A port left unset refuses its tool with the reason. */
 export interface LeadPorts {
   /** Desk validates the existing extraction before any writer round. No extra inference. */
@@ -222,6 +228,13 @@ export interface LeadPorts {
   outOfAreaLine?(postcode: string): Promise<string | null>;
   /** Whether the matcher finds an eligible handyman for the drafted job. */
   coverage?(): Promise<boolean>;
+  /**
+   * What the customer is told about the wait for the draft a ready case has just started, decided in
+   * code and never by a model: the fixed line for a job a handyman has to price (within the hour in
+   * working hours, once the business is open otherwise), or for one nobody can be offered (`covered`
+   * false). Null when there is nothing to wait for: the quote sends itself, and the reply stands.
+   */
+  quoteWait?(input: { versionId: string; covered: boolean }): Promise<QuoteWaitLine | null>;
   /**
    * A postcode the brief has just recorded inside the service area: where the postcode directory
    * does not place it, nobody can be offered the job, so Ben has the directory-gap card now rather

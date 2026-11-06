@@ -618,7 +618,14 @@ below names the test or journey that proves it.
   nothing (rulings 3, 268; the same `transition` and guards), adding "We'll get your price over
   shortly." as the reply's last bubble when it does not already say so, unless the turn handed the
   case to Ben or turned it away, or the customer deferred the job (deferring a detail alone does
-  not prevent readiness; [`ready-by-code.test.ts`](src/turn/ready-by-code.test.ts)). Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
+  not prevent readiness; [`ready-by-code.test.ts`](src/turn/ready-by-code.test.ts)). Where the
+  draft that follows goes to a handyman to price rather than sending itself, the desk replaces that
+  sentence with the business's fixed wait line, chosen in code by the host (`LeadPorts.quoteWait`:
+  within the hour in working hours, once we are open otherwise, no time when nobody can be offered
+  the job), and tells the host when the reply carrying it has gone (`quoteWaitSent`), which starts
+  the customer's one update and Ben's alert
+  ([the quote wait](../orchestration/README.md#the-quote-wait);
+  [`desk-turn.test.ts`](src/turn/desk-turn.test.ts)). Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
   check in [`structured-output.test.ts`](src/models/structured-output.test.ts) and the binding test
   in [`lead.test.ts`](../../tools/evals/lead.test.ts); the live scoping suite measures it.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,

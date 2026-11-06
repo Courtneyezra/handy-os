@@ -1011,7 +1011,11 @@ including its variables, retain their punctuation.
   and call lines and the shared enquiry/quote threshold. Outside the messaging window, the approved
   quote template retains its approved copy.
 - Existing asks follow [the lead agent's invitations](packages/agents/README.md).
-- A holding line while the quote is prepared, then silence until the link (rulings 155 and 247).
+- A holding line while the quote is prepared, then silence until the link (rulings 155 and 247),
+  with one exception (the captain, 6 Nov 2026): where a handyman has to price the job, the holding
+  line says honestly when the price will come, and one fixed update follows if it is slow
+  ([the quote wait](packages/orchestration/README.md#the-quote-wait)). A quote that sends itself
+  keeps the shorter line.
   Exceptions when drafting cannot proceed follow the [lead-agent guide](packages/agents/README.md#the-lead-agent-wp3).
 - A stop gets one line, "No problem, you won't hear from us again.", once, and then silence (journey
   `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026), but for one question: when the customer

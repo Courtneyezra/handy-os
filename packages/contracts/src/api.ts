@@ -819,6 +819,8 @@ export const HeldException = z.object({
     .optional(),
   /** The handyman needs to see the job before he quotes it (`visit_needed`): why, and the line it is about. */
   visit: z.object({ why: z.enum(VISIT_REASONS), lineDescription: z.string().optional() }).optional(),
+  /** The customer was told their price was coming and none has gone (`quote_wait`): since when they have waited. */
+  quoteWait: z.object({ waitingSince: z.iso.datetime() }).optional(),
   /** What was said on the call a call card is about (`withheld_call`, `call_on_handyman_job`), once transcribed. */
   callWords: z.string().optional(),
   leadFlagNotes: z.array(z.string()).optional(),

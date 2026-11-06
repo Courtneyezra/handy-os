@@ -16,6 +16,7 @@ import { loadQuoteVersion } from './quotes';
  * `price-writer.test.ts` and `agent-quote.test.ts`.
  */
 import {
+  exceptionKey,
   HOUSE_RULE_SETTINGS,
   houseRulesFrom,
   QUOTE_CALL_LINE,
@@ -24,6 +25,7 @@ import {
   systemActor,
 } from '@handy-os/contracts';
 import { sendMessage, sendStatusesByKey, customerInputSequence, type Providers } from '@handy-os/comms';
+import { resolveException } from '@handy-os/desk';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { createQuoteLink } from './quote-links';
@@ -57,6 +59,26 @@ export interface DeliverQuoteInput {
 
 /** True when the link was sent, or had already been sent for this version. */
 export async function deliverApprovedQuote(
+  db: Database,
+  context: BusinessContext,
+  input: DeliverQuoteInput,
+): Promise<boolean> {
+  const sent = await deliverQuoteLink(db, context, input);
+  // The price has gone: Ben's card for a customer still waiting for it (`quote_wait`) has nothing
+  // left to say. Never raised, there is nothing to close; like the delivery, a failure undoes nothing.
+  if (sent)
+    await withBusiness(db, context, (scope) =>
+      resolveException(scope, {
+        key: exceptionKey.quoteWait(input.jobId),
+        resolution: 'cleared',
+        by: systemActor('quote'),
+        ...(input.now ? { at: input.now } : {}),
+      }),
+    ).catch(() => null);
+  return sent;
+}
+
+async function deliverQuoteLink(
   db: Database,
   context: BusinessContext,
   input: DeliverQuoteInput,

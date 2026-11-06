@@ -401,6 +401,24 @@ describe('the exceptions queue', () => {
     expect(card).toHaveTextContent('Check his working days and days off');
   });
 
+  it('tells Ben a customer is still waiting for their price, and for how long', async () => {
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', {
+          items: [{ ...held, reason: 'quote_wait', quoteWait: { waitingSince: minutesAgo(95) } }],
+        }),
+      },
+    });
+    const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);
+    expect(part(card!, 'What happened')).toHaveTextContent(
+      'A customer was told their price was on its way and it has not been sent.',
+    );
+    expect(part(card!, 'What happened')).toHaveTextContent(/Waiting 1 hour 3[45] minutes, since \d\d:\d\d\./);
+    expect(part(card!, 'Why it stopped')).toHaveTextContent('The customer is waiting to hear.');
+    expect(card).toHaveTextContent('Chase the handyman, or price it yourself');
+  });
+
   it('shows a held item with the reason it was held', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [held] }) } });
     const [card] = await screen.findByRole('list', { name: 'What needs you, in order' }).then(cards);

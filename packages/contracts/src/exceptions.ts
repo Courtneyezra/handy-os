@@ -342,6 +342,11 @@ export const EXCEPTION_CONTEXT = {
         why: z.enum(VISIT_REASONS),
       })
       .optional(),
+    /**
+     * The customer was told their price was on its way and none has gone (`quote_wait`): the wait
+     * message they were sent and when, so the card can say how long they have waited.
+     */
+    quoteWait: z.strictObject({ turnId: id, waitingSince: z.iso.datetime() }).optional(),
     reviewDueAt: z.iso.datetime().optional(),
     completionId: id.optional(),
     failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)).optional(),
@@ -410,6 +415,8 @@ export const exceptionKey = {
   payoutFailed: (payoutId: string) => `payout_failed:${payoutId}`,
   /** Ben's call to a new lead (PRD requirement 5): one open task per conversation. */
   callTask: (conversationId: string) => `call_task:${conversationId}`,
+  /** A customer still waiting for the price they were told was coming: one card per job. */
+  quoteWait: (jobId: string) => `quote_wait:${jobId}`,
   /** The handyman needs to see a job before he quotes it: one card per job. */
   visitNeeded: (jobId: string) => `visit_needed:${jobId}`,
   /** One card per hold item (or per turn, before a case holds it). */
