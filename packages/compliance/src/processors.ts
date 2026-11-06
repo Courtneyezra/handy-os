@@ -6,6 +6,11 @@
  * DRAFT. No agreement here is recorded as signed: `agreement` says what must be in place before the
  * live trial, and a person confirms each one (PRD section 11). Every processor that sees customer
  * content must be bound not to train on it.
+ *
+ * The customer privacy notice (`/privacy`, privacy-notice.ts) prints the `name`, `purpose`, `data` and
+ * `location` of every processor `in_use`, as written here. Write those four as a customer can read
+ * them: no repository path, and nothing still to be chosen or confirmed. That belongs in `agreement`,
+ * which is not printed. privacy-notice.test.ts holds the printed words to this.
  */
 
 export interface Processor {
@@ -99,7 +104,7 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'braintrust',
     name: 'Braintrust',
     purpose:
-      'Publishing V1 eval results from the scripts in tools/v1, retired once the Langfuse export is live (WP10)',
+      'Publishing the results of scripted test conversations (the V1 eval scripts), retired once the Langfuse export is live',
     data: ['results of scripted journeys played as invented people; no live conversation'],
     location: 'United States; UK International Data Transfer Addendum',
     noTraining: true,
@@ -130,20 +135,20 @@ export const PROCESSORS: readonly Processor[] = [
   {
     id: 'neon',
     name: 'Neon',
-    purpose: 'Postgres: the production database (docs/deploy.md) and the staging database (docs/staging.md)',
+    purpose: 'Postgres: the production database and the staging database',
     data: ['everything the database holds'],
     location:
-      'The region each project is created in; choose an EU region for production and confirm it — a transfer outside the UK, under the UK adequacy regulations for the EEA',
+      'The region each database project is created in; in the EEA that is a transfer outside the UK, under the UK adequacy regulations for the EEA',
     noTraining: true,
     status: 'in_use',
     agreement:
-      'Neon DPA; confirm the region of the production project and the transfer terms before the trial',
+      'Neon DPA; choose an EU region for production, and confirm the region of the production project and the transfer terms before the trial',
   },
   {
     id: 'railway',
     name: 'Railway',
     purpose:
-      'Hosting. Production (docs/deploy.md): the API, the worker, the web service and the route planner, in a project of its own. Staging (docs/staging.md): the same services of the test-mode deployment, in a separate project. The database is not on it',
+      'Hosting. Production: the API, the worker, the web service and the route planner, in a project of its own. Staging: the same services of the test-mode deployment, in a separate project. The database is not on it',
     data: [
       'production: everything the API and the worker handle in memory',
       'service logs: ids and error text',
@@ -159,10 +164,11 @@ export const PROCESSORS: readonly Processor[] = [
     name: 'Object storage (Cloudflare R2 or a Railway bucket)',
     purpose: 'Photos, videos, call recordings, invoices',
     data: ['customer photos and videos', 'call audio', 'invoice PDFs'],
-    location: 'EU bucket; confirm the region the bucket is pinned to',
+    location: 'EU bucket',
     noTraining: true,
     status: 'in_use',
-    agreement: 'Choose the provider of the production bucket; provider DPA; bucket private, no public reads',
+    agreement:
+      'Choose the provider of the production bucket; provider DPA; bucket private, no public reads; confirm the region the bucket is pinned to',
   },
   {
     id: 'resend',

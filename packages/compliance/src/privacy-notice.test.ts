@@ -61,6 +61,17 @@ describe("the customer privacy notice's facts", () => {
       expect(view!.processors.some((processor) => processor.name === planned.name)).toBe(false);
   });
 
+  it('prints nothing a customer cannot read: no repository path and nothing still to be confirmed', async () => {
+    // The register is also the operator's working list. What is still to be chosen or confirmed
+    // belongs in `agreement`, which the notice does not print.
+    const view = await notice(seeded.first);
+    const internal =
+      /docs\/|tools\/|packages\/|\.md\b|\bWP\d|\bPRD\b|\bconfirm|\bchoose\b|\bto be (chosen|confirmed)/i;
+    for (const processor of view!.processors)
+      for (const words of [processor.name, processor.purpose, processor.location, ...processor.data])
+        expect(words, `${processor.name}: "${words}"`).not.toMatch(internal);
+  });
+
   it('gives the contact the business set, to that business only, with its history kept', async () => {
     await withBusiness(t.db, seeded.first, (scope) => setPrivacyContact(scope, CONTACT, BY));
     expect((await notice(seeded.first))!.contact).toEqual(CONTACT);
