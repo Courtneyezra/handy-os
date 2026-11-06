@@ -2762,7 +2762,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     over: Partial<LeadDeskDeps> = {},
     covered = true,
   ) => {
-    const started: Array<{ jobId: string; turnId: string; sentAt: string }> = [];
+    const started: Array<{ jobId: string; versionId: string; turnId: string; sentAt: string }> = [];
     const asked: Array<{ versionId: string; covered: boolean }> = [];
     const made = leadDoor(steps, {
       onReady: async () => ({ versionId: 'draft-1', openQuestions: [], awaitingAnswers: false }),
@@ -2804,7 +2804,9 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(asked).toEqual([{ versionId: 'draft-1', covered: true }]);
     // The clocks start from the message that carried the line.
     const reply = file.turns.findLast((turn) => turn.direction === 'outbound')!;
-    expect(started).toEqual([{ jobId: 'job-1', turnId: reply.id, sentAt: expect.any(String) }]);
+    expect(started).toEqual([
+      { jobId: 'job-1', versionId: 'draft-1', turnId: reply.id, sentAt: expect.any(String) },
+    ]);
   });
 
   it('replaces the line code adds on a move to ready, and nothing else', async () => {

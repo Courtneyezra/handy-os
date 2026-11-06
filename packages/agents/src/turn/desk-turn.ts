@@ -130,7 +130,10 @@ export interface LeadDeskDeps {
    * The reply carrying the wait line for a handyman's price has gone (`turnId`): the host starts the
    * wait's clocks from it, the customer's one update and Ben's alert. Absent, nothing follows it.
    */
-  quoteWaitSent?(file: CaseFile, wait: { jobId: string; turnId: string; sentAt: string }): Promise<void>;
+  quoteWaitSent?(
+    file: CaseFile,
+    wait: { jobId: string; versionId: string; turnId: string; sentAt: string },
+  ): Promise<void>;
   /**
    * The nudge schedule (WP3: DBOS sleeps with cancellation on reply). `sent` starts the state's
    * schedule after a reply to a customer's turn; `replied` cancels the schedule a customer's new
@@ -625,7 +628,7 @@ async function leadTurn(
   const logged: LeadLogEntry[] = [];
   let uncovered = false;
   /** The wait line the draft's reply carries, when the quote does not send itself. */
-  let wait = null as QuoteWaitLine | null;
+  let wait = null as (QuoteWaitLine & { versionId: string }) | null;
   const flush = async () => {
     const entries = logged.splice(0);
     if (!entries.length) return;
@@ -743,13 +746,14 @@ async function leadTurn(
         const ports = lead.ports(file, c);
         uncovered = ports.coverage ? !(await ports.coverage()) : false;
         // The wait line is the host's to choose. Should it not be read, the reply stands as written.
-        wait = await Promise.resolve(
+        const words = await Promise.resolve(
           ports.quoteWait?.({ versionId: drafted.versionId, covered: !uncovered }) ?? null,
         ).catch((error: unknown) => {
           rethrowObsoleteWork(error);
           hooks.log(`lead agent: the quote wait line was not read (${messageOf(error)})`);
           return null;
         });
+        wait = words ? { ...words, versionId: drafted.versionId } : null;
         if (uncovered) {
           hooks.hold(
             'lead_turn_failed',
@@ -979,7 +983,12 @@ async function leadTurn(
   // nobody was promised a time for (`no_handyman`) is already Ben's, so nothing is timed.
   if (waited && waited.promise !== 'no_handyman' && hooks.jobId && lead.quoteWaitSent)
     await lead
-      .quoteWaitSent(file, { jobId: hooks.jobId, turnId: sent.turnId, sentAt: hooks.now.toISOString() })
+      .quoteWaitSent(file, {
+        jobId: hooks.jobId,
+        versionId: waited.versionId,
+        turnId: sent.turnId,
+        sentAt: hooks.now.toISOString(),
+      })
       .catch((error: unknown) => {
         rethrowObsoleteWork(error);
         hooks.log(`lead agent: the quote wait's clocks did not start (${messageOf(error)})`);

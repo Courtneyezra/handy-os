@@ -262,7 +262,12 @@ export function leadAgentFor(
       withBusiness(db, context, (scope) =>
         startQuoteWait(
           scope,
-          { jobId: wait.jobId, turnId: wait.turnId, sentAt: new Date(wait.sentAt) },
+          {
+            jobId: wait.jobId,
+            versionId: wait.versionId,
+            turnId: wait.turnId,
+            sentAt: new Date(wait.sentAt),
+          },
           now(),
         ),
       ),

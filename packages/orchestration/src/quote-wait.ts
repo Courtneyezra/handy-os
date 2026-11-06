@@ -62,7 +62,7 @@ import { caseFileOfJob, firstNameOf, openException, raiseException } from '@hand
 import { optOutsOfParty } from '@handy-os/identity';
 import { loadQuoteVersion, quoteLinksWereSent } from '@handy-os/quoting';
 import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull } from 'drizzle-orm';
 import { DEFAULT_OFFER_CLOCK } from './settings';
 
 const { assignments, exceptions, jobs, parties, quoteVersions, quotes, settings, turns } = schema;
@@ -173,11 +173,11 @@ export async function quoteWaitFor(
  */
 export async function startQuoteWait(
   scope: BusinessScope,
-  input: { jobId: string; turnId: string; sentAt: Date },
+  input: { jobId: string; versionId: string; turnId: string; sentAt: Date },
   now: Date,
 ): Promise<void> {
   const wait = await readQuoteWaitSettings(scope);
-  const payload = { jobId: input.jobId, turnId: input.turnId };
+  const payload = { jobId: input.jobId, versionId: input.versionId, turnId: input.turnId };
   await enqueueJob(
     scope,
     {
@@ -216,7 +216,7 @@ interface StandingWait {
  */
 async function standingWait(
   scope: BusinessScope,
-  input: { jobId: string; turnId: string },
+  input: { jobId: string; versionId: string; turnId: string },
 ): Promise<StandingWait | { settled: QuoteWaitSettled }> {
   const [message] = await scope.tx
     .select({ occurredAt: turns.occurredAt, conversationId: turns.conversationId })
@@ -236,6 +236,8 @@ async function standingWait(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   if (!job || job.closedAt || (ENDED_JOB_STAGES as readonly string[]).includes(job.stage))
     return { settled: 'job_closed' };
+  const waited = await loadQuoteVersion(scope, input.versionId);
+  if (!waited || waited.jobId !== input.jobId) return { settled: 'no_wait_message' };
   const versions = await scope.tx
     .select({ id: quoteVersions.id })
     .from(quoteVersions)
@@ -243,13 +245,19 @@ async function standingWait(
       quotes,
       and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
     )
-    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quotes.jobId, input.jobId),
+        eq(quoteVersions.quoteId, waited.quoteId),
+        gte(quoteVersions.versionNo, waited.versionNo),
+      ),
+    );
   if (
     (
       await quoteLinksWereSent(
         scope,
         versions.map((row) => row.id),
-        message.occurredAt,
       )
     ).size > 0
   )
@@ -303,7 +311,7 @@ class QuoteWaitSettledError extends Error {
 export async function sendQuoteWaitUpdate(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; turnId: string },
+  input: { jobId: string; versionId: string; turnId: string },
   deps: GateDeps,
 ): Promise<QuoteWaitUpdateResult> {
   const key = `quote_wait_update:${input.turnId}`;
@@ -389,7 +397,7 @@ export type QuoteWaitAlertResult =
  */
 export async function raiseQuoteWaitAlert(
   scope: BusinessScope,
-  input: { jobId: string; turnId: string },
+  input: { jobId: string; versionId: string; turnId: string },
   now: Date,
 ): Promise<QuoteWaitAlertResult> {
   await scope.tx

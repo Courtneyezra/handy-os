@@ -218,7 +218,11 @@ async function told(job: Scoped, line = QUOTE_WAIT_LINE) {
   );
   if (sent.outcome !== 'sent') throw new Error(`the wait message was ${sent.outcome}`);
   await within((scope) =>
-    startQuoteWait(scope, { jobId: job.jobId, turnId: sent.turnId, sentAt: now() }, now()),
+    startQuoteWait(
+      scope,
+      { jobId: job.jobId, versionId: job.versionId, turnId: sent.turnId, sentAt: now() },
+      now(),
+    ),
   );
   return sent.turnId;
 }
@@ -350,14 +354,24 @@ describe('the one update, 45 minutes after the wait message', () => {
     clock = MORNING.getTime();
     const job = await scoped();
     const turnId = await told(job);
-    await within((scope) => startQuoteWait(scope, { jobId: job.jobId, turnId, sentAt: now() }, now()));
+    await within((scope) =>
+      startQuoteWait(scope, { jobId: job.jobId, versionId: job.versionId, turnId, sentAt: now() }, now()),
+    );
     const jobs = await t.admin(
-      "select type, run_at from queue.jobs where business_id=$1 and payload->>'turnId'=$2 order by type",
+      "select type, run_at, payload from queue.jobs where business_id=$1 and payload->>'turnId'=$2 order by type",
       [business.businessId, turnId],
     );
     expect(jobs).toEqual([
-      { type: 'quote.wait_alert', run_at: new Date(MORNING.getTime() + 90 * MINUTE) },
-      { type: 'quote.wait_update', run_at: new Date(MORNING.getTime() + 45 * MINUTE) },
+      {
+        type: 'quote.wait_alert',
+        run_at: new Date(MORNING.getTime() + 90 * MINUTE),
+        payload: { jobId: job.jobId, versionId: job.versionId, turnId },
+      },
+      {
+        type: 'quote.wait_update',
+        run_at: new Date(MORNING.getTime() + 45 * MINUTE),
+        payload: { jobId: job.jobId, versionId: job.versionId, turnId },
+      },
     ]);
   });
 
@@ -415,7 +429,7 @@ describe('the one update, 45 minutes after the wait message', () => {
     },
   );
 
-  it('settles from transport evidence when the quote turn was prepared before the wait', async () => {
+  it('settles a quote prepared before the wait and sent afterward with a fixed clock', async () => {
     clock = MORNING.getTime();
     const job = await scoped({ assigned: true });
     await approveOrEditQuote(
@@ -430,19 +444,9 @@ describe('the one update, 45 minutes after the wait message', () => {
     pass(MINUTE);
     const turnId = await told(job);
     const preparedAt = new Date(MORNING);
-    const transport = {
-      ...providers,
-      messaging: {
-        ...providers.messaging,
-        sendWhatsApp: async (message: Parameters<typeof providers.messaging.sendWhatsApp>[0]) => {
-          preparedAt.setTime(clock + MINUTE);
-          return providers.messaging.sendWhatsApp(message);
-        },
-      },
-    };
     expect(
       await deliverApprovedQuote(t.db, business, {
-        providers: transport,
+        providers,
         publicSiteOrigin: 'https://handy.example.invalid',
         now: preparedAt,
         jobId: job.jobId,
@@ -457,12 +461,92 @@ describe('the one update, 45 minutes after the wait message', () => {
     expect(new Date(rows[0]!.occurred_at).getTime()).toBeLessThan(clock);
     pass(90 * MINUTE);
     expect(
-      await sendQuoteWaitUpdate(t.db, business, { jobId: job.jobId, turnId }, { providers, now }),
+      await sendQuoteWaitUpdate(
+        t.db,
+        business,
+        { jobId: job.jobId, versionId: job.versionId, turnId },
+        { providers, now },
+      ),
     ).toEqual({ outcome: 'skipped', reason: 'quote_sent' });
-    expect(await within((scope) => raiseQuoteWaitAlert(scope, { jobId: job.jobId, turnId }, now()))).toEqual({
+    expect(
+      await within((scope) =>
+        raiseQuoteWaitAlert(scope, { jobId: job.jobId, versionId: job.versionId, turnId }, now()),
+      ),
+    ).toEqual({
       outcome: 'skipped',
       reason: 'quote_sent',
     });
+  });
+
+  it('settles when an edited later version of the waited quote is delivered', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped({ assigned: true });
+    await told(job);
+    const edited = await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: job.versionId,
+        byPartyId: business.parties.operator,
+        edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
+      },
+      now(),
+    );
+    expect(edited.versionId).not.toBe(job.versionId);
+    expect(
+      await deliverApprovedQuote(t.db, business, {
+        providers,
+        publicSiteOrigin: 'https://handy.example.invalid',
+        now: MORNING,
+        jobId: job.jobId,
+        quoteId: job.quoteId,
+        versionId: edited.versionId,
+      }),
+    ).toBe(true);
+    const before = sentTo(job.phone);
+    pass(120 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).toEqual(before);
+    expect(await waitCard(job.jobId)).toBeNull();
+  });
+
+  it('keeps waiting for a later version when only the earlier version was delivered', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped({ assigned: true });
+    await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: job.versionId,
+        byPartyId: business.parties.contractor,
+      },
+      now(),
+    );
+    expect(
+      await deliverApprovedQuote(t.db, business, {
+        providers,
+        publicSiteOrigin: 'https://handy.example.invalid',
+        now: now(),
+        jobId: job.jobId,
+        quoteId: job.quoteId,
+        versionId: job.versionId,
+      }),
+    ).toBe(true);
+    const edited = await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: job.versionId,
+        byPartyId: business.parties.operator,
+        edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
+      },
+      now(),
+    );
+    await told({ ...job, versionId: edited.versionId });
+    pass(120 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).toContain(QUOTE_WAIT_UPDATE_LINE);
+    expect(await waitCard(job.jobId)).not.toBeNull();
   });
 
   it.each(['update', 'alert'] as const)('rechecks %s after a contending quote commits', async (kind) => {
@@ -509,8 +593,15 @@ describe('the one update, 45 minutes after the wait message', () => {
     await sending;
     const followup =
       kind === 'update'
-        ? sendQuoteWaitUpdate(t.db, business, { jobId: job.jobId, turnId }, { providers, now })
-        : within((scope) => raiseQuoteWaitAlert(scope, { jobId: job.jobId, turnId }, now()));
+        ? sendQuoteWaitUpdate(
+            t.db,
+            business,
+            { jobId: job.jobId, versionId: job.versionId, turnId },
+            { providers, now },
+          )
+        : within((scope) =>
+            raiseQuoteWaitAlert(scope, { jobId: job.jobId, versionId: job.versionId, turnId }, now()),
+          );
     try {
       await expect
         .poll(
@@ -639,7 +730,9 @@ describe("Ben's alert, 90 minutes after the wait message", () => {
     });
 
     // The same wait asked about again raises nothing new.
-    await within((scope) => startQuoteWait(scope, { jobId: job.jobId, turnId, sentAt: MORNING }, now()));
+    await within((scope) =>
+      startQuoteWait(scope, { jobId: job.jobId, versionId: job.versionId, turnId, sentAt: MORNING }, now()),
+    );
     pass(3 * 60 * MINUTE);
     await queuePass();
     const cards = (await within(listOpenExceptions)).filter((row) => row.jobId === job.jobId);

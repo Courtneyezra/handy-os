@@ -91,9 +91,9 @@ export const QUEUE_REGISTRY = {
    * if no quote has gone when this falls due, they get the one fixed update. Never after the quote,
    * a hold for Ben, an opt-out or the job closing.
    */
-  'quote.wait_update': { payload: z.strictObject({ jobId: id, turnId: id }) },
+  'quote.wait_update': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
   /** The same wait, later: with still no quote sent, Ben has a card naming the job and how long they have waited. */
-  'quote.wait_alert': { payload: z.strictObject({ jobId: id, turnId: id }) },
+  'quote.wait_alert': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
   /** Regenerate Flex suggestions after the quote's assignee changes. */
   'quote.refresh_flex': { payload: z.strictObject({ versionId: id }) },
   /** Revalidate inherited Flex days against the planner after an edit or reissue. */
