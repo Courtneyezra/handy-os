@@ -86,6 +86,14 @@ export const QUEUE_REGISTRY = {
   'call.recording.store': { payload: z.strictObject({ documentId: id }) },
   /** A scoped draft is ready: start the existing matching and offer chain. */
   'offer.start': { payload: z.strictObject({ jobId: id, versionId: id }) },
+  /**
+   * The customer was told their price is on its way from a handyman (`turnId` is that wait message):
+   * if no quote has gone when this falls due, they get the one fixed update. Never after the quote,
+   * a hold for Ben, an opt-out or the job closing.
+   */
+  'quote.wait_update': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
+  /** The same wait, later: with still no quote sent, Ben has a card naming the job and how long they have waited. */
+  'quote.wait_alert': { payload: z.strictObject({ jobId: id, versionId: id, turnId: id }) },
   /** Regenerate Flex suggestions after the quote's assignee changes. */
   'quote.refresh_flex': { payload: z.strictObject({ versionId: id }) },
   /** Revalidate inherited Flex days against the planner after an edit or reissue. */

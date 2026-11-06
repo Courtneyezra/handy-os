@@ -1,0 +1,979 @@
+/**
+ * The quote wait: what a customer is told while a handyman prices their job, the one update when
+ * the price is slow, and Ben's card when it is slower still (packages/orchestration/src/quote-wait.ts).
+ *
+ * Played as the production worker plays it: the wait message goes through the one gate as the
+ * desk's reply, its clocks go on the queue, and the queue runs what has come due. The embedded test
+ * Postgres with its two seeded businesses and the fake providers: no key is read and nothing is
+ * spent. Everyone here is invented, on Ofcom's drama numbers.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  conversationOf,
+  deliveryReported,
+  reconcilePendingSends,
+  receiveMessage,
+  sendMessage,
+  setApprovedTemplates,
+  setConversationControl,
+} from '@handy-os/comms';
+import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
+import {
+  agentActor,
+  exceptionKey,
+  partyActor,
+  PROPOSED_TEMPLATES,
+  QUOTE_WAIT_CLOSED_LINE,
+  QUOTE_WAIT_LINE,
+  QUOTE_WAIT_NO_HANDYMAN_LINE,
+  QUOTE_WAIT_UPDATE_LINE,
+  QUOTE_WAIT_UPDATE_TEMPLATE,
+  systemActor,
+} from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, type Database, type BusinessScope } from '@handy-os/db';
+import {
+  realPostgres,
+  seedTestBusinesses,
+  type SeededBusiness,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import {
+  createCaseFile,
+  listOpenExceptions,
+  openEnquiryJob,
+  openException,
+  transitionJobStage,
+} from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
+import { createFakePaymentProvider } from '@handy-os/money';
+import {
+  quoteWaitFor,
+  sendQuoteWaitUpdate,
+  raiseQuoteWaitAlert,
+  QuoteWaitSettingError,
+  readQuoteWaitSettings,
+  setQuoteWaitSetting,
+  startOfferChain,
+  startQuoteWait,
+} from '@handy-os/orchestration';
+import { createFakeNotifier } from '@handy-os/orchestration/testing';
+import { approveOrEditQuote, deliverApprovedQuote, draftQuote, loadQuoteVersion } from '@handy-os/quoting';
+import { createFakeModel } from '@handy-os/quoting/testing';
+import { queueHandlers } from './handlers';
+import { createWorker } from './queue';
+
+let t: TestDatabase;
+let business: SeededBusiness;
+let providers: FakeProviders;
+beforeAll(async () => {
+  t = await realPostgres();
+  business = (await seedTestBusinesses(t.db)).first;
+  providers = createFakeProviders();
+}, 180_000);
+afterAll(() => t.close());
+
+const by = systemActor('test');
+const MINUTE = 60_000;
+/** A Wednesday in November: UK time is UTC, and 10:00 is well inside the offer clock (08:00 to 20:00). */
+const MORNING = new Date('2026-11-04T10:00:00Z');
+let clock = MORNING.getTime();
+const now = () => new Date(clock);
+const pass = (ms: number) => void (clock += ms);
+let serial = 400;
+const mobile = () => `+447700900${serial++}`;
+const within = <T>(fn: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, business, fn);
+
+/** The queue runs whatever has come due on the clock. */
+async function queuePass() {
+  return createWorker({
+    db: t.db,
+    clock: now,
+    handlers: queueHandlers({
+      db: t.db,
+      providers,
+      comms: { providers, now },
+      payments: createFakePaymentProvider(),
+      notifier: createFakeNotifier(),
+      // The chain itself is not under test: nobody is matched, so no offer notice muddies the wire.
+      offerChain: { match: async () => [] },
+    }),
+  }).runDue();
+}
+
+const sentTo = (to: string) => providers.messaging.sent.filter((m) => m.to === to).map((m) => m.body);
+
+async function writesIn(from: string, body: string) {
+  const arrived = await receiveMessage(
+    t.db,
+    business,
+    {
+      channel: 'whatsapp',
+      from: `whatsapp:${from}`,
+      to: `whatsapp:${business.businessPhone}`,
+      body,
+      providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+    },
+    { now },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+  return arrived;
+}
+
+/**
+ * A customer whose job is scoped and drafted for a handyman to price: no SKU, so nothing sends
+ * itself. `assigned` gives the job a lead, who can then approve the draft.
+ */
+async function scoped(options: { assigned?: boolean } = {}) {
+  const phone = mobile();
+  const arrived = await writesIn(phone, 'The back door sticks, can you ease it? NG7 4DU');
+  const jobId = await within(async (scope) => {
+    const { jobId } = await openEnquiryJob(scope, { customerPartyId: arrived.partyId, by });
+    const { file } = openConversation(
+      { personId: arrived.partyId, text: 'The back door sticks' },
+      { newId: () => randomUUID() },
+    );
+    await createCaseFile(scope, {
+      file,
+      conversationId: arrived.conversationId,
+      jobId,
+      partyId: arrived.partyId,
+      by,
+    });
+    if (options.assigned) {
+      const id = randomUUID();
+      await scope.tx.insert(schema.assignments).values({
+        id,
+        businessId: scope.businessId,
+        jobId,
+        contractorPartyId: business.parties.contractor,
+        role: 'lead',
+      });
+      await appendEvent(scope, {
+        type: 'assignment.made',
+        actor: by,
+        subjectId: id,
+        payload: { jobId, contractorPartyId: business.parties.contractor, role: 'lead' },
+        idempotencyKey: `assigned:${id}`,
+        jobId,
+      });
+    }
+    return jobId;
+  });
+  const quote = await draftQuote(
+    t.db,
+    business,
+    {
+      jobId,
+      estimate: {
+        status: 'complete',
+        confidence: 'high',
+        model: 'fixture',
+        lines: [
+          {
+            lineId: 'line_1',
+            title: 'Ease the sticking back door',
+            category: 'door_fitting',
+            minutesLow: 60,
+            minutesHigh: 60,
+            minutesPoint: 60,
+            materials: [],
+            flags: [],
+            confidence: 'high',
+            reasoning: 'A door to ease',
+            timeSource: 'model',
+            unresolved: null,
+            procedure: [],
+            assumptions: [],
+            notIncluded: [],
+            modelMinutes: 60,
+            addedFromThread: false,
+          },
+        ],
+        job: { setupMinutes: 0, cleanupMinutes: 0, accessNotes: [] },
+      },
+    },
+    { llm: createFakeModel() },
+  );
+  return { ...quote, jobId, phone, partyId: arrived.partyId, turnId: arrived.turnId };
+}
+
+type Scoped = Awaited<ReturnType<typeof scoped>>;
+
+/** The desk's reply carrying the wait line goes through the gate, and its clocks start from it. */
+async function told(job: Scoped, line = QUOTE_WAIT_LINE) {
+  const sent = await sendMessage(
+    t.db,
+    business,
+    {
+      sender: 'agent.desk',
+      approver: agentActor('desk'),
+      runId: `run-${randomUUID()}`,
+      preparedThrough: job.turnId,
+      toPartyId: job.partyId,
+      channel: 'whatsapp',
+      body: `Lovely, thanks.\n\n${line}`,
+      jobId: job.jobId,
+      idempotencyKey: `${job.turnId}:lead`,
+    },
+    { providers, now },
+  );
+  if (sent.outcome !== 'sent') throw new Error(`the wait message was ${sent.outcome}`);
+  await within((scope) =>
+    startQuoteWait(
+      scope,
+      { jobId: job.jobId, versionId: job.versionId, turnId: sent.turnId, sentAt: now() },
+      now(),
+    ),
+  );
+  return sent.turnId;
+}
+
+/** The offer chain's own first step when the matcher finds nobody: the job goes to Ben. */
+const chainFindsNobody = (jobId: string) =>
+  within((scope) => startOfferChain(scope, { jobId, by }, now(), { match: async () => [] }));
+
+const waitCard = (jobId: string) => within((scope) => openException(scope, exceptionKey.quoteWait(jobId)));
+
+describe('the wait line, decided in code', () => {
+  it('promises the price within the hour when a handyman has to price it, in working hours', async () => {
+    const job = await scoped();
+    expect((await within((scope) => loadQuoteVersion(scope, job.versionId)))?.status).toBe('draft');
+    const wait = await within((scope) =>
+      quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, MORNING),
+    );
+    expect(wait).toEqual({ promise: 'within_the_hour', line: QUOTE_WAIT_LINE });
+    expect(QUOTE_WAIT_LINE).toBe("We'll have your price over within the hour.");
+  });
+
+  it('promises it within the hour for a job that already has its handyman', async () => {
+    const job = await scoped({ assigned: true });
+    const wait = await within((scope) =>
+      quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, MORNING),
+    );
+    expect(wait?.promise).toBe('within_the_hour');
+  });
+
+  it.each([
+    ['in the evening, after close', '2026-11-04T21:00:00Z', 'when_open'],
+    ['in the night', '2026-11-05T03:30:00Z', 'when_open'],
+    ['before opening', '2026-11-05T07:45:00Z', 'when_open'],
+    ['when the hour would run past close', '2026-11-04T19:01:00Z', 'when_open'],
+    ['when the hour ends at close', '2026-11-04T19:00:00Z', 'within_the_hour'],
+    ['at opening', '2026-11-05T08:00:00Z', 'within_the_hour'],
+  ] as const)('never promises the hour outside working hours: %s', async (_when, at, promise) => {
+    const job = await scoped();
+    const wait = await within((scope) =>
+      quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, new Date(at)),
+    );
+    expect(wait).toEqual({
+      promise,
+      line: promise === 'when_open' ? QUOTE_WAIT_CLOSED_LINE : QUOTE_WAIT_LINE,
+    });
+    expect(QUOTE_WAIT_CLOSED_LINE).not.toMatch(/within the hour/i);
+  });
+
+  it('promises no time when nobody can be offered the job, or it is already with Ben', async () => {
+    const job = await scoped();
+    const uncovered = await within((scope) =>
+      quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: false }, MORNING),
+    );
+    expect(uncovered).toEqual({ promise: 'no_handyman', line: QUOTE_WAIT_NO_HANDYMAN_LINE });
+    expect(QUOTE_WAIT_NO_HANDYMAN_LINE).not.toMatch(/within the hour/i);
+
+    // The chain ran and found nobody: the job is on Ben's list, whoever the matcher finds later.
+    expect(await chainFindsNobody(job.jobId)).toEqual({ outcome: 'escalated', reason: 'no_match' });
+    const withBen = await within((scope) =>
+      quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, MORNING),
+    );
+    expect(withBen).toEqual({ promise: 'no_handyman', line: QUOTE_WAIT_NO_HANDYMAN_LINE });
+  });
+
+  it('reads each line and each timing from its setting, over the default', async () => {
+    expect(await within(readQuoteWaitSettings)).toMatchObject({
+      promiseMinutes: 60,
+      updateMinutes: 45,
+      alertMinutes: 90,
+      line: QUOTE_WAIT_LINE,
+      updateLine: QUOTE_WAIT_UPDATE_LINE,
+    });
+    const ben = partyActor(business.parties.operator);
+    await expect(
+      within((scope) => setQuoteWaitSetting(scope, 'quote_wait.update_minutes', 90, ben)),
+    ).rejects.toBeInstanceOf(QuoteWaitSettingError);
+    await expect(
+      within((scope) => setQuoteWaitSetting(scope, 'quote_wait.line', 'Two\nlines', ben)),
+    ).rejects.toBeInstanceOf(QuoteWaitSettingError);
+    await expect(
+      within((scope) => setQuoteWaitSetting(scope, 'matching.offer_timeout_minutes', 10, ben)),
+    ).rejects.toBeInstanceOf(QuoteWaitSettingError);
+    try {
+      await within(async (scope) => {
+        await setQuoteWaitSetting(scope, 'quote_wait.promise_minutes', 120, ben);
+        await setQuoteWaitSetting(scope, 'quote_wait.line', "We'll have your price over in two hours.", ben);
+      });
+      const job = await scoped();
+      const at = (iso: string) =>
+        within((scope) =>
+          quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, new Date(iso)),
+        );
+      expect(await at('2026-11-04T18:00:00Z')).toEqual({
+        promise: 'within_the_hour',
+        line: "We'll have your price over in two hours.",
+      });
+      expect((await at('2026-11-04T18:30:00Z'))?.promise).toBe('when_open');
+    } finally {
+      await within(async (scope) => {
+        await setQuoteWaitSetting(scope, 'quote_wait.promise_minutes', 60, ben);
+        await setQuoteWaitSetting(scope, 'quote_wait.line', QUOTE_WAIT_LINE, ben);
+      });
+    }
+  });
+});
+
+describe('the one update, 45 minutes after the wait message', () => {
+  it('goes once when no quote has been sent, and never again', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped();
+    await told(job);
+    expect(sentTo(job.phone)).toEqual([`Lovely, thanks.\n\n${QUOTE_WAIT_LINE}`]);
+
+    pass(44 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).toHaveLength(1);
+
+    pass(MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).toEqual([`Lovely, thanks.\n\n${QUOTE_WAIT_LINE}`, QUOTE_WAIT_UPDATE_LINE]);
+    expect(QUOTE_WAIT_UPDATE_LINE).toBe("We're still working on your price. It's nearly there.");
+
+    pass(6 * 60 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone).filter((body) => body === QUOTE_WAIT_UPDATE_LINE)).toHaveLength(1);
+  });
+
+  it('is put on the clock once for a wait message, however often the turn is retried', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped();
+    const turnId = await told(job);
+    await within((scope) =>
+      startQuoteWait(scope, { jobId: job.jobId, versionId: job.versionId, turnId, sentAt: now() }, now()),
+    );
+    const jobs = await t.admin(
+      "select type, run_at, payload from queue.jobs where business_id=$1 and payload->>'turnId'=$2 order by type",
+      [business.businessId, turnId],
+    );
+    expect(jobs).toEqual([
+      {
+        type: 'quote.wait_alert',
+        run_at: new Date(MORNING.getTime() + 90 * MINUTE),
+        payload: { jobId: job.jobId, versionId: job.versionId, turnId },
+      },
+      {
+        type: 'quote.wait_update',
+        run_at: new Date(MORNING.getTime() + 45 * MINUTE),
+        payload: { jobId: job.jobId, versionId: job.versionId, turnId },
+      },
+    ]);
+  });
+
+  it('counts working time, so a wait that starts near close is followed up the next morning', async () => {
+    clock = new Date('2026-11-04T19:40:00Z').getTime();
+    const job = await scoped();
+    await told(job, QUOTE_WAIT_CLOSED_LINE);
+    // 20 working minutes that evening, then 25 from 08:00.
+    clock = new Date('2026-11-05T03:00:00Z').getTime();
+    await queuePass();
+    expect(sentTo(job.phone)).toHaveLength(1);
+    clock = new Date('2026-11-05T08:25:00Z').getTime();
+    await queuePass();
+    expect(sentTo(job.phone)).toEqual([
+      `Lovely, thanks.\n\n${QUOTE_WAIT_CLOSED_LINE}`,
+      QUOTE_WAIT_UPDATE_LINE,
+    ]);
+  });
+
+  it.each([false, true])(
+    'settles after delivery with approval before wait: %s',
+    async (approvedBeforeWait) => {
+      clock = MORNING.getTime();
+      const job = await scoped({ assigned: true });
+      if (!approvedBeforeWait) await told(job);
+      pass(20 * MINUTE);
+      await approveOrEditQuote(
+        t.db,
+        business,
+        { versionId: job.versionId, byPartyId: business.parties.contractor },
+        now(),
+      );
+      if (approvedBeforeWait) {
+        pass(MINUTE);
+        await told(job);
+        pass(MINUTE);
+      }
+      expect(
+        await deliverApprovedQuote(t.db, business, {
+          providers,
+          publicSiteOrigin: 'https://handy.example.invalid',
+          now: now(),
+          jobId: job.jobId,
+          quoteId: job.quoteId,
+          versionId: job.versionId,
+        }),
+      ).toBe(true);
+      const before = sentTo(job.phone);
+      expect(before.at(-1)).toMatch(/^Your quote is ready: /);
+
+      pass(4 * 60 * MINUTE);
+      await queuePass();
+      expect(sentTo(job.phone)).toEqual(before);
+      expect(await waitCard(job.jobId)).toBeNull();
+    },
+  );
+
+  it('settles a quote prepared before the wait and sent afterward with a fixed clock', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped({ assigned: true });
+    await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: job.versionId,
+        byPartyId: business.parties.contractor,
+      },
+      now(),
+    );
+    pass(MINUTE);
+    const turnId = await told(job);
+    const preparedAt = new Date(MORNING);
+    expect(
+      await deliverApprovedQuote(t.db, business, {
+        providers,
+        publicSiteOrigin: 'https://handy.example.invalid',
+        now: preparedAt,
+        jobId: job.jobId,
+        quoteId: job.quoteId,
+        versionId: job.versionId,
+      }),
+    ).toBe(true);
+    const rows = await t.admin<{ occurred_at: Date }>(
+      "select occurred_at from turns where job_id=$1 and direction='outbound' and id<>$2 order by occurred_at",
+      [job.jobId, turnId],
+    );
+    expect(new Date(rows[0]!.occurred_at).getTime()).toBeLessThan(clock);
+    pass(90 * MINUTE);
+    expect(
+      await sendQuoteWaitUpdate(
+        t.db,
+        business,
+        { jobId: job.jobId, versionId: job.versionId, turnId },
+        { providers, now },
+      ),
+    ).toEqual({ outcome: 'skipped', reason: 'quote_sent' });
+    expect(
+      await within((scope) =>
+        raiseQuoteWaitAlert(scope, { jobId: job.jobId, versionId: job.versionId, turnId }, now()),
+      ),
+    ).toEqual({
+      outcome: 'skipped',
+      reason: 'quote_sent',
+    });
+  });
+
+  it('settles when an edited later version of the waited quote is delivered', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped({ assigned: true });
+    await told(job);
+    const edited = await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: job.versionId,
+        byPartyId: business.parties.operator,
+        edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
+      },
+      now(),
+    );
+    expect(edited.versionId).not.toBe(job.versionId);
+    expect(
+      await deliverApprovedQuote(t.db, business, {
+        providers,
+        publicSiteOrigin: 'https://handy.example.invalid',
+        now: MORNING,
+        jobId: job.jobId,
+        quoteId: job.quoteId,
+        versionId: edited.versionId,
+      }),
+    ).toBe(true);
+    const before = sentTo(job.phone);
+    pass(120 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).toEqual(before);
+    expect(await waitCard(job.jobId)).toBeNull();
+  });
+
+  it('keeps waiting for a later version when only the earlier version was delivered', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped({ assigned: true });
+    await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: job.versionId,
+        byPartyId: business.parties.contractor,
+      },
+      now(),
+    );
+    expect(
+      await deliverApprovedQuote(t.db, business, {
+        providers,
+        publicSiteOrigin: 'https://handy.example.invalid',
+        now: now(),
+        jobId: job.jobId,
+        quoteId: job.quoteId,
+        versionId: job.versionId,
+      }),
+    ).toBe(true);
+    const edited = await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: job.versionId,
+        byPartyId: business.parties.operator,
+        edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
+      },
+      now(),
+    );
+    await told({ ...job, versionId: edited.versionId });
+    pass(120 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).toContain(QUOTE_WAIT_UPDATE_LINE);
+    expect(await waitCard(job.jobId)).not.toBeNull();
+  });
+
+  it.each([
+    ['update', 'delivered', false],
+    ['alert', 'delivered', true],
+    ['update', 'failed', true],
+    ['alert', 'failed', false],
+    ['update', 'unknown', true],
+    ['alert', 'unknown', false],
+  ] as const)('handles %s with pending then %s (later version: %s)', async (kind, status, later) => {
+    clock = MORNING.getTime();
+    const job = await scoped({ assigned: true });
+    const turnId = await told(job);
+    const approved = await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: job.versionId,
+        byPartyId: business.parties.operator,
+        ...(later ? { edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] } } : {}),
+      },
+      now(),
+    );
+    let lost = false;
+    const fault = new Proxy(t.db, {
+      get(target, key) {
+        if (key === 'transaction')
+          return (...args: Parameters<Database['transaction']>) => {
+            if (!lost && sentTo(job.phone).some((body) => body.startsWith('Your quote is ready:'))) {
+              lost = true;
+              throw new Error('synthetic quote settlement unavailable');
+            }
+            return target.transaction(...args);
+          };
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    expect(
+      await deliverApprovedQuote(fault, business, {
+        providers,
+        publicSiteOrigin: 'https://handy.example.invalid',
+        now: now(),
+        jobId: job.jobId,
+        quoteId: job.quoteId,
+        versionId: approved.versionId,
+      }),
+    ).toBe(false);
+    expect(lost).toBe(true);
+    const wire = providers.messaging.sent.find(
+      (message) => message.to === job.phone && message.body.startsWith('Your quote is ready:'),
+    )!;
+    pass((kind === 'update' ? 46 : 91) * MINUTE);
+    if (status === 'unknown') await reconcilePendingSends(t.db, business, now());
+    const [quoteTurn] = await t.admin('select status from turns where id=$1', [wire.turnId]);
+    expect(quoteTurn).toMatchObject({ status: status === 'unknown' ? 'unknown' : 'pending' });
+    const before = sentTo(job.phone);
+    const input = { jobId: job.jobId, versionId: job.versionId, turnId };
+    const work = () =>
+      t.admin<{ status: string; attempts: number; run_at: Date }>(
+        "select status, attempts, run_at from queue.jobs where business_id=$1 and type=$2 and payload->>'turnId'=$3 order by run_at",
+        [business.businessId, `quote.wait_${kind}`, turnId],
+      );
+    expect((await queuePass()).retried).toBe(0);
+    expect(sentTo(job.phone)).toEqual(before);
+    if (status === 'unknown') {
+      expect(await work()).toMatchObject([{ status: 'done', attempts: 1 }]);
+      expect(await sendQuoteWaitUpdate(t.db, business, input, { providers, now })).toEqual({
+        outcome: 'skipped',
+        reason: 'quote_unknown',
+      });
+      if (kind === 'update') {
+        expect(await waitCard(job.jobId)).toBeNull();
+        pass(46 * MINUTE);
+        await queuePass();
+      }
+      expect(await waitCard(job.jobId)).not.toBeNull();
+      expect(sentTo(job.phone)).toEqual(before);
+      return;
+    }
+    expect(await waitCard(job.jobId)).toBeNull();
+    for (let check = 0; check < 9; check++) {
+      const pending = (await work()).at(-1)!;
+      expect(pending).toMatchObject({ status: 'pending', attempts: 0 });
+      expect(new Date(pending.run_at).getTime()).toBeGreaterThan(clock);
+      pass(3 * MINUTE);
+      expect((await queuePass()).retried).toBe(0);
+    }
+    expect(sentTo(job.phone)).toEqual(before);
+    expect(await waitCard(job.jobId)).toBeNull();
+    expect(
+      await deliveryReported(
+        t.db,
+        business,
+        {
+          deliveryId: wire.id,
+          status,
+          correlation: { turnId: wire.turnId!, channel: 'whatsapp' },
+        },
+        { providers, now },
+      ),
+    ).toMatchObject({ outcome: status });
+    pass(3 * MINUTE);
+    await queuePass();
+    expect((await work()).every((row) => row.status === 'done' && row.attempts === 1)).toBe(true);
+    pass(30 * MINUTE);
+    await queuePass();
+    if (status === 'delivered') {
+      expect(await sendQuoteWaitUpdate(t.db, business, input, { providers, now })).toEqual({
+        outcome: 'skipped',
+        reason: 'quote_sent',
+      });
+      expect(await within((scope) => raiseQuoteWaitAlert(scope, input, now()))).toEqual({
+        outcome: 'skipped',
+        reason: 'quote_sent',
+      });
+      expect(sentTo(job.phone)).toEqual(before);
+      expect(await waitCard(job.jobId)).toBeNull();
+    } else {
+      expect(sentTo(job.phone).filter((body) => body === QUOTE_WAIT_UPDATE_LINE)).toHaveLength(1);
+      expect(await waitCard(job.jobId)).not.toBeNull();
+    }
+  });
+
+  it.each(['update', 'alert'] as const)('rechecks %s after a contending quote commits', async (kind) => {
+    clock = MORNING.getTime();
+    const job = await scoped({ assigned: true });
+    const turnId = await told(job);
+    await approveOrEditQuote(
+      t.db,
+      business,
+      {
+        versionId: job.versionId,
+        byPartyId: business.parties.contractor,
+      },
+      now(),
+    );
+    pass(90 * MINUTE);
+    let entered!: () => void;
+    let release!: () => void;
+    const sending = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const resume = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const transport = createFakeProviders(`quote-contention-${kind}`, async () => {
+      entered();
+      await resume;
+    });
+    const delivery = deliverApprovedQuote(t.db, business, {
+      providers: transport,
+      publicSiteOrigin: 'https://handy.example.invalid',
+      now: now(),
+      jobId: job.jobId,
+      quoteId: job.quoteId,
+      versionId: job.versionId,
+    });
+    await sending;
+    const attempt = () =>
+      kind === 'update'
+        ? sendQuoteWaitUpdate(
+            t.db,
+            business,
+            { jobId: job.jobId, versionId: job.versionId, turnId },
+            { providers, now },
+          )
+        : within((scope) =>
+            raiseQuoteWaitAlert(scope, { jobId: job.jobId, versionId: job.versionId, turnId }, now()),
+          );
+    const followup = attempt();
+    try {
+      await expect
+        .poll(
+          async () => {
+            const rows = await t.admin<{ waiting: number }>(
+              'select count(*)::integer waiting from pg_stat_activity where datname=current_database() and cardinality(pg_blocking_pids(pid))>0',
+            );
+            return rows[0]!.waiting;
+          },
+          { timeout: 10000, interval: 25 },
+        )
+        .toBeGreaterThan(0);
+    } finally {
+      release();
+    }
+    expect(await delivery).toBe(true);
+    expect(await followup).toMatchObject({
+      outcome: 'skipped',
+      reason: expect.stringMatching(/^quote_(sent|pending)$/),
+    });
+    expect(await attempt()).toEqual({ outcome: 'skipped', reason: 'quote_sent' });
+    expect(sentTo(job.phone)).not.toContain(QUOTE_WAIT_UPDATE_LINE);
+    expect(await waitCard(job.jobId)).toBeNull();
+  });
+
+  it('is not sent while the thread is held for Ben', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped();
+    await told(job);
+    await within(async (scope) =>
+      setConversationControl(scope, {
+        conversationId: (await conversationOf(scope, job.partyId))!.conversationId,
+        control: 'human',
+        by: partyActor(business.parties.operator),
+      }),
+    );
+    pass(46 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).not.toContain(QUOTE_WAIT_UPDATE_LINE);
+  });
+
+  it('is not sent to a customer who has opted out', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped();
+    await told(job);
+    pass(10 * MINUTE);
+    const stop = await writesIn(job.phone, 'STOP');
+    expect(stop.optOut).toBe('all');
+    pass(36 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).not.toContain(QUOTE_WAIT_UPDATE_LINE);
+  });
+
+  it('is not sent once the job has closed', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped();
+    await told(job);
+    await within((scope) =>
+      transitionJobStage(scope, {
+        jobId: job.jobId,
+        to: 'not_serviceable',
+        by,
+        evidence: 'test:closed',
+        at: now(),
+        columns: { closedAt: now() },
+      }),
+    );
+    pass(2 * 60 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).not.toContain(QUOTE_WAIT_UPDATE_LINE);
+    expect(await waitCard(job.jobId)).toBeNull();
+  });
+});
+
+describe('the update outside the 24-hour WhatsApp window', () => {
+  /** A wait message sent with half an hour of the customer's window left: the update falls outside it. */
+  async function toldLate() {
+    clock = MORNING.getTime() - (23 * 60 + 30) * MINUTE;
+    const job = await scoped();
+    clock = MORNING.getTime();
+    await told(job);
+    return job;
+  }
+  const TEMPLATE_WORDS =
+    "Hi there, we're still working on your price for your job. It's nearly there, and we'll send it over as soon as it's ready.";
+
+  it('never goes as free text: with the template not yet approved, nothing is sent', async () => {
+    const job = await toldLate();
+    pass(46 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone)).toHaveLength(1);
+    expect(sentTo(job.phone)).not.toContain(QUOTE_WAIT_UPDATE_LINE);
+  });
+
+  it('goes as the approved template once it is configured', async () => {
+    await within((scope) =>
+      setApprovedTemplates(
+        scope,
+        { [QUOTE_WAIT_UPDATE_TEMPLATE]: { id: `HX${'7'.repeat(32)}`, approved: true } },
+        partyActor(business.parties.operator),
+      ),
+    );
+    const job = await toldLate();
+    pass(46 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone).at(-1)).toBe(TEMPLATE_WORDS);
+    expect(sentTo(job.phone)).not.toContain(QUOTE_WAIT_UPDATE_LINE);
+    expect(PROPOSED_TEMPLATES[QUOTE_WAIT_UPDATE_TEMPLATE]).toMatchObject({ category: 'utility' });
+  });
+  it.each([false, true])(
+    'keeps the quote decision outside the transport guard (template: %s)',
+    async (template) => {
+      clock = MORNING.getTime();
+      const job = await scoped({ assigned: true });
+      const turnId = await told(job);
+      await approveOrEditQuote(
+        t.db,
+        business,
+        {
+          versionId: job.versionId,
+          byPartyId: business.parties.contractor,
+        },
+        now(),
+      );
+      if (template) pass(25 * 60 * MINUTE);
+      else pass(46 * MINUTE);
+      let checks = 0;
+      let delivered = false;
+      const result = await sendQuoteWaitUpdate(
+        t.db,
+        business,
+        {
+          jobId: job.jobId,
+          versionId: job.versionId,
+          turnId,
+        },
+        {
+          providers,
+          now,
+          assertCurrent: async () => {
+            checks++;
+            if (checks === (template ? 4 : 3)) {
+              delivered = await deliverApprovedQuote(t.db, business, {
+                providers,
+                publicSiteOrigin: 'https://handy.example.invalid',
+                now: now(),
+                jobId: job.jobId,
+                quoteId: job.quoteId,
+                versionId: job.versionId,
+              });
+            }
+          },
+        },
+      );
+      expect(delivered).toBe(true);
+      expect(result).toMatchObject({ outcome: 'sent' });
+      const updates = sentTo(job.phone).filter(
+        (body) => body === QUOTE_WAIT_UPDATE_LINE || body === TEMPLATE_WORDS,
+      );
+      expect(updates).toHaveLength(1);
+      const cards = await within((scope) => listOpenExceptions(scope));
+      expect(cards.some((card) => card.jobId === job.jobId && card.reason === 'message_unsent')).toBe(false);
+      expect(await waitCard(job.jobId)).toBeNull();
+      expect(
+        await sendQuoteWaitUpdate(
+          t.db,
+          business,
+          {
+            jobId: job.jobId,
+            versionId: job.versionId,
+            turnId,
+          },
+          { providers, now },
+        ),
+      ).toEqual({ outcome: 'skipped', reason: 'quote_sent' });
+      expect(
+        sentTo(job.phone).filter((body) => body === QUOTE_WAIT_UPDATE_LINE || body === TEMPLATE_WORDS),
+      ).toHaveLength(1);
+    },
+  );
+});
+
+describe("Ben's alert, 90 minutes after the wait message", () => {
+  it('names the job and since when the customer has waited, once', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped({ assigned: true });
+    const turnId = await told(job);
+
+    pass(89 * MINUTE);
+    await queuePass();
+    expect(await waitCard(job.jobId)).toBeNull();
+
+    pass(MINUTE);
+    await queuePass();
+    const card = await waitCard(job.jobId);
+    expect(card).toMatchObject({
+      kind: 'held',
+      reason: 'quote_wait',
+      jobId: job.jobId,
+      context: { quoteWait: { turnId, waitingSince: MORNING.toISOString() } },
+    });
+
+    // The same wait asked about again raises nothing new.
+    await within((scope) =>
+      startQuoteWait(scope, { jobId: job.jobId, versionId: job.versionId, turnId, sentAt: MORNING }, now()),
+    );
+    pass(3 * 60 * MINUTE);
+    await queuePass();
+    const cards = (await within(listOpenExceptions)).filter((row) => row.jobId === job.jobId);
+    expect(cards.map((row) => row.reason)).toEqual(['quote_wait']);
+  });
+
+  it('is cleared when the quote is sent', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped({ assigned: true });
+    await told(job);
+    pass(91 * MINUTE);
+    await queuePass();
+    expect(await waitCard(job.jobId)).not.toBeNull();
+    await approveOrEditQuote(
+      t.db,
+      business,
+      { versionId: job.versionId, byPartyId: business.parties.contractor },
+      now(),
+    );
+    await deliverApprovedQuote(t.db, business, {
+      providers,
+      publicSiteOrigin: 'https://handy.example.invalid',
+      now: now(),
+      jobId: job.jobId,
+      quoteId: job.quoteId,
+      versionId: job.versionId,
+    });
+    expect(await waitCard(job.jobId)).toBeNull();
+  });
+
+  it('raises no second card when the offer chain has already handed the job to Ben', async () => {
+    clock = MORNING.getTime();
+    const job = await scoped();
+    await told(job);
+    // The chain runs, matches nobody, and puts the job on Ben's list itself.
+    await chainFindsNobody(job.jobId);
+    const unassigned = await within((scope) => openException(scope, exceptionKey.unassigned(job.jobId)));
+    expect(unassigned?.kind).toBe('unassigned');
+
+    // The customer still gets their one update: the price is still being worked on, by Ben now.
+    pass(46 * MINUTE);
+    await queuePass();
+    expect(sentTo(job.phone).at(-1)).toBe(QUOTE_WAIT_UPDATE_LINE);
+
+    pass(45 * MINUTE);
+    await queuePass();
+    expect(await waitCard(job.jobId)).toBeNull();
+    const cards = (await within(listOpenExceptions)).filter((row) => row.jobId === job.jobId);
+    expect(cards.map((row) => row.kind)).toEqual(['unassigned']);
+  });
+});

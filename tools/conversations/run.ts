@@ -140,6 +140,7 @@ const QUOTE_CHECKS = new Set<Check['kind']>([
   'quote_assumes',
   'rate_card_priced',
   'excluded_line',
+  'wait_line',
 ]);
 
 const NOT_DROPPED = parseCheck('not_dropped');

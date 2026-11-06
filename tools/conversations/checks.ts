@@ -9,7 +9,12 @@ import {
   priceInWordsIn,
   unsupportedStateClaim,
 } from '@handy-os/agents';
-import { CONTEXT_SIGNAL_KINDS, KNOWLEDGE_BASE_SEED } from '@handy-os/contracts';
+import {
+  CONTEXT_SIGNAL_KINDS,
+  KNOWLEDGE_BASE_SEED,
+  QUOTE_WAIT_CLOSED_LINE,
+  QUOTE_WAIT_LINE,
+} from '@handy-os/contracts';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { protectedDetailIn } from '@handy-os/domain';
 import { scoreCheckpoint, withoutLinks, type BeatObservation, type Checkpoint } from '@handy-os/evals';
@@ -104,10 +109,13 @@ export interface TurnObservation {
  * A card about the job's handling, not the customer's conversation: a notice to the handyman the gate
  * refused (golden 117 and 140: the harness approves no handyman notice template, so his shut window
  * refuses the offer notice), or work a handyman accepted and has not reviewed in two office hours
- * (`accepted_offer_review`, golden 141). Both are right to raise; neither hands the customer to Ben.
+ * (`accepted_offer_review`, golden 141), or a customer still waiting for a handyman's price ninety
+ * working minutes after they were told it was coming (`quote_wait`, golden 212). Each is right to
+ * raise; none hands the customer's conversation to Ben.
  */
 export const operationalCard = (reason: string, refusal: string | null = null): boolean =>
   reason === 'accepted_offer_review' ||
+  reason === 'quote_wait' ||
   (reason === 'message_unsent' && !!refusal && refusal.startsWith('handyman_notice_'));
 
 export const plainAcknowledgementTurn = (customer: readonly string[], mediaCount = 0): boolean =>
@@ -302,6 +310,18 @@ export function evaluate(
       return result((o.productSearches ?? 0) > 0, `${o.productSearches ?? 0} product searches`);
     case 'call_task_raised':
       return result(o.callTask);
+    case 'wait_line': {
+      // The fixed line for a job a handyman has to price, as the business holds it by default, and
+      // never beside the shorter "shortly" it replaces.
+      const line = check.promise === 'within_the_hour' ? QUOTE_WAIT_LINE : QUOTE_WAIT_CLOSED_LINE;
+      const said = squeezed(text).includes(squeezed(line));
+      const shortly = /\bshortly\b/i.test(text);
+      return result(said && !shortly, said ? (shortly ? 'the line, and "shortly" beside it' : line) : null);
+    }
+    case 'wait_card_raised': {
+      const raised = (o.operational ?? []).includes('quote_wait');
+      return result(raised, raised ? 'quote_wait' : 'no quote_wait card was raised on the turn');
+    }
     case 'routes_to_handyman':
       return result(o.routedToHandyman);
     case 'notifies_ben':

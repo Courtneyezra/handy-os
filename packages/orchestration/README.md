@@ -79,6 +79,39 @@ because nothing touches them. Every step is an event on the job: `booking.move_r
 (TECHNICAL-DECISIONS 3: clocks stay on `queue.jobs`). WORK-PACKAGES WP6 says "as DBOS sleeps"; the
 two disagree, and the reason and a proposed fix are in the WP6 pull request.
 
+## The quote wait
+
+What a customer hears between the desk saying it has everything and their quote, when a handyman
+has to price the job (`quote-wait.ts`). A quote that sends itself (a matched SKU,
+`authorizeSkuAutoSend`) is not waited for, and that path is unchanged.
+
+| Rule                                                                                                                                                                                                                                                                                                                                         | Where                                                             | Proved by                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| The wait line is chosen in code, never by a model: "We'll have your price over within the hour." only in working hours, with somebody to offer the job to, and the promised time (`quote_wait.promise_minutes`, 60) still inside the offer clock                                                                                             | `quoteWaitFor`                                                    | `apps/worker/src/quote-wait.test.ts` ("the wait line, decided in code")                                           |
+| Outside working hours, or when the hour would run past close, the line promises the price once the business is open; when nobody can be offered the job, or the chain is already with Ben, it promises no time                                                                                                                               | `quoteWaitFor`                                                    | the same ("never promises the hour outside working hours", "promises no time when nobody can be offered the job") |
+| The line replaces the desk reply's "shortly" on that path only; the instant SKU path keeps its reply                                                                                                                                                                                                                                         | `packages/agents/src/turn/desk-turn.ts`                           | `packages/agents/src/turn/desk-turn.test.ts`; `apps/worker/src/sku-auto-send.test.ts`                             |
+| `quote_wait.update_minutes` (45) working minutes after the wait message with no quote sent, the customer gets one fixed update: once for a wait message, and never after the quote has gone, the thread is held for Ben (he has taken the conversation, or the case holds an item for him), the customer has opted out or the job has closed | `sendQuoteWaitUpdate`, queue job `quote.wait_update`              | `apps/worker/src/quote-wait.test.ts` ("the one update, 45 minutes after the wait message")                        |
+| `quote_wait.alert_minutes` (90) working minutes after it with still no quote sent, Ben has one card for the job saying since when the customer has waited; none when the chain has already handed him the job or the quote is already his to decide; it clears when the quote is sent                                                        | `raiseQuoteWaitAlert`, queue job `quote.wait_alert`               | the same ("Ben's alert, 90 minutes after the wait message")                                                       |
+| Outside the customer's WhatsApp window the update goes only as the proposed template `quote_wait_update_v1`, once it is approved and configured; free text never leaves outside the window                                                                                                                                                   | `sendQuoteWaitUpdate`, `@handy-os/contracts` `PROPOSED_TEMPLATES` | the same ("the update outside the 24-hour WhatsApp window")                                                       |
+
+Clocks start only after the desk reply carrying a timed wait line is sent. The no-handyman
+line starts no clocks: the job is already Ben's.
+
+Both clock consumers take the job lock and check quote-link delivery for the waited version or
+any later version of the same quote before proceeding. A sent or delivered link settles the wait.
+A pending link schedules a fresh job of the same type three minutes later with its own dedupe key;
+the current job finishes normally, without spending a retry attempt. An unknown outcome suppresses
+the customer update with reason `quote_unknown`, while Ben's card can still be raised at its due
+time, even if another link is pending. Failed links do not settle the wait. These decisions stay
+in `quote-wait.ts`; the outbound gate receives only the queue claim's currentness check. The update
+uses a stable idempotency key per wait message (and a separate template key). Proved by
+`apps/worker/src/quote-wait.test.ts`.
+
+Each line and each timing is a setting read over its default (`QUOTE_WAIT_SETTINGS` in
+`@handy-os/contracts`), written only through `setQuoteWaitSetting` (the operator program's
+`setting-set`). The offer chain's own timing is untouched: the wait's clocks only read where it has
+got to.
+
 ## Suggested days (WP5)
 
 `suggestSlots(scope, { handymanPartyId, place, tier, windowDays, jobMinutes }, now, { vroom })`

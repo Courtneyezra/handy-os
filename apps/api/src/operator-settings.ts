@@ -25,6 +25,7 @@ import {
 } from '@handy-os/compliance';
 import type { BusinessScope } from '@handy-os/db';
 import { MoneySettingError, setMoneySetting } from '@handy-os/money';
+import { QuoteWaitSettingError, setQuoteWaitSetting } from '@handy-os/orchestration';
 import { setCostAssumptions, type CostAssumptions } from '@handy-os/quoting';
 import { ZodError } from 'zod';
 import { OperatorRefusal } from './operator-refusal';
@@ -56,6 +57,14 @@ const money =
   <K extends MoneySettingKey>(key: K): SettingRule['write'] =>
   (scope, value, by) =>
     setMoneySetting(scope, key, value as MoneySettingValue<K>, by);
+
+/** A quote-wait setting: a count of working minutes, or one of the customer's fixed lines. */
+const quoteWait = (key: string, kind: 'integer' | 'text', about: string): SettingRule => ({
+  key,
+  kind,
+  about,
+  write: (scope, value, by) => setQuoteWaitSetting(scope, key, value, by),
+});
 
 export const OPERATOR_SETTINGS: readonly SettingRule[] = [
   { key: 'call.ben_e164', kind: 'text', about: "Ben's handset, E.164", write: call('benPhone') },
@@ -156,6 +165,33 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
       'who the privacy notice says to write to: { "email": "...", "postalAddress": "..." }, either one null',
     write: setPrivacyContact,
   },
+  quoteWait(
+    'quote_wait.promise_minutes',
+    'integer',
+    "the time the wait line promises a handyman's price in, in working minutes (60); change quote_wait.line with it",
+  ),
+  quoteWait(
+    'quote_wait.update_minutes',
+    'integer',
+    'working minutes after the wait message before the one update goes (45)',
+  ),
+  quoteWait(
+    'quote_wait.alert_minutes',
+    'integer',
+    'working minutes after the wait message before Ben is told the customer is still waiting (90)',
+  ),
+  quoteWait(
+    'quote_wait.line',
+    'text',
+    'the wait message when a handyman has to price the job, in working hours',
+  ),
+  quoteWait('quote_wait.update_line', 'text', 'the one update when the price has still not gone'),
+  quoteWait(
+    'quote_wait.closed_line',
+    'text',
+    'the wait message when the promised time does not fit in working hours',
+  ),
+  quoteWait('quote_wait.no_handyman_line', 'text', 'the wait message when nobody can be offered the job'),
 ];
 
 function read(kind: ValueKind, key: string, raw: string): unknown {
@@ -192,6 +228,7 @@ function refusalOf(key: string, error: unknown): unknown {
     error instanceof CallSettingError ||
     error instanceof CommsSettingError ||
     error instanceof MoneySettingError ||
+    error instanceof QuoteWaitSettingError ||
     error instanceof RetentionSettingError
   )
     return new OperatorRefusal(error.message);

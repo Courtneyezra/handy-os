@@ -26,9 +26,9 @@ import { CALL_REPLY_SYSTEM } from '../call-reply';
 import { LEAD_FLAG_FACT } from '../desk';
 import { stateConfigMap } from './config';
 import { gateBriefOf, leadCaseOf, leadThreadOf, recordLeadBrief } from './desk-case';
-import type { LeadBrief, LeadCase } from '../tools/lead/types';
-import { withoutQuotePromise, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
-import type { LeadDecision } from './loop';
+import type { LeadBrief, LeadCase, LeadPorts } from '../tools/lead/types';
+import { withoutQuotePromise, withQuoteWait, type LeadDeskDeps, type LeadGateRecord } from './desk-turn';
+import { READY_LINE, type LeadDecision } from './loop';
 import type { DraftInput } from '../quoting/intake';
 import { gate } from '@handy-os/domain';
 import { DecisionArgumentValue, GATE_TAXONOMY } from '@handy-os/contracts';
@@ -2754,6 +2754,179 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
       }
     },
   );
+
+  /** A lead door whose draft goes to a handyman, with the host's answer to what the customer is told. */
+  const waitDoor = (
+    steps: Parameters<typeof leadDoor>[0],
+    quoteWait: NonNullable<LeadPorts['quoteWait']>,
+    over: Partial<LeadDeskDeps> = {},
+    covered = true,
+  ) => {
+    const started: Array<{ jobId: string; versionId: string; turnId: string; sentAt: string }> = [];
+    const asked: Array<{ versionId: string; covered: boolean }> = [];
+    const made = leadDoor(steps, {
+      onReady: async () => ({ versionId: 'draft-1', openQuestions: [], awaitingAnswers: false }),
+      quoteWaitSent: async (_file, wait) => void started.push(wait),
+      ports: () => ({
+        knowledge: () => [],
+        coverage: async () => covered,
+        quoteWait: async (input) => {
+          asked.push(input);
+          return quoteWait(input);
+        },
+        gate: (brief, c) => {
+          const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+          return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+        },
+      }),
+      ...over,
+    });
+    return { ...made, started, asked };
+  };
+  const HOUR = "We'll have your price over within the hour.";
+
+  it('tells the customer the price comes within the hour when a handyman has to price it', async () => {
+    const { door, started, asked } = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+      ],
+      async () => ({ promise: 'within_the_hour', line: HOUR }),
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { received, file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    // The vaguer promise gives way to the fixed line; the rest of the reply stands.
+    expect(received).toEqual(['Lovely, thanks for confirming.', HOUR]);
+    expect(received.join(' ')).not.toMatch(/shortly|send the quote/);
+    expect(asked).toEqual([{ versionId: 'draft-1', covered: true }]);
+    // The clocks start from the message that carried the line.
+    const reply = file.turns.findLast((turn) => turn.direction === 'outbound')!;
+    expect(started).toEqual([
+      { jobId: 'job-1', versionId: 'draft-1', turnId: reply.id, sentAt: expect.any(String) },
+    ]);
+  });
+
+  it('replaces the line code adds on a move to ready, and nothing else', async () => {
+    const { door, started } = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, send('Lovely, thanks.')] },
+        final(),
+      ],
+      async () => ({ promise: 'within_the_hour', line: HOUR }),
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { received, file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    expect(file.stage).toBe('ready');
+    expect(received).toEqual(['Lovely, thanks.', HOUR]);
+    expect(received).not.toContain(READY_LINE);
+    expect(started).toHaveLength(1);
+  });
+
+  it('keeps the reply as it was when the quote sends itself (the instant SKU path)', async () => {
+    const { door, started, asked } = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, send('Lovely, thanks.')] },
+        final(),
+      ],
+      async () => null,
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    expect(asked).toHaveLength(1);
+    expect(received).toEqual(['Lovely, thanks.', READY_LINE]);
+    expect(READY_LINE).toBe("We'll get your price over shortly.");
+    expect(started).toEqual([]);
+  });
+
+  it('says the out-of-hours line instead of the hour, and still starts the clocks', async () => {
+    const closed = "We'll have your price over in the morning, once we're open.";
+    const { door, started } = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+      ],
+      async () => ({ promise: 'when_open', line: closed }),
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    expect(received).toEqual(['Lovely, thanks for confirming.', closed]);
+    expect(received.join(' ')).not.toMatch(/within the hour/);
+    expect(started).toHaveLength(1);
+  });
+
+  it('promises no time when nobody can be offered the job, and starts no clock: it is held for Ben', async () => {
+    const { door, started, asked } = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+      ],
+      async () => ({ promise: 'no_handyman', line: "We'll be in touch." }),
+      {},
+      false,
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { received, file } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    expect(asked).toEqual([{ versionId: 'draft-1', covered: false }]);
+    expect(received).toEqual(['Lovely, thanks for confirming.', "We'll be in touch."]);
+    expect(file.held.some((item) => item.reason.includes('nobody is eligible'))).toBe(true);
+    expect(started).toEqual([]);
+  });
+
+  it('says the line where the reply said when, keeps the rest, and never adds a bubble to a full reply', () => {
+    expect(
+      withQuoteWait(
+        "Thanks, that's everything. We'll get your price over shortly. It'll come as a link on here once it's priced up.",
+        HOUR,
+      ),
+    ).toBe(`Thanks, that's everything. ${HOUR} It'll come as a link on here once it's priced up.`);
+    expect(withQuoteWait(READY_LINE, HOUR)).toBe(HOUR);
+    // Said twice, the reply says the line once.
+    expect(withQuoteWait(`We'll send the quote over.\n\n${READY_LINE}`, HOUR)).toBe(HOUR);
+    // A reply that never said when ends on the line: a bubble of its own while there is room for one.
+    expect(withQuoteWait('Lovely, thanks.', HOUR)).toBe(`Lovely, thanks.\n\n${HOUR}`);
+    expect(withQuoteWait('One.\n\nTwo.\n\nThree.', HOUR)).toBe(`One.\n\nTwo.\n\nThree. ${HOUR}`);
+  });
+
+  it('reserves room for the wait line and starts clocks when the reply is full', async () => {
+    // Three bubbles, the last exactly full: the longer line would spill it into a fourth.
+    const last = `${'word '.repeat(24)}ends. ${READY_LINE}`;
+    expect(last).toHaveLength(160);
+    const full = ['Lovely, thanks for that.', 'That is everything we need from you.', last].join('\n\n');
+    const { door, started } = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(full)] },
+        final(),
+      ],
+      async () => ({
+        promise: 'when_open',
+        line: "We'll have your price over in the morning, once we're open.",
+      }),
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const { received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
+    expect(received.length).toBeLessThanOrEqual(3);
+    expect(received.join(' ')).toContain("We'll have your price over in the morning, once we're open.");
+    expect(received.join(' ')).not.toContain(READY_LINE);
+    expect(started).toHaveLength(1);
+  });
 
   it('sends the staged reply without its promise when the draft does not start, and holds the draft', async () => {
     const onReady = vi

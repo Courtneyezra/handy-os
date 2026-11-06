@@ -1,6 +1,7 @@
 import { queueHandlers } from './handlers';
 import { createFakeNotifier } from '@handy-os/orchestration/testing';
 import {
+  quoteWaitFor,
   respondToOffer,
   reviewAcceptedAssignment,
   reportProgress,
@@ -279,6 +280,12 @@ it('requires media about the actual scope even after the SKU earned auto', async
   await within((scope) => setSkuAutoSendPolicy(scope, policy, ben()));
   const q = await draft({ media: false });
   expect(await within((scope) => authorizeSkuAutoSend(scope, q.versionId, at))).toBe(false);
+  // A catalogue draft that did not earn the instant send waits on a handyman like any other.
+  expect(
+    await within((scope) =>
+      quoteWaitFor(scope, { jobId: q.jobId, versionId: q.versionId, covered: true }, at),
+    ),
+  ).toMatchObject({ promise: 'within_the_hour' });
   const [decision] = await within((scope) =>
     scope.tx
       .select({ payload: schema.events.payload })
@@ -470,6 +477,23 @@ it('auto-sends, accepts fixed work, books, accepts on-site extra work, and demot
   await handlers['offer.start'](work, at);
   await handlers['offer.start'](work, at);
   expect(await within((scope) => authorizeSkuAutoSend(scope, q.versionId, at))).toBe(true);
+  // The instant path is unchanged by the quote wait: the quote goes straight out, the customer is
+  // told nothing about an hour, and nothing is put on the wait's clocks.
+  expect(
+    await within((scope) =>
+      quoteWaitFor(scope, { jobId: q.jobId, versionId: q.versionId, covered: true }, at),
+    ),
+  ).toBeNull();
+  const wire = providers.messaging.sent.map((message) => message.body);
+  expect(wire).toHaveLength(1);
+  expect(wire[0]).toMatch(/^Your quote is ready: https:\/\/handy\.example\.invalid\//);
+  expect(wire[0]).not.toMatch(/within the hour/);
+  expect(
+    await db.admin(
+      "select id from queue.jobs where business_id=$1 and type like 'quote.wait_%' and payload->>'jobId'=$2",
+      [seed.first.businessId, q.jobId],
+    ),
+  ).toEqual([]);
   const v = await within((scope) => loadQuoteVersion(scope, q.versionId));
   expect(v).toMatchObject({
     status: 'approved',

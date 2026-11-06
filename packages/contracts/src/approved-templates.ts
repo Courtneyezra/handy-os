@@ -180,6 +180,9 @@ export const HANDYMAN_NOTICE_COPY = {
   variables: { '1': 'job', '2': 'job', '3': 'job', '4': 'link' },
 } as const;
 
+/** The proposed utility copy of the quote wait's one update, for a shut window (`PROPOSED_TEMPLATES`). */
+export const QUOTE_WAIT_UPDATE_TEMPLATE = 'quote_wait_update_v1';
+
 /** The proposed utility copy of a handyman's sign-in invitation (`PROPOSED_TEMPLATES`). */
 export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
 
@@ -196,6 +199,7 @@ export const HANDYMAN_INVITATION_TEMPLATE = 'handyman_invitation_v1';
  *   handyman_assigned_v1     the customer is told the first name of the handyman taking their job (ruling 276)
  *   handyman_invitation_v1   a new handyman's link to sign in to the app, sent when Ben adds him; also
  *                            the fixed copy the same invitation goes as by text
+ *   quote_wait_update_v1     the one update to a customer still waiting for a handyman's price
  *
  * Each is sent only while the customer's WhatsApp window is shut: inside it, the same meaning goes
  * as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's quick reply).
@@ -235,6 +239,16 @@ export const PROPOSED_TEMPLATES: Readonly<
     body: "Good news, {{1}}'s taking your job and will be in touch shortly.",
     category: 'utility',
     variables: { '1': 'handyman' },
+  },
+  /**
+   * The one update to a customer who was told their price was on its way and has not had it yet
+   * (`QUOTE_WAIT_UPDATE_LINE`). Inside the window the fixed line goes as free text; this is the same
+   * meaning for a window that has shut, which is rare: the wait message answers their own message.
+   */
+  [QUOTE_WAIT_UPDATE_TEMPLATE]: {
+    body: "Hi {{1}}, we're still working on your price for {{2}}. It's nearly there, and we'll send it over as soon as it's ready.",
+    category: 'utility',
+    variables: { '1': 'name', '2': 'job' },
   },
   /**
    * Ben has added a handyman: his first name and the link that signs him in to the app. The link

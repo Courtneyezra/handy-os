@@ -192,6 +192,16 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'operational',
   },
+  /**
+   * The one update to a customer who was told a handyman's price was on its way and has not had it
+   * yet: a fixed line about their own enquiry, so a service reply rather than marketing.
+   */
+  'system.quote_wait': {
+    what: "the one fixed update to a customer still waiting for a handyman's price",
+    actor: { is: 'system', name: 'quote_wait' },
+    purpose: 'service_reply',
+    kind: 'operational',
+  },
   'system.inbound_holding': {
     what: 'the one holding reply to an SMS or an email, pointing to WhatsApp, while a person takes it',
     actor: { is: 'system', name: 'inbound_holding' },

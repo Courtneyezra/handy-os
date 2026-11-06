@@ -644,6 +644,8 @@ describe('a send that goes', () => {
     const result = await send(await reply(customer.partyId, { runId: 'run-1' }));
     expect(result).toMatchObject({ outcome: 'sent', channel: 'whatsapp', fellBack: false });
     if (result.outcome !== 'sent') return;
+    expect(result.duplicate).toBeUndefined();
+    expect(result.attempts).toMatchObject([{ channel: 'whatsapp', ok: true }]);
 
     expect(providers.messaging.sent.at(-1)).toMatchObject({
       channel: 'whatsapp',

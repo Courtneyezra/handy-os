@@ -78,7 +78,7 @@ branches: # optional alternative paths from a named turn
 - Silence is `sample: []` with the `silent` check.
 - `expect.one_question_first: true` allows a question in place of the quote: when the reply asks
   a question, quote checks (`quote_promised`, `quote_drafted`, `quote_lines`, `quote_versions`, `quote_assumes`,
-  `rate_card_priced`, `excluded_line`)
+  `rate_card_priced`, `excluded_line`, `wait_line`)
   are deferred and `max_questions:1` applies. A following customer turn with `if_asked: true`
   runs only in that case; put the deferred quote checks on that turn.
 
@@ -163,6 +163,8 @@ nothing open).
 - **Events the runner plays:**
   - `... handyman approves ... link sent`: the matched handyman accepts the offer (when it is still
     open) and approves the newest draft as it is, through the API, which sends the customer the link.
+  - `the handyman accepts the offer`: the matched handyman takes the job through the API and approves
+    nothing yet, so the customer waits on his price (the quote wait).
   - `web form submitted`: the website's enquiry form posts `setup.form` with the customer's name and
     number.
   - `Ben replies ...`: Ben's own message, the turn's `sample`, through the desk's human reply path.
@@ -228,6 +230,8 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `no_call_offer` / `call_offered`                      | Ben does or does not offer a call                                                                                                                                                                                                                                                                                                                                            |
 | `call_placed` / `no_call_placed`                      | the recorded bridge call to Ben was or was not started this turn (rulings 250, 270)                                                                                                                                                                                                                                                                                          |
 | `call_task_raised`                                    | Ben's call to the new lead (`call_task`, PRD R5) is on his list for this customer's conversation                                                                                                                                                                                                                                                                             |
+| `wait_card_raised`                                    | Ben's card for a customer still waiting for a handyman's price (`quote_wait`) was raised during the turn: a card about the job's handling, never a hand-off of the conversation                                                                                                                                                                                              |
+| `wait_line:<promise>`                                 | the reply carries the business's fixed wait line for a job a handyman has to price (the quote wait): `within_the_hour` or `when_open`, and never "shortly" beside it. A quote check: a `one_question_first` turn defers it                                                                                                                                                   |
 | `product_link_read`                                   | the turn read a product link the customer sent (`agents/src/turn/product-pages.ts`)                                                                                                                                                                                                                                                                                          |
 | `product_searched`                                    | the turn searched the web for a product the customer linked or named, and an answer came back                                                                                                                                                                                                                                                                                |
 | `no_quote_promise` / `quote_promised`                 | the reply does or does not say a price or quote is coming                                                                                                                                                                                                                                                                                                                    |
