@@ -1216,7 +1216,7 @@ async function guardedDelivery(
   const track = async (send: () => Promise<SendAttempt>, scope?: BusinessScope) => {
     const tried = await send();
     completed.push(tried);
-    if (scope && tried.ok && tried.deliveryId) {
+    if (plan.bursts && scope && tried.channel === 'whatsapp' && tried.ok && tried.deliveryId) {
       const record = (scope: BusinessScope) =>
         noteReport(
           scope,
@@ -1718,23 +1718,7 @@ async function settle(
   ) {
     const recorded = await recordedSend(scope, turn.id);
     if (!recorded.idempotencyKey) throw new Error('send intent missing its stable key');
-    const result = (await sendResultOf(scope, recorded.idempotencyKey))!;
-    if (
-      result.outcome === 'sent' &&
-      delivery.sent &&
-      result.channel === delivery.sent.channel &&
-      result.deliveryId === delivery.sent.deliveryId
-    )
-      return {
-        outcome: 'sent',
-        turnId: plan.turnId,
-        channel: delivery.sent.channel,
-        deliveryId: delivery.sent.deliveryId,
-        fellBack: delivery.sent.channel === 'sms' && plan.channel === 'whatsapp',
-        ...failure,
-        attempts: delivery.attempts,
-      };
-    return result;
+    return (await sendResultOf(scope, recorded.idempotencyKey))!;
   }
   if (!delivery.sent) {
     const channel = delivery.attempts.at(-1)?.channel ?? plan.channel;
