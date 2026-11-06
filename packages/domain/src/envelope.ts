@@ -2,14 +2,15 @@
  * The handyman's envelope: what the assigned handyman may change on a quote and approve himself.
  *
  * He changes the inputs, never the price: a line's time, the materials on it, the lines themselves.
- * The engine recalculates. The result is inside the envelope when every line's time is on the step
- * grid of the estimate it is measured from, and at most the allowed number of steps either way.
+ * The engine recalculates. The result is inside the envelope when every line's time is within the
+ * allowed number of steps either way from the estimate.
  *
  * The steps are a setting. The default, standing in for the captain's replacement of the old
  * plus-or-minus 25% limit: 15 minutes under 2 hours, 30 minutes from 2 hours through 6 hours, and
  * 1 hour above that. One step either way is his; anything further is the operator's.
  *
  * A line with no estimate (free text he added, or one the estimator could not measure) is outside.
+ * So is a line he sends to the operator himself: he is not standing behind it, whatever its time.
  * This module only judges; it prices nothing and stores nothing.
  */
 
@@ -43,7 +44,8 @@ export type EnvelopeBreach =
       allowedLowMinutes: number;
       allowedHighMinutes: number;
     }
-  | { kind: 'no_ai_estimate'; lineKey: string };
+  | { kind: 'no_ai_estimate'; lineKey: string }
+  | { kind: 'sent_to_operator'; lineKey: string };
 
 export interface EnvelopeLine {
   /** The line's stable key across versions. */
@@ -52,6 +54,8 @@ export interface EnvelopeLine {
   aiMinutes: number | null;
   /** The time the line carries now. */
   minutes: number;
+  /** He sent this line to the operator rather than approve it himself. */
+  sentToOperator?: boolean;
 }
 
 export interface EnvelopeInput {
@@ -94,8 +98,8 @@ export function stepMinutesFor(aiMinutes: number, steps: readonly TimeStepBand[]
 }
 
 /**
- * The times a line may stand at: the estimate plus or minus whole steps, up to `maxSteps`, and
- * never below one minute. A time between the ends that is not on a step is not in this list.
+ * Reference points defining the envelope endpoints: the estimate plus or minus whole steps, up
+ * to `maxSteps`, never below one minute. Intermediate times are allowed but omitted from this list.
  */
 export function allowedMinutes(aiMinutes: number, stepMinutes: number, maxSteps: number): number[] {
   if (!Number.isInteger(maxSteps) || maxSteps < 0) throw new RangeError('the step cap is a whole number');
@@ -113,13 +117,17 @@ export function allowedMinutes(aiMinutes: number, stepMinutes: number, maxSteps:
 export function checkEnvelope(input: EnvelopeInput): EnvelopeResult {
   const breaches: EnvelopeBreach[] = [];
   for (const line of input.lines) {
+    if (line.sentToOperator) breaches.push({ kind: 'sent_to_operator', lineKey: line.lineKey });
     if (line.aiMinutes == null) {
       breaches.push({ kind: 'no_ai_estimate', lineKey: line.lineKey });
       continue;
     }
     const stepMinutes = stepMinutesFor(line.aiMinutes, input.timeSteps);
     const allowed = allowedMinutes(line.aiMinutes, stepMinutes, input.maxSteps);
-    if (!allowed.includes(line.minutes)) {
+    if (
+      line.minutes < (allowed[0] ?? line.aiMinutes) ||
+      line.minutes > (allowed[allowed.length - 1] ?? line.aiMinutes)
+    ) {
       breaches.push({
         kind: 'time_outside_steps',
         lineKey: line.lineKey,

@@ -16,7 +16,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { vatWithin } from '@handy-os/domain';
 import { and, asc, eq, gt, inArray, isNotNull, lte, ne, or } from 'drizzle-orm';
 import { loadWelcomeGiftConfig } from './quote-agent-settings';
-import type { QuoteVersionView } from './quotes';
+import type { QuoteLineView } from './quotes';
 import { isServiceOptionLine } from './service-options';
 
 const { contractorProfiles, checkouts, jobs, parties, payments, skus } = schema;
@@ -44,9 +44,11 @@ export class WelcomeGiftUnavailableError extends Error {
   }
 }
 
+type GiftVersion = { lines: ReadonlyArray<Pick<QuoteLineView, 'category' | 'priceBasis' | 'linePence'>> };
+
 interface GiftCustomer {
   /** The quote whose categories are excluded when the business enables that rule. */
-  version: QuoteVersionView;
+  version: GiftVersion;
   jobId: string;
   customerPartyId: string;
   handymanPartyId: string | null;
@@ -112,7 +114,7 @@ export async function hadWelcomeOrPaidJob(
 /** Eligible services within the assigned handyman's skills, subject to the configured category exclusion. */
 export async function welcomeGiftPool(
   scope: BusinessScope,
-  version: QuoteVersionView,
+  version: GiftVersion,
   maxMinutes: number,
   handymanPartyId: string | null,
   excludeQuotedCategories: boolean,
@@ -196,7 +198,13 @@ export async function welcomeGiftOffer(
  */
 export async function grantWelcomeGift(
   scope: BusinessScope,
-  input: GiftCustomer & { giftId: string; acceptedLineKeys: readonly string[] },
+  input: Omit<GiftCustomer, 'version'> & {
+    version: {
+      lines: ReadonlyArray<Pick<QuoteLineView, 'lineKey' | 'vatRateBps'> & GiftVersion['lines'][number]>;
+    };
+    giftId: string;
+    acceptedLineKeys: readonly string[];
+  },
 ): Promise<WelcomeGiftGrant> {
   const offer = await welcomeGiftOffer(scope, input);
   const option = offer?.options.find((o) => o.id === input.giftId);

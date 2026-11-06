@@ -199,11 +199,19 @@ version without one. Proved by `price-writer.test.ts` ("the handyman changes tim
 only") and the V1 journey `handyman-edits-times-and-materials-only`.
 
 The engine recalculates. The result is **inside the envelope**, and approved in his name, when every
-line's time is on the step grid of the estimate it is measured from, and at most `handymanMaxSteps`
+line's time is within `handymanMaxSteps`
 steps either way (the default is one). The step table is `timeSteps`: 15 minutes under 2 hours, 30
 minutes from 2 hours through 6 hours, and 1 hour above that. A line the estimator could not measure
 has no estimate and is outside. One step is his even when it moves a short line by more than the
-old 25% band. A time that is not on a step is outside.
+old 25% band. Times between the allowed endpoints are inside.
+
+He may also send a line to the operator instead of standing behind it (`sentToOperator`, the quote
+check's **Send to Ben**). Any such line puts the result outside, whatever its time, with the breach
+`sent_to_operator`; from the operator the list is ignored. A key that is not a line of the quote is
+refused. The operator's card (`outside_guardrails`) carries every line that left the envelope
+(`lineKeys`), so it names the line stepped too far and the line sent over alike. Proved by
+`price-writer.test.ts` ("holds a quote for the operator when the handyman sends a line over") and
+`routes.test.ts`.
 
 The operator's edit (`approveOrEditQuote` by Ben) may also add a piece of work or a service from the
 catalogue, remove a line, and reword assumptions and what is not included; what the operator approves

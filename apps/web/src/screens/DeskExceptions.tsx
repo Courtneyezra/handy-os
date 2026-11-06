@@ -116,9 +116,36 @@ function contextOf(item: ExceptionItem, now: Date): Context {
           };
     case 'outside_guardrails': {
       const options = guardrailChoices(item).map((choice) => choice.label);
+      // The lines that left his envelope, named so Ben knows which to look at.
+      const marked = item.lines?.length ? (
+        <ul className="hs-marked-lines" aria-label="Lines for you">
+          {item.lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      ) : null;
+      if (item.reason === 'sent_to_operator')
+        return {
+          happened: (
+            <>
+              <p>
+                {item.handymanName} sent {item.lines?.length === 1 ? 'a line' : 'lines'} of this quote to you
+                instead of approving {item.lines?.length === 1 ? 'it' : 'them'} himself.
+              </p>
+              {marked}
+            </>
+          ),
+          stopped: 'The quote waits for you to finish and send it. The customer does not have it.',
+          options,
+        };
       if (item.reason === 'no_ai_estimate')
         return {
-          happened: <p>{item.handymanName} added work the estimate has no time for.</p>,
+          happened: (
+            <>
+              <p>{item.handymanName} added work the estimate has no time for.</p>
+              {marked}
+            </>
+          ),
           stopped: 'There is no estimate to measure it against, so it is yours to approve.',
           options,
         };
@@ -128,11 +155,14 @@ function contextOf(item: ExceptionItem, now: Date): Context {
         : null;
       return {
         happened: (
-          <p>
-            {item.handymanName} asked for {minutesLabel(item.proposedMinutes)} for one of the jobs; its
-            estimate was {minutesLabel(item.estimatedMinutes)}
-            {percent !== null && ` (${percent}% ${change >= 0 ? 'more' : 'less'})`}.
-          </p>
+          <>
+            <p>
+              {item.handymanName} asked for {minutesLabel(item.proposedMinutes)} for one of the jobs; its
+              estimate was {minutesLabel(item.estimatedMinutes)}
+              {percent !== null && ` (${percent}% ${change >= 0 ? 'more' : 'less'})`}.
+            </p>
+            {marked}
+          </>
         ),
         stopped: `He may move that time by ${item.maxSteps === 1 ? 'one step' : `${item.maxSteps} steps`} of ${item.stepMinutes} min himself. Beyond that it is yours to approve.`,
         options,
@@ -874,7 +904,9 @@ function guardrailChoices(item: Extract<ExceptionItem, { kind: 'outside_guardrai
   const [approve, keep] =
     item.reason === 'time_outside_steps'
       ? ["Approve the handyman's time", 'Keep the estimate']
-      : ["Approve the handyman's change", 'Keep the quote as it was'];
+      : item.reason === 'sent_to_operator'
+        ? ['Approve and send the quote', 'Hand it back to the handyman']
+        : ["Approve the handyman's change", 'Keep the quote as it was'];
   return [
     { label: approve, key: 'resolveException', body: { resolution: 'approved' } },
     { label: keep, key: 'resolveException', body: { resolution: 'declined' } },

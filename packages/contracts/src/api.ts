@@ -426,6 +426,13 @@ export const AssignedJobCard = JobCard.extend({
   /** Why this quote is with Handy rather than the customer. */
   quoteAttention: z.enum(['held', 'approved_not_sent']).optional(),
   customerName: z.string(),
+  /**
+   * On a job whose draft quote waits for him: how many lines it has and what it would pay him.
+   * His pay is the only money here.
+   */
+  quoteDraft: z
+    .object({ lineCount: z.number().int().nonnegative(), payPence: z.number().int().nonnegative() })
+    .optional(),
   assignedAt: at,
   pay: JobPayView.optional(),
   /** First day of the confirmed booking, used to order Work cards. */
@@ -630,7 +637,7 @@ export type UnassignedException = z.infer<typeof UnassignedException>;
 export const OutsideGuardrailsException = z.object({
   ...exception,
   kind: z.literal('outside_guardrails'),
-  /** Why it is outside: a time off the step grid, or a line nothing estimated. */
+  /** Why it is outside: a time beyond the allowed range, a line nothing estimated, or a line he sent to Ben. */
   reason: z.enum(ENVELOPE_BREACH_KINDS),
   handymanName: z.string(),
   /**
@@ -639,9 +646,14 @@ export const OutsideGuardrailsException = z.object({
    */
   estimatedMinutes: minutes,
   proposedMinutes: minutes,
-  /** The step that line moves by, and how many of them he may take himself. */
+  /** The server step size and count defining the allowed time range around the estimate. */
   stepMinutes: z.number().int().positive(),
   maxSteps: z.number().int().nonnegative(),
+  /**
+   * The lines that left his envelope, as the held quote words them: the ones Ben is to look at.
+   * Absent on a card raised before lines were kept.
+   */
+  lines: z.array(z.string()).optional(),
 });
 export type OutsideGuardrailsException = z.infer<typeof OutsideGuardrailsException>;
 
@@ -2198,6 +2210,8 @@ export const HandymanConversation = z.object({
   photoUrl: z.string().nullable(),
   lastMessage: ThreadMessage,
   needsReply: z.boolean(),
+  /** A draft quote for this customer waits for him to check. */
+  quoteToCheck: z.boolean().optional(),
 });
 export type HandymanConversation = z.infer<typeof HandymanConversation>;
 
@@ -2355,7 +2369,7 @@ export const HandymanMaterial = z.object({
 });
 export type HandymanMaterial = z.infer<typeof HandymanMaterial>;
 
-/** One line, with the step he may move its time by. No price. */
+/** One line, with its server-defined time envelope. No price. */
 export const HandymanQuoteLine = z.object({
   lineKey: z.string(),
   description: z.string(),
@@ -2364,7 +2378,7 @@ export const HandymanQuoteLine = z.object({
   notIncluded: z.array(z.string()).optional(),
   minutes: minutes,
   aiMinutes: minutes.nullable(),
-  /** Null when the line has no estimate to step from. */
+  /** Server step defining the envelope width, not the UI tap size. Null without an estimate. */
   stepMinutes: z.number().int().positive().nullable(),
   allowedLowMinutes: minutes.nullable(),
   allowedHighMinutes: minutes.nullable(),
@@ -2393,6 +2407,19 @@ export const HandymanQuoteView = z.object({
   pendingDecision: z.boolean(),
   /** What he is paid for this version. Not the customer's price. */
   payPence: z.number().int().nonnegative(),
+  /**
+   * How this version is set out for the customer, from the directives kept with it when it was
+   * drafted: how much detail, and what it leads with. Standard where none were kept. It is how the
+   * quote reads, never why: no picture fact, evidence or customer wording is here, and no price.
+   * Absent from a view served before it was carried.
+   */
+  customerVersion: QuotePagePresentation.pick({ detail: true, leadWith: true }).optional(),
+  /**
+   * Whether the welcome gift is on offer to this customer with this quote: one small job done free
+   * on the same visit, which the business pays him for. Never what it is worth to the customer.
+   * Absent from a view served before it was carried.
+   */
+  welcomeGift: z.boolean().optional(),
   /**
    * True when the customer has sent no photo or video of the job: he is quoting from the
    * description, so he confirms every assumption before it goes and may ask for photos. Absent from
@@ -2550,6 +2577,11 @@ export const ManualQuoteStartView = z.object({
 export const HandymanQuoteDecisionRequest = z.strictObject({
   versionId: id,
   lines: QuoteEditRequest.shape.lines.optional(),
+  /**
+   * The lines he sends to Ben instead of approving them himself, by key. Any one of them holds the
+   * quote for Ben, who finishes and sends it: nothing goes to the customer until he has.
+   */
+  sendToBen: z.array(z.string().trim().min(1).max(80)).min(1).max(100).optional(),
 });
 export type HandymanQuoteDecisionRequest = z.infer<typeof HandymanQuoteDecisionRequest>;
 
@@ -2580,9 +2612,11 @@ export const HandymanQuoteVisitResult = z.object({ status: z.literal('with_ben')
 
 /**
  * What his edit would pay him, priced by the same engine as the decision and written nowhere.
- * `needsBen` is whether deciding it now would be held for Ben. Never the customer's price.
+ * `needsBen` is whether deciding it now would be held for Ben; `welcomeGift` says whether the
+ * edited quote would offer a gift. Never the customer's price or gift options.
  */
 export const HandymanQuotePreview = z.object({
+  welcomeGift: z.boolean(),
   payPence: z.number().int().nonnegative(),
   needsBen: z.boolean(),
 });

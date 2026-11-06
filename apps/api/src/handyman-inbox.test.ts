@@ -167,6 +167,8 @@ describe('the handyman inbox', () => {
     const view = API_ROUTES.handymanInbox.response.parse(await response.json());
     expect(view.conversations.map((row) => row.jobId)).toEqual([seeded.first.jobId]);
     expect(view.conversations[0]).toMatchObject({ customerName: 'Test Customer', photoUrl: null });
+    // The seeded job's quote is a draft waiting for him: her card carries the way into the check.
+    expect(view.conversations[0]!.quoteToCheck).toBe(true);
     const json = JSON.stringify(view);
     for (const hidden of [
       seeded.first.customerPhone,

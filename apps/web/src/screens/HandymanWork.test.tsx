@@ -145,7 +145,6 @@ describe('the handyman’s work', () => {
   });
 
   it.each([
-    ['toApprove', 'Quotes to check'],
     ['quoted', 'With the customer'],
     ['booked', 'Booked'],
     ['verifying', 'Done · being paid'],
@@ -302,8 +301,25 @@ describe('the handyman’s work', () => {
     const toCheck = within(section('Quotes to check')).getByRole('listitem');
     expect(toCheck).toHaveTextContent('Fix the dripping kitchen tap');
     expect(toCheck).toHaveTextContent('Ready for your check');
+    expect(within(toCheck).getByRole('link')).toHaveTextContent(/Your quote to .+ is drafted/);
     expect(within(section('Booked')).getByRole('listitem')).toHaveTextContent('Fit a new kitchen worktop');
     expect(screen.queryByRole('region', { name: 'With the customer' })).not.toBeInTheDocument();
+  });
+
+  it('shows a drafted quote as a card: who it is for, the jobs, the area and what he would earn', async () => {
+    const drafted = assigned(2, {
+      title: 'Extractor fan, wardrobe door, smoke alarms',
+      customerName: 'Sam Sample',
+      area: 'Sherwood NG5',
+      quoteDraft: { lineCount: 3, payPence: 10800 },
+    });
+    renderApp({ answers: { ...ME, ...work({ toApprove: [drafted] }) } });
+    const card = await screen.findByRole('link', { name: /Your quote to Sam Sample is drafted/ });
+    expect(card).toHaveAttribute('href', `/jobs/${drafted.jobId}`);
+    expect(card).toHaveTextContent("3 jobs · Sherwood NG5 · you'd earn £108.00");
+    // His pay is the only money on it.
+    expect(card.textContent?.match(/£/g)).toHaveLength(2);
+    expect(card).not.toHaveTextContent(/deposit|VAT|total/i);
   });
 
   it('says so when there is nothing at all, and offers his day', async () => {

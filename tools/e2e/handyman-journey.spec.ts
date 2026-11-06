@@ -90,7 +90,7 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
     await page.getByRole('button', { name: `Looks right: ${line}` }).tap();
   const confirm = page.getByRole('region', { name: 'Assumptions to confirm' });
   for (const box of await confirm.getByRole('checkbox').all()) await box.check();
-  await page.getByRole('button', { name: 'Send quote', exact: true }).tap();
+  await page.getByRole('button', { name: /^Send as / }).tap();
   await expect(page.getByText('Approved. The customer has the link.')).toBeVisible();
   await expect(page).toHaveURL('/work');
   await shot(page, info, 'journey-05-quote-sent');

@@ -377,7 +377,7 @@ describe('the job page, with an open offer', () => {
     expect(within(accepted).queryByRole('button')).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: /^Looks right:/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Send quote' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send as Test' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Accept job' })).not.toBeInTheDocument();
     expect(path()).toBe(at);
     const posted = calls.find((call) => call.method === 'POST');
@@ -621,7 +621,7 @@ describe('the job page, once the job is his', () => {
       },
     });
     expect(await screen.findByRole('region', { name: 'The visit' })).toHaveTextContent('3 Example Road');
-    expect(screen.queryByRole('button', { name: 'Send quote' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Send as / })).not.toBeInTheDocument();
   });
 
   it('leaves the desk on the sheet, and does not ask for the handyman’s work', async () => {

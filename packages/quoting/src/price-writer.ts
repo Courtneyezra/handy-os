@@ -1,3 +1,4 @@
+import { welcomeGiftOffer } from './welcome-gift';
 import { assessSkuAutoSend, reviewSkuDraft } from './sku-auto-send';
 import { assertCommercialSelection, monitorCommercialPricing } from './commercial-policy';
 /**
@@ -2413,6 +2414,12 @@ export interface ApproveOrEditInput {
   /** The changes to the inputs (`QuoteEdit`), as received. Absent or empty approves the version as it stands. */
   edit?: unknown;
   /**
+   * Lines the handyman sends to the operator instead of standing behind them himself, by key. Any
+   * one of them puts the result outside his envelope, so it is held and the operator decides it,
+   * however small the change. Ignored from the operator, whose approval is the decision.
+   */
+  sentToOperator?: readonly string[];
+  /**
    * `extra_work`: a line found on site. Inside his time steps it is offered for the customer to
    * accept, and the quote that stands is not replaced. Outside those steps it is held for the
    * operator, and the customer is not asked. Absent, an edit approves or holds as before.
@@ -2934,6 +2941,9 @@ async function priceEdit(
         checkedEconomics.outcomes.find((basis) => !basis.passed)!,
       ),
     );
+  const sent = new Set(editor === 'handyman' ? (input.sentToOperator ?? []) : []);
+  const unknown = [...sent].filter((key) => !plan.lines.some((l) => l.facts.lineKey === key));
+  if (unknown.length) throw new QuoteEditRejectedError(['A line sent to Ben is not on this quote.']);
   const envelope = checkEnvelope({
     timeSteps: settings.timeSteps,
     maxSteps: settings.handymanMaxSteps,
@@ -2941,6 +2951,7 @@ async function priceEdit(
       lineKey: l.facts.lineKey,
       aiMinutes: l.facts.aiMinutes,
       minutes: l.facts.minutes,
+      ...(sent.has(l.facts.lineKey) ? { sentToOperator: true } : {}),
     })),
   });
   return {
@@ -2975,6 +2986,7 @@ function decisionOf(input: ApproveOrEditInput, editor: Editor, envelope: Envelop
 }
 
 export interface QuoteEditPreview {
+  welcomeGift: boolean;
   /** What deciding this edit now would do. `held` waits for the operator. */
   status: 'approved' | 'held' | 'offered';
   /** The handyman's pay for the result. Never the customer's price. */
@@ -3002,6 +3014,26 @@ export async function previewQuoteEdit(
       (record.economics as { grandfathered?: boolean } | null)?.grandfathered === true
         ? proposedStatus
         : 'held';
+    const [job] = await scope.tx
+      .select({ customerPartyId: jobs.customerPartyId })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, base.jobId)));
+    const giftLines =
+      !plan.changed && approves
+        ? base.lines
+        : totals.lineItems.map((line) => ({
+            category: line.category,
+            priceBasis: line.priceBasis,
+            linePence: line.guardedPricePence + line.materialsWithMarginPence + line.adjustmentPence,
+          }));
+    const welcomeGift =
+      job != null &&
+      (await welcomeGiftOffer(scope, {
+        version: { lines: giftLines },
+        jobId: base.jobId,
+        customerPartyId: job.customerPartyId,
+        handymanPartyId: await liveLeadPartyId(scope, base.jobId),
+      })) !== null;
     // At Handy's price card he is paid at his own card on the time kept (C5a).
     const payCard = record.factorBasis ? payRateCardOf(record) : null;
     if (payCard) {
@@ -3011,6 +3043,7 @@ export async function previewQuoteEdit(
       );
       return {
         status: written,
+        welcomeGift,
         payPence: payAtRateCard(
           kept.map((line) => ({
             minutes: line.facts.minutes,
@@ -3027,6 +3060,7 @@ export async function previewQuoteEdit(
     if (!plan.changed && approves)
       return {
         status: written,
+        welcomeGift,
         payPence: handymanPayOf(
           base.lines.filter((line) => line.status !== 'declined'),
           share,
@@ -3045,7 +3079,7 @@ export async function previewQuoteEdit(
         })),
       share,
     );
-    return { status: written, payPence };
+    return { status: written, welcomeGift, payPence };
   });
 }
 
@@ -3257,13 +3291,20 @@ async function approveOrEditInScope(
         jobId: base.jobId,
         versionId,
         handymanPartyId: input.byPartyId,
-        estimatedMinutes: timed ? breach.aiMinutes : 0,
+        // A line he sent over keeps its own estimate on the card; a line nothing estimated has none.
+        estimatedMinutes: timed
+          ? breach.aiMinutes
+          : breach.kind === 'sent_to_operator'
+            ? (line?.facts.aiMinutes ?? 0)
+            : 0,
         proposedMinutes: timed ? breach.minutes : (line?.facts.minutes ?? 0),
         stepMinutes: timed
           ? breach.stepMinutes
           : stepMinutesFor(line?.facts.minutes ?? 0, settings.timeSteps),
         maxSteps: settings.handymanMaxSteps,
         reason: breach.kind,
+        // Every line that left his envelope, so the card names what the operator is to look at.
+        lineKeys: [...new Set(envelope.breaches.map((item) => item.lineKey))],
         by,
       });
     }

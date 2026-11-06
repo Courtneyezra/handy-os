@@ -539,6 +539,92 @@ describe('the handyman approves or edits', () => {
     ]);
   });
 
+  it('holds a quote for the operator when the handyman sends a line over, and the card names the line', async () => {
+    const { jobId, versionId } = await draftedJob();
+    const draft = await version(seeded.first, versionId);
+    // A line that is not on the quote cannot be sent over: nothing is written.
+    await expect(
+      approveOrEditQuote(t.db, seeded.first, {
+        versionId,
+        byPartyId: handyman(),
+        sentToOperator: ['line_9'],
+      }),
+    ).rejects.toThrow(QuoteEditRejectedError);
+    expect((await jobQuote(seeded.first, jobId))?.held).toBeNull();
+
+    // He changes nothing and sends one line to Ben: the whole quote waits, unsent.
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      sentToOperator: ['line_2'],
+    });
+    expect(decision.status).toBe('held');
+    expect(decision.envelope).toEqual({
+      check: 'outside',
+      breaches: [{ kind: 'sent_to_operator', lineKey: 'line_2' }],
+    });
+    const held = await version(seeded.first, decision.versionId);
+    expect(held).toMatchObject({ status: 'held', approvedBy: null, envelopeCheck: 'outside' });
+    expect(held.lines.map((line) => [line.lineKey, line.minutes])).toEqual(
+      draft.lines.map((line) => [line.lineKey, line.minutes]),
+    );
+    const quote = await jobQuote(seeded.first, jobId);
+    expect(quote?.current).toMatchObject({ id: versionId, status: 'draft' });
+    expect(quote?.held?.id).toBe(decision.versionId);
+    const other = draft.lines.find((line) => line.lineKey === 'line_2')!;
+    const raised = await withBusiness(t.db, seeded.first, (scope) =>
+      openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
+    );
+    expect(raised).toMatchObject({
+      kind: 'outside_guardrails',
+      reason: 'sent_to_operator',
+      jobId,
+      assignee: 'desk',
+      context: {
+        estimatedMinutes: other.aiMinutes,
+        proposedMinutes: other.minutes,
+        maxSteps: 1,
+        lineKeys: ['line_2'],
+      },
+    });
+  });
+
+  it('names every line that left his envelope on the card: the one stepped too far and the one sent over', async () => {
+    const { versionId } = await draftedJob();
+    const decision = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
+      sentToOperator: ['line_2'],
+    });
+    expect(decision.status).toBe('held');
+    const raised = await withBusiness(t.db, seeded.first, (scope) =>
+      openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
+    );
+    // The time is the card's headline; both lines are marked for Ben.
+    expect(raised).toMatchObject({
+      reason: 'time_outside_steps',
+      context: { estimatedMinutes: 60, proposedMinutes: 90, stepMinutes: 15, lineKeys: ['line_1', 'line_2'] },
+    });
+  });
+
+  it('one step either way is his: the edit is approved in his name and nothing is raised', async () => {
+    for (const minutes of [45, 75]) {
+      const { versionId } = await draftedJob();
+      const decision = await approveOrEditQuote(t.db, seeded.first, {
+        versionId,
+        byPartyId: handyman(),
+        edit: { lines: [{ lineKey: 'line_1', minutes }] },
+      });
+      expect(decision).toMatchObject({ status: 'approved', envelope: { check: 'inside', breaches: [] } });
+      expect(
+        await withBusiness(t.db, seeded.first, (scope) =>
+          openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
+        ),
+      ).toBeNull();
+    }
+  });
+
   it('puts on the card the job whose time is outside its steps, not the times of the whole quote', async () => {
     const { versionId } = await draftedJob();
     const draft = await version(seeded.first, versionId);
@@ -933,7 +1019,7 @@ describe('a preview of his edit', () => {
       edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
     });
     expect(await written()).toEqual(before);
-    expect(asIs).toEqual({ status: 'approved', payPence: await payOfVersion(versionId) });
+    expect(asIs).toEqual({ status: 'approved', payPence: await payOfVersion(versionId), welcomeGift: false });
     expect(oneStep.status).toBe('approved');
     expect(oneStep.payPence).toBeGreaterThan(asIs.payPence);
     expect(twoSteps.status).toBe('held');

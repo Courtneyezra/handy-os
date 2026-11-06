@@ -17,6 +17,39 @@ import { secondsLeft } from './JobOffer';
 import { QuoteWorkNotice } from './QuoteSent';
 
 export const jobHref = (jobId: string): string => `/jobs/${jobId}`;
+
+/**
+ * A quote drafted for him to check, as his home shows it and as the customer's card in Messages
+ * opens it: who it is for, how many jobs, where, and what he would earn. Never the customer's price.
+ */
+export function DraftedQuoteCard({ job }: { job: AssignedJobCard }) {
+  const draft = job.quoteDraft;
+  const about = [
+    job.title,
+    draft && draft.lineCount > 1 ? plural(draft.lineCount, 'job') : null,
+    job.area,
+    draft ? `you'd earn ${formatPence(draft.payPence)}` : 'Ready for your check',
+  ].filter(Boolean);
+  return (
+    <Link href={jobHref(job.jobId)} className="hq-drafted">
+      {job.thumbnailUrl ? (
+        <img className="hq-drafted-badge" src={job.thumbnailUrl} alt="" />
+      ) : (
+        <span className="hq-drafted-badge" aria-hidden="true">
+          £
+        </span>
+      )}
+      <span className="hq-drafted-main">
+        <b>Your quote to {job.customerName} is drafted</b>
+        <small>{about.join(' · ')}</small>
+      </span>
+      <OutlineIcon>
+        <path d="M9 6l6 6-6 6" />
+      </OutlineIcon>
+    </Link>
+  );
+}
+
 const todayUK = (): string => ukDayOf(new Date());
 
 /** The clock as words: "24 min left", or that it waits for the morning. No ring, no movement. */
@@ -170,9 +203,15 @@ function AssignedList({
     <WorkGroup title={title} count={jobs.length} hot={title === 'Quotes to check'}>
       {jobs.length ? (
         <ul className="hs-stack">
-          {jobs.map((job) => (
-            <AssignedRow key={job.jobId} job={job} state={state} />
-          ))}
+          {jobs.map((job) =>
+            state === 'check' ? (
+              <li key={job.jobId}>
+                <DraftedQuoteCard job={job} />
+              </li>
+            ) : (
+              <AssignedRow key={job.jobId} job={job} state={state} />
+            ),
+          )}
         </ul>
       ) : (
         <Muted>{none}</Muted>

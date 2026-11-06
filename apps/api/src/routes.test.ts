@@ -2345,6 +2345,97 @@ describe('the handyman’s quote', () => {
     );
   });
 
+  it('says how the quote is set out for the customer and whether the welcome gift is on, and no more', async () => {
+    const { jobId } = await freshDraft();
+    const quote = await read('handymanQuote', { as: 'handyman', jobId });
+    // No directives were kept for this version, so it is the standard one: nothing of why is carried.
+    expect(quote.customerVersion).toEqual({ detail: 'standard', leadWith: 'standard' });
+    expect(typeof quote.welcomeGift).toBe('boolean');
+    expect(JSON.stringify(quote)).not.toMatch(PRICE_LEAK);
+    expect(JSON.stringify(quote)).not.toMatch(/evidence|pictureVersion|showProof|listPricePence/);
+    // His home card for the draft: how many lines, and his pay, the same figure the quote shows.
+    const work = await read('handymanWork', { as: 'handyman' });
+    expect(work.toApprove.find((card) => card.jobId === jobId)?.quoteDraft).toEqual({
+      lineCount: 2,
+      payPence: quote.payPence,
+    });
+  });
+
+  it('holds the quote for Ben when he sends a line over, with the line named on Ben’s card', async () => {
+    const { jobId, versionId } = await freshDraft();
+    // A list that names no line, or is not a list, is refused before anything is read.
+    for (const sendToBen of [[], 'line_2', ['']]) {
+      const refused = await ask(pathOf('handymanQuoteDecision', jobId), {
+        as: 'handyman',
+        method: 'POST',
+        body: { versionId, sendToBen },
+      });
+      expect(refused.status).toBe(400);
+    }
+    // The preview says it would wait for Ben, and writes nothing.
+    const preview = await command(
+      'handymanQuotePreview',
+      { versionId, sendToBen: ['line_2'] },
+      { as: 'handyman', jobId },
+    );
+    expect(preview.needsBen).toBe(true);
+    expect((await read('handymanQuote', { as: 'handyman', jobId })).pendingDecision).toBe(false);
+
+    const providers = createFakeProviders();
+    const decided = await command(
+      'handymanQuoteDecision',
+      { versionId, sendToBen: ['line_2'] },
+      { as: 'handyman', jobId, deliver: { providers } },
+    );
+    // Nothing reaches the customer: the quote is Ben's to finish and send.
+    expect(decided).toMatchObject({ status: 'held', sent: false });
+    const work = await read('handymanWork', { as: 'handyman' });
+    expect(work.toApprove.some((card) => card.jobId === jobId)).toBe(false);
+    expect(work.withDesk?.find((card) => card.jobId === jobId)?.quoteAttention).toBe('held');
+    expect(await read('handymanQuote', { as: 'handyman', jobId })).toMatchObject({
+      versionId,
+      status: 'draft',
+      pendingDecision: true,
+    });
+    const { items } = await read('deskExceptions', { as: 'operator' });
+    const card = items.find((item) => item.kind === 'outside_guardrails' && item.job?.jobId === jobId);
+    expect(card).toMatchObject({
+      kind: 'outside_guardrails',
+      reason: 'sent_to_operator',
+      estimatedMinutes: 90,
+      proposedMinutes: 90,
+      lines: ['Put up three shelves'],
+    });
+    expect(JSON.stringify(card)).not.toMatch(PRICE_LEAK);
+  });
+
+  it('names the line stepped past one step on Ben’s card, and leaves a one-step edit his own', async () => {
+    const stepped = await freshDraft();
+    const held = await command(
+      'handymanQuoteDecision',
+      { versionId: stepped.versionId, lines: [{ lineKey: 'line_1', minutes: 90 }] },
+      { as: 'handyman', jobId: stepped.jobId },
+    );
+    expect(held.status).toBe('held');
+    const { items } = await read('deskExceptions', { as: 'operator' });
+    expect(
+      items.find((item) => item.kind === 'outside_guardrails' && item.job?.jobId === stepped.jobId),
+    ).toMatchObject({
+      reason: 'time_outside_steps',
+      estimatedMinutes: 60,
+      proposedMinutes: 90,
+      lines: ['Fix the dripping kitchen tap'],
+    });
+
+    const within = await freshDraft();
+    const approved = await command(
+      'handymanQuoteDecision',
+      { versionId: within.versionId, lines: [{ lineKey: 'line_1', minutes: 75 }] },
+      { as: 'handyman', jobId: within.jobId },
+    );
+    expect(approved.status).toBe('approved');
+  });
+
   it('sends a draft back with his note for the quote agent to redraft, once, and only his own', async () => {
     const { jobId, versionId } = await freshDraft();
     const sent = await command(
@@ -2688,7 +2779,7 @@ describe('the handyman’s pay preview', () => {
     const { jobId, versionId } = await freshDraft();
     const quote = await read('handymanQuote', { as: 'handyman', jobId });
     const preview = await command('handymanQuotePreview', { versionId }, { as: 'handyman', jobId });
-    expect(preview).toEqual({ payPence: quote.payPence, needsBen: false });
+    expect(preview).toEqual({ payPence: quote.payPence, needsBen: false, welcomeGift: quote.welcomeGift });
     const decided = await command('handymanQuoteDecision', { versionId }, { as: 'handyman', jobId });
     expect(decided.payPence).toBe(preview.payPence);
   });

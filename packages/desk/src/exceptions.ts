@@ -631,6 +631,8 @@ export const raiseOutsideGuardrails = (
     maxSteps: number;
     /** Why it is outside the envelope: the first breach. */
     reason: EnvelopeBreachKind;
+    /** The lines that left the envelope, by key: the ones the operator is to look at. */
+    lineKeys?: readonly string[];
     by: Actor;
     at?: Date;
   },
@@ -646,6 +648,7 @@ export const raiseOutsideGuardrails = (
       proposedMinutes: input.proposedMinutes,
       stepMinutes: input.stepMinutes,
       maxSteps: input.maxSteps,
+      ...(input.lineKeys?.length ? { lineKeys: [...input.lineKeys] } : {}),
     },
     key: exceptionKey.outsideGuardrails(input.versionId),
     by: input.by,

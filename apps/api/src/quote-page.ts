@@ -92,7 +92,6 @@ import {
 import { addressesOfParty } from '@handy-os/identity';
 import {
   clearPaymentFailed,
-  quotePagePresentation,
   raiseComplaint,
   raiseDateClash,
   raiseNoBookableDates,
@@ -209,6 +208,7 @@ import {
 import { recordedQuoteChoices, type QuoteChoices } from './quote-choices';
 import { quoteLinkDocument, renderQuotePreview, type QuotePreview } from './quote-preview';
 import { mediaAtQuote } from './views/media';
+import { presentationOfVersion } from './views/presentation';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
 const {
@@ -220,7 +220,6 @@ const {
   jobs,
   objectives,
   parties,
-  quoteVersions,
   senderIdentities,
 } = schema;
 
@@ -451,23 +450,6 @@ function adjustmentsOnPage(version: QuoteVersionView, accepted: readonly string[
 }
 
 /**
- * How the version is set out for this customer: the directives kept for it when it was drafted, or
- * for the version an edit or a reissue made it from (its words are that version's), never chosen
- * again here. `quotePagePresentation` gives the page's part of them and nothing of the picture.
- */
-async function presentationOnPage(scope: BusinessScope, version: QuoteVersionView) {
-  const made = await scope.tx
-    .select({ id: quoteVersions.id, from: quoteVersions.supersedesVersionId })
-    .from(quoteVersions)
-    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.quoteId, version.quoteId)));
-  const from = new Map(made.map((row) => [row.id, row.from]));
-  const versionIds: string[] = [];
-  for (let id: string | null | undefined = version.id; id && !versionIds.includes(id); id = from.get(id))
-    versionIds.push(id);
-  return quotePagePresentation(scope, { jobId: version.jobId, versionIds });
-}
-
-/**
  * The words the business has set for each kind of proof, and only those: an unset one is left out,
  * so the page cannot say how records are kept or who is vetted when nobody recorded it.
  */
@@ -521,7 +503,7 @@ async function quoteOnPage(
   return {
     versionId: version.id,
     adjustments: adjustmentsOnPage(version, accepted),
-    presentation: await presentationOnPage(scope, version),
+    presentation: await presentationOfVersion(scope, version),
     explanation: words(choices.explanationOf(version)),
     answerable: answerable && !options.charged,
     dateTiers: options.dates

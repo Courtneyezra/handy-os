@@ -337,7 +337,7 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   await page.getByRole('button', { name: 'Done', exact: true }).tap();
   await page.getByRole('button', { name: 'Looks right: Hang three internal doors' }).tap();
   await page.getByRole('button', { name: 'Looks right: Fit handles and latches' }).tap();
-  const send = page.getByRole('button', { name: 'Send quote', exact: true });
+  const send = page.getByRole('button', { name: /^Send as / });
   // With no photos, every assumption is ticked before the quote can go.
   await expect(send).toBeDisabled();
   const confirm = page.getByRole('region', { name: 'Assumptions to confirm' });
@@ -459,13 +459,13 @@ test('quote job photos, every assumption in reach, and a wrong fix sent back for
   await sendBack.getByRole('button', { name: 'Send back for a redraft' }).tap();
   await expect(page.getByText('The AI is redrafting from your note', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Quote review page' }).tap();
-  await expect(page.getByRole('button', { name: 'Send quote', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Send as / })).toBeDisabled();
   await shot(page, info, 'quote-sent-back-for-redraft');
   await page.getByRole('button', { name: 'Conversation', exact: true }).tap();
   await expect(page.getByRole('dialog', { name: 'Conversation' })).toBeVisible();
   await shot(page, info, 'quote-real-conversation');
   await page.getByRole('button', { name: 'Close', exact: true }).tap();
-  await expect(page.getByRole('button', { name: 'Send quote', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^Send as / })).toBeDisabled();
 });
 
 test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ page, request }, info) => {
