@@ -1359,6 +1359,10 @@
   line-height: 1.5;
   color: var(--slate-400);
 }
+/* The link to the privacy notice reads in the note's own ink, on whichever sheet it sits. */
+.ex-note a.hs-notice-link {
+  color: var(--slate-300);
+}
 .ex-sheet-foot {
   flex-shrink: 0;
   background: var(--white);

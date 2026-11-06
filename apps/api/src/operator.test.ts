@@ -269,6 +269,10 @@ describe('setting-set', () => {
       additionalTravelPence: 0,
       reserveBps: 300,
     };
+    const privacyContact = {
+      email: 'privacy@handy.example.invalid',
+      postalAddress: '1 Invented Yard\nNG1 9ZZ',
+    };
     const values: Record<string, [typed: string, stored: unknown]> = {
       'call.ben_e164': ['+447700900125', '+447700900125'],
       'call.business_fallback_e164': ['01632 960010', '+441632960010'],
@@ -288,6 +292,7 @@ describe('setting-set', () => {
       'quoting.cost_assumptions': [JSON.stringify(costs), costs],
       'compliance.retention_enabled': ['true', true],
       'compliance.retention.call_recording_days': ['60', 60],
+      'compliance.privacy_contact': [JSON.stringify(privacyContact), privacyContact],
     };
     // The table above is the program's whole list: a key added to one without the other fails here.
     expect(
@@ -353,6 +358,16 @@ describe('setting-set', () => {
       ],
       ['compliance.retention.transcript_days', '0', /1 to 3650/],
       ['compliance.retention.everything_days', '30', /the kinds are/],
+      [
+        'compliance.privacy_contact',
+        JSON.stringify({ email: 'not an address', postalAddress: null }),
+        /email/,
+      ],
+      [
+        'compliance.privacy_contact',
+        JSON.stringify({ email: null, postalAddress: null }),
+        /an email address or a postal address is needed/,
+      ],
     ];
     const before = await counted('setting_versions');
     for (const [key, value, message] of refused) {

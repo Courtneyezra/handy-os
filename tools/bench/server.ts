@@ -306,6 +306,7 @@ const app = createApp({
   payments,
   providers,
   notices: { providers },
+  privacyNotice: { businessId: business.businessId },
   delivery: { providers, publicSiteOrigin: ORIGIN },
   calls: { voice, publicBaseUrl: ORIGIN },
   quotePage: {

@@ -5,7 +5,12 @@
  */
 import '@testing-library/jest-dom/vitest';
 import '../test/dom';
-import { QuotePageView, type QuoteCheckoutRequest, type QuotePageView as View } from '@handy-os/contracts';
+import {
+  PRIVACY_NOTICE_PATH,
+  QuotePageView,
+  type QuoteCheckoutRequest,
+  type QuotePageView as View,
+} from '@handy-os/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -231,6 +236,9 @@ afterEach(() => {
 });
 
 const payButton = () => screen.getByRole('button', { name: /book and pay the deposit|pay £\d/i });
+/** The link to the privacy notice in the page's footer. */
+const privacyLink = () =>
+  within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Privacy notice' });
 
 describe('the address', () => {
   it('is a quote page only when it carries a token', () => {
@@ -252,6 +260,8 @@ describe('the customer’s quote', () => {
     expect(screen.getByText('We will sort the tap and put the shelves up.')).toBeInTheDocument();
     // The old card's round seal: the price is held, and for how long.
     expect(screen.getByRole('timer', { name: 'Price held for 48h 0m' })).toBeInTheDocument();
+    // The foot of the page links to the privacy notice.
+    expect(privacyLink()).toHaveAttribute('href', PRIVACY_NOTICE_PATH);
 
     const price = screen.getByRole('region', { name: 'Your price' });
     expect(price).toHaveTextContent('£204');
@@ -507,6 +517,8 @@ describe('the customer’s quote', () => {
       </Holder>,
     );
     expect(await screen.findByRole('heading', { name: "You're booked in, Test" })).toBeInTheDocument();
+    // A booked quote's page links to the privacy notice too.
+    expect(privacyLink()).toHaveAttribute('href', PRIVACY_NOTICE_PATH);
     const booking = screen.getByRole('region', { name: 'Your booking' });
     expect(booking).toHaveTextContent('Wed 7 Oct, morning, with Sam.');
     expect(booking).toHaveTextContent('£69');

@@ -1,15 +1,15 @@
-# Privacy notice: customer context line (draft for sign-off)
+# Privacy notice: customer context line
 
-> **DRAFT for the business's sign-off.** Nothing here is legal advice and nothing here is live. The
-> privacy notice is not in this repository (it is referenced from [the processor register](processors.md)),
-> so this document changes no page. The line below goes into the live notice only once the founder,
-> and an adviser if the founder wants one, have signed it off. Presentation is enabled in the product;
-> publishing this notice remains outstanding ([the DPIA, entry 5](dpia.md#5-customer-context-profiling)).
+> **Signed off and published.** Nothing here is legal advice. The line below is printed, as written
+> here, in the customer privacy notice the web app serves at `/privacy`
+> ([its source](../../apps/web/src/privacy/PrivacyPage.tsx)); the quote pages and enquiry form link to it.
+> The sign-off below is the founder's; no adviser's review is recorded. [The DPIA](dpia.md#5-customer-context-profiling)
+> and [the processor register](processors.md) are still unreviewed drafts.
 
 ## Where it goes
 
-In the notice's section on how we use what customers tell us, beside the existing text on scoping
-and quoting a job.
+In the notice's section "How we use what you tell us", beside the text on the record kept of an
+enquiry.
 
 ## The wording
 
@@ -32,4 +32,4 @@ and quoting a job.
 
 ## Sign-off
 
-Signed off by: _(nobody yet)_ · Date: _(not signed)_ · Live on the notice from: _(not live)_
+Signed off by: the founder (Handy Services) · Date: 6 November 2026 · Live on the notice from: first production deploy

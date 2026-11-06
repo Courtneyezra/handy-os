@@ -126,6 +126,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
 
   'compliance.marketing_requires_consent': flag('identity'),
   'compliance.retention_enabled': flag('compliance'),
+  'compliance.privacy_contact': value('compliance'),
   ...Object.fromEntries(
     ['call_recording', 'transcript', 'customer_media', 'conversation', 'transient', 'fixture'].map((kind) => [
       `compliance.retention.${kind}_days`,

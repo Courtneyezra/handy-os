@@ -656,9 +656,10 @@ export function ExpressPage({
           <SocialProof view={view} />
           <InsuranceProof insurance={view.trust?.insurance} />
           <Compare />
-          {/* Room for the sticky bar, so it never covers the footer. */}
-          <div className="h-32" aria-hidden="true" />
           <Footer business={view.business} />
+          {/* Room under the footer for the sticky bar and the chip above it, so the footer and its
+              link to the privacy notice can be scrolled clear of them. */}
+          <div className="h-48 bg-slate-50" aria-hidden="true" />
 
           {(activeWallet.current || (!view.checkout && !review)) && (
             <ExpressBar

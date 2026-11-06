@@ -10,6 +10,7 @@ import { ClockProvider } from '../src/lib/clock';
 import { App } from '../src/app';
 import { quoteTokenOf } from '../src/quote/token';
 import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
+import { isPrivacyPath } from '../src/privacy/path';
 import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
 const fixture = (await fetch('/__e2e/fixture').then((response) => response.json())) as { businessId: string };
@@ -18,12 +19,18 @@ const token = quoteTokenOf(location.pathname);
 // As in the production entry, the quote page loads only on a quote link.
 const QuoteApp = token ? (await import('../src/quote/QuoteApp')).QuoteApp : null;
 const enquiry = enquiryBusinessIdOf(location.pathname);
+// As in the production entry, the privacy notice is read with nobody signed in.
+const PrivacyApp = isPrivacyPath(location.pathname)
+  ? (await import('../src/privacy/PrivacyApp')).PrivacyApp
+  : null;
 createRoot(document.getElementById('root')!).render(
   <ClockProvider value={() => new Date('2026-10-07T10:00:00Z')}>
     {token && QuoteApp ? (
       <QuoteApp token={token} search={location.search} />
     ) : enquiry ? (
       <EnquireApp businessId={enquiry} />
+    ) : PrivacyApp ? (
+      <PrivacyApp />
     ) : (
       <>
         <RoleSwitcher person={person} />

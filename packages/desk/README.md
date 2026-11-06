@@ -377,5 +377,5 @@ The [picture tests](src/customer-picture.test.ts), [API tests](../../apps/api/sr
 bench under `beginGuard`, retaining pictures, writer inputs, model records and spans. It takes
 `--credentials`, `--max-run-gbp` and `--max-day-gbp`; it never bypasses a held eval lock.
 
-The [customer-context notice draft](../../docs/compliance/privacy-notice-customer-context-draft.md)
-owns the proposed public wording and its publication status.
+The [customer-context notice line](../../docs/compliance/privacy-notice-customer-context-draft.md)
+owns the public wording and its sign-off; the notice at `/privacy` prints it.

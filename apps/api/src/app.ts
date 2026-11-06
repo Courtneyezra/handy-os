@@ -46,6 +46,8 @@ import {
   isFounderSettingEditId,
   isUuid,
   INVITATION_CLAIM_PATH,
+  PRIVACY_NOTICE_ROUTE,
+  PrivacyNoticeView,
   InvitationClaimRequest,
   InvitationClaimView,
   quoteLinkPath,
@@ -57,7 +59,7 @@ import {
   type StagingAllowlist,
   reportFailure,
 } from '@handy-os/contracts';
-import { eraseParty } from '@handy-os/compliance';
+import { eraseParty, loadPrivacyNotice } from '@handy-os/compliance';
 import { databaseReady, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   businessOfInvitationToken,
@@ -256,6 +258,11 @@ export interface AppOptions {
    */
   channels?: Omit<ChannelRouteDeps, 'db'>;
   /**
+   * The business whose customer privacy notice this deployment publishes (`/privacy` on the site):
+   * the one business a deployment serves. Absent, the notice's route is not served.
+   */
+  privacyNotice?: { businessId: string };
+  /**
    * Where the ops console's eval view reads the nightly runs from. Absent, the environment chooses:
    * Langfuse when `LANGFUSE_*` is set, or none.
    */
@@ -379,6 +386,7 @@ export function createApp(options: AppOptions): Hono<Env> {
     delivery,
     payments,
     channels,
+    privacyNotice,
     evalScoreboards = scoreboardSourceFrom(process.env),
     stagingAllowlist,
   } = options;
@@ -412,6 +420,15 @@ export function createApp(options: AppOptions): Hono<Env> {
     });
     for (const path of ['/public/v1/quotes/*', '/public/v1/invoices/*', '/q/*', '/webhooks/payments/*'])
       app.all(path, (c) => quotes(c.req.raw));
+  }
+
+  if (privacyNotice) {
+    // Apart from the routes too: anyone may read the notice, so it asks for no session and no token.
+    // It answers what is the business's own; the wording is the page's.
+    app.get(PRIVACY_NOTICE_ROUTE, async (c) => {
+      const view = await withBusiness(auth.db, { businessId: privacyNotice.businessId }, loadPrivacyNotice);
+      return view ? c.json(PrivacyNoticeView.parse(view)) : refuse(404, 'not_found');
+    });
   }
 
   if (isMemoryObjectStore(photos)) mountObjectRoutes(app, photos);

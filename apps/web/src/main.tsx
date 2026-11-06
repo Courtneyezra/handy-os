@@ -10,6 +10,7 @@ import { StrictMode, type ComponentType, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
 import { EnquireApp, enquiryBusinessIdOf } from './enquire/EnquireApp';
+import { isPrivacyPath } from './privacy/path';
 import { quoteTokenOf } from './quote/token';
 import { chooseSession } from './session/choose';
 
@@ -30,8 +31,8 @@ const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 const api = baseUrl ? { baseUrl } : undefined;
 const root = createRoot(document.getElementById('root')!);
 
-// A customer's quote is read by whoever holds its link, and the web form by whoever opens it.
-// Neither loads a login provider. The signed-in app is everything else.
+// A customer's quote is read by whoever holds its link, and the web form and the privacy notice by
+// whoever opens them. None of them loads a login provider. The signed-in app is everything else.
 const quoteToken = quoteTokenOf(window.location.pathname);
 const enquiryBusinessId = enquiryBusinessIdOf(window.location.pathname);
 if (quoteToken) {
@@ -48,6 +49,14 @@ if (quoteToken) {
     <StrictMode>
       <EnquireApp businessId={enquiryBusinessId} search={window.location.search} api={api} />
     </StrictMode>,
+  );
+} else if (isPrivacyPath(window.location.pathname)) {
+  void import('./privacy/PrivacyApp').then(({ PrivacyApp }) =>
+    root.render(
+      <StrictMode>
+        <PrivacyApp api={api} />
+      </StrictMode>,
+    ),
   );
 } else {
   void loadSession().then((Session) =>

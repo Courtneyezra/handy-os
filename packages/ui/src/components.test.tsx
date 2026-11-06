@@ -9,6 +9,7 @@ import {
   Chip,
   ExceptionCard,
   Meter,
+  NoticeLink,
   OfferClock,
   Photos,
   ProgressSteps,
@@ -215,5 +216,12 @@ describe('TabBar, meter, price and progress', () => {
   it('renders a chip as its words', () => {
     render(<Chip tone="g">Accepted</Chip>);
     expect(screen.getByText('Accepted')).toHaveClass('hs-chip-g');
+  });
+
+  it('renders a notice link as an underlined link to its address', () => {
+    render(<NoticeLink href="/privacy">Privacy notice</NoticeLink>);
+    const link = screen.getByRole('link', { name: 'Privacy notice' });
+    expect(link).toHaveAttribute('href', '/privacy');
+    expect(link).toHaveClass('hs-notice-link');
   });
 });

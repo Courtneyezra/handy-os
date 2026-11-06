@@ -6,6 +6,9 @@
  * A missing postcode or an empty description is said in plain words, and what she typed stays.
  * The success view does not read her number back.
  *
+ * The submit area and the page's foot both link to the privacy notice, so it can be read before
+ * anything is sent.
+ *
  * One field is hidden from people and left empty: a bot that fills in every field fills it in, and
  * the form route drops the submission without saying so (the router's pre-filter, WP1).
  */
@@ -13,6 +16,7 @@ import type { FormEnquiryRequest } from '@handy-os/contracts';
 import { Body, Button, Card, Screen, TopBar } from '@handy-os/ui';
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { PrivacyLink } from '../privacy/PrivacyLink';
 import { EnquiryFailure, type EnquiryClient } from './api';
 
 export interface EnquiryPageProps {
@@ -184,12 +188,18 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
                   ))}
                 </div>
               )}
+              <p className="hs-tiny hs-mut">
+                We use what you send to reply to you and quote for the job. <PrivacyLink />
+              </p>
               <Button type="submit" variant="hy" busy={send.isPending}>
                 {send.isPending ? 'Sending' : 'Send'}
               </Button>
             </form>
           </Card>
         )}
+        <footer className="hs-tiny hs-mut" style={{ textAlign: 'center' }}>
+          <PrivacyLink>How we use your information</PrivacyLink>
+        </footer>
       </Body>
     </Screen>
   );

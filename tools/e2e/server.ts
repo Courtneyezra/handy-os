@@ -182,6 +182,7 @@ const app = createApp({
   delivery: { providers, now, publicSiteOrigin: origin },
   payments,
   photos,
+  privacyNotice: { businessId: business.businessId },
   quotePage: {
     payments,
     documents,

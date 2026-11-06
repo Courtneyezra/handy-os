@@ -4,9 +4,9 @@
  * number back. The client is the form route's contract, or a refusal as the API would send one.
  */
 import '@testing-library/jest-dom/vitest';
-import type { FormEnquiryRequest } from '@handy-os/contracts';
+import { PRIVACY_NOTICE_PATH, type FormEnquiryRequest } from '@handy-os/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -68,6 +68,16 @@ describe('the web form', () => {
     );
     expect(screen.getByRole('form', { name: 'Tell us about the job' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+    // The privacy notice can be read before anything is sent: beside Send, and at the foot.
+    const form = screen.getByRole('form', { name: 'Tell us about the job' });
+    expect(within(form).getByRole('link', { name: 'Privacy notice' })).toHaveAttribute(
+      'href',
+      PRIVACY_NOTICE_PATH,
+    );
+    expect(within(screen.getByRole('contentinfo')).getByRole('link')).toHaveAttribute(
+      'href',
+      PRIVACY_NOTICE_PATH,
+    );
 
     await user.click(screen.getByRole('button', { name: 'Send' }));
     const alert = screen.getByRole('alert');
