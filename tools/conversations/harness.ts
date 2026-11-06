@@ -1176,6 +1176,9 @@ async function preparePlay(
       note: (line) => notes.push(line),
     });
     if (now().getTime() < at) advance(at - now().getTime());
+    // Timers that became due while advancing seeded history belong to setup, before the first
+    // observed turn (including a quote wait's update and Ben's alert).
+    await settle();
     await newReplies();
     for (const line of transcript) line.history = true;
     seenSends = providers.messaging.sent.length;
