@@ -1,6 +1,7 @@
-# One deployment image. Compose or Railway picks the command: API, worker,
-# migration, business bootstrap, staging seed, the operator's one-off commands,
-# or serving/copying the static web build.
+# One deployment image. Each Railway service picks its command: API, worker, or
+# serving the static web build. The API's pre-deploy command runs the migration
+# and the business bootstrap; the staging seed and the operator's one-off
+# commands are run from a service shell.
 # Secrets are not baked in. The publishable Clerk key is public and is read
 # while the web app is built.
 
@@ -68,7 +69,6 @@ RUN printf '\nnodeLinker: hoisted\n' >> /app/pnpm-workspace.yaml && pnpm install
 COPY --from=build /app/dist /app/dist
 COPY packages/db/migrations /app/migrations
 COPY --from=build /app/apps/web/dist /srv/web
-COPY deploy/healthcheck.mjs /app/deploy/healthcheck.mjs
 COPY deploy/railway/web.mjs /app/deploy/railway/web.mjs
 ENV NODE_ENV=production
 ENV HANDY_HOST=production

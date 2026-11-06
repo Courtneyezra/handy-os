@@ -12,7 +12,6 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parse } from 'yaml';
 import { PRODUCTION_ENV_KEYS } from '@handy-os/contracts';
 
 const root = join(import.meta.dirname, '..');
@@ -26,89 +25,6 @@ interface DockerfileStage {
   name: string;
   from: string;
   instructions: DockerfileInstruction[];
-}
-
-interface ComposeService {
-  image?: string;
-  pull_policy?: string;
-  build?: { context?: string; dockerfile?: string; args?: Record<string, string> };
-  env_file?: string | string[];
-  environment?: Record<string, string>;
-  command?: string | string[];
-  restart?: string | boolean;
-  stop_grace_period?: string;
-  user?: string;
-  depends_on?: Record<string, { condition?: string }>;
-  healthcheck?: { test?: string | string[] };
-  ports?: string[];
-  volumes?: string[];
-  profiles?: string[];
-  entrypoint?: string | string[];
-  logging?: { driver?: string; options?: Record<string, string> };
-}
-
-interface ComposeFile {
-  name?: string;
-  services: Record<string, ComposeService>;
-  volumes?: Record<string, unknown>;
-}
-
-interface CaddyHandle {
-  path?: string;
-  rewrite?: string;
-  upstream?: string;
-}
-
-function parseCaddyHandles(source: string): CaddyHandle[] {
-  const handles: CaddyHandle[] = [];
-  let depth = 0;
-  let handle: CaddyHandle | undefined;
-  for (const raw of source.split('\n')) {
-    const line = raw.split('#')[0]!.trim();
-    if (!line) continue;
-    if (line === '}') {
-      if (depth === 2 && handle) {
-        handles.push(handle);
-        handle = undefined;
-      }
-      if (--depth < 0) throw new Error('Unbalanced Caddy block');
-      continue;
-    }
-    const tokens = line.split(/\s+/);
-    if (tokens.at(-1) === '{') {
-      if (depth === 0) {
-        depth++;
-        continue;
-      }
-      if (depth !== 1 || tokens[0] !== 'handle' || tokens.length > 3)
-        throw new Error(`Unsupported Caddy block: ${line}`);
-      handle = tokens.length === 3 ? { path: tokens[1]! } : {};
-      depth++;
-      continue;
-    }
-    if (depth === 1 && tokens[0] === 'encode') continue;
-    if (depth !== 2 || !handle) throw new Error(`Unsupported Caddy directive: ${line}`);
-    switch (tokens[0]) {
-      case 'rewrite':
-        if (tokens.length !== 3 || tokens[1] !== '*' || handle.rewrite !== undefined)
-          throw new Error(`Unsupported rewrite: ${line}`);
-        handle.rewrite = tokens[2]!;
-        break;
-      case 'reverse_proxy':
-        if (tokens.length !== 2 || handle.upstream !== undefined)
-          throw new Error(`Unsupported proxy: ${line}`);
-        handle.upstream = tokens[1]!;
-        break;
-      case 'root':
-      case 'try_files':
-      case 'file_server':
-        break;
-      default:
-        throw new Error(`Unsupported Caddy directive: ${line}`);
-    }
-  }
-  if (depth !== 0) throw new Error('Unclosed Caddy block');
-  return handles;
 }
 
 function parseDockerfile(source: string): DockerfileStage[] {
@@ -237,20 +153,6 @@ function copies(stage: DockerfileStage): Copy[] {
   return stage.instructions.filter((item) => item.op === 'COPY').map(copyOf);
 }
 
-function commandOf(service: ComposeService): string {
-  if (Array.isArray(service.command)) return service.command.join(' ');
-  return service.command ?? '';
-}
-
-/** A Compose duration (`90s`, `5m`, `1m30s`) in milliseconds; unset is Docker's own default. */
-function durationMs(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const units: Record<string, number> = { h: 3_600_000, m: 60_000, s: 1_000, ms: 1 };
-  const parts = [...value.matchAll(/(\d+)(ms|h|m|s)/g)];
-  if (parts.map((part) => part[0]).join('') !== value) throw new Error(`not a duration: ${value}`);
-  return parts.reduce((sum, [, amount, unit]) => sum + Number(amount) * units[unit!]!, 0);
-}
-
 function workspacePackageJsons(): string[] {
   const found: string[] = [];
   for (const top of ['apps', 'packages']) {
@@ -277,9 +179,6 @@ function runtimeDependencies(): string[] {
 
 describe('production deploy stack', () => {
   const dockerfile = parseDockerfile(readFileSync(join(root, 'deploy/Dockerfile'), 'utf8'));
-  const compose = parse(readFileSync(join(root, 'deploy/docker-compose.yml'), 'utf8'), {
-    version: '1.1',
-  }) as ComposeFile;
 
   it('builds one non-root image with a frozen production install', () => {
     expect(dockerfile.map((stage) => stage.name)).toEqual(['build', 'runtime']);
@@ -335,6 +234,12 @@ describe('production deploy stack', () => {
       dest: '/app/migrations',
     });
     expect(copied).toContainEqual({ from: 'build', sources: ['/app/apps/web/dist'], dest: '/srv/web' });
+    // The web service's start command (deploy/railway/production/railway.ts) runs this file.
+    expect(copied).toContainEqual({
+      from: null,
+      sources: ['deploy/railway/web.mjs'],
+      dest: '/app/deploy/railway/web.mjs',
+    });
     for (const manifest of workspacePackageJsons()) {
       expect(copied, manifest).toContainEqual({ from: null, sources: [manifest], dest: manifest });
     }
@@ -375,125 +280,6 @@ describe('production deploy stack', () => {
       rmSync(app, { recursive: true, force: true });
     }
   }, 120_000);
-
-  it('runs migrate once on one VPS and serves the web app through the official Caddy image', () => {
-    expect(compose.name).toBe('handy-os');
-    expect(Object.keys(compose.services).sort()).toEqual([
-      'api',
-      'bootstrap',
-      'caddy',
-      'migrate',
-      'operator',
-      'web',
-      'worker',
-    ]);
-    const images = Object.values(compose.services).map((service) => service.image ?? '');
-    expect(images.some((image) => /postgres|neon/i.test(image))).toBe(false);
-    expect(compose.services.postgres).toBeUndefined();
-
-    const ours = ['migrate', 'bootstrap', 'web', 'api', 'worker', 'operator'] as const;
-    for (const name of ours) {
-      expect(compose.services[name]?.image).toBe('handy-os:${HANDY_IMAGE_TAG:-local}');
-      expect(compose.services[name]?.pull_policy).toBe('never');
-    }
-    const built = Object.entries(compose.services).filter(([, service]) => service.build);
-    expect(built.map(([name]) => name)).toEqual(['api']);
-    expect(built[0]?.[1].build).toMatchObject({
-      context: '..',
-      dockerfile: 'deploy/Dockerfile',
-      args: { VITE_CLERK_PUBLISHABLE_KEY: '${CLERK_PUBLISHABLE_KEY}' },
-    });
-
-    expect(compose.services.migrate?.restart).toBe('no');
-    expect(commandOf(compose.services.migrate!)).toBe('node dist/migrate.js');
-    expect(compose.services.bootstrap?.restart).toBe('no');
-    expect(commandOf(compose.services.bootstrap!)).toBe('node dist/bootstrap.js');
-    expect(compose.services.bootstrap?.depends_on?.migrate?.condition).toBe('service_completed_successfully');
-    expect(compose.services.web?.restart).toBe('no');
-    expect(compose.services.web?.user).toBe('root');
-    const [shell, flag, script] = compose.services.web?.command as string[];
-    expect([shell, flag]).toEqual(['sh', '-c']);
-    expect(shellCommands(script!).map((command) => command.argv)).toEqual([
-      ['find', '/out', '-mindepth', '1', '-maxdepth', '1', '-exec', 'rm', '-rf', '{}', '+'],
-      ['cp', '-a', '/srv/web/.', '/out/'],
-    ]);
-    expect(compose.services.api?.restart).toBe('unless-stopped');
-    expect(compose.services.worker?.restart).toBe('unless-stopped');
-    expect(durationMs(compose.services.worker?.stop_grace_period)).toBe(5 * 60_000);
-    expect(durationMs(compose.services.api?.stop_grace_period)).toBeUndefined();
-    expect(commandOf(compose.services.worker!)).toBe('node --import ./dist/telemetry.js dist/worker.js');
-    expect(compose.services.api?.depends_on?.bootstrap?.condition).toBe('service_completed_successfully');
-    expect(compose.services.worker?.depends_on?.bootstrap?.condition).toBe('service_completed_successfully');
-    expect(compose.services.api?.healthcheck?.test).toEqual([
-      'CMD',
-      'node',
-      '/app/deploy/healthcheck.mjs',
-      'http://127.0.0.1:3000/ready',
-    ]);
-    expect(compose.services.worker?.healthcheck?.test).toEqual([
-      'CMD',
-      'node',
-      '/app/deploy/healthcheck.mjs',
-      'http://127.0.0.1:3001/ready',
-    ]);
-
-    for (const name of ['migrate', 'bootstrap', 'api', 'worker', 'operator'] as const) {
-      expect(compose.services[name]?.env_file).toEqual(['.env']);
-    }
-    expect(compose.services.web?.env_file).toBeUndefined();
-    expect(compose.services.caddy?.image).toBe('caddy:2');
-    expect(compose.services.caddy?.build).toBeUndefined();
-    expect(compose.services.caddy?.env_file).toBeUndefined();
-    expect(compose.services.caddy?.environment).toEqual({ SITE_ADDRESS: '${SITE_ADDRESS}' });
-    expect(compose.services.caddy?.ports).toEqual(expect.arrayContaining(['80:80', '443:443']));
-    expect(compose.services.caddy?.depends_on?.api?.condition).toBe('service_healthy');
-    expect(compose.services.caddy?.depends_on?.web?.condition).toBe('service_completed_successfully');
-    expect(compose.services.caddy?.volumes?.some((volume) => volume.includes('Caddyfile'))).toBe(true);
-    expect(compose.services.caddy?.volumes?.some((volume) => volume.startsWith('web:'))).toBe(true);
-    expect(compose.volumes).toHaveProperty('web');
-  });
-
-  it('keeps the operator program in the image and out of `up`', () => {
-    const operator = compose.services.operator!;
-    // A profile keeps it out of `up`; `run --rm operator <command>` gives the command its arguments.
-    expect(operator.profiles).toEqual(['operator']);
-    expect(operator.entrypoint).toEqual(['node', 'dist/operator.js']);
-    expect(operator.command).toBeUndefined();
-    expect(operator.restart).toBe('no');
-    // `run` starts what a service depends on: it must not run migrate or bootstrap again.
-    expect(operator.depends_on).toBeUndefined();
-    for (const [name, service] of Object.entries(compose.services)) {
-      if (name !== 'operator') expect(service.profiles, name).toBeUndefined();
-    }
-  });
-
-  it('rotates every container log, names the release, and leaves no empty key', () => {
-    for (const [name, service] of Object.entries(compose.services)) {
-      expect(service.logging, name).toEqual({
-        driver: 'json-file',
-        options: { 'max-size': '10m', 'max-file': '5' },
-      });
-      // An `environment:` with nothing under it parses as null.
-      for (const [key, value] of Object.entries(service)) expect(value, `${name}.${key}`).not.toBeNull();
-    }
-    for (const name of ['api', 'worker'] as const) {
-      expect(compose.services[name]?.environment).toEqual({
-        HANDY_APPLICATION_VERSION: '${HANDY_IMAGE_TAG:-local}',
-      });
-    }
-  });
-
-  it("shows the worker's readiness through Caddy, and nothing else of the worker", () => {
-    const caddyfile = readFileSync(join(root, 'deploy/Caddyfile'), 'utf8');
-    const routes = parseCaddyHandles(caddyfile);
-    expect(routes.filter((route) => route.upstream?.split(':')[0] === 'worker')).toEqual([
-      { path: '/worker/ready', rewrite: '/ready', upstream: 'worker:3001' },
-    ]);
-    expect(routes.find((route) => route.path === '/ready')).toEqual({
-      path: '/ready',
-      upstream: 'api:3000',
-    });
-  });
 
   it('lists exactly the boot variables in the env example, with no values filled in', () => {
     const lines = readFileSync(join(root, 'deploy/.env.example'), 'utf8').split('\n');

@@ -252,6 +252,9 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     // real money; a Clerk development key signs nobody in on the production domain.
     if (/^(?:sk|rk)_test_/.test(input.STRIPE_SECRET_KEY)) problems.add('STRIPE_SECRET_KEY');
     if (input.CLERK_PUBLISHABLE_KEY.startsWith('pk_test_')) problems.add('CLERK_PUBLISHABLE_KEY');
+    // Staging's bucket is named `staging-`, is read with staging's credentials and is wiped when
+    // sign-off ends: a real customer's photo must never be put in it.
+    if (input.OBJECT_STORAGE_BUCKET.startsWith('staging-')) problems.add('OBJECT_STORAGE_BUCKET');
   }
   // Stripe's publishable key is optional: with it the quote page offers the device wallet, without
   // it card only. It is public, but it must be a publishable key of the secret key's own mode, so a
@@ -282,10 +285,13 @@ export function loadProductionConfig(env: Env): ProductionConfig {
     }
   }
   const port = portProblem(env.PORT, 3000);
-  const workerPort = portProblem(env.WORKER_PORT, 3001);
+  // The worker's readiness port. Railway gives each service its own `PORT` and probes that port, so
+  // the worker listens on it. `WORKER_PORT` is for a worker that shares its environment with an API
+  // (one machine, one file): there `PORT` is the API's, and `WORKER_PORT` wins.
+  const ownWorkerPort = env.WORKER_PORT?.trim() ? portProblem(env.WORKER_PORT, 3001) : undefined;
   if (port === null) problems.add('PORT');
-  if (workerPort === null) problems.add('WORKER_PORT');
-  if (!parsed.success || problems.size || port === null || workerPort === null) {
+  if (ownWorkerPort === null) problems.add('WORKER_PORT');
+  if (!parsed.success || problems.size || port === null || ownWorkerPort === null) {
     throw new ProductionConfigError(namesOf([...problems].map((key) => ({ path: [key] }))));
   }
   const value = parsed.data;
@@ -329,6 +335,6 @@ export function loadProductionConfig(env: Env): ProductionConfig {
       secretAccessKey: value.OBJECT_STORAGE_SECRET_ACCESS_KEY,
     },
     port,
-    workerPort: staging ? port : workerPort,
+    workerPort: ownWorkerPort ?? (env.PORT?.trim() ? port : 3001),
   };
 }

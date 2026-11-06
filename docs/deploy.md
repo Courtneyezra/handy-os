@@ -1,31 +1,82 @@
 # Deploy
 
-Production uses one image on the existing Hetzner VPS. Caddy terminates TLS and serves the web app. The API and the worker are the same image, with different commands. Neon is the database, outside the VPS. Account provisioning is manual; the running services call the configured providers. For the separate test-mode Railway deployment, see [staging.md](staging.md).
+Production runs on Railway, in a project of its own with one environment named `production`. That project is separate from the old app's Railway project and from staging's; nothing is shared between them. Four services are built from this repository: `api`, `worker` and `web` from the one image (`deploy/Dockerfile`) with different commands, and `vroom`, the route planner (`deploy/vroom`). Railway's edge terminates TLS. `web` is the only public service: it serves the web app and passes the API's paths to `api` over Railway's private network. Neon is the database; an S3-compatible bucket holds the files, with the provider still to be chosen under [Accounts and variables](#accounts-and-variables). Account provisioning is manual; the running services call the configured providers. For the separate test-mode deployment, see [staging.md](staging.md).
 
-`deploy/.env` holds the secrets. It is gitignored. `deploy/.env.example` lists every name the process requires, and no others. Copy it and fill the values. A missing or invalid name is printed when the process refuses to start. The value is not printed.
+Nothing in this repository creates, changes or deploys anything at Railway, Cloudflare or any provider. A person does each step below.
 
-The image listens on port 3000 and the worker on port 3001. Leave `PORT` and `WORKER_PORT` unset. Caddy and the healthchecks are written for those two ports.
+## How production is described here
+
+| File                                                                                  | What it is                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`deploy/railway/production/railway.ts`](../deploy/railway/production/railway.ts)     | The production project as Railway Infrastructure as Code: the four services, how each is built, started, checked and stopped, the public address, and every variable each one is given. |
+| [`deploy/.env.example`](../deploy/.env.example)                                       | Every name the API and the worker require at boot, and no others. A missing or invalid name is printed when the process refuses to start. The value is not printed.                     |
+| [`deploy/railway/production/.env.example`](../deploy/railway/production/.env.example) | The names production keeps as shared variables in Railway, with the rule for each. No value is ever written in either file.                                                             |
+
+Railway does not read `railway.ts` during a deploy. A person applies it with the Railway CLI (5.42.1 or newer), from a checkout with `pnpm install` done, linked to the production project:
+
+```bash
+railway link                                                          # choose the production project and environment
+railway config plan  --file deploy/railway/production/railway.ts     # read-only: prints what would change
+railway config apply --file deploy/railway/production/railway.ts     # prints the plan again and asks first
+```
+
+- The file holds no secret. The three values it fixes are `HANDY_HOST=production`, `SITE_ADDRESS` and `CLERK_AUTHORIZED_PARTIES`; every other boot variable is a shared variable of the `production` environment, set in Railway and named in the file only by reference.
+- The file is the whole of what the project should hold. A service or a variable that exists in Railway and is not in the file is shown for removal by the next plan. Add it to the file first; never confirm a plan that removes something you did not mean to remove.
+- An optional variable this guide mentions (`STRIPE_PUBLISHABLE_KEY`, `ANTHROPIC_API_KEY`, `HANDY_POSTCODE_LOCATIONS`, `APIFY_TOKEN`, the telemetry settings and the rest) is created as a shared variable and named in `OPTIONAL_SHARED` in `railway.ts` in the same change, then applied.
+- It refuses any environment not named `production`, so it cannot be applied to staging by mistake.
+- It declares no source repository. Applying it creates four configured services and deploys nothing; each service first deploys when a person connects the repository to it, API first.
+- **It has not yet been planned against Railway.** No production project existed when it was written. It is type-checked against Railway's SDK (pinned in `package.json`; Railway marks the SDK's Infrastructure as Code as beta) and `tools/railway-production.test.ts` checks what it declares against the boot contract. The first `railway config plan` is its first real check: read that plan line by line against `railway.ts` before applying it.
+
+Railway's older per-service config files (`railway.json`, which staging's services still use) are deprecated: a new service cannot use one, and Railway stops reading existing ones on 1 December 2026 ([Railway's notice](https://docs.railway.com/infrastructure-as-code#migrating-from-config-as-code)). That is why production is not described that way.
+
+Service commands, readiness paths, timeouts, replica placement and private service URLs are defined in [`railway.ts`](../deploy/railway/production/railway.ts). Only `web` has a public domain; the other services communicate over Railway’s private network.
+
+The API listens on its `PORT`, and so does the worker: Railway probes a service's health on the port in its `PORT` variable, so each service is given its own. `WORKER_PORT` is only for a worker that shares one environment with an API, and is not set on Railway.
+
+## The address
+
+`SITE_ADDRESS` is `my.handyservices.app`. Quote links, the handyman app, the desk and every webhook live under it. **It is permanent:** it is in every quote link a customer has been sent, so changing it later breaks those links. `www.handyservices.app` stays with the old app and is not touched: the quote links the old app has already sent must keep working after cutover.
+
+The domain's DNS is at Cloudflare. When the custom domain is added to the `web` service, Railway shows two records, and both are required:
+
+| Record | Name                                | Value                                     | Cloudflare proxy          |
+| ------ | ----------------------------------- | ----------------------------------------- | ------------------------- |
+| CNAME  | `my`                                | the `….up.railway.app` name Railway shows | **DNS only** (grey cloud) |
+| TXT    | the verification name Railway shows | the value Railway shows                   | not applicable            |
+
+Without the TXT record Railway answers 404 on the address even once the CNAME resolves. Railway then issues and renews its own certificate for the address, usually within an hour.
+
+Keep Cloudflare's proxy **off** for this record:
+
+- With the proxy on, Railway requires the zone's SSL/TLS mode to be Full, and says Full (strict) will not work. That mode is one setting for the whole `handyservices.app` zone, which the old app's `www` record shares; changing it to suit this address could break the old app.
+- With the proxy on, Railway may not be able to issue its certificate for the address at all.
+- Every webhook from Twilio, Stripe, Resend and Clerk is signed over the exact request, and Railway already terminates TLS. Cloudflare's proxy would put its own bot checks, challenges and caching in front of those webhooks and of every quote link, and nothing here needs them.
+
+Two more sets of records go on the same zone, and none of them replaces a record the old app uses. If a name one of them asks for already exists, stop and ask before changing it.
+
+- **Clerk.** The production Clerk instance is created for `my.handyservices.app`. Clerk's dashboard lists the records it needs on its Domains page; add each exactly as shown, **DNS only**: Clerk's own check fails behind a proxy.
+- **Resend.** Resend lists the records for a sending domain when the domain is added (its signing and return-path records), and an MX record if the domain is also to receive mail. Add them as shown, DNS only. An MX record takes over the mail of the name it is put on, so never add one to a name that already receives mail. If the domain production will send from is already verified in the same Resend account, no new record is needed: only a production mailbox address, key and webhook.
 
 ## Accounts and variables
 
-Create these before the first boot. Use the direct Neon connection string for `DATABASE_URL`: the hostname must not contain `-pooler`. Migrations, `SET LOCAL ROLE`, and the business scope need that session. Keep `sslmode=require` in the URL. The app opens its own pool of ten connections and does not override TLS.
+Create these before the first deploy. Every one is production's own: no key, bucket, database or business id is copied from staging, and none of staging's own variables (its allowlists, its database host, its demo user ids) is set here. Production has no allowlist and answers anyone. Use the direct Neon connection string for `DATABASE_URL`: the hostname must not contain `-pooler`. Migrations, `SET LOCAL ROLE`, and the business scope need that session. Keep `sslmode=require` in the URL. The app opens its own pool of ten connections and does not override TLS.
 
 `HANDY_PRODUCTION_HOST_MARKER` is a fragment of that hostname, eight characters or more. A tool built for tests refuses to run when `HANDY_HOST` is `production`, when `NODE_ENV` is `production`, or when the database host contains that fragment.
 
-| Account                    | What to create                                                                                                                                                                                                                                                        | Variables                                                                                                                                       |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Neon                       | A Postgres project and its direct connection string. Allow the VPS address if the project uses an IP allow list.                                                                                                                                                      | `DATABASE_URL`, `HANDY_PRODUCTION_HOST_MARKER`                                                                                                  |
-| This deploy                | The one production business. `HANDY_BUSINESS_ID` is a lowercase UUID (`uuidgen`). The slug is lowercase words separated by hyphens.                                                                                                                                   | `HANDY_HOST` (`production`), `HANDY_BUSINESS_ID`, `HANDY_BUSINESS_SLUG`, `HANDY_BUSINESS_TRADING_NAME`                                          |
-| DNS and Caddy              | An A or AAAA record for the hostname pointing at the VPS. Open TCP 80 and 443, and UDP 443. The hostname has no scheme, no path, and no space.                                                                                                                        | `SITE_ADDRESS`                                                                                                                                  |
-| Clerk                      | A production application, its JWT public key, the publishable key, and a webhook endpoint. Put the PEM on one line with `\n` where the line breaks were. Authorized parties must include `https://` plus `SITE_ADDRESS`. Boot refuses a development key (`pk_test_`). | `CLERK_JWT_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SIGNING_SECRET`                                            |
-| Stripe                     | A live secret or restricted key and a webhook signing secret. Boot refuses a test-mode key (`sk_test_`, `rk_test_`): it would start and take no real money.                                                                                                           | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`                                                                                                    |
-| Twilio, including WhatsApp | An account, an auth token, and the business number in E.164. The WhatsApp sender is this number.                                                                                                                                                                      | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`                                                                                 |
-| Resend                     | An API key, the inbound webhook secret, and the mailbox address in its canonical form.                                                                                                                                                                                | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `RESEND_FROM_EMAIL`                                                                                  |
-| Deepgram                   | An API key for call and voice-note transcription.                                                                                                                                                                                                                     | `DEEPGRAM_API_KEY`                                                                                                                              |
-| OpenRouter                 | An API key. The one model key: every model call goes through it.                                                                                                                                                                                                      | `OPENROUTER_API_KEY`                                                                                                                            |
-| Anthropic (optional)       | An API key for the gateway standby, and for the direct text route on a process that opts out of the gateway.                                                                                                                                                          | `ANTHROPIC_API_KEY`                                                                                                                             |
-| Gemini (optional)          | Worker credential for the direct [media description route](object-storage.md), used only on a process that opts out of the gateway.                                                                                                                                   | `GEMINI_API_KEY`                                                                                                                                |
-| Object storage             | An S3-compatible bucket that accepts path-style requests (`https://endpoint/bucket/key`). The endpoint is `https` with a host.                                                                                                                                        | `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_ACCESS_KEY_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY` |
+| Account                    | What to create                                                                                                                                                                                                                                                                                                                                                                                                                                                | Variables                                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Neon                       | A Postgres project of its own, in an EU region, and its direct connection string. Railway services have no fixed outbound address, so leave the project's IP allow list off, or switch on static outbound IPs for `api` and `worker` and allow those.                                                                                                                                                                                                         | `DATABASE_URL`, `HANDY_PRODUCTION_HOST_MARKER`                                                                                                  |
+| This deploy                | The one production business. `HANDY_BUSINESS_ID` is a new lowercase UUID (`uuidgen`), never staging's. The slug is lowercase words separated by hyphens. `HANDY_HOST` is fixed in `railway.ts`.                                                                                                                                                                                                                                                               | `HANDY_HOST` (`production`), `HANDY_BUSINESS_ID`, `HANDY_BUSINESS_SLUG`, `HANDY_BUSINESS_TRADING_NAME`                                          |
+| DNS                        | The two records in [The address](#the-address). The hostname has no scheme, no path, and no space. It is fixed in `railway.ts`.                                                                                                                                                                                                                                                                                                                               | `SITE_ADDRESS` (`my.handyservices.app`)                                                                                                         |
+| Clerk                      | A production instance on `my.handyservices.app`, its JWT public key, the publishable key, and a webhook endpoint. Put the PEM on one line with `\n` where the line breaks were. Authorized parties must include `https://` plus `SITE_ADDRESS`; it is fixed in `railway.ts`. Boot refuses a development key (`pk_test_`).                                                                                                                                     | `CLERK_JWT_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SIGNING_SECRET`                                            |
+| Stripe                     | A live secret or restricted key and a webhook signing secret. Boot refuses a test-mode key (`sk_test_`, `rk_test_`): it would start and take no real money.                                                                                                                                                                                                                                                                                                   | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`                                                                                                    |
+| Twilio, including WhatsApp | The account, its auth token, and the soft-launch number in E.164: the number ending 9426, which already has an approved WhatsApp sender in the account that holds the approved templates. It moves from staging to production, and staging is given a new number. The main business number stays with the old app until cutover; moving to it then is [a sender change](#from-the-soft-launch-number-to-the-main-number). The WhatsApp sender is this number. | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`                                                                                 |
+| Resend                     | An API key, the inbound webhook secret, and the mailbox address in its canonical form.                                                                                                                                                                                                                                                                                                                                                                        | `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `RESEND_FROM_EMAIL`                                                                                  |
+| Deepgram                   | An API key for call and voice-note transcription.                                                                                                                                                                                                                                                                                                                                                                                                             | `DEEPGRAM_API_KEY`                                                                                                                              |
+| OpenRouter                 | An API key. The one model key: every model call goes through it.                                                                                                                                                                                                                                                                                                                                                                                              | `OPENROUTER_API_KEY`                                                                                                                            |
+| Anthropic (optional)       | An API key for the gateway standby, and for the direct text route on a process that opts out of the gateway.                                                                                                                                                                                                                                                                                                                                                  | `ANTHROPIC_API_KEY`                                                                                                                             |
+| Gemini (optional)          | Worker credential for the direct [media description route](object-storage.md), used only on a process that opts out of the gateway.                                                                                                                                                                                                                                                                                                                           | `GEMINI_API_KEY`                                                                                                                                |
+| Object storage             | A private S3-compatible bucket of production's own (Cloudflare R2 or a Railway bucket, in the EU) that accepts path-style requests (`https://endpoint/bucket/key`), and a key limited to it. The endpoint is `https` with a host. Boot refuses a bucket whose name begins `staging-`.                                                                                                                                                                         | `OBJECT_STORAGE_ENDPOINT`, `OBJECT_STORAGE_BUCKET`, `OBJECT_STORAGE_REGION`, `OBJECT_STORAGE_ACCESS_KEY_ID`, `OBJECT_STORAGE_SECRET_ACCESS_KEY` |
 
 Webhook URLs, with the business id in the path:
 
@@ -56,7 +107,7 @@ retain these columns, events and recovery records. An older gate can misinterpre
 hold provider transport and worker sends until compatible delivery semantics are restored; never
 coerce unknown to failed or replay it to make rollback appear complete.
 
-The same `CLERK_PUBLISHABLE_KEY` is passed into the web build. It is a public key. Secret keys stay in `deploy/.env` and are not written into the image.
+The same `CLERK_PUBLISHABLE_KEY` is passed into the web build, as `VITE_CLERK_PUBLISHABLE_KEY` on every service that builds the image; `railway.ts` sets it. It is a public key. Secret keys stay in Railway's variables and are not written into the image. The `web` service is given no provider secret at all.
 
 ## What is ready, and what is not
 
@@ -104,7 +155,7 @@ Customer contact and accepted-offer review behavior are described in the product
 [S9](../README.md#s9--messages-and-calls) and
 [assignment guidance](../README.md#assign-by-hand--not-drawn).
 
-Migrations run once, as their own container, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap creates the business row when it is absent and leaves it when it is already there. The API and the worker start after that. They do not migrate again. Bootstrap creates no person: the first owner and operator are created with the [operator program](#the-operator-program)'s `staff-add`, and until then nobody can sign in.
+Migrations run once per API deploy, in the API's pre-deploy command, through the existing migration runner, and then grant the login the `handy_app` role. Bootstrap runs after them in the same command: it creates the business row when it is absent and leaves it when it is already there. A failure of either stops that deploy and leaves the previous API running. Only the API has a pre-deploy command; the worker and the web service never migrate. Bootstrap creates no person: the first owner and operator are created with the [operator program](#the-operator-program)'s `staff-add`, and until then nobody can sign in.
 
 Stripe's keys are required at boot. The API and worker use the live card adapter for deposits, balances and refunds. For manual contractor payments, see [the money guide](../packages/money/README.md#not-built). See the Stripe card payments section below.
 
@@ -116,7 +167,7 @@ Stripe's keys are required at boot. The API and worker use the live card adapter
 key on that route. See the [agents guide](../packages/agents/README.md#model-routes-and-settings)
 for routing, optional standby, per-role model settings and their boot-time compatibility checks.
 
-`RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history. Retire it with the [operator program](#changing-a-sender)'s `sender-retire`; because the API and the worker wait for bootstrap, a changed address stops the deploy until that is done.
+`RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history. Retire it with the [operator program](#changing-a-sender)'s `sender-retire`; because bootstrap runs before every API deploy, a changed address fails that deploy until that is done.
 
 Fresh enquiries project their confirmed postcode into a service property before pricing queues an offer. Set the worker's optional `HANDY_POSTCODE_LOCATIONS` to a JSON object keyed by full postcode, with numeric `latitude` and `longitude` values from an operator-maintained local postcode directory. This is postcode placement for matching, not an address lookup: no customer address goes to an external geocoder. Scoping and pricing can proceed on supported job evidence even without placement. With the directory configured, an in-area postcode missing from it raises Ben's `nobody_to_offer` card when the postcode lands on a job; the lookup normalizes postcode casing and spacing. Later matching uses the same card key. With the directory unset, no early placement card is raised; unplaced priced work goes to Ben's unassigned queue instead of guessing an area fit. A directory miss is a placement data gap, not a scoping `no_source` hold. Invalid entries refuse worker startup.
 
@@ -143,50 +194,62 @@ Automated tests use embedded databases. Follow the [data-protection rules](../AG
 
 ## Deploy
 
-On the VPS, from a checkout of the release, with Docker Compose v2:
+### The first deploy, in order
 
-```bash
-export HANDY_IMAGE_TAG="$(git rev-parse --short HEAD)"
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml build
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
-```
+Who does each step is in brackets. Nothing customer-facing points at production until step 10.
 
-`build` builds `handy-os:$HANDY_IMAGE_TAG` once. `up` runs migrate, then bootstrap and the static-file copy, then the API and the worker. Caddy starts when the API is ready. The image is not pulled from a registry. Point DNS at the VPS before `up`, so Caddy can obtain the certificate for `SITE_ADDRESS`.
+1. **Railway project** (captain). Create a new project, not in the old app's project and not in staging's. Rename its environment to `production`. The region is set by `railway.ts`.
+2. **Accounts** (captain). Create everything in [Accounts and variables](#accounts-and-variables): the Neon project, the bucket (its CORS rules allowing `https://my.handyservices.app` to PUT and GET, no public reads), the live keys, and each webhook endpoint. Every endpoint's address is known already, because the address and the business id are. For Clerk, create the production instance on `my.handyservices.app`, add its DNS records at Cloudflare (DNS only), and allow sign-up by phone number and code.
+3. **Shared variables** (captain, or a worker given the values). In the project's `production` environment, create every name in [`deploy/railway/production/.env.example`](../deploy/railway/production/.env.example) as a shared variable.
+4. **Plan and apply** (worker, with the captain's go-ahead). `railway link` to the production project, then `railway config plan --file deploy/railway/production/railway.ts`. Read the plan against `railway.ts`: four services created, nothing removed. Then `railway config apply`. Nothing deploys yet.
+5. **DNS at Cloudflare** (captain). Open the `web` service's custom domain in Railway and add the CNAME and TXT records it shows, DNS only, as in [The address](#the-address). Wait until Railway shows the domain verified and its certificate issued.
+6. **Connect the repository, API first** (worker, with the captain's go-ahead to deploy). In the `api` service's settings connect this repository and the `main` branch, and switch automatic deployments off. Its first deploy runs the migrations and the bootstrap, then starts. When it shows healthy, do the same for `worker`, then `web`, then `vroom`. A service that refuses to start prints the name of each missing or invalid variable, never its value.
+7. **Check** (worker). `https://my.handyservices.app/ready` and `https://my.handyservices.app/worker/ready` both answer `{"status":"ready"}` over a valid certificate.
+8. **The outside uptime check** (captain). See [Readiness and the uptime check](#readiness-and-the-uptime-check).
+9. **Staff and settings** (worker, then the founder and Ben). [First staff](#first-staff) and [Settings with no screen](#settings-with-no-screen), then the founder's settings on screen and the handymen on the desk.
+10. **Move the soft-launch number** (captain approves; a worker makes the change in Twilio). Until now the number ending 9426 has been staging's. Point its voice, voice-status and message webhooks and its WhatsApp sender's callbacks at production's addresses in [Accounts and variables](#accounts-and-variables). On staging, retire that sender with staging's own operator program, give staging a new number in its `TWILIO_FROM_NUMBER`, and redeploy staging's API, then its worker, so both use the replacement sender. Then run the smoke test before any enquiry source is pointed at the number.
 
-Readiness is `GET /ready` on the API and on the worker. It answers 200 when the database accepts a query and, for the worker, the queue loop has started. `GET /health` answers 200 without asking the database. From the VPS:
+The main business number does not move in any of these steps. It stays with the old app until the cutover in [cutover.md](cutover.md), and moving to it is described under [From the soft-launch number to the main number](#from-the-soft-launch-number-to-the-main-number).
 
-```bash
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml exec api \
-  node /app/deploy/healthcheck.mjs http://127.0.0.1:3000/ready
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml exec worker \
-  node /app/deploy/healthcheck.mjs http://127.0.0.1:3001/ready
-```
+### A release
 
-Each command exits 0 only when the body says ready.
+Automatic deployments are off on every service, so a merge to `main` deploys nothing. A release is made on purpose, in this order, from the same commit:
 
-Caddy serves the API's readiness at `https://SITE_ADDRESS/ready` and the worker's at
-`https://SITE_ADDRESS/worker/ready`, and nothing else of the worker. Compose marks a container
-unhealthy but restarts only one that exits, so point an outside uptime check at both addresses: a
-worker that has stopped answering is then seen by someone.
+1. `api`: open the service, then **Deploy Latest Commit** from Railway's command palette. Its pre-deploy command applies any new migration before the new API starts. Wait for healthy.
+2. `worker`, the same way. The old worker is stopped as described in [Stopping and redeploying](#stopping-and-redeploying).
+3. `web`, the same way.
+4. `vroom` only when `deploy/vroom` changed.
 
-Every service keeps at most five 10 MB log files (`x-logging` in `deploy/docker-compose.yml`).
-The API and the worker are given `HANDY_APPLICATION_VERSION`, the image tag, which the telemetry
-preload reports as the service version.
+The order matters when a release carries a migration: a worker or a web app that starts before the API's pre-deploy command has finished runs against the old schema. After a change to `railway.ts`, run `railway config plan` and `apply` before the release that needs it.
+
+### Readiness and the uptime check
+
+Readiness is `GET /ready` on the API and on the worker. It answers 200 with `{"status":"ready"}` when the database accepts a query and, for the worker, the queue loop has started; otherwise 503. `GET /health` answers 200 without asking the database. The `web` service shows both to the outside, and nothing else of the worker:
+
+- `https://my.handyservices.app/ready`: the API's readiness.
+- `https://my.handyservices.app/worker/ready`: the worker's.
+
+Railway's health check only gates a deploy: a new deployment that does not answer ready within 300 seconds is abandoned and the previous one keeps running. **Railway does not ask again once a deployment is live.** Its restart policy restarts a process that exits; a process that is still running but cannot reach the database, or a worker whose loop has stopped, is restarted by nothing.
+
+So set up a check outside Railway, with any uptime service: request both addresses every minute, treat anything but a 200 as down, and alert the captain and Ben by text. Prove it once before real traffic: stop the worker in Railway for a minute and see the alert arrive.
+
+Railway keeps each service's logs; every failure the processes catch is one JSON line on stderr. The telemetry preload reports the service version from `RAILWAY_GIT_COMMIT_SHA`, which Railway sets on a service deployed from the repository.
 
 ## The operator program
 
-`dist/operator.js` is in the image for the things a deployed business needs that no screen does. It
-is a Compose service behind a profile, so `up` never starts it. Run one command at a time, on the
-VPS, after the first `up`:
+`dist/operator.js` is in the image for the things a deployed business needs that no screen does.
+Nothing starts it. Run one command at a time, in a shell on the running `api` service, after the
+first deploy:
 
 ```bash
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml run --rm operator \
-  <command> --business "$HANDY_BUSINESS_ID" [options]
+railway ssh --service api --environment production      # opens a shell in the API's container
+node /app/dist/operator.js <command> --business "$HANDY_BUSINESS_ID" [options]
 ```
 
-- Every command names the business with `--business`. It must be the `HANDY_BUSINESS_ID` in
-  `deploy/.env`, or the command is refused. (`$HANDY_BUSINESS_ID` in the examples stands for that
-  value: the shell does not read `deploy/.env`.) With no arguments the program prints its usage and
+- Every command names the business with `--business`. It must be the service's own
+  `HANDY_BUSINESS_ID`, or the command is refused. The shell is in the API's container, so it has the
+  API's variables and `$HANDY_BUSINESS_ID` is that value. A program that refuses to start naming
+  every variable was run somewhere without them. With no arguments the program prints its usage and
   exits.
 - A command that writes prints what it would change and changes nothing. Run the same command again
   with `--confirm` to make the change. The preview runs the real services in a transaction that is
@@ -213,9 +276,9 @@ The founder and Ben each sign up in the production Clerk application first; copy
 links them.
 
 ```bash
-... run --rm operator staff-add --business "$HANDY_BUSINESS_ID" \
+node /app/dist/operator.js staff-add --business "$HANDY_BUSINESS_ID" \
   --name "<the founder's name>" --role owner --clerk-user user_... --confirm
-... run --rm operator staff-add --business "$HANDY_BUSINESS_ID" \
+node /app/dist/operator.js staff-add --business "$HANDY_BUSINESS_ID" \
   --name "<Ben's name>" --role operator --clerk-user user_... --confirm
 ```
 
@@ -247,7 +310,7 @@ and co-sign, and are refused here.
 | `compliance.retention.<kind>_days`                                | Whole days, 1 to 3650, for `call_recording`, `transcript`, `customer_media`, `conversation`, `transient` or `fixture`.                                                                         |
 
 ```bash
-... run --rm operator setting-set --business "$HANDY_BUSINESS_ID" \
+node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   --key call.pool_numbers --value '["+447700900201","+447700900202"]'
 ```
 
@@ -268,16 +331,36 @@ number:
 2. Retire the old sender on every channel that address serves:
 
    ```bash
-   ... run --rm operator sender-retire --business "$HANDY_BUSINESS_ID" \
+   node /app/dist/operator.js sender-retire --business "$HANDY_BUSINESS_ID" \
      --channels whatsapp,sms,call --confirm
    ```
 
-3. Change the address in `deploy/.env` and run `up -d`. Bootstrap registers the new address; the
-   retired row stays as history.
+3. Change the shared variable in Railway (`TWILIO_FROM_NUMBER` or `RESEND_FROM_EMAIL`) and deploy
+   the API. Its pre-deploy bootstrap registers the new address; the retired row stays as history.
+   Then deploy the worker, so both send from the new address.
+
+#### From the soft-launch number to the main number
+
+Production first boots on the soft-launch number, the one ending 9426. The main business number
+stays with the old app, with its webhooks untouched, until the cutover day in
+[cutover.md](cutover.md). On that day, once the import and Ben's reviews there are complete and the
+captain has approved the switch:
+
+1. Stop new work on the soft-launch number, and retire it with the command in step 2 above
+   (`--channels whatsapp,sms,call`).
+2. Set `TWILIO_FROM_NUMBER` to the main business number and deploy the API, then the worker.
+3. In Twilio, point the main number's voice, voice-status and message webhooks, and its WhatsApp
+   sender's callbacks, at production's addresses in [Accounts and variables](#accounts-and-variables).
+   Record the old app's addresses first: putting them back is the only way to undo this.
+
+A conversation begun on the soft-launch number does not follow to the main number: finish or hand
+over the open ones on the desk before step 1.
 
 ## Stopping and redeploying
 
-`up -d` with a new image stops the old worker with SIGTERM. The worker starts no new job batch or desk turn. It finishes the job batch and the customer turn it is on, then closes the database pool and exits. A desk turn it had claimed but not started goes back on the queue as due, so the new worker answers it at once. Compose waits up to `stop_grace_period` (5 minutes) before SIGKILL. That is the desk's lease on a turn (`DESK_PASS_LEASE_MS`): a turn still running after that is taken over by the next worker anyway, and the gate's record stops a second send.
+When a new worker deployment answers ready, Railway stops the old one with SIGTERM. The worker starts no new job batch or desk turn. It finishes the job batch and the customer turn it is on, then closes the database pool and exits. A desk turn it had claimed but not started goes back on the queue as due, so the new worker answers it at once. Railway waits 300 seconds (`drainingSeconds` in `railway.ts`) before SIGKILL. That is the desk's lease on a turn (`DESK_PASS_LEASE_MS`): a turn still running after that is taken over by the next worker anyway, and the gate's record stops a second send. Never set it lower: a worker killed sooner cuts a customer's turn off half way.
+
+Railway starts the new worker before it stops the old one, so from the moment the new one starts until the old one has exited, two workers run. The queue is built for that, as the next paragraph describes. Durable workflows are not proven for it: at launch the new worker resumes the pending workflows of its version ([`apps/worker/src/dbos/runtime.ts`](../apps/worker/src/dbos/runtime.ts)) while the old worker may still hold them, and technical decision 4 names a second worker as the point at which to give each its own executor id. Before real traffic, deploy the worker once while a nudge is waiting and confirm that exactly one nudge is sent.
 
 Queue settlement requires a pending row, the current claim and an unexpired lease. General jobs use
 their monotonically increasing claim attempt; inbound outbox rows use `claim_token`, independently
@@ -343,14 +426,9 @@ most two test workers. The local fencing seam tests do not establish integrated 
 
 ## Rollback
 
-Migrations do not run backwards. Rolling back is the previous image, not a database restore.
+Migrations do not run backwards. Rolling back is the previous deployment, not a database restore.
 
-```bash
-export HANDY_IMAGE_TAG="<the previous short git sha>"
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --no-build
-```
-
-`--no-build` keeps the previous local image. If that release's migration has already been applied, the older image has to tolerate the newer schema. Keep the previous image on the VPS until the new one has been watched.
+In Railway, open the service's deployments, find the last good one and choose **Rollback** from its menu: Railway runs that deployment's image again with the variables it had. Roll back `worker`, `api` and `web` to the same release. If the newer release's migration has already been applied, the older image has to tolerate the newer schema. If the API's pre-deploy command runs again on a rollback, it finds nothing to apply.
 
 For a rollback across the claim-fencing release, stop patched consumers before starting old ones.
 Leave the nullable claim column in place; no data rollback or lease/token reset is needed. Older

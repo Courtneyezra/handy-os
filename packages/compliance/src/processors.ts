@@ -128,18 +128,6 @@ export const PROCESSORS: readonly Processor[] = [
     agreement: 'Choose the provider; agreement forbidding training on Handy data before the first payout',
   },
   {
-    id: 'hetzner',
-    name: 'Hetzner',
-    purpose:
-      'Production hosting (docs/deploy.md): the server the API, the worker and Caddy with the web app run on. The database is not on it',
-    data: ['everything the API and the worker handle in memory', 'container logs: ids and error text'],
-    location:
-      'The data centre of the server chosen; choose one in the EU and confirm it — a transfer outside the UK, under the UK adequacy regulations for the EEA',
-    noTraining: true,
-    status: 'planned',
-    agreement: 'Hetzner data processing agreement, before the first production deploy',
-  },
-  {
     id: 'neon',
     name: 'Neon',
     purpose: 'Postgres: the production database (docs/deploy.md) and the staging database (docs/staging.md)',
@@ -155,22 +143,26 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'railway',
     name: 'Railway',
     purpose:
-      'Staging hosting only (docs/staging.md): the API, web and worker of the test-mode deployment. No production service and no database',
-    data: ['the phone numbers, email addresses and WhatsApp names of allowlisted consenting testers'],
+      'Hosting. Production (docs/deploy.md): the API, the worker, the web service and the route planner, in a project of its own. Staging (docs/staging.md): the same services of the test-mode deployment, in a separate project. The database is not on it',
+    data: [
+      'production: everything the API and the worker handle in memory',
+      'service logs: ids and error text',
+      'staging: the phone numbers, email addresses and WhatsApp names of allowlisted consenting testers',
+    ],
     location: 'EU (Amsterdam) — a transfer outside the UK, under the UK adequacy regulations for the EEA',
     noTraining: true,
     status: 'in_use',
-    agreement: 'Railway DPA (Pro plan)',
+    agreement: 'Railway DPA (Pro plan), before the first production deploy',
   },
   {
     id: 'object_storage',
-    name: 'Object storage (Cloudflare R2 or Hetzner Object Storage)',
+    name: 'Object storage (Cloudflare R2 or a Railway bucket)',
     purpose: 'Photos, videos, call recordings, invoices',
     data: ['customer photos and videos', 'call audio', 'invoice PDFs'],
     location: 'EU bucket; confirm the region the bucket is pinned to',
     noTraining: true,
     status: 'in_use',
-    agreement: 'Provider DPA; bucket private, no public reads',
+    agreement: 'Choose the provider of the production bucket; provider DPA; bucket private, no public reads',
   },
   {
     id: 'resend',
