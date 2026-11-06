@@ -901,14 +901,21 @@ async function leadTurn(
     !result.effects.some((e) => e.kind === 'transition' && e.to === 'ready') &&
     RE_QUOTE_PROMISE.test(result.reply.text);
   const corrected = undrafted || unbacked ? withoutQuotePromise(result.reply.text) : result.reply.text;
-  // A handyman has to price it: the reply's "shortly" gives way to the honest wait line, said where
-  // the reply said it. A reply Ben approves first goes later, so it keeps its words; so does one
-  // that would not render with the line in it, and then nothing is timed.
-  const withWait =
+  let withWait =
     wait && !uncovered && !undrafted && !unbacked && !template && result.replyAutonomy !== 'approve'
       ? withQuoteWait(result.reply.text, wait.line)
       : null;
-  const waited = withWait !== null && render(channel, withWait, { name: party.name }).ok ? wait : null;
+  const waited = withWait !== null ? wait : null;
+  if (withWait !== null && wait) {
+    const rest = result.reply.text
+      .split(/\n\s*\n/)
+      .flatMap(sentencesOf)
+      .filter((sentence) => !RE_QUOTE_PROMISE.test(sentence));
+    while (!render(channel, withWait, { name: party.name }).ok && rest.length) {
+      rest.pop();
+      withWait = [...rest, wait.line].join('\n\n');
+    }
+  }
   // A promise nobody can be offered to keep is put off in the business's voice (ruling 269).
   const text =
     uncovered && RE_QUOTE_PROMISE.test(result.reply.text)

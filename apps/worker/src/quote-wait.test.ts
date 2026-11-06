@@ -375,35 +375,43 @@ describe('the one update, 45 minutes after the wait message', () => {
     ]);
   });
 
-  it('is not sent once the quote has gone', async () => {
-    clock = MORNING.getTime();
-    const job = await scoped({ assigned: true });
-    await told(job);
-    pass(20 * MINUTE);
-    await approveOrEditQuote(
-      t.db,
-      business,
-      { versionId: job.versionId, byPartyId: business.parties.contractor },
-      now(),
-    );
-    expect(
-      await deliverApprovedQuote(t.db, business, {
-        providers,
-        publicSiteOrigin: 'https://handy.example.invalid',
-        now: now(),
-        jobId: job.jobId,
-        quoteId: job.quoteId,
-        versionId: job.versionId,
-      }),
-    ).toBe(true);
-    const before = sentTo(job.phone);
-    expect(before.at(-1)).toMatch(/^Your quote is ready: /);
+  it.each([false, true])(
+    'settles after delivery with approval before wait: %s',
+    async (approvedBeforeWait) => {
+      clock = MORNING.getTime();
+      const job = await scoped({ assigned: true });
+      if (!approvedBeforeWait) await told(job);
+      pass(20 * MINUTE);
+      await approveOrEditQuote(
+        t.db,
+        business,
+        { versionId: job.versionId, byPartyId: business.parties.contractor },
+        now(),
+      );
+      if (approvedBeforeWait) {
+        pass(MINUTE);
+        await told(job);
+        pass(MINUTE);
+      }
+      expect(
+        await deliverApprovedQuote(t.db, business, {
+          providers,
+          publicSiteOrigin: 'https://handy.example.invalid',
+          now: now(),
+          jobId: job.jobId,
+          quoteId: job.quoteId,
+          versionId: job.versionId,
+        }),
+      ).toBe(true);
+      const before = sentTo(job.phone);
+      expect(before.at(-1)).toMatch(/^Your quote is ready: /);
 
-    pass(4 * 60 * MINUTE);
-    await queuePass();
-    expect(sentTo(job.phone)).toEqual(before);
-    expect(await waitCard(job.jobId)).toBeNull();
-  });
+      pass(4 * 60 * MINUTE);
+      await queuePass();
+      expect(sentTo(job.phone)).toEqual(before);
+      expect(await waitCard(job.jobId)).toBeNull();
+    },
+  );
 
   it('is not sent while the thread is held for Ben', async () => {
     clock = MORNING.getTime();

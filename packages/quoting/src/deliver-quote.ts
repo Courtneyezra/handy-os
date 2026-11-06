@@ -226,9 +226,10 @@ export async function quoteLinkWasSent(scope: BusinessScope, versionId: string):
 export async function quoteLinksWereSent(
   scope: BusinessScope,
   versionIds: readonly string[],
+  since?: Date,
 ): Promise<Set<string>> {
   const keys = (id: string) => [`quote.link:${id}`, `quote.link:${id}:template`, `quote.link:${id}:email`];
-  const statuses = await sendStatusesByKey(scope, versionIds.flatMap(keys));
+  const statuses = await sendStatusesByKey(scope, versionIds.flatMap(keys), since);
   return new Set(
     versionIds.filter((id) =>
       keys(id).some((key) => {

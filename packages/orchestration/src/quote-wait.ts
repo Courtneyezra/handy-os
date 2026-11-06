@@ -62,7 +62,7 @@ import { caseFileOfJob, firstNameOf, openException, raiseException } from '@hand
 import { optOutsOfParty } from '@handy-os/identity';
 import { loadQuoteVersion, quoteLinksWereSent } from '@handy-os/quoting';
 import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
-import { and, eq, gte, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { DEFAULT_OFFER_CLOCK } from './settings';
 
 const { assignments, exceptions, jobs, parties, quoteVersions, quotes, settings, turns } = schema;
@@ -236,26 +236,20 @@ async function standingWait(
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
   if (!job || job.closedAt || (ENDED_JOB_STAGES as readonly string[]).includes(job.stage))
     return { settled: 'job_closed' };
-  // A quote approved since the wait message and sent to the customer: the wait is over.
-  const approved = await scope.tx
+  const versions = await scope.tx
     .select({ id: quoteVersions.id })
     .from(quoteVersions)
     .innerJoin(
       quotes,
       and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
     )
-    .where(
-      and(
-        eq(quoteVersions.businessId, scope.businessId),
-        eq(quotes.jobId, input.jobId),
-        gte(quoteVersions.approvedAt, message.occurredAt),
-      ),
-    );
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quotes.jobId, input.jobId)));
   if (
     (
       await quoteLinksWereSent(
         scope,
-        approved.map((row) => row.id),
+        versions.map((row) => row.id),
+        message.occurredAt,
       )
     ).size > 0
   )

@@ -71,7 +71,7 @@ import {
   type PartyIdentifier,
 } from '@handy-os/identity';
 import { raiseCommunicationRecovery, raiseMessageUnsent } from '@handy-os/desk';
-import { and, asc, desc, eq, gt, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, isNotNull, lte, or, sql } from 'drizzle-orm';
 import { conversationOf, conversationControl, ensureConversation, type EmailThread } from './conversations';
 import { ProviderSendError, type Providers, type TemplateRef } from './providers/types';
 import { liveJobsOf, unendedJob } from './live-jobs';
@@ -1911,6 +1911,7 @@ export async function sendStatuses(scope: BusinessScope, keys: readonly string[]
 export async function sendStatusesByKey(
   scope: BusinessScope,
   keys: readonly string[],
+  since?: Date,
 ): Promise<Map<string, TurnStatus>> {
   if (keys.length === 0) return new Map();
   const rows = await scope.tx
@@ -1921,6 +1922,7 @@ export async function sendStatusesByKey(
       and(
         eq(events.businessId, scope.businessId),
         eq(events.type, 'turn.recorded'),
+        since ? gte(turns.occurredAt, since) : undefined,
         inArray(
           events.idempotencyKey,
           keys.map((key) => recordedKey(key.trim())),

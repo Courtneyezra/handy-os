@@ -2900,7 +2900,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(withQuoteWait('One.\n\nTwo.\n\nThree.', HOUR)).toBe(`One.\n\nTwo.\n\nThree. ${HOUR}`);
   });
 
-  it('leaves the reply as it was, and times nothing, when it would not render with the line in it', async () => {
+  it('reserves room for the wait line and starts clocks when the reply is full', async () => {
     // Three bubbles, the last exactly full: the longer line would spill it into a fourth.
     const last = `${'word '.repeat(24)}ends. ${READY_LINE}`;
     expect(last).toHaveLength(160);
@@ -2920,9 +2920,10 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
     first.file.contactJobId = 'job-1';
     const { received } = await door.message({ from: DRAMA_PHONE, text: ASKED });
-    expect(received).toHaveLength(3);
-    expect(received.at(-1)).toContain(READY_LINE);
-    expect(started).toEqual([]);
+    expect(received.length).toBeLessThanOrEqual(3);
+    expect(received.join(' ')).toContain("We'll have your price over in the morning, once we're open.");
+    expect(received.join(' ')).not.toContain(READY_LINE);
+    expect(started).toHaveLength(1);
   });
 
   it('sends the staged reply without its promise when the draft does not start, and holds the draft', async () => {
