@@ -220,6 +220,27 @@ describe('staging boot', () => {
   ])('refuses unsafe %s before opening connections', (key, value) => {
     expect(() => loadProductionConfig({ ...stagingEnv(), [key]: value })).toThrow(ProductionConfigError);
   });
+  it('offers the wallet only with a test publishable key, and none without one', () => {
+    expect(loadProductionConfig(stagingEnv()).stripePublishableKey).toBeNull();
+    expect(
+      loadProductionConfig({ ...stagingEnv(), STRIPE_PUBLISHABLE_KEY: ' pk_test_invented ' })
+        .stripePublishableKey,
+    ).toBe('pk_test_invented');
+    for (const key of ['pk_live_invented', 'sk_test_invented', 'invented'])
+      expect(() => loadProductionConfig({ ...stagingEnv(), STRIPE_PUBLISHABLE_KEY: key })).toThrow(
+        /STRIPE_PUBLISHABLE_KEY/,
+      );
+  });
+  it('refuses a publishable key of the other mode than the secret key', () => {
+    const live = { STRIPE_SECRET_KEY: 'sk_live_invented' };
+    expect(
+      loadProductionConfig(validEnv({ ...live, STRIPE_PUBLISHABLE_KEY: 'pk_live_invented' }))
+        .stripePublishableKey,
+    ).toBe('pk_live_invented');
+    expect(() =>
+      loadProductionConfig(validEnv({ ...live, STRIPE_PUBLISHABLE_KEY: 'pk_test_invented' })),
+    ).toThrow(/STRIPE_PUBLISHABLE_KEY/);
+  });
   it('applies the staging checks when HANDY_HOST carries surrounding whitespace', () => {
     expect(() =>
       loadProductionConfig({

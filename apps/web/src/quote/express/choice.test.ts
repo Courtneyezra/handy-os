@@ -1,0 +1,247 @@
+/**
+ * The Express page's rules for a visit, with no browser: what is chosen on arrival, what a tap
+ * does, what the API is asked to book. The handoff's section 9: no paid item is ever pre-selected.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  calendarDays,
+  checkoutRequestFor,
+  choiceShort,
+  defaultChoice,
+  priceRows,
+  priceTierOf,
+  tapDay,
+  tierNamed,
+  validChoice,
+  type Tier,
+  type VisitChoice,
+} from './choice';
+import { EXPRESS_VIEW } from './fixtures';
+
+const TIERS = EXPRESS_VIEW.quote!.dateTiers;
+const DATES = EXPRESS_VIEW.dates;
+const without = (...names: string[]) => TIERS.filter((tier) => !names.includes(tier.tier));
+const EXTRAS = { paymentOption: 'deposit_then_balance' as const, declined: [], gift: null, options: [] };
+
+describe('the visit chosen on arrival', () => {
+  it('is the nearest day the handyman is nearby, by date, at the cheaper price', () => {
+    expect(defaultChoice(TIERS, DATES)).toEqual({ kind: 'nearby', days: ['2026-10-14'] });
+  });
+
+  it('is never Priority, even when a business marks Priority as its popular tier', () => {
+    const popular = TIERS.map((tier) => ({ ...tier, popular: tier.tier === 'priority' }));
+    expect(defaultChoice(popular, DATES).kind).toBe('nearby');
+    const onlyPriority = popular.filter((tier) => tier.tier === 'priority');
+    expect(defaultChoice(onlyPriority, DATES)).toEqual({ kind: 'none' });
+  });
+
+  it('falls back to the first exact day that adds nothing, never one with a route band', () => {
+    expect(defaultChoice(without('flex'), DATES)).toEqual({ kind: 'day', day: '2026-10-12', slot: 'am' });
+    const banded: Tier[] = without('flex').map((tier) =>
+      tier.tier === 'pick_a_day'
+        ? {
+            ...tier,
+            days: tier.days.map((day, i) => ({
+              ...day,
+              band: {
+                kind: 'new_day' as const,
+                pence: i === 2 ? 0 : 2_000,
+                label: i === 2 ? 'Nearby' : '+£20',
+              },
+            })),
+          }
+        : tier,
+    );
+    expect(defaultChoice(banded, DATES)).toEqual({ kind: 'day', day: '2026-10-15', slot: 'am' });
+    const allBanded = banded.map((tier) =>
+      tier.tier === 'pick_a_day'
+        ? {
+            ...tier,
+            days: tier.days.map((d) => ({
+              ...d,
+              band: { kind: 'new_day' as const, pence: 2_000, label: '+£20' },
+            })),
+          }
+        : tier,
+    );
+    expect(defaultChoice(allBanded, DATES)).toEqual({ kind: 'none' });
+  });
+
+  it('never chooses a Flex tier that costs more than the standard price', () => {
+    const dear = TIERS.map((tier) => (tier.tier === 'flex' ? { ...tier, premiumPence: 500 } : tier));
+    expect(defaultChoice(dear, DATES)).toEqual({ kind: 'day', day: '2026-10-12', slot: 'am' });
+  });
+
+  it('is the quote’s first date where it offers no tiers, and nothing where there is no day at all', () => {
+    expect(defaultChoice([], DATES)).toEqual({ kind: 'day', day: '2026-10-12', slot: 'am' });
+    expect(defaultChoice([], [])).toEqual({ kind: 'none' });
+    expect(defaultChoice(without('flex', 'pick_a_day'), [])).toEqual({ kind: 'none' });
+  });
+});
+
+describe('the price the page shows', () => {
+  it('is the choice’s own tier, and the standard price while nothing is chosen', () => {
+    expect(priceTierOf({ kind: 'nearby', days: ['2026-10-14'] }, TIERS)?.tier).toBe('flex');
+    expect(priceTierOf({ kind: 'relax' }, TIERS)?.tier).toBe('relax');
+    expect(priceTierOf({ kind: 'none' }, TIERS)?.tier).toBe('pick_a_day');
+    expect(priceTierOf({ kind: 'none' }, [])).toBeNull();
+  });
+});
+
+describe('the calendar', () => {
+  const cells = calendarDays(TIERS, DATES);
+  const cell = (day: string) => cells.find((c) => c.day === day)!;
+
+  it('runs whole weeks from the Monday of the first day on offer', () => {
+    expect(cells).toHaveLength(14);
+    expect(cells[0]!.day).toBe('2026-10-12');
+    expect(cells.at(-1)!.day).toBe('2026-10-25');
+  });
+
+  it('marks nearby days at the Flex price and exact days at the standard price plus their band', () => {
+    expect(cell('2026-10-14')).toMatchObject({ nearby: true, pricePence: 18_000 });
+    expect(cell('2026-10-12')).toMatchObject({
+      nearby: false,
+      pricePence: 19_900,
+      standard: { bandPence: 0 },
+    });
+    expect(cell('2026-10-19')).toMatchObject({ pricePence: 21_900, standard: { bandPence: 2_000 } });
+    expect(cell('2026-10-18')).toMatchObject({ nearby: false, standard: null, pricePence: null });
+  });
+
+  it('is empty when no day is on offer', () => {
+    expect(calendarDays(without('flex', 'pick_a_day'), [])).toEqual([]);
+  });
+});
+
+describe('a tap on a day', () => {
+  const cells = calendarDays(TIERS, DATES);
+  const cell = (day: string) => cells.find((c) => c.day === day)!;
+  const start: VisitChoice = { kind: 'nearby', days: ['2026-10-14'] };
+
+  it('adds and removes nearby days, up to the tier’s limit', () => {
+    const two = tapDay(start, cell('2026-10-16'), 3);
+    expect(two).toEqual({ kind: 'nearby', days: ['2026-10-14', '2026-10-16'] });
+    const three = tapDay(two, cell('2026-10-20'), 3);
+    expect(tapDay(three, cell('2026-10-14'), 3)).toEqual({
+      kind: 'nearby',
+      days: ['2026-10-16', '2026-10-20'],
+    });
+    expect(tapDay(start, cell('2026-10-14'), 3)).toEqual({ kind: 'none' });
+    expect(tapDay(two, cell('2026-10-20'), 2)).toEqual({
+      kind: 'nearby',
+      days: ['2026-10-16', '2026-10-20'],
+    });
+  });
+
+  it('makes any other day the one exact day, keeping the part of the day where it can', () => {
+    expect(tapDay(start, cell('2026-10-13'), 3)).toEqual({ kind: 'day', day: '2026-10-13', slot: 'am' });
+    const afternoon: VisitChoice = { kind: 'day', day: '2026-10-13', slot: 'pm' };
+    expect(tapDay(afternoon, cell('2026-10-12'), 3)).toEqual({ kind: 'day', day: '2026-10-12', slot: 'pm' });
+    expect(tapDay(afternoon, cell('2026-10-15'), 3)).toEqual({ kind: 'day', day: '2026-10-15', slot: 'am' });
+    expect(tapDay(start, cell('2026-10-18'), 3)).toBe(start);
+  });
+});
+
+describe('a choice the diary no longer offers', () => {
+  it('drops the days that have gone and keeps the rest', () => {
+    const gone = TIERS.map((tier) =>
+      tier.tier === 'flex' ? { ...tier, days: tier.days.filter((d) => d.day !== '2026-10-14') } : tier,
+    );
+    expect(validChoice({ kind: 'nearby', days: ['2026-10-14', '2026-10-16'] }, gone, DATES)).toEqual({
+      kind: 'nearby',
+      days: ['2026-10-16'],
+    });
+    expect(validChoice({ kind: 'nearby', days: ['2026-10-14'] }, gone, DATES)).toEqual({ kind: 'none' });
+    expect(validChoice({ kind: 'relax' }, without('relax'), DATES)).toEqual({ kind: 'none' });
+    expect(validChoice({ kind: 'day', day: '2026-10-15', slot: 'pm' }, TIERS, DATES)).toEqual({
+      kind: 'day',
+      day: '2026-10-15',
+      slot: 'am',
+    });
+    const same: VisitChoice = { kind: 'day', day: '2026-10-12', slot: 'pm' };
+    expect(validChoice(same, TIERS, DATES)).toBe(same);
+  });
+});
+
+describe('what the API is asked to book', () => {
+  it('names the tier and its dates, and nothing that was not chosen', () => {
+    expect(checkoutRequestFor({ kind: 'nearby', days: ['2026-10-16', '2026-10-14'] }, TIERS, EXTRAS)).toEqual(
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'flex',
+        days: ['2026-10-14', '2026-10-16'],
+      },
+    );
+    expect(checkoutRequestFor({ kind: 'day', day: '2026-10-13', slot: 'pm' }, TIERS, EXTRAS)).toEqual({
+      paymentOption: 'deposit_then_balance',
+      tier: 'pick_a_day',
+      day: '2026-10-13',
+      slot: 'pm',
+    });
+    expect(checkoutRequestFor({ kind: 'relax' }, TIERS, EXTRAS)).toEqual({
+      paymentOption: 'deposit_then_balance',
+      tier: 'relax',
+    });
+    expect(checkoutRequestFor({ kind: 'none' }, TIERS, EXTRAS)).toBeNull();
+  });
+
+  it('carries Priority’s express request, the gift, the add-ons and the lines left out', () => {
+    expect(
+      checkoutRequestFor({ kind: 'priority', day: '2026-10-07', slot: 'am' }, TIERS, {
+        paymentOption: 'pay_in_full',
+        declined: ['door'],
+        gift: 'gift-id',
+        options: ['photo_report'],
+      }),
+    ).toEqual({
+      paymentOption: 'pay_in_full',
+      tier: 'priority',
+      day: '2026-10-07',
+      slot: 'am',
+      declined: ['door'],
+      gift: 'gift-id',
+      startWithinCancellationPeriod: true,
+      options: ['photo_report'],
+    });
+  });
+
+  it('books a quote with no tiers on its day alone', () => {
+    expect(checkoutRequestFor({ kind: 'day', day: '2026-10-12', slot: 'am' }, [], EXTRAS)).toEqual({
+      paymentOption: 'deposit_then_balance',
+      day: '2026-10-12',
+      slot: 'am',
+    });
+  });
+});
+
+describe('the words and rows for a choice', () => {
+  it('fits the bar', () => {
+    expect(choiceShort({ kind: 'nearby', days: ['2026-10-16', '2026-10-14'] })).toBe('Wed 14, Fri 16');
+    expect(choiceShort({ kind: 'none' })).toBe('Pick a day');
+    expect(choiceShort({ kind: 'relax' })).toBe('We pick the day');
+  });
+
+  it('reads the price back in the API’s own amounts', () => {
+    const flex = tierNamed(TIERS, 'flex')!;
+    expect(
+      priceRows(
+        {
+          jobs: { count: 3, pence: 19_900 },
+          options: [{ label: 'Photo report', pence: 1_500 }],
+          discountPence: flex.discountPence,
+          premiumPence: 0,
+          routeBandPence: 0,
+          tierLabel: flex.label,
+          giftLabel: 'Reseal your bath',
+        },
+        { kind: 'nearby', days: ['2026-10-14'] },
+      ),
+    ).toEqual([
+      { label: '3 jobs, standard price', pence: 19_900 },
+      { label: 'Photo report', pence: 1_500 },
+      { label: 'Flexible day saving', pence: -1_900, good: true },
+      { label: 'Reseal your bath · welcome gift', pence: 0, good: true, free: true },
+    ]);
+  });
+});

@@ -17,6 +17,7 @@
     "@handy-os/contracts": "workspace:*",
     "@handy-os/domain": "workspace:*",
     "@handy-os/ui": "workspace:*",
+    "@stripe/stripe-js": "^10.2.1",
     "@tanstack/react-query": "^5.104.1",
     "framer-motion": "12.43.0",
     "lucide-react": "0.453.0",

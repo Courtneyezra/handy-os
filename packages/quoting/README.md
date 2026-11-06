@@ -620,6 +620,18 @@ agent's settings are under `quoting.<name>` (`src/quote-agent-settings.ts`): `qu
 `quoting.service_options` and `quoting.flex_tiers`, validated the same way. The materials database's settings are under
 `materials.<name>` (`src/materials/settings.ts`), validated the same way.
 
+`quoting.quote_page` is how the customer's quote page is set out, never a price: `experiments` names
+which of the page's four A/B tests are running (`QUOTE_PAGE_EXPERIMENTS` in contracts: the page, the
+default day, the bar's theme, the gift card), and `walletVisitDays` offers the visit day inside the
+wallet sheet. Everything is off by default, so every link sees the Express baseline. A running test
+splits quote links evenly over its variants by a stable hash of the link (`quotePageVariation`, over
+`assignVariant` in domain), and two tests split the same links independently. `src/quote-page.ts`
+also keeps the page's interactions (`recordQuotePageInteraction`): events of type
+`quote_page.interaction` on the one event record, each kind once for a quote version, with the
+variation the link was shown. An interaction names its quote version and no job, so it is never on
+the desk's timeline of a job. That record is what the tests are read from; there is no analytics
+vendor.
+
 ## VAT
 
 Each quote line records the rate it was priced under (`vat_rate_bps`): the standard rate when the

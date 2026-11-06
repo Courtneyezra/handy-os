@@ -31,18 +31,49 @@ function payment(session: Stripe.Checkout.Session): ProviderPayment {
   };
 }
 
-/** Card-only hosted Checkout. Inject the SDK in tests; never substitute a local money writer. */
+/** What marks a PaymentIntent as a wallet payment this adapter created, in its metadata. */
+const WALLET_FLOW = 'wallet';
+const isIntent = (reference: string) => reference.startsWith('pi_');
+
+function intentPayment(intent: Stripe.PaymentIntent, payUrl = ''): ProviderPayment {
+  if (intent.currency !== 'gbp' || !intent.amount) throw new Error('invalid Stripe payment');
+  const charge = typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
+  const paid = intent.status === 'succeeded';
+  return {
+    reference: intent.id,
+    status: paid ? 'succeeded' : intent.status === 'canceled' ? 'cancelled' : 'pending',
+    amountPence: amount(intent.amount),
+    payUrl,
+    succeededAt: paid ? new Date((charge?.created ?? intent.created) * 1000) : null,
+    expiresAt: null,
+  };
+}
+
+/**
+ * Card payments: hosted Checkout, and with a publishable key the device wallet (Apple Pay and
+ * Google Pay, which are cards) through a PaymentIntent the page confirms. Inject the SDK in tests;
+ * never substitute a local money writer.
+ */
 export function createStripePaymentProvider(options: {
   secretKey: string;
   returnUrl: string;
   /** Production credentials belong to this one business. */
   businessId?: string;
+  /** The account's public key. With it the adapter offers wallet payments; without it, none. */
+  publishableKey?: string;
   client?: Stripe;
 }): PaymentProvider {
   const stripe = options.client ?? new Stripe(options.secretKey, { maxNetworkRetries: 2 });
   const assertBusiness = (businessId: string | undefined) => {
     if (options.businessId && businessId !== options.businessId)
       throw new Error('Stripe credentials belong to another business');
+  };
+  /** A wallet payment this adapter created, with its charge. Any other intent is not ours to read. */
+  const retrieveIntent = async (reference: string) => {
+    const intent = await stripe.paymentIntents.retrieve(reference, { expand: ['latest_charge'] });
+    if (intent.metadata?.flow !== WALLET_FLOW) throw new Error('not a wallet payment');
+    assertBusiness(intent.metadata.businessId);
+    return intent;
   };
   const retrieve = async (reference: string) => {
     const session = await stripe.checkout.sessions.retrieve(reference, {
@@ -80,6 +111,30 @@ export function createStripePaymentProvider(options: {
     // Stripe checks the thirty-minute minimum when it creates the session, after the DB hold.
     // Reserve a minute for provisioning without extending the recorded checkout expiry.
     minSessionMinutes: 31,
+    ...(options.publishableKey
+      ? {
+          wallet: {
+            publishableKey: options.publishableKey,
+            owns: isIntent,
+            async secretFor(reference: string) {
+              if (!isIntent(reference)) return null;
+              try {
+                const intent = await retrieveIntent(reference);
+                return intent.status === 'succeeded' || intent.status === 'canceled'
+                  ? null
+                  : intent.client_secret;
+              } catch (error) {
+                if (
+                  error instanceof Stripe.errors.StripeInvalidRequestError &&
+                  error.code === 'resource_missing'
+                )
+                  return null;
+                throw error;
+              }
+            },
+          },
+        }
+      : {}),
     async requestPayment(request) {
       if (!request.businessId) throw new Error('Stripe payment requires a business');
       assertBusiness(request.businessId);
@@ -90,6 +145,28 @@ export function createStripePaymentProvider(options: {
         checkoutId: request.checkoutId ?? request.idempotencyKey,
         ...(request.invoiceId ? { invoiceId: request.invoiceId } : {}),
       };
+      if (request.wallet) {
+        if (!options.publishableKey) throw new Error('Stripe wallet payments are not configured');
+        if (request.invoiceId) throw new Error('a wallet payment books a quote, not an invoice');
+        // Card only, as hosted Checkout is: Apple Pay and Google Pay are cards. The intent has no
+        // expiry of its own, so the checkout's expiry job cancels it when the date's hold ends.
+        const intent = await stripe.paymentIntents.create(
+          {
+            amount: amount(request.amountPence),
+            currency: 'gbp',
+            allowed_payment_method_types: ['card'],
+            description: 'Handy Services booking',
+            metadata: { ...metadata, flow: WALLET_FLOW },
+          },
+          { idempotencyKey: `${request.businessId}:${request.idempotencyKey}:wallet` },
+        );
+        if (!intent.client_secret) throw new Error('Stripe returned no client secret');
+        return {
+          ...intentPayment(intent, request.returnUrl ?? options.returnUrl),
+          expiresAt: request.expiresAt ?? null,
+          clientSecret: intent.client_secret,
+        };
+      }
       if (request.invoiceId && !request.expiresAt) {
         // Balance invoices stay payable after their fourteen-day due date. A Payment Link opens
         // fresh Checkout sessions and stops after one successful payment, rather than expiring daily.
@@ -150,6 +227,7 @@ export function createStripePaymentProvider(options: {
     },
     async getPayment(reference) {
       try {
+        if (isIntent(reference)) return intentPayment(await retrieveIntent(reference));
         return reference.startsWith('plink_')
           ? await linkPayment(reference)
           : payment(await retrieve(reference));
@@ -161,6 +239,18 @@ export function createStripePaymentProvider(options: {
     },
     async cancelPayment(reference) {
       try {
+        if (isIntent(reference)) {
+          const intent = await retrieveIntent(reference);
+          if (intent.status === 'succeeded' || intent.status === 'canceled') return intentPayment(intent);
+          try {
+            return intentPayment(await stripe.paymentIntents.cancel(reference));
+          } catch (error) {
+            // Payment can win the race with the cancel. Retrieve its authoritative outcome.
+            if (error instanceof Stripe.errors.StripeInvalidRequestError)
+              return intentPayment(await retrieveIntent(reference));
+            throw error;
+          }
+        }
         if (reference.startsWith('plink_')) {
           const current = await linkPayment(reference);
           if (current.status !== 'pending') return current;
@@ -247,6 +337,31 @@ export function createStripePaymentProvider(options: {
         }
       }
       if (
+        event.type === 'payment_intent.succeeded' ||
+        event.type === 'payment_intent.canceled' ||
+        event.type === 'payment_intent.payment_failed'
+      ) {
+        const intent = event.data.object;
+        // A hosted Checkout session has an intent of its own, which says what its session already
+        // says. Only a wallet payment this adapter created is read from its intent.
+        if (intent.metadata?.flow !== WALLET_FLOW || !intent.metadata.businessId) return 'ignored';
+        if (intent.currency !== 'gbp') return 'ignored';
+        // A declined attempt is told to the customer in the wallet, who may try again: the payment
+        // still stands until it is paid, cancelled, or its hold ends.
+        if (event.type === 'payment_intent.payment_failed') return 'ignored';
+        const paid = event.type === 'payment_intent.succeeded';
+        const taken = paid ? intent.amount_received : intent.amount;
+        if (!taken) return 'ignored';
+        return {
+          id: event.id,
+          type: paid ? 'payment.succeeded' : 'payment.expired',
+          reference: intent.id,
+          amountPence: amount(taken),
+          businessId: intent.metadata.businessId,
+          occurredAt: new Date(event.created * 1000),
+        };
+      }
+      if (
         event.type !== 'checkout.session.completed' &&
         event.type !== 'checkout.session.async_payment_succeeded' &&
         event.type !== 'checkout.session.async_payment_failed' &&
@@ -296,13 +411,21 @@ export function createStripePaymentProvider(options: {
       const charges: Stripe.Charge[] = [];
       const existing: Stripe.Refund[] = [];
       for (const reference of [...new Set(request.paymentReferences)].sort()) {
-        const session = reference.startsWith('plink_')
-          ? await paidLinkSession(reference)
-          : await retrieve(reference);
-        if (!session) continue;
-        if (session.metadata?.businessId !== request.businessId || session.metadata.jobId !== request.jobId)
+        let intent: Stripe.PaymentIntent | null;
+        let about: Stripe.Metadata | null;
+        if (isIntent(reference)) {
+          intent = await retrieveIntent(reference);
+          about = intent.metadata;
+        } else {
+          const session = reference.startsWith('plink_')
+            ? await paidLinkSession(reference)
+            : await retrieve(reference);
+          if (!session) continue;
+          intent = typeof session.payment_intent === 'object' ? session.payment_intent : null;
+          about = session.metadata;
+        }
+        if (about?.businessId !== request.businessId || about.jobId !== request.jobId)
           throw new Error('refund payment belongs to another job');
-        const intent = typeof session.payment_intent === 'object' ? session.payment_intent : null;
         const charge = intent && typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
         if (!charge || !charge.paid || charge.currency !== 'gbp') continue;
         charges.push(charge);

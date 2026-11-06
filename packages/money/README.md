@@ -26,37 +26,37 @@ change.
 
 ## What is here
 
-| File                                              | What it holds                                                                                                                               |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ledger.ts`                                       | **The one ledger.** `postEntry` is the only way money moves; `accountBalance` and `trialBalance` read it                                    |
-| `pence.ts`                                        | Whole pence only, and the one rounding rule (nearest penny, a half going up)                                                                |
-| `vat.ts`                                          | VAT on a line, on a set of lines, inside a part payment, and what is owed to HMRC under each scheme                                         |
-| `payment-terms.ts`                                | The deposit rule and the pay-in-full discount                                                                                               |
-| `cis.ts`                                          | Which work is a construction operation, the per-job flag, and the deduction                                                                 |
-| `payout-rules.ts`                                 | What a handyman is paid, and whether his payout is due                                                                                      |
-| `settings.ts`                                     | VAT registration, the scheme and the Flat Rate percentage, read from the business record and its settings                                   |
-| `invoices.ts`                                     | `issueInvoice` from accepted lines; `recordCustomerPayment`, which is the tax point                                                         |
-| `contractors.ts`, `agreement.ts`                  | A handyman's tax standing, his acceptance of the contractor agreement, his self-billing agreement                                           |
-| `payouts.ts`                                      | `approvePayout` at payout approval; `markPayoutPaid`, `markPayoutSending`, `markPayoutFailed`                                               |
-| `cis-verification.ts`                             | The verification record: HMRC's answer each time a handyman was verified. No payout without one                                             |
-| `payout-recipients.ts`                            | The handyman as the bank knows him: a counterparty reference, never an account number                                                       |
-| `payout-run.ts`                                   | The weekly payout run: approved payouts to the bank, each confirmed transfer posted, the run reconciled to the ledger; the schedule         |
-| `cis-statements.ts`                               | Issuing the monthly payment and deduction statement, due by the 19th; the monthly return's figures as an export                             |
-| `bank/provider.ts`, `bank/recorded.ts`            | The bank side of the `sendPayout` seam, its configuration, and the recorded fake that plays a bank in tests                                 |
-| `documents.ts`, `threshold-watch.ts`, `render.ts` | His documents as data, and as the words he reads                                                                                            |
-| `statements.ts`                                   | The same documents, loaded from the database for one handyman                                                                               |
-| `checkout.ts`                                     | Book-and-pay: `openCheckout`, `settleCheckout` (the invoice, the payment and the tax point at once), the closes, and money held unallocated |
-| `balance.ts`, `balance-view.ts`                   | The balance as a view of that one invoice: present it, remind, take the payment, approve the payout and record the job on the property      |
-| `invoice-delivery.ts`                             | Which channel carries the invoice and its reminders after a stop (rulings 213, 214 and 227)                                                 |
-| `invoice-pdf.ts`                                  | The branded balance invoice as a PDF, with the VAT itemised. No browser                                                                     |
-| `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                     |
-| `object-store.ts`                                 | The S3-compatible file store for job files and invoice PDFs, its in-memory fake, and signed upload and read links                           |
-| `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                |
-| `provider.ts`                                     | The payment-provider seam, its signed fake webhook, and its in-memory fake                                                                  |
-| `stripe.ts`                                       | Live Stripe card Checkout for deposits, single-payment links for balances, verified webhooks and job-scoped refunds                         |
-| `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received      |
-| `payout-reversal.ts`                              | `reversePayout`: a person undoes a paid payout with a reason, as the mirror of its entries                                                  |
-| `anomalies.ts`                                    | `checkJobMoney`: the anomaly breaks over a job's money, raised on Ben's queue                                                               |
+| File                                              | What it holds                                                                                                                                                                            |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ledger.ts`                                       | **The one ledger.** `postEntry` is the only way money moves; `accountBalance` and `trialBalance` read it                                                                                 |
+| `pence.ts`                                        | Whole pence only, and the one rounding rule (nearest penny, a half going up)                                                                                                             |
+| `vat.ts`                                          | VAT on a line, on a set of lines, inside a part payment, and what is owed to HMRC under each scheme                                                                                      |
+| `payment-terms.ts`                                | The deposit rule and the pay-in-full discount                                                                                                                                            |
+| `cis.ts`                                          | Which work is a construction operation, the per-job flag, and the deduction                                                                                                              |
+| `payout-rules.ts`                                 | What a handyman is paid, and whether his payout is due                                                                                                                                   |
+| `settings.ts`                                     | VAT registration, the scheme and the Flat Rate percentage, read from the business record and its settings                                                                                |
+| `invoices.ts`                                     | `issueInvoice` from accepted lines; `recordCustomerPayment`, which is the tax point                                                                                                      |
+| `contractors.ts`, `agreement.ts`                  | A handyman's tax standing, his acceptance of the contractor agreement, his self-billing agreement                                                                                        |
+| `payouts.ts`                                      | `approvePayout` at payout approval; `markPayoutPaid`, `markPayoutSending`, `markPayoutFailed`                                                                                            |
+| `cis-verification.ts`                             | The verification record: HMRC's answer each time a handyman was verified. No payout without one                                                                                          |
+| `payout-recipients.ts`                            | The handyman as the bank knows him: a counterparty reference, never an account number                                                                                                    |
+| `payout-run.ts`                                   | The weekly payout run: approved payouts to the bank, each confirmed transfer posted, the run reconciled to the ledger; the schedule                                                      |
+| `cis-statements.ts`                               | Issuing the monthly payment and deduction statement, due by the 19th; the monthly return's figures as an export                                                                          |
+| `bank/provider.ts`, `bank/recorded.ts`            | The bank side of the `sendPayout` seam, its configuration, and the recorded fake that plays a bank in tests                                                                              |
+| `documents.ts`, `threshold-watch.ts`, `render.ts` | His documents as data, and as the words he reads                                                                                                                                         |
+| `statements.ts`                                   | The same documents, loaded from the database for one handyman                                                                                                                            |
+| `checkout.ts`                                     | Book-and-pay: `openCheckout`, `settleCheckout` (the invoice, the payment and the tax point at once), the closes, and money held unallocated                                              |
+| `balance.ts`, `balance-view.ts`                   | The balance as a view of that one invoice: present it, remind, take the payment, approve the payout and record the job on the property                                                   |
+| `invoice-delivery.ts`                             | Which channel carries the invoice and its reminders after a stop (rulings 213, 214 and 227)                                                                                              |
+| `invoice-pdf.ts`                                  | The branded balance invoice as a PDF, with the VAT itemised. No browser                                                                                                                  |
+| `document-store.ts`                               | Where a document's bytes are kept, its in-memory fake, and the invoice PDF's link token                                                                                                  |
+| `object-store.ts`                                 | The S3-compatible file store for job files and invoice PDFs, its in-memory fake, and signed upload and read links                                                                        |
+| `quote-lines.ts`                                  | A quote's lines as money sees them: the one place the job and Construction Industry Scheme vocabularies meet                                                                             |
+| `provider.ts`                                     | The payment-provider seam, its signed fake webhook, and its in-memory fake                                                                                                               |
+| `stripe.ts`                                       | Live Stripe card Checkout for deposits, single-payment links for balances, wallet payments (a card-only PaymentIntent the quote page confirms), verified webhooks and job-scoped refunds |
+| `refund.ts`                                       | `refundCustomer`: a refund the provider has confirmed, posted as one adjustment; `assertRefundable` refuses more than the job received                                                   |
+| `payout-reversal.ts`                              | `reversePayout`: a person undoes a paid payout with a reason, as the mirror of its entries                                                                                               |
+| `anomalies.ts`                                    | `checkJobMoney`: the anomaly breaks over a job's money, raised on Ben's queue                                                                                                            |
 
 ## The rules
 

@@ -1,0 +1,1606 @@
+// @vitest-environment jsdom
+/**
+ * The Express quote page, end to end in a browser stand-in: loading, the defaults, the gift card,
+ * the bar and what grows out of it, the wallet, the card path and the booked screen. The client
+ * answers the contract from an invented quote and prices a choice from its own table, as the API
+ * does. No session, no network, no provider script.
+ *
+ * The handoff's acceptance checks (docs/handover/quote-express, section 9) are each held here where
+ * a test can hold them; the one that needs a real screen (the grown bar scrolling to "How would you
+ * like to pay?" at 390×844) is in the iPhone journeys (tools/e2e).
+ */
+import '@testing-library/jest-dom/vitest';
+import '../../test/dom';
+import {
+  QUOTE_PAGE_BASELINE,
+  type QuotePagePresentation,
+  type QuotePageVariation,
+} from '@handy-os/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ClockProvider } from '../../lib/clock';
+import { pounds } from '../format';
+import { QuoteFailure } from '../api';
+import {
+  EXPRESS_VIEW,
+  expressView,
+  fakeApi,
+  fakeWallet,
+  GIFT_BATH,
+  GIFT_PICTURES,
+  PAY_URL,
+  priceOf,
+  type FakeApi,
+  type FakeWallet,
+  type View,
+} from './fixtures';
+import { GIFT_DECLINED, QuoteRouter } from './QuoteRouter';
+
+const NOW = new Date('2026-10-06T10:00:00.000Z');
+const FAST = { toastAfterMs: 5, toastForMs: 150, nudgeAfterMs: 40 };
+const SLOW = { toastAfterMs: 60_000, toastForMs: 60_000, nudgeAfterMs: 600_000 };
+
+interface Shown {
+  api: FakeApi;
+  queries: QueryClient;
+  paid: string[];
+  gifts: (string | null)[];
+  user: ReturnType<typeof userEvent.setup>;
+}
+
+function show(
+  page: View = EXPRESS_VIEW,
+  options: {
+    wallet?: FakeWallet;
+    firstVisit?: boolean;
+    returned?: boolean;
+    storedGift?: string | null;
+    pace?: typeof FAST;
+    api?: FakeApi;
+  } = {},
+): Shown {
+  const api = options.api ?? fakeApi(page);
+  const paid: string[] = [];
+  const gifts: (string | null)[] = [];
+  const queries = new QueryClient({
+    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  });
+  function Host() {
+    const [gift, setGift] = useState<string | null>(options.storedGift ?? null);
+    return (
+      <QuoteRouter
+        client={api.client}
+        returnedFromPaying={options.returned ?? false}
+        onPay={(url) => paid.push(url)}
+        firstVisit={options.firstVisit ?? false}
+        onSeen={() => undefined}
+        storedGift={gift}
+        onGiftChange={(next) => {
+          gifts.push(next);
+          setGift(next);
+        }}
+        loadWallet={options.wallet?.load}
+        live={{ intro: false, gift }}
+        pace={options.pace ?? SLOW}
+      />
+    );
+  }
+  render(
+    <QueryClientProvider client={queries}>
+      <ClockProvider value={() => NOW}>
+        <Host />
+      </ClockProvider>
+    </QueryClientProvider>,
+  );
+  return { api, queries, paid, gifts, user: userEvent.setup() };
+}
+
+afterEach(() => cleanup());
+
+const bar = () => screen.getByRole('region', { name: 'Book and pay' });
+const total = () => screen.getByTestId('quote-total').textContent;
+const today = () =>
+  bar()
+    .querySelector('.ex-bar-now')!
+    .textContent!.replace(/\s*today$/, '');
+const bookButton = () => within(bar()).getByRole('button', { name: /^(Book|Pick a day|Tick to confirm)/ });
+const yellowButtons = () => document.querySelectorAll('.ex-book').length;
+/** A day on the grown bar's calendar (the strip under the price names days too). */
+const calDay = (name: RegExp) =>
+  within(screen.getByRole('list', { name: 'Dates and prices' })).getByRole('button', { name });
+/** The quote is on screen and the API has priced the choice on it. */
+async function ready(expectToday?: string) {
+  await screen.findByRole('heading', { name: 'Hi Priya,' });
+  await waitFor(() => expect(today()).toMatch(/^£\d/));
+  if (expectToday) await waitFor(() => expect(today()).toBe(expectToday));
+}
+/** What the fake API says the default choice comes to: Flex on the nearest nearby day, with the gift. */
+const FLEX_WITH_GIFT = priceOf(EXPRESS_VIEW, { tier: 'flex', declined: [], gift: GIFT_BATH });
+const NO_GIFT = expressView({ welcomeGift: undefined });
+
+describe('loading', () => {
+  it('shows the skeleton until the quote arrives, then the quote, and reports both', async () => {
+    const { api } = show();
+    expect(screen.getByRole('status')).toHaveTextContent('Opening your quote');
+    expect(document.querySelector('.ex-skeleton')).toHaveAttribute('aria-busy', 'true');
+    await ready();
+    expect(document.querySelector('.ex-skeleton')).toBeNull();
+    expect(api.opens).toBe(1);
+    await waitFor(() => expect(api.interactions.map((i) => i.name)).toContain('skeleton_ms'));
+    expect(api.interactions.filter((i) => i.name === 'quote_opened')).toHaveLength(1);
+  });
+});
+
+describe('the defaults (section 2): every free choice made, nothing that costs extra', () => {
+  it('chooses the nearest nearby day, the deposit and the first gift, at the API’s price', async () => {
+    show();
+    await ready(pounds(FLEX_WITH_GIFT.deposit.duePence));
+    expect(total()).toBe(pounds(FLEX_WITH_GIFT.totalPence));
+    expect(within(bar()).getByText('Wed 14')).toBeInTheDocument();
+    const strip = screen.getByRole('list', { name: 'Pick a day' });
+    expect(within(strip).getByRole('button', { name: /Wed 14 Oct.*your day/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('radio', { name: /Reseal your bath/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('pre-selects no paid item: not Priority, not an add-on, not a day with a surcharge', async () => {
+    const { user, api } = show();
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('button', { name: /Priority/ })).toHaveAttribute('aria-pressed', 'false');
+    for (const add of screen.getAllByRole('button', { name: /^Add / }))
+      expect(add).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('radio', { name: /today/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: /in full/ })).toHaveAttribute('aria-checked', 'false');
+    expect(calDay(/Mon 19 Oct/)).toHaveAttribute('aria-pressed', 'false');
+    // And what Book would send carries none of them.
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts).toEqual([
+      { paymentOption: 'deposit_then_balance', tier: 'flex', days: ['2026-10-14'], gift: GIFT_BATH },
+    ]);
+  });
+
+  it('leaves Priority alone even when the business marks it as its popular tier', async () => {
+    const popular = expressView({
+      quote: {
+        ...EXPRESS_VIEW.quote!,
+        dateTiers: EXPRESS_VIEW.quote!.dateTiers.map((t) => ({ ...t, popular: t.tier === 'priority' })),
+      },
+    });
+    show(popular);
+    await ready();
+    expect(within(bar()).getByText('Wed 14')).toBeInTheDocument();
+  });
+});
+
+describe('the welcome gift card', () => {
+  it('offers three free jobs worth what the dearest is, and says only that the price is held', async () => {
+    const { api } = show();
+    await ready();
+    const card = screen.getByRole('region', { name: 'One extra job, free' });
+    expect(within(card).getAllByRole('radio')).toHaveLength(3);
+    expect(card).toHaveTextContent('Worth up to £65 · Alex does it on the same visit');
+    expect(card).toHaveTextContent('Your price is held till Thu 09:14');
+    expect(card).not.toHaveTextContent(/to keep it/i);
+    await waitFor(() =>
+      expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'gift_shown' })),
+    );
+  });
+
+  it('changes the gift, takes it off with "No thanks" and puts it back, never changing the price', async () => {
+    const { user, api, gifts } = show();
+    await ready();
+    const before = total();
+    await user.click(screen.getByRole('radio', { name: /Hang 2 pictures/ }));
+    expect(screen.getByRole('radio', { name: /Hang 2 pictures/ })).toHaveAttribute('aria-checked', 'true');
+    await user.click(screen.getByRole('button', { name: 'No thanks' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add it back' })).toBeInTheDocument());
+    for (const tile of screen.getAllByRole('radio', { name: /Free/ }))
+      expect(tile).toHaveAttribute('aria-checked', 'false');
+    await waitFor(() => expect(total()).toBe(before));
+    await user.click(screen.getByRole('button', { name: 'Add it back' }));
+    expect(gifts).toEqual([GIFT_PICTURES, GIFT_DECLINED, GIFT_BATH]);
+    expect(api.interactions).toContainEqual(
+      expect.objectContaining({ name: 'gift_changed', id: GIFT_PICTURES }),
+    );
+    expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'gift_removed' }));
+  });
+
+  it('keeps "no thanks" across a reload, and books without the gift', async () => {
+    const { user, api } = show(EXPRESS_VIEW, { storedGift: GIFT_DECLINED });
+    await ready(pounds(5_400));
+    expect(screen.getByRole('button', { name: 'Add it back' })).toBeInTheDocument();
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).not.toHaveProperty('gift');
+  });
+
+  it('is not shown to a customer the API offers no gift, or in the A/B arm without it', async () => {
+    show(NO_GIFT);
+    await ready();
+    expect(screen.queryByRole('region', { name: 'One extra job, free' })).toBeNull();
+    cleanup();
+    const { user, api } = show(expressView({}, { variation: { giftCard: 'hidden' } }));
+    await ready(pounds(5_400));
+    expect(screen.queryByRole('region', { name: 'One extra job, free' })).toBeNull();
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).not.toHaveProperty('gift');
+    expect(api.interactions.map((i) => i.name)).not.toContain('gift_shown');
+  });
+
+  it('welcomes a first visit once, then nudges after a while without booking', async () => {
+    const { api } = show(EXPRESS_VIEW, { firstVisit: true, pace: FAST });
+    await ready();
+    expect(await screen.findByText('Welcome gift added: Reseal your bath, free')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/Welcome gift added/)).toBeNull());
+    expect(await screen.findByText('Your free job is saved · price held till Thu 09:14')).toBeInTheDocument();
+    expect(api.interactions.filter((i) => i.name === 'nudge_shown')).toHaveLength(1);
+  });
+
+  it('does not welcome a return visit', async () => {
+    show(EXPRESS_VIEW, { firstVisit: false, pace: FAST });
+    await ready();
+    await screen.findByText(/price held till/);
+    expect(screen.queryByText(/Welcome gift added/)).toBeNull();
+  });
+});
+
+describe('the sticky bar and Change', () => {
+  it('picks a day on the strip without opening anything', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready(pounds(5_400));
+    const strip = screen.getByRole('list', { name: 'Pick a day' });
+    await user.click(within(strip).getByRole('button', { name: /Mon 12 Oct/ }));
+    expect(within(bar()).getByText('Mon 12')).toBeInTheDocument();
+    expect(total()).toBe('£199');
+    expect(api.interactions).toContainEqual(
+      expect.objectContaining({ name: 'day_changed', source: 'strip' }),
+    );
+    expect(screen.queryByRole('heading', { name: 'When suits you?' })).toBeNull();
+  });
+
+  it('tracks payment changes made in the review sheet', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.click(screen.getByRole('radio', { name: /in full/ }));
+    expect(api.interactions.filter((event) => event.name === 'pay_option')).toEqual([
+      expect.objectContaining({ name: 'pay_option', option: 'full' }),
+    ]);
+  });
+
+  it('grows into every other choice, each at the API’s price, and Book names the amount', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    expect(screen.getByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Priority/ })).toHaveTextContent('£237');
+    expect(screen.getByRole('button', { name: /Let us pick/ })).toHaveTextContent('£171');
+    expect(calDay(/Wed 14 Oct, Alex is nearby, £180/)).toHaveAttribute('aria-pressed', 'true');
+    expect(calDay(/Mon 19 Oct, £219/)).toBeEnabled();
+    expect(calDay(/Sun 18 Oct, unavailable/)).toBeDisabled();
+    expect(screen.getByRole('heading', { name: 'How would you like to pay?' })).toBeInTheDocument();
+    expect(bookButton()).toHaveTextContent('Book · £54');
+    expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'panel_opened' }));
+
+    await user.click(screen.getByRole('button', { name: /Let us pick/ }));
+    expect(today()).toBe('£51');
+    expect(within(bar()).getByText('We pick the day')).toBeInTheDocument();
+    await user.click(calDay(/Mon 12 Oct/));
+    expect(screen.getByRole('radiogroup', { name: 'Time of day' })).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: /Afternoon/ }));
+    await user.click(screen.getByRole('radio', { name: /in full/ }));
+    expect(bookButton()).toHaveTextContent('Book · £194');
+    expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'pay_option', option: 'full' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /Pay £194 by card/ }));
+    expect(api.checkouts).toEqual([
+      { paymentOption: 'pay_in_full', tier: 'pick_a_day', day: '2026-10-12', slot: 'pm' },
+    ]);
+  });
+
+  it('offers up to three nearby days and holds whichever the handyman confirms', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(calDay(/Fri 16 Oct/));
+    await user.click(calDay(/Tue 20 Oct/));
+    expect(within(bar()).getByText('Wed 14, Fri 16, Tue 20')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).toMatchObject({
+      tier: 'flex',
+      days: ['2026-10-14', '2026-10-16', '2026-10-20'],
+    });
+  });
+
+  it('shows the server’s exact banded total and option amount in the calendar and review', async () => {
+    const api = fakeApi(NO_GIFT);
+    const price = api.client.price!;
+    api.client.price = async (request) => {
+      const answer = await price(request);
+      if (!(request.options ?? []).includes('arrival_window')) return answer;
+      const banded = request.day === '2026-10-19';
+      return {
+        ...answer,
+        totalPence: banded ? 26320 : answer.totalPence,
+        serviceOptions: [{ option: 'arrival_window', pricePence: banded ? 4320 : 4200 }],
+        dateTiers: answer.dateTiers?.map((tier) => ({
+          ...tier,
+          days: tier.days.map((day) => (day.day === '2026-10-19' ? { ...day, totalPence: 26320 } : day)),
+        })),
+      };
+    };
+    const { user } = show(NO_GIFT, { api });
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
+    await waitFor(() => expect(calDay(/Mon 19 Oct, £263.20/)).toBeEnabled());
+    await user.click(calDay(/Mon 19 Oct/));
+    await waitFor(() => expect(total()).toBe('£263.20'));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(within(sheet).getByRole('region', { name: 'Your price' })).toHaveTextContent(
+      'Guaranteed 2-hour arrival window£43.20',
+    );
+  });
+
+  it.each([false, true])('keeps receipt parity when the server waives the diary band: %s', async (waived) => {
+    const api = fakeApi(NO_GIFT);
+    const price = api.client.price!;
+    const optionPence = waived ? 4200 : 4320;
+    const bandPence = waived ? 0 : 2000;
+    const totalPence = 19900 + bandPence + optionPence;
+    const duePence = 7300;
+    api.client.price = async (request) => {
+      const answer = await price(request);
+      if (!(request.options ?? []).includes('arrival_window')) return answer;
+      const withoutBand = { ...answer };
+      delete withoutBand.routeBandPence;
+      return {
+        ...withoutBand,
+        ...(request.day === '2026-10-19'
+          ? {
+              totalPence,
+              deposit: { duePence, balancePence: totalPence - duePence },
+              ...(waived ? {} : { routeBandPence: bandPence }),
+            }
+          : {}),
+        serviceOptions: [{ option: 'arrival_window', pricePence: optionPence }],
+        dateTiers: answer.dateTiers?.map((tier) => ({
+          ...tier,
+          days: tier.days.map((day) => (day.day === '2026-10-19' ? { ...day, totalPence } : day)),
+        })),
+      };
+    };
+    const wallet = fakeWallet('apple');
+    const { user } = show(NO_GIFT, { api, wallet });
+    await ready();
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add Guaranteed 2-hour arrival window' }));
+    await waitFor(() => expect(calDay(new RegExp(`Mon 19 Oct, ${pounds(totalPence)}`))).toBeEnabled());
+    await user.click(calDay(/Mon 19 Oct/));
+    await waitFor(() => expect(total()).toBe(pounds(totalPence)));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
+    act(() => {
+      sheet = wallet.handlers!.onClick('apple');
+    });
+    expect(sheet!.lineItems).toEqual([
+      { name: '3 jobs, standard price', amount: 19900 },
+      { name: 'Guaranteed 2-hour arrival window', amount: optionPence },
+      ...(waived ? [] : [{ name: 'Your chosen day', amount: bandPence }]),
+      { name: 'Due after the job', amount: -(totalPence - duePence) },
+    ]);
+    expect(sheet!.lineItems.reduce((sum, item) => sum + item.amount, 0)).toBe(duePence);
+    act(() => wallet.handlers!.onCancel());
+    await user.click(within(bar()).getByRole('button', { name: /Card and more options/ }));
+    const receipt = within(screen.getByRole('dialog', { name: 'Review and pay' })).getByRole('region', {
+      name: 'Your price',
+    });
+    expect(receipt).toHaveTextContent(`Guaranteed 2-hour arrival window${pounds(optionPence)}`);
+    if (waived) expect(receipt).not.toHaveTextContent('Your chosen day');
+    else expect(receipt).toHaveTextContent(`Your chosen day${pounds(bandPence)}`);
+  });
+
+  it('adds a priced add-on only when it is tapped, at the API’s price for it', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Remove Photo report' })).toHaveTextContent('Added'),
+    );
+    const priced = priceOf(NO_GIFT, { tier: 'flex', declined: [], options: ['photo_report'] });
+    await waitFor(() => expect(today()).toBe(pounds(priced.deposit.duePence)));
+    expect(api.interactions).toContainEqual(
+      expect.objectContaining({ name: 'addon_toggled', id: 'photo_report' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    expect(within(sheet).getByRole('region', { name: 'Your price' })).toHaveTextContent('Photo report£15');
+    await user.click(within(sheet).getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).toMatchObject({ options: ['photo_report'] });
+  });
+
+  it('books Priority only with the ticked request to start inside the cancellation period', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: /Priority/ }));
+    expect(today()).toBe('£71');
+    expect(bookButton()).toHaveTextContent('Tick to confirm');
+    await user.click(bookButton());
+    expect(screen.queryByRole('dialog', { name: 'Review and pay' })).toBeNull();
+    await user.click(screen.getByRole('checkbox'));
+    expect(bookButton()).toHaveTextContent('Book · £71');
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /Pay £71 by card/ }));
+    expect(api.checkouts).toEqual([
+      {
+        paymentOption: 'deposit_then_balance',
+        tier: 'priority',
+        day: '2026-10-07',
+        slot: 'am',
+        startWithinCancellationPeriod: true,
+      },
+    ]);
+  });
+
+  it.each(['relax', 'day'] as const)(
+    'drops a removed %s tier without restoring its prices or dates',
+    async (kind) => {
+      const api = fakeApi(NO_GIFT);
+      const price = api.client.price!;
+      api.client.price = async (request) => {
+        const answer = await price(request);
+        return request.declined?.length
+          ? {
+              ...answer,
+              dateTiers: kind === 'day' ? [] : answer.dateTiers!.filter((tier) => tier.tier !== 'relax'),
+            }
+          : answer;
+      };
+      const { user } = show(NO_GIFT, { api });
+      await ready();
+      await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+      if (kind === 'relax') await user.click(screen.getByRole('button', { name: /Let us pick/ }));
+      else await user.click(calDay(/Mon 12 Oct/));
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+      await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
+      await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
+      await waitFor(() => expect(within(bar()).getByText('Pick a day')).toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: 'Done editing' }));
+      await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+      await waitFor(() => expect(total()).not.toBe('…'));
+      expect(screen.queryByRole('button', { name: /Let us pick/ })).toBeNull();
+      if (kind === 'day') {
+        expect(screen.queryByRole('button', { name: /Mon 12 Oct/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Priority/ })).toBeNull();
+      } else expect(calDay(/Wed 14 Oct/)).toBeEnabled();
+      expect(bookButton()).toHaveTextContent('Pick a day');
+      expect(api.checkouts).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['day', 'full'],
+    ['day', 'deposit'],
+    ['day', 'failure'],
+    ['option', 'full'],
+  ] as const)('preserves full payment while the %s price loads, then respects %s', async (kind, outcome) => {
+    const api = fakeApi(NO_GIFT);
+    const price = api.client.price!;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.client.price = async (request) => {
+      const target = kind === 'day' ? request.day === '2026-10-19' : Boolean(request.options?.length);
+      if (target) {
+        await pending;
+        if (outcome === 'failure') throw new Error('Price unavailable');
+      }
+      const answer = await price(request);
+      if (target && outcome === 'deposit') {
+        const deposit = { ...answer };
+        delete deposit.payInFull;
+        return deposit;
+      }
+      return answer;
+    };
+    const { user } = show(NO_GIFT, { api });
+    await ready();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('radio', { name: /in full/ }));
+    if (kind === 'day') await user.click(calDay(/Mon 19 Oct/));
+    else await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    expect(total()).toBe('…');
+    await act(async () => {
+      release();
+      await pending;
+    });
+    if (outcome === 'failure') {
+      await screen.findByRole('alert');
+      await user.click(calDay(/Mon 12 Oct/));
+    }
+    await waitFor(() => expect(total()).not.toBe('…'));
+    if (outcome === 'deposit') {
+      expect(screen.queryByRole('radio', { name: /in full/ })).toBeNull();
+      expect(screen.getByRole('radio', { name: /after the job/ })).toHaveAttribute('aria-checked', 'true');
+    } else expect(screen.getByRole('radio', { name: /in full/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it.each([false, true])(
+    'selects the two-job busy-week adjustment after repricing, failure: %s',
+    async (fail) => {
+      const page = expressView({
+        welcomeGift: undefined,
+        quote: {
+          ...NO_GIFT.quote!,
+          lines: NO_GIFT.quote!.lines.slice(0, 2),
+          adjustments: [{ label: 'Busy week', pence: 2000, reason: 'Demand this week' }],
+        },
+      });
+      const api = fakeApi(page);
+      const price = api.client.price!;
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      api.client.price = async (request) => {
+        if (request.declined?.length) {
+          await pending;
+          if (fail) throw new Error('Pricing failed');
+        }
+        const answer = await price(request);
+        return {
+          ...answer,
+          adjustments: [
+            { label: 'Busy week', pence: request.declined?.length ? 1000 : 2000, reason: 'Demand this week' },
+          ],
+        };
+      };
+      const { user } = show(page, { api });
+      await ready();
+      expect(screen.getByRole('list', { name: 'Price adjustments' })).toHaveTextContent('+£20');
+      await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
+      await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
+      expect(screen.queryByRole('list', { name: 'Price adjustments' })).toBeNull();
+      await act(async () => {
+        release();
+        await pending;
+      });
+      if (fail) {
+        await screen.findByRole('alert');
+        expect(screen.queryByRole('list', { name: 'Price adjustments' })).toBeNull();
+      } else {
+        const adjustments = await screen.findByRole('list', { name: 'Price adjustments' });
+        expect(adjustments).toHaveTextContent('+£10');
+        expect(adjustments).not.toHaveTextContent('+£20');
+      }
+    },
+  );
+
+  it('keeps the crosses behind "Edit jobs", and prices the jobs kept through the API', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    expect(screen.queryByRole('button', { name: /save it for another visit/i })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
+    const crosses = screen.getAllByRole('button', { name: /another visit/i });
+    expect(crosses.length).toBeGreaterThan(0);
+    await user.click(crosses.at(-1)!);
+    const priced = priceOf(NO_GIFT, { tier: 'flex', declined: ['door'] });
+    await waitFor(() => expect(total()).toBe(pounds(priced.totalPence)));
+    await user.click(screen.getByRole('button', { name: 'Done editing' }));
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(api.checkouts[0]).toMatchObject({ declined: ['door'] });
+  });
+
+  it('asks for a day first in the A/B arm with no day chosen, and never books without one', async () => {
+    const { user, api } = show(
+      expressView({ welcomeGift: undefined }, { variation: { defaultDay: 'required' } }),
+    );
+    await ready('£60');
+    expect(within(bar()).getByText('Pick a day')).toBeInTheDocument();
+    expect(total()).toBe('£199');
+    await user.click(bookButton());
+    expect(screen.getByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
+    expect(bookButton()).toHaveTextContent('Pick a day');
+    await user.click(bookButton());
+    expect(api.checkouts).toEqual([]);
+    await user.click(calDay(/Wed 14 Oct/));
+    expect(bookButton()).toHaveTextContent('Book · £54');
+  });
+
+  it('wears the light bar in that arm of the A/B test', async () => {
+    show(expressView({}, { variation: { barTheme: 'light' } }));
+    await ready();
+    expect(bar()).toHaveAttribute('data-theme', 'light');
+    cleanup();
+    show();
+    await ready();
+    expect(bar()).toHaveAttribute('data-theme', 'dark');
+  });
+});
+
+describe('one tap to pay (section 9)', () => {
+  it('opens the wallet sheet from the defaults with one tap, on the API’s amount and rows', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(EXPRESS_VIEW, { wallet });
+    await ready(pounds(FLEX_WITH_GIFT.deposit.duePence));
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    expect(wallet.starts[0]).toMatchObject({
+      publishableKey: 'pk_test_invented',
+      visitDays: false,
+      theme: 'dark',
+    });
+    // The wallet's own button is the Book button: the yellow one is not on the page beside it.
+    expect(yellowButtons()).toBe(0);
+    let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
+    act(() => {
+      sheet = wallet.handlers!.onClick('apple');
+    });
+    expect(sheet).toEqual({
+      lineItems: [
+        { name: '3 jobs, standard price', amount: 19_900 },
+        { name: 'Flexible day saving', amount: -FLEX_WITH_GIFT.discountPence },
+        { name: 'Reseal your bath · welcome gift', amount: 0 },
+        { name: 'Due after the job', amount: -FLEX_WITH_GIFT.deposit.balancePence },
+      ],
+    });
+    expect(sheet!.lineItems.reduce((sum, item) => sum + item.amount, 0)).toBe(
+      FLEX_WITH_GIFT.deposit.duePence,
+    );
+    expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'book_tapped' }));
+    expect(api.interactions).toContainEqual(
+      expect.objectContaining({ name: 'wallet_shown', wallet: 'apple' }),
+    );
+  });
+
+  it('reaches the wallet sheet in three taps with a different day', async () => {
+    const wallet = fakeWallet('google');
+    const { user } = show(NO_GIFT, { wallet });
+    await ready();
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await user.click(within(bar()).getByRole('button', { name: 'Change' })); // 1
+    await user.click(calDay(/Fri 16 Oct/)); // 2
+    let sheet: unknown = null;
+    act(() => {
+      sheet = wallet.handlers!.onClick('google'); // 3: the wallet's button, still in the grown bar
+    });
+    expect(sheet).not.toBeNull();
+    expect(screen.queryByRole('heading', { name: 'When suits you?' })).toBeNull();
+  });
+
+  it.each([false, true])(
+    'approves the wallet snapshot after the default day moves, in-sheet choice: %s',
+    async (alternative) => {
+      const wallet = fakeWallet('apple');
+      const page = expressView({ welcomeGift: undefined }, { wallet: { visitDays: true } });
+      const { api, queries } = show(page, { wallet });
+      await ready('£54');
+      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      act(() => {
+        wallet.handlers!.onClick('apple');
+      });
+      api.page = expressView({
+        ...page,
+        quote: {
+          ...page.quote!,
+          dateTiers: page.quote!.dateTiers.map((tier) => ({
+            ...tier,
+            days: tier.days.filter((day) => day.day !== '2026-10-14'),
+          })),
+        },
+      });
+      await act(async () => {
+        await queries.refetchQueries({ queryKey: ['quote'] });
+      });
+      await waitFor(() => expect(within(bar()).getByText('Fri 16')).toBeInTheDocument());
+      if (alternative)
+        act(() => {
+          wallet.handlers!.onVisitDayChange('nearby:2026-10-20');
+        });
+      await act(async () => {
+        await wallet.handlers!.onApprove(undefined);
+      });
+      expect(api.walletCheckouts).toEqual([
+        {
+          paymentOption: 'deposit_then_balance',
+          tier: 'flex',
+          days: [alternative ? '2026-10-20' : '2026-10-14'],
+        },
+      ]);
+    },
+  );
+
+  it.each([false, true])('keeps sheet payment until cancellation, cancelled: %s', async (cancelled) => {
+    const wallet = fakeWallet('apple');
+    const { api, user } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    act(() => {
+      wallet.handlers!.onClick('apple');
+    });
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('radio', { name: /in full/ }));
+    expect(today()).toBe('£175');
+    expect(wallet.amounts.at(-1) ?? wallet.starts.at(-1)!.amountPence).toBe(5400);
+    if (cancelled) {
+      act(() => wallet.handlers!.onCancel());
+      expect(wallet.amounts.at(-1)).toBe(17500);
+      act(() => {
+        wallet.handlers!.onClick('apple');
+      });
+    }
+    await act(async () => {
+      await wallet.handlers!.onApprove(undefined);
+    });
+    expect(api.walletCheckouts[0]).toEqual({
+      paymentOption: cancelled ? 'pay_in_full' : 'deposit_then_balance',
+      tier: 'flex',
+      days: ['2026-10-14'],
+    });
+    expect(api.cancels).toBe(0);
+  });
+
+  it.each(['checkout', 'accepted', 'expired', 'wallet removed'] as const)(
+    'keeps the live wallet mounted when refresh returns %s mid-approval',
+    async (change) => {
+      const wallet = fakeWallet('apple');
+      const { api, queries } = show(NO_GIFT, { wallet });
+      await ready('£54');
+      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      const checkout = api.client.checkoutWallet!;
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      api.client.checkoutWallet = async (request) => {
+        const started = await checkout(request);
+        await pending;
+        return started;
+      };
+      act(() => {
+        wallet.handlers!.onClick('apple');
+      });
+      let approval!: ReturnType<NonNullable<typeof wallet.handlers>['onApprove']>;
+      act(() => {
+        approval = wallet.handlers!.onApprove(undefined);
+      });
+      await waitFor(() => expect(api.walletCheckouts).toHaveLength(1));
+      api.page =
+        change === 'checkout'
+          ? expressView({
+              ...NO_GIFT,
+              checkout: {
+                day: '2026-10-14',
+                slot: 'am',
+                paymentOption: 'deposit_then_balance',
+                amountPence: 5400,
+                payUrl: PAY_URL,
+                holdExpiresAt: '2026-10-06T10:15:00Z',
+                wallet: true,
+              },
+            })
+          : change === 'wallet removed'
+            ? expressView({ ...NO_GIFT }, { wallet: null })
+            : expressView({
+                ...NO_GIFT,
+                state: change,
+                ...(change === 'accepted'
+                  ? {
+                      booking: {
+                        days: ['2026-10-14'],
+                        slot: 'am',
+                        paidPence: 5400,
+                        balancePence: 12600,
+                        invoiceUrl: null,
+                      },
+                    }
+                  : {}),
+              });
+      await act(async () => {
+        await queries.refetchQueries({ queryKey: ['quote'] });
+      });
+      expect(wallet.destroyed).toBe(0);
+      expect(screen.getByTestId('wallet-slot')).toBeInTheDocument();
+      expect(wallet.starts).toHaveLength(1);
+      await act(async () => {
+        release();
+        expect(await approval).toMatchObject({ kind: 'started' });
+      });
+      expect(wallet.destroyed).toBe(0);
+      act(() => wallet.handlers!.onPaid());
+      if (change === 'checkout') {
+        await waitFor(() => expect(wallet.destroyed).toBe(1));
+        expect(screen.queryByTestId('wallet-slot')).toBeNull();
+        expect(await screen.findByRole('dialog', { name: 'Confirming your payment' })).toBeInTheDocument();
+      } else if (change === 'accepted') {
+        expect(await screen.findByRole('dialog', { name: 'You’re booked, Priya' })).toBeInTheDocument();
+        expect(wallet.destroyed).toBe(1);
+      } else if (change === 'wallet removed') {
+        await waitFor(() => expect(wallet.destroyed).toBe(1));
+      } else {
+        await waitFor(() => expect(screen.queryByTestId('wallet-slot')).toBeNull());
+        expect(wallet.destroyed).toBe(1);
+      }
+    },
+  );
+
+  it('holds the date and confirms the payment for exactly what the sheet showed', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    act(() => void wallet.handlers!.onClick('apple'));
+    let started: unknown;
+    await act(async () => {
+      started = await wallet.handlers!.onApprove(undefined);
+    });
+    expect(started).toMatchObject({ clientSecret: 'pi_invented_secret_invented' });
+    expect(api.walletCheckouts).toEqual([
+      { paymentOption: 'deposit_then_balance', tier: 'flex', days: ['2026-10-14'] },
+    ]);
+    expect(api.checkouts).toEqual([]);
+  });
+
+  it('refuses to confirm a payment whose amount is not the one shown, and lets the date go', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    api.walletAmount = 5_500;
+    act(() => void wallet.handlers!.onClick('apple'));
+    let started: unknown = 'unset';
+    await act(async () => {
+      started = await wallet.handlers!.onApprove(undefined);
+    });
+    expect(started).toEqual({ kind: 'refused-and-explained' });
+    expect(api.cancels).toBe(1);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The price changed while you were paying');
+  });
+
+  it('says so when the date has just gone, and takes nothing', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    api.refuse = 'slot_unavailable';
+    act(() => void wallet.handlers!.onClick('apple'));
+    let started: unknown = 'unset';
+    await act(async () => {
+      started = await wallet.handlers!.onApprove(undefined);
+    });
+    expect(started).toEqual({ kind: 'refused-and-explained' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('That time was just taken');
+  });
+
+  it('frees the date when the wallet could not take the payment, and keeps the card path open', async () => {
+    const wallet = fakeWallet('apple');
+    const { api, user } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await act(async () => wallet.handlers!.onFailed('Your card was declined.'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was taken. You can book again');
+    await waitFor(() => expect(api.cancels).toBe(1));
+    await user.click(within(bar()).getByRole('button', { name: /Card and more options/ }));
+    expect(screen.getByRole('dialog', { name: 'Review and pay' })).toBeInTheDocument();
+    expect(api.interactions).toContainEqual(
+      expect.objectContaining({ name: 'wallet_shown', wallet: 'card' }),
+    );
+  });
+
+  it('keeps the wallet shut and opens the choices when there is no day to book', async () => {
+    const wallet = fakeWallet('apple');
+    show(expressView({ welcomeGift: undefined }, { variation: { defaultDay: 'required' } }), { wallet });
+    await ready();
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    // With no day the page shows its own button, and the wallet's would not open.
+    expect(yellowButtons()).toBe(1);
+    let sheet: unknown = 'unset';
+    act(() => {
+      sheet = wallet.handlers!.onClick('apple');
+    });
+    expect(sheet).toBeNull();
+    expect(screen.getByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
+  });
+
+  it('is paid by card where the device has no wallet, or the wallet cannot load', async () => {
+    for (const kind of [null, 'broken'] as const) {
+      const wallet = fakeWallet(kind);
+      const { user, api, paid } = show(NO_GIFT, { wallet });
+      await ready('£54');
+      await waitFor(() => expect(wallet.starts).toHaveLength(1));
+      expect(yellowButtons()).toBe(1);
+      await user.click(bookButton());
+      await user.click(screen.getByRole('button', { name: 'Pay £54 by card' }));
+      await waitFor(() => expect(paid).toEqual([PAY_URL]));
+      expect(api.walletCheckouts).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it('follows the amount due as the choice changes', async () => {
+    const wallet = fakeWallet('apple');
+    const { user } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: /Let us pick/ }));
+    await waitFor(() => expect(wallet.amounts.at(-1)).toBe(5_100));
+    expect(wallet.destroyed).toBe(0);
+  });
+});
+
+describe('the visit day in the wallet sheet (off unless the business switches it on)', () => {
+  const ON = expressView({ welcomeGift: undefined }, { wallet: { visitDays: true } });
+
+  it('offers no visit days while the switch is off', async () => {
+    const wallet = fakeWallet('apple');
+    show(NO_GIFT, { wallet });
+    await ready('£54');
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
+    act(() => {
+      sheet = wallet.handlers!.onClick('apple');
+    });
+    expect(sheet).not.toHaveProperty('visitDays');
+  });
+
+  it('updates the total, what is paid today and what is due after the job when the day changes', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(ON, { wallet });
+    await ready('£54');
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    expect(wallet.starts[0]).toMatchObject({ visitDays: true });
+    let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
+    act(() => {
+      sheet = wallet.handlers!.onClick('apple');
+    });
+    expect(sheet!.visitDays!.map((day) => day.displayName)).toEqual([
+      'Wed 14 Oct · £180',
+      'Fri 16 Oct · £180',
+      'Tue 20 Oct · £180',
+      'Let us pick the day · £171',
+    ]);
+    let change: ReturnType<NonNullable<typeof wallet.handlers>['onVisitDayChange']> = null;
+    act(() => {
+      change = wallet.handlers!.onVisitDayChange('relax');
+    });
+    expect(change).toEqual({
+      amountPence: 5_100,
+      lineItems: [
+        { name: '3 jobs, standard price', amount: 19_900 },
+        { name: 'Let us pick saving', amount: -2_800 },
+        { name: 'Due after the job', amount: -12_000 },
+      ],
+    });
+    expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'wallet_day_changed' }));
+    expect(api.interactions).toContainEqual(
+      expect.objectContaining({ name: 'day_changed', source: 'wallet' }),
+    );
+    await act(async () => {
+      await wallet.handlers!.onApprove('relax');
+    });
+    expect(api.walletCheckouts).toEqual([{ paymentOption: 'deposit_then_balance', tier: 'relax' }]);
+    expect(within(bar()).getByText('We pick the day')).toBeInTheDocument();
+  });
+
+  it('forgets a day picked in a sheet that was closed', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(ON, { wallet });
+    await ready('£54');
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    act(() => void wallet.handlers!.onClick('apple'));
+    act(() => void wallet.handlers!.onVisitDayChange('relax'));
+    act(() => wallet.handlers!.onCancel());
+    act(() => void wallet.handlers!.onClick('apple'));
+    await act(async () => {
+      await wallet.handlers!.onApprove(undefined);
+    });
+    expect(api.walletCheckouts).toEqual([
+      { paymentOption: 'deposit_then_balance', tier: 'flex', days: ['2026-10-14'] },
+    ]);
+    expect(wallet.handlers!.onVisitDayChange('no-such-day')).toBeNull();
+  });
+});
+
+describe('the card path', () => {
+  it('reads the visit and the price back, then goes to the provider’s card page', async () => {
+    const { user, api, paid } = show();
+    await ready(pounds(FLEX_WITH_GIFT.deposit.duePence));
+    await user.click(bookButton());
+    const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    const visit = within(sheet).getByRole('region', { name: 'Your visit' });
+    expect(visit).toHaveTextContent('Wed 14 Oct · Alex confirms the time');
+    expect(visit).toHaveTextContent('with Alex · 4.9 from 212 reviews');
+    expect(within(visit).getAllByRole('listitem')).toHaveLength(4);
+    expect(visit).toHaveTextContent('Free gift');
+    const price = within(sheet).getByRole('region', { name: 'Your price' });
+    expect(price).toHaveTextContent('3 jobs, standard price£199');
+    expect(price).toHaveTextContent(`Flexible day saving−${pounds(FLEX_WITH_GIFT.discountPence)}`);
+    expect(price).toHaveTextContent(`Total${pounds(FLEX_WITH_GIFT.totalPence)}`);
+    expect(price).toHaveTextContent(`You’re saving ${pounds(FLEX_WITH_GIFT.discountPence)} on this visit`);
+    expect(sheet).toHaveTextContent(`+${pounds(FLEX_WITH_GIFT.deposit.balancePence)} on completion`);
+    await user.click(within(sheet).getByRole('button', { name: /by card/ }));
+    await waitFor(() => expect(paid).toEqual([PAY_URL]));
+    expect(api.checkouts).toHaveLength(1);
+    expect(api.interactions).toContainEqual(
+      expect.objectContaining({ name: 'wallet_shown', wallet: 'card' }),
+    );
+  });
+
+  it('goes back to the choices from "Change", and closes on Escape', async () => {
+    const { user } = show(NO_GIFT);
+    await ready();
+    await user.click(bookButton());
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Review and pay' })).getByRole('button', { name: 'Change' }),
+    );
+    expect(screen.queryByRole('dialog', { name: 'Review and pay' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('heading', { name: 'When suits you?' })).toBeNull();
+  });
+
+  it('says why a booking was refused and shows the quote as it now stands', async () => {
+    const { user, api } = show(NO_GIFT);
+    await ready();
+    api.refuse = 'slot_unavailable';
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That time was just taken');
+    await waitFor(() => expect(api.views).toBeGreaterThan(0));
+  });
+});
+
+describe('only one yellow button at any time (section 9)', () => {
+  it('has one on the quote, one in the grown bar and one on the review sheet', async () => {
+    const { user } = show();
+    await ready();
+    expect(yellowButtons()).toBe(1);
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    expect(yellowButtons()).toBe(1);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(bookButton());
+    expect(screen.getByRole('dialog', { name: 'Review and pay' })).toBeInTheDocument();
+    expect(yellowButtons()).toBe(1);
+    expect(screen.queryByRole('region', { name: 'Book and pay' })).toBeNull();
+  });
+
+  it('draws "Message us" in outline, so nothing else on the page is filled like Book', async () => {
+    show();
+    await ready();
+    expect(screen.getByRole('link', { name: 'Message us' }).className).not.toMatch(/bg-\[#7DB00E\]/);
+  });
+});
+
+it('reports interactions once per displayed version', async () => {
+  const { api, queries, user } = show(NO_GIFT);
+  await ready();
+  await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+  const first = NO_GIFT.quote!.versionId;
+  const next = '00000000-0000-4000-8000-000000000123';
+  api.page = expressView({ ...NO_GIFT, quote: { ...NO_GIFT.quote!, versionId: next } });
+  await act(async () => {
+    await queries.invalidateQueries({ queryKey: ['quote'] });
+  });
+  await user.click(within(bar()).getByRole('button', { name: 'Done' }));
+  await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+  for (const versionId of [first, next]) {
+    expect(
+      api.interactions.filter((i) => i.name === 'quote_opened' && i.versionId === versionId),
+    ).toHaveLength(1);
+    expect(
+      api.interactions.filter((i) => i.name === 'panel_opened' && i.versionId === versionId),
+    ).toHaveLength(1);
+  }
+});
+
+describe('booked', () => {
+  const ACCEPTED = expressView({
+    state: 'accepted',
+    dates: [],
+    priceLockedUntil: null,
+    welcomeGift: undefined,
+    serviceOptions: undefined,
+    booking: { days: ['2026-10-14'], slot: 'pm', paidPence: 5_400, balancePence: 12_600, invoiceUrl: null },
+  });
+
+  it.each(['return', 'wallet', 'uncertain'])(
+    'shows payment received without a booking when the slot was taken: %s',
+    async (path) => {
+      const undated = expressView({
+        ...ACCEPTED,
+        booking: { ...ACCEPTED.booking!, days: [], slot: null },
+      });
+      if (path === 'return') show(undated, { returned: true });
+      else {
+        const wallet = fakeWallet('apple');
+        const { api } = show(NO_GIFT, { wallet });
+        await ready('£54');
+        await waitFor(() => expect(wallet.handlers).not.toBeNull());
+        act(() => void wallet.handlers!.onClick('apple'));
+        await act(async () => {
+          await wallet.handlers!.onApprove(undefined);
+        });
+        api.page = undated;
+        await act(async () => {
+          if (path === 'wallet') wallet.handlers!.onPaid();
+          else wallet.handlers!.onFailed(null);
+        });
+      }
+      expect(await screen.findByRole('heading', { name: 'We have your payment' })).toBeInTheDocument();
+      expect(
+        screen.getByText(/The date you chose was taken while your payment went through/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(
+        screen.queryByText(/You’re booked|Alex is coming|Your date is held|Booking confirmed/),
+      ).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Add to calendar' })).toBeNull();
+    },
+  );
+
+  it.each([false, true])(
+    'polls an uncertain wallet payment until the booking lands, first read fails: %s',
+    async (firstReadFails) => {
+      const wallet = fakeWallet('apple');
+      const { api } = show(NO_GIFT, { wallet });
+      await ready('£54');
+      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      act(() => {
+        wallet.handlers!.onClick('apple');
+      });
+      await act(async () => {
+        await wallet.handlers!.onApprove(undefined);
+      });
+      api.page = expressView({
+        ...NO_GIFT,
+        checkout: {
+          day: '2026-10-14',
+          slot: 'am',
+          paymentOption: 'deposit_then_balance',
+          amountPence: 5400,
+          payUrl: PAY_URL,
+          holdExpiresAt: '2026-10-06T10:15:00Z',
+          wallet: true,
+        },
+      });
+      const view = api.client.view;
+      let reads = 0;
+      api.client.view = async () => {
+        reads += 1;
+        if (firstReadFails && reads === 1) throw new QuoteFailure(503, 'unavailable');
+        return view();
+      };
+      await act(async () => wallet.handlers!.onFailed(null));
+      if (firstReadFails) {
+        await waitFor(() => expect(reads).toBe(1));
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'We could not confirm your payment. We are checking its status.',
+        );
+      } else expect(await screen.findByRole('alert')).toHaveTextContent('Your payment is still in progress');
+      api.page = ACCEPTED;
+      expect(
+        await screen.findByRole('dialog', { name: 'You’re booked, Priya' }, { timeout: 8000 }),
+      ).toHaveTextContent('Paid £54 deposit');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(reads).toBeGreaterThanOrEqual(2);
+      expect(api.cancels).toBe(1);
+    },
+  );
+
+  it('says it is confirming until the API has the booking, then that it is booked', async () => {
+    const wallet = fakeWallet('apple');
+    const { api } = show(NO_GIFT, { wallet });
+    await ready('£54');
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    act(() => void wallet.handlers!.onClick('apple'));
+    await act(async () => {
+      await wallet.handlers!.onApprove(undefined);
+    });
+    act(() => wallet.handlers!.onPaid());
+    const waiting = await screen.findByRole('dialog', { name: 'Confirming your payment' });
+    expect(waiting).toHaveTextContent('Your chosen visit');
+    expect(waiting).not.toHaveTextContent(/is coming|Booked for|Your date is held|payment is in|Paid £/);
+    expect(waiting).toHaveTextContent('Wed 14 Oct · Alex confirms the time');
+    expect(waiting).not.toHaveTextContent(/You’re booked/);
+    api.page = ACCEPTED;
+    await act(async () => {
+      await api.client.view();
+    });
+    cleanup();
+    show(ACCEPTED, { returned: true, api });
+    const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    expect(booked).toHaveTextContent('Paid £54 deposit · £126 after the job');
+    expect(booked).toHaveTextContent('Alex is coming');
+    expect(booked).toHaveTextContent('Booking confirmed');
+    expect(booked).toHaveTextContent('Your date is held and your payment is in.');
+    expect(booked).toHaveTextContent('Booked for Wed 14 Oct, afternoon');
+    expect(booked).toHaveTextContent('Wed 14 Oct, afternoon');
+    expect(within(booked).getByRole('link', { name: 'Add to calendar' })).toBeInTheDocument();
+    expect(within(booked).getByRole('link', { name: /Message us on WhatsApp/ })).toBeInTheDocument();
+    expect(booked).not.toHaveTextContent(/receipt on WhatsApp|Check your WhatsApp/);
+  });
+
+  it('shows no payment claims for an unpaid return and offers the quote', async () => {
+    const { user } = show(NO_GIFT, { returned: true });
+    const waiting = await screen.findByRole('dialog', { name: 'No payment received yet' });
+    expect(waiting).toHaveTextContent('No payment has reached us for this quote yet');
+    expect(waiting).not.toHaveTextContent(
+      /You’re booked|Booking confirmed|date is held|payment is in|is coming|Booked for|Paid £|payment is going through/,
+    );
+    await user.click(within(waiting).getByRole('button', { name: 'Back to my quote' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(bar()).toBeInTheDocument();
+  });
+
+  it('shows a checkout as a chosen visit while its payment is being confirmed', async () => {
+    show(
+      expressView({
+        welcomeGift: undefined,
+        checkout: {
+          day: '2026-10-14',
+          slot: 'pm',
+          paymentOption: 'deposit_then_balance',
+          amountPence: 5400,
+          payUrl: PAY_URL,
+          holdExpiresAt: '2026-10-06T10:15:00Z',
+          wallet: true,
+        },
+      }),
+      { returned: true },
+    );
+    const waiting = await screen.findByRole('dialog', { name: 'Confirming your payment' });
+    expect(waiting).toHaveTextContent('We are confirming your payment');
+    expect(waiting).toHaveTextContent('Your chosen visit');
+    expect(waiting).toHaveTextContent('Wed 14 Oct, afternoon');
+    expect(waiting).not.toHaveTextContent(
+      /You’re booked|Booking confirmed|date is held|payment is in|is coming|Booked for|Paid £/,
+    );
+  });
+
+  it('removes confirmation claims after the two-minute wait', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const wallet = fakeWallet('apple');
+      show(NO_GIFT, { wallet });
+      await ready();
+      await waitFor(() => expect(wallet.handlers).not.toBeNull());
+      act(() => wallet.handlers!.onPaid());
+      await screen.findByRole('dialog', { name: 'Confirming your payment' });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120001);
+      });
+      const waiting = screen.getByRole('dialog', { name: 'No payment received yet' });
+      expect(waiting).toHaveTextContent('Your payment has not reached us yet');
+      expect(waiting).not.toHaveTextContent(
+        /Your chosen visit|You’re booked|Booking confirmed|date is held|payment is in|is coming|Booked for|Paid £/,
+      );
+      expect(within(waiting).getByRole('button', { name: 'Back to my quote' })).toBeInTheDocument();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it('greets a customer back from the card page the same way, and steps aside for the booking', async () => {
+    const { user } = show(ACCEPTED, { returned: true });
+    const booked = await screen.findByRole('dialog', { name: 'You’re booked, Priya' });
+    await user.click(within(booked).getByRole('button', { name: 'See my booking' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('region', { name: "You're booked" })).toBeInTheDocument();
+  });
+
+  it('does not say "booked" again to a customer back from paying the balance of a finished job', async () => {
+    const { api } = show(expressView({ ...ACCEPTED, visit: 'done' }), { returned: true });
+    await waitFor(() => expect(document.querySelector('.ex-skeleton')).toBeNull());
+    await waitFor(() =>
+      expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'quote_opened' })),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows a paid quote without the booked screen on a later visit', async () => {
+    show(ACCEPTED);
+    expect(await screen.findByRole('region', { name: "You're booked" })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('the page that was live before (A/B test 1)', () => {
+  it('is shown to a link in that arm, and Express to every other', async () => {
+    const { api } = show(expressView({ welcomeGift: undefined }, { variation: { page: 'live' } }));
+    expect(await screen.findByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Book and pay' })).toBeNull();
+    expect(api.opens).toBe(1);
+    await waitFor(() =>
+      expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'quote_opened' })),
+    );
+  });
+
+  it('still shows an expired quote, which was not redesigned', async () => {
+    show(expressView({ state: 'expired', canRefresh: true, dates: [], welcomeGift: undefined }));
+    expect((await screen.findAllByText(/refresh/i)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('region', { name: 'Book and pay' })).toBeNull();
+  });
+});
+
+/** The persona presets of the handoff's section 5, in the directives the API keeps for a quote. */
+const PRESETS: Record<string, Partial<QuotePagePresentation>> = {
+  baseline: {},
+  landlord: { leadWith: 'scope_certainty', detail: 'concise', tone: 'plain', showProof: ['invoice_records'] },
+  mess: { leadWith: 'inclusions', tone: 'reassuring', concernAnswers: ['disruption'] },
+  urgent: { leadWith: 'timing', detail: 'concise', tone: 'plain', concernAnswers: ['timing'] },
+  first: {
+    leadWith: 'inclusions',
+    detail: 'detailed',
+    tone: 'reassuring',
+    concernAnswers: ['vetting'],
+    showProof: ['vetting'],
+  },
+  payer: { payerNote: 'confirm_payer', concernAnswers: ['scope_certainty', 'materials'] },
+};
+const VARIATIONS: Partial<QuotePageVariation>[] = [
+  {},
+  { barTheme: 'light' },
+  { defaultDay: 'required' },
+  { barTheme: 'light', defaultDay: 'required' },
+];
+
+/** Load, choose the same visit, book and pay by card: what the page showed and what it asked for. */
+async function journey(page: View) {
+  const { user, api, paid } = show(page);
+  await ready();
+  if (page.express!.variation.defaultDay === 'required') {
+    await user.click(bookButton());
+    await user.click(calDay(/Wed 14 Oct/));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+  }
+  await waitFor(() => expect(within(bar()).getByText('Wed 14')).toBeInTheDocument());
+  await waitFor(() => expect(bookButton()).toBeEnabled());
+  const shown = { total: total(), today: today() };
+  await user.click(bookButton());
+  const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+  const receipt = within(sheet).getByRole('region', { name: 'Your price' }).textContent;
+  const foot = sheet.querySelector('.ex-sheet-foot')!.textContent;
+  await user.click(within(sheet).getByRole('button', { name: /by card/ }));
+  await waitFor(() => expect(paid).toEqual([PAY_URL]));
+  expect(screen.queryByRole('alert')).toBeNull();
+  const result = { ...shown, receipt, foot, request: api.checkouts[0], prices: api.prices };
+  cleanup();
+  return result;
+}
+
+describe('pricing is identical across every presentation variation (section 4)', () => {
+  it('uses resolved presentation dates after an add-on removes the first day', async () => {
+    const page = expressView(
+      { welcomeGift: undefined },
+      { presentation: { leadWith: 'timing', concernAnswers: ['timing'] } },
+    );
+    const api = fakeApi(page);
+    const price = api.client.price!;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.client.price = async (request) => {
+      if (request.options?.length) await pending;
+      const answer = await price(request);
+      if (!request.options?.length) return answer;
+      return {
+        ...answer,
+        dates: answer.dates!.filter((day) => day.day >= '2026-10-14'),
+        dateTiers: answer.dateTiers!.map((tier) => ({
+          ...tier,
+          days: tier.days.filter((day) => day.day >= '2026-10-14'),
+        })),
+      };
+    };
+    const { user } = show(page, { api });
+    await ready();
+    expect(screen.getByText('Soonest: Mon 12 Oct')).toBeInTheDocument();
+    expect(screen.getByText('The soonest date is Mon 12 Oct.')).toBeInTheDocument();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    expect(screen.queryByText(/Soonest:/)).toBeNull();
+    expect(screen.queryByText(/The soonest date is/)).toBeNull();
+    expect(screen.queryByText(/Days Alex is nearby:/)).toBeNull();
+    expect(screen.queryByText('All done in one visit')).toBeNull();
+    await act(async () => {
+      release();
+      await pending;
+    });
+    expect(await screen.findByText('Soonest: Wed 14 Oct')).toBeInTheDocument();
+    expect(screen.getByText('The soonest date is Wed 14 Oct.')).toBeInTheDocument();
+    expect(screen.queryByText(/Mon 12 Oct/)).toBeNull();
+  });
+
+  it('uses the kept job count in both presentation blocks after a job is removed', async () => {
+    const page = expressView(
+      { welcomeGift: undefined },
+      { presentation: { leadWith: 'inclusions', concernAnswers: ['disruption'] } },
+    );
+    const api = fakeApi(page);
+    const price = api.client.price!;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.client.price = async (request) => {
+      if (request.declined?.length) await pending;
+      return price(request);
+    };
+    const { user } = show(page, { api });
+    await ready();
+    expect(screen.getByText('All 3 jobs in one visit')).toBeInTheDocument();
+    expect(screen.getByText('All 3 jobs are done in one visit.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit jobs' }));
+    await user.click(screen.getAllByRole('button', { name: /another visit/i }).at(-1)!);
+    expect(screen.queryByText(/All [23] jobs/)).toBeNull();
+    await act(async () => {
+      release();
+      await pending;
+    });
+    expect(await screen.findByText('All 2 jobs in one visit')).toBeInTheDocument();
+    expect(screen.getByText('All 2 jobs are done in one visit.')).toBeInTheDocument();
+    expect(screen.queryByText(/All 3 jobs/)).toBeNull();
+  });
+
+  it('selects current server prices for every choice surface and hides them while repricing', async () => {
+    const page = expressView({ welcomeGift: undefined }, { presentation: PRESETS.urgent! });
+    const api = fakeApi(page);
+    const price = api.client.price!;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.client.price = async (request) => {
+      if (request.options?.length) await pending;
+      return price(request);
+    };
+    const wallet = fakeWallet('apple');
+    const { user } = show(page, { api, wallet });
+    await ready();
+    await waitFor(() => expect(wallet.handlers).not.toBeNull());
+    expect(screen.getByText('Days Alex is nearby: from £180')).toBeInTheDocument();
+    await user.click(within(bar()).getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    expect(total()).toBe('…');
+    expect(screen.queryByText('Days Alex is nearby: from £180')).toBeNull();
+    expect(screen.queryByText('Need it sooner? Priority, £237')).toBeNull();
+    expect(calDay(/Wed 14 Oct, Alex is nearby/)).not.toHaveAccessibleName(/£/);
+    expect(screen.queryByRole('radio', { name: /£/ })).toBeNull();
+    let blocked: unknown;
+    act(() => {
+      blocked = wallet.handlers!.onClick('apple');
+    });
+    expect(blocked).toBeNull();
+    await act(async () => {
+      release();
+      await pending;
+    });
+    const answer = priceOf(page, { tier: 'flex', options: ['photo_report'] });
+    await waitFor(() => expect(total()).toBe(pounds(answer.totalPence)));
+    const flex = answer.dateTiers!.find((tier) => tier.tier === 'flex')!;
+    const priority = answer.dateTiers!.find((tier) => tier.tier === 'priority')!;
+    const relax = answer.dateTiers!.find((tier) => tier.tier === 'relax')!;
+    expect(screen.getByText(`Days Alex is nearby: from ${pounds(flex.totalPence)}`)).toBeInTheDocument();
+    expect(screen.getByText(`Need it sooner? Priority, ${pounds(priority.totalPence)}`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Priority/ })).toHaveTextContent(pounds(priority.totalPence));
+    expect(screen.getByRole('button', { name: /Let us pick/ })).toHaveTextContent(pounds(relax.totalPence));
+    expect(calDay(/Wed 14 Oct, Alex is nearby/)).toHaveAccessibleName(new RegExp(pounds(flex.totalPence)));
+    expect(today()).toBe(pounds(answer.deposit.duePence));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    let sheet: ReturnType<NonNullable<typeof wallet.handlers>['onClick']> = null;
+    act(() => {
+      sheet = wallet.handlers!.onClick('apple');
+    });
+    const option = answer.serviceOptions!.find((option) => option.option === 'photo_report')!;
+    expect(sheet!.lineItems).toEqual([
+      { name: '3 jobs, standard price', amount: 19900 },
+      { name: 'Photo report', amount: option.pricePence },
+      { name: 'Flexible day saving', amount: -answer.discountPence },
+      { name: 'Due after the job', amount: -answer.deposit.balancePence },
+    ]);
+    act(() => wallet.handlers!.onCancel());
+    await user.click(within(bar()).getByRole('button', { name: /Card and more options/ }));
+    const receipt = within(screen.getByRole('dialog', { name: 'Review and pay' })).getByRole('region', {
+      name: 'Your price',
+    });
+    expect(receipt).toHaveTextContent(`Photo report${pounds(option.pricePence)}`);
+    expect(receipt).toHaveTextContent(`Total${pounds(answer.totalPence)}`);
+  });
+
+  const proof = {
+    proof: { invoice_records: 'An invoice for every job.', vetting: 'Every handyman is ID-checked.' },
+  };
+
+  it('shows the same total, deposit and balance, and books the same thing, under every preset and variation', async () => {
+    const baseline = await journey(expressView(proof));
+    expect(baseline.total).toBe(pounds(FLEX_WITH_GIFT.totalPence));
+    expect(baseline.today).toBe(pounds(FLEX_WITH_GIFT.deposit.duePence));
+    expect(baseline.request).toEqual({
+      paymentOption: 'deposit_then_balance',
+      tier: 'flex',
+      days: ['2026-10-14'],
+      gift: GIFT_BATH,
+    });
+    for (const [name, presentation] of Object.entries(PRESETS))
+      for (const variation of VARIATIONS) {
+        const got = await journey(expressView(proof, { presentation, variation }));
+        const label = `${name} ${JSON.stringify(variation)}`;
+        expect({ label, total: got.total, today: got.today }).toEqual({
+          label,
+          total: baseline.total,
+          today: baseline.today,
+        });
+        expect({ label, receipt: got.receipt, foot: got.foot }).toEqual({
+          label,
+          receipt: baseline.receipt,
+          foot: baseline.foot,
+        });
+        expect({ label, request: got.request }).toEqual({ label, request: baseline.request });
+      }
+  }, 120_000);
+
+  it('never sends a presentation or a variation to the API’s pricing', async () => {
+    const got = await journey(
+      expressView(proof, { presentation: PRESETS.landlord!, variation: { barTheme: 'light' } }),
+    );
+    for (const asked of got.prices)
+      expect(Object.keys(asked).sort()).toEqual(expect.not.arrayContaining(['presentation', 'variation']));
+    expect(Object.keys(got.request!).sort()).toEqual(['days', 'gift', 'paymentOption', 'tier']);
+  });
+
+  it('changes only words: each preset leads and answers differently, on the same quote', async () => {
+    show(expressView(proof, { presentation: PRESETS.landlord! }));
+    await ready();
+    expect(screen.getByText('Your price is fixed')).toBeInTheDocument();
+    expect(screen.getByText('An invoice for every job.')).toBeInTheDocument();
+    cleanup();
+    show(expressView(proof, { presentation: PRESETS.urgent! }));
+    await ready();
+    expect(screen.getByText('When Alex can come')).toBeInTheDocument();
+    expect(screen.getByText('Soonest: Mon 12 Oct')).toBeInTheDocument();
+    cleanup();
+    // A proof the business has not written is never claimed.
+    show(expressView({}, { presentation: PRESETS.first! }));
+    await ready();
+    expect(screen.queryByText(/ID-checked/)).toBeNull();
+    cleanup();
+    show(expressView(proof, { presentation: PRESETS.payer! }));
+    await ready();
+    expect(screen.getByRole('button', { name: 'Share this quote' })).toBeInTheDocument();
+  });
+});
+
+describe('every variation completes loading → Book → paid with no errors (section 9)', () => {
+  it.each(Object.keys(PRESETS))('%s', async (name) => {
+    const got = await journey(expressView({}, { presentation: PRESETS[name]! }));
+    expect(got.request).toMatchObject({ tier: 'flex', days: ['2026-10-14'] });
+  });
+});
+
+it('keeps the baseline’s variation when the API names none', async () => {
+  show({ ...EXPRESS_VIEW, express: undefined });
+  await ready();
+  expect(bar()).toHaveAttribute('data-theme', QUOTE_PAGE_BASELINE.barTheme);
+});

@@ -630,6 +630,34 @@ describe('the quote page with line answers and date tiers', () => {
   });
 });
 
+it('projects busy-week adjustments for the exact kept scope in price answers', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const version = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+    const line = version.lines[0]!;
+    await setTestQuotePricing(
+      scope,
+      version.id,
+      {
+        ...(version.pricing as Record<string, unknown>),
+        factors: [{ name: 'commercial_demand', label: 'Busy week', perLinePence: [1000, 1000, 0] }],
+      },
+      {
+        id: line.id,
+        labourPence: line.labourPence,
+        materialsPence: line.materialsPence,
+        adjustmentPence: line.adjustmentPence,
+      },
+    );
+  });
+  const view = await page(fixture.token);
+  const lines = view.quote!.lines;
+  const adjustment = (pence: number) => [{ label: 'Busy week', pence, reason: 'Busy week' }];
+  expect((await price(fixture.token, {})).adjustments).toEqual(adjustment(2000));
+  expect((await price(fixture.token, { declined: [lines[1]!.key] })).adjustments).toEqual(adjustment(1000));
+  expect((await price(fixture.token, { declined: [lines[0]!.key, lines[1]!.key] })).adjustments).toEqual([]);
+});
+
 describe("Pick a Day's route bands", () => {
   it('records and pays no route band when emergency checkout charges none', async () => {
     const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
@@ -658,6 +686,9 @@ describe("Pick a Day's route bands", () => {
     expect(view.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.days[0]!.band!.pence).toBe(2000);
     const charged = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
     expect(charged.routeBandPence ?? 0).toBe(0);
+    expect(view.quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!.days[0]!.totalPence).toBe(
+      charged.totalPence,
+    );
     const response = await post(routes, path('checkout', fixture.token), {
       tier: 'pick_a_day',
       day: day.day,
@@ -716,6 +747,10 @@ describe("Pick a Day's route bands", () => {
       [near!.day, { kind: 'nearby', pence: 0, label: 'We’re nearby' }],
       [opens!.day, { kind: 'new_day', pence: 2000, label: '+£20' }],
     ]);
+    for (const day of pick.days) {
+      const exact = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
+      expect(day.totalPence).toBe(exact.totalPence);
+    }
     // Pick a Day is at full price; the day picked adds its band, the same for anyone.
     expect(pick.totalPence).toBe(view.quote!.totalPence);
     const nearby = await price(fixture.token, { tier: 'pick_a_day', day: near!.day });

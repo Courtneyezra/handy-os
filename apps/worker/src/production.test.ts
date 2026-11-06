@@ -44,6 +44,7 @@ const config = (businessId: string): ProductionConfig => ({
   clerkPublishableKey: 'unused',
   stripeSecretKey: 'unused',
   stripeWebhookSecret: 'unused',
+  stripePublishableKey: null,
   twilioAccountSid: 'ACtest',
   twilioAuthToken: 'test-token',
   twilioFromNumber: '+441632960000',

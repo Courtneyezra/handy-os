@@ -72,10 +72,13 @@ import {
   type JobStage,
   type ProgressStep,
   QuoteChoicePriceRequest,
+  QuotePageInteraction,
+  quotePageInteractionDetail,
   type QuoteChoicePrice,
   type QuoteMessageUsSent,
   type QuoteCheckoutRefusal,
   type QuoteCheckoutStarted,
+  type QuoteWalletCheckoutStarted,
   type PricedLine,
   type QuotePageLine,
   type WelcomeGiftGrant,
@@ -135,11 +138,13 @@ import {
   expireCheckout,
   type DocumentStore,
   type PaymentProvider,
+  type WalletPayments,
   loadPaymentTerms,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
   findQuoteLink,
+  findQuoteLinkForJob,
   loadPriceLock,
   loadQuoteForJob,
   loadQuoteVersion,
@@ -152,7 +157,9 @@ import {
   recordCheckoutEconomics,
   serviceOptionVatRateBps,
   QuoteNotLapsedError,
+  quotePageVariationFor,
   recordQuoteOpened,
+  recordQuotePageInteraction,
   reissueQuote,
   ReissueSpentError,
   StaleQuoteVersionError,
@@ -259,6 +266,8 @@ export interface QuotePageDeps {
 export { QUOTE_DATES_AHEAD } from '@handy-os/scheduling';
 /** A book-and-pay request is three short fields. */
 export const MAX_CHECKOUT_BYTES = 1024;
+/** A page interaction is a name and one short detail. */
+const MAX_INTERACTION_BYTES = 256;
 const MAX_COMPLETION_BYTES = 12_000;
 /** The header the payment provider signs its webhook in. */
 export const PAYMENT_SIGNATURE_HEADER = 'x-payment-signature';
@@ -702,7 +711,17 @@ async function visitOnPage(
   };
 }
 
-/** The page as it stands. `opening` is the customer's own open, which starts the price lock. */
+/** What the page needs to say how it is set out: the link's token, and the provider's wallet if it has one. */
+interface ExpressOnPage {
+  token: string;
+  wallet: WalletPayments | undefined;
+}
+
+/**
+ * The page as it stands, with how the Express page is set out for this link: the variant of each
+ * A/B test it is shown and the device wallet on offer. Neither touches the quote: `pageBody` works
+ * out every price before the variation is read.
+ */
 async function pageOf(
   scope: BusinessScope,
   standing: Standing,
@@ -711,6 +730,37 @@ async function pageOf(
   apiBase: string,
   payable: boolean,
   choices: QuoteChoices,
+  express: ExpressOnPage,
+): Promise<QuotePageView> {
+  const body = await pageBody(scope, standing, now, opening, apiBase, payable, choices, express.wallet);
+  const { config, variation } = await quotePageVariationFor(scope, express.token);
+  return {
+    ...body,
+    express: {
+      variation,
+      ...(express.wallet && payable
+        ? {
+            wallet: {
+              provider: 'stripe' as const,
+              publishableKey: express.wallet.publishableKey,
+              visitDays: config.walletVisitDays,
+            },
+          }
+        : {}),
+    },
+  };
+}
+
+/** The page as it stands. `opening` is the customer's own open, which starts the price lock. */
+async function pageBody(
+  scope: BusinessScope,
+  standing: Standing,
+  now: Date,
+  opening: boolean,
+  apiBase: string,
+  payable: boolean,
+  choices: QuoteChoices,
+  wallet: WalletPayments | undefined,
 ): Promise<QuotePageView> {
   const trust = await trustOnPage(scope, now);
   const proof = await proofOnPage(scope);
@@ -831,6 +881,7 @@ async function pageOf(
         amountPence: open.amountPence,
         payUrl: open.payUrl,
         holdExpiresAt: open.expiresAt.toISOString(),
+        ...(open.providerReference && wallet?.owns(open.providerReference) ? { wallet: true } : {}),
       },
     };
 
@@ -1175,6 +1226,7 @@ const ROUTES = {
   confirmDateChange: pattern(QUOTE_PAGE_ROUTES.confirmDateChange),
   price: pattern(QUOTE_PAGE_ROUTES.price),
   messageUs: pattern(QUOTE_PAGE_ROUTES.messageUs),
+  interaction: pattern(QUOTE_PAGE_ROUTES.interaction),
   link: pattern('/q/:token'),
   preview: pattern('/q/:token/preview.png'),
   invoicePdf: /^\/public\/v1\/invoices\/([A-Za-z0-9_-]+)\.pdf$/,
@@ -1201,6 +1253,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     vary: 'origin',
   };
 
+  const express = (token: string): ExpressOnPage => ({ token, wallet: payments?.wallet });
+
   /** Run a read or a command in the token's own business. Null when the token is not one. */
   const inBusinessOf = async <T>(token: string, work: (scope: BusinessScope) => Promise<T | null>) => {
     const businessId = businessOfQuoteLinkToken(token);
@@ -1211,7 +1265,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const now = clock();
     const page = await inBusinessOf(token, async (scope) => {
       const standing = await standingOf(scope, token);
-      return standing ? pageOf(scope, standing, now, opening, apiBase, payable, choices) : null;
+      return standing
+        ? pageOf(scope, standing, now, opening, apiBase, payable, choices, express(token))
+        : null;
     });
     return page ? json(200, QuotePageView.parse(page), cors) : json(404, NOT_FOUND, cors);
   }
@@ -1244,7 +1300,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (!answer.success) return { invalid: true as const };
         await confirmDateChange(scope, { ...answer.data, jobId: standing.jobId, by }, now);
         return {
-          page: await pageOf(scope, standing, now, false, apiBase, payable, choices),
+          page: await pageOf(scope, standing, now, false, apiBase, payable, choices, express(token)),
         };
       });
       if (!result) return json(404, NOT_FOUND, cors);
@@ -1275,6 +1331,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return json(400, { error: 'invalid' }, cors);
     }
     if (!parsed.success) return json(422, { error: 'invalid' }, cors);
+    // A wallet payment is asked of a provider that has one, before any date is held.
+    const inWallet = parsed.data.wallet === true;
+    if (inWallet && !payments.wallet)
+      return json(409, { error: 'wallet_unavailable' satisfies QuoteCheckoutRefusal }, cors);
 
     const now = clock();
     let started;
@@ -1303,6 +1363,12 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     let { checkout: row } = started;
     const businessId = businessOfQuoteLinkToken(token)!;
 
+    // A payment already under way is one or the other: on the provider's page, or in the wallet. The
+    // same choice asked for the other way is another payment, refused until this one ends.
+    const startedInWallet = Boolean(row.providerReference && payments.wallet?.owns(row.providerReference));
+    if (row.payUrl && startedInWallet !== inWallet)
+      return json(409, { error: 'payment_in_progress' satisfies QuoteCheckoutRefusal }, cors);
+    let clientSecret: string | null = null;
     // A choice this one replaced was closed with it, and the queue withdraws its payment.
     if (!row.payUrl) {
       // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
@@ -1315,7 +1381,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         jobId: standing.jobId,
         returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
         expiresAt: row.expiresAt,
+        ...(inWallet ? { wallet: true } : {}),
       });
+      clientSecret = asked.clientSecret ?? null;
       row = await withBusiness(deps.db, { businessId }, (scope) =>
         recordPaymentRequested(
           scope,
@@ -1333,6 +1401,18 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // The quote changed while the provider was being asked: that payment is being withdrawn.
     if (row.status !== 'open')
       return json(409, { error: 'quote_changed' satisfies QuoteCheckoutRefusal }, cors);
+    if (inWallet) {
+      // The same wallet payment asked for again is answered with its secret while it still waits.
+      clientSecret ??= row.providerReference ? await payments.wallet!.secretFor(row.providerReference) : null;
+      if (!clientSecret)
+        return json(409, { error: 'payment_in_progress' satisfies QuoteCheckoutRefusal }, cors);
+      const answer: QuoteWalletCheckoutStarted = {
+        clientSecret,
+        amountPence: row.amountPence,
+        holdExpiresAt: holdExpiresAt.toISOString(),
+      };
+      return json(200, answer, { ...cors, 'cache-control': 'no-store' });
+    }
     const answer: QuoteCheckoutStarted = {
       payUrl: row.payUrl!,
       amountPence: row.amountPence,
@@ -1366,6 +1446,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // Set only when confirmBooking kept the date, including a retry of a payment already booked.
     // An unallocated payment returns before that, so it never texts.
     let confirmationFor: string | null = null;
+    // Set when this delivery is the one that recorded the money for a checkout that stood.
+    let paidFor: { jobId: string; versionId: string; mode: 'deposit' | 'full' } | null = null;
     const refund = event.type === 'payment.refunded' ? event.refundRequest : undefined;
     const confirmed =
       refund?.ledgerKey && refund.businessId === businessId ? await payments.refundPayment(refund) : null;
@@ -1514,7 +1596,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       const answers = paidVersion ? await choices.lineAnswersOf(scope, paidVersion) : new Map();
       const declinedLineKeys = [...answers].filter(([, answer]) => answer === 'declined').map(([key]) => key);
       // The welcome gift booked with the visit is work for the handyman too.
-      const gift = (await loadPaidCheckout(scope, settled.jobId))?.welcomeGift ?? null;
+      const paidCheckout = await loadPaidCheckout(scope, settled.jobId);
+      const gift = paidCheckout?.welcomeGift ?? null;
+      if (settled.recorded)
+        paidFor = {
+          jobId: settled.jobId,
+          versionId: settled.quoteVersionId,
+          mode: paidCheckout?.paymentOption === 'pay_in_full' ? 'full' : 'deposit',
+        };
       const { booked, bookingId, contractorPartyId, closedDays } = await confirmBooking(
         scope,
         {
@@ -1583,6 +1672,32 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     });
     // A payment that is no checkout of this business's: said so, so it shows in the provider's log and is retried.
     if (outcome === null) return json(404, { error: 'unknown_payment' });
+    // The quote page's own record of the payment, beside the variation its link was shown, for the
+    // A/B tests. After the money is recorded and apart from it: failing here loses a reading, never
+    // a payment.
+    const paid = paidFor as { jobId: string; versionId: string; mode: 'deposit' | 'full' } | null;
+    if (paid) {
+      try {
+        await withBusiness(deps.db, { businessId }, async (scope) => {
+          const link = await findQuoteLinkForJob(scope, paid.jobId);
+          if (!link) return;
+          const { variation } = await quotePageVariationFor(scope, link.token);
+          await recordQuotePageInteraction(
+            scope,
+            {
+              versionId: paid.versionId,
+              name: 'paid',
+              detail: { amountPence: event.amountPence, mode: paid.mode },
+              variation,
+              by: PROVIDER_ACTOR,
+            },
+            event.occurredAt,
+          );
+        });
+      } catch (error) {
+        deps.onError?.(error, 'payments/webhook');
+      }
+    }
     if (confirmationFor && deps.notices) {
       try {
         await sendBookingConfirmation(deps.db, { businessId }, confirmationFor, deps.notices);
@@ -1591,6 +1706,58 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       }
     }
     return json(200, { ok: true, outcome });
+  }
+
+  /**
+   * Keep one thing the customer did on the page, beside the variation their link is shown: the
+   * first-party record the A/B tests are read from (docs/handover/quote-express, section 6). The
+   * vocabulary is closed and each kind is kept once for a quote version, so a page that reports
+   * again, or a stranger with the link, cannot grow the record. A gift named must be one on offer.
+   */
+  async function interaction(token: string, request: Request): Promise<Response> {
+    if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? ''))
+      return json(415, { error: 'unsupported_media_type' }, cors);
+    const body = await rawBody(request, MAX_INTERACTION_BYTES);
+    if (body === null) return json(413, { error: 'too_large' }, cors);
+    let parsed;
+    try {
+      parsed = QuotePageInteraction.safeParse(JSON.parse(body));
+    } catch {
+      return json(400, { error: 'invalid' }, cors);
+    }
+    if (!parsed.success) return json(422, { error: 'invalid' }, cors);
+    const reported = parsed.data;
+    const now = clock();
+    const kept = await inBusinessOf(token, async (scope) => {
+      const standing = await standingOf(scope, token);
+      if (!standing) return null;
+      const link = await findQuoteLink(scope, token);
+      const version = reported.versionId
+        ? await loadQuoteVersion(scope, reported.versionId)
+        : standing.version;
+      if (reported.versionId && (!version || version.quoteId !== link?.quoteId)) return 'invalid' as const;
+      // Nothing to hang it on while the quote is being priced or revised.
+      if (!version) return { recorded: false };
+      if (reported.name === 'gift_changed') {
+        const offer = (await giftOnPage(scope, standing, version)).welcomeGift;
+        if (!offer?.options.some((option) => option.id === reported.id)) return 'invalid' as const;
+      }
+      const { variation } = await quotePageVariationFor(scope, token);
+      return recordQuotePageInteraction(
+        scope,
+        {
+          versionId: version.id,
+          name: reported.name,
+          detail: quotePageInteractionDetail(reported),
+          variation,
+          by: partyActor(standing.customerPartyId),
+        },
+        now,
+      );
+    });
+    if (!kept) return json(404, NOT_FOUND, cors);
+    if (kept === 'invalid') return json(422, { error: 'invalid' }, cors);
+    return json(200, { ok: true }, cors);
   }
 
   /**
@@ -1702,6 +1869,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         );
         return {
           ...totals,
+          adjustments: adjustmentsOnPage(version, accepted),
           discountPence: charged.discountPence,
           ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
           ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
@@ -1779,7 +1947,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     const lapsed = await inBusinessOf(token, async (scope) => {
       const standing = await standingOf(scope, token);
       if (!standing) return null;
-      const page = await pageOf(scope, standing, now, false, apiBase, payable, choices);
+      const page = await pageOf(scope, standing, now, false, apiBase, payable, choices, express(token));
       return {
         versionId: page.canRefresh ? standing.version?.id : undefined,
         customer: standing.customerPartyId,
@@ -2027,7 +2195,8 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         (token = tokenOf(ROUTES.holdDateChange)) ||
         (token = tokenOf(ROUTES.confirmDateChange)) ||
         (token = tokenOf(ROUTES.price)) ||
-        (token = tokenOf(ROUTES.messageUs))
+        (token = tokenOf(ROUTES.messageUs)) ||
+        (token = tokenOf(ROUTES.interaction))
       ) {
         if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
         if (ROUTES.view.test(pathname)) {
@@ -2048,6 +2217,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         if (ROUTES.messageUs.test(pathname)) {
           name = 'quotes/message-us';
           return await messageUs(token);
+        }
+        if (ROUTES.interaction.test(pathname)) {
+          name = 'quotes/interaction';
+          return await interaction(token, request);
         }
         if (ROUTES.refresh.test(pathname)) {
           name = 'quotes/refresh';

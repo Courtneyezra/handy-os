@@ -314,15 +314,20 @@ export {
   PriceFactorsConfigSchema,
   PriceFactorsSettingSchema,
   QUOTE_DRAFTERS,
+  DEFAULT_QUOTE_PAGE,
+  loadQuotePageConfig,
+  QuotePageConfigSchema,
   QuotingSettingError,
   QUOTING_SETTING_KEYS,
   setQuotingSetting,
   WelcomeGiftConfigSchema,
   type EmergencyRateSetting,
   type QuoteDrafter,
+  type QuotePageConfig,
   type QuotingSettingKey,
   type WelcomeGiftConfig,
 } from './quote-agent-settings';
+export { quotePageVariation, quotePageVariationFor, recordQuotePageInteraction } from './quote-page';
 export {
   grantWelcomeGift,
   hadWelcomeOrPaidJob,

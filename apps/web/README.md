@@ -252,6 +252,10 @@ tracker and the web form:
   owns the accounting effect and separate bank recovery requirement.
 - **The customer's quote** (`/quote/:token`), for whoever holds the link. No one signs in. It shows the
   approved quote, the dates the assigned handyman's diary can offer, and books with payment in one step.
+  A link opens the Express page, described under
+  [The customer's quote page](#the-customers-quote-page). What follows here is the page that was live
+  before it, which is still in the app: it is the other arm of the Express A/B test, it shows a quote
+  that is paid, expired or being revised, and its sections under the price are the Express page's too.
   It is a port of the old system's contextual quote, markup and classes included, with Tailwind scoped
   to the page (`tailwind.config.js`, `src/quote/tailwind.css`); the quote app loads only on a quote
   link. It wears the skin of the handyman who accepted the job (ruling 45): his first name, and his
@@ -265,8 +269,8 @@ tracker and the web form:
     business email inbox when the customer has email and a sender inbox is configured. With neither
     route, the page says **Call us or reply to describe it.** There is no upload page or SMS photo
     link. Media received after approval replaces the photo action with **Thanks, we have your photos.**
-  - A first visit opens with the loading animation, then an eligible welcome gift offer before the
-    quote. The customer can pick one gift or continue without it. This browser remembers the opening
+  - In this arm a first visit opens with the loading animation, then an eligible welcome gift offer
+    before the quote. The customer can pick one gift or continue without it. This browser remembers the opening
     and gift choice for the link when local storage is available; return visits go to the quote.
     The quote leads with its plain-English explanation, where it has one.
   - A selected gift appears as a £0 line and can be removed. If the kept work falls below the gift
@@ -329,6 +333,41 @@ tracker and the web form:
 last error and payload identifiers. It offers no retry action. The
 [screen regression](src/screens/DeskDeadLetters.test.tsx) covers the list and empty state;
 [the worker guide](../worker/README.md#durable-workflows-dbos-transact) owns the exhaustion policy.
+
+## The customer's quote page
+
+A quote link opens the Express page (`src/quote/express/`), built to
+[the Quote Express handover](../../docs/handover/quote-express/README.md): the quote with every free
+choice already made, one Book button in a sticky bar, and every other choice in the bar as it grows.
+The page decides nothing about money. Every amount on it is one the API answered, and a parity test
+holds the total, the deposit, the balance and the checkout request identical under every
+presentation and variation.
+
+| What               | How it works                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading            | A skeleton of the quote (`Skeleton.tsx`) until the quote arrives, never on a timer. The customer's name is part of the answer it waits for and nothing of it is kept in the browser, so the greeting is plain until then                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Defaults           | `defaultChoice` (`choice.ts`): the nearest day the handyman is nearby, at the Flex price; failing that the first exact day that adds nothing; failing that no day, and Book asks for one. The deposit. The first welcome gift on offer. Never Priority, a day with a route band, an add-on or pay in full: nothing that costs extra is chosen for the customer, whatever a tier is marked as. Until the customer chooses, the default follows fresh nearby days as they arrive                                                                                                                                                                                                           |
+| Welcome gift card  | `GiftCard.tsx`: the API's first three gifts, "worth up to" the dearest of them, "No thanks" and "Add it back". It says the price is held until the quote's lock ends, and does not say the gift lapses then, because it does not. A first visit is welcomed once by a toast above the bar; after 20 seconds without booking, or at the bottom of the page, a nudge says how long the price is held                                                                                                                                                                                                                                                                                       |
+| Sticky bar         | `ExpressBar.tsx`: what is paid today, the day, **Change**, and the one yellow button on the page. Where the phone has a wallet the button is the wallet's own Book button, and "Card and more options" leads to the card path                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Change             | The bar grows over the dimmed quote: Priority (booked only with the ticked `EARLY_START_REQUEST`), a calendar of whole weeks with the API's price on each day and nearby days in green (up to the tier's number may be offered), morning or afternoon for an exact day, "let us pick", the priced add-ons the API offers, and deposit or pay in full                                                                                                                                                                                                                                                                                                                                     |
+| Wallet             | `wallet.ts` is the seam and `stripeWallet.ts` is Stripe's Express Checkout Element behind it, loaded only when the API offers a wallet (`express.wallet`): Apple Pay and Google Pay, cards only. The sheet opens on rows the page already holds. On approval the API holds the date and creates the payment from the choice and payment option captured when the sheet opened (or the day selected inside it). The wallet stays mounted until its transaction ends; the page refuses to confirm an amount different from the sheet’s. The visit day inside the sheet (`walletSheet.ts`) is offered only when the business switches `walletVisitDays` on; Priority is never offered there |
+| Card path          | `ReviewSheet.tsx`: the visit, the jobs, the price read back row by row, then the hosted card page the app has always used                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Booked             | `BookedSheet.tsx` says "booked" only for an accepted quote with booking days and a slot. Payment received without a date uses the existing date-lost state in `QuotePage`. While payment is awaited it says it is confirming, and says so plainly after two minutes                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Presentation       | `Presentation.tsx` follows `quote.presentation`: what leads the price card, the first two concerns answered, the proof asked for, and the payer note. A proof line is the business's own words from `proof` and is left out when it has set none                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| A/B tests          | `QuoteRouter.tsx` reads `express.variation`: the Express page or the page that was live before it, a day chosen on arrival or one the customer must pick, the dark bar or the light one, the gift card or no gift. Every test defaults to the baseline; the [API guide](../api/README.md#the-express-pages-server-side) says how a link is assigned                                                                                                                                                                                                                                                                                                                                      |
+| Interactions       | `track.ts` reports what the customer does (the handover's section 6) to the API's own record and nowhere else: no vendor script and no cookie. A report is never awaited                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Colours and motion | `express.css` takes every colour from the `@handy-os/ui` tokens. Under `prefers-reduced-motion` nothing shimmers, sweeps, pulses or slides                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+
+After an uncertain wallet confirmation failure, the page asks the API to cancel once and reads the
+quote again, polling for up to two minutes. The latest successful read determines the message:
+accepted with a dated booking shows booked; an open checkout says payment is still in progress;
+only an open quote without a checkout says nothing was taken. A failed read keeps the neutral
+checking message until a successful read replaces it.
+
+Proved by `src/quote/express/*.test.ts(x)`: the rules with no browser (`choice.test.ts`,
+`walletSheet.test.ts`), Stripe's element behind the seam (`stripeWallet.test.ts`), and the page end to
+end (`ExpressPage.test.tsx`), which holds each of the handover's acceptance checks a test can hold.
+The grown bar scrolling to "How would you like to pay?" at 390×844 is held by the iPhone lane.
 
 ## Founder settings
 
@@ -424,15 +463,16 @@ scoping sequence.
 
 ## How it is put together
 
-| Where          | What                                                                                                       |
-| -------------- | ---------------------------------------------------------------------------------------------------------- |
-| `src/session/` | The session seam: who is signed in at the provider. Clerk behind it                                        |
-| `src/api/`     | The typed client: one call per route of `API_ROUTES` (@handy-os/contracts), each answer held to its schema |
-| `src/shell/`   | The frame and the navigation                                                                               |
-| `src/ui/`      | Page chrome the design system leaves to a screen: titles, sections, empty and loading states               |
-| `src/screens/` | The screens. Thin: they lay out what a route answered and decide nothing                                   |
-| `src/quote/`   | The customer's quote, tracker, extra work and balance, as its own small app: no session, no shell          |
-| `src/enquire/` | The web enquiry form, also outside the signed-in shell                                                     |
+| Where                | What                                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `src/session/`       | The session seam: who is signed in at the provider. Clerk behind it                                           |
+| `src/api/`           | The typed client: one call per route of `API_ROUTES` (@handy-os/contracts), each answer held to its schema    |
+| `src/shell/`         | The frame and the navigation                                                                                  |
+| `src/ui/`            | Page chrome the design system leaves to a screen: titles, sections, empty and loading states                  |
+| `src/screens/`       | The screens. Thin: they lay out what a route answered and decide nothing                                      |
+| `src/quote/`         | The customer's quote, tracker, extra work and balance, as its own small app: no session, no shell             |
+| `src/quote/express/` | The Express quote page: the skeleton, defaults, gift card, sticky bar, wallet, review sheet and booked screen |
+| `src/enquire/`       | The web enquiry form, also outside the signed-in shell                                                        |
 
 Three rules hold it together:
 

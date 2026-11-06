@@ -11,7 +11,10 @@ test('production build renders a customer quote link', async ({ page, request })
     productionQuote: { token: string };
   };
   await page.goto(`/quote/${fixture.productionQuote.token}`);
-  await expect(page.getByRole('list', { name: 'Dates on offer' }).getByRole('button').first()).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Pick a day' }).getByRole('button').first()).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Book and pay' }).getByRole('button', { name: /^Book/ }),
+  ).toBeVisible();
 });
 
 test('production build renders the signed-in app', async ({ page }) => {

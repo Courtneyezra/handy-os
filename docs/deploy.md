@@ -439,6 +439,11 @@ In Stripe, create an account webhook endpoint at `https://SITE_ADDRESS/webhooks/
 - `refund.created`
 - `refund.updated`
 - `refund.failed`
+- `payment_intent.succeeded`
+- `payment_intent.canceled`
+- `payment_intent.payment_failed`
+
+The three `payment_intent` events are for wallet payments (below). A hosted Checkout session also has an intent, and Stripe sends these events for it too; the adapter reads only the intents it created as wallet payments (`metadata.flow = wallet`), so a card payment is never read twice.
 
 Stripe sends the signature in `stripe-signature`. The API verifies the untouched raw body with the SDK and refuses signatures more than five minutes from the current time, including future timestamps. Keep the host clock synchronized. A verified event for another business is refused. Paid events settle through the existing deposit/booking or balance paths; duplicate deliveries post no duplicate payment or refund.
 
@@ -447,6 +452,21 @@ Deposits use card-only hosted Checkout, with the recorded checkout expiry and me
 Balances use card-only Payment Links, limited to one completed payment. The link remains usable after the invoice's fourteen-day due date and opens a fresh Checkout session when the customer returns. Its completed session is mapped back to the persisted Payment Link reference before posting the balance.
 
 Approve refunds through Ben's exceptions queue, which retains the existing per-job founder limit. The adapter uses only payments recorded for that business and job, including unallocated receipts. Stripe's charge limits also refuse more than the job paid. A refund can span deposit and balance charges; successful portions survive an interrupted retry, and a pending or partially failed aggregate is not posted until the whole approved amount succeeds. Refund confirmation webhooks reuse the original approval and ledger key. Refunds created manually in the Stripe Dashboard do not carry that approval metadata and are ignored; they require separate reconciliation.
+
+### Wallet payments on the quote page
+
+The customer's quote page can take the deposit, or all of it, in the phone's wallet (Apple Pay or Google Pay) through Stripe's Express Checkout Element. It is off until `STRIPE_PUBLISHABLE_KEY` is set; without it the page is paid for by card on hosted Checkout, as before. The key is public, but it must be a publishable key of the secret key's own mode: boot refuses a `pk_live_` key beside a test secret key, a `pk_test_` key beside a live one, and any live key on staging.
+
+A wallet payment is a card-only PaymentIntent, created by the API when the customer approves the wallet sheet, for the amount of the checkout it has just opened and under the checkout's id. The page confirms it with Stripe's script and refuses to confirm one whose amount is not the one the sheet showed. The intent has no expiry of its own: the existing `checkout.expire` work cancels it when the date's hold ends, and a payment that still lands late goes to the unallocated-payment lane like any other. Refunds reach a wallet payment by its recorded reference, as they reach a Checkout session.
+
+Founder setup, in addition to the list below, before wallets are switched on:
+
+1. In Stripe, enable Apple Pay and Google Pay under payment methods.
+2. Register every domain the quote page is served from under payment method domains. Stripe keeps sandbox and live registrations apart: register the staging address in the sandbox and the production address in live mode. An unregistered domain shows no wallet button; the card path still works.
+3. Subscribe the webhook endpoint to the three `payment_intent` events above.
+4. Set `STRIPE_PUBLISHABLE_KEY` on the API and worker, and try a payment on a real phone on staging: the wallet sheet is the phone's own interface and no automated test can drive it.
+
+Offering the visit day inside the wallet sheet is a separate switch (`walletVisitDays` in the `quoting.quote_page` setting), off by default: the wallet shows delivery options only when it also asks for a delivery address. Try it on a phone before switching it on. The page never reads that address, but the wallet hands it to Stripe with the payment, so add it to Stripe's entry in the processor register (`packages/compliance/src/processors.ts`) before the switch goes on.
 
 Contractor payouts are not implemented by this adapter; `sendPayout` refuses rather than claiming success. Stripe's normal payouts to the merchant's own bank account are managed in Stripe. For handyman payouts, see [Weekly handyman payouts](#weekly-handyman-payouts).
 

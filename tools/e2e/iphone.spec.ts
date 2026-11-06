@@ -28,6 +28,19 @@ interface Fixture {
 async function shot(page: Page, info: TestInfo, step: string) {
   await info.attach(step, { body: await page.screenshot({ fullPage: false }), contentType: 'image/png' });
 }
+/** The Express page's sticky bar: what is paid today, the day, Change and the one Book button. */
+const bookBar = (page: Page) => page.getByRole('region', { name: 'Book and pay' });
+/** Book from the bar, pay on the provider's card page, and come back booked. */
+async function bookAndPayByCard(page: Page) {
+  await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
+  const review = page.getByRole('dialog', { name: 'Review and pay' });
+  await expect(review).toBeVisible();
+  await review.getByRole('button', { name: /^Pay £\d+(\.\d\d)? by card$/ }).tap();
+  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  const booked = page.getByRole('dialog', { name: /^You’re booked/ });
+  await expect(booked).toBeVisible();
+  return booked;
+}
 async function person(page: Page, name: string) {
   await page.goto('/');
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
@@ -36,18 +49,21 @@ async function person(page: Page, name: string) {
 test('customer can read date choices and booking protection before paying', async ({ page, request }) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await page.goto(`/quote/${fixture.quote.token}`);
-  // The old card's date grid: white on the dark card, then navy on green once chosen.
-  const date = page.getByRole('list', { name: 'Dates on offer' }).getByRole('button').first();
-  await expect(date).toBeVisible();
-  await expect(date).toHaveCSS('color', 'rgb(255, 255, 255)');
-  const day = (await date.getAttribute('aria-label'))!;
-  await date.tap();
-  const morning = page.getByRole('button', { name: /Morning/ });
-  await expect(morning).toHaveCSS('color', 'rgb(255, 255, 255)');
-  await morning.tap();
-  const chosen = page.getByRole('button', { name: day, exact: true });
-  await expect(chosen).toHaveAttribute('aria-pressed', 'true');
-  await expect(chosen).toHaveCSS('color', 'rgb(15, 23, 42)');
+  // The day strip under the price: the first day is already hers, navy on white; any other is
+  // white on the dark card until she taps it.
+  const strip = page.getByRole('list', { name: 'Pick a day' });
+  const first = strip.getByRole('button').first();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(first).toHaveCSS('color', 'rgb(15, 23, 42)');
+  const other = strip.getByRole('button').nth(1);
+  await expect(other).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await other.tap();
+  await expect(other).toHaveAttribute('aria-pressed', 'true');
+  await expect(other).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await expect(first).toHaveAttribute('aria-pressed', 'false');
+  // One yellow button on the page, and it is Book.
+  await expect(page.locator('.ex-book')).toHaveCount(1);
+  await expect(page.locator('.ex-book')).toHaveCSS('background-color', 'rgb(255, 229, 0)');
   const protection = page.getByRole('region', { name: 'Handy booking protection' });
   await expect(protection).toBeVisible();
   await expect(protection.locator('p').last()).toHaveCSS('color', 'rgb(148, 163, 184)');
@@ -82,15 +98,17 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await page.goto(`/quote/${fixture.quote.token}`);
-  await expect(page.getByRole('heading', { name: 'When suits you?' })).toBeVisible();
+  // The quote arrives with a day already chosen: one tap on Book is enough.
+  await expect(bookBar(page)).toBeVisible();
   await shot(page, info, '01-customer-quote');
-  await page.getByRole('list', { name: 'Dates on offer' }).getByRole('button').first().tap();
-  await page.getByRole('button', { name: /Morning/ }).tap();
+  await bookBar(page).getByRole('button', { name: 'Change' }).tap();
+  await expect(page.getByRole('heading', { name: 'When suits you?' })).toBeVisible();
   await shot(page, info, '02-customer-date');
-  await page.getByRole('button', { name: /Book.*pay/ }).tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
-  await expect(page.getByRole('region', { name: 'Your booking' })).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).tap();
+  const bookedScreen = await bookAndPayByCard(page);
   await shot(page, info, '03-customer-deposit-booked');
+  await bookedScreen.getByRole('button', { name: 'See my booking' }).tap();
+  await expect(page.getByRole('region', { name: 'Your booking' })).toBeVisible();
   await person(page, 'visit');
   await page.goto('/day');
   await expect(page.getByRole('heading', { name: /^(Today|Your next day)$/ }).first()).toBeVisible();
@@ -196,28 +214,59 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   // The plain-English explanation leads the page.
   await expect(page.getByRole('region', { name: 'What we will do' })).toBeVisible();
   await shot(page, info, 'wp7-01-explanation-first');
-  // The old card's cross saves a job for another visit; its tap target is the iPhone's 44px.
+  // The crosses wait behind "Edit jobs"; a cross saves a job for another visit, and its tap target
+  // is the iPhone's 44px.
   const decline = page.getByRole('button', { name: /Ease the sticking back door/ });
+  await expect(decline).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit jobs' }).tap();
   const box = (await decline.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
   await decline.tap();
   await expect(decline).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText(/1 job saved for another visit/)).toBeVisible();
+  await page.getByRole('button', { name: 'Done editing' }).tap();
   await shot(page, info, 'wp7-02-line-declined');
-  // Flex is the tier the page opens on. She adds a photo report, at the one price for everyone,
-  // then offers two of its days.
-  await expect(page.getByRole('radio', { name: /Flex/ })).toHaveAttribute('aria-checked', 'true');
-  await page.getByRole('button', { name: /Add to your visit/ }).tap();
-  const extras = page.getByRole('list', { name: 'Add to your visit' });
-  await extras.getByRole('checkbox', { name: /Photo report/ }).tap();
-  await expect(extras.getByRole('checkbox', { name: /Photo report/ })).toBeChecked();
-  await expect(extras.getByText('+£15', { exact: true })).toBeVisible();
+  // The nearest nearby day is already hers, at the Flex price. Change grows the bar.
+  const bar = bookBar(page);
+  await bar.getByRole('button', { name: 'Change' }).tap();
+  const calendar = page.getByRole('list', { name: 'Dates and prices' });
+  await expect(calendar.getByRole('button', { name: /Mon 12 Oct/ })).toHaveAttribute('aria-pressed', 'true');
+  // Nothing that costs extra is chosen for her: not Priority, not an add-on, and the deposit.
+  await expect(page.getByRole('button', { name: /^Priority/ })).toHaveAttribute('aria-pressed', 'false');
+  // The grown bar scrolls to how to pay on a 390×844 screen (the handover's acceptance check): the
+  // whole section sits between the top of the bar and the Book button below it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const howToPay = page.getByRole('radiogroup', { name: 'How would you like to pay?' });
+  await page.locator('.ex-panel').evaluate((element) => {
+    const panel = element as unknown as { scrollTo(x: number, y: number): void; scrollHeight: number };
+    panel.scrollTo(0, panel.scrollHeight);
+  });
+  await expect(howToPay.getByRole('radio', { name: /today/ })).toHaveAttribute('aria-checked', 'true');
+  const payBox = (await howToPay.boundingBox())!;
+  const barBox = (await bar.boundingBox())!;
+  const bookBox = (await bar.locator('.ex-book').boundingBox())!;
+  expect(payBox.y).toBeGreaterThanOrEqual(barBox.y);
+  expect(payBox.y + payBox.height).toBeLessThanOrEqual(bookBox.y);
+  expect(bookBox.y + bookBox.height).toBeLessThanOrEqual(844);
+  await shot(page, info, 'wp7-02a-how-to-pay');
+  // She adds a photo report, at the one price for everyone, then offers a second nearby day.
+  const add = page.getByRole('button', { name: 'Add Photo report' });
+  await expect(add).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('list', { name: 'Add to this visit' })).toContainText('Photo report · +£15');
+  await add.tap();
+  await expect(page.getByRole('button', { name: 'Remove Photo report' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await shot(page, info, 'wp7-02b-photo-report-added');
-  await page.getByRole('button', { name: /Tue 13 Oct/ }).tap();
-  await page.getByRole('button', { name: /Mon 12 Oct/ }).tap();
+  await calendar.getByRole('button', { name: /Tue 13 Oct/ }).tap();
+  await expect(bar).toContainText('Mon 12, Tue 13');
   await shot(page, info, 'wp7-03-flex-dates');
-  await page.getByRole('button', { name: /Hold my dates · pay £\d+ deposit/ }).tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  // Still one yellow button, and it now names the amount.
+  await expect(page.locator('.ex-book')).toHaveCount(1);
+  await expect(bar.getByRole('button', { name: /^Book · £\d+/ })).toBeVisible();
+  const bookedScreen = await bookAndPayByCard(page);
+  await bookedScreen.getByRole('button', { name: 'See my booking' }).tap();
   const status = page.getByRole('region', { name: 'Your booking' });
   await expect(status).toBeVisible();
   await expect(status.getByLabel('Your job')).toContainText('2 jobs approved');
@@ -232,59 +281,140 @@ test('customer approves two of three lines, picks Flex, holds the date and pays 
   await shot(page, info, 'wp7-05-message-us');
 });
 
-// The old app's quote flow, ported: loading, then the welcome offer, then the quote, then the deposit.
-test('first-time customer: loading, the welcome offer, the quote, then the deposit with the gift', async ({
+test('Express respects reduced motion across loading, choices and waiting for booking', async ({
+  page,
+  request,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  const still = async (locator: Locator) => {
+    await expect(locator).toHaveCSS('animation-name', 'none');
+    expect(
+      await locator.evaluate((node) => {
+        const browser = globalThis as unknown as {
+          getComputedStyle(element: unknown): { transitionDuration: string; transitionProperty: string };
+        };
+        const style = browser.getComputedStyle(node);
+        const durations = style.transitionDuration.split(',').map((duration) => parseFloat(duration));
+        return style.transitionProperty
+          .split(',')
+          .filter(
+            (property, index) => property.trim() !== 'none' && durations[index % durations.length]! > 0,
+          );
+      }),
+    ).toEqual([]);
+  };
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/public/v1/quotes/*/open', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/quote/${fixture.welcome.token}`);
+  await expect(page.locator('.ex-skeleton')).toBeVisible();
+  const bones = page.locator('.ex-bone');
+  expect(await bones.count()).toBeGreaterThan(0);
+  for (const bone of await bones.all()) await still(bone);
+  await still(page.locator('.ex-skeleton-dot'));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(bones.first()).not.toHaveCSS('animation-name', 'none');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  release();
+  await expect(page.getByRole('heading', { level: 1, name: 'Hi Nia,' })).toBeVisible();
+  await page.unroute('**/public/v1/quotes/*/open');
+  await still(page.locator('.ex-gift-sweep'));
+  for (const tile of await page.locator('.ex-gift-tile').all()) await still(tile);
+  await expect(page.locator('.ex-toast')).toBeVisible();
+  await still(page.locator('.ex-toast'));
+  await expect(page.locator('.ex-nudge')).toBeVisible({ timeout: 25_000 });
+  await still(page.locator('.ex-nudge'));
+  await bookBar(page).getByRole('button', { name: 'Change' }).tap();
+  await expect(page.locator('.ex-panel')).toBeVisible();
+  await still(page.locator('.ex-bar'));
+  await still(page.locator('.ex-panel'));
+  await still(page.locator('.ex-scrim'));
+  await page.getByRole('button', { name: 'Done', exact: true }).tap();
+  await bookBar(page).getByRole('button', { name: /^Book/ }).tap();
+  await expect(page.getByRole('dialog', { name: 'Review and pay' })).toBeVisible();
+  await still(page.locator('.ex-sheet'));
+  await still(page.locator('.ex-sheet-body'));
+  await page.goto(`/quote/${fixture.welcome.token}?paid=1`);
+  const tick = page.locator('.ex-booked-tick[data-waiting="true"]');
+  await expect(tick).toBeVisible();
+  await still(tick);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(tick).not.toHaveCSS('animation-name', 'none');
+});
+
+// The Express flow for a first-time customer: the skeleton, the quote with its welcome gift already
+// picked, one tap to book, then the deposit with the gift on the visit.
+test('first-time customer: loading, the welcome gift, one tap to book, then the deposit with the gift', async ({
   page,
   request,
 }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  // Hold the quote back a moment, so the skeleton can be seen and shot.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/public/v1/quotes/*/open', async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.goto(`/quote/${fixture.welcome.token}`);
-  // Loading: the checked quote opening, never a search for someone.
-  await expect(page.getByText('Opening your checked quote…')).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('Opening your quote');
+  await expect(page.locator('.ex-skeleton')).toHaveAttribute('aria-busy', 'true');
   await shot(page, info, 'welcome-01-loading');
-  // It lands on the handyman assigned, by his first name and initial.
-  await expect(page.getByRole('heading', { name: 'Jo’s got your job, Nia' })).toBeVisible();
-  await shot(page, info, 'welcome-02-handyman');
-  // The offer rises in on the same screen, its first small job picked.
-  const offer = page.getByRole('region', { name: /pick one small job/ });
-  await expect(offer).toBeVisible();
-  await expect(offer.getByRole('radio').first()).toHaveAttribute('aria-checked', 'true');
-  await expect(offer.getByRole('radio').first()).toContainText('FREE');
-  const claim = offer.getByRole('button', { name: /Claim my free task/ });
-  expect((await claim.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await shot(page, info, 'welcome-03-offer');
-  await claim.tap();
+  release();
 
-  // The quote: the old hero and card, with the gift as a £0 line of the visit.
+  // The quote: the gift card with its first job picked, and the gift a £0 line of the visit.
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Nia,' })).toBeVisible();
+  await expect(page.locator('.ex-skeleton')).toHaveCount(0);
+  const card = page.getByRole('region', { name: 'One extra job, free' });
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('radio').first()).toHaveAttribute('aria-checked', 'true');
+  await expect(card.getByRole('radio').first()).toContainText('Free');
+  expect(
+    (await card.getByRole('button', { name: 'No thanks' }).boundingBox())!.height,
+  ).toBeGreaterThanOrEqual(28);
   const gift = page.getByRole('listitem', { name: 'Your welcome gift' });
   await expect(gift).toContainText('FREE');
   await expect(page.getByRole('region', { name: 'Your price' })).toContainText('£204');
+  // A first visit is welcomed once, above the bar.
+  await expect(bookBar(page).getByRole('status')).toContainText('Welcome gift added');
   const [scrollWidth, viewWidth] = await page.locator('html').evaluate((element) => {
     const html = element as unknown as { scrollWidth: number; clientWidth: number };
     return [html.scrollWidth, html.clientWidth];
   });
   expect(scrollWidth).toBeLessThanOrEqual(viewWidth);
+  await card.scrollIntoViewIfNeeded();
+  await shot(page, info, 'welcome-02-gift-card');
+  // "No thanks" takes it off and "Add it back" returns it; the price does not move.
+  await card.getByRole('button', { name: 'No thanks' }).tap();
+  await expect(gift).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Your price' })).toContainText('£204');
+  await card.getByRole('button', { name: 'Add it back' }).tap();
+  await expect(gift).toContainText('FREE');
   await shot(page, info, 'welcome-04-quote');
 
-  // The deposit: the quote's, with the gift booked free on the same visit.
-  await page.getByRole('list', { name: 'Dates on offer' }).getByRole('button').first().tap();
-  await page
-    .getByRole('button', { name: /Morning|Afternoon/ })
-    .first()
-    .tap();
-  await page.getByRole('button', { name: /Book .* · pay £69 deposit/ }).tap();
-  await page.getByRole('button', { name: 'Pay with fake provider' }).tap();
+  // The deposit: the quote's, with the gift booked free on the same visit. A day is already
+  // chosen, so Book is the first tap.
+  await expect(bookBar(page)).toContainText('£69 today');
+  const bookedScreen = await bookAndPayByCard(page);
+  await expect(bookedScreen).toContainText('Paid £69 deposit');
+  await shot(page, info, 'welcome-05-deposit-booked');
+  await bookedScreen.getByRole('button', { name: 'See my booking' }).tap();
   await expect(page.getByRole('region', { name: 'Your booking' })).toBeVisible();
   const jobs = page.getByRole('list', { name: 'The jobs on your quote' });
   await expect(jobs).toContainText('Your welcome gift');
   await expect(jobs).toContainText('FREE');
-  await shot(page, info, 'welcome-05-deposit-booked');
 
-  // A return visit opens straight onto the page.
+  // A return visit opens straight onto the booking, with no booked screen in front of it.
+  await page.unroute('**/public/v1/quotes/*/open');
   await page.goto(`/quote/${fixture.welcome.token}`);
   await expect(page.getByRole('region', { name: 'Your booking' })).toBeVisible();
-  await expect(page.getByText('Opening your checked quote…')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('handyman accepts, reviews and sends the same quote through the real API', async ({

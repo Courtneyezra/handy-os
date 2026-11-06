@@ -64,6 +64,7 @@ export function createProductionApp(
           secretKey: config.stripeSecretKey,
           businessId: config.businessId,
           returnUrl: config.webBaseUrl,
+          ...(config.stripePublishableKey ? { publishableKey: config.stripePublishableKey } : {}),
         })
       : null;
   const recordingTranscriber = createDeepgramCallTranscriber({

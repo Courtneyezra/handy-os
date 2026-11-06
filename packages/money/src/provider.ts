@@ -31,6 +31,12 @@ export interface PaymentRequest {
   returnUrl?: string;
   /** After this the provider takes no payment for it: the price it was asked for is no longer held. */
   expiresAt?: Date;
+  /**
+   * Take it in the customer's device wallet, on the business's own page: there is no pay page, and
+   * the answer carries the secret the provider's script confirms it with. Only a provider with
+   * `wallet` takes one.
+   */
+  wallet?: boolean;
 }
 
 export interface ProviderPayment {
@@ -44,6 +50,28 @@ export interface ProviderPayment {
   succeededAt: Date | null;
   /** After this it cannot be paid. Null when it has no end. */
   expiresAt: Date | null;
+  /**
+   * For a wallet payment still to be confirmed: the provider's secret for its own script and this
+   * one payment. Handed to the page that asked and kept nowhere.
+   */
+  clientSecret?: string;
+}
+
+/**
+ * Payments in the customer's device wallet (Apple Pay, Google Pay), confirmed on the business's own
+ * page by the provider's script. A wallet payment is a card payment: it is recorded, cancelled and
+ * refunded as any other, under its own reference.
+ */
+export interface WalletPayments {
+  /** The provider's public key for its script. Public by design: it can only start a payment. */
+  readonly publishableKey: string;
+  /** Whether a payment's reference is a wallet payment's. */
+  owns(reference: string): boolean;
+  /**
+   * The secret a wallet payment still waiting is confirmed with, for a customer who asks again for
+   * the payment they already started. Null once it is paid, cancelled or unknown.
+   */
+  secretFor(reference: string): Promise<string | null>;
 }
 
 export interface TransferRequest {
@@ -113,6 +141,8 @@ export interface PaymentProvider {
   readonly name: string;
   /** The shortest time the provider lets a payment stay open for, in minutes. */
   readonly minSessionMinutes: number;
+  /** The device wallet, when the provider offers one and is configured for it. */
+  readonly wallet?: WalletPayments;
   /** Ask a customer for a payment. Nothing has been paid until its status is `succeeded`. */
   requestPayment(request: PaymentRequest): Promise<ProviderPayment>;
   getPayment(reference: string): Promise<ProviderPayment | null>;
@@ -229,7 +259,12 @@ export function createUnavailablePaymentProvider(): PaymentProvider {
 }
 
 export function createFakePaymentProvider(
-  options: { now?: () => Date; minSessionMinutes?: number } = {},
+  options: {
+    now?: () => Date;
+    minSessionMinutes?: number;
+    /** Offer the device wallet, with this public key: the fake has none unless a test asks. */
+    walletPublishableKey?: string;
+  } = {},
 ): FakePaymentProvider {
   refuseProductionHost('the fake payment provider');
   const now = options.now ?? (() => new Date());
@@ -257,24 +292,43 @@ export function createFakePaymentProvider(
     return { ...next };
   };
 
+  const walletSecret = (reference: string) => `${reference}_secret_fake`;
+  const isWallet = (reference: string) => reference.startsWith('fake_wallet_');
   return {
     name: 'fake',
     minSessionMinutes: options.minSessionMinutes ?? 0,
+    ...(options.walletPublishableKey
+      ? {
+          wallet: {
+            publishableKey: options.walletPublishableKey,
+            owns: isWallet,
+            secretFor: async (reference: string) =>
+              isWallet(reference) && payments.get(reference)?.status === 'pending'
+                ? walletSecret(reference)
+                : null,
+          },
+        }
+      : {}),
     async requestPayment(request) {
+      if (request.wallet && !options.walletPublishableKey)
+        throw new Error('the fake provider was not given a wallet');
       const seen = byKey.get(`payment:${request.idempotencyKey}`);
-      if (seen) return { ...known(seen) };
-      const reference = `fake_pay_${++sequence}`;
+      if (seen) return { ...known(seen), ...(isWallet(seen) ? { clientSecret: walletSecret(seen) } : {}) };
+      const reference = request.wallet ? `fake_wallet_${++sequence}` : `fake_pay_${++sequence}`;
       const payment: ProviderPayment = {
         reference,
         status: 'pending',
         amountPence: amount(request.amountPence),
-        payUrl: `https://pay.example.invalid/${reference}`,
+        // A wallet payment has no pay page: the customer comes back to the business's own.
+        payUrl: request.wallet
+          ? (request.returnUrl ?? 'https://quote.example.invalid/')
+          : `https://pay.example.invalid/${reference}`,
         succeededAt: null,
         expiresAt: request.expiresAt ?? null,
       };
       payments.set(reference, payment);
       byKey.set(`payment:${request.idempotencyKey}`, reference);
-      return { ...payment };
+      return { ...payment, ...(request.wallet ? { clientSecret: walletSecret(reference) } : {}) };
     },
     async getPayment(reference) {
       const payment = payments.get(reference);

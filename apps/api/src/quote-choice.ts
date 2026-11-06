@@ -392,6 +392,27 @@ export async function tiersOnPage(
       if (error instanceof QuoteEconomicsError) continue;
       throw error;
     }
+    const pricedDays: QuoteDateTier['days'] = [];
+    for (const day of days) {
+      if (rule.tier !== 'pick_a_day' || !day.band?.pence) {
+        pricedDays.push({ ...day, totalPence: totals.totalPence });
+        continue;
+      }
+      try {
+        const work = await chargeFor(scope, choices, version, accepted, rule.tier, day.day);
+        const extra = await chargeOptions(scope, version, accepted, work.lines, options);
+        const price = await totalsOf(scope, [...work.lines, ...extra.lines], terms, {
+          version,
+          accepted,
+          options: extra.priced,
+          routeBandPence: work.routeBandPence,
+        });
+        pricedDays.push({ ...day, totalPence: price.totalPence });
+      } catch (error) {
+        if (error instanceof QuoteEconomicsError) continue;
+        throw error;
+      }
+    }
     tiers.push({
       tier: rule.tier,
       label: rule.label,
@@ -408,7 +429,8 @@ export async function tiersOnPage(
       ...(rule.premium ? { premiumPence: charged.premiumPence, premiumLabel: rule.premiumLabel } : {}),
       payInFull: totals.payInFull,
       depositPence: totals.deposit.duePence,
-      days,
+      serviceOptions: added.priced.map(({ option, pricePence }) => ({ option, pricePence })),
+      days: pricedDays,
     });
   }
   return tiers;
