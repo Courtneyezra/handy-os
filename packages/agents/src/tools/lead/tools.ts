@@ -1609,7 +1609,10 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       return questions.some((q) => {
         if (about.size > 0 && [...about].every((w) => contentWords(q).has(w))) return true;
         if (!said.size) return false;
-        const answer = [...said].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+        const answer = (typeof held === 'string' ? (held.match(/\b[\w']+\b/g) ?? []) : [])
+          .filter((w) => contentWords(w).size > 0)
+          .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+          .join('\\s+');
         const locatedAnswer = new RegExp(
           `\\b(?:out of|in|into|from|behind|through|on|to|against|under|at)\\s+(?:the|that|this)\\s+${answer}\\b`,
           'gi',

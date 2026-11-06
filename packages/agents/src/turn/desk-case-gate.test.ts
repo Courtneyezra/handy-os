@@ -238,6 +238,27 @@ describe('a photo field the customer answered in words when asked', () => {
     });
   });
 
+  describe.each([0.75, 0.95])('multiword material recorded at %s', (confidence) => {
+    it.each([
+      { text: 'Has the hinge pulled out of the laminated chipboard?', refused: false },
+      { text: 'Are the doors laminated chipboard or solid wood?', refused: true },
+    ])('checks the material question: $text', async ({ text, refused }) => {
+      const brief = hedged(confidence);
+      brief.fields.door_type = { value: 'laminated chipboard', confidence, evidence: 5 };
+      const c = leadCase({
+        thread: cupboards('think its laminated chipboard').map((m) =>
+          confidence >= 0.9 ? { ...m, media: [] } : m,
+        ),
+        brief,
+        questionsAsked: 1,
+        settledQuestions: ['q4.1'],
+      });
+      const result = await runLeadTool('send_message', { text, template: null }, LEAD_TOOLS, toolContext(c));
+      if (refused) expect(result.refused).toMatch(/never ask.*again/);
+      else expect(result.refused).toBeUndefined();
+    });
+  });
+
   it('still waits for the one photo ask before a reading from words stands', () => {
     // No photo ask yet: the field is the photo ask's to settle first (the bench, 23 Oct 2026).
     const early = leadCase({

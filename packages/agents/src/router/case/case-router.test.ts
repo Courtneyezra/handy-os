@@ -1770,6 +1770,8 @@ describe("the model's judgements, with the word lists adding only", () => {
     });
 
     it.each([
+      "so is it a price or not? i've been waiting ages",
+      'Hi! Still waiting for a price. Thanks, mate!',
       'how much longer is this going to take',
       'still waiting for a price mate',
       'just give me a price',
@@ -1795,6 +1797,17 @@ describe("the model's judgements, with the word lists adding only", () => {
       const r = await routeWith(text, { intent: 'complaint', anger_at_us: true }, scoping);
       expect(r.pressedForPrice).toBeUndefined();
       expect(r.escalations.length).toBeGreaterThan(0);
+    });
+
+    it('preserves a complaint alongside a price chase', async () => {
+      const r = await routeWith(
+        'Still waiting for a price. You lot have messed me about all week',
+        { intent: 'complaint', anger_at_us: true },
+        scoping,
+      );
+      expect(r).toMatchObject({ intent: 'complaint', angerAtUs: true });
+      expect(r.escalations).toContain('complaint');
+      expect(r.pressedForPrice).toBeUndefined();
     });
 
     it('still sends a complaint that is not about the wait for a price to Ben', async () => {

@@ -395,11 +395,24 @@ const PRESSING_FOR_PRICE = [
 
 /** The words of a message that press for the price or remark on the wait for it, or null. */
 export function pressingForPrice(text: string): string | null {
-  for (const pattern of PRESSING_FOR_PRICE) {
-    const match = pattern.exec(text);
-    if (match) return match[0];
+  const sentences = text
+    .split(/[.!?;\n]+/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
+  let pressed: string | null = null;
+  for (const sentence of sentences) {
+    const match = PRESSING_FOR_PRICE.map((pattern) => pattern.exec(sentence)).find(Boolean);
+    if (match) {
+      pressed ??= match[0];
+    } else if (
+      !/^(?:(?:hi|hello|hey|thanks|cheers|please|ok|come on|mate|honestly|seriously|tbh|lol)[,\s]*)+$/i.test(
+        sentence,
+      )
+    ) {
+      return null;
+    }
   }
-  return null;
+  return pressed;
 }
 
 /**
