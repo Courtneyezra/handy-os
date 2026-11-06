@@ -94,6 +94,19 @@ has to price the job (`quote-wait.ts`). A quote that sends itself (a matched SKU
 | `quote_wait.alert_minutes` (90) working minutes after it with still no quote sent, Ben has one card for the job saying since when the customer has waited; none when the chain has already handed him the job or the quote is already his to decide; it clears when the quote is sent                                                        | `raiseQuoteWaitAlert`, queue job `quote.wait_alert`               | the same ("Ben's alert, 90 minutes after the wait message")                                                       |
 | Outside the customer's WhatsApp window the update goes only as the proposed template `quote_wait_update_v1`, once it is approved and configured; free text never leaves outside the window                                                                                                                                                   | `sendQuoteWaitUpdate`, `@handy-os/contracts` `PROPOSED_TEMPLATES` | the same ("the update outside the 24-hour WhatsApp window")                                                       |
 
+Clocks start only after the desk reply carrying a timed wait line is sent. The no-handyman
+line starts no clocks: the job is already Ben's.
+
+Both clock consumers take the job lock and check quote-link delivery for the waited version or
+any later version of the same quote before proceeding. A sent or delivered link settles the wait.
+A pending link schedules a fresh job of the same type three minutes later with its own dedupe key;
+the current job finishes normally, without spending a retry attempt. An unknown outcome suppresses
+the customer update with reason `quote_unknown`, while Ben's card can still be raised at its due
+time, even if another link is pending. Failed links do not settle the wait. These decisions stay
+in `quote-wait.ts`; the outbound gate receives only the queue claim's currentness check. The update
+uses a stable idempotency key per wait message (and a separate template key). Proved by
+`apps/worker/src/quote-wait.test.ts`.
+
 Each line and each timing is a setting read over its default (`QUOTE_WAIT_SETTINGS` in
 `@handy-os/contracts`), written only through `setQuoteWaitSetting` (the operator program's
 `setting-set`). The offer chain's own timing is untouched: the wait's clocks only read where it has

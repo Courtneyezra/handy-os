@@ -620,11 +620,10 @@ below names the test or journey that proves it.
   case to Ben or turned it away, or the customer deferred the job (deferring a detail alone does
   not prevent readiness; [`ready-by-code.test.ts`](src/turn/ready-by-code.test.ts)). Where the
   draft that follows goes to a handyman to price rather than sending itself, the desk replaces that
-  sentence with the business's fixed wait line, chosen in code by the host (`LeadPorts.quoteWait`:
-  within the hour in working hours, once we are open otherwise, no time when nobody can be offered
-  the job), and tells the host when the reply carrying it has gone (`quoteWaitSent`), which starts
-  the customer's one update and Ben's alert
-  ([the quote wait](../orchestration/README.md#the-quote-wait);
+  sentence with the business's fixed wait line, chosen in code by the host (`LeadPorts.quoteWait`),
+  and tells the host when the reply carrying it has gone (`quoteWaitSent`). The line selection and
+  follow-up rules belong to [the quote wait](../orchestration/README.md#the-quote-wait)
+  (see also
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts)). Proved by [`extract.test.ts`](src/turn/extract.test.ts), the provider-boundary
   check in [`structured-output.test.ts`](src/models/structured-output.test.ts) and the binding test
   in [`lead.test.ts`](../../tools/evals/lead.test.ts); the live scoping suite measures it.
