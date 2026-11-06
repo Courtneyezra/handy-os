@@ -327,7 +327,7 @@ The web app serves the customer privacy notice at `https://SITE_ADDRESS/privacy`
 sign-in. The quote page, the Express quote page and its pay step, and the enquiry form all link to
 it. Its wording is in [`PrivacyPage.tsx`](../apps/web/src/privacy/PrivacyPage.tsx), signed off by the
 founder on 6 November 2026 and live from the first production deploy. What is the business's own is
-read when the page is opened, so review these steps after the first `up` and before the first real customer.
+read when the page is opened, so review these steps after the first deploy and before the first real customer.
 Retention activation is optional and needs a separate decision because it deletes data:
 
 1. **The privacy contact (required).** Until it is set the notice names no email or postal address:
@@ -335,7 +335,7 @@ Retention activation is optional and needs a separate decision because it delete
    mailbox and postal address; neither has a default, and `\n` separates the lines of the address.
 
    ```bash
-   ... run --rm operator setting-set --business "$HANDY_BUSINESS_ID" --key compliance.privacy_contact \
+   node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" --key compliance.privacy_contact \
      --value '{"email":"<privacy mailbox>","postalAddress":"<line 1>\n<town>\n<postcode>"}' --confirm
    ```
 

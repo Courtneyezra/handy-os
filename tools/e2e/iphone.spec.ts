@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page, type TestInfo } from '@playwrigh
 
 // The root test project has no DOM lib; describe only the browser APIs used here.
 interface BrowserElement {
+  scrollIntoView(options: { block: 'center' }): void;
   getBoundingClientRect(): { x: number; y: number; width: number; height: number; bottom: number };
   contains(node: BrowserElement | null): boolean;
   ownerDocument: {
@@ -57,6 +58,11 @@ test('customer can read date choices and booking protection before paying', asyn
   await expect(first).toHaveCSS('color', 'rgb(15, 23, 42)');
   const other = strip.getByRole('button').nth(1);
   await expect(other).toHaveCSS('color', 'rgb(255, 255, 255)');
+  // Scroll the choices above the fixed booking bar before using them. Nearest-edge
+  // auto-scrolling can leave a visible date underneath the bar on iPhone Safari.
+  await strip.evaluate((element) =>
+    (element as unknown as BrowserElement).scrollIntoView({ block: 'center' }),
+  );
   await other.tap();
   await expect(other).toHaveAttribute('aria-pressed', 'true');
   await expect(other).toHaveCSS('color', 'rgb(15, 23, 42)');
