@@ -91,6 +91,31 @@ it.each([['mount tv'], ['mount tv', 'fit shelves']])(
 );
 
 it.each([
+  [['mount tv'], 'The wall is brick', 'wall_type', 'brick'],
+  [['mount tv'], 'Sounds hollow when I knock', 'wall_type', 'plasterboard'],
+  [['mount tv', 'fit shelves'], 'The wall is brick', 'wall_type', 'brick'],
+  [['replace extractor fan'], 'The fan is on the ceiling', 'fan_mount', 'ceiling'],
+  [['hang internal doors'], 'Yes internal pine doors', 'door_type', 'internal wooden'],
+] as const)('retains explicit photo-field answers for %j', (jobs, words, key, value) => {
+  const brief = briefFor([...jobs], words, 3, null, true);
+  expect(brief.fields).toContainEqual(expect.objectContaining({ key, value }));
+});
+
+it('records an unknown rather than inventing a photo fact when scoping ends', () => {
+  const brief = briefFor(['mount tv'], 'Put the TV up on the wall', 3, null);
+  expect(brief.fields).toContainEqual(expect.objectContaining({ key: 'wall_type', value: 'not_known' }));
+});
+
+it('keeps a scoping question when only the quote promise is refused', () => {
+  expect(
+    withoutRefused(
+      'We can get you a price for that.\n\nIs it an internal door?',
+      'refused: the quote cannot follow yet: the brief still needs door_type. Say you will price it once you have that, and ask for it, instead of saying the quote will follow. Next step: ask about door_type, one question.',
+    ),
+  ).toBe('Is it an internal door?');
+});
+
+it.each([
   ['', false],
   [' [media: photo-1 image: A fence panel]', true],
   [' [media: video-1 video: A fence panel]', true],
