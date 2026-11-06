@@ -664,17 +664,10 @@ describe('the one update, 45 minutes after the wait message', () => {
     const resume = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const transport = {
-      ...providers,
-      messaging: {
-        ...providers.messaging,
-        sendWhatsApp: async (message: Parameters<typeof providers.messaging.sendWhatsApp>[0]) => {
-          entered();
-          await resume;
-          return providers.messaging.sendWhatsApp(message);
-        },
-      },
-    };
+    const transport = createFakeProviders(`quote-contention-${kind}`, async () => {
+      entered();
+      await resume;
+    });
     const delivery = deliverApprovedQuote(t.db, business, {
       providers: transport,
       publicSiteOrigin: 'https://handy.example.invalid',

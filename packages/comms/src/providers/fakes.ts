@@ -34,7 +34,7 @@ export interface FakeMessagingProvider extends MessagingProvider {
 
 export function createFakeMessagingProvider(
   idPrefix = '',
-  onSent?: (message: FakeMessagingProvider['sent'][number]) => void,
+  onSent?: (message: FakeMessagingProvider['sent'][number]) => void | Promise<void>,
 ): FakeMessagingProvider {
   refuseProductionHost('the fake messaging provider');
   const sent: FakeMessagingProvider['sent'] = [];
@@ -70,7 +70,7 @@ export function createFakeMessagingProvider(
       const id = `SMfake${idPrefix}${String(++n).padStart(4, '0')}`;
       const receipt = { channel: 'whatsapp' as const, ...message, id };
       sent.push(receipt);
-      onSent?.(receipt);
+      await onSent?.(receipt);
       return { id };
     },
     async sendSms(message) {
@@ -78,7 +78,7 @@ export function createFakeMessagingProvider(
       const id = `SMfake${idPrefix}${String(++n).padStart(4, '0')}`;
       const receipt = { channel: 'sms' as const, ...message, id };
       sent.push(receipt);
-      onSent?.(receipt);
+      await onSent?.(receipt);
       return { id };
     },
   };
@@ -126,7 +126,7 @@ export interface FakeProviders extends Providers {
 /** `idPrefix` keeps two fakes in one business from reusing the same delivery id. */
 export const createFakeProviders = (
   idPrefix = '',
-  onSent?: (message: FakeMessagingProvider['sent'][number]) => void,
+  onSent?: (message: FakeMessagingProvider['sent'][number]) => void | Promise<void>,
 ): FakeProviders => ({
   messaging: createFakeMessagingProvider(idPrefix, onSent),
   email: createFakeEmailProvider(idPrefix),
