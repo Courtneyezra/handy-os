@@ -1713,7 +1713,7 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         `"${postcodeAsk}": the thread already says whose place it is, or you have left room to say it once already, so ask for the postcode and nothing else: "${POSTCODE_ASK}"`,
       );
     // The budget is for questions about the job. The postcode is none: ready needs it, nothing can
-    // stand in for it, and it is asked once, last and on its own, so the budget never holds it back
+    // stand in for it, and it is asked last and on its own, so the budget never holds it back
     // (the sweep of 5 Nov 2026, s015: five questions asked, the postcode ask refused as over budget,
     // the move to ready refused for want of a postcode, and the turn failed with no quote).
     const budget = caseQuestionBudget(c, ctx.config);

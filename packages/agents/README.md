@@ -322,7 +322,7 @@ below names the test or journey that proves it.
   at most two questions a reply within the state's question
   budget; a question the customer has not answered yet (`unansweredQuestions`,
   [`questions.ts`](src/tools/lead/questions.ts); each part of a question that asks two things
-  joined by "and" is a question of its own) asked again only once, as an explicit reminder.
+  joined by "and" is a question of its own) normally asked again only once, as an explicit reminder.
   On the next customer reply, the agent checks for an answer: it records a supplied fact and
   settles the question, or records the unanswered detail as `not known` for the handyman to
   confirm on arrival and settles it without asking again. `update_brief` accepts settlement
@@ -331,8 +331,11 @@ below names the test or journey that proves it.
   Once the question budget is spent, offer a call only if still eligible; otherwise record missing
   details as `not known` for arrival checks and move to ready, rather than handing to Ben. Reopened
   fields also accept this answer. The budget is for questions about the job and never holds back the
-  postcode, which ready needs: with it spent and no postcode yet, what is still open is let go (a
-  question their reply did not answer is settled, never reminded) and the postcode is asked
+  postcode, which ready needs: with it spent and no postcode yet, other open job questions are
+  let go and the postcode is asked. An unanswered question required for ready (the postcode or
+  missing job type, as identified by `questionRequiredForReady`) stays open despite reminders or
+  a recorded settlement; it is never let go or refused as a settled repeat. The postcode reminder
+  asks for it on its own and remains on the next step under the lock
   (`src/turn/next-step.test.ts`, `src/tools/lead/tools.test.ts`). A photo field the customer
   answered in words when asked, however unsure, is taken from that answer once the photo ask has had
   its turn, and is never asked again (`answeredInWords`; `src/turn/desk-case-gate.test.ts`). There is no
@@ -420,8 +423,9 @@ below names the test or journey that proves it.
   still needs, the hidden price detail, the postcode on its own, and ready (letting go what cannot
   be had). It goes on one line at the top of the case, every refusal names it, and after two
   refusals the turn restricts replies to that step's question shape; a field or hidden-detail
-  step permits any single non-media, non-postcode job question. A single-question reminder also
-  passes regardless of the selected step. Other moves are refused; reads, the brief and every
+  step permits any single non-media, non-postcode job question. A single non-media, non-postcode
+  reminder also passes unless the step is to let that question go; a postcode reminder passes
+  when its unanswered question is the settlement step. Other moves are refused; reads, the brief and every
   route to Ben never are. The lead
   still words it and answers what the customer said first. Proved by
   [`next-step.test.ts`](src/turn/next-step.test.ts) and golden 208.

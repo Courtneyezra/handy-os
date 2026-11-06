@@ -14,7 +14,8 @@
  * (ruling 268), then the postcode on its own (ruling 264), then ready (rulings 3, 268). A step that
  * would ask nothing more lets go what cannot be had and moves the case to ready. The question budget
  * never holds back the postcode, which ready needs: with the budget spent and no postcode yet, what is
- * still open is let go and the postcode is the step (the sweep of 5 Nov 2026, s015). The postcode ask
+ * still open is let go unless ready requires it (`questionRequiredForReady`); an unanswered required
+ * question stays open for a reminder. Otherwise the postcode is the step. The postcode ask
  * invites whose place it is only while the case does not say; code decides that, not the lead.
  *
  * Null outside scoping, before the job has a category (finding out what it is stays the lead's), and

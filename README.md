@@ -1017,9 +1017,11 @@ including its variables, retain their punctuation.
   `stop-and-opt-out`; the captain's Q15 of 23 Oct 2026), but for one question: when the customer
   writes again after it (a bare "Thanks" or "Ok" is not writing again), they are asked once per stop,
   unless that stop already confirmed an unsure-stop question,
-  "No problem. Do you want to keep hearing from us about your job? Reply YES if so." An affirmative
-  answer containing only the closed consent vocabulary, with no question or deferred permission,
-  lifts the stop ([the reader](packages/comms/src/opt-out-detect.ts)), recorded on the contact with the reason
+  "No problem. Do you want to keep hearing from us about your job? Reply YES if so." A clear affirmative
+  answer, including a wordy yes or an explicit wish to carry on, lifts the stop
+  ([the reader](packages/comms/src/opt-out-detect.ts)). A question in another sentence does not
+  cancel that yes; a refusal, contact-removal request, condition, doubt or deferred permission
+  keeps the stop. A lifted stop is recorded on the contact with the reason
   `customer_asked_to_resume`, and that message is answered as normal; anything else leaves the stop,
   and nothing more is sent (ruling 277). Only whole-message STOP and UNSUBSCRIBE bypass
   model interpretation, ignoring case and surrounding whitespace. The model reads every other message for communication preferences with a
