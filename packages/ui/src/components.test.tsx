@@ -219,13 +219,9 @@ describe('TabBar, meter, price and progress', () => {
   });
 
   it('renders a notice link as an underlined link to its address', () => {
-    render(
-      <NoticeLink href="/privacy" tone="dark">
-        Privacy notice
-      </NoticeLink>,
-    );
+    render(<NoticeLink href="/privacy">Privacy notice</NoticeLink>);
     const link = screen.getByRole('link', { name: 'Privacy notice' });
     expect(link).toHaveAttribute('href', '/privacy');
-    expect(link).toHaveClass('hs-notice-link', 'hs-notice-link-dark');
+    expect(link).toHaveClass('hs-notice-link');
   });
 });

@@ -27,9 +27,9 @@ we hold about your enquiry through your usual Handy contact.
 
 Our systems work out your price automatically from the work itself: the kind of job and the time
 and materials it needs, the date option you choose, and how full our diary is. A longer visit or a
-more flexible date can lower the price. A quote that has lapsed is issued again automatically, once,
-at five per cent above the price that lapsed, unless our own delay caused it to lapse. We do not
-guess what you can afford or what you might be willing to pay.
+more flexible date can lower the price. You can press Refresh my quote to reissue a lapsed quote, once,
+at five per cent above the price that lapsed, rounded up to a whole pound, unless our own delay caused
+it to lapse. We do not guess what you can afford or what you might be willing to pay.
 
 Protected characteristics, including age, sex, race, disability, religion or sexual orientation,
 never affect your price. We do not use other details as substitutes for those characteristics, or

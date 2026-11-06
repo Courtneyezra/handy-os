@@ -5,15 +5,9 @@
 import { PRIVACY_NOTICE_PATH } from '@handy-os/contracts';
 import { NoticeLink } from '@handy-os/ui';
 
-export function PrivacyLink({
-  tone,
-  children = 'Privacy notice',
-}: {
-  tone?: 'light' | 'dark';
-  children?: string;
-}) {
+export function PrivacyLink({ children = 'Privacy notice' }: { children?: string }) {
   return (
-    <NoticeLink href={PRIVACY_NOTICE_PATH} target="_blank" rel="noopener" {...(tone ? { tone } : {})}>
+    <NoticeLink href={PRIVACY_NOTICE_PATH} target="_blank" rel="noopener">
       {children}
     </NoticeLink>
   );

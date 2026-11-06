@@ -1268,15 +1268,9 @@ a.hs-notice-link {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-a.hs-notice-link-dark {
-  color: var(--slate-300);
-}
 a.hs-notice-link:focus-visible {
   outline: 3px solid var(--navy);
   outline-offset: 2px;
-}
-a.hs-notice-link-dark:focus-visible {
-  outline-color: var(--amber-400);
 }
 
 /* Long reading on a customer page (the privacy notice): larger type than a screen's, headings in navy. */
