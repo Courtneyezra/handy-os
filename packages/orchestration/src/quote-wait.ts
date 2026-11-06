@@ -46,6 +46,7 @@ import {
   customerInputSequence,
   ENDED_JOB_STAGES,
   sendMessage,
+  sendStatusesByKey,
   type GateDeps,
   type SendResult,
 } from '@handy-os/comms';
@@ -60,7 +61,7 @@ import {
 } from '@handy-os/db';
 import { caseFileOfJob, firstNameOf, openException, raiseException } from '@handy-os/desk';
 import { optOutsOfParty } from '@handy-os/identity';
-import { loadQuoteVersion, quoteLinksWereSent } from '@handy-os/quoting';
+import { loadQuoteVersion } from '@handy-os/quoting';
 import { addWorkingMinutes, isWithinClock, workingMillisBetween } from '@handy-os/scheduling';
 import { and, eq, gte, inArray, isNull } from 'drizzle-orm';
 import { DEFAULT_OFFER_CLOCK } from './settings';
@@ -233,7 +234,8 @@ async function standingWait(
   const [job] = await scope.tx
     .select({ stage: jobs.stage, closedAt: jobs.closedAt, customerPartyId: jobs.customerPartyId })
     .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
+    .for('no key update');
   if (!job || job.closedAt || (ENDED_JOB_STAGES as readonly string[]).includes(job.stage))
     return { settled: 'job_closed' };
   const waited = await loadQuoteVersion(scope, input.versionId);
@@ -253,15 +255,22 @@ async function standingWait(
         gte(quoteVersions.versionNo, waited.versionNo),
       ),
     );
-  if (
-    (
-      await quoteLinksWereSent(
+  const statuses = [
+    ...(
+      await sendStatusesByKey(
         scope,
-        versions.map((row) => row.id),
+        versions.flatMap(({ id }) => [
+          `quote.link:${id}`,
+          `quote.link:${id}:template`,
+          `quote.link:${id}:email`,
+        ]),
       )
-    ).size > 0
-  )
+    ).values(),
+  ];
+  if (statuses.some((status) => status === 'sent' || status === 'delivered'))
     return { settled: 'quote_sent' };
+  if (statuses.some((status) => status === 'pending' || status === 'unknown'))
+    throw new Error('quote link delivery is still pending or unknown');
   return {
     customerPartyId: job.customerPartyId,
     conversationId: message.conversationId,
@@ -400,11 +409,6 @@ export async function raiseQuoteWaitAlert(
   input: { jobId: string; versionId: string; turnId: string },
   now: Date,
 ): Promise<QuoteWaitAlertResult> {
-  await scope.tx
-    .select({ id: jobs.id })
-    .from(jobs)
-    .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)))
-    .for('no key update');
   const wait = await standingWait(scope, input);
   if ('settled' in wait) return { outcome: 'skipped', reason: wait.settled };
   if (await withBen(scope, input.jobId)) return { outcome: 'skipped', reason: 'with_ben' };
