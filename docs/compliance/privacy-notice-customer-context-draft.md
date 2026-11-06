@@ -2,7 +2,7 @@
 
 > **Signed off and published.** Nothing here is legal advice. The line below is printed, as written
 > here, in the customer privacy notice the web app serves at `/privacy`
-> ([its source](../../apps/web/src/privacy/PrivacyPage.tsx)), which every customer page links to.
+> ([its source](../../apps/web/src/privacy/PrivacyPage.tsx)); the quote pages and enquiry form link to it.
 > The sign-off below is the founder's; no adviser's review is recorded. [The DPIA](dpia.md#5-customer-context-profiling)
 > and [the processor register](processors.md) are still unreviewed drafts.
 

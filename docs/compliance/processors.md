@@ -41,8 +41,8 @@ Every processor that sees customer content must be bound not to train on it ("No
   see the DPIA), may be sent to an eval vendor.
 - **Hosting.** Production runs on Railway, in Amsterdam, in a project of its own, with its database
   at Neon ([deploy.md](../deploy.md)); staging is a separate Railway project
-  ([staging.md](../staging.md)). No production project exists yet at Railway or at Neon, so the
-  Neon region is still to be confirmed. Hosting in the EEA is a transfer outside the UK, covered by
+  ([staging.md](../staging.md)). The Neon production region is still to be confirmed.
+  Hosting in the EEA is a transfer outside the UK, covered by
   the UK's adequacy regulations for the EEA (TECHNICAL-DECISIONS.md decision 22). The production
   address's DNS is at Cloudflare with its proxy off, so Cloudflare carries no request.
 - **Object storage.** The provider of the production bucket is not chosen yet: Cloudflare R2 or a
