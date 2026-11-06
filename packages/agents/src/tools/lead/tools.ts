@@ -334,7 +334,14 @@ export function evidenceAskSpent(leadCase: Pick<LeadCase, 'thread' | 'brief'>): 
   if (photoAskSpent(leadCase.thread)) return true;
   if (!leadCase.brief.fields.postcode) return false;
   // Settled or not: a question they were reminded of and wrote past stays asked.
-  return letGoQuestionsOf({ ...leadCase, settledQuestions: [] }, (q) => !jobDetailAsks(q).length).length > 0;
+  return (
+    letGoQuestionsOf(
+      { ...leadCase, settledQuestions: [] },
+      (q) => !jobDetailAsks(q).length,
+      false,
+      (q) => questionRequiredForReady({ ...leadCase, settledQuestions: [] }, q),
+    ).length > 0
+  );
 }
 
 /**
@@ -520,12 +527,19 @@ export function jobDetailAsks(text: string): string[] {
 type QuestionsCase = Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'> &
   Partial<Pick<LeadCase, 'location' | 'benMarkedScoped' | 'state'>>;
 
+export function questionRequiredForReady(c: QuestionsCase, q: OpenQuestion): boolean {
+  if (/\bpost\s?code\b/i.test(q.text)) return !briefHasPostcode({ ...c, location: c.location ?? null });
+  const job = c.brief.fields.job_type?.value;
+  return (!job || job === NOT_KNOWN) && /\b(?:what.*(?:job|work)|job type)\b/i.test(q.text);
+}
+
 /** The questions the agent asked that still wait on the customer (`questions.ts`). */
 export function unansweredQuestions(leadCase: QuestionsCase): OpenQuestion[] {
   return openQuestionsOf(
     leadCase,
     (q) => !jobDetailAsks(q).length,
     !!questionAfterPostcode(leadCase)?.answered,
+    (q) => questionRequiredForReady(leadCase, q),
   );
 }
 
@@ -538,6 +552,7 @@ export function letGoQuestions(leadCase: QuestionsCase): OpenQuestion[] {
     leadCase,
     (q) => !jobDetailAsks(q).length,
     !!questionAfterPostcode(leadCase)?.answered,
+    (q) => questionRequiredForReady(leadCase, q),
   );
 }
 
@@ -650,6 +665,8 @@ export function answeredInWords(
   const open = openQuestionsOf(
     { thread, brief: leadCase.brief, settledQuestions: leadCase.settledQuestions ?? [] },
     (q) => !jobDetailAsks(q).length,
+    false,
+    (q) => questionRequiredForReady({ ...leadCase, settledQuestions: leadCase.settledQuestions ?? [] }, q),
   );
   if (open.some((q) => q.message === ours.n || q.lastAsked === ours.n)) return false;
   const theirs = thread.filter((m) => m.from === 'customer');
@@ -1853,9 +1870,9 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
           'the reply this turn still asks the customer something: the case is not ready while a question is open',
         );
       const open = ctx.trigger === 'scoped' ? [] : unansweredQuestions(c);
-      if (!briefHasPostcode(c) && open.some((q) => RE_POSTCODE_ASK.test(q.text)))
+      if (open.some((q) => questionRequiredForReady(c, q)))
         return refuse(
-          `no postcode on the case yet: the postcode question is never let go or settled without an answer; remind them of it on its own ("Just checking, what's the postcode for the job?")`,
+          `ready still needs an answer to ${listed(open.filter((q) => questionRequiredForReady(c, q)))}: no postcode or other required answer: never let go or settle it without an answer; remind them of that question on its own`,
         );
       if (open.length)
         return refuse(

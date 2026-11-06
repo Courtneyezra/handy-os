@@ -149,6 +149,12 @@ export function isClearYes(text: string | null | undefined): boolean {
   if (/\b(?:whether|decide|deciding|thinking about|considering|wondering|should we)\b/.test(said)) {
     return false;
   }
+  if (
+    /\b(?:remove\s+(?:me|my\s+(?:number|details|contact details))|delete\s+my\s+(?:number|details|contact details)|take\s+(?:me|my\s+(?:number|details))\s+off)\b/.test(
+      said,
+    )
+  )
+    return false;
   const rest = said.replace(TAKES_STOP_BACK, (match: string, offset: number) => {
     if (
       /^(?:sent|typed|wrote|pressed|hit|put|texted)\b/.test(match) &&

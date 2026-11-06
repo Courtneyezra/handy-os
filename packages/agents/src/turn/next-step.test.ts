@@ -237,6 +237,33 @@ describe('the next step', () => {
       expect(offStep(step, 'transition', { to_stage: 'ready' }, [])).toMatch(/not ready/);
     });
 
+    it('keeps the postcode on the step after a reminder receives no answer', () => {
+      const c = spent();
+      const offset = c.thread.length;
+      c.thread.push(
+        ...thread(
+          ['agent', POSTCODE_ASK],
+          ['customer', 'How much will it be?'],
+          ['agent', "Just checking, what's the postcode for the job?"],
+          ['customer', 'Can you tell me the price first?'],
+        ).map((m) => ({ ...m, n: m.n + offset })),
+      );
+      const step = nextStep(c, 'inbound', config)!;
+      expect(step).toMatchObject({ kind: 'settle', question: { asked: 2 } });
+      expect(step).not.toHaveProperty('letGo');
+      expect(
+        offStep(
+          step,
+          'send_message',
+          {
+            text: "Just checking, what's the postcode for the job?",
+            template: null,
+          },
+          [],
+        ),
+      ).toBeNull();
+    });
+
     it('lets an open question go instead of reminding them of it', () => {
       const c = spent({
         thread: thread(

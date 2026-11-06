@@ -3253,6 +3253,32 @@ describe('a spent question budget', () => {
       expect(reminder.refused).toBeUndefined();
     });
 
+    it('keeps reminding for a required postcode until it arrives, then reaches ready', async () => {
+      const c = scoped();
+      const append = (...messages: ['agent' | 'customer', string][]) => {
+        const offset = c.thread.length;
+        c.thread.push(...thread(...messages).map((m) => ({ ...m, n: m.n + offset })));
+      };
+      const reminder = "Just checking, what's the postcode for the job?";
+      append(['agent', POSTCODE_ASK], ['customer', 'How much will it be?']);
+      expect((await send(reminder, c)).refused).toBeUndefined();
+      append(['agent', reminder], ['customer', 'Can you tell me the price first?']);
+      const open = unansweredQuestions(c);
+      expect(open).toHaveLength(1);
+      expect(letGoQuestions(c)).toEqual([]);
+      expect((await send(reminder, c)).refused).toBeUndefined();
+      c.settledQuestions = [open[0]!.id];
+      expect(unansweredQuestions(c)).toHaveLength(1);
+      expect((await send(reminder, c)).refused).toBeUndefined();
+      append(['agent', reminder], ['customer', 'NG9 2AB']);
+      c.brief.fields.postcode = { value: 'NG9 2AB', confidence: 0.95, evidence: c.thread.length };
+      const ctx = toolContext(c, {
+        ports: { knowledge: () => [], gate: () => ({ pass: true, missing: [] }) },
+      });
+      expect((await runLeadTool('transition', { to_stage: 'ready' }, ALL, ctx)).refused).toBeUndefined();
+      expect(ctx.effects).toContainEqual(expect.objectContaining({ kind: 'transition', to: 'ready' }));
+    });
+
     it('holds the budget on a postcode question once the postcode is in', async () => {
       const c = scoped();
       c.brief.fields.postcode = { value: 'NG8 3BE', confidence: 0.95, evidence: 1 };
