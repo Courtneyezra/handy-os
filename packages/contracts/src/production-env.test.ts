@@ -155,6 +155,16 @@ describe('loadProductionConfig', () => {
     expect(config.stripeSecretKey).toBe(SECRET);
   });
 
+  it("listens for the worker's readiness on the port its own service is given", () => {
+    // Railway gives each service its own PORT and probes it; nothing else names the worker's port.
+    expect(loadProductionConfig(validEnv({ PORT: '3001' })).workerPort).toBe(3001);
+    expect(loadProductionConfig(validEnv({ PORT: '8123' })).workerPort).toBe(8123);
+    // One environment shared with an API: PORT is the API's, and WORKER_PORT is the worker's.
+    const shared = loadProductionConfig(validEnv({ PORT: '3000', WORKER_PORT: '3005' }));
+    expect([shared.port, shared.workerPort]).toEqual([3000, 3005]);
+    expect(() => loadProductionConfig(validEnv({ PORT: 'eighty' }))).toThrow(/missing or invalid: PORT$/);
+  });
+
   it('names an invalid port even beside other invalid fields', () => {
     expect(() =>
       loadProductionConfig(validEnv({ PORT: '0', WORKER_PORT: '70000', HANDY_HOST: 'unknown' })),
@@ -172,6 +182,11 @@ describe('production boot', () => {
     expect(boot).toThrow(ProductionConfigError);
     expect(boot).toThrow(new RegExp(`missing or invalid: ${key}$`));
     expect(boot).not.toThrow(/invented/);
+  });
+
+  it("refuses staging's bucket, so a customer's photo is never put where staging can read it", () => {
+    const boot = () => loadProductionConfig(validEnv({ OBJECT_STORAGE_BUCKET: 'staging-handy' }));
+    expect(boot).toThrow(/missing or invalid: OBJECT_STORAGE_BUCKET$/);
   });
 
   it.each(['sk_live_invented', 'rk_live_invented'])('accepts the live Stripe key %s', (key) => {

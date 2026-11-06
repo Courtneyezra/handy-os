@@ -1,0 +1,170 @@
+/**
+ * Production on Railway, as Railway Infrastructure as Code (docs/deploy.md).
+ *
+ * Railway does not read this file during a deploy. A person applies it, from a checkout linked to
+ * the production project:
+ *
+ *   railway config plan  --file deploy/railway/production/railway.ts   # read-only: what would change
+ *   railway config apply --file deploy/railway/production/railway.ts   # asks before it changes anything
+ *
+ * It declares the four services, how each is built, started, checked and stopped, the one public
+ * address, and every variable each service is given. It holds no secret: a value that is the
+ * business's own is a shared variable of the production environment, set in Railway, and named
+ * here only by reference. A variable or service Railway holds that this file does not name is
+ * shown for removal by the next plan, so add it here first.
+ *
+ * Staging is a different Railway project with its own config (docs/staging.md). This file refuses
+ * any environment but `production`, and names nothing of staging's.
+ *
+ * Only `railway/iac` is imported: the Railway CLI evaluates this file on its own.
+ */
+import { defineRailway, project, service, type VariableValue } from 'railway/iac';
+
+export const PRODUCTION_ENVIRONMENT = 'production';
+
+/** The address in every quote link sent. It is permanent: docs/deploy.md. */
+export const SITE_ADDRESS = 'my.handyservices.app';
+
+/** Amsterdam, the region the processor register names (docs/compliance/processors.md). */
+export const REGION = 'europe-west4-drams3a';
+
+/** Railway's private network: a name under it resolves only inside this project and environment. */
+const privateUrl = (name: string, port: number) => `http://${name}.railway.internal:${port}`;
+
+export const PORTS = { api: 3000, worker: 3001, web: 8080, vroom: 3000 } as const;
+
+/** What this file fixes on the API and the worker. Everything else they boot with is shared. */
+export const FIXED = {
+  HANDY_HOST: 'production',
+  SITE_ADDRESS,
+  CLERK_AUTHORIZED_PARTIES: `https://${SITE_ADDRESS}`,
+} as const;
+
+/**
+ * The shared variables of the production environment: the rest of the boot contract
+ * (`PRODUCTION_ENV_KEYS`), listed with their rules in `deploy/railway/production/.env.example`.
+ * Create each in Railway before the first apply.
+ */
+export const SHARED = [
+  'DATABASE_URL',
+  'HANDY_PRODUCTION_HOST_MARKER',
+  'HANDY_BUSINESS_ID',
+  'HANDY_BUSINESS_SLUG',
+  'HANDY_BUSINESS_TRADING_NAME',
+  'CLERK_JWT_KEY',
+  'CLERK_WEBHOOK_SIGNING_SECRET',
+  'CLERK_PUBLISHABLE_KEY',
+  'STRIPE_SECRET_KEY',
+  'STRIPE_WEBHOOK_SECRET',
+  'TWILIO_ACCOUNT_SID',
+  'TWILIO_AUTH_TOKEN',
+  'TWILIO_FROM_NUMBER',
+  'RESEND_API_KEY',
+  'RESEND_WEBHOOK_SECRET',
+  'RESEND_FROM_EMAIL',
+  'DEEPGRAM_API_KEY',
+  'OPENROUTER_API_KEY',
+  'OBJECT_STORAGE_ENDPOINT',
+  'OBJECT_STORAGE_BUCKET',
+  'OBJECT_STORAGE_REGION',
+  'OBJECT_STORAGE_ACCESS_KEY_ID',
+  'OBJECT_STORAGE_SECRET_ACCESS_KEY',
+] as const;
+
+/**
+ * Optional shared variables the API and the worker are also given. Empty until one is wanted: add
+ * its name here in the same change that sets it in Railway (docs/deploy.md lists them, for example
+ * `STRIPE_PUBLISHABLE_KEY` for wallet payments or `ANTHROPIC_API_KEY` for the standby).
+ */
+export const OPTIONAL_SHARED: readonly string[] = [];
+
+const image = { builder: 'DOCKERFILE', dockerfilePath: 'deploy/Dockerfile' } as const;
+
+/** One replica, in Amsterdam, restarted whenever it stops. */
+const placed = {
+  restartPolicyType: 'ALWAYS',
+  multiRegionConfig: { [REGION]: { numReplicas: 1 } },
+} as const;
+
+export default defineRailway((ctx) => {
+  if (!ctx.isEnvironment(PRODUCTION_ENVIRONMENT)) {
+    throw new Error(
+      `deploy/railway/production/railway.ts is for the "${PRODUCTION_ENVIRONMENT}" environment only`,
+    );
+  }
+  const shared = (name: string): VariableValue => ctx.shared[name] as VariableValue;
+  // The API and the worker read one boot contract (packages/contracts/src/production-env.ts).
+  const boot = {
+    ...FIXED,
+    ...Object.fromEntries([...SHARED, ...OPTIONAL_SHARED].map((name) => [name, shared(name)])),
+    // The image builds the web app, so every build of it needs the public Clerk key.
+    VITE_CLERK_PUBLISHABLE_KEY: shared('CLERK_PUBLISHABLE_KEY'),
+  };
+
+  const api = service('api', {
+    build: image,
+    deploy: {
+      ...placed,
+      startCommand: 'node --import ./dist/telemetry.js dist/api.js',
+      // Railway runs this without a shell, so the `&&` needs one. Migrations, then the business and
+      // its senders, once per API deploy; a failure stops the deploy. Never the staging seed.
+      preDeployCommand: ["/bin/sh -c 'node dist/migrate.js && node dist/bootstrap.js'"],
+      preDeployTimeoutSeconds: 300,
+      healthcheckPath: '/ready',
+      healthcheckTimeout: 300,
+      overlapSeconds: 0,
+      // Time to finish the requests in hand, a webhook among them.
+      drainingSeconds: 30,
+    },
+    env: { ...boot, PORT: String(PORTS.api) },
+  });
+
+  const worker = service('worker', {
+    build: image,
+    deploy: {
+      ...placed,
+      startCommand: 'node --import ./dist/telemetry.js dist/worker.js',
+      healthcheckPath: '/ready',
+      healthcheckTimeout: 300,
+      overlapSeconds: 0,
+      // The desk's lease on a turn (DESK_PASS_LEASE_MS): the worker finishes the turn and the job
+      // batch it is on before it exits. Killed sooner, a customer's turn is cut off half way.
+      drainingSeconds: 300,
+    },
+    env: {
+      ...boot,
+      PORT: String(PORTS.worker),
+      HANDY_VROOM_URL: privateUrl('vroom', PORTS.vroom),
+    },
+  });
+
+  // The only public service. It is given no provider secret.
+  const web = service('web', {
+    build: image,
+    deploy: {
+      ...placed,
+      startCommand: 'node deploy/railway/web.mjs',
+      healthcheckPath: '/ready',
+      healthcheckTimeout: 300,
+      overlapSeconds: 0,
+      drainingSeconds: 30,
+    },
+    domains: [{ domain: SITE_ADDRESS, port: PORTS.web }],
+    env: {
+      PORT: String(PORTS.web),
+      API_INTERNAL_URL: privateUrl('api', PORTS.api),
+      WORKER_INTERNAL_URL: privateUrl('worker', PORTS.worker),
+      VITE_CLERK_PUBLISHABLE_KEY: shared('CLERK_PUBLISHABLE_KEY'),
+    },
+  });
+
+  // The route planner (deploy/vroom). Private: no domain. Without it the worker estimates instead.
+  const vroom = service('vroom', {
+    build: { builder: 'DOCKERFILE', dockerfilePath: 'deploy/vroom/Dockerfile' },
+    deploy: { ...placed, healthcheckPath: '/health', healthcheckTimeout: 120 },
+    env: { PORT: String(PORTS.vroom) },
+  });
+
+  // The project keeps whatever name it was created with.
+  return project(ctx.projectName ?? 'handy-os-production', { resources: [api, worker, web, vroom] });
+});
