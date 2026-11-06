@@ -7,16 +7,16 @@
  *   railway config plan  --file deploy/railway/staging/railway.ts   # read-only: what would change
  *   railway config apply --file deploy/railway/staging/railway.ts   # asks before it changes anything
  *
- * It replaces the per-service files staging used until Railway stopped reading them
- * (`deploy/railway/api.json` and the rest), and declares what they did: the four services, and how
- * each is built, started, checked, restarted and stopped.
+ * It replaces staging's retired per-service files (see docs/staging.md for the cutover),
+ * and declares what they did: the four services, and how each is built, started, checked,
+ * restarted and stopped.
  *
  * Staging's variables were set in Railway by hand, and they stay there. This file holds no value
  * of them and no secret: it names each one a service must keep (`preserve()`: the value Railway
  * already holds). A variable Railway holds that this file does not name is shown for removal by
  * the next plan, so add its name to `KEPT_OPTIONAL` first. The only values written here are the
- * ones that are the same for any staging: `HANDY_HOST=staging`, each service's port, and the web
- * service's private address for the API.
+ * ones that are the same for any staging: `HANDY_HOST=staging`, the API, worker and web ports,
+ * and the web service's private address for the API.
  *
  * Production is a different Railway project with its own file (`../production/railway.ts`). This
  * file refuses any environment but `staging`, and names nothing of production's. The two share
