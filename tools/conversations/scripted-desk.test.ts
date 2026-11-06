@@ -80,6 +80,16 @@ it("leaves out a photo's fact the customer never said, so the gate can take it f
   expect(keys(true)).toContain('panel_count');
 });
 
+it.each([['mount tv'], ['mount tv', 'fit shelves']])(
+  'does not infer wall type from naming a wall for %j',
+  (...jobs) => {
+    const words = "Put a 65 inch TV up on the wall; I've got the bracket";
+    const brief = briefFor(jobs, words, 3, null, true);
+    expect(brief.fields.filter((field) => field.key.startsWith('wall_type'))).toEqual([]);
+    expect(brief.fields.find((field) => field.key === 'job_type')?.value).toContain('mount tv');
+  },
+);
+
 it.each([
   ['', false],
   [' [media: photo-1 image: A fence panel]', true],

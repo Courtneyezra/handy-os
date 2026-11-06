@@ -328,9 +328,9 @@ export interface BriefFact {
 /**
  * The update_brief arguments for the jobs: the category, job_type and every field the gate needs for
  * each job, from the customer's words where they say it, at an explicit answer's confidence, cited to
- * the customer's latest message; and the postcode when they gave a full one. With `unsaidLeft`, a
- * field only a photo settles that their words never touch is left out: they never said it, and once
- * the photo ask is spent the gate takes it from the description and the quote says so.
+ * the customer's latest message; and the postcode when they gave a full one. With `unsaidLeft`,
+ * photo fields are left out rather than filled with scripted defaults: once the photo ask is spent
+ * the gate takes them from the description and the quote says so.
  */
 export function briefFor(
   jobs: string[],
@@ -353,8 +353,7 @@ export function briefFor(
   const listed = listedJobs(GATE_TAXONOMY, category, jobType);
   for (const rule of requiredFields(GATE_TAXONOMY, brief)) {
     if (rule.key === 'job_type') continue;
-    const subject = rule.key.split('_')[0]!;
-    if (unsaidLeft && rule.evidence === 'photo' && !new RegExp(`\\b${subject}`, 'i').test(text)) continue;
+    if (unsaidLeft && rule.evidence === 'photo') continue;
     const owner = listed.find((j) => rule.key.endsWith(jobFieldKey('', j.job, j.occurrence)));
     if (owner) {
       const base = rule.key.slice(0, rule.key.length - jobFieldKey('', owner.job, owner.occurrence).length);
