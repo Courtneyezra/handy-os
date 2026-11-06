@@ -204,6 +204,36 @@ describe('a photo field the customer answered in words when asked', () => {
     );
   });
 
+  it.each(['Is it chipboard?', 'Just to be sure, chipboard?', 'What are the cupboard doors made of?'])(
+    'refuses a repeated material question: %s',
+    async (text) => {
+      const c = leadCase({
+        thread: cupboards('think its chipboard'),
+        brief: hedged(0.75),
+        questionsAsked: 1,
+        settledQuestions: ['q4.1'],
+      });
+      const result = await runLeadTool('send_message', { text, template: null }, LEAD_TOOLS, toolContext(c));
+      expect(result.refused).toMatch(/never ask.*again/);
+    },
+  );
+
+  it.each([0.75, 0.95])('allows a fault question mentioning material recorded at %s', async (confidence) => {
+    const c = leadCase({
+      thread: cupboards('think its chipboard'),
+      brief: hedged(confidence),
+      questionsAsked: 1,
+      settledQuestions: ['q4.1'],
+    });
+    const result = await runLeadTool(
+      'send_message',
+      { text: 'Has the hinge pulled out of the chipboard?', template: null },
+      LEAD_TOOLS,
+      toolContext(c),
+    );
+    expect(result.refused).toBeUndefined();
+  });
+
   it('still waits for the one photo ask before a reading from words stands', () => {
     // No photo ask yet: the field is the photo ask's to settle first (the bench, 23 Oct 2026).
     const early = leadCase({

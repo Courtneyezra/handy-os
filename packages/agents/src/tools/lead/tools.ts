@@ -1606,11 +1606,16 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
       // What they answered is on the brief: a question that puts their own answer back to them asks it again.
       const held = c.brief.fields[f.key]?.value;
       const said = typeof held === 'string' && held !== NOT_KNOWN ? contentWords(held) : new Set<string>();
-      return questions.some(
-        (q) =>
-          (about.size > 0 && [...about].every((w) => contentWords(q).has(w))) ||
-          (said.size > 0 && [...said].every((w) => contentWords(q).has(w))),
-      );
+      return questions.some((q) => {
+        if (about.size > 0 && [...about].every((w) => contentWords(q).has(w))) return true;
+        if (!said.size) return false;
+        const answer = [...said].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+        const confirmation = new RegExp(
+          `(?:\\b(?:is (?:it|this|that)|are (?:they|these|those)|(?:is|are) [^?]*?made (?:of|from))\\s+|^(?:just to (?:be sure|confirm)[,\\s]+)?)${answer}(?=\\s|[?.!,]|$)`,
+          'i',
+        );
+        return confirmation.test(q);
+      });
     });
     if (reasked)
       return refuse(
