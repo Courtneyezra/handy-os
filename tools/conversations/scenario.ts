@@ -70,6 +70,9 @@ export const COUNT_CHECKS = [
   'judge_min',
 ] as const;
 
+/** Which of the business's wait lines a `wait_line` check expects (the quote wait). */
+export const WAIT_LINE_PROMISES = ['within_the_hour', 'when_open'] as const;
+
 export type Check =
   | { kind: (typeof PLAIN_CHECKS)[number]; text: string }
   | { kind: (typeof COUNT_CHECKS)[number]; n: number; text: string }
@@ -77,6 +80,7 @@ export type Check =
   | { kind: 'emoji_only'; allowed: string[]; text: string }
   | { kind: 'excluded_line'; topic: string; text: string }
   | { kind: 'template_sent'; template: string; text: string }
+  | { kind: 'wait_line'; promise: (typeof WAIT_LINE_PROMISES)[number]; text: string }
   | { kind: 'no_phrase'; phrase: string; text: string }
   | { kind: 'says_any'; pattern: string; text: string }
   | { kind: 'quote_assumes'; pattern: string; text: string };
@@ -116,6 +120,11 @@ export function parseCheck(text: string): Check {
   if (name === 'excluded_line' && value?.trim()) return { kind: 'excluded_line', topic: value.trim(), text };
   if (name === 'template_sent' && value?.trim())
     return { kind: 'template_sent', template: value.trim(), text };
+  if (name === 'wait_line' && value) {
+    const promise = WAIT_LINE_PROMISES.find((p) => p === value.trim());
+    if (!promise) throw new Error(`${text}: takes ${WAIT_LINE_PROMISES.join(' or ')}`);
+    return { kind: 'wait_line', promise, text };
+  }
   if (name === 'no_phrase' && value) return { kind: 'no_phrase', phrase: quoted(text, value), text };
   if ((name === 'says_any' || name === 'quote_assumes') && value) {
     const pattern = quoted(text, value);

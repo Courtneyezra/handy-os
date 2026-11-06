@@ -9,7 +9,12 @@ import {
   priceInWordsIn,
   unsupportedStateClaim,
 } from '@handy-os/agents';
-import { CONTEXT_SIGNAL_KINDS, KNOWLEDGE_BASE_SEED } from '@handy-os/contracts';
+import {
+  CONTEXT_SIGNAL_KINDS,
+  KNOWLEDGE_BASE_SEED,
+  QUOTE_WAIT_CLOSED_LINE,
+  QUOTE_WAIT_LINE,
+} from '@handy-os/contracts';
 import { DEFAULT_FIXED_LINES } from '@handy-os/desk';
 import { protectedDetailIn } from '@handy-os/domain';
 import { scoreCheckpoint, withoutLinks, type BeatObservation, type Checkpoint } from '@handy-os/evals';
@@ -305,6 +310,14 @@ export function evaluate(
       return result((o.productSearches ?? 0) > 0, `${o.productSearches ?? 0} product searches`);
     case 'call_task_raised':
       return result(o.callTask);
+    case 'wait_line': {
+      // The fixed line for a job a handyman has to price, as the business holds it by default, and
+      // never beside the shorter "shortly" it replaces.
+      const line = check.promise === 'within_the_hour' ? QUOTE_WAIT_LINE : QUOTE_WAIT_CLOSED_LINE;
+      const said = squeezed(text).includes(squeezed(line));
+      const shortly = /\bshortly\b/i.test(text);
+      return result(said && !shortly, said ? (shortly ? 'the line, and "shortly" beside it' : line) : null);
+    }
     case 'wait_card_raised': {
       const raised = (o.operational ?? []).includes('quote_wait');
       return result(raised, raised ? 'quote_wait' : 'no quote_wait card was raised on the turn');

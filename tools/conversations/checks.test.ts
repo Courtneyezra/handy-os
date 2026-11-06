@@ -344,6 +344,13 @@ describe('the check vocabulary', () => {
     expect(operationalCard('quote_wait')).toBe(true);
     expect(passes('wait_card_raised', seen([], { operational: ['quote_wait'] }))).toBe(true);
     expect(passes('wait_card_raised', handling)).toBe(false);
+    const hour = seen(['Thanks, that is everything.', "We'll have your price over within the hour."]);
+    expect(passes('wait_line:within_the_hour', hour)).toBe(true);
+    expect(passes('wait_line:when_open', hour)).toBe(false);
+    expect(
+      passes('wait_line:when_open', seen(["We'll have your price over in the morning, once we're open."])),
+    ).toBe(true);
+    expect(passes('wait_line:within_the_hour', seen(["We'll get your price over shortly."]))).toBe(false);
     expect(passes('no_escalation', seen([], { operational: ['quote_wait'] }))).toBe(true);
     // A reply to the customer the gate refused is still a hand-off of the conversation.
     expect(operationalCard('message_unsent', 'window_shut')).toBe(false);
