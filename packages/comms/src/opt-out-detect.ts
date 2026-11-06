@@ -149,35 +149,53 @@ export function isClearYes(text: string | null | undefined): boolean {
   if (/\b(?:whether|decide|deciding|thinking about|considering|wondering|should we)\b/.test(said)) {
     return false;
   }
-  const rest = said
-    .replace(TAKES_STOP_BACK, (match: string, offset: number) => {
-      if (
-        /^(?:sent|typed|wrote|pressed|hit|put|texted)\b/.test(match) &&
-        !/\b(?:mistake|accident|error)\b/.test(match) &&
-        !/\bmy (?:son|daughter|child|kid|husband|wife|partner)\s+$/.test(said.slice(0, offset))
-      ) {
-        return match;
-      }
-      return ' ';
-    })
-    .replace(QUALIFIES_NOTHING, ' ')
-    .replace(
-      /\b(?:not\s+)?block(?:ed|ing)?\b(?!\s+(?:you|us|me|this number|your number|the number)\b)/g,
-      ' ',
-    );
+  const rest = said.replace(TAKES_STOP_BACK, (match: string, offset: number) => {
+    if (
+      /^(?:sent|typed|wrote|pressed|hit|put|texted)\b/.test(match) &&
+      !/\b(?:mistake|accident|error)\b/.test(match) &&
+      !/\bmy (?:son|daughter|child|kid|husband|wife|partner)\s+$/.test(said.slice(0, offset))
+    ) {
+      return match;
+    }
+    return ' ';
+  });
+  const contactBlock = String.raw`block(?:ed|ing)?\s+(?:you|us|me|my number|this number|the number|your number|these messages)\b`;
+  const refusals = new RegExp(NOT_A_YES.source.replace(String.raw`block(?:ed|ing)?`, contactBlock), 'g');
+  const qualifications = [...rest.matchAll(QUALIFIES_NOTHING)];
+  for (const refusal of rest.matchAll(refusals)) {
+    if (
+      qualifications.some(
+        (qualification) =>
+          refusal.index >= qualification.index &&
+          refusal.index + refusal[0].length <= qualification.index + qualification[0].length,
+      )
+    ) {
+      continue;
+    }
+    if (
+      refusal[0] === 'not' &&
+      /^\s+block\b/.test(rest.slice(refusal.index + refusal[0].length)) &&
+      !new RegExp(`^\\s+${contactBlock}`).test(rest.slice(refusal.index + refusal[0].length))
+    ) {
+      continue;
+    }
+    return false;
+  }
   if (!CARRY_ON.test(rest) && onlyConsentWords(rest)) return true;
-  if (NOT_A_YES.test(rest)) return false;
   // Each sentence with its closing mark, so a questioning "Yes?" is told from a yes.
   const sentences = rest.match(/[^.!?;\n]+[.!?;\n]*/g) ?? [];
   return sentences.some((sentence) => {
     if (/\?\s*$/.test(sentence)) return false;
     const words = wordsOf(sentence).join(' ');
+    const carryOn = String.raw`(?:carry on|continue|keep going|keep hearing|go ahead|keep in touch|keep (?:me|us) (?:posted|updated|informed|in the loop)|stay in touch)`;
+    const adverbs = String.raw`(?:(?:still|really|very much)\s+){0,3}`;
     return (
       OPENS_WITH_YES.test(words) ||
-      (WISH_TO_CARRY_ON.test(words) &&
-        /^(?:please\s+)?(?:keep|carry on|continue|go ahead|stay in touch)\b/.test(words)) ||
-      (WISH_TO_CARRY_ON.test(words) &&
-        /\bi(?:'d| would)?\s+(?:do\s+)?(?:still\s+)?(?:want|need|like|love)\b/.test(words))
+      (WISH_TO_CARRY_ON.test(words) && new RegExp(`^${carryOn}\\b`).test(words)) ||
+      new RegExp(
+        `\\b(?:please\\s+|i(?:'d| would)?\\s+(?:do\\s+)?${adverbs}(?:want to|like to|wish to|am happy to|am keen to)\\s+)${adverbs}${carryOn}\\b`,
+      ).test(words) ||
+      /\bi(?:'d| would)\s+still like to hear\b/.test(words)
     );
   });
 }
