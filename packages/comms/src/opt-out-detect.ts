@@ -149,12 +149,22 @@ export function isClearYes(text: string | null | undefined): boolean {
   if (/\b(?:whether|decide|deciding|thinking about|considering|wondering|should we)\b/.test(said)) {
     return false;
   }
-  if (
-    /\b(?:remove\s+(?:me|my\s+(?:number|details|contact details))|delete\s+my\s+(?:number|details|contact details)|take\s+(?:me|my\s+(?:number|details))\s+off)\b/.test(
-      said,
+  for (const removal of said.matchAll(/\b(?:remove|delete|erase|wipe|take|drop|unsubscribe|opt\s+out)\b/g)) {
+    const following = (said.slice(removal.index + removal[0].length).match(/\b[a-z]+\b/g) ?? []).slice(0, 6);
+    if (removal[0] === 'take' && !following.includes('off')) continue;
+    if (
+      following.some((word) => /^(?:list|database)$/.test(word)) ||
+      /^(?:me|us)$/.test(following[0] ?? '') ||
+      following.some(
+        (word, i) =>
+          /^(?:me|us|my|our|this|the)$/.test(word) &&
+          /^(?:number|phone|mobile|details|data|information|info|contact|name|email|record)$/.test(
+            following[i + 1] ?? '',
+          ),
+      )
     )
-  )
-    return false;
+      return false;
+  }
   const rest = said.replace(TAKES_STOP_BACK, (match: string, offset: number) => {
     if (
       /^(?:sent|typed|wrote|pressed|hit|put|texted)\b/.test(match) &&
