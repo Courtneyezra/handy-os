@@ -183,9 +183,10 @@ export function QuotePage({
         <SocialProof view={view} />
         <InsuranceProof insurance={view.trust?.insurance} />
         <Compare />
-        {/* Room for the sticky booking bar, so it never covers the footer. */}
-        <div className="h-32" aria-hidden="true" />
         <Footer business={view.business} />
+        {/* Room under the footer for the sticky booking bar, so the footer and its link to the
+            privacy notice can be scrolled clear of it. */}
+        <div className="h-32 bg-slate-50" aria-hidden="true" />
       </Frame>
     );
 

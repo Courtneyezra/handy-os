@@ -107,6 +107,7 @@ export function createProductionApp(
     ...(payments ? { payments } : {}),
     providers,
     notices: { providers },
+    privacyNotice: { businessId: config.businessId },
     delivery: { providers, publicSiteOrigin: config.webBaseUrl },
     calls: {
       voice: allow ? stagingVoice(voice, allow) : voice,

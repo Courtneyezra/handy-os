@@ -324,6 +324,14 @@ tracker and the web form:
     and the work. The reply comes on WhatsApp, otherwise by text, or by email when she gave only an
     email, and the success view does not read her number back. `docs/personas.md` says who each
     screen is for.
+- **The privacy notice** (`/privacy`), for anyone. No one signs in. Its wording is in
+  [`src/privacy/PrivacyPage.tsx`](src/privacy/PrivacyPage.tsx), with its sign-off line; the business's
+  name, its privacy contact, the retention periods and the processors are read from the API
+  (`packages/compliance`), so nothing about the business is typed into the page. With no privacy
+  contact set it gives the desk's numbers. The quote page's footer, the Express pay step and the
+  enquiry form (beside Send and at its foot) link to it. Proved by
+  [the page's tests](src/privacy/PrivacyPage.test.tsx) and the iPhone lane; the production steps are
+  in [the deploy guide](../../docs/deploy.md#the-privacy-notice).
 - **The founder's week** (`/founder`), for whoever may manage the business: the last closed week and
   month against the one before. A figure this record cannot count says it is not available. A refund
   that takes the job past Ben's configured limit, or one Ben moved there, is listed there; paying it stays with

@@ -306,8 +306,9 @@ and co-sign, and are refused here.
 | `vat.flat_rate_bps`                                               | The Flat Rate percentage in basis points: 9.5% is `950`.                                                                                                                                       |
 | `cis.employer_reference`                                          | The business's employer reference with HMRC.                                                                                                                                                   |
 | `quoting.cost_assumptions`                                        | JSON with all five fields: `version`, `providerFeeBps`, `providerFixedPence`, `additionalTravelPence`, `reserveBps`. `version` numbers the set of figures; the defaults in code are version 1. |
-| `compliance.retention_enabled`                                    | `true` or `false`. On, the hourly sweep removes records past their period, and that cannot be undone. Leave it off until the periods are agreed.                                               |
+| `compliance.retention_enabled`                                    | `true` or `false`. On, the hourly sweep removes records past their period, and that cannot be undone. Set the periods first: see [The privacy notice](#the-privacy-notice).                    |
 | `compliance.retention.<kind>_days`                                | Whole days, 1 to 3650, for `call_recording`, `transcript`, `customer_media`, `conversation`, `transient` or `fixture`.                                                                         |
+| `compliance.privacy_contact`                                      | JSON: `{ "email": "...", "postalAddress": "..." }`, either one `null`. Who the privacy notice says to write to. Required before the first customer.                                            |
 
 ```bash
 node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
@@ -319,6 +320,54 @@ VAT has an order. A new business is not registered and charges no VAT. For the F
 Rate Scheme without its percentage, every price would be refused, so the program refuses a change
 that would leave it so. The registration is on the business record, not in `settings`: its history is
 the `business.vat_registration_changed` events.
+
+### The privacy notice
+
+The web app serves the customer privacy notice at `https://SITE_ADDRESS/privacy`, to anyone, with no
+sign-in. The quote page, the Express quote page and its pay step, and the enquiry form all link to
+it. Its wording is in [`PrivacyPage.tsx`](../apps/web/src/privacy/PrivacyPage.tsx), signed off by the
+founder on 6 November 2026 and live from the first production deploy. What is the business's own is
+read when the page is opened, so these steps are what make the notice true. Do them after the first
+`up` and before the first real customer:
+
+1. **The privacy contact (required).** Until it is set the notice names no email or postal address:
+   it gives the desk's numbers and says the desk passes a request on. Give the business's own privacy
+   mailbox and postal address; neither has a default, and `\n` separates the lines of the address.
+
+   ```bash
+   ... run --rm operator setting-set --business "$HANDY_BUSINESS_ID" --key compliance.privacy_contact \
+     --value '{"email":"<privacy mailbox>","postalAddress":"<line 1>\n<town>\n<postcode>"}' --confirm
+   ```
+
+2. **Retention (required).** The notice prints a period only while the sweep that applies it is on;
+   until then it says records are not removed after a set period. Set each period the business has
+   agreed, then switch the sweep on. The defaults are 90 days for call recordings, 365 for
+   transcripts and 730 for customer photos and videos and for conversations; a period left unset
+   keeps its default.
+
+   ```bash
+   ... setting-set --business "$HANDY_BUSINESS_ID" --key compliance.retention.call_recording_days --value 90 --confirm
+   ... setting-set --business "$HANDY_BUSINESS_ID" --key compliance.retention.transcript_days --value 365 --confirm
+   ... setting-set --business "$HANDY_BUSINESS_ID" --key compliance.retention.customer_media_days --value 730 --confirm
+   ... setting-set --business "$HANDY_BUSINESS_ID" --key compliance.retention.conversation_days --value 730 --confirm
+   ... setting-set --business "$HANDY_BUSINESS_ID" --key compliance.retention_enabled --value true --confirm
+   ```
+
+   On, the hourly sweep removes every record past its period, and that cannot be undone.
+
+3. **Twilio's copy of a recording.** The sweep removes Handy's copy only. The notice says the phone
+   provider keeps its copy for the period set on the account, so set the recording retention on the
+   Twilio account to the period the business has agreed.
+4. **The processors.** The notice lists every processor the
+   [register](compliance/processors.md) records as in use, with the purpose, data and location
+   written there. Where an account differs from the register (another provider, another region),
+   change the register's data in `packages/compliance/src/processors.ts` and deploy that first.
+5. **Check it.** Signed out, open `https://SITE_ADDRESS/privacy`: the contact and the periods are the
+   ones set, and the link at the foot of a quote page and beside Send on the enquiry form opens it.
+
+A change to the notice's wording is a change to that file and to its sign-off line, deployed like any
+other. Switching on a pricing feature the notice does not describe needs its paragraph in the same
+change.
 
 ### Changing a sender
 

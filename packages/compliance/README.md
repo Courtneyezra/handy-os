@@ -69,6 +69,16 @@ Late recordings and transcripts cannot restore an erased party's or call's conte
 storage check the erased state inside their transactions (`packages/comms/src/call-content.ts`,
 `recording-copy.test.ts`, `erasure.test.ts`).
 
+## The customer privacy notice
+
+The web app publishes the notice at `/privacy` (`apps/web/src/privacy`, where its wording and sign-off
+live). `loadPrivacyNotice` (`privacy-notice.ts`) gives it what is the business's own: the trading
+name, the privacy contact, the retention periods and the processors. The contact is the
+`compliance.privacy_contact` setting, written only through `setPrivacyContact`; unset, the notice
+gives the desk's numbers and nothing is made up. The periods are given only while the sweep is on, so
+the notice never promises a period nothing applies. The processors are the register's `in_use`
+entries, in its words. Proved by `privacy-notice.test.ts` and `apps/api/src/privacy-notice.test.ts`.
+
 ## Configuration
 
 | Setting                                    | Default | Meaning                                                       |
@@ -81,6 +91,7 @@ storage check the erased state inside their transactions (`packages/comms/src/ca
 | `compliance.retention.transient_days`      | 30      | Anything recorded as `transient`                              |
 | `compliance.retention.fixture_days`        | 365     | Production eval fixtures, from their review                   |
 | `compliance.marketing_requires_consent`    | off     | Marketing sends wait for a live marketing consent             |
+| `compliance.privacy_contact`               | unset   | The email and postal address the privacy notice gives         |
 
 The transcript cutoff also clears the case-file copy's call text and amendments, even in an open
 case. Each sweep selects only case files with expired transcript content, within its case-file limit;

@@ -9,6 +9,7 @@
 import type { QuotePageView } from '@handy-os/contracts';
 import { ArrowDown, Check, ChevronRight, Gift, Lock, ShieldCheck, Tag, X } from 'lucide-react';
 import { useEffect } from 'react';
+import { PrivacyLink } from '../../privacy/PrivacyLink';
 import { pounds } from '../format';
 import { choiceLong, dateOf, weekdayOf, type Quote, type VisitChoice } from './choice';
 import { PayRows } from './ExpressBar';
@@ -188,7 +189,7 @@ export function ReviewSheet({
           )}
           <p className="ex-note">
             You pay on {view.business.name}’s secure card page. We hold your date while you pay, and payment
-            confirms it.
+            confirms it. <PrivacyLink />
           </p>
         </div>
         <footer className="ex-sheet-foot">

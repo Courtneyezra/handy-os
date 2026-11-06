@@ -1257,3 +1257,79 @@
 .hs-dark .hs-tap:focus-visible {
   outline-color: var(--amber-400);
 }
+
+/* Small print's link to a notice (the privacy notice). The element is named so the rule holds inside
+   a page that resets its own links. */
+a.hs-notice-link {
+  display: inline-block;
+  padding: 6px 0;
+  color: var(--navy);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+a.hs-notice-link-dark {
+  color: var(--slate-300);
+}
+a.hs-notice-link:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+a.hs-notice-link-dark:focus-visible {
+  outline-color: var(--amber-400);
+}
+
+/* Long reading on a customer page (the privacy notice): larger type than a screen's, headings in navy. */
+.hs-prose {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--slate-700);
+  gap: 20px;
+}
+.hs-prose h1 {
+  margin: 0;
+  font: 800 24px/1.2 var(--font-sans);
+  color: var(--navy);
+}
+.hs-prose h2 {
+  margin: 0;
+  font: 700 17px/1.3 var(--font-sans);
+  color: var(--navy);
+}
+.hs-prose p,
+.hs-prose ul {
+  margin: 0;
+}
+.hs-prose a {
+  color: var(--navy);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.hs-prose a:focus-visible {
+  outline: 3px solid var(--navy);
+  outline-offset: 2px;
+}
+.hs-prose address {
+  font-style: normal;
+  white-space: pre-line;
+}
+.hs-prose-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-gap);
+}
+.hs-prose-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: var(--space-row);
+  border-top: 1px solid var(--slate-200);
+  font-size: 14px;
+}
+.hs-prose-item b {
+  color: var(--slate-900);
+}

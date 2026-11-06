@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../src/app';
 import { quoteTokenOf } from '../src/quote/token';
 import { EnquireApp, enquiryBusinessIdOf } from '../src/enquire/EnquireApp';
+import { isPrivacyPath } from '../src/privacy/path';
 import { FakeSession, fakeSignedIn } from '../src/session/fake';
 import { RoleSwitcher } from './RoleSwitcher';
 // Local messaging bench only: the real app on the real clock, signed in through the local stub.
@@ -33,6 +34,8 @@ if (token)
   void import('../src/quote/QuoteApp').then(({ QuoteApp }) =>
     root.render(<QuoteApp token={token} search={location.search} />),
   );
+else if (isPrivacyPath(location.pathname))
+  void import('../src/privacy/PrivacyApp').then(({ PrivacyApp }) => root.render(<PrivacyApp />));
 else
   root.render(
     enquiry ? (

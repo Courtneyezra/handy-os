@@ -25,6 +25,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { PrivacyLink } from '../privacy/PrivacyLink';
 import { bookingLabel, durationLabel, pounds, whatsappLink } from './format';
 
 /** Who fronts the quote: the accepting handyman's skin, or null for the business's own. */
@@ -551,7 +552,7 @@ export function Compare() {
   );
 }
 
-/** The old compact footer, with the VAT position the invoice carries. */
+/** The old compact footer, with the VAT position the invoice carries and the link to the privacy notice. */
 export function Footer({ business }: { business: QuotePageView['business'] }) {
   return (
     <footer className="bg-slate-50 py-5 px-6 border-t border-slate-200 relative">
@@ -564,6 +565,9 @@ export function Footer({ business }: { business: QuotePageView['business'] }) {
         </p>
         <p className="text-[10px] text-slate-400">
           &copy; {new Date().getFullYear()} {business.name}. All rights reserved.
+        </p>
+        <p className="text-[12px]">
+          <PrivacyLink />
         </p>
       </div>
     </footer>

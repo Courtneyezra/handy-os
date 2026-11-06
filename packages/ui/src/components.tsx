@@ -5,6 +5,7 @@
  */
 import {
   createElement,
+  type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
   type CSSProperties,
   type ReactElement,
@@ -766,5 +767,34 @@ export function Cover({
         <p className="hs-tiny hs-mut">{tag}</p>
       </div>
     </div>
+  );
+}
+
+export interface NoticeLinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
+  /** Where the notice is served. */
+  href: string;
+  /** `dark` on a dark surface; the surface's own ink otherwise. */
+  tone?: 'light' | 'dark';
+}
+
+/**
+ * The link a page's small print carries to a notice the customer may read first (the privacy
+ * notice). Always underlined, so it reads as a link wherever a page's own styles put it.
+ */
+export function NoticeLink({
+  href,
+  tone = 'light',
+  className,
+  children,
+  ...rest
+}: NoticeLinkProps): ReactElement {
+  return (
+    <a
+      {...rest}
+      href={href}
+      className={cx('hs-notice-link', tone === 'dark' && 'hs-notice-link-dark', className)}
+    >
+      {children}
+    </a>
   );
 }

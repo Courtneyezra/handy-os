@@ -12,6 +12,7 @@
 import '@testing-library/jest-dom/vitest';
 import '../../test/dom';
 import {
+  PRIVACY_NOTICE_PATH,
   QUOTE_PAGE_BASELINE,
   type QuotePagePresentation,
   type QuotePageVariation,
@@ -128,6 +129,10 @@ describe('loading', () => {
     expect(document.querySelector('.ex-skeleton')).toHaveAttribute('aria-busy', 'true');
     await ready();
     expect(document.querySelector('.ex-skeleton')).toBeNull();
+    // The foot of the Express page links to the privacy notice.
+    expect(
+      within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Privacy notice' }),
+    ).toHaveAttribute('href', PRIVACY_NOTICE_PATH);
     expect(api.opens).toBe(1);
     await waitFor(() => expect(api.interactions.map((i) => i.name)).toContain('skeleton_ms'));
     expect(api.interactions.filter((i) => i.name === 'quote_opened')).toHaveLength(1);
@@ -1027,6 +1032,11 @@ describe('the card path', () => {
     await ready(pounds(FLEX_WITH_GIFT.deposit.duePence));
     await user.click(bookButton());
     const sheet = screen.getByRole('dialog', { name: 'Review and pay' });
+    // The pay step links to the privacy notice before any card detail is asked for.
+    expect(within(sheet).getByRole('link', { name: 'Privacy notice' })).toHaveAttribute(
+      'href',
+      PRIVACY_NOTICE_PATH,
+    );
     const visit = within(sheet).getByRole('region', { name: 'Your visit' });
     expect(visit).toHaveTextContent('Wed 14 Oct · Alex confirms the time');
     expect(visit).toHaveTextContent('with Alex · 4.9 from 212 reviews');
@@ -1329,6 +1339,9 @@ describe('the page that was live before (A/B test 1)', () => {
   it('is shown to a link in that arm, and Express to every other', async () => {
     const { api } = show(expressView({ welcomeGift: undefined }, { variation: { page: 'live' } }));
     expect(await screen.findByRole('heading', { name: 'When suits you?' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Privacy notice' }),
+    ).toHaveAttribute('href', PRIVACY_NOTICE_PATH);
     expect(screen.queryByRole('region', { name: 'Book and pay' })).toBeNull();
     expect(api.opens).toBe(1);
     await waitFor(() =>

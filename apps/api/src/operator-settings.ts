@@ -18,6 +18,7 @@ import {
 import {
   RETENTION_KINDS,
   RetentionSettingError,
+  setPrivacyContact,
   setRetentionDays,
   setRetentionEnabled,
   type RetentionKind,
@@ -147,6 +148,13 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     about: `how many days one kind of record is kept (${RETENTION_KINDS.join(', ')})`,
     family: /^compliance\.retention\.([a-z_]+)_days$/,
     write: (scope, value, by, kind) => setRetentionDays(scope, kind as RetentionKind, value as number, by),
+  },
+  {
+    key: 'compliance.privacy_contact',
+    kind: 'json',
+    about:
+      'who the privacy notice says to write to: { "email": "...", "postalAddress": "..." }, either one null',
+    write: setPrivacyContact,
   },
 ];
 
