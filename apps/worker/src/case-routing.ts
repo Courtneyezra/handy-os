@@ -368,6 +368,7 @@ export function decisionArguments(route: CaseRoute): Record<string, string | num
     ...(route.greeting ? { greeting: true } : {}),
     ...(route.continuation ? { continuation: true } : {}),
     ...(route.unsure ? { unsure: true } : {}),
+    ...(route.pressedForPrice ? { pressedForPrice: true } : {}),
     // The model's judgements, with the belts' beside them (batch 5): state only, never the words.
     ...(route.danger ? { danger: route.danger } : {}),
     ...(route.angerAtUs ? { angerAtUs: true } : {}),

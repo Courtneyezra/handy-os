@@ -39,6 +39,7 @@ import {
   NOT_KNOWN,
   questionAfterPostcode,
   scopedFromDescription,
+  answeredInWords,
   scopingQuestionsIn,
   wordsOnlyOf,
 } from '../tools/lead/tools';
@@ -213,6 +214,7 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
                 ? 0
                 : (f.revision ?? after),
             ...(wordsOnly === undefined ? {} : { wordsOnly }),
+            ...(answeredInWords(leadCase, f.evidence) ? { answered: true } : {}),
           },
         ];
       }),
@@ -224,9 +226,18 @@ export function gateBriefOf(leadCase: LeadCase): GateBriefInput {
   };
 }
 
+/** The questions of ours the lead marked settled, by their ids on the thread (`q<message>.<n>`). */
+const settledQuestionsOf = (file: CaseFile, byTurn: ReadonlyMap<string, number>): string[] =>
+  file.ledger.flatMap((entry) => {
+    const subject = QUESTION_SUBJECT.exec(entry.subject);
+    const n = subject && entry.answeredAt ? byTurn.get(subject[1]!) : undefined;
+    return n ? [`q${n}.${subject![2]}`] : [];
+  });
+
 /**
- * What the quote assumes because no photo came after the one ask: each photo field the gate took
- * from the customer's description, as an assumption the handyman checks on arrival.
+ * What the quote assumes because no photo came after the one ask, or because the customer answered
+ * in words when asked: each photo field the gate took from their description, as an assumption the
+ * handyman checks on arrival.
  */
 export function fromDescriptionAssumptions(file: CaseFile): {
   task: string | null;
@@ -236,7 +247,8 @@ export function fromDescriptionAssumptions(file: CaseFile): {
   const { messages, byTurn } = leadThreadOf(file);
   const brief = leadBriefOf(file, byTurn);
   const jobs = listedJobs(GATE_TAXONOMY, brief.category, brief.fields.job_type?.value);
-  const described = scopedFromDescription({ brief, thread: messages });
+  const settledQuestions = settledQuestionsOf(file, byTurn);
+  const described = scopedFromDescription({ brief, thread: messages, settledQuestions });
   if (jobs.length > 1 && !brief.reopened?.fields.length) {
     for (const job of jobs) {
       if (!job.category) continue;
@@ -250,12 +262,15 @@ export function fromDescriptionAssumptions(file: CaseFile): {
       for (const field of scopedFromDescription({
         brief: { ...brief, category, fields },
         thread: messages,
+        settledQuestions,
       })) {
         const key = jobFieldKey(field.key, job.job, job.occurrence);
         if (!described.some((existing) => existing.key === key)) described.push({ ...field, key });
       }
     }
   }
+  // A photo or video that came and did not show it: the description stands all the same.
+  const shown = messages.some((m) => m.from === 'customer' && m.media.length > 0);
   return described.map((f) => {
     const owners = jobs.filter(
       (job) =>
@@ -266,7 +281,7 @@ export function fromDescriptionAssumptions(file: CaseFile): {
       task: owner?.job ?? null,
       category:
         GATE_TAXONOMY.categories.find((category) => category.id === owner?.category?.id)?.jobCategory ?? null,
-      assumption: `Quoted from your description, without a photo: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}. The handyman checks this on arrival.`,
+      assumption: `Quoted from your description${shown ? '' : ', without a photo'}: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}. The handyman checks this on arrival.`,
     };
   });
 }
@@ -360,11 +375,7 @@ export function leadCaseOf(
     questionsAsked: messages
       .filter((m) => m.from === 'agent')
       .reduce((n, m) => n + scopingQuestionsIn(m.text).length, 0),
-    settledQuestions: file.ledger.flatMap((entry) => {
-      const subject = QUESTION_SUBJECT.exec(entry.subject);
-      const n = subject && entry.answeredAt ? byTurn.get(subject[1]!) : undefined;
-      return n ? [`q${n}.${subject![2]}`] : [];
-    }),
+    settledQuestions: settledQuestionsOf(file, byTurn),
     callOffered: party.callOffered || !!file.callOffer,
     callDeclined: file.callOffer?.state === 'declined',
     ...(opts.callFirst === undefined ? {} : { callFirst: opts.callFirst }),

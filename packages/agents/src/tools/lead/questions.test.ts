@@ -724,7 +724,10 @@ describe('a price asked while scoping is open', () => {
         ['customer', 'Plane a door'],
         ['agent', "Is it one door, and is it internal? What's the postcode?"],
       ),
-      brief,
+      brief: {
+        ...brief,
+        fields: { ...brief.fields, postcode: { value: 'NG7 3EF', confidence: 0.95, evidence: 1 } },
+      },
       settledQuestions: ['q2.2', 'q2.1'],
     });
     expect(unansweredQuestions(c)).toEqual([

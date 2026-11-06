@@ -230,16 +230,28 @@ const numberIn = (text: string, re: RegExp): number | null => {
 const COUNT = '(\\d+|one|two|three|four|five|six)';
 
 /** A value for a field the gate needs, read from the customer's words where they say it. */
-function valueFor(key: string, values: readonly string[] | undefined, text: string, job: string) {
+function valueFor(
+  key: string,
+  values: readonly string[] | undefined,
+  text: string,
+  job: string,
+  explicitOnly: boolean,
+) {
   const t = text.toLowerCase();
   if (values?.length) {
     const said = values.find((v) => {
       if (v === 'sticking') return /\bstick|\bcatch|\bdrag|\bplan/.test(t);
+      if (v === 'plasterboard') return /\b(?:plasterboard|hollow)\b/.test(t);
       if (v === 'solid wall') return /\bbrick|\bsolid\b/.test(t);
       return new RegExp(`\\b${v.replace(/[^a-z ]/g, '')}`).test(t);
     });
-    return said ?? values[0]!;
+    return said ?? (explicitOnly ? null : values[0]!);
   }
+  if (
+    explicitOnly &&
+    (key !== 'door_type' || !/\b(?:internal|external|wood\w*|pine|upvc|chipboard)\b/.test(t))
+  )
+    return null;
   switch (key) {
     case 'tv_size_in':
       return numberIn(t, /(\d{2})\s*(?:inch|in\b|")/) ?? 50;
@@ -328,9 +340,9 @@ export interface BriefFact {
 /**
  * The update_brief arguments for the jobs: the category, job_type and every field the gate needs for
  * each job, from the customer's words where they say it, at an explicit answer's confidence, cited to
- * the customer's latest message; and the postcode when they gave a full one. With `unsaidLeft`, a
- * field only a photo settles that their words never touch is left out: they never said it, and once
- * the photo ask is spent the gate takes it from the description and the quote says so.
+ * the customer's latest message; and the postcode when they gave a full one. With `unsaidLeft`,
+ * unanswered photo fields are left out: once the photo ask is spent the gate takes them from the
+ * description. Otherwise an unanswered photo field is recorded as not_known, never a guessed value.
  */
 export function briefFor(
   jobs: string[],
@@ -353,19 +365,18 @@ export function briefFor(
   const listed = listedJobs(GATE_TAXONOMY, category, jobType);
   for (const rule of requiredFields(GATE_TAXONOMY, brief)) {
     if (rule.key === 'job_type') continue;
-    const subject = rule.key.split('_')[0]!;
-    if (unsaidLeft && rule.evidence === 'photo' && !new RegExp(`\\b${subject}`, 'i').test(text)) continue;
     const owner = listed.find((j) => rule.key.endsWith(jobFieldKey('', j.job, j.occurrence)));
+    const base = owner
+      ? rule.key.slice(0, rule.key.length - jobFieldKey('', owner.job, owner.occurrence).length)
+      : rule.key;
+    const value =
+      valueFor(base, rule.values, text, owner?.job ?? jobs[0] ?? '', rule.evidence === 'photo') ??
+      (unsaidLeft ? null : 'not_known');
+    if (value === null) continue;
     if (owner) {
-      const base = rule.key.slice(0, rule.key.length - jobFieldKey('', owner.job, owner.occurrence).length);
       const kind = owner.category?.id ?? category;
-      fields.push(
-        fact(base, fitted(kind, base, valueFor(base, rule.values, text, owner.job)), owner.position),
-      );
-    } else
-      fields.push(
-        fact(rule.key, fitted(category, rule.key, valueFor(rule.key, rule.values, text, jobs[0] ?? ''))),
-      );
+      fields.push(fact(base, fitted(kind, base, value), owner.position));
+    } else fields.push(fact(rule.key, fitted(category, rule.key, value)));
   }
   return { category, fields };
 }
@@ -618,9 +629,15 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
           })),
         })),
       );
-      // A photo's fact they never said is not recorded, unless the quote is due now and no photo
-      // ask has run its course: then the ideal desk's quote would wait on nothing it could ask.
-      const { category, fields } = briefFor(jobs, words, latest.n, postcode, spent || !quoteDue(e));
+      // When the scripted scoping ends (postcode or quote), record unresolved photo details as
+      // unknown for the handyman. A spent photo ask instead lets the gate use the description.
+      const { category, fields } = briefFor(
+        jobs,
+        words,
+        latest.n,
+        postcode,
+        spent || !(quoteDue(e) || expects(e, 'asks_postcode')),
+      );
       tools.push({
         name: 'update_brief',
         input: { category, fields, settled_questions: settle },
@@ -683,6 +700,7 @@ const RE_COUNT_AFTER_PREPOSITION =
 
 /** The reply again for a refusal: the words it named said another way, or left out with the kind it refused. */
 export function withoutRefused(reply: string, refusal: string): string {
+  refusal = refusal.split(' Next step:')[0]!;
   const quoted = [...refusal.matchAll(/"([^"]{3,})"/g)].map((m) => m[1]!.trim());
   // A short word the guard names ("now") is matched as a word, never inside another ("know").
   const names = (s: string, q: string) =>

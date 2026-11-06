@@ -141,8 +141,11 @@ export function openQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
   isInvitation: (q: string, message: number) => boolean,
   afterPostcodeAnswered = false,
+  required: (q: OpenQuestion) => boolean = () => false,
 ): OpenQuestion[] {
-  return askedQuestionsOf(c, isInvitation).filter((q) => !letGo(q, c.thread, afterPostcodeAnswered));
+  return askedQuestionsOf(c, isInvitation, required).filter(
+    (q) => required(q) || !letGo(q, c.thread, afterPostcodeAnswered),
+  );
 }
 
 /** Questions awaiting settlement from a later reply, which may supply the answer (`letGo`). */
@@ -150,13 +153,17 @@ export function letGoQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
   isInvitation: (q: string, message: number) => boolean,
   afterPostcodeAnswered = false,
+  required: (q: OpenQuestion) => boolean = () => false,
 ): OpenQuestion[] {
-  return askedQuestionsOf(c, isInvitation).filter((q) => letGo(q, c.thread, afterPostcodeAnswered));
+  return askedQuestionsOf(c, isInvitation, required).filter(
+    (q) => !required(q) && letGo(q, c.thread, afterPostcodeAnswered),
+  );
 }
 
 function askedQuestionsOf(
   c: Pick<LeadCase, 'thread' | 'brief' | 'settledQuestions'>,
   isInvitation: (q: string, message: number) => boolean,
+  required: (q: OpenQuestion) => boolean,
 ): OpenQuestion[] {
   const settled = new Set(c.settledQuestions ?? []);
   const job = String(c.brief.fields.job_type?.value ?? '');
@@ -180,5 +187,5 @@ function askedQuestionsOf(
       });
   }
 
-  return open.filter((q) => !settled.has(q.id));
+  return open.filter((q) => required(q) || !settled.has(q.id));
 }

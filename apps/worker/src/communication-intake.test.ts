@@ -890,6 +890,26 @@ it('lifts the stop when the answer to its question is a clear yes, and the desk 
   expect(sentTo(stop.phone).slice(3)).toEqual([answer]);
 });
 
+// The sweep of 5 Nov 2026 (s011): the customer answered the stop's question with a long yes and a
+// second message. The yes was read against a closed list of consent words, so the stop stood and
+// they were never written to again.
+it('lifts the stop on a wordy yes that comes with a second message', async () => {
+  const stop = await says('Can you put my TV on the wall?');
+  await says('Stop', stop.phone);
+  await says('So sorry, that was sent by mistake!', stop.phone);
+  expect(sentTo(stop.phone).slice(1)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  await inbound(
+    'whatsapp',
+    'Yes, please, I would very much like to keep going with getting my TV on the wall. Sorry again for the confusion.',
+    stop.phone,
+  );
+  const answer = 'No problem at all, thanks for letting us know.';
+  await says('It is a 55 inch TV and the wall is brick.', stop.phone, clientFor('none', 1, answer));
+  expect(await liveStops(stop.partyId)).toEqual([]);
+  // Messages flow again: both are answered as normal.
+  expect(sentTo(stop.phone).slice(3)).toEqual([answer]);
+});
+
 it('keeps the stop when the answer is not a clear yes, and a later yes changes nothing', async () => {
   const stop = await says('STOP');
   await says('Sorry, my son sent that. Can you still quote for the gutters?', stop.phone);

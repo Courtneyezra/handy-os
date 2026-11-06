@@ -17,7 +17,10 @@
  * no longer holds the initial gate pass (never a reopen): it is taken from their description
  * (`fromDescription`), and the quote states it as an assumption the handyman checks on arrival (the local messaging bench, 25 Oct
  * 2026: a fence panel case asked once for a photo of the posts, none came, and the case sat
- * unquoted with post_condition the only field missing).
+ * unquoted with post_condition the only field missing). So is one the customer answered in words when
+ * we asked (`answered`), however unsure their answer: it is never asked again (the sweep of 5 Nov
+ * 2026, s013: "think its chipboard" did not meet door_type, the question was repeated and the case
+ * went to Ben with no quote).
  *
  * The question budget starts at five (the taxonomy's `questionBudget`), one more for each job on a
  * list scoped against its own kind of work (`questionBudgetOf`): while questions remain the
@@ -93,6 +96,11 @@ export interface GateBriefField {
   revision?: number | null;
   /** Its evidence is words alone, no photo or video. Absent when the caller does not know, which reads as shown. */
   wordsOnly?: boolean;
+  /**
+   * The customer gave it in words in answer to a question of ours, with the one photo or video ask no
+   * longer open. A photo field then stands as they described it, hedged or not.
+   */
+  answered?: boolean;
 }
 
 /**
@@ -156,8 +164,8 @@ export interface GateResult {
   /** True when the gate was judged on a reopen's fields only. */
   reopened: boolean;
   /**
-   * The photo fields taken from the customer's description because no photo came after the one
-   * ask, in the taxonomy's order. Absent when there are none.
+   * The photo fields taken from the customer's description, because no photo came after the one ask
+   * or because they answered in words when asked, in the taxonomy's order. Absent when there are none.
    */
   fromDescription?: GateMissingField[];
 }
@@ -457,7 +465,11 @@ export function gate(rules: GateRules, brief: GateBriefInput): GateResult {
       };
     });
   // A reopen asks for fresh evidence on its fields, so only a first pass takes a photo field as described.
-  const described = brief.photoAskSpent && !reopen ? missing.filter((f) => f.evidence === 'photo') : [];
+  const described = reopen
+    ? []
+    : missing.filter(
+        (f) => f.evidence === 'photo' && (brief.photoAskSpent || brief.fields[f.key]?.answered === true),
+      );
   const open = missing.filter((f) => !described.includes(f));
   const judged = { ...base, missing: open, ...(described.length ? { fromDescription: described } : {}) };
   if (!open.length) return { ...judged, verdict: 'pass', reason: 'fields_met', next: 'quote' };

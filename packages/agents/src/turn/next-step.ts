@@ -12,7 +12,10 @@
  * The order: the call when it is due (rulings 258, 266, 270), then the one video ask (rulings 265,
  * 282), then a question still open, then what the gate still needs, then the hidden price detail
  * (ruling 268), then the postcode on its own (ruling 264), then ready (rulings 3, 268). A step that
- * would ask nothing more lets go what cannot be had and moves the case to ready. The postcode ask
+ * would ask nothing more lets go what cannot be had and moves the case to ready. The question budget
+ * never holds back the postcode, which ready needs: with the budget spent and no postcode yet, what is
+ * still open is let go unless ready requires it (`questionRequiredForReady`); an unanswered required
+ * question stays open for a reminder. Otherwise the postcode is the step. The postcode ask
  * invites whose place it is only while the case does not say; code decides that, not the lead.
  *
  * Null outside scoping, before the job has a category (finding out what it is stays the lead's), and
@@ -34,6 +37,7 @@ import {
   photoDue,
   postcodeInviteDue,
   questionAfterPostcode,
+  questionRequiredForReady,
   reopenUnaskable,
   scopingStillNeeded,
   unansweredQuestions,
@@ -46,11 +50,13 @@ export { callDue, photoDue } from '../tools/lead/tools';
 export type NextStep =
   | { kind: 'offer_call' }
   | { kind: 'ask_video' }
-  | { kind: 'settle'; question: OpenQuestion; then: NextStep }
+  /** `letGo`: the question budget is spent, so a question their message does not answer is let go, never reminded. */
+  | { kind: 'settle'; question: OpenQuestion; then: NextStep; letGo?: boolean }
   | { kind: 'ask_field'; field: Pick<GateMissingField, 'key' | 'label'> }
   | { kind: 'ask_hidden'; detail: HiddenDetail }
   /** `invite`: nothing on the case says whose place it is and it was never invited, so the ask leaves room to say it. */
-  | { kind: 'ask_postcode'; invite: boolean }
+  /** `letGo`: what the gate still needs with the question budget spent, recorded as not known before the ask. */
+  | { kind: 'ask_postcode'; invite: boolean; letGo?: string[] }
   | { kind: 'let_go_ready'; keys: string[] }
   | { kind: 'ready' };
 
@@ -77,7 +83,9 @@ export function nextStep(c: LeadCase, trigger: LeadTrigger, config: StateConfigE
   if (photoDue(c)) return { kind: 'ask_video' };
   const settled = afterQuestions(c, config);
   const open = unansweredQuestions(c)[0];
-  return open ? { kind: 'settle', question: open, then: settled } : settled;
+  if (!open) return settled;
+  const spent = c.questionsAsked >= caseQuestionBudget(c, config) && !questionRequiredForReady(c, open);
+  return { kind: 'settle', question: open, then: settled, ...(spent ? { letGo: true } : {}) };
 }
 
 /** The step once the open questions are settled: what the gate still needs, the hidden detail, the postcode, ready. */
@@ -87,10 +95,14 @@ function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
   const budgetSpent = c.questionsAsked >= caseQuestionBudget(c, config);
   if (needed.length) {
     if (afterPostcode?.answered) return { kind: 'let_go_ready', keys: needed.map((f) => f.key) };
-    if (budgetSpent)
-      return callStillOffered(c)
-        ? { kind: 'offer_call' }
-        : { kind: 'let_go_ready', keys: needed.map((f) => f.key) };
+    if (budgetSpent) {
+      if (callStillOffered(c)) return { kind: 'offer_call' };
+      // Ready needs the postcode, which the budget never holds back (the sweep of 5 Nov 2026, s015).
+      const keys = needed.map((f) => f.key);
+      return briefHasPostcode(c)
+        ? { kind: 'let_go_ready', keys }
+        : { kind: 'ask_postcode', invite: postcodeInviteDue(c), letGo: keys };
+    }
     // A field a photo settles is the one media ask, made once (photoDue); in words, ask the rest first.
     const field = needed.find((f) => f.evidence !== 'photo') ?? needed[0]!;
     return { kind: 'ask_field', field };
@@ -102,6 +114,11 @@ function afterQuestions(c: LeadCase, config: StateConfigEntry): NextStep {
   return { kind: 'ready' };
 }
 
+const postcodeAskWords = (invite: boolean): string =>
+  invite
+    ? `ask for the postcode on its own, in a sentence that leaves room to say whose place it is ("${POSTCODE_ASK_INVITING}"), with no other question beside it`
+    : `ask for the postcode plainly and on its own ("${POSTCODE_ASK}"), with no other question beside it and nothing about whose place it is: the case already says`;
+
 /** The step as the case names it to the lead: what to do, in one line. */
 export function nextStepWords(step: NextStep): string {
   switch (step.kind) {
@@ -110,15 +127,19 @@ export function nextStepWords(step: NextStep): string {
     case 'ask_video':
       return 'ask once for a short video with them talking us through it (a photo only for a label, a serial plate or a single measurement), as a light request, in a reply that asks nothing else';
     case 'settle':
-      return `if their latest message answers ${step.question.id} (${JSON.stringify(step.question.text)}), settle it with update_brief settled_questions, then ${nextStepWords(step.then)}; if it does not, remind them of it once ("Just checking, ...") and ask nothing else`;
+      return step.letGo
+        ? `the question budget is spent, so ${step.question.id} (${JSON.stringify(step.question.text)}) is not asked again: record what their messages say of it, or its detail as "${NOT_KNOWN}" at confidence 0.9 from the customer's latest message, settle it with update_brief settled_questions, then ${nextStepWords(step.then)}`
+        : `if their latest message answers ${step.question.id} (${JSON.stringify(step.question.text)}), settle it with update_brief settled_questions, then ${nextStepWords(step.then)}; if it does not, remind them of it once ("Just checking, ...") and ask nothing else`;
     case 'ask_field':
       return `ask about ${step.field.key} (${step.field.label}), one question, unless their latest message gives it; then ask about the next detail scoping still needs`;
     case 'ask_hidden':
       return `ask once about the hidden price detail ${hiddenDetailWords(step.detail)}, unless their latest message says it; it never holds the quote`;
     case 'ask_postcode':
-      return step.invite
-        ? `ask for the postcode on its own, in a sentence that leaves room to say whose place it is ("${POSTCODE_ASK_INVITING}"), with no other question beside it`
-        : `ask for the postcode plainly and on its own ("${POSTCODE_ASK}"), with no other question beside it and nothing about whose place it is: the case already says`;
+      return (
+        (step.letGo?.length
+          ? `the question budget is spent, so first record ${step.letGo.join(', ')} as "${NOT_KNOWN}" with update_brief at confidence 0.9 from the customer's latest message, for the handyman to check on arrival; then `
+          : '') + postcodeAskWords(step.invite)
+      );
     case 'let_go_ready':
       return `ask nothing more: record ${step.keys.join(', ')} as "${NOT_KNOWN}" with update_brief at confidence 0.9 from the customer's latest message, for the handyman to check on arrival, then move the case to ready with transition and tell them you'll get their price over`;
     case 'ready':
@@ -179,7 +200,14 @@ export function offStep(
   // A reminder of a question still open is never off the step: a reply that goes is better than
   // another refusal, and the lock is there to end refusal storms, not to choose between two good asks.
   const reminder = RE_REMINDER.test(text) && asks.length === 1 && !media && !postcode;
-  if ((step.kind === 'settle' || reminder) && asks.length <= 1 && !media && !postcode) return null;
+  if (
+    (step.kind === 'settle' || reminder) &&
+    !(step.kind === 'settle' && step.letGo) &&
+    asks.length <= 1 &&
+    !media &&
+    (!postcode || (step.kind === 'settle' && RE_POSTCODE_ASK.test(step.question.text)))
+  )
+    return null;
   switch (target.kind) {
     case 'ready':
     case 'let_go_ready':
