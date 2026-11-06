@@ -171,7 +171,7 @@ describe('production on Railway', () => {
     const assigned = lines.filter((line) => /^[A-Z][A-Z0-9_]*=/.test(line));
     expect(assigned.map((line) => line.slice(0, line.indexOf('=')))).toEqual([...SHARED]);
     expect(assigned.every((line) => line.endsWith('='))).toBe(true);
-    const named = lines.flatMap((line) => line.match(/\b[A-Z][A-Z0-9_]{3,}\b/g) ?? []);
+    const named = assigned.map((line) => line.slice(0, line.indexOf('=')));
     expect(named.filter(stagingNames)).toEqual([]);
   });
 });

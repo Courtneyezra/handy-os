@@ -36,6 +36,21 @@ function privateHttp(name, value) {
   return url;
 }
 
+function acceptsGzip(header) {
+  const encodings = new Map(
+    String(header ?? '')
+      .toLowerCase()
+      .split(',')
+      .map((entry) => {
+        const [name, ...parameters] = entry.trim().split(';');
+        const quality = parameters.map((value) => value.trim()).find((value) => value.startsWith('q='));
+        return [name, quality === undefined ? 1 : Number(quality.slice(2))];
+      }),
+  );
+  const quality = encodings.get('gzip') ?? encodings.get('*') ?? 0;
+  return quality > 0 && quality <= 1;
+}
+
 export function startWeb({
   port = Number(process.env.PORT ?? 8080),
   apiUrl = process.env.API_INTERNAL_URL ?? 'http://api.railway.internal:3000',
@@ -116,7 +131,7 @@ export function startWeb({
         file = root + '/index.html';
         entry = await load(file);
       }
-      const zipped = entry.gzipped && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
+      const zipped = entry.gzipped && acceptsGzip(req.headers['accept-encoding']);
       const body = zipped ? entry.gzipped : entry.data;
       // Vite names each file under /assets/ by its content, so it can be kept for ever. The page
       // itself is asked for again each time, so a new release is seen at once.

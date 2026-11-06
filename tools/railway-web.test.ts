@@ -151,6 +151,17 @@ it('compresses the app for a browser that accepts it, and names what may be kept
   expect(plain.headers['content-encoding']).toBeUndefined();
   expect(plain.body.toString()).toContain('console.log(');
 
+  for (const encoding of ['gzip;q=0, identity', '*;q=0', 'gzip;q=0, *;q=1']) {
+    const rejected = await wire('/assets/index-AbC123.js', { 'accept-encoding': encoding });
+    expect(rejected.headers['content-encoding'], encoding).toBeUndefined();
+    expect(rejected.body, encoding).toEqual(plain.body);
+  }
+  for (const encoding of ['*', '*;q=0.5', 'gzip;q=0.5, *;q=0', 'GZIP; q=1']) {
+    const accepted = await wire('/assets/index-AbC123.js', { 'accept-encoding': encoding });
+    expect(accepted.headers['content-encoding'], encoding).toBe('gzip');
+    expect(gunzipSync(accepted.body), encoding).toEqual(plain.body);
+  }
+
   // A font is compressed already.
   const font = await wire('/assets/poppins-AbC123.woff2', { 'accept-encoding': 'gzip' });
   expect(font.headers['content-type']).toBe('font/woff2');
