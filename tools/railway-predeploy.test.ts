@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import config from '../deploy/railway/api.json';
+import { RUN } from '../deploy/railway/services';
 
 /** Railway runs a Dockerfile service's command in exec form: words split on spaces, quotes respected, no shell. */
 function execWords(command: string): string[] {
@@ -45,7 +45,8 @@ beforeEach(async () => {
 afterEach(() => rm(bin, { recursive: true }));
 
 function runPreDeploy(env: Record<string, string> = {}) {
-  const commands = config.deploy.preDeployCommand;
+  // The one pre-deploy command, of the API, that production's and staging's Railway files share.
+  const commands = RUN.api.deploy.preDeployCommand ?? [];
   let status: number | null = 0;
   for (const command of commands) {
     const [file, ...args] = execWords(command);
@@ -58,6 +59,7 @@ function runPreDeploy(env: Record<string, string> = {}) {
 const ran = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean);
 
 it('runs the migration, then the bootstrap, without a shell to interpret it', async () => {
+  expect(RUN.api.deploy.preDeployCommand).toHaveLength(1);
   expect(runPreDeploy()).toBe(0);
   expect(await ran()).toEqual(['dist/migrate.js', 'dist/bootstrap.js']);
 });

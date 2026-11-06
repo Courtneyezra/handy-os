@@ -4,10 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { createRailwayContext, type ProjectDefinition, type ServiceNode } from 'railway/iac';
 import { PRODUCTION_ENV_KEYS, loadProductionConfig } from '@handy-os/contracts';
 import { DESK_PASS_LEASE_MS } from '@handy-os/worker';
-import stagingApi from '../deploy/railway/api.json';
-import stagingVroom from '../deploy/railway/vroom.json';
-import stagingWeb from '../deploy/railway/web.json';
-import stagingWorker from '../deploy/railway/worker.json';
 import program, {
   FIXED,
   OPTIONAL_SHARED,
@@ -16,6 +12,7 @@ import program, {
   SHARED,
   SITE_ADDRESS,
 } from '../deploy/railway/production/railway';
+import stagingProgram from '../deploy/railway/staging/railway';
 
 const root = join(import.meta.dirname, '..');
 
@@ -24,12 +21,24 @@ async function declared(environment = 'production'): Promise<ProjectDefinition> 
   return program(ctx, (name, definition) => ({ name, ...definition }));
 }
 
-async function services(): Promise<Record<string, ServiceNode>> {
+function byName(project: ProjectDefinition): Record<string, ServiceNode> {
   const found: Record<string, ServiceNode> = {};
-  for (const resource of ((await declared()).resources ?? []).flat()) {
+  for (const resource of (project.resources ?? []).flat()) {
     if (resource.type === 'service') found[resource.name] = resource;
   }
   return found;
+}
+
+const services = async () => byName(await declared());
+
+/** What staging's own file declares (tools/railway-staging.test.ts checks it against the files it replaced). */
+async function stagingServices(): Promise<Record<string, ServiceNode>> {
+  const ctx = createRailwayContext({
+    command: 'plan',
+    environment: 'staging',
+    projectName: 'invented-staging',
+  });
+  return byName(await stagingProgram(ctx, (name, definition) => ({ name, ...definition })));
 }
 
 /** A service's variables as plain text: a literal as its value, a shared variable as `shared:NAME`. */
@@ -59,26 +68,32 @@ describe('production on Railway', () => {
 
   it('builds and runs each service exactly as staging does', async () => {
     const all = await services();
-    const staging = { api: stagingApi, worker: stagingWorker, web: stagingWeb, vroom: stagingVroom };
+    const staging = await stagingServices();
+    expect(Object.keys(staging).sort()).toEqual(Object.keys(all).sort());
     for (const [name, config] of Object.entries(staging)) {
       const node = all[name]!;
-      expect(node.build, name).toEqual({
-        builder: config.build.builder,
-        dockerfilePath: config.build.dockerfilePath,
-      });
-      const deploy: { startCommand?: string; healthcheckPath: string; healthcheckTimeout: number } =
-        config.deploy;
-      expect(node.deploy?.startCommand, name).toBe(deploy.startCommand);
-      expect(node.deploy?.healthcheckPath, name).toBe(deploy.healthcheckPath);
-      expect(node.deploy?.healthcheckTimeout, name).toBe(deploy.healthcheckTimeout);
+      expect(config.build?.dockerfilePath, name).toBeTruthy();
+      expect(node.build, name).toEqual(config.build);
+      expect(node.deploy?.startCommand, name).toBe(config.deploy?.startCommand);
+      expect(node.deploy?.healthcheckPath, name).toBe(config.deploy?.healthcheckPath);
+      expect(node.deploy?.healthcheckTimeout, name).toBe(config.deploy?.healthcheckTimeout);
     }
+    expect(all.api?.deploy?.startCommand).toBe('node --import ./dist/telemetry.js dist/api.js');
+    expect(all.worker?.deploy?.startCommand).toBe('node --import ./dist/telemetry.js dist/worker.js');
+    expect(all.web?.deploy?.startCommand).toBe('node deploy/railway/web.mjs');
+    expect(all.vroom?.deploy?.startCommand).toBeUndefined();
     for (const name of ['api', 'worker', 'web']) expect(all[name]?.deploy?.healthcheckPath).toBe('/ready');
   });
 
   it('migrates and bootstraps before the API alone, and never seeds', async () => {
     const all = await services();
     // The same command tools/railway-predeploy.test.ts runs: migrate, then bootstrap, in a shell.
-    expect(all.api?.deploy?.preDeployCommand).toEqual(stagingApi.deploy.preDeployCommand);
+    expect(all.api?.deploy?.preDeployCommand).toEqual([
+      "/bin/sh -c 'node dist/migrate.js && node dist/bootstrap.js'",
+    ]);
+    expect(all.api?.deploy?.preDeployCommand).toEqual(
+      (await stagingServices()).api?.deploy?.preDeployCommand,
+    );
     expect(all.api?.deploy?.preDeployCommand?.join(' ')).not.toContain('seed');
     for (const name of ['worker', 'web', 'vroom']) {
       expect(all[name]?.deploy?.preDeployCommand, name).toBeUndefined();

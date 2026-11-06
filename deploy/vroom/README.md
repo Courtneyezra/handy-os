@@ -1,7 +1,8 @@
 # The routing sidecar
 
 VROOM v1.15 behind `vroom-express`, built from source by `deploy/vroom/Dockerfile` with the settings
-in `config.yml`. Its Railway service config is `deploy/railway/vroom.json`. TECHNICAL-DECISIONS.md
+in `config.yml`. Its Railway service is declared in `deploy/railway/services.ts` and each
+environment's `railway.ts`. TECHNICAL-DECISIONS.md
 decision 15 chose VROOM, and decision 19 makes it a private service.
 
 - **Private network only.** The service has no public domain. The worker reaches it at

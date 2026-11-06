@@ -124,10 +124,10 @@ WP0 and WP10 run in parallel first. WP1 to WP4 are sequential. WP8 and WP11 star
 **Build.**
 - Quote agent as a single structured-generation step with tools `rate_card`, `materials_catalogue`, `similar_past_quotes`, `prior_attempt`, `suggest_slots`; output: lines with time, materials, per-line confidence, `open_questions` with impact, plain-English explanation, Flex date options. Never invents a catalogue item; returns an open question instead.
 - Quote model changes: per-line status (`proposed`, `approved_by_handyman`, `accepted`, `declined`), versioning with a diff, `approved_by` required before send; prices written only through the existing price writer from the handyman's profile rates.
-- VROOM sidecar on Railway (new service config `deploy/railway/vroom.json`; own Dockerfile from v1.15 with `vroom-express`, private network); `suggest_slots(handyman, address, tier)` returns candidate days with a route reason; travel matrix from OSRM or Google Route Matrix.
+- VROOM sidecar on Railway (service config first `deploy/railway/vroom.json`, now `deploy/railway/services.ts`; own Dockerfile from v1.15 with `vroom-express`, private network); `suggest_slots(handyman, address, tier)` returns candidate days with a route reason; travel matrix from OSRM or Google Route Matrix.
 - Flex tiers and discount rules as config (Pick a Day, Flex, Relax; open question for values); discount applied deterministically by the price writer, never by the model.
 
-**Where.** `packages/agents/src/quoting-specialist.ts` (split), `packages/quoting`, `packages/scheduling`, `packages/orchestration/src/day.ts`, `deploy/railway/vroom.json` (new).
+**Where.** `packages/agents/src/quoting-specialist.ts` (split), `packages/quoting`, `packages/scheduling`, `packages/orchestration/src/day.ts`, `deploy/railway/services.ts`.
 
 **Depends on.** WP4, WP10 (quote fixtures).
 
