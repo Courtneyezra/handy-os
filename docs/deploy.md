@@ -341,9 +341,9 @@ Retention activation is optional and needs a separate decision because it delete
 
 2. **Retention (optional; separate decision required).** The notice prints a period only while the sweep that applies it is on;
    until then it says records are not removed after a set period. If activation is separately agreed,
-   set each period the business has agreed, then switch the sweep on. The defaults are 90 days for call recordings, 365 for
-   transcripts and 730 for customer photos and videos and for conversations; a period left unset
-   keeps its default.
+   set each period the business has agreed, then switch the sweep on. A period left unset keeps its
+   default; see the [compliance configuration](../packages/compliance/README.md#configuration).
+   The commands below illustrate explicitly setting the agreed periods before activation.
 
    ```bash
    ... setting-set --business "$HANDY_BUSINESS_ID" --key compliance.retention.call_recording_days --value 90 --confirm
@@ -359,9 +359,10 @@ Retention activation is optional and needs a separate decision because it delete
    provider keeps its copy for the period set on the account, so set the recording retention on the
    Twilio account to the period the business has agreed.
 4. **The processors.** The notice lists every processor the
-   [register](compliance/processors.md) records as in use, with the purpose, data and location
-   written there. Where an account differs from the register (another provider, another region),
-   change the register's data in `packages/compliance/src/processors.ts` and deploy that first.
+   [processor data](../packages/compliance/src/processors.ts) records as in use, with its purpose,
+   data categories and location. Where an account differs (another provider, another region),
+   change that data and deploy it first. The [register](compliance/processors.md) records the
+   agreements still to confirm.
 5. **Check it.** Signed out, open `https://SITE_ADDRESS/privacy`: the contact is the one set, and the notice describes the sweep’s off state or, if enabled, its
    configured periods, and the link at the foot of a quote page and beside Send on the enquiry form opens it.
 
