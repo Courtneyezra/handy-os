@@ -91,7 +91,7 @@ describe('production on Railway', () => {
     expect(all.api?.deploy?.preDeployCommand).toEqual([
       "/bin/sh -c 'node dist/migrate.js && node dist/bootstrap.js'",
     ]);
-    expect(all.api?.deploy?.preDeployCommand).toEqual(
+    expect(all.api?.deploy?.preDeployCommand).not.toEqual(
       (await stagingServices()).api?.deploy?.preDeployCommand,
     );
     expect(all.api?.deploy?.preDeployCommand?.join(' ')).not.toContain('seed');

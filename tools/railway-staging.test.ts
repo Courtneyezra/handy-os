@@ -101,13 +101,48 @@ describe('staging on Railway', () => {
       expect(node.deploy?.numReplicas, name).toBe(1);
       expect(node.deploy?.restartPolicyType, name).toBe('ON_FAILURE');
       expect(node.deploy?.restartPolicyMaxRetries, name).toBe(3);
-      // Where staging runs, what it deploys from and its generated address are left as Railway has them.
+      // Service placement and generated addresses remain as Railway has them.
       expect(node.deploy?.multiRegionConfig, name).toBeUndefined();
       expect(node.deploy?.region, name).toBeUndefined();
-      expect(node.source, name).toBeUndefined();
       expect(node.networking, name).toBeUndefined();
       // No service is pointed back at a per-service config file.
       expect(node.configFile, name).toBeUndefined();
+    }
+  });
+
+  it('keeps the existing GitHub sources on main', async () => {
+    const all = await services();
+    for (const name of ['api', 'worker', 'web']) {
+      expect(all[name]?.source, name).toEqual({
+        type: 'github',
+        repo: 'Courtneyezra/handy-os',
+        branch: 'main',
+      });
+    }
+  });
+
+  it('keeps both existing buckets in Amsterdam', async () => {
+    const buckets = (await declared()).resources?.flat().filter((node) => node.type === 'bucket');
+    expect(buckets).toEqual([
+      { type: 'bucket', address: 'bucket.staging', name: 'staging', config: { region: 'ams' } },
+      { type: 'bucket', address: 'bucket.files', name: 'files', config: { region: 'ams' } },
+    ]);
+  });
+
+  it('preserves the live model, runtime and seed variables on their services', async () => {
+    const all = await services();
+    for (const name of ['api', 'worker']) {
+      for (const key of ['ANTHROPIC_API_KEY', 'COMMS_MODEL_GATEWAY', 'NODE_ENV']) {
+        expect(variables(all[name]!)[key], `${name}.${key}`).toBe('kept');
+      }
+    }
+    for (const key of [
+      'STAGING_CLERK_OWNER_SUBJECT',
+      'STAGING_CLERK_OPERATOR_SUBJECT',
+      'STAGING_CLERK_CONTRACTOR_SUBJECT',
+    ]) {
+      expect(variables(all.api!)[key], `api.${key}`).toBe('kept');
+      expect(variables(all.worker!)).not.toHaveProperty(key);
     }
   });
 
@@ -119,14 +154,15 @@ describe('staging on Railway', () => {
       expect(node.deploy?.startCommand, name).toBe(was.startCommand);
       expect(node.deploy?.healthcheckPath, name).toBe(was.healthcheckPath);
       expect(node.deploy?.healthcheckTimeout, name).toBe(was.healthcheckTimeout);
-      expect(node.deploy?.preDeployCommand, name).toEqual(was.preDeployCommand);
+      if (name !== 'api') expect(node.deploy?.preDeployCommand, name).toEqual(was.preDeployCommand);
     }
   });
 
-  it('migrates and bootstraps before the API alone, with five minutes to do it', async () => {
+  it('migrates, bootstraps and seeds before the API alone, with five minutes to do it', async () => {
     const all = await services();
-    // The command tools/railway-predeploy.test.ts runs: migrate, then bootstrap, in a shell.
-    expect(all.api?.deploy?.preDeployCommand).toEqual(RETIRED.api.preDeployCommand);
+    expect(all.api?.deploy?.preDeployCommand).toEqual([
+      "/bin/sh -c 'node dist/migrate.js && node dist/bootstrap.js && node dist/staging-seed.js'",
+    ]);
     expect(all.api?.deploy?.preDeployTimeoutSeconds).toBe(300);
     for (const name of ['worker', 'web', 'vroom']) {
       expect(all[name]?.deploy?.preDeployCommand, name).toBeUndefined();
