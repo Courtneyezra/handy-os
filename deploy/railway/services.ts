@@ -21,14 +21,15 @@ export const privateUrl = (name: ServiceName, port: number) => `http://${name}.r
 
 const image: BuildConfig = { builder: 'DOCKERFILE', dockerfilePath: 'deploy/Dockerfile' };
 
-/** How each service is built, and the part of its deploy that is the same wherever it runs. */
+/** Shared service defaults; environment configs may override them. */
 export const RUN: Record<ServiceName, { build: BuildConfig; deploy: DeployConfig }> = {
   api: {
     build: image,
     deploy: {
       startCommand: 'node --import ./dist/telemetry.js dist/api.js',
       // Railway runs this without a shell, so the `&&` needs one. Migrations, then the business and
-      // its senders, once per API deploy; a failure stops the deploy. Never the staging seed.
+      // its senders, once per API deploy; a failure stops the deploy. Staging overrides this command
+      // to append its seed; see docs/staging.md.
       preDeployCommand: ["/bin/sh -c 'node dist/migrate.js && node dist/bootstrap.js'"],
       healthcheckPath: '/ready',
       healthcheckTimeout: 300,
