@@ -13,12 +13,17 @@
  * here only by reference. A variable or service Railway holds that this file does not name is
  * shown for removal by the next plan, so add it here first.
  *
- * Staging is a different Railway project with its own config (docs/staging.md). This file refuses
- * any environment but `production`, and names nothing of staging's.
+ * Staging is a different Railway project with its own file (`../staging/railway.ts`,
+ * docs/staging.md). This file refuses any environment but `production`, and names nothing of
+ * staging's. The two share only how a service is built, started and checked (`../services.ts`).
  *
- * Only `railway/iac` is imported: the Railway CLI evaluates this file on its own.
+ * The Railway CLI evaluates this file with Node alone: it imports `railway/iac` and that one
+ * sibling, by its full name.
  */
 import { defineRailway, project, service, type VariableValue } from 'railway/iac';
+import { PORTS, RUN, privateUrl } from '../services.ts';
+
+export { PORTS };
 
 export const PRODUCTION_ENVIRONMENT = 'production';
 
@@ -27,11 +32,6 @@ export const SITE_ADDRESS = 'my.handyservices.app';
 
 /** Amsterdam, the region the processor register names (docs/compliance/processors.md). */
 export const REGION = 'europe-west4-drams3a';
-
-/** Railway's private network: a name under it resolves only inside this project and environment. */
-const privateUrl = (name: string, port: number) => `http://${name}.railway.internal:${port}`;
-
-export const PORTS = { api: 3000, worker: 3001, web: 8080, vroom: 3000 } as const;
 
 /** What this file fixes on the API and the worker. Everything else they boot with is shared. */
 export const FIXED = {
@@ -78,8 +78,6 @@ export const SHARED = [
  */
 export const OPTIONAL_SHARED: readonly string[] = [];
 
-const image = { builder: 'DOCKERFILE', dockerfilePath: 'deploy/Dockerfile' } as const;
-
 /** One replica, in Amsterdam, restarted whenever it stops. */
 const placed = {
   restartPolicyType: 'ALWAYS',
@@ -102,16 +100,12 @@ export default defineRailway((ctx) => {
   };
 
   const api = service('api', {
-    build: image,
+    build: RUN.api.build,
     deploy: {
       ...placed,
-      startCommand: 'node --import ./dist/telemetry.js dist/api.js',
-      // Railway runs this without a shell, so the `&&` needs one. Migrations, then the business and
-      // its senders, once per API deploy; a failure stops the deploy. Never the staging seed.
-      preDeployCommand: ["/bin/sh -c 'node dist/migrate.js && node dist/bootstrap.js'"],
+      // Migrations, then the business and its senders, before the API alone (`../services.ts`).
+      ...RUN.api.deploy,
       preDeployTimeoutSeconds: 300,
-      healthcheckPath: '/ready',
-      healthcheckTimeout: 300,
       overlapSeconds: 0,
       // Time to finish the requests in hand, a webhook among them.
       drainingSeconds: 30,
@@ -120,12 +114,10 @@ export default defineRailway((ctx) => {
   });
 
   const worker = service('worker', {
-    build: image,
+    build: RUN.worker.build,
     deploy: {
       ...placed,
-      startCommand: 'node --import ./dist/telemetry.js dist/worker.js',
-      healthcheckPath: '/ready',
-      healthcheckTimeout: 300,
+      ...RUN.worker.deploy,
       overlapSeconds: 0,
       // The desk's lease on a turn (DESK_PASS_LEASE_MS): the worker finishes the turn and the job
       // batch it is on before it exits. Killed sooner, a customer's turn is cut off half way.
@@ -140,12 +132,10 @@ export default defineRailway((ctx) => {
 
   // The only public service. It is given no provider secret.
   const web = service('web', {
-    build: image,
+    build: RUN.web.build,
     deploy: {
       ...placed,
-      startCommand: 'node deploy/railway/web.mjs',
-      healthcheckPath: '/ready',
-      healthcheckTimeout: 300,
+      ...RUN.web.deploy,
       overlapSeconds: 0,
       drainingSeconds: 30,
     },
@@ -160,8 +150,8 @@ export default defineRailway((ctx) => {
 
   // The route planner (deploy/vroom). Private: no domain. Without it the worker estimates instead.
   const vroom = service('vroom', {
-    build: { builder: 'DOCKERFILE', dockerfilePath: 'deploy/vroom/Dockerfile' },
-    deploy: { ...placed, healthcheckPath: '/health', healthcheckTimeout: 120 },
+    build: RUN.vroom.build,
+    deploy: { ...placed, ...RUN.vroom.deploy },
     env: { PORT: String(PORTS.vroom) },
   });
 

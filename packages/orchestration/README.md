@@ -140,6 +140,6 @@ that suit the handyman's route, each with a plain-English route reason and no pr
 
 The journey `draft-quote-flex-dates-reach-handyman` (`packages/evals/v1`) plays the days reaching
 the handyman on a draft quote, with recorded vroom-express answers. The sidecar's build and Railway
-config are in `deploy/vroom` and `deploy/railway/vroom.json`.
+configuration are documented in [the routing sidecar guide](../../deploy/vroom/README.md).
 
 The offer pack removes street addresses regardless of casing from its title, scope summary, call summary, quote descriptions and material names, retaining the postcode area. Proved by `src/offer-pack.test.ts` and `domain/src/contact-details.test.ts` (PRD 16).
