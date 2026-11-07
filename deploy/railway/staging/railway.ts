@@ -25,7 +25,7 @@
  * The Railway CLI evaluates this file with Node alone: it imports `railway/iac` and that one
  * sibling, by its full name.
  */
-import { defineRailway, preserve, project, service, type VariableValue } from 'railway/iac';
+import { bucket, defineRailway, github, preserve, project, service, type VariableValue } from 'railway/iac';
 import { PORTS, RUN, privateUrl, type ServiceName } from '../services.ts';
 
 export const STAGING_ENVIRONMENT = 'staging';
@@ -78,12 +78,19 @@ export const STAGING_REQUIRED = [
 /**
  * Any other variable a service holds in Railway and must keep: the demo user ids for the seed
  * (`STAGING_CLERK_OWNER_SUBJECT` and the rest, on `api`), `STRIPE_PUBLISHABLE_KEY`, the telemetry
- * settings, `HANDY_VROOM_URL` on the worker. Empty until the plan names one: add the name here, for
+ * settings, `HANDY_VROOM_URL` on the worker. Add any further name here, for
  * the service that holds it, before applying a plan that would remove it (docs/staging.md).
  */
 export const KEPT_OPTIONAL: Record<ServiceName, readonly string[]> = {
-  api: [],
-  worker: [],
+  api: [
+    'ANTHROPIC_API_KEY',
+    'COMMS_MODEL_GATEWAY',
+    'NODE_ENV',
+    'STAGING_CLERK_CONTRACTOR_SUBJECT',
+    'STAGING_CLERK_OPERATOR_SUBJECT',
+    'STAGING_CLERK_OWNER_SUBJECT',
+  ],
+  worker: ['ANTHROPIC_API_KEY', 'COMMS_MODEL_GATEWAY', 'NODE_ENV'],
   web: [],
   vroom: [],
 };
@@ -106,17 +113,22 @@ export default defineRailway((ctx) => {
   };
 
   const api = service('api', {
+    source: github('Courtneyezra/handy-os', { branch: 'main' }),
     build: RUN.api.build,
     deploy: {
       ...placed,
-      // Migrations, then the business and its senders, before the API alone (`../services.ts`).
+      // Keep staging's live setup: migrations, business senders, then the repeatable demo seed.
       ...RUN.api.deploy,
+      preDeployCommand: [
+        "/bin/sh -c 'node dist/migrate.js && node dist/bootstrap.js && node dist/staging-seed.js'",
+      ],
       preDeployTimeoutSeconds: 300,
     },
     env: { ...kept(KEPT_OPTIONAL.api), ...boot, PORT: String(PORTS.api) },
   });
 
   const worker = service('worker', {
+    source: github('Courtneyezra/handy-os', { branch: 'main' }),
     build: RUN.worker.build,
     deploy: {
       ...placed,
@@ -132,6 +144,7 @@ export default defineRailway((ctx) => {
 
   // The only public service, on the domain Railway generated for it. It is given no provider secret.
   const web = service('web', {
+    source: github('Courtneyezra/handy-os', { branch: 'main' }),
     build: RUN.web.build,
     deploy: { ...placed, ...RUN.web.deploy },
     env: {
@@ -150,5 +163,14 @@ export default defineRailway((ctx) => {
   });
 
   // The project keeps whatever name it was created with.
-  return project(ctx.projectName ?? 'handy-os-staging', { resources: [api, worker, web, vroom] });
+  return project(ctx.projectName ?? 'handy-os-staging', {
+    resources: [
+      api,
+      worker,
+      web,
+      vroom,
+      bucket('staging', { region: 'ams' }),
+      bucket('files', { region: 'ams' }),
+    ],
+  });
 });
