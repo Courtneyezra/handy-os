@@ -1,8 +1,16 @@
 /** The Langfuse export (decision 21): configurable, refuses without keys, writes ids and verdicts only. */
 import { describe, expect, it } from 'vitest';
+import { langfuseEvalRuns } from './eval-history';
 import { loadFixtures } from './fixtures';
 import { labelTrial } from './label-trial';
-import { eventsFor, exportToLangfuse, langfuseConfig, runNameFor, type Fetch } from './langfuse-export';
+import {
+  eventsFor,
+  evalOtlp,
+  exportToLangfuse,
+  langfuseConfig,
+  runNameFor,
+  type Fetch,
+} from './langfuse-export';
 import { runSuite } from './suite';
 
 describe('langfuseConfig', () => {
@@ -53,7 +61,7 @@ describe('exportToLangfuse', () => {
     const calls: Array<{ url: string; auth: string; body: Record<string, unknown> }> = [];
     const fetchImpl: Fetch = async (url, init) => {
       calls.push({ url, auth: init.headers.Authorization!, body: JSON.parse(init.body!) });
-      return { ok: true, status: 200, text: async () => '{}' };
+      return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'server-id' }) };
     };
     const out = await exportToLangfuse(
       report,
@@ -72,7 +80,10 @@ describe('exportToLangfuse', () => {
     const paths = calls.map((c) => c.url.replace('https://cloud.langfuse.com', ''));
     expect(paths.filter((p) => p === '/api/public/dataset-items')).toHaveLength(2);
     expect(paths.filter((p) => p === '/api/public/ingestion')).toHaveLength(2);
-    expect(paths.filter((p) => p === '/api/public/dataset-run-items')).toHaveLength(4);
+    expect(paths.filter((p) => p === '/api/public/otel/v1/traces')).toHaveLength(2);
+    expect(paths).not.toContain('/api/public/dataset-run-items');
+    for (const call of calls.filter((c) => c.url.endsWith('/ingestion')))
+      expect((call.body.batch as Array<{ type: string }>).every((e) => e.type === 'score-create')).toBe(true);
     const text = JSON.stringify(calls.map((c) => c.body));
     expect(text).not.toContain(router[0]!.message.text);
   });
@@ -86,15 +97,22 @@ describe('exportToLangfuse', () => {
       mode: 'label',
     });
     const events = eventsFor(report, 'run-1', report.cases[0]!);
-    expect(events.map((e) => e.type)).toEqual([
-      'trace-create',
-      'score-create',
-      'score-create',
-      'score-create',
-    ]);
-    expect((events[0]!.body as { tags: string[] }).tags).toContain('invented');
-    expect((events[0]!.body as { metadata: unknown }).metadata).toMatchObject({ expectedCases: 1 });
-    expect((events[2]!.body as { name: string }).name).toBe('schemaValid');
+    expect(events.map((e) => e.type)).toEqual(['score-create', 'score-create', 'score-create']);
+    const spans = evalOtlp(report, 'run-1', report.cases[0]!, 'dataset-id', 'item-id').resourceSpans[0]!
+      .scopeSpans[0]!.spans;
+    const span = spans[0]!;
+    expect(span.traceId).toMatch(/^[a-f0-9]{32}$/);
+    expect(span.spanId).toMatch(/^[a-f0-9]{16}$/);
+    expect(events[0]!.body).toMatchObject({ traceId: span.traceId, observationId: span.spanId });
+    const attrs = Object.fromEntries(span.attributes.map((a) => [a.key, a.value]));
+    expect(attrs['langfuse.trace.tags']).toMatchObject({
+      arrayValue: { values: expect.arrayContaining([{ stringValue: 'invented' }]) },
+    });
+    expect(attrs['langfuse.observation.metadata.expectedCases']).toEqual({ intValue: '1' });
+    expect(attrs['langfuse.experiment.dataset.id']).toEqual({ stringValue: 'dataset-id' });
+    expect(attrs['langfuse.experiment.item.id']).toEqual({ stringValue: 'item-id' });
+    expect(attrs['langfuse.experiment.item.root_observation_id']).toEqual({ stringValue: span.spanId });
+    expect(events[1]!.body.name).toBe('schemaValid');
   });
 
   it('fails on a refused call without keeping the body', async () => {
@@ -114,4 +132,135 @@ describe('exportToLangfuse', () => {
       ),
     ).rejects.toThrow('Langfuse /api/public/v2/datasets answered 401; the body is not kept');
   });
+});
+
+it('reads exported OTLP trials back through v2 observations without retired calls', async () => {
+  const report = await runSuite({
+    suite: 'router',
+    fixtures: loadFixtures('router').fixtures.slice(0, 2),
+    agent: (f, c) => labelTrial('router', f, c.trial),
+    k: 2,
+    mode: 'label',
+  });
+  type Span = ReturnType<typeof evalOtlp>['resourceSpans'][number]['scopeSpans'][number]['spans'][number];
+  const spans: Span[] = [];
+  const scores: Array<{ traceId: string; observationId: string }> = [];
+  const config = { publicKey: 'pk', secretKey: 'sk', baseUrl: 'https://langfuse.example.invalid' };
+  const calls: string[] = [];
+  const transport: Fetch = async (url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    calls.push(`${init.method} ${pathname}`);
+    expect(init.headers.Authorization).toBe(`Basic ${Buffer.from('pk:sk').toString('base64')}`);
+    let body: unknown = {};
+    if (init.method === 'POST') {
+      const sent = JSON.parse(init.body!);
+      switch (pathname) {
+        case '/api/public/v2/datasets':
+          body = { id: 'dataset-from-server' };
+          break;
+        case '/api/public/dataset-items':
+          body = { id: sent.id };
+          break;
+        case '/api/public/otel/v1/traces':
+          expect(init.headers['x-langfuse-ingestion-version']).toBe('4');
+          spans.push(...sent.resourceSpans[0].scopeSpans[0].spans);
+          break;
+        case '/api/public/ingestion':
+          for (const event of sent.batch) {
+            expect(event.type).toBe('score-create');
+            scores.push(event.body);
+          }
+          break;
+        default:
+          throw new Error(`Unexpected endpoint ${pathname}`);
+      }
+    } else {
+      expect(pathname).toBe('/api/public/v2/observations');
+      expect(searchParams.get('fields')!.split(',')).toEqual(
+        expect.arrayContaining(['io', 'metadata', 'trace_context']),
+      );
+      const offset = Number(searchParams.get('cursor') ?? 0);
+      // Include an empty page with a continuation cursor; it must still be followed.
+      body =
+        offset === 0
+          ? { data: [], meta: { cursor: '1' } }
+          : {
+              data: spans.map((span) => {
+                const attributes = Object.fromEntries(span.attributes.map((a) => [a.key, a.value]));
+                const value = (key: string) => (attributes[key] as { stringValue: string }).stringValue;
+                expect(value('langfuse.experiment.dataset.id')).toBe('dataset-from-server');
+                expect(value('langfuse.experiment.item.root_observation_id')).toBe(span.spanId);
+                return {
+                  id: span.spanId,
+                  traceId: span.traceId,
+                  parentObservationId: null,
+                  startTime: new Date(Number(BigInt(span.startTimeUnixNano) / 1_000_000n)).toISOString(),
+                  tags: (
+                    attributes['langfuse.trace.tags'] as {
+                      arrayValue: { values: Array<{ stringValue: string }> };
+                    }
+                  ).arrayValue.values.map((v) => v.stringValue),
+                  metadata: Object.fromEntries(
+                    span.attributes
+                      .filter((a) => a.key.startsWith('langfuse.observation.metadata.'))
+                      .map((a) => [
+                        a.key.slice('langfuse.observation.metadata.'.length),
+                        (a.value as { stringValue?: string; intValue?: string }).stringValue ??
+                          (a.value as { intValue?: string }).intValue,
+                      ]),
+                  ),
+                  output: value('langfuse.observation.output'),
+                };
+              }),
+              meta: {},
+            };
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  };
+  const result = await exportToLangfuse(report, config, transport);
+  expect(spans).toHaveLength(result.traces);
+  expect(scores).toHaveLength(result.scores);
+  for (const score of scores)
+    expect(spans.some((span) => span.traceId === score.traceId && span.spanId === score.observationId)).toBe(
+      true,
+    );
+  const [history] = await langfuseEvalRuns(config, transport).history(['router']);
+  expect(history!.latestLabelRun).toMatchObject({
+    runName: result.runName,
+    k: 2,
+    complete: true,
+    synthetic: { cases: 2, passed: report.cases.filter((c) => c.trials.every((t) => t.pass)).length },
+  });
+  expect(calls.filter((call) => call.startsWith('GET'))).toEqual([
+    'GET /api/public/v2/observations',
+    'GET /api/public/v2/observations',
+  ]);
+});
+
+it.each([
+  ['/api/public/ingestion', { errors: [{ message: 'private detail' }] }, 'refused 1 events'],
+  [
+    '/api/public/otel/v1/traces',
+    { partialSuccess: { rejectedSpans: '1', errorMessage: 'private detail' } },
+    'refused 1 spans',
+  ],
+])('fails on partial rejection from %s without retaining its detail', async (endpoint, response, message) => {
+  const report = await runSuite({
+    suite: 'router',
+    fixtures: loadFixtures('router').fixtures.slice(0, 1),
+    agent: (f, c) => labelTrial('router', f, c.trial),
+    k: 1,
+    mode: 'live',
+  });
+  await expect(
+    exportToLangfuse(
+      report,
+      { publicKey: 'pk', secretKey: 'sk', baseUrl: 'https://langfuse.example.invalid' },
+      async (url) => ({
+        ok: true,
+        status: url.endsWith('/ingestion') ? 207 : 200,
+        text: async () => JSON.stringify(url.endsWith(endpoint) ? response : { id: 'server-id' }),
+      }),
+    ),
+  ).rejects.toThrow(`Langfuse ${endpoint} ${message}; the body is not kept`);
 });

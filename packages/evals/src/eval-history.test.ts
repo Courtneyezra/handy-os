@@ -16,7 +16,7 @@ import type { Fetch } from './langfuse-export';
 
 const recorded = JSON.parse(
   fs.readFileSync(new URL('../recorded-langfuse/traces.json', import.meta.url), 'utf8'),
-) as { responses: Record<string, Array<{ data: ExportedTrace[]; meta: { totalPages: number } }>> };
+) as { responses: Record<string, Array<{ data: unknown[]; meta: { cursor: string | null } }>> };
 
 const config = {
   publicKey: 'test-public-key',
@@ -29,11 +29,13 @@ function recordedFetch(calls: Array<{ url: string; method: string; auth: string 
   return async (url, init) => {
     calls.push({ url, method: init.method, auth: init.headers.Authorization });
     const query = new URL(url).searchParams;
-    const pages = recorded.responses[query.get('tags') ?? ''];
-    const page = pages?.[Number(query.get('page')) - 1];
+    expect(new URL(url).pathname).toBe('/api/public/v2/observations');
+    const filter = JSON.parse(query.get('filter')!);
+    const pages = recorded.responses[filter[0].value[0]];
+    const page = pages?.[Number(query.get('cursor') ?? 0)];
     const body = page ?? {
       data: [],
-      meta: { page: Number(query.get('page')), totalPages: pages?.length ?? 0 },
+      meta: {},
     };
     return { ok: true, status: 200, text: async () => JSON.stringify(body) };
   };
@@ -48,14 +50,12 @@ describe('the eval history', () => {
     const [router, gate, quote] = await source.history(['router', 'gate', 'quote']);
 
     expect(calls.every((c) => c.method === 'GET')).toBe(true);
-    expect(calls[0]!.url).toContain(
-      '/api/public/traces?tags=router&page=1&limit=100&fromTimestamp=2026-09-15',
-    );
+    const query = new URL(calls[0]!.url).searchParams;
+    expect(query.get('fields')).toBe('core,basic,io,metadata,trace_context');
+    expect(query.get('fromStartTime')).toBe('2026-09-15T00:00:00.000Z');
+    expect(query.get('toStartTime')).toBe('2026-10-15T00:00:00.000Z');
     expect(calls[0]!.auth).toBe(`Basic ${Buffer.from('test-public-key:test-secret-key').toString('base64')}`);
-    // The router's two pages are both read, and then it stops.
-    expect(
-      calls.filter((c) => c.url.includes('tags=router')).map((c) => new URL(c.url).searchParams.get('page')),
-    ).toEqual(['1', '2']);
+    expect(calls.slice(0, 2).map((c) => new URL(c.url).searchParams.get('cursor'))).toEqual([null, '1']);
 
     expect(router!.trend).toHaveLength(10);
     expect(router!.trend.map((r) => r.ranAt)).toEqual([...router!.trend.map((r) => r.ranAt)].sort());
@@ -134,14 +134,15 @@ describe('the eval history', () => {
         text: async () =>
           JSON.stringify({
             data: [
-              ...traces,
+              ...traces.map(asObservation),
               {
                 ...traces[0],
                 id: 'router-2026-10-13-live-k3-fixture-a-1',
-                timestamp: '2026-10-13T02:00:00.000Z',
+                traceId: 'router-2026-10-13-live-k3-fixture-a-1',
+                startTime: '2026-10-13T02:00:00.000Z',
               },
             ],
-            meta: { totalPages: 2 },
+            meta: { cursor: 'older-page' },
           }),
       }),
       { maxPages: 1 },
@@ -186,7 +187,7 @@ it('uses ten live runs as evidence even with newer label self-check exports', as
   const source = langfuseEvalRuns(config, async () => ({
     ok: true,
     status: 200,
-    text: async () => JSON.stringify({ data: traces, meta: { totalPages: 1 } }),
+    text: async () => JSON.stringify({ data: traces.map(asObservation), meta: {} }),
   }));
   const [suite] = await source.history(['router']);
   expect(suite!.lastRun).toMatchObject({ mode: 'live', ranAt: '2026-09-23T02:00:00.000Z' });
@@ -200,3 +201,8 @@ it('uses ten live runs as evidence even with newer label self-check exports', as
   );
   expect(labelOnly).toMatchObject({ lastRun: null, trend: [], latestLabelRun: { mode: 'label' } });
 });
+
+/** Historical trace-only records returned as synthetic root observations by v2. */
+function asObservation(trace: ExportedTrace) {
+  return { ...trace, traceId: trace.id, startTime: trace.timestamp, output: JSON.stringify(trace.output) };
+}
