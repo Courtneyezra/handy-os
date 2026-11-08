@@ -1327,3 +1327,16 @@ a.hs-notice-link:focus-visible {
 .hs-prose-item b {
   color: var(--slate-900);
 }
+
+/* Desk sections lead the content, with every destination reachable on a phone. */
+.hs-desk-tabs {
+  order: -1;
+  margin-top: 0;
+  overflow-x: auto;
+}
+.hs-desk-tabs .hs-tab {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding-inline: 12px;
+  white-space: nowrap;
+}

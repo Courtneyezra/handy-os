@@ -20,7 +20,7 @@ const TABS = [
 export function DeskTabs() {
   const [location] = useLocation();
   return (
-    <nav aria-label="Desk" className="hs-tabbar">
+    <nav aria-label="Desk" className="hs-tabbar hs-desk-tabs">
       <div className="hs-in">
         {TABS.map((tab) => (
           <Link

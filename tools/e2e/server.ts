@@ -1,4 +1,5 @@
 /** Loopback-only synthetic API host. Never deployed or used by the production entry. */
+import { seedLadderPromotion } from './ops-fixtures';
 import { mock } from 'node:test';
 import { seedOfferQuote, seedQuoteReviewFixtures } from './quote-review-fixtures';
 import { seedScopingCase } from './scoping-fixtures';
@@ -104,6 +105,12 @@ const scoping = {
 // the seeded handyman's approved payout.
 const erasable = await seedErasableCustomer(database.db, business);
 await seedWeeklyRun(database.db, business);
+const refundHandyman = await seedFixtureHandyman(database.db, business, 'Refund Example', now());
+const refundQuote = await seedQuoteFixture(database.db, business, {
+  handyman: refundHandyman,
+  title: 'Repair the synthetic cupboard',
+});
+await seedLadderPromotion(database.db, business);
 // One handyman's job from the offer to the paid balance, on a job the real matcher offers him.
 const journey = await seedHandymanJourney(database.db, business, now());
 const people = {
@@ -181,6 +188,13 @@ const app = createApp({
   notices: { providers, now },
   delivery: { providers, now, publicSiteOrigin: origin },
   payments,
+  channels: {
+    publicBaseUrl: origin,
+    webBaseUrl: origin,
+    secretsFor: () => null,
+    providersFor: () => providers,
+    now,
+  },
   photos,
   privacyNotice: { businessId: business.businessId },
   quotePage: {
@@ -203,6 +217,8 @@ const server = serve({
     if (url.pathname === '/__e2e/fixture')
       return Response.json({
         businessId: business.businessId,
+        refundQuote,
+        inboxJobId: business.jobId,
         availabilityQuote,
         quote,
         productionQuote,

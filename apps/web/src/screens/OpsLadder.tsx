@@ -95,7 +95,7 @@ export function OpsLadder() {
       <DeskTabs />
       <PageTitle
         title="Autonomy"
-        about="Recorded levels — enforced once the lead agent reads them. Promotion needs 90% unedited: catalogue quote auto-send uses its configured window (50 by default); other actions use 100."
+        about="Recorded levels govern the lead agent’s actions. Promotion needs 90% unedited: catalogue quote auto-send uses its configured window (50 by default); other actions use 100."
       />
       {canChange && ladder.data.skuAutoSend && <SkuAutoSendPolicy policy={ladder.data.skuAutoSend} />}
       {byAction.size ? (
