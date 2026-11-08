@@ -229,6 +229,107 @@ describe('the day packer over a Nottingham week', () => {
     }
   });
 
+  it.each([
+    { slot: 'am' as const, minutes: 240, start: '10:00' },
+    { slot: 'pm' as const, minutes: 240, start: '14:00' },
+    { slot: 'full_day' as const, minutes: 480, start: '10:00' },
+  ])('retains the promised late-window $slot start when narrowed', async ({ slot, minutes, start }) => {
+    const partyId = await addTestHandyman(t.db, seeded.first, {
+      skills: ['carpentry'],
+      base: point(PLACES.base),
+      now: new Date(NOW.getTime() - 86_400_000),
+    });
+    await inFirst((scope) =>
+      setTypedDay(
+        scope,
+        {
+          partyId,
+          day: '2026-11-12',
+          isAvailable: true,
+          startTime: '10:00',
+          endTime: '18:00',
+          by: FIXTURE,
+        },
+        NOW,
+      ),
+    );
+    const jobId = await leadJob(partyId, PLACES.city, minutes, { day: '2026-11-12', slot });
+    for (const narrowed of [false, true]) {
+      if (narrowed)
+        await inFirst((scope) =>
+          setTypedDay(
+            scope,
+            {
+              partyId,
+              day: '2026-11-12',
+              isAvailable: true,
+              startTime: '15:00',
+              endTime: '18:00',
+              by: FIXTURE,
+            },
+            new Date(NOW.getTime() + 1000),
+          ),
+        );
+      for (const hour of ['07', '11', '19']) {
+        const day = await inFirst((scope) =>
+          suggestedDay(scope, partyId, new Date(`2026-11-12T${hour}:00:00Z`), { provider }),
+        );
+        expect(day.stops).toEqual([
+          expect.objectContaining({
+            jobId,
+            durationMinutes: minutes,
+            startAt: `2026-11-12T${start}:00.000Z`,
+          }),
+        ]);
+      }
+    }
+  });
+
+  it('uses each booked day own start for a multi-day job', async () => {
+    const partyId = await addTestHandyman(t.db, seeded.first, {
+      skills: ['carpentry'],
+      base: point(PLACES.base),
+      now: new Date(NOW.getTime() - 86_400_000),
+    });
+    for (const [day, startTime, endTime] of [
+      ['2026-11-12', '08:00', '17:00'],
+      ['2026-11-13', '10:00', '18:00'],
+    ] as const) {
+      await inFirst((scope) =>
+        setTypedDay(
+          scope,
+          {
+            partyId,
+            day,
+            isAvailable: true,
+            startTime,
+            endTime,
+            by: FIXTURE,
+          },
+          NOW,
+        ),
+      );
+    }
+    const jobId = await leadJob(partyId, PLACES.city, 960, { day: '2026-11-12', slot: 'full_day' });
+    for (const [date, start] of [
+      ['2026-11-12', '08:00'],
+      ['2026-11-13', '10:00'],
+    ] as const) {
+      for (const hour of ['07', '11', '19']) {
+        const day = await inFirst((scope) =>
+          suggestedDay(scope, partyId, new Date(`${date}T${hour}:00:00Z`), { provider }),
+        );
+        expect(day.stops).toEqual([
+          expect.objectContaining({
+            jobId,
+            startAt: `${date}T${start}:00.000Z`,
+            durationMinutes: 480,
+          }),
+        ]);
+      }
+    }
+  });
+
   it('keeps both confirmed mornings after his working day narrows', async () => {
     const partyId = await addTestHandyman(t.db, seeded.first, {
       skills: ['carpentry'],
@@ -268,7 +369,6 @@ describe('the day packer over a Nottingham week', () => {
     expect(plan[2]).toMatchObject({ job: 'lenton', booking: null, startsUk: '13:00' });
     // The two booked mornings come first, in the order that drives least between them.
     expect(plan.slice(0, 2).map((stop) => stop.booking)).toEqual(['confirmed', 'confirmed']);
-    // Booked work still uses standard 09:00-13:00 / 14:00-18:00 halves rather than his own; known follow-up.
     for (const stop of plan.slice(1)) expect(stop.driveBefore).toBeLessThanOrEqual(25);
   });
 });

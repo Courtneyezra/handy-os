@@ -25,7 +25,6 @@ import {
   type DayShape,
   type DayStop,
   type DriveTable,
-  type WorkPeriod,
 } from '@handy-os/domain';
 import {
   capacityOverDays,
@@ -89,6 +88,8 @@ interface OpenJob extends JobFacts {
   bookedHalf: 'am' | 'pm' | 'day' | null;
   /** Held while the customer pays, confirmed once paid; null when it is not booked. */
   bookingStatus?: 'held' | 'confirmed' | null;
+  bookedStartMinute?: number;
+  bookedStartDay?: string;
 }
 
 interface PackedDay {
@@ -119,6 +120,7 @@ const toStop = (job: OpenJob): DayStop => ({
   payPence: job.payPence,
   kept: job.state === 'accepted' || job.bookedDays.length > 0,
   half: job.bookedHalf,
+  bookedStartMinute: job.bookedStartMinute,
 });
 
 const placesOf = (work: readonly OpenJob[]): TravelPlace[] =>
@@ -154,21 +156,15 @@ export const minuteOf = (time: string): number => {
 /**
  * The day as the resolver reads it: his hours as a morning and an afternoon (`dayHalves`), and
  * whether each is free.
- * Today starts no earlier than now.
+ * Keep the halves untrimmed for booked work; only unbooked work starts no earlier than now today.
  */
 export function shapeOf(day: DayCapacity, now: Date): DayShape {
   const clock = ukParts(now);
   const earliest = day.day === ukDay(now) ? clock.hour * 60 + clock.minute : 0;
   const halves = dayHalves(day.window);
-  const period = (half: HalfDay): WorkPeriod | null => {
-    const own = halves[half];
-    if (!own) return null;
-    const start = Math.max(earliest, own.start);
-    return start < own.end ? { start, end: own.end } : null;
-  };
   return {
-    am: period('am'),
-    pm: period('pm'),
+    ...halves,
+    earliestMinute: earliest,
     free: { am: day.freeMinutes.am > 0, pm: day.freeMinutes.pm > 0 },
   };
 }
@@ -202,6 +198,7 @@ function pack(
         ...(placed.get(day)?.jobs ?? []),
         {
           ...job,
+          bookedStartMinute: job.bookedStartDay === day ? job.bookedStartMinute : undefined,
           durationMinutes: Math.min(FULL_DAY_WORK_MINUTES, Math.ceil(job.durationMinutes / share)),
           payPence: Math.round(job.payPence / share),
         },
@@ -414,7 +411,13 @@ async function loadOpenWork(
       );
     for (const row of rows) recorded.set(row.jobId, row.netPence);
     const booked = await scope.tx
-      .select({ jobId: bookings.jobId, days: bookings.days, slot: bookings.slot, status: bookings.status })
+      .select({
+        jobId: bookings.jobId,
+        days: bookings.days,
+        slot: bookings.slot,
+        status: bookings.status,
+        startsAt: bookings.startsAt,
+      })
       .from(bookings)
       .where(
         and(
@@ -431,6 +434,11 @@ async function loadOpenWork(
     for (const row of booked) {
       const job = byJob.get(row.jobId);
       if (!job) continue;
+      if (row.startsAt) {
+        const clock = ukParts(row.startsAt);
+        job.bookedStartDay = ukDay(row.startsAt);
+        job.bookedStartMinute = clock.hour * 60 + clock.minute;
+      }
       job.bookedDays = row.days;
       job.bookedHalf = row.slot === 'full_day' ? 'day' : row.slot;
       job.bookingStatus = row.status === 'held' ? 'held' : 'confirmed';

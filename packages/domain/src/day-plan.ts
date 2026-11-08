@@ -36,6 +36,8 @@ export interface WorkPeriod {
  * none of it), and whether that half has minutes still free. Unbooked work is only placed inside it.
  */
 export interface DayShape {
+  /** Today's clock floor for unbooked work only; the working halves remain untrimmed. */
+  earliestMinute?: number;
   am: WorkPeriod | null;
   pm: WorkPeriod | null;
   free: Readonly<Record<'am' | 'pm', boolean>>;
@@ -112,6 +114,7 @@ export interface DayStop {
   kept: boolean;
   /** The part of the day a booking holds it to (`day` for both halves). Nothing else is put there. */
   half?: 'am' | 'pm' | 'day' | null;
+  bookedStartMinute?: number;
   withinHalf?: 'am' | 'pm';
 }
 
@@ -221,8 +224,9 @@ function placeWork(
 const HALVES = ['am', 'pm'] as const;
 
 /**
- * A booked stop sits in the whole slot it was booked in, whatever the window says now. Any other
- * stop sits only in a half that is open, has minutes free, and holds no booking.
+ * Booked work uses its recorded start when supplied, otherwise his untrimmed half start; only a
+ * missing half falls back to the standard start. Retain enough span to keep a booking whole after
+ * narrowing. Any other stop needs an open, free, unbooked half and observes the clock floor.
  */
 function placeInHalf(
   ready: number,
@@ -235,13 +239,23 @@ function placeInHalf(
     if (stop.withinHalf && stop.withinHalf !== name) return [];
     if (half !== null) {
       if (half !== 'day' && half !== name) return [];
-      return [FULL_WORKING_DAY[name]!];
+      const standard = FULL_WORKING_DAY[name]!;
+      const own = shape[name];
+      const start =
+        (half === name || (half === 'day' && name === 'am') ? stop.bookedStartMinute : undefined) ??
+        own?.start ??
+        standard.start;
+      return [{ start, end: Math.max(own?.end ?? standard.end, standard.end, start + 240) }];
     }
     const period = shape[name];
     if (!period || !shape.free[name] || booked.has(name) || booked.has('day')) return [];
     return [period];
   });
-  return placeWork(ready, stop.durationMinutes, periods);
+  return placeWork(
+    half === null ? Math.max(ready, shape.earliestMinute ?? 0) : ready,
+    stop.durationMinutes,
+    periods,
+  );
 }
 
 function place(

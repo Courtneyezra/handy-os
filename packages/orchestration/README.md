@@ -121,6 +121,12 @@ that suit the handyman's route, each with a plain-English route reason and no pr
 - **Only days the one resolver offers.** Capacity is read through `capacityOverDays`; a day it does
   not offer, or one without room for the job beside his work already on it, is never suggested.
   The day planner checks insertion against booked halves and packed work; short jobs are checked within AM then PM, while only longer jobs receive a full-day slot.
+  Booked work uses the handyman's untrimmed half start, independent of today's clock; unbooked
+  work starts no earlier than now. The booking's recorded start overrides the half start only on
+  its recorded date, preserving that promise after a diary change. Later booked days use their
+  own current halves; a missing half without a recorded start falls back to the standard half.
+  Booked spans retain room for the work even outside a narrowed window. Covered by
+  `src/day-packer.test.ts` and `packages/domain/src/day-plan.test.ts`.
   Proved in `src/suggest-slots.test.ts`.
 - **The routing sidecar orders them.** With `HANDY_VROOM_URL` set (`configuredVroom`), one VROOM
   problem covers the window: two routes a day, his day as it stands and his day with this job, and

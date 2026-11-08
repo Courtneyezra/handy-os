@@ -144,6 +144,58 @@ describe('which day, and who', () => {
 describe('a booked half of the day', () => {
   const near = drives({ 'booked>free': 10 });
 
+  it.each([
+    { half: 'am' as const, start: 8 * 60, end: 12 * 60 },
+    { half: 'pm' as const, start: 13 * 60, end: 17 * 60 },
+  ])('starts a booked $half when his own half starts, as the customer was told', ({ half, start, end }) => {
+    const plan = planDay([stop('booked', { half, kept: true, durationMinutes: 240 })], near, settings, {
+      am: { start: 8 * 60, end: 13 * 60 },
+      pm: { start: 13 * 60, end: 17 * 60 },
+      free: { am: false, pm: false },
+    });
+    expect(plan.withinDriveLimit).toBe(true);
+    expect(plan.omitted).toEqual([]);
+    expect(plan.stops).toEqual([
+      expect.objectContaining({ id: 'booked', startMinute: start, endMinute: end, durationMinutes: 240 }),
+    ]);
+  });
+
+  it.each([
+    { half: 'am' as const, start: 600, duration: 240, end: 840 },
+    { half: 'pm' as const, start: 840, duration: 240, end: 1080 },
+    { half: 'day' as const, start: 600, duration: 480, end: 1080 },
+  ])('keeps a late-window $half at its own start', ({ half, start, duration, end }) => {
+    const plan = planDay([stop('booked', { half, kept: true, durationMinutes: duration })], near, settings, {
+      am: { start: 600, end: 840 },
+      pm: { start: 840, end: 1080 },
+      free: { am: false, pm: false },
+    });
+    expect(plan.withinDriveLimit).toBe(true);
+    expect(plan.stops[0]).toMatchObject({ startMinute: start, endMinute: end });
+  });
+
+  it.each([
+    { half: 'am' as const, start: 600, duration: 240, end: 840 },
+    { half: 'pm' as const, start: 840, duration: 240, end: 1080 },
+    { half: 'day' as const, start: 600, duration: 480, end: 1080 },
+  ])('preserves the promised $half start after the day closes', ({ half, start, duration, end }) => {
+    const plan = planDay(
+      [
+        stop('booked', {
+          half,
+          kept: true,
+          durationMinutes: duration,
+          bookedStartMinute: start,
+        }),
+      ],
+      near,
+      settings,
+      { am: null, pm: null, free: { am: false, pm: false } },
+    );
+    expect(plan.withinDriveLimit).toBe(true);
+    expect(plan.stops[0]).toMatchObject({ startMinute: start, endMinute: end });
+  });
+
   it('starts an afternoon booking after lunch, and keeps other work in the morning', () => {
     const plan = planDay(
       [
@@ -225,13 +277,32 @@ describe('the hours he works', () => {
   });
 
   it('keeps a booking in the whole slot it was booked in, after the window narrows', () => {
-    const plan = planDay([stop('a', { half: 'am', kept: true, durationMinutes: 240 })], near, settings, {
-      am: { start: 10 * 60, end: 13 * 60 },
-      pm: { start: 14 * 60, end: 18 * 60 },
-      free: { am: false, pm: true },
-    });
+    const plan = planDay(
+      [stop('a', { half: 'am', kept: true, durationMinutes: 240, bookedStartMinute: 9 * 60 })],
+      near,
+      settings,
+      {
+        am: { start: 10 * 60, end: 13 * 60 },
+        pm: { start: 14 * 60, end: 18 * 60 },
+        free: { am: false, pm: true },
+      },
+    );
     expect(plan.withinDriveLimit).toBe(true);
     expect(spans(plan)).toEqual([{ id: 'a', startMinute: 9 * 60, endMinute: 13 * 60 }]);
+  });
+
+  it.each([
+    { earliestMinute: 7 * 60, start: 10 * 60 },
+    { earliestMinute: 11 * 60, start: 11 * 60 },
+    { earliestMinute: 19 * 60, start: null },
+  ])('clips unbooked work to $earliestMinute', ({ earliestMinute, start }) => {
+    const plan = planDay([stop('a', { durationMinutes: 60 })], near, settings, {
+      am: { start: 10 * 60, end: 14 * 60 },
+      pm: { start: 14 * 60, end: 18 * 60 },
+      free: { am: true, pm: true },
+      earliestMinute,
+    });
+    expect(plan.stops.map((placed) => placed.startMinute)).toEqual(start === null ? [] : [start]);
   });
 
   it('starts after lunch once the morning has closed', () => {
