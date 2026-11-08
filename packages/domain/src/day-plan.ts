@@ -112,6 +112,7 @@ export interface DayStop {
   kept: boolean;
   /** The part of the day a booking holds it to (`day` for both halves). Nothing else is put there. */
   half?: 'am' | 'pm' | 'day' | null;
+  bookedStartMinute?: number;
   withinHalf?: 'am' | 'pm';
 }
 
@@ -238,9 +239,11 @@ function placeInHalf(
       if (half !== 'day' && half !== name) return [];
       const standard = FULL_WORKING_DAY[name]!;
       const own = shape[name];
-      return [
-        own ? { start: Math.min(own.start, standard.start), end: Math.max(own.end, standard.end) } : standard,
-      ];
+      const start =
+        (half === name || (half === 'day' && name === 'am') ? stop.bookedStartMinute : undefined) ??
+        own?.start ??
+        standard.start;
+      return [{ start, end: Math.max(own?.end ?? standard.end, standard.end, start + 240) }];
     }
     const period = shape[name];
     if (!period || !shape.free[name] || booked.has(name) || booked.has('day')) return [];

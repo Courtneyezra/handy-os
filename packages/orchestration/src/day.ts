@@ -89,6 +89,7 @@ interface OpenJob extends JobFacts {
   bookedHalf: 'am' | 'pm' | 'day' | null;
   /** Held while the customer pays, confirmed once paid; null when it is not booked. */
   bookingStatus?: 'held' | 'confirmed' | null;
+  bookedStartMinute?: number;
 }
 
 interface PackedDay {
@@ -119,6 +120,7 @@ const toStop = (job: OpenJob): DayStop => ({
   payPence: job.payPence,
   kept: job.state === 'accepted' || job.bookedDays.length > 0,
   half: job.bookedHalf,
+  bookedStartMinute: job.bookedStartMinute,
 });
 
 const placesOf = (work: readonly OpenJob[]): TravelPlace[] =>
@@ -414,7 +416,13 @@ async function loadOpenWork(
       );
     for (const row of rows) recorded.set(row.jobId, row.netPence);
     const booked = await scope.tx
-      .select({ jobId: bookings.jobId, days: bookings.days, slot: bookings.slot, status: bookings.status })
+      .select({
+        jobId: bookings.jobId,
+        days: bookings.days,
+        slot: bookings.slot,
+        status: bookings.status,
+        startsAt: bookings.startsAt,
+      })
       .from(bookings)
       .where(
         and(
@@ -431,6 +439,10 @@ async function loadOpenWork(
     for (const row of booked) {
       const job = byJob.get(row.jobId);
       if (!job) continue;
+      if (row.startsAt) {
+        const clock = ukParts(row.startsAt);
+        job.bookedStartMinute = clock.hour * 60 + clock.minute;
+      }
       job.bookedDays = row.days;
       job.bookedHalf = row.slot === 'full_day' ? 'day' : row.slot;
       job.bookingStatus = row.status === 'held' ? 'held' : 'confirmed';
