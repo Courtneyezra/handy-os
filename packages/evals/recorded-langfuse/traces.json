@@ -1,15 +1,14 @@
 {
   "recorded_from": "invented",
   "recorded_on": "2026-10-19",
-  "note": "Invented GET /api/public/traces pages in the shape the nightly export writes (langfuse-export.ts eventsFor): ids, verdicts and counts only. The source tags exercise the reported and synthetic split; no fixture here came from a real conversation.",
+  "note": "Invented GET /api/public/v2/observations pages for nightly eval history, including historical trace-only rows: ids, verdicts and counts only. No fixture came from a real conversation.",
   "responses": {
     "router": [
       {
         "data": [
           {
-            "id": "router-2026-10-14-live-k3-router-reviewed-003-3",
+            "id": "t-router-2026-10-14-live-k3-router-reviewed-003-3",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -19,14 +18,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-14-live-k3-router-reviewed-003-3",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-14-live-k3-router-reviewed-003-2",
+            "id": "t-router-2026-10-14-live-k3-router-reviewed-003-2",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -36,14 +35,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-14-live-k3-router-reviewed-003-2",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-14-live-k3-router-reviewed-003-1",
+            "id": "t-router-2026-10-14-live-k3-router-reviewed-003-1",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -53,14 +52,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": false
-            }
+            "output": "{\"pass\":false}",
+            "traceId": "router-2026-10-14-live-k3-router-reviewed-003-1",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-14-live-k3-router-new-enquiry-002-3",
+            "id": "t-router-2026-10-14-live-k3-router-new-enquiry-002-3",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -70,14 +69,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-14-live-k3-router-new-enquiry-002-3",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-14-live-k3-router-new-enquiry-002-2",
+            "id": "t-router-2026-10-14-live-k3-router-new-enquiry-002-2",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -87,14 +86,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-14-live-k3-router-new-enquiry-002-2",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-14-live-k3-router-new-enquiry-002-1",
+            "id": "t-router-2026-10-14-live-k3-router-new-enquiry-002-1",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -104,14 +103,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-14-live-k3-router-new-enquiry-002-1",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-14-live-k3-router-complaint-001-3",
+            "id": "t-router-2026-10-14-live-k3-router-complaint-001-3",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -121,14 +120,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-14-live-k3-router-complaint-001-3",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-14-live-k3-router-complaint-001-2",
+            "id": "t-router-2026-10-14-live-k3-router-complaint-001-2",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -138,14 +137,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-14-live-k3-router-complaint-001-2",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-14-live-k3-router-complaint-001-1",
+            "id": "t-router-2026-10-14-live-k3-router-complaint-001-1",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -155,14 +154,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-14-live-k3-router-complaint-001-1",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-13-live-k3-router-reviewed-003-3",
+            "id": "t-router-2026-10-13-live-k3-router-reviewed-003-3",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -172,14 +171,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-13-live-k3-router-reviewed-003-3",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-13-live-k3-router-reviewed-003-2",
+            "id": "t-router-2026-10-13-live-k3-router-reviewed-003-2",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -189,14 +188,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-13-live-k3-router-reviewed-003-2",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-13-live-k3-router-reviewed-003-1",
+            "id": "t-router-2026-10-13-live-k3-router-reviewed-003-1",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -206,14 +205,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-13-live-k3-router-reviewed-003-1",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-13-live-k3-router-new-enquiry-002-3",
+            "id": "t-router-2026-10-13-live-k3-router-new-enquiry-002-3",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -223,14 +222,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-13-live-k3-router-new-enquiry-002-3",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-13-live-k3-router-new-enquiry-002-2",
+            "id": "t-router-2026-10-13-live-k3-router-new-enquiry-002-2",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -240,14 +239,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-13-live-k3-router-new-enquiry-002-2",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-13-live-k3-router-new-enquiry-002-1",
+            "id": "t-router-2026-10-13-live-k3-router-new-enquiry-002-1",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -257,14 +256,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-13-live-k3-router-new-enquiry-002-1",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-13-live-k3-router-complaint-001-3",
+            "id": "t-router-2026-10-13-live-k3-router-complaint-001-3",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -274,14 +273,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-13-live-k3-router-complaint-001-3",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-13-live-k3-router-complaint-001-2",
+            "id": "t-router-2026-10-13-live-k3-router-complaint-001-2",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -291,14 +290,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-13-live-k3-router-complaint-001-2",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-13-live-k3-router-complaint-001-1",
+            "id": "t-router-2026-10-13-live-k3-router-complaint-001-1",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -308,14 +307,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-13-live-k3-router-complaint-001-1",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-12-live-k3-router-reviewed-003-3",
+            "id": "t-router-2026-10-12-live-k3-router-reviewed-003-3",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -325,14 +324,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-12-live-k3-router-reviewed-003-3",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-12-live-k3-router-reviewed-003-2",
+            "id": "t-router-2026-10-12-live-k3-router-reviewed-003-2",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -342,14 +341,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-12-live-k3-router-reviewed-003-2",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-12-live-k3-router-reviewed-003-1",
+            "id": "t-router-2026-10-12-live-k3-router-reviewed-003-1",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -359,14 +358,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-12-live-k3-router-reviewed-003-1",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-12-live-k3-router-new-enquiry-002-3",
+            "id": "t-router-2026-10-12-live-k3-router-new-enquiry-002-3",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -376,14 +375,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-12-live-k3-router-new-enquiry-002-3",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-12-live-k3-router-new-enquiry-002-2",
+            "id": "t-router-2026-10-12-live-k3-router-new-enquiry-002-2",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -393,14 +392,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": false
-            }
+            "output": "{\"pass\":false}",
+            "traceId": "router-2026-10-12-live-k3-router-new-enquiry-002-2",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-12-live-k3-router-new-enquiry-002-1",
+            "id": "t-router-2026-10-12-live-k3-router-new-enquiry-002-1",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -410,14 +409,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-12-live-k3-router-new-enquiry-002-1",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-12-live-k3-router-complaint-001-3",
+            "id": "t-router-2026-10-12-live-k3-router-complaint-001-3",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -427,14 +426,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-12-live-k3-router-complaint-001-3",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-12-live-k3-router-complaint-001-2",
+            "id": "t-router-2026-10-12-live-k3-router-complaint-001-2",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -444,14 +443,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-12-live-k3-router-complaint-001-2",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-12-live-k3-router-complaint-001-1",
+            "id": "t-router-2026-10-12-live-k3-router-complaint-001-1",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -461,14 +460,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-12-live-k3-router-complaint-001-1",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-11-live-k3-router-reviewed-003-3",
+            "id": "t-router-2026-10-11-live-k3-router-reviewed-003-3",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -478,14 +477,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-11-live-k3-router-reviewed-003-3",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-11-live-k3-router-reviewed-003-2",
+            "id": "t-router-2026-10-11-live-k3-router-reviewed-003-2",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -495,14 +494,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-11-live-k3-router-reviewed-003-2",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-11-live-k3-router-reviewed-003-1",
+            "id": "t-router-2026-10-11-live-k3-router-reviewed-003-1",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -512,14 +511,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-11-live-k3-router-reviewed-003-1",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-11-live-k3-router-new-enquiry-002-3",
+            "id": "t-router-2026-10-11-live-k3-router-new-enquiry-002-3",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -529,14 +528,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-11-live-k3-router-new-enquiry-002-3",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-11-live-k3-router-new-enquiry-002-2",
+            "id": "t-router-2026-10-11-live-k3-router-new-enquiry-002-2",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -546,14 +545,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-11-live-k3-router-new-enquiry-002-2",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-11-live-k3-router-new-enquiry-002-1",
+            "id": "t-router-2026-10-11-live-k3-router-new-enquiry-002-1",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -563,14 +562,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-11-live-k3-router-new-enquiry-002-1",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-11-live-k3-router-complaint-001-3",
+            "id": "t-router-2026-10-11-live-k3-router-complaint-001-3",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -580,14 +579,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-11-live-k3-router-complaint-001-3",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-11-live-k3-router-complaint-001-2",
+            "id": "t-router-2026-10-11-live-k3-router-complaint-001-2",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -597,14 +596,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-11-live-k3-router-complaint-001-2",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-11-live-k3-router-complaint-001-1",
+            "id": "t-router-2026-10-11-live-k3-router-complaint-001-1",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -614,14 +613,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-11-live-k3-router-complaint-001-1",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-10-live-k3-router-reviewed-003-3",
+            "id": "t-router-2026-10-10-live-k3-router-reviewed-003-3",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -631,14 +630,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-10-live-k3-router-reviewed-003-3",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-10-live-k3-router-reviewed-003-2",
+            "id": "t-router-2026-10-10-live-k3-router-reviewed-003-2",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -648,14 +647,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-10-live-k3-router-reviewed-003-2",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-10-live-k3-router-reviewed-003-1",
+            "id": "t-router-2026-10-10-live-k3-router-reviewed-003-1",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -665,14 +664,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-10-live-k3-router-reviewed-003-1",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-10-live-k3-router-new-enquiry-002-3",
+            "id": "t-router-2026-10-10-live-k3-router-new-enquiry-002-3",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -682,14 +681,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-10-live-k3-router-new-enquiry-002-3",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-10-live-k3-router-new-enquiry-002-2",
+            "id": "t-router-2026-10-10-live-k3-router-new-enquiry-002-2",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -699,14 +698,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-10-live-k3-router-new-enquiry-002-2",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-10-live-k3-router-new-enquiry-002-1",
+            "id": "t-router-2026-10-10-live-k3-router-new-enquiry-002-1",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -716,14 +715,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-10-live-k3-router-new-enquiry-002-1",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-10-live-k3-router-complaint-001-3",
+            "id": "t-router-2026-10-10-live-k3-router-complaint-001-3",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -733,14 +732,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-10-live-k3-router-complaint-001-3",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-10-live-k3-router-complaint-001-2",
+            "id": "t-router-2026-10-10-live-k3-router-complaint-001-2",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -750,14 +749,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-10-live-k3-router-complaint-001-2",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-10-live-k3-router-complaint-001-1",
+            "id": "t-router-2026-10-10-live-k3-router-complaint-001-1",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -767,14 +766,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-10-live-k3-router-complaint-001-1",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-09-live-k3-router-reviewed-003-3",
+            "id": "t-router-2026-10-09-live-k3-router-reviewed-003-3",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -784,14 +783,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-09-live-k3-router-reviewed-003-3",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-09-live-k3-router-reviewed-003-2",
+            "id": "t-router-2026-10-09-live-k3-router-reviewed-003-2",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -801,14 +800,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-09-live-k3-router-reviewed-003-2",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-09-live-k3-router-reviewed-003-1",
+            "id": "t-router-2026-10-09-live-k3-router-reviewed-003-1",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -818,14 +817,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-09-live-k3-router-reviewed-003-1",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-09-live-k3-router-new-enquiry-002-3",
+            "id": "t-router-2026-10-09-live-k3-router-new-enquiry-002-3",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -835,14 +834,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-09-live-k3-router-new-enquiry-002-3",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-09-live-k3-router-new-enquiry-002-2",
+            "id": "t-router-2026-10-09-live-k3-router-new-enquiry-002-2",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -852,24 +851,21 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-09-live-k3-router-new-enquiry-002-2",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           }
         ],
         "meta": {
-          "page": 1,
-          "limit": 50,
-          "totalItems": 90,
-          "totalPages": 2
+          "cursor": "1"
         }
       },
       {
         "data": [
           {
-            "id": "router-2026-10-09-live-k3-router-new-enquiry-002-1",
+            "id": "t-router-2026-10-09-live-k3-router-new-enquiry-002-1",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -879,14 +875,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-09-live-k3-router-new-enquiry-002-1",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-09-live-k3-router-complaint-001-3",
+            "id": "t-router-2026-10-09-live-k3-router-complaint-001-3",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -896,14 +892,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-09-live-k3-router-complaint-001-3",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-09-live-k3-router-complaint-001-2",
+            "id": "t-router-2026-10-09-live-k3-router-complaint-001-2",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -913,14 +909,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-09-live-k3-router-complaint-001-2",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-09-live-k3-router-complaint-001-1",
+            "id": "t-router-2026-10-09-live-k3-router-complaint-001-1",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -930,14 +926,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-09-live-k3-router-complaint-001-1",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-08-live-k3-router-reviewed-003-3",
+            "id": "t-router-2026-10-08-live-k3-router-reviewed-003-3",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -947,14 +943,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-08-live-k3-router-reviewed-003-3",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-08-live-k3-router-reviewed-003-2",
+            "id": "t-router-2026-10-08-live-k3-router-reviewed-003-2",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -964,14 +960,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-08-live-k3-router-reviewed-003-2",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-08-live-k3-router-reviewed-003-1",
+            "id": "t-router-2026-10-08-live-k3-router-reviewed-003-1",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -981,14 +977,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-08-live-k3-router-reviewed-003-1",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-08-live-k3-router-new-enquiry-002-3",
+            "id": "t-router-2026-10-08-live-k3-router-new-enquiry-002-3",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -998,14 +994,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-08-live-k3-router-new-enquiry-002-3",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-08-live-k3-router-new-enquiry-002-2",
+            "id": "t-router-2026-10-08-live-k3-router-new-enquiry-002-2",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -1015,14 +1011,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": false
-            }
+            "output": "{\"pass\":false}",
+            "traceId": "router-2026-10-08-live-k3-router-new-enquiry-002-2",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-08-live-k3-router-new-enquiry-002-1",
+            "id": "t-router-2026-10-08-live-k3-router-new-enquiry-002-1",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -1032,14 +1028,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-08-live-k3-router-new-enquiry-002-1",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-08-live-k3-router-complaint-001-3",
+            "id": "t-router-2026-10-08-live-k3-router-complaint-001-3",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1049,14 +1045,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-08-live-k3-router-complaint-001-3",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-08-live-k3-router-complaint-001-2",
+            "id": "t-router-2026-10-08-live-k3-router-complaint-001-2",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1066,14 +1062,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-08-live-k3-router-complaint-001-2",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-08-live-k3-router-complaint-001-1",
+            "id": "t-router-2026-10-08-live-k3-router-complaint-001-1",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1083,14 +1079,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-08-live-k3-router-complaint-001-1",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-07-live-k3-router-reviewed-003-3",
+            "id": "t-router-2026-10-07-live-k3-router-reviewed-003-3",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -1100,14 +1096,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-07-live-k3-router-reviewed-003-3",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-07-live-k3-router-reviewed-003-2",
+            "id": "t-router-2026-10-07-live-k3-router-reviewed-003-2",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -1117,14 +1113,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-07-live-k3-router-reviewed-003-2",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-07-live-k3-router-reviewed-003-1",
+            "id": "t-router-2026-10-07-live-k3-router-reviewed-003-1",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -1134,14 +1130,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": false
-            }
+            "output": "{\"pass\":false}",
+            "traceId": "router-2026-10-07-live-k3-router-reviewed-003-1",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-07-live-k3-router-new-enquiry-002-3",
+            "id": "t-router-2026-10-07-live-k3-router-new-enquiry-002-3",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -1151,14 +1147,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-07-live-k3-router-new-enquiry-002-3",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-07-live-k3-router-new-enquiry-002-2",
+            "id": "t-router-2026-10-07-live-k3-router-new-enquiry-002-2",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -1168,14 +1164,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-07-live-k3-router-new-enquiry-002-2",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-07-live-k3-router-new-enquiry-002-1",
+            "id": "t-router-2026-10-07-live-k3-router-new-enquiry-002-1",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -1185,14 +1181,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-07-live-k3-router-new-enquiry-002-1",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-07-live-k3-router-complaint-001-3",
+            "id": "t-router-2026-10-07-live-k3-router-complaint-001-3",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1202,14 +1198,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-07-live-k3-router-complaint-001-3",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-07-live-k3-router-complaint-001-2",
+            "id": "t-router-2026-10-07-live-k3-router-complaint-001-2",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1219,14 +1215,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-07-live-k3-router-complaint-001-2",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-07-live-k3-router-complaint-001-1",
+            "id": "t-router-2026-10-07-live-k3-router-complaint-001-1",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1236,14 +1232,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-07-live-k3-router-complaint-001-1",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-06-live-k3-router-reviewed-003-3",
+            "id": "t-router-2026-10-06-live-k3-router-reviewed-003-3",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -1253,14 +1249,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-06-live-k3-router-reviewed-003-3",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-06-live-k3-router-reviewed-003-2",
+            "id": "t-router-2026-10-06-live-k3-router-reviewed-003-2",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -1270,14 +1266,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-06-live-k3-router-reviewed-003-2",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-06-live-k3-router-reviewed-003-1",
+            "id": "t-router-2026-10-06-live-k3-router-reviewed-003-1",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -1287,14 +1283,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-06-live-k3-router-reviewed-003-1",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-06-live-k3-router-new-enquiry-002-3",
+            "id": "t-router-2026-10-06-live-k3-router-new-enquiry-002-3",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -1304,14 +1300,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-06-live-k3-router-new-enquiry-002-3",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-06-live-k3-router-new-enquiry-002-2",
+            "id": "t-router-2026-10-06-live-k3-router-new-enquiry-002-2",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -1321,14 +1317,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-06-live-k3-router-new-enquiry-002-2",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-06-live-k3-router-new-enquiry-002-1",
+            "id": "t-router-2026-10-06-live-k3-router-new-enquiry-002-1",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -1338,14 +1334,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-06-live-k3-router-new-enquiry-002-1",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-06-live-k3-router-complaint-001-3",
+            "id": "t-router-2026-10-06-live-k3-router-complaint-001-3",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1355,14 +1351,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-06-live-k3-router-complaint-001-3",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-06-live-k3-router-complaint-001-2",
+            "id": "t-router-2026-10-06-live-k3-router-complaint-001-2",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1372,14 +1368,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-06-live-k3-router-complaint-001-2",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-06-live-k3-router-complaint-001-1",
+            "id": "t-router-2026-10-06-live-k3-router-complaint-001-1",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1389,14 +1385,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-06-live-k3-router-complaint-001-1",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-05-live-k3-router-reviewed-003-3",
+            "id": "t-router-2026-10-05-live-k3-router-reviewed-003-3",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -1406,14 +1402,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-05-live-k3-router-reviewed-003-3",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-05-live-k3-router-reviewed-003-2",
+            "id": "t-router-2026-10-05-live-k3-router-reviewed-003-2",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -1423,14 +1419,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-05-live-k3-router-reviewed-003-2",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-05-live-k3-router-reviewed-003-1",
+            "id": "t-router-2026-10-05-live-k3-router-reviewed-003-1",
             "name": "router/router-reviewed-003",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["router", "production", "regression", "quote_followup", "live"],
             "metadata": {
               "fixtureId": "router-reviewed-003",
@@ -1440,14 +1436,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-05-live-k3-router-reviewed-003-1",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-05-live-k3-router-new-enquiry-002-3",
+            "id": "t-router-2026-10-05-live-k3-router-new-enquiry-002-3",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -1457,14 +1453,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-05-live-k3-router-new-enquiry-002-3",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-05-live-k3-router-new-enquiry-002-2",
+            "id": "t-router-2026-10-05-live-k3-router-new-enquiry-002-2",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -1474,14 +1470,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-05-live-k3-router-new-enquiry-002-2",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-05-live-k3-router-new-enquiry-002-1",
+            "id": "t-router-2026-10-05-live-k3-router-new-enquiry-002-1",
             "name": "router/router-new-enquiry-002",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "new_enquiry", "live"],
             "metadata": {
               "fixtureId": "router-new-enquiry-002",
@@ -1491,14 +1487,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-05-live-k3-router-new-enquiry-002-1",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-05-live-k3-router-complaint-001-3",
+            "id": "t-router-2026-10-05-live-k3-router-complaint-001-3",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1508,14 +1504,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-05-live-k3-router-complaint-001-3",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-05-live-k3-router-complaint-001-2",
+            "id": "t-router-2026-10-05-live-k3-router-complaint-001-2",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1525,14 +1521,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-05-live-k3-router-complaint-001-2",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "router-2026-10-05-live-k3-router-complaint-001-1",
+            "id": "t-router-2026-10-05-live-k3-router-complaint-001-1",
             "name": "router/router-complaint-001",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["router", "invented", "regression", "complaint", "live"],
             "metadata": {
               "fixtureId": "router-complaint-001",
@@ -1542,16 +1538,14 @@
               "spentPence": 1,
               "expectedCases": 3
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "router-2026-10-05-live-k3-router-complaint-001-1",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           }
         ],
         "meta": {
-          "page": 2,
-          "limit": 50,
-          "totalItems": 90,
-          "totalPages": 2
+          "cursor": null
         }
       }
     ],
@@ -1559,9 +1553,8 @@
       {
         "data": [
           {
-            "id": "gate-2026-10-14-live-k3-gate-reviewed-002-3",
+            "id": "t-gate-2026-10-14-live-k3-gate-reviewed-002-3",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1571,14 +1564,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-14-live-k3-gate-reviewed-002-3",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-14-live-k3-gate-reviewed-002-2",
+            "id": "t-gate-2026-10-14-live-k3-gate-reviewed-002-2",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1588,14 +1581,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-14-live-k3-gate-reviewed-002-2",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-14-live-k3-gate-reviewed-002-1",
+            "id": "t-gate-2026-10-14-live-k3-gate-reviewed-002-1",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1605,14 +1598,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-14-live-k3-gate-reviewed-002-1",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-14-live-k3-gate-tap-001-3",
+            "id": "t-gate-2026-10-14-live-k3-gate-tap-001-3",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1622,14 +1615,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-14-live-k3-gate-tap-001-3",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-14-live-k3-gate-tap-001-2",
+            "id": "t-gate-2026-10-14-live-k3-gate-tap-001-2",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1639,14 +1632,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-14-live-k3-gate-tap-001-2",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-14-live-k3-gate-tap-001-1",
+            "id": "t-gate-2026-10-14-live-k3-gate-tap-001-1",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-14T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1656,14 +1649,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-14-live-k3-gate-tap-001-1",
+            "startTime": "2026-10-14T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-13-live-k3-gate-reviewed-002-3",
+            "id": "t-gate-2026-10-13-live-k3-gate-reviewed-002-3",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1673,14 +1666,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-13-live-k3-gate-reviewed-002-3",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-13-live-k3-gate-reviewed-002-2",
+            "id": "t-gate-2026-10-13-live-k3-gate-reviewed-002-2",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1690,14 +1683,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-13-live-k3-gate-reviewed-002-2",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-13-live-k3-gate-reviewed-002-1",
+            "id": "t-gate-2026-10-13-live-k3-gate-reviewed-002-1",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1707,14 +1700,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-13-live-k3-gate-reviewed-002-1",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-13-live-k3-gate-tap-001-3",
+            "id": "t-gate-2026-10-13-live-k3-gate-tap-001-3",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1724,14 +1717,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-13-live-k3-gate-tap-001-3",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-13-live-k3-gate-tap-001-2",
+            "id": "t-gate-2026-10-13-live-k3-gate-tap-001-2",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1741,14 +1734,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-13-live-k3-gate-tap-001-2",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-13-live-k3-gate-tap-001-1",
+            "id": "t-gate-2026-10-13-live-k3-gate-tap-001-1",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-13T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1758,14 +1751,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-13-live-k3-gate-tap-001-1",
+            "startTime": "2026-10-13T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-12-live-k3-gate-reviewed-002-3",
+            "id": "t-gate-2026-10-12-live-k3-gate-reviewed-002-3",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1775,14 +1768,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-12-live-k3-gate-reviewed-002-3",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-12-live-k3-gate-reviewed-002-2",
+            "id": "t-gate-2026-10-12-live-k3-gate-reviewed-002-2",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1792,14 +1785,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-12-live-k3-gate-reviewed-002-2",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-12-live-k3-gate-reviewed-002-1",
+            "id": "t-gate-2026-10-12-live-k3-gate-reviewed-002-1",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1809,14 +1802,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-12-live-k3-gate-reviewed-002-1",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-12-live-k3-gate-tap-001-3",
+            "id": "t-gate-2026-10-12-live-k3-gate-tap-001-3",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1826,14 +1819,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-12-live-k3-gate-tap-001-3",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-12-live-k3-gate-tap-001-2",
+            "id": "t-gate-2026-10-12-live-k3-gate-tap-001-2",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1843,14 +1836,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-12-live-k3-gate-tap-001-2",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-12-live-k3-gate-tap-001-1",
+            "id": "t-gate-2026-10-12-live-k3-gate-tap-001-1",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-12T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1860,14 +1853,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-12-live-k3-gate-tap-001-1",
+            "startTime": "2026-10-12T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-11-live-k3-gate-reviewed-002-3",
+            "id": "t-gate-2026-10-11-live-k3-gate-reviewed-002-3",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1877,14 +1870,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-11-live-k3-gate-reviewed-002-3",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-11-live-k3-gate-reviewed-002-2",
+            "id": "t-gate-2026-10-11-live-k3-gate-reviewed-002-2",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1894,14 +1887,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-11-live-k3-gate-reviewed-002-2",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-11-live-k3-gate-reviewed-002-1",
+            "id": "t-gate-2026-10-11-live-k3-gate-reviewed-002-1",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1911,14 +1904,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-11-live-k3-gate-reviewed-002-1",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-11-live-k3-gate-tap-001-3",
+            "id": "t-gate-2026-10-11-live-k3-gate-tap-001-3",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1928,14 +1921,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-11-live-k3-gate-tap-001-3",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-11-live-k3-gate-tap-001-2",
+            "id": "t-gate-2026-10-11-live-k3-gate-tap-001-2",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1945,14 +1938,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-11-live-k3-gate-tap-001-2",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-11-live-k3-gate-tap-001-1",
+            "id": "t-gate-2026-10-11-live-k3-gate-tap-001-1",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-11T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -1962,14 +1955,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-11-live-k3-gate-tap-001-1",
+            "startTime": "2026-10-11T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-10-live-k3-gate-reviewed-002-3",
+            "id": "t-gate-2026-10-10-live-k3-gate-reviewed-002-3",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1979,14 +1972,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-10-live-k3-gate-reviewed-002-3",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-10-live-k3-gate-reviewed-002-2",
+            "id": "t-gate-2026-10-10-live-k3-gate-reviewed-002-2",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -1996,14 +1989,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-10-live-k3-gate-reviewed-002-2",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-10-live-k3-gate-reviewed-002-1",
+            "id": "t-gate-2026-10-10-live-k3-gate-reviewed-002-1",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2013,14 +2006,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-10-live-k3-gate-reviewed-002-1",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-10-live-k3-gate-tap-001-3",
+            "id": "t-gate-2026-10-10-live-k3-gate-tap-001-3",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2030,14 +2023,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-10-live-k3-gate-tap-001-3",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-10-live-k3-gate-tap-001-2",
+            "id": "t-gate-2026-10-10-live-k3-gate-tap-001-2",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2047,14 +2040,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-10-live-k3-gate-tap-001-2",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-10-live-k3-gate-tap-001-1",
+            "id": "t-gate-2026-10-10-live-k3-gate-tap-001-1",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-10T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2064,14 +2057,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-10-live-k3-gate-tap-001-1",
+            "startTime": "2026-10-10T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-09-live-k3-gate-reviewed-002-3",
+            "id": "t-gate-2026-10-09-live-k3-gate-reviewed-002-3",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2081,14 +2074,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-09-live-k3-gate-reviewed-002-3",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-09-live-k3-gate-reviewed-002-2",
+            "id": "t-gate-2026-10-09-live-k3-gate-reviewed-002-2",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2098,14 +2091,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-09-live-k3-gate-reviewed-002-2",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-09-live-k3-gate-reviewed-002-1",
+            "id": "t-gate-2026-10-09-live-k3-gate-reviewed-002-1",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2115,14 +2108,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-09-live-k3-gate-reviewed-002-1",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-09-live-k3-gate-tap-001-3",
+            "id": "t-gate-2026-10-09-live-k3-gate-tap-001-3",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2132,14 +2125,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-09-live-k3-gate-tap-001-3",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-09-live-k3-gate-tap-001-2",
+            "id": "t-gate-2026-10-09-live-k3-gate-tap-001-2",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2149,14 +2142,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-09-live-k3-gate-tap-001-2",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-09-live-k3-gate-tap-001-1",
+            "id": "t-gate-2026-10-09-live-k3-gate-tap-001-1",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-09T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2166,14 +2159,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-09-live-k3-gate-tap-001-1",
+            "startTime": "2026-10-09T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-08-live-k3-gate-reviewed-002-3",
+            "id": "t-gate-2026-10-08-live-k3-gate-reviewed-002-3",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2183,14 +2176,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-08-live-k3-gate-reviewed-002-3",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-08-live-k3-gate-reviewed-002-2",
+            "id": "t-gate-2026-10-08-live-k3-gate-reviewed-002-2",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2200,14 +2193,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-08-live-k3-gate-reviewed-002-2",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-08-live-k3-gate-reviewed-002-1",
+            "id": "t-gate-2026-10-08-live-k3-gate-reviewed-002-1",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2217,14 +2210,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-08-live-k3-gate-reviewed-002-1",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-08-live-k3-gate-tap-001-3",
+            "id": "t-gate-2026-10-08-live-k3-gate-tap-001-3",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2234,14 +2227,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-08-live-k3-gate-tap-001-3",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-08-live-k3-gate-tap-001-2",
+            "id": "t-gate-2026-10-08-live-k3-gate-tap-001-2",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2251,14 +2244,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-08-live-k3-gate-tap-001-2",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-08-live-k3-gate-tap-001-1",
+            "id": "t-gate-2026-10-08-live-k3-gate-tap-001-1",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-08T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2268,14 +2261,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-08-live-k3-gate-tap-001-1",
+            "startTime": "2026-10-08T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-07-live-k3-gate-reviewed-002-3",
+            "id": "t-gate-2026-10-07-live-k3-gate-reviewed-002-3",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2285,14 +2278,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-07-live-k3-gate-reviewed-002-3",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-07-live-k3-gate-reviewed-002-2",
+            "id": "t-gate-2026-10-07-live-k3-gate-reviewed-002-2",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2302,14 +2295,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-07-live-k3-gate-reviewed-002-2",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-07-live-k3-gate-reviewed-002-1",
+            "id": "t-gate-2026-10-07-live-k3-gate-reviewed-002-1",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2319,14 +2312,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-07-live-k3-gate-reviewed-002-1",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-07-live-k3-gate-tap-001-3",
+            "id": "t-gate-2026-10-07-live-k3-gate-tap-001-3",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2336,14 +2329,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-07-live-k3-gate-tap-001-3",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-07-live-k3-gate-tap-001-2",
+            "id": "t-gate-2026-10-07-live-k3-gate-tap-001-2",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2353,14 +2346,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-07-live-k3-gate-tap-001-2",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-07-live-k3-gate-tap-001-1",
+            "id": "t-gate-2026-10-07-live-k3-gate-tap-001-1",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-07T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2370,14 +2363,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-07-live-k3-gate-tap-001-1",
+            "startTime": "2026-10-07T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-06-live-k3-gate-reviewed-002-3",
+            "id": "t-gate-2026-10-06-live-k3-gate-reviewed-002-3",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2387,14 +2380,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": false
-            }
+            "output": "{\"pass\":false}",
+            "traceId": "gate-2026-10-06-live-k3-gate-reviewed-002-3",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-06-live-k3-gate-reviewed-002-2",
+            "id": "t-gate-2026-10-06-live-k3-gate-reviewed-002-2",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2404,24 +2397,21 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-06-live-k3-gate-reviewed-002-2",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           }
         ],
         "meta": {
-          "page": 1,
-          "limit": 50,
-          "totalItems": 60,
-          "totalPages": 2
+          "cursor": "1"
         }
       },
       {
         "data": [
           {
-            "id": "gate-2026-10-06-live-k3-gate-reviewed-002-1",
+            "id": "t-gate-2026-10-06-live-k3-gate-reviewed-002-1",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2431,14 +2421,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-06-live-k3-gate-reviewed-002-1",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-06-live-k3-gate-tap-001-3",
+            "id": "t-gate-2026-10-06-live-k3-gate-tap-001-3",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2448,14 +2438,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-06-live-k3-gate-tap-001-3",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-06-live-k3-gate-tap-001-2",
+            "id": "t-gate-2026-10-06-live-k3-gate-tap-001-2",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2465,14 +2455,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-06-live-k3-gate-tap-001-2",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-06-live-k3-gate-tap-001-1",
+            "id": "t-gate-2026-10-06-live-k3-gate-tap-001-1",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-06T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2482,14 +2472,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-06-live-k3-gate-tap-001-1",
+            "startTime": "2026-10-06T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-05-live-k3-gate-reviewed-002-3",
+            "id": "t-gate-2026-10-05-live-k3-gate-reviewed-002-3",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2499,14 +2489,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": false
-            }
+            "output": "{\"pass\":false}",
+            "traceId": "gate-2026-10-05-live-k3-gate-reviewed-002-3",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-05-live-k3-gate-reviewed-002-2",
+            "id": "t-gate-2026-10-05-live-k3-gate-reviewed-002-2",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2516,14 +2506,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-05-live-k3-gate-reviewed-002-2",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-05-live-k3-gate-reviewed-002-1",
+            "id": "t-gate-2026-10-05-live-k3-gate-reviewed-002-1",
             "name": "gate/gate-reviewed-002",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["gate", "production", "regression", "general_fixing", "live"],
             "metadata": {
               "fixtureId": "gate-reviewed-002",
@@ -2533,14 +2523,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-05-live-k3-gate-reviewed-002-1",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-05-live-k3-gate-tap-001-3",
+            "id": "t-gate-2026-10-05-live-k3-gate-tap-001-3",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2550,14 +2540,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-05-live-k3-gate-tap-001-3",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-05-live-k3-gate-tap-001-2",
+            "id": "t-gate-2026-10-05-live-k3-gate-tap-001-2",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2567,14 +2557,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-05-live-k3-gate-tap-001-2",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           },
           {
-            "id": "gate-2026-10-05-live-k3-gate-tap-001-1",
+            "id": "t-gate-2026-10-05-live-k3-gate-tap-001-1",
             "name": "gate/gate-tap-001",
-            "timestamp": "2026-10-05T02:00:00.000Z",
             "tags": ["gate", "invented", "regression", "plumbing_minor", "live"],
             "metadata": {
               "fixtureId": "gate-tap-001",
@@ -2584,16 +2574,14 @@
               "spentPence": 1,
               "expectedCases": 2
             },
-            "output": {
-              "pass": true
-            }
+            "output": "{\"pass\":true}",
+            "traceId": "gate-2026-10-05-live-k3-gate-tap-001-1",
+            "startTime": "2026-10-05T02:00:00.000Z",
+            "parentObservationId": null
           }
         ],
         "meta": {
-          "page": 2,
-          "limit": 50,
-          "totalItems": 60,
-          "totalPages": 2
+          "cursor": null
         }
       }
     ]

@@ -5,13 +5,14 @@
  *
  * The source is a seam, `EvalRunSource`, so the ops console names no vendor:
  *
- *   langfuseEvalRuns   reads the traces the nightly export wrote (langfuse-export.ts), one page at a
+ *   langfuseEvalRuns   reads the observations the nightly export wrote, one page at a
  *                      time through Langfuse's public API, configured by `LANGFUSE_*`
  *
- * Reads one record per trial, in the export's own format (`eventsFor`): the trace id is the run
- * name, the fixture and the trial; the tags are the suite, the source, the membership, the category
- * and the mode; the output is the verdict. A case passes only when every one of its k trials passed
- * (pass^k). Production fixtures are the reported pass rate; invented and simulated ones are counted
+ * Reads one root observation per trial: metadata holds the run name, fixture and trial; tags
+ * hold the suite, source, membership, category and mode; output holds the verdict. Historical
+ * trace-only rows retain their original trace ids and are adapted to the same trial contract.
+ * A case passes only when every one of its k trials passed (pass^k). Production fixtures are the
+ * reported pass rate; invented and simulated ones are counted
  * apart and never contribute to it (EVALS.md section 9). Ids, verdicts and counts only: no fixture's
  * thread is read.
  */
@@ -43,7 +44,7 @@ export interface EvalRunSource {
   history(suites?: readonly string[]): Promise<EvalSuiteView[]>;
 }
 
-/** A trace body as the export writes it and Langfuse's traces API hands it back. */
+/** The historical trace shape retained by the trial adapter's public contract. */
 export interface ExportedTrace {
   id: string;
   timestamp: string;
@@ -163,12 +164,57 @@ export interface LangfuseReadOptions {
   now?: () => Date;
 }
 
-interface TracesPage {
-  data?: ExportedTrace[];
-  meta?: { page?: number; totalPages?: number };
+interface Observation {
+  traceId: string;
+  startTime: string;
+  parentObservationId?: string | null;
+  tags?: string[] | null;
+  metadata?: {
+    fixtureId?: unknown;
+    trial?: unknown;
+    k?: unknown;
+    expectedCases?: unknown;
+    runName?: unknown;
+  } | null;
+  output?: string | ExportedTrace['output'];
 }
 
-/** The runs the nightly export wrote to Langfuse, read through its public traces API. GET only. */
+/** Adapt the v2 root observation to the existing trial contract, including older trace-only rows. */
+export function trialOfObservation(observation: Observation): EvalTrialRecord | null {
+  if (observation.parentObservationId) return null;
+  let output = observation.output;
+  if (typeof output === 'string') {
+    try {
+      output = JSON.parse(output) as ExportedTrace['output'];
+    } catch {
+      return null;
+    }
+  }
+  const raw = observation.metadata;
+  const number = (value: unknown) =>
+    typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  const metadata = raw
+    ? { ...raw, trial: number(raw.trial), k: number(raw.k), expectedCases: number(raw.expectedCases) }
+    : raw;
+  const runName = metadata?.runName;
+  return trialOf({
+    id:
+      typeof runName === 'string'
+        ? `${runName}-${metadata?.fixtureId}-${metadata?.trial}`
+        : observation.traceId,
+    timestamp: observation.startTime,
+    tags: observation.tags,
+    metadata,
+    output,
+  });
+}
+
+interface ObservationsPage {
+  data?: Observation[];
+  meta?: { cursor?: string | null };
+}
+
+/** The runs the nightly export wrote to Langfuse, read through its v2 observations API. GET only. */
 export function langfuseEvalRuns(
   config: LangfuseConfig,
   fetchImpl: Fetch = fetch as unknown as Fetch,
@@ -180,24 +226,32 @@ export function langfuseEvalRuns(
     const now = options.now?.() ?? new Date();
     const since = options.since ?? new Date(now.getTime() - 30 * 24 * 60 * 60_000);
     const out: EvalTrialRecord[] = [];
+    let cursor: string | null = null;
     for (let page = 1; page <= maxPages; page++) {
       const query = new URLSearchParams({
-        tags: suite,
-        page: String(page),
+        fields: 'core,basic,io,metadata,trace_context',
+        filter: JSON.stringify([
+          { type: 'arrayOptions', column: 'tags', operator: 'any of', value: [suite] },
+          { type: 'datetime', column: 'startTime', operator: '>=', value: since.toISOString() },
+          { type: 'datetime', column: 'startTime', operator: '<', value: now.toISOString() },
+        ]),
         limit: '100',
-        fromTimestamp: since.toISOString(),
+        fromStartTime: since.toISOString(),
+        toStartTime: now.toISOString(),
       });
-      const res = await fetchImpl(`${config.baseUrl}/api/public/traces?${query}`, {
+      if (cursor) query.set('cursor', cursor);
+      const res = await fetchImpl(`${config.baseUrl}/api/public/v2/observations?${query}`, {
         method: 'GET',
         headers: { Authorization: auth },
       });
-      if (!res.ok) throw new Error(`Langfuse traces answered ${res.status}; the body is not kept`);
-      const body = JSON.parse(await res.text()) as TracesPage;
+      if (!res.ok) throw new Error(`Langfuse observations answered ${res.status}; the body is not kept`);
+      const body = JSON.parse(await res.text()) as ObservationsPage;
       for (const trace of body.data ?? []) {
-        const trial = trialOf(trace);
+        const trial = trialOfObservation(trace);
         if (trial && trial.suite === suite) out.push(trial);
       }
-      if (!body.data?.length || page >= (body.meta?.totalPages ?? page)) return out;
+      cursor = body.meta?.cursor ?? null;
+      if (!cursor) return out;
     }
     return out;
   };

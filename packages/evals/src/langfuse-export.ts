@@ -1,7 +1,7 @@
 /**
  * The nightly export to Langfuse (TECHNICAL-DECISIONS.md decision 21; EVALS.md section 6): each
  * suite's run is written as an experiment, a dataset per suite holding one item per fixture, one
- * trace per trial with a score per grader, and a dataset run linking them. The ops console's eval
+ * root observation per trial with linked grader scores. The ops console's eval
  * view (WP9) reads the last run per suite and the trend over ten runs from here.
  *
  * Configured by `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` (the EU
@@ -12,6 +12,7 @@
  * What goes up is ids, verdicts, grader reasons and counts: a fixture's id and category, never a
  * fixture's thread. Synthetic runs are tagged by source so the console reports them separately.
  */
+import { createHash } from 'node:crypto';
 import type { SuiteReport } from './suite';
 
 export const LANGFUSE_DEFAULT_BASE_URL = 'https://cloud.langfuse.com';
@@ -58,58 +59,118 @@ export interface ExportResult {
 
 export const datasetNameFor = (suite: string) => `handy-os-${suite}`;
 
-/** An experiment's run name: the suite, the day and the run's mode, so ten nights are ten runs. */
 export function runNameFor(report: SuiteReport): string {
-  return `${report.suite}-${report.ranAt.slice(0, 10)}-${report.mode}-k${report.k}`;
+  return `${report.suite}-${report.ranAt}-${report.mode}-k${report.k}`;
 }
 
-/** The ingestion events for one case: a trace per trial and a score per grader. Ids only. */
+/** Stable OTel identifiers for each exported trial. The human run name stays in metadata. */
+const hex = (value: string, length: number) =>
+  createHash('sha256').update(value).digest('hex').slice(0, length);
+const trialKey = (run: string, fixture: string, trial: number) => `${run}-${fixture}-${trial}`;
+export const evalTraceId = (run: string, fixture: string, trial: number) =>
+  hex(trialKey(run, fixture, trial), 32);
+const observationId = (run: string, fixture: string, trial: number) =>
+  hex(`${trialKey(run, fixture, trial)}/root`, 16);
+
+/** Score events remain supported after the legacy trace-ingestion cutover. */
 export function eventsFor(report: SuiteReport, runName: string, c: SuiteReport['cases'][number]) {
-  const events: Array<Record<string, unknown>> = [];
-  for (const t of c.trials) {
-    const traceId = `${runName}-${c.id}-${t.trial}`;
-    events.push({
-      id: `${traceId}-trace`,
-      type: 'trace-create',
-      timestamp: report.ranAt,
-      body: {
-        id: traceId,
-        name: `${report.suite}/${c.id}`,
-        timestamp: report.ranAt,
-        tags: [report.suite, c.source, c.membership, c.category, t.mode],
-        metadata: {
-          fixtureId: c.id,
-          trial: t.trial,
-          k: report.k,
-          expectedCases: report.stopped ? null : report.cases.length,
-          error: t.error ?? null,
-          spentPence: t.spentPence,
-        },
-        output: { pass: t.pass },
-      },
-    });
-    events.push({
-      id: `${traceId}-score-pass`,
-      type: 'score-create',
-      timestamp: report.ranAt,
-      body: { id: `${traceId}-pass`, traceId, name: 'pass', value: t.pass ? 1 : 0, dataType: 'BOOLEAN' },
-    });
-    for (const [name, g] of Object.entries(t.graders))
-      events.push({
-        id: `${traceId}-score-${name}`,
+  return c.trials.flatMap((t) => {
+    const key = trialKey(runName, c.id, t.trial);
+    return Object.entries({ pass: { pass: t.pass, reasons: [] as string[] }, ...t.graders }).map(
+      ([name, g]) => ({
+        id: `${key}-score-${name}`,
         type: 'score-create',
         timestamp: report.ranAt,
         body: {
-          id: `${traceId}-${name}`,
-          traceId,
+          id: `${key}-${name}`,
+          traceId: evalTraceId(runName, c.id, t.trial),
+          observationId: observationId(runName, c.id, t.trial),
           name,
           value: g.pass ? 1 : 0,
           dataType: 'BOOLEAN',
-          comment: g.reasons.join('; ').slice(0, 1000),
+          ...(name === 'pass' ? {} : { comment: g.reasons.join('; ').slice(0, 1000) }),
         },
-      });
-  }
-  return events;
+      }),
+    );
+  });
+}
+
+const attribute = (key: string, value: string | number | string[]) => ({
+  key,
+  value: Array.isArray(value)
+    ? { arrayValue: { values: value.map((v) => ({ stringValue: v })) } }
+    : typeof value === 'number'
+      ? Number.isInteger(value)
+        ? { intValue: String(value) }
+        : { doubleValue: value }
+      : { stringValue: value },
+});
+
+/** One root observation per trial, including the experiment link formerly written separately. */
+export function evalOtlp(
+  report: SuiteReport,
+  runName: string,
+  c: SuiteReport['cases'][number],
+  datasetId: string,
+  itemId: string,
+) {
+  const at = `${BigInt(Date.parse(report.ranAt)) * 1_000_000n}`;
+  return {
+    resourceSpans: [
+      {
+        resource: { attributes: [attribute('service.name', 'handy-os-evals')] },
+        scopeSpans: [
+          {
+            scope: { name: 'handy-os-evals' },
+            spans: c.trials.map((t) => ({
+              traceId: evalTraceId(runName, c.id, t.trial),
+              spanId: observationId(runName, c.id, t.trial),
+              name: `${report.suite}/${c.id}`,
+              kind: 1,
+              startTimeUnixNano: at,
+              endTimeUnixNano: at,
+              attributes: [
+                attribute('langfuse.trace.name', `${report.suite}/${c.id}`),
+                attribute('langfuse.trace.tags', [report.suite, c.source, c.membership, c.category, t.mode]),
+                attribute(
+                  'langfuse.observation.input',
+                  JSON.stringify({ fixtureId: c.id, category: c.category }),
+                ),
+                attribute('langfuse.observation.output', JSON.stringify({ pass: t.pass })),
+                ...Object.entries({
+                  runName,
+                  fixtureId: c.id,
+                  trial: t.trial,
+                  k: report.k,
+                  expectedCases: report.stopped ? null : report.cases.length,
+                  error: t.error ?? null,
+                  spentPence: t.spentPence,
+                }).map(([key, value]) => attribute(`langfuse.observation.metadata.${key}`, value ?? 'null')),
+                attribute('langfuse.experiment.id', hex(runName, 32)),
+                attribute('langfuse.experiment.name', runName),
+                attribute('langfuse.experiment.dataset.id', datasetId),
+                attribute(
+                  'langfuse.experiment.description',
+                  `${report.suite} ${report.mode} run, pass^${report.k}`,
+                ),
+                attribute('langfuse.experiment.metadata.unbound', JSON.stringify(report.unbound)),
+                attribute('langfuse.experiment.metadata.stopped', JSON.stringify(report.stopped)),
+                attribute('langfuse.experiment.item.id', itemId),
+                attribute(
+                  'langfuse.experiment.item.root_observation_id',
+                  observationId(runName, c.id, t.trial),
+                ),
+                attribute(
+                  'langfuse.experiment.item.expected_output',
+                  JSON.stringify(c.expected ?? { pass: true }),
+                ),
+              ],
+            })),
+          },
+        ],
+      },
+    ],
+  };
 }
 
 export async function exportToLangfuse(
@@ -118,42 +179,50 @@ export async function exportToLangfuse(
   fetchImpl: Fetch = fetch as unknown as Fetch,
 ): Promise<ExportResult> {
   const auth = `Basic ${Buffer.from(`${config.publicKey}:${config.secretKey}`).toString('base64')}`;
-  const call = async (path: string, body: unknown): Promise<void> => {
+  const call = async (path: string, body: unknown): Promise<Record<string, unknown>> => {
     const res = await fetchImpl(`${config.baseUrl}${path}`, {
       method: 'POST',
-      headers: { Authorization: auth, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: auth,
+        'Content-Type': 'application/json',
+        'x-langfuse-ingestion-version': '4',
+      },
       body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(`Langfuse ${path} answered ${res.status}; the body is not kept`);
+    const result = JSON.parse(await res.text()) as Record<string, unknown>;
+    if (Array.isArray(result.errors) && result.errors.length)
+      throw new Error(`Langfuse ${path} refused ${result.errors.length} events; the body is not kept`);
+    const rejected = (result.partialSuccess as { rejectedSpans?: string | number } | undefined)
+      ?.rejectedSpans;
+    if (rejected && Number(rejected) > 0)
+      throw new Error(`Langfuse ${path} refused ${rejected} spans; the body is not kept`);
+    return result;
   };
   const datasetName = datasetNameFor(report.suite);
   const runName = runNameFor(report);
-  await call('/api/public/v2/datasets', {
+  const dataset = await call('/api/public/v2/datasets', {
     name: datasetName,
     description: `Handy OS ${report.suite} suite fixtures, by id. Fixture bodies stay in the repository.`,
   });
+  if (typeof dataset.id !== 'string') throw new Error('Langfuse dataset response is missing its id');
   let traces = 0;
   let scores = 0;
   for (const c of report.cases) {
-    await call('/api/public/dataset-items', {
+    const item = await call('/api/public/dataset-items', {
       datasetName,
       id: `${datasetName}-${c.id}`,
       input: { fixtureId: c.id, category: c.category },
       expectedOutput: c.expected ?? { pass: true },
       metadata: { source: c.source, membership: c.membership, pr_gate: c.pr_gate },
     });
+    if (typeof item.id !== 'string') throw new Error('Langfuse item response is missing its id');
+    await call('/api/public/otel/v1/traces', evalOtlp(report, runName, c, dataset.id, item.id));
     const events = eventsFor(report, runName, c);
-    await call('/api/public/ingestion', { batch: events });
+    for (let i = 0; i < events.length; i += 100)
+      await call('/api/public/ingestion', { batch: events.slice(i, i + 100) });
     traces += c.trials.length;
     scores += events.filter((e) => e.type === 'score-create').length;
-    for (const t of c.trials)
-      await call('/api/public/dataset-run-items', {
-        runName,
-        runDescription: `${report.suite} ${report.mode} run, pass^${report.k}`,
-        datasetItemId: `${datasetName}-${c.id}`,
-        traceId: `${runName}-${c.id}-${t.trial}`,
-        metadata: { unbound: report.unbound, stopped: report.stopped },
-      });
   }
   return { datasetName, runName, items: report.cases.length, traces, scores };
 }
