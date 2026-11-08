@@ -36,6 +36,7 @@ export interface WorkPeriod {
  * none of it), and whether that half has minutes still free. Unbooked work is only placed inside it.
  */
 export interface DayShape {
+  earliestMinute?: number;
   am: WorkPeriod | null;
   pm: WorkPeriod | null;
   free: Readonly<Record<'am' | 'pm', boolean>>;
@@ -249,7 +250,11 @@ function placeInHalf(
     if (!period || !shape.free[name] || booked.has(name) || booked.has('day')) return [];
     return [period];
   });
-  return placeWork(ready, stop.durationMinutes, periods);
+  return placeWork(
+    half === null ? Math.max(ready, shape.earliestMinute ?? 0) : ready,
+    stop.durationMinutes,
+    periods,
+  );
 }
 
 function place(

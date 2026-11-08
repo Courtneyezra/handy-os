@@ -270,14 +270,18 @@ describe('the day packer over a Nottingham week', () => {
             new Date(NOW.getTime() + 1000),
           ),
         );
-      const day = await inFirst((scope) => suggestedDay(scope, partyId, THURSDAY_MORNING, { provider }));
-      expect(day.stops).toEqual([
-        expect.objectContaining({
-          jobId,
-          durationMinutes: minutes,
-          startAt: `2026-11-12T${start}:00.000Z`,
-        }),
-      ]);
+      for (const hour of ['07', '11', '19']) {
+        const day = await inFirst((scope) =>
+          suggestedDay(scope, partyId, new Date(`2026-11-12T${hour}:00:00Z`), { provider }),
+        );
+        expect(day.stops).toEqual([
+          expect.objectContaining({
+            jobId,
+            durationMinutes: minutes,
+            startAt: `2026-11-12T${start}:00.000Z`,
+          }),
+        ]);
+      }
     }
   });
 
@@ -311,16 +315,18 @@ describe('the day packer over a Nottingham week', () => {
       ['2026-11-12', '08:00'],
       ['2026-11-13', '10:00'],
     ] as const) {
-      const day = await inFirst((scope) =>
-        suggestedDay(scope, partyId, new Date(`${date}T07:00:00Z`), { provider }),
-      );
-      expect(day.stops).toEqual([
-        expect.objectContaining({
-          jobId,
-          startAt: `${date}T${start}:00.000Z`,
-          durationMinutes: 480,
-        }),
-      ]);
+      for (const hour of ['07', '11', '19']) {
+        const day = await inFirst((scope) =>
+          suggestedDay(scope, partyId, new Date(`${date}T${hour}:00:00Z`), { provider }),
+        );
+        expect(day.stops).toEqual([
+          expect.objectContaining({
+            jobId,
+            startAt: `${date}T${start}:00.000Z`,
+            durationMinutes: 480,
+          }),
+        ]);
+      }
     }
   });
 

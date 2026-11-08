@@ -25,7 +25,6 @@ import {
   type DayShape,
   type DayStop,
   type DriveTable,
-  type WorkPeriod,
 } from '@handy-os/domain';
 import {
   capacityOverDays,
@@ -163,15 +162,9 @@ export function shapeOf(day: DayCapacity, now: Date): DayShape {
   const clock = ukParts(now);
   const earliest = day.day === ukDay(now) ? clock.hour * 60 + clock.minute : 0;
   const halves = dayHalves(day.window);
-  const period = (half: HalfDay): WorkPeriod | null => {
-    const own = halves[half];
-    if (!own) return null;
-    const start = Math.max(earliest, own.start);
-    return start < own.end ? { start, end: own.end } : null;
-  };
   return {
-    am: period('am'),
-    pm: period('pm'),
+    ...halves,
+    earliestMinute: earliest,
     free: { am: day.freeMinutes.am > 0, pm: day.freeMinutes.pm > 0 },
   };
 }

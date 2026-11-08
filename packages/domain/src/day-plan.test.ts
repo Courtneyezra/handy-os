@@ -291,6 +291,20 @@ describe('the hours he works', () => {
     expect(spans(plan)).toEqual([{ id: 'a', startMinute: 9 * 60, endMinute: 13 * 60 }]);
   });
 
+  it.each([
+    { earliestMinute: 7 * 60, start: 10 * 60 },
+    { earliestMinute: 11 * 60, start: 11 * 60 },
+    { earliestMinute: 19 * 60, start: null },
+  ])('clips unbooked work to $earliestMinute', ({ earliestMinute, start }) => {
+    const plan = planDay([stop('a', { durationMinutes: 60 })], near, settings, {
+      am: { start: 10 * 60, end: 14 * 60 },
+      pm: { start: 14 * 60, end: 18 * 60 },
+      free: { am: true, pm: true },
+      earliestMinute,
+    });
+    expect(plan.stops.map((placed) => placed.startMinute)).toEqual(start === null ? [] : [start]);
+  });
+
   it('starts after lunch once the morning has closed', () => {
     const plan = planDay([stop('a', { durationMinutes: 60 })], near, settings, {
       ...FULL_WORKING_DAY,
