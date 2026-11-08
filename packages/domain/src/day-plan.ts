@@ -36,6 +36,7 @@ export interface WorkPeriod {
  * none of it), and whether that half has minutes still free. Unbooked work is only placed inside it.
  */
 export interface DayShape {
+  /** Today's clock floor for unbooked work only; the working halves remain untrimmed. */
   earliestMinute?: number;
   am: WorkPeriod | null;
   pm: WorkPeriod | null;
@@ -223,9 +224,9 @@ function placeWork(
 const HALVES = ['am', 'pm'] as const;
 
 /**
- * A booked stop can start with his own half. Keep the standard slot available too, so narrowing
- * the window cannot cut a booking short. Any other stop sits only in a half that is open, has
- * minutes free, and holds no booking.
+ * Booked work uses its recorded start when supplied, otherwise his untrimmed half start; only a
+ * missing half falls back to the standard start. Retain enough span to keep a booking whole after
+ * narrowing. Any other stop needs an open, free, unbooked half and observes the clock floor.
  */
 function placeInHalf(
   ready: number,

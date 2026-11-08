@@ -156,7 +156,7 @@ export const minuteOf = (time: string): number => {
 /**
  * The day as the resolver reads it: his hours as a morning and an afternoon (`dayHalves`), and
  * whether each is free.
- * Today starts no earlier than now.
+ * Keep the halves untrimmed for booked work; only unbooked work starts no earlier than now today.
  */
 export function shapeOf(day: DayCapacity, now: Date): DayShape {
   const clock = ukParts(now);
