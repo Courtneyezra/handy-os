@@ -221,8 +221,9 @@ function placeWork(
 const HALVES = ['am', 'pm'] as const;
 
 /**
- * A booked stop sits in the whole slot it was booked in, whatever the window says now. Any other
- * stop sits only in a half that is open, has minutes free, and holds no booking.
+ * A booked stop can start with his own half. Keep the standard slot available too, so narrowing
+ * the window cannot cut a booking short. Any other stop sits only in a half that is open, has
+ * minutes free, and holds no booking.
  */
 function placeInHalf(
   ready: number,
@@ -235,7 +236,11 @@ function placeInHalf(
     if (stop.withinHalf && stop.withinHalf !== name) return [];
     if (half !== null) {
       if (half !== 'day' && half !== name) return [];
-      return [FULL_WORKING_DAY[name]!];
+      const standard = FULL_WORKING_DAY[name]!;
+      const own = shape[name];
+      return [
+        own ? { start: Math.min(own.start, standard.start), end: Math.max(own.end, standard.end) } : standard,
+      ];
     }
     const period = shape[name];
     if (!period || !shape.free[name] || booked.has(name) || booked.has('day')) return [];

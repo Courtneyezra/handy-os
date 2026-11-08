@@ -144,6 +144,22 @@ describe('which day, and who', () => {
 describe('a booked half of the day', () => {
   const near = drives({ 'booked>free': 10 });
 
+  it.each([
+    { half: 'am' as const, start: 8 * 60, end: 12 * 60 },
+    { half: 'pm' as const, start: 13 * 60, end: 17 * 60 },
+  ])('starts a booked $half when his own half starts, as the customer was told', ({ half, start, end }) => {
+    const plan = planDay([stop('booked', { half, kept: true, durationMinutes: 240 })], near, settings, {
+      am: { start: 8 * 60, end: 13 * 60 },
+      pm: { start: 13 * 60, end: 17 * 60 },
+      free: { am: false, pm: false },
+    });
+    expect(plan.withinDriveLimit).toBe(true);
+    expect(plan.omitted).toEqual([]);
+    expect(plan.stops).toEqual([
+      expect.objectContaining({ id: 'booked', startMinute: start, endMinute: end, durationMinutes: 240 }),
+    ]);
+  });
+
   it('starts an afternoon booking after lunch, and keeps other work in the morning', () => {
     const plan = planDay(
       [
