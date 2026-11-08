@@ -59,9 +59,8 @@ export interface ExportResult {
 
 export const datasetNameFor = (suite: string) => `handy-os-${suite}`;
 
-/** An experiment's run name: the suite, the day and the run's mode, so ten nights are ten runs. */
 export function runNameFor(report: SuiteReport): string {
-  return `${report.suite}-${report.ranAt.slice(0, 10)}-${report.mode}-k${report.k}`;
+  return `${report.suite}-${report.ranAt}-${report.mode}-k${report.k}`;
 }
 
 /** Stable OTel identifiers for each exported trial. The human run name stays in metadata. */

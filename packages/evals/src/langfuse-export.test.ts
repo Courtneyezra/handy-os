@@ -265,6 +265,83 @@ it('reads exported OTLP trials back through v2 observations without retired call
   ]);
 });
 
+it('keeps failed and successful same-day executions separate through HTTP export and history', async () => {
+  type Span = ReturnType<typeof evalOtlp>['resourceSpans'][number]['scopeSpans'][number]['spans'][number];
+  const spans: Span[] = [];
+  const scores: Array<ReturnType<typeof eventsFor>[number]> = [];
+  const config = { publicKey: 'pk', secretKey: 'sk', baseUrl: 'https://langfuse.example.invalid' };
+  const attrsOf = (span: Span) => Object.fromEntries(span.attributes.map((a) => [a.key, a.value]));
+  const transport: Fetch = async (url, init) => {
+    const path = new URL(url).pathname;
+    let body: unknown = { id: 'server-id' };
+    if (init.method === 'POST') {
+      const sent = JSON.parse(init.body!);
+      if (path === '/api/public/otel/v1/traces') spans.push(...sent.resourceSpans[0].scopeSpans[0].spans);
+      else if (path === '/api/public/ingestion') scores.push(...sent.batch);
+      else expect(['/api/public/v2/datasets', '/api/public/dataset-items']).toContain(path);
+    } else {
+      expect(path).toBe('/api/public/v2/observations');
+      body = {
+        data: spans.map((span) => {
+          const attrs = attrsOf(span);
+          return {
+            traceId: span.traceId,
+            startTime: new Date(Number(BigInt(span.startTimeUnixNano) / 1_000_000n)).toISOString(),
+            tags: attrs['langfuse.trace.tags']!.arrayValue!.values.map((v) => v.stringValue),
+            metadata: Object.fromEntries(
+              span.attributes
+                .filter((a) => a.key.startsWith('langfuse.observation.metadata.'))
+                .map((a) => [
+                  a.key.slice('langfuse.observation.metadata.'.length),
+                  a.value.stringValue ?? a.value.intValue ?? a.value.doubleValue,
+                ]),
+            ),
+            output: attrs['langfuse.observation.output']!.stringValue,
+          };
+        }),
+        meta: {},
+      };
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  };
+  const report = await runSuite({
+    suite: 'router',
+    fixtures: loadFixtures('router').fixtures.slice(0, 1),
+    agent: (f, c) => ({ ...labelTrial('router', f, c.trial), mode: 'live' }),
+    k: 1,
+    mode: 'live',
+    now: () => new Date('2026-11-08T02:00:00.000Z'),
+  });
+  const failed = {
+    ...report,
+    cases: report.cases.map((c) => ({
+      ...c,
+      pass: false,
+      trials: c.trials.map((t) => ({ ...t, pass: false })),
+    })),
+  };
+  const first = await exportToLangfuse(failed, config, transport);
+  const second = await exportToLangfuse({ ...report, ranAt: '2026-11-08T09:00:00.000Z' }, config, transport);
+  expect(first.runName).not.toBe(second.runName);
+  expect(spans).toHaveLength(2);
+  for (const field of ['traceId', 'spanId'] as const)
+    expect(new Set(spans.map((s) => s[field])).size).toBe(2);
+  for (const key of ['langfuse.experiment.id', 'langfuse.experiment.name'])
+    expect(new Set(spans.map((s) => attrsOf(s)[key]!.stringValue)).size).toBe(2);
+  expect(new Set(scores.map((s) => s.id)).size).toBe(scores.length);
+  expect(new Set(scores.map((s) => s.body.id)).size).toBe(scores.length);
+  for (const score of scores)
+    expect(spans.some((s) => s.traceId === score.body.traceId && s.spanId === score.body.observationId)).toBe(
+      true,
+    );
+  const [history] = await langfuseEvalRuns(config, transport).history(['router']);
+  expect(history!.trend.map((r) => [r.runName, r.complete, r.synthetic.passed])).toEqual([
+    [first.runName, true, 0],
+    [second.runName, true, 1],
+  ]);
+  expect(history!.lastRun).toEqual(history!.trend[1]);
+});
+
 it.each([
   ['/api/public/ingestion', { errors: [{ message: 'private detail' }] }, 'refused 1 events'],
   [
