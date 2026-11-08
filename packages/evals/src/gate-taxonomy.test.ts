@@ -56,7 +56,7 @@ describe('the gate taxonomy', () => {
   });
 
   describe('assembly actions before object matches', () => {
-    for (const action of ['assemble', 'build', 'put together', 'flat pack', 'flat-pack']) {
+    for (const action of ['assemble', 'put together', 'flat pack', 'flat-pack']) {
       for (const object of ['tv stand', 'shelves']) {
         for (const suffix of ['', '; hang picture']) {
           const job = `${action} ${object}`;
@@ -89,6 +89,32 @@ describe('the gate taxonomy', () => {
             ).not.toContain(assemblyField);
           });
         }
+      }
+    }
+
+    for (const [job, category, fields] of [
+      ['build fence', 'fence_repair', ['panel_count', 'panel_height_ft']],
+      ['build decking', 'decking', ['board_count']],
+    ] as const) {
+      for (const suffix of ['', '; hang picture']) {
+        it(`keeps the construction kind and fields for ${job}${suffix}`, () => {
+          const brief = {
+            category: 'odd_jobs',
+            fields: { job_type: { value: `${job}${suffix}`, confidence: 0.95 } },
+            questionsAsked: 0,
+          };
+          expect(listedJobs(rules, brief.category, brief.fields.job_type.value)[0]?.category?.id).toBe(
+            category,
+          );
+          const missing = gate(rules, brief).missing.map((f) => f.key);
+          const accepted = acceptedFields(rules, brief).map((f) => f.key);
+          for (const field of fields) {
+            expect(missing).toContain(jobFieldKey(field, job));
+            expect(accepted).toContain(jobFieldKey(field, job));
+          }
+          expect(missing).not.toContain(jobFieldKey('item_type', job));
+          expect(accepted).not.toContain(jobFieldKey('item_type', job));
+        });
       }
     }
 

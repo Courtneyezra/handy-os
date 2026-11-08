@@ -324,7 +324,7 @@
       "id": "flat_pack",
       "label": "Assemble flat-pack furniture",
       "job_category": "flat_pack",
-      "job_match": "\\bflat[- ]?pack\\b|\\bassembl|\\bbuild\\b|\\bput\\s+together\\b",
+      "job_match": "\\bflat[- ]?pack\\b|\\bassembl|\\bput\\s+together\\b",
       "list_fields": ["item_type"],
       "fields": [
         {
