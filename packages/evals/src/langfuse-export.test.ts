@@ -50,6 +50,34 @@ describe('langfuseConfig', () => {
 describe('exportToLangfuse', () => {
   const router = loadFixtures('router').fixtures.slice(0, 2);
 
+  it.each([0.312, 0, 2])('preserves a cost of %s pence in the OTLP HTTP payload', async (spentPence) => {
+    const report = await runSuite({
+      suite: 'router',
+      fixtures: router.slice(0, 1),
+      agent: (f, c) => ({ ...labelTrial('router', f, c.trial), spentPence }),
+      k: 1,
+      mode: 'live',
+    });
+    const payloads: Array<ReturnType<typeof evalOtlp>> = [];
+    await exportToLangfuse(
+      report,
+      { publicKey: 'pk', secretKey: 'sk', baseUrl: 'https://langfuse.example.invalid' },
+      async (url, init) => {
+        if (url.endsWith('/otel/v1/traces')) payloads.push(JSON.parse(init.body!));
+        return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'server-id' }) };
+      },
+    );
+    expect(payloads).toHaveLength(1);
+    const spans = payloads[0]!.resourceSpans[0]!.scopeSpans[0]!.spans;
+    expect(spans).toHaveLength(1);
+    const attrs = Object.fromEntries(spans[0]!.attributes.map((a) => [a.key, a.value]));
+    expect(attrs['langfuse.observation.metadata.spentPence']).toEqual(
+      Number.isInteger(spentPence) ? { intValue: String(spentPence) } : { doubleValue: spentPence },
+    );
+    for (const key of ['trial', 'k', 'expectedCases'])
+      expect(attrs[`langfuse.observation.metadata.${key}`]).toEqual({ intValue: '1' });
+  });
+
   it('writes a dataset, an item per fixture, a trace and scores per trial, and the run items', async () => {
     const report = await runSuite({
       suite: 'router',

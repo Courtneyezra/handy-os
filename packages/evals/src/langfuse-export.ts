@@ -101,7 +101,9 @@ const attribute = (key: string, value: string | number | string[]) => ({
   value: Array.isArray(value)
     ? { arrayValue: { values: value.map((v) => ({ stringValue: v })) } }
     : typeof value === 'number'
-      ? { intValue: String(value) }
+      ? Number.isInteger(value)
+        ? { intValue: String(value) }
+        : { doubleValue: value }
       : { stringValue: value },
 });
 
