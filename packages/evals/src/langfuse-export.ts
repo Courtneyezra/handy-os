@@ -1,7 +1,7 @@
 /**
  * The nightly export to Langfuse (TECHNICAL-DECISIONS.md decision 21; EVALS.md section 6): each
  * suite's run is written as an experiment, a dataset per suite holding one item per fixture, one
- * trace per trial with a score per grader, and a dataset run linking them. The ops console's eval
+ * root observation per trial with linked grader scores. The ops console's eval
  * view (WP9) reads the last run per suite and the trend over ten runs from here.
  *
  * Configured by `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_BASE_URL` (the EU

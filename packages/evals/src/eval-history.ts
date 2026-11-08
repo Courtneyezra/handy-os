@@ -5,7 +5,7 @@
  *
  * The source is a seam, `EvalRunSource`, so the ops console names no vendor:
  *
- *   langfuseEvalRuns   reads the traces the nightly export wrote (langfuse-export.ts), one page at a
+ *   langfuseEvalRuns   reads the observations the nightly export wrote, one page at a
  *                      time through Langfuse's public API, configured by `LANGFUSE_*`
  *
  * Reads one root observation per trial: metadata holds the run name, fixture and trial; tags

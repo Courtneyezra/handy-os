@@ -302,7 +302,7 @@ The runner reserves projected spend conservatively and reports every omitted fix
 when tonight’s budget is exhausted, marking affected reports stopped, including wholly skipped
 suites (`src/nightly.test.ts`). It writes each suite report, including partial results, under
 `eval-results/nightly/`, and exports it to Langfuse as an experiment (a dataset per suite with one
-item per fixture, a trace per trial with a score per grader, and a dataset run) when
+item per fixture and a root observation per trial with linked grader scores) when
 `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set (`LANGFUSE_BASE_URL` defaults to the EU
 cloud). Without them it says which key is missing and keeps the reports. The export carries ids,
 tags, verdicts and grader reasons, never a fixture's thread. `.github/workflows/evals-nightly.yml`
@@ -312,11 +312,15 @@ publishers in `tools/v1` stay until the Langfuse export has run live.
 The nightly exporter uses OTLP/HTTP JSON (`POST /api/public/otel/v1/traces` with
 `x-langfuse-ingestion-version: 4`) and score-only `score-create` ingestion batches. Dataset and item
 creation stay on their supported APIs; OTel experiment attributes replace `POST /dataset-run-items`.
+Run names include the report's full `ranAt` timestamp, suite, mode and trial count. That identity
+also determines trace, observation, score and experiment ids and history grouping, so separate
+same-day executions remain separate runs. Exporting the same report again reuses its identifiers.
 The history reader requests root observations, metadata, tags and raw output through
 `GET /api/public/v2/observations`, follows cursors (including empty pages), and reconstructs the
 existing trial/run view. It also accepts historical trace-only rows returned by that API.
-`src/langfuse-export.test.ts` proves export-to-history round trips through an HTTP stub, score links,
-and partial rejection handling, without credentials or live model calls.
+`src/langfuse-export.test.ts` proves export-to-history round trips through an HTTP stub, separate
+same-day verdicts and trends, fractional spend preservation, score links and partial rejection
+handling, without credentials or live model calls.
 
 Endpoint audit (8 November 2026): the retired calls were trace events in `src/langfuse-export.ts`,
 its dataset-run links, and trace reads in `src/eval-history.ts`. The harness already uses OTel and
