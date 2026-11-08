@@ -281,6 +281,49 @@ describe('the day packer over a Nottingham week', () => {
     }
   });
 
+  it('uses each booked day own start for a multi-day job', async () => {
+    const partyId = await addTestHandyman(t.db, seeded.first, {
+      skills: ['carpentry'],
+      base: point(PLACES.base),
+      now: new Date(NOW.getTime() - 86_400_000),
+    });
+    for (const [day, startTime, endTime] of [
+      ['2026-11-12', '08:00', '17:00'],
+      ['2026-11-13', '10:00', '18:00'],
+    ] as const) {
+      await inFirst((scope) =>
+        setTypedDay(
+          scope,
+          {
+            partyId,
+            day,
+            isAvailable: true,
+            startTime,
+            endTime,
+            by: FIXTURE,
+          },
+          NOW,
+        ),
+      );
+    }
+    const jobId = await leadJob(partyId, PLACES.city, 960, { day: '2026-11-12', slot: 'full_day' });
+    for (const [date, start] of [
+      ['2026-11-12', '08:00'],
+      ['2026-11-13', '10:00'],
+    ] as const) {
+      const day = await inFirst((scope) =>
+        suggestedDay(scope, partyId, new Date(`${date}T07:00:00Z`), { provider }),
+      );
+      expect(day.stops).toEqual([
+        expect.objectContaining({
+          jobId,
+          startAt: `${date}T${start}:00.000Z`,
+          durationMinutes: 480,
+        }),
+      ]);
+    }
+  });
+
   it('keeps both confirmed mornings after his working day narrows', async () => {
     const partyId = await addTestHandyman(t.db, seeded.first, {
       skills: ['carpentry'],

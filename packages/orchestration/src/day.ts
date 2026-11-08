@@ -90,6 +90,7 @@ interface OpenJob extends JobFacts {
   /** Held while the customer pays, confirmed once paid; null when it is not booked. */
   bookingStatus?: 'held' | 'confirmed' | null;
   bookedStartMinute?: number;
+  bookedStartDay?: string;
 }
 
 interface PackedDay {
@@ -204,6 +205,7 @@ function pack(
         ...(placed.get(day)?.jobs ?? []),
         {
           ...job,
+          bookedStartMinute: job.bookedStartDay === day ? job.bookedStartMinute : undefined,
           durationMinutes: Math.min(FULL_DAY_WORK_MINUTES, Math.ceil(job.durationMinutes / share)),
           payPence: Math.round(job.payPence / share),
         },
@@ -441,6 +443,7 @@ async function loadOpenWork(
       if (!job) continue;
       if (row.startsAt) {
         const clock = ukParts(row.startsAt);
+        job.bookedStartDay = ukDay(row.startsAt);
         job.bookedStartMinute = clock.hour * 60 + clock.minute;
       }
       job.bookedDays = row.days;
