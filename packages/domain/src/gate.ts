@@ -184,7 +184,7 @@ export interface ListedJob {
 
 /**
  * Jobs separated by semicolons in job_type; odd_jobs also scopes a single listed job. A leading
- * painting action wins over object matches, otherwise the first matching category supplies the kind.
+ * painting or assembly action wins over object matches, otherwise the first matching category supplies the kind.
  * Empty for a single job outside a list category.
  */
 export function listedJobs(
@@ -206,7 +206,10 @@ export function listedJobs(
       jobs.slice(0, index).filter((previous) => previous.toLowerCase() === job.toLowerCase()).length + 1,
     category:
       rules.categories.find(
-        (c) => c.id === 'painting' && c.jobMatch && new RegExp(c.jobMatch, 'i').exec(job)?.index === 0,
+        (c) =>
+          (c.id === 'painting' || c.id === 'flat_pack') &&
+          c.jobMatch &&
+          new RegExp(c.jobMatch, 'i').exec(job)?.index === 0,
       ) ??
       rules.categories.find((c) => !c.scopeEachJob && c.jobMatch && new RegExp(c.jobMatch, 'i').test(job)) ??
       null,
