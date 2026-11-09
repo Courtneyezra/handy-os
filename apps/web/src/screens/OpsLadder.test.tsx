@@ -65,7 +65,7 @@ it('shows each action per segment with its rates, and lets the founder promote',
   );
   expect(plumbing).toHaveTextContent('review time 30 min');
   expect(plumbing).toHaveTextContent('Approval recorded');
-  expect(screen.getByText(/Recorded levels — enforced once the lead agent reads them/)).toBeInTheDocument();
+  expect(screen.getByText(/Recorded levels govern the lead agent’s actions/)).toBeInTheDocument();
   expect(plumbing).toHaveTextContent('Promotion: unedited 95% over the last 100 reviewed');
   const never = screen.getByRole('listitem', { name: 'price.set' });
   expect(within(never).queryByRole('button')).toBeNull();

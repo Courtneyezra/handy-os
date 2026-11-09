@@ -228,6 +228,7 @@ tracker and the web form:
   [The compliance guide](../../packages/compliance/README.md) owns eligibility, verification and retention rules.
 - **The ops console** adds **Review** (`/desk/review`), **Autonomy** (`/desk/ladder`),
   **Metrics** (`/desk/metrics`), **Evals** (`/desk/evals`) and **Config** (`/desk/config`).
+  Desk section links appear above the content and scroll horizontally on phones.
   Review opens sampled threads so Ben can record decision verdicts, tags and severity. Autonomy
   shows recorded levels and decision metrics, with promotion and demotion controls for the founder.
   See [the desk guide](../../packages/desk/README.md#the-autonomy-ladder-and-bens-review)
