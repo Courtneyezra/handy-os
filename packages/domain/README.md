@@ -23,9 +23,13 @@ file reviewed like code; a draft until Ben confirms it, PRD.md section 11).
 | A reopen clears Ben's mark                                                                                                        | `src/gate.test.ts`                                                                                 |
 | A detail the taxonomy assumes (`assume`, version 8) is never required, and a quoter's question about it reopens nothing           | `src/gate.test.ts`; `fixtures/gate/gate-curtain-poles-wall-unknown.json`                           |
 
-Listed jobs are separated by semicolons in `job_type`. A painting action at the start takes
-precedence over object matches; otherwise the first matching taxonomy category supplies the job's
-fields. Unmatched jobs need their own `job_details`. Stored field keys distinguish the normalized
+Listed jobs are separated by semicolons in `job_type`. A painting or assembly action at the start
+takes precedence over object matches; otherwise the first matching taxonomy category supplies the
+job's fields. Assembly includes `assemble`, `put together`, `flat pack` and `flat-pack`: assembling
+a TV stand or shelves needs furniture details rather than mounting fields. `build fence` and
+`build decking` keep their construction fields; TV mounting and putting up shelves keep mounting
+fields. These cases are proved by `packages/evals/src/gate-taxonomy.test.ts`.
+Unmatched jobs need their own `job_details`. Stored field keys distinguish the normalized
 job text and its occurrence, so identical jobs cannot share evidence. Removing an occurrence drops
 facts whose ownership is uncertain; moving from one job to a list drops unscoped category facts.
 Single-job behavior outside `odd_jobs` is unchanged. For assumed details, an explicit per-job
