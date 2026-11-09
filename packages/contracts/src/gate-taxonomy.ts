@@ -12,8 +12,9 @@
  * `odd_jobs` (version 3) is the eleventh: several small jobs a customer lists for one visit, or one
  * everyday job no other category names (a toilet seat, a picture to hang), so neither is left
  * without a category and handed to Ben to ask whether we do it. Since version 4 each job on its list
- * is scoped against its own kind of work: the first category whose `job_match` the job's words fit
- * puts its `list_fields` on the gate (three doors, two curtain poles and a room to paint need what
+ * is scoped against its own kind of work (matching precedence: packages/domain/README.md,
+ * "The scoping gate"). The matched category puts its `list_fields` on the gate
+ * (three doors, two curtain poles and a room to paint need what
  * a door, a pole and a room each need). Since version 5 a job no category matches needs the list's
  * `other_job_fields` (its details), so a list is never complete on its jobs and materials alone
  * (the captain, 23 Oct 2026: "For mixed odd jobs wes till need details if possible").
