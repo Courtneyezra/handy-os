@@ -38,9 +38,7 @@ updated preview, and a paid customer's refund with a selected reason resolved fr
 The promotion fixture records 100 distinct synthetic reviewed cases through the desk services.
 The form uses the real channel route with fake providers; no worker or model is started.
 
-Coverage reconciliation against main on 8 November 2026: takeover/release is already covered by
-`iphone.spec.ts` ("Ben takes a thread from All jobs and the job, and marks a held case scoped"),
-so it is not duplicated. The current Owed money screen displays scheduled weekly runs but has no
-button to execute one. Its browser check therefore asserts the seeded real service run's visible
-sent amount and ledger reconciliation. No payout execution UI or other ops feature is added.
+`iphone.spec.ts` covers takeover/release ("Ben takes a thread from All jobs and the job, and marks
+a held case scoped"). The payout browser check asserts the seeded real service run's visible sent
+amount and ledger reconciliation; it does not execute a payout through the UI.
 The enquiry's existing privacy-link check remains alongside the new submission journey.
