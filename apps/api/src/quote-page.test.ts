@@ -69,7 +69,7 @@ import {
 } from '@handy-os/quoting';
 import { welcomeGiftPayPence } from '@handy-os/domain';
 import { jobPay } from './job-money';
-import { holdDateChange, recordImportedBooking } from '@handy-os/scheduling';
+import { holdDateChange, recordImportedBooking, retryBookingConfirmation } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import {
@@ -1507,6 +1507,61 @@ describe('the payment provider’s webhook', () => {
     // The same payment again books nothing new and texts nothing again.
     expect(await (await deliver()).json()).toEqual({ ok: true, outcome: 'already_settled' });
     expect(providers.messaging.sent).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  it('tries the booking text again, once, when it did not go after the payment', async () => {
+    const { token } = await quoted();
+    const started = await checkout(token, DEPOSIT);
+    const down = createFakeProviders('down-');
+    down.messaging.failNext('sms', seeded.first.customerPhone, 30008);
+    const telling = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: (error) => errors.push(error),
+      documents,
+      notices: { providers: down },
+    });
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    const delivery = payments.webhookFor(reference, SECRET, now);
+    const response = await telling(
+      new Request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+        method: 'POST',
+        body: delivery.rawBody,
+        headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+      }),
+    );
+    expect(await response.json()).toEqual({ ok: true, outcome: 'booked' });
+    expect(down.messaging.sent).toEqual([]);
+    // Its retry was queued with the booking, to fall due after the first try.
+    const queued = await t.admin<{ payload: { bookingId: string }; run_at: Date }>(
+      `select payload, run_at from queue.jobs where type = 'booking.confirm_notice'
+        and payload->>'bookingId' in (select id::text from bookings where status = 'confirmed')
+        order by run_at desc limit 1`,
+    );
+    expect(queued).toHaveLength(1);
+    expect(new Date(queued[0]!.run_at).getTime()).toBeGreaterThan(now.getTime());
+    const { bookingId } = queued[0]!.payload;
+    const up = createFakeProviders('up-');
+    const retry = () =>
+      retryBookingConfirmation(t.db, seeded.first, bookingId, { providers: up, now: () => now });
+    expect(await retry()).toBe('sent');
+    expect(up.messaging.sent).toEqual([
+      expect.objectContaining({
+        channel: 'sms',
+        to: seeded.first.customerPhone,
+        body: expect.stringMatching(/^You're booked with /),
+      }),
+    ]);
+    // Run again, as a queue may: it has gone, so nothing goes twice.
+    expect(await retry()).toBe('sent');
+    expect(up.messaging.sent).toHaveLength(1);
     expect(errors).toEqual([]);
   });
 });

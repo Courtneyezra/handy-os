@@ -109,7 +109,14 @@ export {
   type StandingWeekState,
   type TypedDay,
 } from './standing-availability';
-export { JOB_NOTICE_CHANNEL, sendBookingConfirmation, sendJobNotice, type JobNotice } from './notices';
+export {
+  BOOKING_CONFIRMATION_RETRY_DELAY_MS,
+  JOB_NOTICE_CHANNEL,
+  retryBookingConfirmation,
+  sendBookingConfirmation,
+  sendJobNotice,
+  type JobNotice,
+} from './notices';
 export { addDays, isDay, UK_TIMEZONE, ukDateWords, ukDay, ukParts, weekdayOf, type UkParts } from './uk-time';
 export {
   addWorkingMinutes,

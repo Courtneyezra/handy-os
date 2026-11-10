@@ -6,7 +6,14 @@
  *
  * `sendMessage` opens its own transaction. Call these after the caller's transaction has committed.
  */
-import { sendMessage, customerInputSequence, type GateDeps, type SendResult } from '@handy-os/comms';
+import {
+  sendInSlots,
+  sendMessage,
+  slotKey,
+  customerInputSequence,
+  type GateDeps,
+  type SendResult,
+} from '@handy-os/comms';
 import { systemActor, type Actor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
@@ -88,6 +95,12 @@ async function confirmedVisit(scope: BusinessScope, bookingId: string): Promise<
   };
 }
 
+/** How many keyed tries a booking confirmation can take; more than its queue job is given. */
+export const BOOKING_CONFIRMATION_SLOTS = 4;
+
+/** How long after the booking its confirmation's retry falls due. It does nothing if the first went. */
+export const BOOKING_CONFIRMATION_RETRY_DELAY_MS = 2 * 60_000;
+
 /**
  * Tell the customer they are booked, with the date and the handyman's name. Nothing is sent when
  * the booking is not confirmed. The same booking confirms once, however often the payment is retried.
@@ -98,18 +111,48 @@ export async function sendBookingConfirmation(
   bookingId: string,
   deps: GateDeps,
 ): Promise<SendResult | null> {
+  let last: SendResult | null = null;
+  const outcome = await confirmBooked(db, context, bookingId, deps, 1, (result) => (last = result));
+  return outcome === 'not_sendable' ? null : last;
+}
+
+/**
+ * The queued retry of a booking's confirmation (`booking.confirm_notice`): `retry` means it has not
+ * gone and should be tried again later; `exhausted` that every keyed try failed.
+ */
+export async function retryBookingConfirmation(
+  db: Database,
+  context: BusinessContext,
+  bookingId: string,
+  deps: GateDeps,
+): Promise<'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted'> {
+  return confirmBooked(db, context, bookingId, deps, BOOKING_CONFIRMATION_SLOTS);
+}
+
+async function confirmBooked(
+  db: Database,
+  context: BusinessContext,
+  bookingId: string,
+  deps: GateDeps,
+  slots: number,
+  seen?: (result: SendResult) => void,
+): Promise<'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted'> {
   const visit = await withBusiness(db, context, (scope) => confirmedVisit(scope, bookingId));
-  if (!visit) return null;
-  return sendJobNotice(
-    db,
-    context,
-    {
-      toPartyId: visit.customerPartyId,
-      preparedThrough: visit.preparedThrough,
-      jobId: visit.jobId,
-      body: `You're booked with ${visit.handymanName} on ${ukDateWords(visit.day)}. We'll message you when he sets off.`,
-      idempotencyKey: `booking.confirmed.notice:${bookingId}`,
-    },
-    deps,
-  );
+  if (!visit) return 'not_sendable';
+  return sendInSlots(slots, async (slot) => {
+    const result = await sendJobNotice(
+      db,
+      context,
+      {
+        toPartyId: visit.customerPartyId,
+        preparedThrough: visit.preparedThrough,
+        jobId: visit.jobId,
+        body: `You're booked with ${visit.handymanName} on ${ukDateWords(visit.day)}. We'll message you when he sets off.`,
+        idempotencyKey: slotKey(`booking.confirmed.notice:${bookingId}`, slot),
+      },
+      deps,
+    );
+    seen?.(result);
+    return result;
+  });
 }

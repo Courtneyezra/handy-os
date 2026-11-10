@@ -105,6 +105,7 @@ export {
   type EmailThread,
 } from './conversations';
 export { conversationThreadHolds } from './thread-hold';
+export { sendDisposition, sendInSlots, slotKey, slotKeys } from './send-slots';
 export {
   deliveryReported,
   reconcilePendingSends,

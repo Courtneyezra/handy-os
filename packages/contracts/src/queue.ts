@@ -150,6 +150,17 @@ export const QUEUE_REGISTRY = {
       subjectId: id,
     }),
   },
+  /**
+   * An approved quote's link, sent again until it has gone. Queued beside the first try, a little
+   * later, so a link that did not go (a provider down, a process that died mid-send) is retried. It
+   * does nothing once the link has gone, the version no longer stands, or the gate refused it.
+   */
+  'quote.send_link': { payload: z.strictObject({ jobId: id, quoteId: id, versionId: id }) },
+  /**
+   * The customer's "you're booked" message, sent again until it has gone. Queued with the booking,
+   * a little later than the first try after the payment is recorded; nothing once it has gone.
+   */
+  'booking.confirm_notice': { payload: z.strictObject({ bookingId: id }) },
   /** A checkout's payment window has ended: if it is still open, it is closed. */
   'checkout.expire': { payload: z.strictObject({ checkoutId: id }) },
   /** A checkout was closed: its payment at the provider is withdrawn, so nobody can pay it. */

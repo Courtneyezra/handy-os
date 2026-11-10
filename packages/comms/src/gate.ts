@@ -51,6 +51,7 @@ import {
   type SendRefusal,
   type TurnStatus,
   type WhatsAppFailure,
+  quoteLinkSendKeys,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -2386,11 +2387,7 @@ export async function leadOwnsQuote(scope: BusinessScope, jobId: string): Promis
   if (!versions[0] || !['enquiry', 'scoping', 'chat_scoping', 'quoted'].includes(versions[0].stage))
     return false;
   for (const version of versions) {
-    const statuses = await sendStatuses(scope, [
-      `quote.link:${version.id}`,
-      `quote.link:${version.id}:template`,
-      `quote.link:${version.id}:email`,
-    ]);
+    const statuses = await sendStatuses(scope, quoteLinkSendKeys(version.id));
     if (statuses.some((s) => s === 'sent' || s === 'delivered')) return true;
   }
   return false;

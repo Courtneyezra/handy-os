@@ -40,6 +40,7 @@ import {
   type Actor,
   type QuoteWaitSettingKey,
   type QuoteWaitSettings,
+  quoteLinkSendKeys,
 } from '@handy-os/contracts';
 import {
   conversationOf,
@@ -287,11 +288,7 @@ async function standingWait(
     ...(
       await sendStatusesByKey(
         scope,
-        versions.flatMap(({ id }) => [
-          `quote.link:${id}`,
-          `quote.link:${id}:template`,
-          `quote.link:${id}:email`,
-        ]),
+        versions.flatMap(({ id }) => quoteLinkSendKeys(id)),
       )
     ).values(),
   ];

@@ -27,7 +27,9 @@ import {
   type TownEvent,
   type TownHandyman,
   type TownJob,
+  quoteLinkSendKeys,
 } from '@handy-os/contracts';
+import { quoteLinkKeyIn } from './quote-link-sql';
 import { sendStatusesByKey } from '@handy-os/comms';
 import { loadCurrentQuoteVersions, quoteLinksWereSent } from '@handy-os/quoting';
 import { alias } from 'drizzle-orm/pg-core';
@@ -120,10 +122,10 @@ const townEventFilter = (scope: BusinessScope) =>
               eq(quoteSendRecord.businessId, events.businessId),
               eq(quoteSendRecord.subjectId, events.subjectId),
               eq(quoteSendRecord.type, 'turn.recorded'),
-              sql`${quoteSendRecord.idempotencyKey} in (
-          'turn.recorded:send:quote.link:' || (${quoteSendRecord.payload}->>'quoteVersionId'),
-          'turn.recorded:send:quote.link:' || (${quoteSendRecord.payload}->>'quoteVersionId') || ':template',
-          'turn.recorded:send:quote.link:' || (${quoteSendRecord.payload}->>'quoteVersionId') || ':email')`,
+              quoteLinkKeyIn(
+                quoteSendRecord.idempotencyKey,
+                sql`(${quoteSendRecord.payload}->>'quoteVersionId')`,
+              ),
             ),
           ),
       ),
@@ -584,10 +586,7 @@ async function quotesSentSince(scope: BusinessScope, dayStart: Date): Promise<nu
         eq(recorded.businessId, scope.businessId),
         eq(recorded.type, 'turn.recorded'),
         inArray(events.type, ['turn.sent', 'turn.delivered']),
-        sql`${recorded.idempotencyKey} in (
-          'turn.recorded:send:quote.link:' || (${recorded.payload}->>'quoteVersionId'),
-          'turn.recorded:send:quote.link:' || (${recorded.payload}->>'quoteVersionId') || ':template',
-          'turn.recorded:send:quote.link:' || (${recorded.payload}->>'quoteVersionId') || ':email')`,
+        quoteLinkKeyIn(recorded.idempotencyKey, sql`(${recorded.payload}->>'quoteVersionId')`),
         exists(
           scope.tx
             .select({ id: todayRecord.id })
@@ -620,11 +619,7 @@ async function quotesSentSince(scope: BusinessScope, dayStart: Date): Promise<nu
   for (const row of rows) {
     const versionId = (row.payload as { quoteVersionId?: unknown }).quoteVersionId;
     if (typeof versionId !== 'string' || !isUuid(versionId)) continue;
-    const keys = [
-      `quote.link:${versionId}`,
-      `quote.link:${versionId}:template`,
-      `quote.link:${versionId}:email`,
-    ];
+    const keys = quoteLinkSendKeys(versionId);
     const key = keys.find((key) => row.key === `turn.recorded:send:${key}`);
     if (!key) continue;
     const status = statuses.get(key);

@@ -105,6 +105,9 @@ export {
 } from './model';
 export {
   deliverApprovedQuote,
+  retryApprovedQuoteLink,
+  QUOTE_LINK_RETRY_DELAY_MS,
+  type QuoteLinkOutcome,
   quoteLinkWasSent,
   quoteLinksWereSent,
   lastSentQuote,

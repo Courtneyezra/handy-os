@@ -22,11 +22,28 @@ import {
   QUOTE_CALL_LINE,
   QUOTE_CLOSING_LINE,
   quoteLinkPath,
+  quoteLinkSendKeys,
+  QUOTE_LINK_SLOTS,
   systemActor,
 } from '@handy-os/contracts';
-import { sendMessage, sendStatusesByKey, customerInputSequence, type Providers } from '@handy-os/comms';
+import {
+  sendInSlots,
+  sendMessage,
+  sendStatusesByKey,
+  slotKey,
+  customerInputSequence,
+  type Providers,
+  type SendResult,
+} from '@handy-os/comms';
 import { resolveException } from '@handy-os/desk';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  enqueueJob,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { createQuoteLink } from './quote-links';
 
@@ -57,16 +74,71 @@ export interface DeliverQuoteInput {
   jobId: string;
 }
 
-/** True when the link was sent, or had already been sent for this version. */
+/** How long after the first try its retry falls due. The retry does nothing if the first went. */
+export const QUOTE_LINK_RETRY_DELAY_MS = 2 * 60_000;
+
+/** The keys one try of a version's link can take: session text, then the template, then email. */
+const linkKeys = (versionId: string, slot: number) => {
+  const key = slotKey(`quote.link:${versionId}`, slot);
+  return { text: key, template: `${key}:template`, email: `${key}:email` };
+};
+
+/**
+ * Send the customer the link to an approved version now, and queue its retry (`quote.send_link`),
+ * so a link that does not go now is tried again until it has. True when the link was sent, or had
+ * already been sent for this version.
+ */
 export async function deliverApprovedQuote(
   db: Database,
   context: BusinessContext,
   input: DeliverQuoteInput,
 ): Promise<boolean> {
-  const sent = await deliverQuoteLink(db, context, input);
+  const now = input.now ?? new Date();
+  try {
+    await withBusiness(db, context, (scope) =>
+      enqueueJob(
+        scope,
+        {
+          type: 'quote.send_link',
+          payload: { jobId: input.jobId, quoteId: input.quoteId, versionId: input.versionId },
+          dedupeKey: `quote.send_link:${input.versionId}`,
+          runAt: new Date(now.getTime() + QUOTE_LINK_RETRY_DELAY_MS),
+        },
+        now,
+      ),
+    );
+  } catch {
+    // The database is away: the send below cannot be recorded either, and says so.
+  }
+  const outcome = await deliverQuoteLink(db, context, input, 1).catch(() => 'retry' as const);
+  return outcome === 'sent';
+}
+
+/**
+ * The queued retry of a version's link (`quote.send_link`). `retry` means it has not gone and
+ * should be tried again later; `exhausted` that every keyed try failed. Throws for a database
+ * that could not be reached, so the queue tries again.
+ */
+export async function retryApprovedQuoteLink(
+  db: Database,
+  context: BusinessContext,
+  input: DeliverQuoteInput,
+): Promise<QuoteLinkOutcome> {
+  return deliverQuoteLink(db, context, input, QUOTE_LINK_SLOTS);
+}
+
+export type QuoteLinkOutcome = 'sent' | 'not_sendable' | 'refused' | 'retry' | 'exhausted';
+
+async function deliverQuoteLink(
+  db: Database,
+  context: BusinessContext,
+  input: DeliverQuoteInput,
+  slots: number,
+): Promise<QuoteLinkOutcome> {
+  const outcome = await tryQuoteLink(db, context, input, slots);
   // The price has gone: Ben's card for a customer still waiting for it (`quote_wait`) has nothing
   // left to say. Never raised, there is nothing to close; like the delivery, a failure undoes nothing.
-  if (sent)
+  if (outcome === 'sent')
     await withBusiness(db, context, (scope) =>
       resolveException(scope, {
         key: exceptionKey.quoteWait(input.jobId),
@@ -75,117 +147,122 @@ export async function deliverApprovedQuote(
         ...(input.now ? { at: input.now } : {}),
       }),
     ).catch(() => null);
-  return sent;
+  return outcome;
 }
 
-async function deliverQuoteLink(
+async function tryQuoteLink(
   db: Database,
   context: BusinessContext,
   input: DeliverQuoteInput,
-): Promise<boolean> {
-  try {
-    if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return true;
-    const prepared = await withBusiness(db, context, async (scope) => {
-      const [job] = await scope.tx
-        .select({ customerPartyId: jobs.customerPartyId })
-        .from(jobs)
-        .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
-      if (!job) return null;
+  slots: number,
+): Promise<QuoteLinkOutcome> {
+  if (await withBusiness(db, context, (scope) => quoteLinkWasSent(scope, input.versionId))) return 'sent';
+  const prepared = await withBusiness(db, context, async (scope) => {
+    const [job] = await scope.tx
+      .select({ customerPartyId: jobs.customerPartyId })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.jobId)));
+    if (!job) return null;
+    const version = await loadQuoteVersion(scope, input.versionId);
+    if (
+      !version ||
+      version.jobId !== input.jobId ||
+      version.quoteId !== input.quoteId ||
+      version.status !== 'approved' ||
+      !version.approvedBy
+    )
+      return null;
+    try {
+      await assertQuoteScopeCurrent(scope, version);
+    } catch (error) {
+      if (error instanceof StaleQuoteScopeError) return null;
+      throw error;
+    }
+    if (
+      version.approvedBy === 'agent:sku-auto-send' &&
+      !(await assessSkuAutoSend(scope, version, false)).eligible
+    )
+      return null;
+    const [setting] = await scope.tx
+      .select({ value: schema.settings.value })
+      .from(schema.settings)
+      .where(
+        and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'app.public_origin')),
+      );
+    const origin = input.publicSiteOrigin ?? (typeof setting?.value === 'string' ? setting.value : undefined);
+    if (!origin) return null;
+    // Validate before creating a durable quote token.
+    try {
+      quoteLink('validation', origin);
+    } catch {
+      return null;
+    }
+    const [customer] = await scope.tx
+      .select({ name: schema.parties.displayName })
+      .from(schema.parties)
+      .where(
+        and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)),
+      );
+    const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
+    const rules = houseRulesFrom(
+      Object.fromEntries(
+        (
+          await scope.tx
+            .select({ key: schema.settings.key, value: schema.settings.value })
+            .from(schema.settings)
+            .where(
+              and(
+                eq(schema.settings.businessId, scope.businessId),
+                inArray(schema.settings.key, Object.keys(HOUSE_RULE_SETTINGS)),
+              ),
+            )
+        ).map((row) => [row.key, row.value]),
+      ),
+    );
+    return {
+      callLine: rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
+      customerPartyId: job.customerPartyId,
+      token: link.token,
+      origin,
+      name: customer?.name ?? '',
+      preparedThrough: await customerInputSequence(scope, job.customerPartyId),
+    };
+  });
+  if (!prepared) return 'not_sendable';
+
+  // Ben's offer to help rides after the link (ruling 264).
+  const body = `Your quote is ready: ${quoteLink(prepared.token, prepared.origin)}\n\n${
+    prepared.callLine ? QUOTE_CALL_LINE : QUOTE_CLOSING_LINE
+  }`;
+  const deps = {
+    providers: input.providers,
+    ...(input.now ? { now: () => input.now as Date } : {}),
+    assertCurrent: async (scope: BusinessScope) => {
       const version = await loadQuoteVersion(scope, input.versionId);
-      if (
-        !version ||
-        version.jobId !== input.jobId ||
-        version.quoteId !== input.quoteId ||
-        version.status !== 'approved' ||
-        !version.approvedBy
-      )
-        return null;
+      if (!version || version.status !== 'approved') throw new StaleQuoteScopeError(input.versionId);
       await assertQuoteScopeCurrent(scope, version);
       if (
         version.approvedBy === 'agent:sku-auto-send' &&
         !(await assessSkuAutoSend(scope, version, false)).eligible
       )
-        return null;
-      const [setting] = await scope.tx
-        .select({ value: schema.settings.value })
-        .from(schema.settings)
-        .where(
-          and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, 'app.public_origin')),
-        );
-      const origin =
-        input.publicSiteOrigin ?? (typeof setting?.value === 'string' ? setting.value : undefined);
-      if (!origin) return null;
-      // Validate before creating a durable quote token.
-      quoteLink('validation', origin);
-      const [customer] = await scope.tx
-        .select({ name: schema.parties.displayName })
-        .from(schema.parties)
-        .where(
-          and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, job.customerPartyId)),
-        );
-      const link = await createQuoteLink(scope, { quoteId: input.quoteId, by: systemActor('quote') });
-      const rules = houseRulesFrom(
-        Object.fromEntries(
-          (
-            await scope.tx
-              .select({ key: schema.settings.key, value: schema.settings.value })
-              .from(schema.settings)
-              .where(
-                and(
-                  eq(schema.settings.businessId, scope.businessId),
-                  inArray(schema.settings.key, Object.keys(HOUSE_RULE_SETTINGS)),
-                ),
-              )
-          ).map((row) => [row.key, row.value]),
-        ),
-      );
-      return {
-        callLine: rules.quoteCallLine && version.totalPence >= rules.callThresholdPence,
-        customerPartyId: job.customerPartyId,
-        token: link.token,
-        origin,
-        name: customer?.name ?? '',
-        preparedThrough: await customerInputSequence(scope, job.customerPartyId),
-      };
-    });
-    if (!prepared) return false;
-
-    // Ben's offer to help rides after the link (ruling 264).
-    const body = `Your quote is ready: ${quoteLink(prepared.token, prepared.origin)}\n\n${
-      prepared.callLine ? QUOTE_CALL_LINE : QUOTE_CLOSING_LINE
-    }`;
-    const deps = {
-      providers: input.providers,
-      ...(input.now ? { now: () => input.now as Date } : {}),
-      assertCurrent: async (scope: BusinessScope) => {
-        const version = await loadQuoteVersion(scope, input.versionId);
-        if (!version || version.status !== 'approved') throw new StaleQuoteScopeError(input.versionId);
-        await assertQuoteScopeCurrent(scope, version);
-        if (
-          version.approvedBy === 'agent:sku-auto-send' &&
-          !(await assessSkuAutoSend(scope, version, false)).eligible
-        )
-          throw new StaleQuoteScopeError(input.versionId);
-      },
-    };
-    const approver = systemActor('quote');
-    const base = {
-      sender: 'system.quote' as const,
-      preparedThrough: prepared.preparedThrough,
-      approver,
-      toPartyId: prepared.customerPartyId,
-      body,
-      jobId: input.jobId,
-      quoteVersionId: input.versionId,
-    };
-    const first = await sendMessage(
-      db,
-      context,
-      { ...base, idempotencyKey: `quote.link:${input.versionId}` },
-      deps,
-    );
-    if (first.outcome === 'sent') return true;
-    if (first.outcome !== 'refused' || first.reason !== 'window_shut') return false;
+        throw new StaleQuoteScopeError(input.versionId);
+    },
+  };
+  const approver = systemActor('quote');
+  const base = {
+    sender: 'system.quote' as const,
+    preparedThrough: prepared.preparedThrough,
+    approver,
+    toPartyId: prepared.customerPartyId,
+    body,
+    jobId: input.jobId,
+    quoteVersionId: input.versionId,
+  };
+  // One try: session text, then the approved template where the window is shut, then email.
+  const attempt = async (slot: number): Promise<SendResult> => {
+    const keys = linkKeys(input.versionId, slot);
+    const first = await sendMessage(db, context, { ...base, idempotencyKey: keys.text }, deps);
+    if (first.outcome !== 'refused' || first.reason !== 'window_shut') return first;
     const approved = await sendMessage(
       db,
       context,
@@ -195,26 +272,24 @@ async function deliverQuoteLink(
           id: 'quote_ready_link',
           variables: { '1': prepared.name, '2': quoteLink(prepared.token, prepared.origin) },
         },
-        idempotencyKey: `quote.link:${input.versionId}:template`,
+        idempotencyKey: keys.template,
       },
       deps,
     );
-    if (approved.outcome === 'sent') return true;
-    if (approved.outcome !== 'refused' || approved.reason !== 'window_shut') return false;
-    const email = await sendMessage(
+    if (approved.outcome !== 'refused' || approved.reason !== 'window_shut') return approved;
+    return sendMessage(
       db,
       context,
-      {
-        ...base,
-        channel: 'email',
-        subject: 'Your quote',
-        idempotencyKey: `quote.link:${input.versionId}:email`,
-      },
+      { ...base, channel: 'email', subject: 'Your quote', idempotencyKey: keys.email },
       deps,
     );
-    return email.outcome === 'sent';
-  } catch {
-    return false;
+  };
+  try {
+    return await sendInSlots(slots, attempt);
+  } catch (error) {
+    // The version stopped standing while it was being sent: there is nothing left to send.
+    if (error instanceof StaleQuoteScopeError) return 'not_sendable';
+    throw error;
   }
 }
 
@@ -227,11 +302,10 @@ export async function quoteLinksWereSent(
   scope: BusinessScope,
   versionIds: readonly string[],
 ): Promise<Set<string>> {
-  const keys = (id: string) => [`quote.link:${id}`, `quote.link:${id}:template`, `quote.link:${id}:email`];
-  const statuses = await sendStatusesByKey(scope, versionIds.flatMap(keys));
+  const statuses = await sendStatusesByKey(scope, versionIds.flatMap(quoteLinkSendKeys));
   return new Set(
     versionIds.filter((id) =>
-      keys(id).some((key) => {
+      quoteLinkSendKeys(id).some((key) => {
         const status = statuses.get(key);
         return status === 'sent' || status === 'delivered';
       }),

@@ -20,7 +20,7 @@ import {
 import { assignRole, PermissionDeniedError } from '@handy-os/identity';
 import { and, eq, sql } from 'drizzle-orm';
 import type { IntakeLine } from './estimator';
-import { deliverApprovedQuote, quoteLink, lastSentQuote } from './deliver-quote';
+import { deliverApprovedQuote, quoteLink, lastSentQuote, retryApprovedQuoteLink } from './deliver-quote';
 import {
   acceptOfferedQuote,
   approveOrEditQuote,
@@ -1756,6 +1756,71 @@ describe('sending the approved quote', () => {
     expect(high.total).toBeLessThan(200_000);
     expect(high.body.endsWith(QUOTE_CLOSING_LINE)).toBe(true);
     expect((await send(10_000, false)).body.endsWith(QUOTE_CLOSING_LINE)).toBe(true);
+  });
+
+  it('queues the link again when it does not go, and the retry sends it once under a fresh key', async () => {
+    const { jobId, quoteId, versionId: draftId } = await draftedJob();
+    const { versionId } = await approveOrEditQuote(t.db, seeded.first, {
+      versionId: draftId,
+      byPartyId: seeded.first.parties.contractor,
+    });
+    const input = { jobId, quoteId, versionId, publicSiteOrigin: 'https://quotes.example.invalid' };
+    // Every channel is down for the first try.
+    const down = createFakeProviders('down-');
+    const failing =
+      <T extends { to: string }, R>(channel: 'whatsapp' | 'sms', send: (m: T) => Promise<R>) =>
+      (message: T) => {
+        down.messaging.failNext(channel, message.to, 30008);
+        return send(message);
+      };
+    down.messaging.sendWhatsApp = failing('whatsapp', down.messaging.sendWhatsApp);
+    down.messaging.sendSms = failing('sms', down.messaging.sendSms);
+    down.email.failNext(seeded.first.customerEmail);
+    expect(
+      await deliverApprovedQuote(t.db, seeded.first, { ...input, providers: down, now: new Date() }),
+    ).toBe(false);
+    expect(await withBusiness(t.db, seeded.first, (scope) => lastSentQuote(scope, quoteId))).toBeNull();
+    const queued = await t.admin<{ payload: unknown }>(
+      `select payload from queue.jobs where type = 'quote.send_link' and dedupe_key = $1`,
+      [`quote.send_link:${versionId}`],
+    );
+    expect(queued.map((row) => row.payload)).toEqual([{ jobId, quoteId, versionId }]);
+
+    const up = createFakeProviders('up-');
+    expect(
+      await retryApprovedQuoteLink(t.db, seeded.first, { ...input, providers: up, now: new Date() }),
+    ).toBe('sent');
+    expect(up.messaging.sent).toEqual([
+      expect.objectContaining({
+        body: expect.stringMatching(/^Your quote is ready: https:\/\/quotes\.example\.invalid\/q\//),
+      }),
+    ]);
+    // Read as sent wherever a sent link is read, and never sent twice.
+    expect(await withBusiness(t.db, seeded.first, (scope) => lastSentQuote(scope, quoteId))).toMatchObject({
+      id: versionId,
+    });
+    expect(
+      await retryApprovedQuoteLink(t.db, seeded.first, { ...input, providers: up, now: new Date() }),
+    ).toBe('sent');
+    expect(await deliverApprovedQuote(t.db, seeded.first, { ...input, providers: up, now: new Date() })).toBe(
+      true,
+    );
+    expect(up.messaging.sent).toHaveLength(1);
+  });
+
+  it('does not retry a link for a version nobody approved', async () => {
+    const { jobId, quoteId, versionId } = await draftedJob();
+    const providers = createFakeProviders();
+    expect(
+      await retryApprovedQuoteLink(t.db, seeded.first, {
+        providers,
+        jobId,
+        quoteId,
+        versionId,
+        publicSiteOrigin: 'https://quotes.example.invalid',
+      }),
+    ).toBe('not_sendable');
+    expect(providers.messaging.sent).toEqual([]);
   });
 
   it('refuses delivery of a version nobody approved, whoever asks (WP5, non-negotiable 3)', async () => {
