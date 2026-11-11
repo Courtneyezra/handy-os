@@ -221,9 +221,7 @@ describe('checking a quote', () => {
     expect(screen.queryByRole('button', { name: /remove .* from the quote/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add (a )?line|add work/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /assumption|not included/i })).not.toBeInTheDocument();
-    expect(within(line).getByLabelText('Rates for Replace the tap cartridge')).toHaveTextContent(
-      'Your pay £25.00 an hour · materials markup 15% · set by Handy, not changed here',
-    );
+    expect(within(line).queryByText(/an hour|markup/)).not.toBeInTheDocument();
     expect(screen.queryByRole('spinbutton', { name: /rate|markup/i })).not.toBeInTheDocument();
   });
 
@@ -802,7 +800,7 @@ describe('checking a quote', () => {
         ...answer('handymanQuoteSendBack', { status: 'redrafting' }, { jobId: JOB }),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: /^The fix:/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Change the fix for / }));
     const picker = screen.getByRole('dialog', { name: 'Which fix?' });
     expect(within(picker).getByText('Current draft')).toBeInTheDocument();
     await userEvent.click(within(picker).getByRole('button', { name: 'Other fix' }));
@@ -839,7 +837,7 @@ describe('checking a quote', () => {
         [`POST /v1/jobs/${JOB}/quote/send-back`]: refusal(500, 'internal'),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: /^The fix:/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Change the fix for / }));
     await userEvent.click(screen.getByRole('button', { name: 'Other fix' }));
     const sheet = screen.getByRole('dialog', { name: "What's wrong?" });
     await userEvent.click(within(sheet).getByRole('button', { name: 'Missing work' }));
@@ -916,7 +914,7 @@ describe('checking a quote', () => {
         ...answer('handymanQuoteVisit', { status: 'with_ben' }, { jobId: JOB }),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: /^The fix:/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Change the fix for / }));
     await userEvent.click(screen.getByRole('button', { name: 'Other fix' }));
     await userEvent.click(screen.getByRole('button', { name: 'I need to see it first' }));
     const sheet = screen.getByRole('dialog', { name: 'Need to see it first?' });

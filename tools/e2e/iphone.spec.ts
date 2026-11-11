@@ -443,7 +443,7 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   await expect(page).toHaveURL(offerUrl);
   await shot(page, info, 'handyman-offer-real-quote-destination');
   await shot(page, info, 'quote-accepted-same-job');
-  await expect(page.getByText('No job photos yet').first()).toBeVisible();
+  await expect(page.locator('.hq-photos')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'No photos' })).toContainText(
     'No photos – quoting from description.',
   );
@@ -456,11 +456,9 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   );
   await page.getByRole('button', { name: 'Done', exact: true }).tap();
   // The quote editor (PRD requirement 17): time and materials change, the lines and their wording do
-  // not, and his rate and the materials markup are shown read-only.
+  // not, and his hourly rate and the materials markup are not shown.
   const doorsLine = page.getByRole('region', { name: /: Hang three internal doors$/ });
-  await expect(doorsLine.getByLabel('Rates for Hang three internal doors')).toContainText(
-    /Your pay £\d+\.\d{2} an hour · materials markup \d+% · .*not changed here/,
-  );
+  await expect(doorsLine.getByText(/an hour|markup/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /remove .* from the quote/i })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /add (a )?line|add work/i })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: /assumption|not included|rate|markup/i })).toHaveCount(0);

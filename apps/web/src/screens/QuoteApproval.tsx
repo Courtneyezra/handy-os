@@ -1,9 +1,9 @@
 /**
  * The handyman's quote, the second state of the one job page: he sends it as it is, or he changes a
  * line's time by the steps and the materials on it, and the engine prices the result as he goes.
- * Those two are all he changes (PRD requirement 17): the lines and their wording are the quote's, and
- * his rate an hour and the materials markup are shown read-only. The customer's price stays hidden;
- * his pay and available receipt costs are shown. A material not on the price list goes on with what
+ * Those two are all he changes (PRD requirement 17): the lines and their wording are the quote's. His
+ * rate an hour and the materials markup are not shown, since he works in days and jobs, not hours. The
+ * customer's price stays hidden; his pay and available receipt costs are shown. A material not on the price list goes on with what
  * he paid and a photo of the receipt.
  *
  * With no photo or video from the customer that he can open, he is quoting from her description: the screen says so,
@@ -468,18 +468,6 @@ const back = (
   </Link>
 );
 
-/** The rates a line is priced at, read-only. Null when the quote names none for it. */
-function rateOf(view: HandymanQuoteView, lineKey: string) {
-  const line = view.rates.lines.find((item) => item.lineKey === lineKey);
-  return line
-    ? {
-        payPencePerHour: line.payPencePerHour,
-        materialsMarkupPercent: view.rates.materialsMarkupPercent,
-        fromProfile: view.rates.source === 'profile',
-      }
-    : null;
-}
-
 /** Whether he has asked his device for less movement: the card then slides without tilting. */
 function prefersStill(): boolean {
   return (
@@ -495,7 +483,6 @@ function LineEditor({
   locked,
   onChange,
   onUpload,
-  rate,
   photos,
   onSendBack,
   onSendToBen,
@@ -508,8 +495,6 @@ function LineEditor({
   locked: boolean;
   onChange: (line: DraftLine) => void;
   onUpload: (file: File) => Promise<{ documentId: string }>;
-  /** What the line is priced at, read-only: his pay an hour and the materials markup. */
-  rate: { payPencePerHour: number; materialsMarkupPercent: number; fromProfile: boolean } | null;
   photos: { url: string; label: string; kind: 'photo' | 'video' }[];
   /** Send the draft back about this line, with what is wrong when he has said. */
   onSendBack: (reason?: QuoteSendBackReason) => void;
@@ -573,7 +558,7 @@ function LineEditor({
       aria-label={`Line ${position} of ${of}: ${line.description}`}
     >
       <div
-        className="hq-card"
+        className={photos.length ? 'hq-card' : 'hq-card no-media'}
         style={{
           transform: dx ? `translateX(${dx}px)${prefersStill() ? '' : ` rotate(${dx / 25}deg)`}` : undefined,
           touchAction: 'pan-y',
@@ -630,9 +615,9 @@ function LineEditor({
             className="hq-fix"
             disabled={locked}
             onClick={() => setFixOpen(true)}
-            aria-label={`The fix: ${line.description}. Change it`}
+            aria-label={`Change the fix for ${line.description}`}
           >
-            <span>{line.description}</span>
+            <span>Change the fix</span>
             <OutlineIcon>
               <path d="M6 9l6 6 6-6" />
             </OutlineIcon>
@@ -699,7 +684,11 @@ function LineEditor({
               <li key={assumption}>{assumption}</li>
             ))}
           </ul>
-          <p>Check these assumptions before sending. Job photos are available from the card.</p>
+          <p>
+            {photos.length
+              ? 'Check these assumptions against the job photos before sending.'
+              : 'There are no job photos, so check these with the customer before sending.'}
+          </p>
           {!locked && (
             <Button
               variant="ghost"
@@ -725,13 +714,6 @@ function LineEditor({
         />
         {flag}
       </div>
-      {rate && (
-        <p className="hs-tiny hq-rate" aria-label={`Rates for ${line.description}`}>
-          Your pay {formatPence(rate.payPencePerHour)} an hour · materials markup{' '}
-          {rate.materialsMarkupPercent}% · {rate.fromProfile ? 'from your profile' : 'set by Handy'}, not
-          changed here
-        </p>
-      )}
       {locked ? (
         line.materials.length > 0 && (
           <div className="hs-mat">
@@ -1223,7 +1205,6 @@ function PersistedQuoteCheck({
               onChange={(next) =>
                 setDrafts((current) => current.map((item) => (item.lineKey === next.lineKey ? next : item)))
               }
-              rate={rateOf(view, line.lineKey)}
               onUpload={(file) => upload(file, 'price_photo')}
             />
           </div>

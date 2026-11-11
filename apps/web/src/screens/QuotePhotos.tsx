@@ -11,12 +11,14 @@ export function QuotePhotos({
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
   const photo = photos[Math.min(at, Math.max(0, photos.length - 1))];
-  const unavailable = !photo || failed.includes(photo.url);
+  // No media at all: nothing to show. The no-photos banner above the card says so and asks for them.
+  if (!photo) return null;
+  const unavailable = failed.includes(photo.url);
   return (
     <>
       <div className="hq-photos">
         <div className="hq-media-viewport">
-          {photo && !unavailable && (
+          {!unavailable && (
             <>
               {photo.kind === 'video' ? (
                 <video
@@ -42,9 +44,9 @@ export function QuotePhotos({
               )}
             </>
           )}
-          {unavailable && <p className="hq-no-photo">{photo ? 'Photo unavailable' : 'No job photos yet'}</p>}
+          {unavailable && <p className="hq-no-photo">Photo unavailable</p>}
         </div>
-        {photo && !unavailable && (
+        {!unavailable && (
           <RoundButton
             className="hq-expand"
             aria-label={`Full screen: ${photo.label}`}
@@ -82,14 +84,12 @@ export function QuotePhotos({
             </span>
           </>
         )}
-        {photo && <span className="hq-photo-label">Job {photo.kind === 'video' ? 'video' : 'photos'}</span>}
-        {photo && (
-          <span className="hs-sr" role="status">
-            Job photo {at + 1} of {photos.length}
-          </span>
-        )}
+        <span className="hq-photo-label">Job {photo.kind === 'video' ? 'video' : 'photos'}</span>
+        <span className="hs-sr" role="status">
+          Job photo {at + 1} of {photos.length}
+        </span>
       </div>
-      {open && photo && (
+      {open && (
         <Sheet title={photo.label} onClose={() => setOpen(false)}>
           <div className="hq-full-photo">
             {photo.kind === 'video' ? (

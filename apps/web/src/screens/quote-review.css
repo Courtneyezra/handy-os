@@ -132,6 +132,11 @@
   border-radius: 20px;
   background: var(--slate-800);
 }
+/* No photos or video: the card is only as tall as its words. */
+.hq-card.no-media {
+  flex: none;
+  min-height: 0;
+}
 .hq-photos {
   position: relative;
   flex: 1 1 0;
