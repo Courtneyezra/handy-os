@@ -249,7 +249,7 @@ describe('the guards', () => {
             ...(picker === 'no_days' ? { picker: 'no_days' as const } : {}),
             ref: 'q1',
             status: 'sent',
-            lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 9500, status: 'approved_by_handyman' }],
+            lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 9500, status: 'unanswered' }],
             totalPence: 9500,
             depositPence: 2500,
             link: 'https://quotes.invalid/q1',
@@ -289,7 +289,7 @@ describe('the guards', () => {
           readQuote: async () => ({
             ref: 'q1',
             status: 'sent',
-            lines: [{ id: 'l1', label: 'Clear gutters', pence: 12000, status: null }],
+            lines: [{ id: 'l1', label: 'Clear gutters', pence: 12000, status: 'unanswered' }],
             totalPence: 12000,
             depositPence: 3000,
             link: 'https://quotes.invalid/q1',
@@ -315,7 +315,7 @@ describe('the guards', () => {
         readQuote: async () => ({
           ref: 'q1',
           status: 'sent',
-          lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 9500, status: 'approved_by_handyman' }],
+          lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 9500, status: 'unanswered' }],
           totalPence: 9500,
           depositPence: 2500,
           link: 'https://quotes.invalid/q1',
@@ -2388,7 +2388,7 @@ it('never authorizes a draft summary’s figures or link', async () => {
       readQuote: async () => ({
         ref: 'q1',
         status: 'draft',
-        lines: [{ id: 'l1', label: 'Repair', pence: 9900, status: null }],
+        lines: [{ id: 'l1', label: 'Repair', pence: 9900, status: 'unanswered' }],
         totalPence: 9900,
         depositPence: 2500,
         link: 'https://quotes.invalid/q1',
@@ -3689,7 +3689,7 @@ describe('payment terms stand only on the approved entry or the case’s own quo
         readQuote: async () => ({
           ref: 'q1',
           status: 'sent',
-          lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 26500, status: 'approved_by_handyman' }],
+          lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 26500, status: 'unanswered' }],
           totalPence: 26500,
           depositPence: 12850,
           link: 'https://quotes.invalid/q1',
@@ -3836,8 +3836,8 @@ describe('payment terms stand only on the approved entry or the case’s own quo
     ctx.ports.readQuote = async (ref) => ({
       ...(await read(ref))!,
       lines: [
-        { id: 'tap', label: 'Replace kitchen tap', pence: 14500, status: 'approved_by_handyman' },
-        { id: 'door', label: 'Plane bedroom door', pence: 12000, status: 'approved_by_handyman' },
+        { id: 'tap', label: 'Replace kitchen tap', pence: 14500, status: 'unanswered' },
+        { id: 'door', label: 'Plane bedroom door', pence: 12000, status: 'unanswered' },
       ],
     });
     await runLeadTool('read_quote', { quote_ref: null }, tools, ctx);
@@ -3869,13 +3869,13 @@ describe('payment terms stand only on the approved entry or the case’s own quo
             id: 'kitchen',
             label: 'Replace kitchen tap',
             pence: 14500,
-            status: 'approved_by_handyman' as const,
+            status: 'unanswered' as const,
           },
           {
             id: 'bathroom',
             label: 'Replace bathroom tap',
             pence: 12000,
-            status: 'approved_by_handyman' as const,
+            status: 'unanswered' as const,
           },
         ];
         return { ...(await read(ref))!, lines: reverse ? lines.reverse() : lines };

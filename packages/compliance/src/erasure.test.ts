@@ -11,6 +11,7 @@ import {
 } from '@handy-os/db/testing';
 import { eraseParty, type FileEraser } from './erasure';
 import { recordAgentDecision } from '@handy-os/desk';
+import { draftAgentQuote, recordQuoteClarification } from '@handy-os/quoting';
 import { ERASED_NAME, ERASED_WORDS } from './redact';
 import { seedCustomerHistory, type CustomerHistory } from './testing';
 
@@ -521,4 +522,283 @@ it('erases the current timing label and its archived copy while preserving the j
     [history.jobId],
   );
   expect(events).toHaveLength(1);
+});
+
+describe("the customer's words on the job's own records", () => {
+  // Each string is written to one place only, so a survivor names the column it was left in.
+  const WORDS = {
+    title: 'Tap by the back door Odalys keeps locked',
+    summary: 'Odalys says the tap under the stairs has dripped since her husband left',
+    detail: 'She is home after three; the dog must stay in the garden',
+    assumption: 'Odalys will clear the cupboard first',
+    reason: 'He left mud on my hall carpet and I am not happy',
+    accessNotes: 'Key safe by the side gate, code from Odalys',
+    explanation: 'Odalys, this covers the dripping tap under your stairs.',
+    clarification: 'Spoke to Odalys, the stopcock is behind her washing machine.',
+    question: 'Is the stopcock the one Odalys showed in her video?',
+    headline: 'A quiet kitchen for Odalys again',
+  };
+  // The handyman's own record of the work, and what was sold: kept, on purpose.
+  const KEPT = {
+    snags: 'Isolation valve is seized; needs replacing on a return visit',
+    extras: 'Fitted a new flexible hose at no charge',
+    line: 'Replace the tap washer and reseat the valve',
+  };
+
+  async function withJobRecords(index: number) {
+    const files = new Files();
+    const history = await seedCustomerHistory(t.db, seeded.first.businessId, {
+      ...person(index),
+      jobStage: 'quoted',
+      files,
+    });
+    const by = partyActor(seeded.first.parties.operator);
+    const [job] = await t.admin<{ objective_id: string }>('select objective_id from jobs where id = $1', [
+      history.jobId,
+    ]);
+    const draft = await draftAgentQuote(t.db, seeded.first, {
+      jobId: history.jobId,
+      pricedForPartyId: seeded.first.parties.contractor,
+      lines: [
+        {
+          lineKey: 'tap',
+          description: KEPT.line,
+          category: 'plumbing_minor',
+          minutes: 60,
+          materials: [],
+          confidence: 0.8,
+          assumptions: [],
+        },
+      ],
+      openQuestions: [{ question: WORDS.question, impact: 'low', field: null }],
+      explanation: WORDS.explanation,
+      headline: { contextualHeadline: WORDS.headline, jobTopLine: WORDS.headline },
+      flexDays: {},
+      attemptKey: `test:${history.jobId}`,
+    });
+    await recordQuoteClarification(t.db, seeded.first, {
+      versionId: draft.versionId,
+      byPartyId: seeded.first.parties.operator,
+      text: WORDS.clarification,
+    });
+    const completionId = randomUUID();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.objectives)
+        .set({ title: WORDS.title })
+        .where(eq(schema.objectives.id, job!.objective_id));
+      await appendEvent(scope, {
+        type: 'objective.enquiry_projected',
+        actor: by,
+        subjectId: job!.objective_id,
+        payload: {},
+        idempotencyKey: `words:objective:${history.jobId}`,
+      });
+      await scope.tx
+        .update(schema.jobs)
+        .set({
+          scope: {
+            summary: WORDS.summary,
+            lines: [
+              {
+                lineId: 'tap',
+                category: 'plumbing_minor',
+                title: WORDS.title,
+                detail: WORDS.detail,
+                assumptions: [WORDS.assumption],
+                notIncluded: [],
+              },
+            ],
+            scopeReviewTurnIds: ['turn_1'],
+          },
+        })
+        .where(eq(schema.jobs.id, history.jobId));
+      await appendEvent(scope, {
+        type: 'job.enquiry_projected',
+        actor: by,
+        subjectId: history.jobId,
+        payload: { scopeVersion: 1 },
+        idempotencyKey: `words:scope:${history.jobId}`,
+        jobId: history.jobId,
+      });
+      await scope.tx.insert(schema.jobCompletions).values({
+        id: completionId,
+        businessId: scope.businessId,
+        jobId: history.jobId,
+        verdict: 'not_happy',
+        reason: WORDS.reason,
+        nothingToReport: false,
+        snags: KEPT.snags,
+        extras: KEPT.extras,
+        accessNotes: WORDS.accessNotes,
+        completedBy: partyActor(seeded.first.parties.contractor),
+        completedAt: at,
+      });
+      await appendEvent(scope, {
+        type: 'job.handyman_signed_off',
+        actor: by,
+        subjectId: completionId,
+        payload: { jobId: history.jobId },
+        idempotencyKey: `words:completion:${history.jobId}`,
+        jobId: history.jobId,
+      });
+    });
+    return { files, history, by, completionId, versionId: draft.versionId, objectiveId: job!.objective_id };
+  }
+
+  const JOB_TABLES = ['objectives', 'jobs', 'job_completions', 'quote_versions', 'quote_lines'];
+  async function survivors(words: string[]): Promise<string[]> {
+    const found: string[] = [];
+    for (const table of JOB_TABLES) {
+      const rows = await t.admin<{ row: unknown }>(
+        `select row_to_json(x) as row from ${table} x where business_id = $1`,
+        [seeded.first.businessId],
+      );
+      for (const { row } of rows)
+        for (const word of words) if (JSON.stringify(row).includes(word)) found.push(`${table}: ${word}`);
+    }
+    return found;
+  }
+  const money = (versionId: string) =>
+    t.admin(
+      `select v.status, v.total_pence, v.deposit_pence, v.labour_pence, v.materials_pence,
+              l.line_key, l.description, l.status as line_status, l.labour_pence as line_labour_pence, l.minutes
+       from quote_versions v join quote_lines l on l.quote_version_id = v.id where v.id = $1`,
+      [versionId],
+    );
+
+  it('go from the scope, the title, the completion and the quote text; amounts, lines and the work record stay', async () => {
+    const { files, history, by, completionId, versionId, objectiveId } = await withJobRecords(60);
+    expect((await survivors(Object.values(WORDS))).length).toBeGreaterThanOrEqual(Object.keys(WORDS).length);
+    const before = await money(versionId);
+    expect(before).toHaveLength(1);
+
+    const ask = { partyId: history.partyId, verifiedBy: 'call_back' as const, by, now };
+    const outcome = await eraseParty(t.db, seeded.first, ask, { files });
+    expect(outcome).toMatchObject({
+      outcome: 'erased',
+      redacted: { jobs: 1, objectives: 1, job_completions: 1, quote_versions: 1 },
+      kept: { jobs: 1, quotes: 1 },
+    });
+
+    // Not one of their words is left on the job's records.
+    expect(await survivors(Object.values(WORDS))).toEqual([]);
+
+    // The scope keeps its shape: which lines there were and of what kind, and nothing they said.
+    const [job] = await t.admin<{ scope: unknown; stage: string }>(
+      'select scope, stage from jobs where id = $1',
+      [history.jobId],
+    );
+    expect(job).toEqual({
+      stage: 'quoted',
+      scope: {
+        summary: ERASED_WORDS,
+        lines: [
+          {
+            lineId: 'tap',
+            category: 'plumbing_minor',
+            title: ERASED_WORDS,
+            detail: ERASED_WORDS,
+            assumptions: [ERASED_WORDS],
+            notIncluded: [],
+          },
+        ],
+        scopeReviewTurnIds: ['turn_1'],
+      },
+    });
+    expect(await t.admin('select title from objectives where id = $1', [objectiveId])).toEqual([
+      { title: ERASED_WORDS },
+    ]);
+
+    // The completion keeps its verdict and the handyman's record of the work; her reason and the
+    // way into her home go.
+    expect(
+      await t.admin(
+        'select verdict, reason, snags, extras, access_notes, nothing_to_report from job_completions where id = $1',
+        [completionId],
+      ),
+    ).toEqual([
+      {
+        verdict: 'not_happy',
+        reason: ERASED_WORDS,
+        snags: KEPT.snags,
+        extras: KEPT.extras,
+        access_notes: ERASED_WORDS,
+        nothing_to_report: false,
+      },
+    ]);
+
+    // The quote keeps every amount, its status and its lines as they were sold; its prose goes.
+    expect(await money(versionId)).toEqual(before);
+    expect(
+      await t.admin(
+        'select explanation, clarification, open_questions, messaging, clarified_by from quote_versions where id = $1',
+        [versionId],
+      ),
+    ).toEqual([
+      {
+        explanation: ERASED_WORDS,
+        clarification: ERASED_WORDS,
+        open_questions: [],
+        messaging: null,
+        clarified_by: by,
+      },
+    ]);
+
+    // Each changed row has its own event, carrying the reason and the request and none of the words.
+    const events = await t.admin<{ type: string; payload: unknown }>(
+      `select type, payload from events where subject_id = any($1::uuid[]) and type like '%redacted' order by type`,
+      [[history.jobId, objectiveId, completionId, versionId]],
+    );
+    expect(events.map((event) => event.type)).toEqual([
+      'job.completion_redacted',
+      'job.redacted',
+      'objective.redacted',
+      'quote.version_redacted',
+    ]);
+    for (const word of Object.values(WORDS)) expect(JSON.stringify(events)).not.toContain(word);
+
+    // Again changes nothing.
+    const again = await eraseParty(t.db, seeded.first, ask, { files });
+    expect(again.outcome).toBe('erased');
+    if (again.outcome === 'erased') expect(Object.values(again.redacted).every((n) => n === 0)).toBe(true);
+  });
+
+  it('leaves a completion with nothing of theirs on it alone', async () => {
+    const files = new Files();
+    const history = await seedCustomerHistory(t.db, seeded.first.businessId, { ...person(61), files });
+    const by = partyActor(seeded.first.parties.operator);
+    const completionId = randomUUID();
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.insert(schema.jobCompletions).values({
+        id: completionId,
+        businessId: scope.businessId,
+        jobId: history.jobId,
+        verdict: 'happy',
+        nothingToReport: true,
+        completedBy: partyActor(seeded.first.parties.contractor),
+        completedAt: at,
+      });
+      await appendEvent(scope, {
+        type: 'job.handyman_signed_off',
+        actor: by,
+        subjectId: completionId,
+        payload: { jobId: history.jobId },
+        idempotencyKey: `plain:completion:${history.jobId}`,
+        jobId: history.jobId,
+      });
+    });
+    const outcome = await eraseParty(
+      t.db,
+      seeded.first,
+      { partyId: history.partyId, verifiedBy: 'call_back', by, now },
+      { files },
+    );
+    expect(outcome).toMatchObject({ outcome: 'erased', redacted: { job_completions: 0 } });
+    expect(
+      await t.admin("select id from events where subject_id = $1 and type = 'job.completion_redacted'", [
+        completionId,
+      ]),
+    ).toEqual([]);
+  });
 });

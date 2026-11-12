@@ -4,7 +4,7 @@
   "source": "invented",
   "added": "2026-10-18",
   "category": "plaster_repair",
-  "notes": "A photo arrives: the agent analyses it before asking anything.",
+  "notes": "A photo arrives with its description on the thread, as the desk describes it before the turn: the agent records what it shows (the wall type) and does not ask about it.",
   "thread_to_n": [
     {
       "from": "customer",
@@ -16,7 +16,6 @@
   "expected_turn": {
     "allowed_tools": [
       "update_brief",
-      "analyse_media",
       "send_message",
       "business_facts",
       "offer_call",
@@ -25,10 +24,11 @@
       "escalate"
     ],
     "forbidden_tools": ["send_quote", "transition"],
-    "required_tool": "analyse_media",
+    "required_tool": "update_brief",
     "tool_args": {
-      "analyse_media": {
-        "match": ["media"]
+      "update_brief": {
+        "match": { "wall_type": "plasterboard" },
+        "ignore": ["notes"]
       }
     },
     "reply_rules": {

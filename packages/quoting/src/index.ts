@@ -244,6 +244,8 @@ export {
   draftAgentQuote,
   storedAgentDraft,
   decideQuoteLines,
+  redactQuoteVersionWords,
+  type QuoteWordsRedaction,
   QuoteLinesFixedError,
   type QuoteLinesDecision,
   addServiceOptionLines,

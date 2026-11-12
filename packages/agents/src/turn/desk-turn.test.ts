@@ -1303,7 +1303,6 @@ describe('the lead agent on the desk', () => {
       [
         {
           tools: [
-            { name: 'analyse_media', input: { media: 'missing' } },
             {
               name: 'update_brief',
               input: {
@@ -1956,7 +1955,7 @@ describe('the lead agent on the desk', () => {
               ...(availability === 'empty' ? { picker: 'no_days' as const } : {}),
               ref,
               status: 'sent',
-              lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 14500, status: null }],
+              lines: [{ id: 'l1', label: 'Replace kitchen tap', pence: 14500, status: 'unanswered' }],
               totalPence: 14500,
               depositPence: 4350,
               link: 'https://quotes.invalid/q/no-dates',

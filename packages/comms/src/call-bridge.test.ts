@@ -783,6 +783,14 @@ describe('a handyman calling the customer', () => {
     ]);
     expect(filled?.body).toBe('[Handyman]: The tap is done.');
     expect((await row(call.bridgeId)).recording).toBe('transcribed');
+    // The words are kept on the call's turn, where retention and erasure reach them. No document
+    // row stands for a transcript file that nothing ever wrote.
+    const unwritten = (
+      await t.admin<{ storage_key: string }>(
+        `select storage_key from documents where kind = 'voice_note_transcript'`,
+      )
+    ).filter((document) => !objects.has(document.storage_key));
+    expect(unwritten).toEqual([]);
     const [closed] = await t.admin<{ open: number; reconciled: number }>(
       `select count(*) filter (where e.resolved_at is null)::int as open,
               count(*) filter (where e.resolution = 'reconciled')::int as reconciled

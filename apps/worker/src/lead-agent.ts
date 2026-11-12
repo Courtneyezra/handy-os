@@ -175,7 +175,9 @@ async function readQuote(
         id: l.lineKey,
         label: l.description,
         pence: l.linePence,
-        status: null,
+        // The customer's answer as the price writer recorded it (`decideQuoteLines`); a line the
+        // handyman approved and the customer has not answered yet is unanswered.
+        status: l.status === 'accepted' || l.status === 'declined' ? l.status : ('unanswered' as const),
       })),
       totalPence: version.totalPence,
       depositPence: version.depositPence,

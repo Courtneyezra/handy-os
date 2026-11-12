@@ -182,6 +182,12 @@ export interface Turn {
   /** Outbound only. */
   runId: string | null;
   approver: string | null;
+  /**
+   * Outbound only, on a person's own message: `handyman` when the job's handyman wrote it from his
+   * app (@handy-os/comms `sendHandymanMessage`). Ben and the handyman both send as `party:<id>`, so
+   * the approver alone cannot tell them apart; absent, a person's message is Ben's.
+   */
+  sentAs?: 'handyman';
   /** Only on the desk's reading of a burst (desk/turn-window.ts): the ids of the messages it carries, oldest first. Never on a turn stored on the file. */
   burst?: string[];
   /**

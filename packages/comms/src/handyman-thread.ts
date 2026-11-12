@@ -667,6 +667,8 @@ async function landSent(
         file: held.file,
         partyId: ready.customerPartyId,
         approver: ready.approver,
+        // So whoever reads the case later (the lead agent) is told these are his words, not Ben's.
+        sentAs: 'handyman',
         channel,
         window:
           channel === ready.channel

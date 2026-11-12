@@ -8,7 +8,9 @@ import { GATE_TAXONOMY, outOfAreaWords } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
 import type { ModelClient } from '../models/shape';
 import { SAFETY_LINES } from '@handy-os/desk';
+import { leadToolDefinitions } from '../tools/lead/index';
 import { configFor, leadCase, thread } from '../tools/lead/test-case';
+import { loadStateConfigFile } from './config';
 import { LEAD_SYSTEM, renderCase } from './prompt';
 import { runLeadTurn, type LeadTurnInput } from './loop';
 
@@ -591,12 +593,11 @@ describe('the lead turn loop', () => {
     ]);
   });
 
-  it('describes a photo once before the first round, and reads the brief beside the loop, not after it', async () => {
+  it('shows the model and the extraction pass the thread’s own photo description, and reads the brief beside the loop, not after it', async () => {
     const events: string[] = [];
     const pause = () => new Promise((resolve) => setTimeout(resolve, 10));
-    let described = 0;
+    let extractionRead = '';
     const steps: Step[] = [
-      { tools: [{ name: 'analyse_media', input: { media: 'm1' } }] },
       {
         tools: [
           { name: 'send_message', input: { text: 'Thanks, that helps. Is it a mixer tap?', template: null } },
@@ -611,8 +612,9 @@ describe('the lead turn loop', () => {
         await pause();
         return steps[n - 1];
       },
-      specialist: async () => {
+      specialist: async ({ user }) => {
         events.push('extraction');
+        extractionRead = user;
         await pause();
         return { error: 'not scripted' };
       },
@@ -625,25 +627,31 @@ describe('the lead turn loop', () => {
             from: 'customer',
             text: 'My tap drips, photo attached',
             at: null,
-            media: [{ id: 'm1', kind: 'image', description: null }],
+            media: [{ id: 'm1', kind: 'image', description: 'a chrome tap dripping at the spout' }],
           },
         ],
         brief: { category: 'tap_replacement', fields: {}, questions: [] },
       }),
-      ports: {
-        knowledge: () => [],
-        analyseMedia: async () => {
-          described++;
-          return { description: 'a chrome tap dripping at the spout', confidence: 'high' };
-        },
-      },
     });
     expect(result.reply?.text).toBe('Thanks, that helps. Is it a mixer tap?');
-    // One description for the case, the loop's analyse_media and the extraction pass.
-    expect(described).toBe(1);
+    expect(extractionRead).toContain('image m1: a chrome tap dripping at the spout');
+    // No round offered a media tool: the description is on the thread.
+    const offered = client.calls.filter((c) => c.role === 'lead').flatMap((c) => c.tools ?? []);
+    expect(offered.length).toBeGreaterThan(0);
+    expect(offered.map((t) => t.name)).not.toContain('analyse_media');
     // The extraction started while the loop's first round was still running.
     expect(events.indexOf('extraction')).toBeLessThan(events.indexOf('lead 2'));
-    expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'lead', 'specialist']);
+    expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+  });
+
+  it('offers the model no media tool in any state', () => {
+    for (const entry of loadStateConfigFile().entries) {
+      expect(entry.tools, entry.state).not.toContain('analyse_media');
+      expect(
+        leadToolDefinitions(entry.tools, null).map((tool) => tool.name),
+        entry.state,
+      ).not.toContain('analyse_media');
+    }
   });
 
   it('puts the customer’s words to the model as data inside the case', () => {

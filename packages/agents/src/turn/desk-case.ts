@@ -69,7 +69,9 @@ function authorOf(file: CaseFile, turn: Turn): ThreadAuthor {
   const party = file.parties.find((p) => p.personId === turn.partyId);
   if (turn.direction === 'inbound') return party?.role === 'contractor' ? 'handyman' : 'customer';
   if (isAgentTurn(turn)) return 'agent';
-  return party?.role === 'contractor' ? 'handyman' : 'ben';
+  // His own in-app message to the customer is addressed to her, so the party says nothing of him:
+  // the turn itself carries whose words they are.
+  return turn.sentAs === 'handyman' || party?.role === 'contractor' ? 'handyman' : 'ben';
 }
 
 /** The thread, numbered from 1, oldest first. */
