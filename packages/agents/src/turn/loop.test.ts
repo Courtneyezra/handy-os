@@ -213,7 +213,7 @@ describe('the lead turn loop', () => {
     expect(third.user).toContain('give your structured closing answer');
     expect(third.user).not.toContain('Next step:');
     expect(model.mock.calls[2]?.[0].toolChoice).toBe('none');
-    expect(client.calls[0]!.system.startsWith(LEAD_SYSTEM)).toBe(true);
+    expect(client.calls.find((call) => call.role === 'lead')!.system.startsWith(LEAD_SYSTEM)).toBe(true);
   });
 
   it.each([
@@ -811,7 +811,7 @@ it.each([null, 'legacy_category', ...GATE_TAXONOMY.categories.map((c) => c.id)])
   async (category) => {
     const client = scripted([]);
     await turn(client, { leadCase: leadCase({ brief: { category, fields: {}, questions: [] } }) });
-    const message = client.calls[0]!.user;
+    const message = client.calls.find((call) => call.role === 'lead')!.user;
     for (const entry of GATE_TAXONOMY.categories) {
       if (category && category !== 'legacy_category' && entry.id !== category) continue;
       for (const field of entry.fields) {
@@ -896,7 +896,8 @@ describe('a safety emergency', () => {
     // The model is asked, not the safety line sent again; its silent close is told once that the
     // message is owed a reply.
     expect(after.reply).toBeNull();
-    expect(client.calls.map((call) => call.role)).toEqual(['lead', 'specialist', 'lead']);
+    // The extraction pass runs beside the loop, so only the count of each is fixed, not their order.
+    expect(client.calls.map((call) => call.role).sort()).toEqual(['lead', 'lead', 'specialist']);
   });
 
   it('is not read on a nudge, which answers no new message', async () => {
