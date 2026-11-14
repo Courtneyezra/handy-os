@@ -10,7 +10,7 @@ import { Muted, PageTitle, Section } from '../ui/chrome';
 import { Empty, Failed, Loading } from '../ui/states';
 
 const PAY_WORDS: Record<string, string> = {
-  due: 'Owed, goes with the next weekly run',
+  due: 'Approved, Handy will pay you by bank transfer',
   sending: 'With the bank',
   paid: 'Paid',
   failed: 'The bank refused it; Handy is on it',
@@ -18,7 +18,7 @@ const PAY_WORDS: Record<string, string> = {
 };
 
 function weekWords(week: WeeklyStatement): string {
-  if (week.upcoming) return `Goes with the run on ${week.weekEndingOn}`;
+  if (week.upcoming) return 'Approved, to be paid by bank transfer';
   if (week.lines.some((line) => line.status === 'failed'))
     return 'The bank refused a payment; Handy is on it';
   if (week.lines.some((line) => line.status === 'sending')) return 'With the bank';
@@ -27,14 +27,17 @@ function weekWords(week: WeeklyStatement): string {
   return week.run ? 'Paid by the weekly run' : 'Paid by bank transfer';
 }
 
-/** His pay by week: what each weekly run paid him, line by line, and what waits for the next one. */
+/**
+ * His pay by week: what he was paid, line by line, and what is approved and still to be paid. No
+ * bank is connected in this release, so nothing here names a run day: Handy pays him by bank transfer.
+ */
 function WeeklyPay() {
   const view = useRoute('handymanWeeklyStatements', {}, { refetchInterval: LIVE_REFRESH_MS });
   if (view.isPending) return <Loading label="Loading your weekly pay" />;
   if (view.isError) return <Failed what="your weekly pay" onRetry={() => void view.refetch()} />;
-  const { weeks, nextRunOn } = view.data;
+  const { weeks } = view.data;
   return (
-    <Section title="Weekly pay" about={`Next run ${nextRunOn}`}>
+    <Section title="Weekly pay" about="Handy pays you by bank transfer once a job is signed off.">
       {weeks.length ? (
         <ul className="hs-stack" aria-label="Weeks">
           {weeks.map((week) => (
@@ -76,7 +79,7 @@ function WeeklyPay() {
         </ul>
       ) : (
         <Empty title="No weekly pay yet">
-          Once a job of yours is signed off, its pay goes with the next weekly run, on Fridays.
+          Once a job of yours is signed off, its pay is approved and Handy pays you by bank transfer.
         </Empty>
       )}
     </Section>

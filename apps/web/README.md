@@ -180,7 +180,8 @@ tracker and the web form:
   it marks urgency, not confirmed Priority capacity or a booked tier. See
   [Ben's manual quote guide](../../packages/quoting/README.md#bens-manual-quote) for eligibility and
   the review-and-send flow. **Owed money** (`/desk/payouts`) shows the handyman, owed amount, materials and blockers,
-  plus the next run, approved payouts waiting and past runs with their reconciliation status; see
+  plus approved payouts waiting to be paid by hand and any past runs with their reconciliation status. No bank is
+  connected, so the screen says payments are made by hand; see
   [the money guide](../../packages/money/README.md#the-rules) for weekly run behavior.
   Each opens the job page's separate **Approve handyman payout** and verified **Record bank transfer** controls;
   see [the money guide](../../packages/money/README.md#the-balance-invoice) for queue eligibility and manual payment rules. Receipts

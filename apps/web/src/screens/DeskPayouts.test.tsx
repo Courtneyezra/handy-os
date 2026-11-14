@@ -79,9 +79,12 @@ it('lists ready and blocked payments with the handyman, amounts and a route to r
   expect(readyLink).toHaveAttribute('href', `/jobs/${ready.jobId}`);
   expect(readyLink).toHaveTextContent('Taylor Example');
   expect(readyLink).toHaveTextContent('Owed £78.00 · Materials £6.00');
-  expect(readyLink).toHaveTextContent('Approved: goes with the weekly run');
+  expect(readyLink).toHaveTextContent('Approved: pay by bank transfer, then record it');
+  expect(screen.getByText(/Payments are made by hand\./)).toHaveTextContent('Record bank transfer');
+  expect(document.body).not.toHaveTextContent(/goes with the weekly run|Next run/);
   const weekly = await screen.findByRole('region', { name: 'Weekly runs' });
-  expect(weekly).toHaveTextContent('Next run 2026-10-09 · 1 payout approved and waiting');
+  expect(weekly).toHaveTextContent('1 payout approved and waiting to be paid by hand');
+  expect(weekly).toHaveTextContent('No bank is connected, so the weekly run sends no money.');
   expect(weekly).toHaveTextContent('Run of 2026-10-02 through revolut');
   expect(weekly).toHaveTextContent('Reconciled to the ledger');
   expect(weekly).toHaveTextContent('2 sent for £156.00, ledger £156.00');
@@ -105,5 +108,8 @@ it('shows an empty queue when all payments have been recorded', async () => {
     },
   });
   expect(await screen.findByText('No handyman payments outstanding')).toBeInTheDocument();
-  expect(await screen.findByText('No run has gone yet.')).toBeInTheDocument();
+  expect(
+    await screen.findByText('No bank is connected, so the weekly run sends no money.'),
+  ).toBeInTheDocument();
+  expect(screen.getByText('0 payouts approved and waiting to be paid by hand')).toBeInTheDocument();
 });

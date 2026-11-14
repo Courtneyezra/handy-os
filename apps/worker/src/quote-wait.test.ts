@@ -236,17 +236,19 @@ const chainFindsNobody = (jobId: string) =>
 const waitCard = (jobId: string) => within((scope) => openException(scope, exceptionKey.quoteWait(jobId)));
 
 describe('the wait line, decided in code', () => {
-  it('promises the price within the hour when a handyman has to price it, in working hours', async () => {
+  it('says the price is coming, with no time promised, when a handyman has to price it in working hours', async () => {
     const job = await scoped();
     expect((await within((scope) => loadQuoteVersion(scope, job.versionId)))?.status).toBe('draft');
     const wait = await within((scope) =>
       quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, MORNING),
     );
     expect(wait).toEqual({ promise: 'within_the_hour', line: QUOTE_WAIT_LINE });
-    expect(QUOTE_WAIT_LINE).toBe("We'll have your price over within the hour.");
+    expect(QUOTE_WAIT_LINE).toBe("We'll get your price over as soon as it's ready.");
+    // The default promises no time: nobody is held to the hour on a Sunday evening.
+    expect(QUOTE_WAIT_LINE).not.toMatch(/hour|minute|shortly|today|tonight|\d/i);
   });
 
-  it('promises it within the hour for a job that already has its handyman', async () => {
+  it('says the same for a job that already has its handyman', async () => {
     const job = await scoped({ assigned: true });
     const wait = await within((scope) =>
       quoteWaitFor(scope, { jobId: job.jobId, versionId: job.versionId, covered: true }, MORNING),

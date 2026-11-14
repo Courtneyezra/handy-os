@@ -8,9 +8,11 @@
  * honestly, in the desk's own reply:
  *
  *   within_the_hour  working hours, with somebody to offer the job to, and the promised time still
- *                    inside working hours: "We'll have your price over within the hour."
+ *                    inside working hours: "We'll get your price over as soon as it's ready." The
+ *                    default names no time; a business that sets a timed line (`quote_wait.line`,
+ *                    `quote_wait.promise_minutes`) has it said only when that time fits.
  *   when_open        the promised time does not fit before the day closes, or the business is shut:
- *                    no "within the hour"; the price follows once it is open.
+ *                    the price follows once it is open.
  *   no_handyman      nobody can be offered the job, or the chain is already with Ben: he comes back
  *                    to the customer, and nothing more is promised.
  *

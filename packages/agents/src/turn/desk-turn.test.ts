@@ -2782,9 +2782,9 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     });
     return { ...made, started, asked };
   };
-  const HOUR = "We'll have your price over within the hour.";
+  const HOUR = "We'll get your price over as soon as it's ready.";
 
-  it('tells the customer the price comes within the hour when a handyman has to price it', async () => {
+  it('tells the customer the fixed wait line when a handyman has to price it', async () => {
     const { door, started, asked } = waitDoor(
       [
         { tools: [send('Is it an internal door?')] },
