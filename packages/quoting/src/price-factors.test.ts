@@ -196,8 +196,9 @@ describe('the price factors on a quote agent draft', () => {
     const jobId = await newJob(business);
     const drafted = await draftAgentQuote(t.db, business, draftInput(business, jobId));
     const v = await version(business, drafted.versionId);
-    // 1.5 hours at £45 and a £8.99 cartridge at the card's 27%; the shelf's half hour raised to shelving's £55.
-    expect(v.totalPence).toBe(6750 + 1142 + 5500);
+    // 1.5 hours at plumbing's £75 and a £8.99 cartridge at the card's 27%; the shelf's half hour at
+    // shelving's £60 raised to its £75 minimum.
+    expect(v.totalPence).toBe(11250 + 1142 + 7500);
     const entries = priced(v);
     expect(entries.map((e) => [e.name, e.stage, e.appliesTo])).toEqual([
       ['rate_card_labour', 'base', 'labour'],
@@ -207,9 +208,9 @@ describe('the price factors on a quote agent draft', () => {
       ['minimum_charge', 'base', 'total'],
     ]);
     expect(entries.reduce((sum, e) => sum + e.effectPence, 0)).toBe(v.totalPence);
-    expect(entries[0]!.settingsVersion).toMatch(/^card:v1:[0-9a-f]{12}$/);
+    expect(entries[0]!.settingsVersion).toMatch(/^card:v2:[0-9a-f]{12}$/);
     expect(entries[1]).toMatchObject({
-      perLinePence: [0, 3250],
+      perLinePence: [0, 4500],
       settingsVersion: expect.stringMatching(/^category_floor:/),
     });
     // The date tiers are on the record too: the customer's choice, on labour only.
@@ -218,8 +219,8 @@ describe('the price factors on a quote agent draft', () => {
     const flex = (v.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!;
     // His diary is empty, under 60% full: the tier-capacity hook takes Flex to 15%.
     expect(flex.discountLabel).toBe('\u221215% on labour');
-    // £122.50 of labour, 15% off it: £18.38; materials as quoted.
-    expect(flex.totalPence).toBe(Math.round((v.totalPence - 1838) / 100) * 100);
+    // £187.50 of labour, 15% off it: £28.13; materials as quoted.
+    expect(flex.totalPence).toBe(Math.round((v.totalPence - 2813) / 100) * 100);
     // Pick a Day's route bands are their own entry: published, moving nothing until a day is picked.
     expect(recordOf(v).factors.find((f) => f.name === 'date_route')).toMatchObject({
       version: 1,
@@ -242,12 +243,12 @@ describe('the price factors on a quote agent draft', () => {
       appliesTo: 'labour',
       effectPence: 0,
       inputs: { labourBps: 2000, minPence: 2000, maxPence: 6000 },
-      // £122.50 of labour: 20% is £24.50, to the pound £25 (the config rounds), inside the bounds.
-      options: [{ tier: 'priority', effectPence: 2500, label: '+20% on labour' }],
+      // £187.50 of labour: 20% is £37.50, to the pound £38 (the config rounds), inside the bounds.
+      options: [{ tier: 'priority', effectPence: 3800, label: '+20% on labour' }],
       settingsVersion: expect.stringMatching(/^date_tier:/),
     });
     expect((v.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'priority')!.totalPence).toBe(
-      v.totalPence + 2500,
+      v.totalPence + 3800,
     );
     // The basis prices it again, entry for entry.
     const basis = recordOf(v).factorBasis;
@@ -470,7 +471,7 @@ describe('the price factors on a quote agent draft', () => {
       kind: 'extra_work',
       edit: {
         lines: [
-          { lineKey: 'line-3', add: { title: 'Fit a second shelf', category: 'shelving', minutes: 30 } },
+          { lineKey: 'line-3', add: { title: 'Fit two more shelves', category: 'shelving', minutes: 90 } },
         ],
       },
     });

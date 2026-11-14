@@ -564,13 +564,25 @@ describe('the handyman approves or edits', () => {
       breaches: [{ kind: 'sent_to_operator', lineKey: 'line_2' }],
     });
     const held = await version(seeded.first, decision.versionId);
-    expect(held).toMatchObject({ status: 'held', approvedBy: null, envelopeCheck: 'outside' });
+    expect(held).toMatchObject({
+      status: 'held',
+      approvedBy: null,
+      envelopeCheck: 'outside',
+      createdBy: partyActor(handyman()),
+    });
+    expect(held.breaches).toEqual(decision.envelope.breaches);
     expect(held.lines.map((line) => [line.lineKey, line.minutes])).toEqual(
       draft.lines.map((line) => [line.lineKey, line.minutes]),
     );
+    expect(await eventsAbout(decision.versionId)).toEqual([
+      { type: 'quote.version_held', actor: partyActor(handyman()) },
+    ]);
     const quote = await jobQuote(seeded.first, jobId);
     expect(quote?.current).toMatchObject({ id: versionId, status: 'draft' });
     expect(quote?.held?.id).toBe(decision.versionId);
+    const exceptions = await withBusiness(t.db, seeded.first, listHeldQuoteVersions);
+    expect(exceptions.map((v) => v.id)).toContain(decision.versionId);
+    expect(await withBusiness(t.db, seeded.second, listHeldQuoteVersions)).toEqual([]);
     const other = draft.lines.find((line) => line.lineKey === 'line_2')!;
     const raised = await withBusiness(t.db, seeded.first, (scope) =>
       openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
@@ -587,10 +599,26 @@ describe('the handyman approves or edits', () => {
         lineKeys: ['line_2'],
       },
     });
+
+    // He thinks again and stands behind every line: the held version is withdrawn, the new one approved.
+    const second = await approveOrEditQuote(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit: { lines: [{ lineKey: 'line_1', minutes: 75 }] },
+    });
+    expect(second).toMatchObject({ status: 'approved', versionNo: 3 });
+    expect((await version(seeded.first, decision.versionId)).status).toBe('superseded');
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
+      ),
+    ).toBeNull();
   });
 
-  it('names every line that left his envelope on the card: the one stepped too far and the one sent over', async () => {
+  it('names on the card only the line he sent over, not a line whose time he moved a long way', async () => {
     const { versionId } = await draftedJob();
+    const draft = await version(seeded.first, versionId);
+    const other = draft.lines.find((line) => line.lineKey === 'line_2')!;
     const decision = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: handyman(),
@@ -598,13 +626,18 @@ describe('the handyman approves or edits', () => {
       sentToOperator: ['line_2'],
     });
     expect(decision.status).toBe('held');
+    expect(decision.envelope.breaches).toEqual([{ kind: 'sent_to_operator', lineKey: 'line_2' }]);
     const raised = await withBusiness(t.db, seeded.first, (scope) =>
       openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
     );
-    // The time is the card's headline; both lines are marked for Ben.
+    // The time he moved is his own; the card is about the line he would not stand behind.
     expect(raised).toMatchObject({
-      reason: 'time_outside_steps',
-      context: { estimatedMinutes: 60, proposedMinutes: 90, stepMinutes: 15, lineKeys: ['line_1', 'line_2'] },
+      reason: 'sent_to_operator',
+      context: { estimatedMinutes: other.aiMinutes, proposedMinutes: other.minutes, lineKeys: ['line_2'] },
+    });
+    expect((await version(seeded.first, decision.versionId)).lines[0]).toMatchObject({
+      minutes: 90,
+      timeSource: 'handyman',
     });
   });
 
@@ -625,95 +658,48 @@ describe('the handyman approves or edits', () => {
     }
   });
 
-  it('puts on the card the job whose time is outside its steps, not the times of the whole quote', async () => {
-    const { versionId } = await draftedJob();
-    const draft = await version(seeded.first, versionId);
-    const other = draft.lines.find((line) => line.lineKey === 'line_2')!;
-    // One line doubles; another moves the other way. The card names the line that left the steps.
-    const decision = await approveOrEditQuote(t.db, seeded.first, {
-      versionId,
-      byPartyId: handyman(),
-      edit: {
-        lines: [
-          { lineKey: 'line_1', minutes: 120 },
-          { lineKey: 'line_2', minutes: other.minutes - 60 },
-        ],
-      },
-    });
-    expect(decision.status).toBe('held');
-    const raised = await withBusiness(t.db, seeded.first, (scope) =>
-      openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
-    );
-    expect(raised).toMatchObject({
-      reason: 'time_outside_steps',
-      context: { estimatedMinutes: 60, proposedMinutes: 120, stepMinutes: 15, maxSteps: 1 },
-    });
-  });
+  it('a time any distance from the estimate is still his: approved in his name, nothing held, nothing raised', async () => {
+    // Two steps up, four steps up, three steps down: none of them is the operator's any more.
+    for (const minutes of [90, 120, 15]) {
+      const { jobId, versionId } = await draftedJob();
+      const decision = await approveOrEditQuote(t.db, seeded.first, {
+        versionId,
+        byPartyId: handyman(),
+        edit: { lines: [{ lineKey: 'line_1', minutes }] },
+      });
+      expect(decision).toMatchObject({
+        versionNo: 2,
+        status: 'approved',
+        envelope: { check: 'inside', breaches: [] },
+      });
+      const approved = await version(seeded.first, decision.versionId);
+      expect(approved).toMatchObject({
+        status: 'approved',
+        approvedBy: partyActor(handyman()),
+        createdBy: partyActor(handyman()),
+        envelopeCheck: 'inside',
+        supersedesVersionId: versionId,
+      });
+      expect(approved.breaches).toEqual([]);
+      expect(approved.lines[0]).toMatchObject({ minutes, aiMinutes: 60, timeSource: 'handyman' });
+      expect(await eventsAbout(decision.versionId)).toEqual([
+        { type: 'quote.version_approved', actor: partyActor(handyman()) },
+      ]);
 
-  it('a time more than one step away is outside the envelope: stored unsent, the draft still standing', async () => {
-    const { jobId, versionId } = await draftedJob();
-    const decision = await approveOrEditQuote(t.db, seeded.first, {
-      versionId,
-      byPartyId: handyman(),
-      edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
-    });
-    expect(decision.status).toBe('held');
-    expect(decision.envelope).toEqual({
-      check: 'outside',
-      breaches: [
-        {
-          kind: 'time_outside_steps',
-          lineKey: 'line_1',
-          aiMinutes: 60,
-          minutes: 90,
-          stepMinutes: 15,
-          allowedLowMinutes: 45,
-          allowedHighMinutes: 75,
-        },
-      ],
-    });
-    const held = await version(seeded.first, decision.versionId);
-    expect(held).toMatchObject({
-      status: 'held',
-      approvedBy: null,
-      envelopeCheck: 'outside',
-      createdBy: partyActor(handyman()),
-    });
-    expect(held.breaches).toEqual(decision.envelope.breaches);
-    expect(await eventsAbout(decision.versionId)).toEqual([
-      { type: 'quote.version_held', actor: partyActor(handyman()) },
-    ]);
-
-    const quote = await jobQuote(seeded.first, jobId);
-    expect(quote?.current).toMatchObject({ id: versionId, status: 'draft' });
-    expect(quote?.held?.id).toBe(decision.versionId);
-    const exceptions = await withBusiness(t.db, seeded.first, listHeldQuoteVersions);
-    expect(exceptions.map((v) => v.id)).toContain(decision.versionId);
-    expect(await withBusiness(t.db, seeded.second, listHeldQuoteVersions)).toEqual([]);
-    const raised = await withBusiness(t.db, seeded.first, (scope) =>
-      openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
-    );
-    expect(raised).toMatchObject({
-      kind: 'outside_guardrails',
-      reason: 'time_outside_steps',
-      jobId,
-      assignee: 'desk',
-      context: { estimatedMinutes: 60, proposedMinutes: 90, stepMinutes: 15, maxSteps: 1 },
-    });
-
-    // He thinks again and comes back inside the band: the held version is withdrawn, the new one approved.
-    const second = await approveOrEditQuote(t.db, seeded.first, {
-      versionId,
-      byPartyId: handyman(),
-      edit: { lines: [{ lineKey: 'line_1', minutes: 75 }] },
-    });
-    expect(second).toMatchObject({ status: 'approved', versionNo: 3 });
-    expect((await version(seeded.first, decision.versionId)).status).toBe('superseded');
-    expect(
-      await withBusiness(t.db, seeded.first, (scope) =>
-        openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
-      ),
-    ).toBeNull();
+      // It replaces the draft; nothing waits for Ben.
+      expect((await version(seeded.first, versionId)).status).toBe('superseded');
+      expect(await jobQuote(seeded.first, jobId)).toMatchObject({
+        current: { id: decision.versionId, status: 'approved' },
+        held: null,
+      });
+      const exceptions = await withBusiness(t.db, seeded.first, listHeldQuoteVersions);
+      expect(exceptions.map((v) => v.id)).not.toContain(decision.versionId);
+      expect(
+        await withBusiness(t.db, seeded.first, (scope) =>
+          openException(scope, exceptionKey.outsideGuardrails(decision.versionId)),
+        ),
+      ).toBeNull();
+    }
   });
 
   it('a change of price-list materials stays inside when the times stay on their steps', async () => {
@@ -955,8 +941,8 @@ describe('the handyman approves or edits', () => {
     ).rejects.toBeInstanceOf(PermissionDeniedError);
   });
 
-  it('the step table is the business’s setting, read when the edit is judged', async () => {
-    const { versionId } = await draftedJob(seeded.second);
+  it('the step table is the business’s setting: it sizes what is recorded, and no longer limits his time', async () => {
+    const { versionId, jobId } = await draftedJob(seeded.second);
     await setPricingSetting(seeded.second, 'timeSteps', [{ belowMinutes: null, stepMinutes: 5 }]);
     await setPricingSetting(seeded.second, 'depositPercent', 'a third');
     const read = await withBusiness(t.db, seeded.second, loadPricingSettings);
@@ -972,23 +958,16 @@ describe('the handyman approves or edits', () => {
       { belowMinutes: null, stepMinutes: 60 },
     ]);
 
-    // One step of 5 minutes from 60 is 55 or 65. 70 is two steps, so it is the operator's.
+    // One step of 5 minutes from 60 is 55 or 65. 70 is two steps, and it is still his.
     const decision = await approveOrEditQuote(t.db, seeded.second, {
       versionId,
       byPartyId: seeded.second.parties.contractor,
       edit: { lines: [{ lineKey: 'line_1', minutes: 70 }] },
     });
-    expect(decision.status).toBe('held');
-    expect(decision.envelope.breaches).toEqual([
-      {
-        kind: 'time_outside_steps',
-        lineKey: 'line_1',
-        aiMinutes: 60,
-        minutes: 70,
-        stepMinutes: 5,
-        allowedLowMinutes: 55,
-        allowedHighMinutes: 65,
-      },
+    expect(decision).toMatchObject({ status: 'approved', envelope: { check: 'inside', breaches: [] } });
+    // The move is recorded against this business's step, not the default 15 minutes.
+    expect(await adjustmentsFor(seeded.second, jobId)).toMatchObject([
+      { lineKey: 'line_1', aiMinutes: 60, minutes: 70, stepMinutes: 5, quoteVersionId: decision.versionId },
     ]);
   });
 });
@@ -1007,7 +986,7 @@ describe('a preview of his edit', () => {
       return handymanPayOf(stored!.lines, settings.handymanLabourSharePercent);
     });
 
-  it('prices one step and two as the decision then does, and writes nothing', async () => {
+  it('prices one step and two as his own, a line sent over as held, as the decision then does, and writes nothing', async () => {
     const { versionId } = await draftedJob();
     const before = await written();
     const asIs = await previewQuoteEdit(t.db, seeded.first, { versionId, byPartyId: handyman() });
@@ -1018,11 +997,19 @@ describe('a preview of his edit', () => {
       byPartyId: handyman(),
       edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
     });
+    const sentOver = await previewQuoteEdit(t.db, seeded.first, {
+      versionId,
+      byPartyId: handyman(),
+      edit,
+      sentToOperator: ['line_1'],
+    });
     expect(await written()).toEqual(before);
     expect(asIs).toEqual({ status: 'approved', payPence: await payOfVersion(versionId), welcomeGift: false });
     expect(oneStep.status).toBe('approved');
     expect(oneStep.payPence).toBeGreaterThan(asIs.payPence);
-    expect(twoSteps.status).toBe('held');
+    expect(twoSteps.status).toBe('approved');
+    expect(twoSteps.payPence).toBeGreaterThan(oneStep.payPence);
+    expect(sentOver).toMatchObject({ status: 'held', payPence: oneStep.payPence });
 
     const decision = await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman(), edit });
     expect(decision.status).toBe(oneStep.status);
@@ -1056,6 +1043,7 @@ describe('the operator decides', () => {
       versionId: drafted.versionId,
       byPartyId: handyman(),
       edit: { lines: [{ lineKey: 'line_1', minutes: 120 }] },
+      sentToOperator: ['line_1'],
     });
     expect(held.status).toBe('held');
     return { ...drafted, heldVersionId: held.versionId };
@@ -1199,10 +1187,22 @@ describe('the operator decides', () => {
     const decision = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: operator(),
-      edit: { lines: [{ lineKey: 'line_1', minutes: 100 }] },
+      // A time is nobody's breach now; the free-text line, which nothing estimated, is what sits outside.
+      edit: {
+        lines: [
+          { lineKey: 'line_1', minutes: 100 },
+          {
+            lineKey: 'extra_1',
+            add: { title: 'Ease the sticking back door', category: 'door_fitting', minutes: 60 },
+          },
+        ],
+      },
     });
     expect(decision.status).toBe('approved');
-    expect(decision.envelope.check).toBe('outside');
+    expect(decision.envelope).toEqual({
+      check: 'outside',
+      breaches: [{ kind: 'no_ai_estimate', lineKey: 'extra_1' }],
+    });
     const approved = await version(seeded.first, decision.versionId);
     expect(approved).toMatchObject({
       status: 'approved',
@@ -1380,16 +1380,20 @@ describe('extra work found on site', () => {
     );
   });
 
-  it('holds an existing line outside the time band, and does not replace the quote that stands', async () => {
+  it('holds extra work when he sends a line to Ben, and does not replace the quote that stands', async () => {
     const { versionId, jobId } = await draftedJob();
     const decision = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: handyman(),
       kind: 'extra_work',
       edit: { lines: [{ lineKey: 'line_1', minutes: 1 }] },
+      sentToOperator: ['line_1'],
     });
     expect(decision.status).toBe('held');
-    expect(decision.envelope.check).toBe('outside');
+    expect(decision.envelope).toEqual({
+      check: 'outside',
+      breaches: [{ kind: 'sent_to_operator', lineKey: 'line_1' }],
+    });
     expect(await jobQuote(seeded.first, jobId)).toMatchObject({
       current: { id: versionId, status: 'draft' },
       held: { id: decision.versionId, status: 'held' },
@@ -1583,6 +1587,7 @@ describe('calibration', () => {
       versionId: outside.versionId,
       byPartyId: handyman(),
       edit: { lines: [{ lineKey: 'line_1', minutes: 90 }] },
+      sentToOperator: ['line_1'],
     });
     expect(held.status).toBe('held');
     expect(await adjustmentsFor(seeded.first, outside.jobId)).toEqual([
@@ -1658,13 +1663,14 @@ describe('a receipt', () => {
     ).rejects.toBeInstanceOf(QuoteEditRejectedError);
   });
 
-  it('keeps the flag when the time is outside the steps and Ben later approves it', async () => {
+  it('keeps the flag when the quote is held for Ben and he later approves it', async () => {
     const { jobId, versionId } = await draftedJob();
     const documentId = await fileReceipt(seeded.first, jobId);
     const held = await approveOrEditQuote(t.db, seeded.first, {
       versionId,
       byPartyId: handyman(),
       edit: withReceipt(documentId, 90),
+      sentToOperator: ['line_1'],
     });
     expect(held.status).toBe('held');
     expect(
@@ -1971,8 +1977,8 @@ describe('answered pay snapshots', () => {
           versionId: approved.versionId,
           byPartyId: business.parties.contractor,
           kind,
-          // A quote edit by him changes times only (PRD requirement 17): a time past his steps holds it.
-          // Adding work is extra work.
+          // A quote edit by him changes times only (PRD requirement 17). Adding work is extra work.
+          // Either way the time is his; sending the line to Ben is what holds it.
           edit: {
             lines:
               kind === 'extra_work'
@@ -1985,6 +1991,7 @@ describe('answered pay snapshots', () => {
                   ]
                 : [{ lineKey: 'line_1', minutes: 240 }],
           },
+          sentToOperator: ['line_1'],
         };
         const preview = await previewQuoteEdit(t.db, business, input);
         const held = await approveOrEditQuote(t.db, business, input);

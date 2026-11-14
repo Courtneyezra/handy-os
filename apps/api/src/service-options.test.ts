@@ -418,7 +418,8 @@ describe('the priced service options', () => {
     const before = await currentOf(fixture);
     expect(before.lines).toHaveLength(4);
     try {
-      clock = new Date(NOW.getTime() + 49 * 3_600_000);
+      // Past the price lock: 72 hours on a job of £250 or more, as this one is at the default card.
+      clock = new Date(NOW.getTime() + 73 * 3_600_000);
       expect((await page(fixture.token)).state).toBe('expired');
       expect((await post(path('refresh', fixture.token))).status).toBe(200);
       const after = await currentOf(fixture);

@@ -200,11 +200,11 @@ describe('the quote agent’s draft', () => {
     const version = (await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, drafted.versionId),
     ))!;
-    // 1.5 hours at £45 and a £8.99 cartridge at 27%: £67.50 + £11.42.
+    // 1.5 hours at plumbing's £75 and a £8.99 cartridge at 27%: £112.50 + £11.42.
     expect(version).toMatchObject({
       status: 'draft',
-      totalPence: 7892,
-      labourPence: 6750,
+      totalPence: 12392,
+      labourPence: 11250,
       materialsPence: 1142,
       createdBy: 'agent:quote-agent',
       pricedFor: partyActor(seeded.first.parties.contractor),
@@ -219,16 +219,16 @@ describe('the quote agent’s draft', () => {
     ]);
     const flex = version.flexOptions as FlexOptions;
     expect(flex.tiers.map((o) => [o.tier, o.totalPence, o.discountPence, o.days.length])).toEqual([
-      // Priority: 20% of the £67.50 labour is under its £20 least, so £20 more. Its days are the
-      // diary's when the customer looks, not the route's.
-      ['priority', 9892, 0, 0],
-      ['pick_a_day', 7892, 0, 1],
-      // The discount is on the £67.50 of labour only. His diary is empty, under 60% full, so the
-      // tier-capacity hook takes Flex to 15% and Relax to 20%: £10.13 and £13.50 off, to the pound.
-      ['flex', 6900, 992, 1],
-      ['relax', 6500, 1392, 1],
+      // Priority: 20% of the £112.50 labour, £22.50, within its £20 least and £60 most: £23 more,
+      // to the pound. Its days are the diary's when the customer looks, not the route's.
+      ['priority', 14692, 0, 0],
+      ['pick_a_day', 12392, 0, 1],
+      // The discount is on the £112.50 of labour only. His diary is empty, under 60% full, so the
+      // tier-capacity hook takes Flex to 15% and Relax to 20%: £16.88 and £22.50 off, to the pound.
+      ['flex', 10700, 1692, 1],
+      ['relax', 10100, 2292, 1],
     ]);
-    expect(flex.tiers[0]).toMatchObject({ premiumPence: 2000, premiumLabel: '+20% on labour' });
+    expect(flex.tiers[0]).toMatchObject({ premiumPence: 2300, premiumLabel: '+20% on labour' });
     expect(flex.tiers[2]).toMatchObject({
       label: 'Flex',
       chooser: 'up_to_dates',
@@ -274,10 +274,10 @@ describe('the quote agent’s draft', () => {
     const version = (await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, small.versionId),
     ))!;
-    expect(version.totalPence).toBe(6000);
+    expect(version.totalPence).toBe(8500);
     expect(version.pricedFor).toBeNull();
-    // Half an hour of plumbing is raised to plumbing's £60 minimum by the category floor first.
-    expect(version.lines[0]!).toMatchObject({ labourPence: 6000, adjustmentPence: 0 });
+    // Half an hour of plumbing is raised to plumbing's £85 minimum by the category floor first.
+    expect(version.lines[0]!).toMatchObject({ labourPence: 8500, adjustmentPence: 0 });
   });
 
   it('sends a draft back in his words: what is wrong, on which line or the whole quote', async () => {
@@ -494,7 +494,7 @@ describe('the quote agent’s draft', () => {
       added: [{ lineKey: 'line-2', description: 'Fit an isolation valve under the sink' }],
       removed: [],
       changed: [{ lineKey: 'line-1', minutes: { from: 90, to: 105 } }],
-      totalPence: { from: 7892, to: second!.totalPence },
+      totalPence: { from: 12392, to: second!.totalPence },
     });
     expect(second!.openQuestions).toEqual([]);
   });
@@ -540,7 +540,7 @@ describe('the quote agent’s draft', () => {
       ))!;
       expect(version.id).not.toBe(drafted.versionId);
       // The price is Handy's card, the same whoever does the work; his own card is his pay (C5a).
-      expect(version.totalPence).toBe(7892);
+      expect(version.totalPence).toBe(12392);
       expect(version.pricedFor).toBe(partyActor(seeded.first.parties.contractor));
       expect((version.pricing as { payRateCard: { hourlyPence: number } }).payRateCard.hourlyPence).toBe(
         2000,
@@ -593,6 +593,7 @@ describe('the quote agent’s draft', () => {
         byPartyId: seeded.first.parties.contractor,
         ...(extra ? { kind: 'extra_work' as const } : {}),
         edit: { lines: [{ lineKey: 'line-1', minutes: 120 }] },
+        sentToOperator: ['line-1'],
       });
       expect(held.status).toBe('held');
       await withBusiness(t.db, seeded.first, async (scope) => {
@@ -640,8 +641,8 @@ describe('the quote agent’s draft', () => {
       expect(version.id).not.toBe(held.versionId);
       expect(version.status).toBe(extra ? 'offered' : 'approved');
       expect(version.pricedFor).toBe(partyActor(seeded.first.parties.vatContractor));
-      // Two hours at Handy's £45 and the cartridge at its 27%: the new handyman's card is his pay only.
-      expect(version.totalPence).toBe(9000 + 1142);
+      // Two hours at Handy's £75 for plumbing and the cartridge at its 27%: the new handyman's card is his pay only.
+      expect(version.totalPence).toBe(15000 + 1142);
       expect((version.pricing as { payRateCard: { hourlyPence: number } }).payRateCard.hourlyPence).toBe(
         2000,
       );
@@ -700,6 +701,8 @@ describe('the quote agent’s draft', () => {
           versionId: drafted.versionId,
           byPartyId: seeded.first.parties.contractor,
           edit: { lines: [{ lineKey: 'line-1', minutes }] },
+          // The longer one he passes to Ben; the time alone would leave it his.
+          ...(minutes === 360 ? { sentToOperator: ['line-1'] } : {}),
         },
         now,
       );
@@ -1028,6 +1031,7 @@ describe('the quote agent’s draft', () => {
         versionId: approved.versionId,
         byPartyId: seeded.first.parties.contractor,
         edit: { lines: [{ lineKey: 'line-1', minutes: 180 }] },
+        sentToOperator: ['line-1'],
       },
       now,
     );
@@ -1106,12 +1110,12 @@ describe('the quote agent’s draft', () => {
     const edited = (await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, decision.versionId),
     ))!;
-    // 1.75 hours at £45 and the same cartridge.
-    expect(edited.totalPence).toBe(7875 + 1142);
+    // 1.75 hours at plumbing's £75 and the same cartridge.
+    expect(edited.totalPence).toBe(13125 + 1142);
     expect(edited.lines[0]).toMatchObject({ status: 'approved_by_handyman', priceBasis: 'rate_card' });
     expect(edited.diff).toMatchObject({ changed: [{ lineKey: 'line-1', minutes: { from: 90, to: 105 } }] });
     const flex = edited.flexOptions as FlexOptions;
-    expect(flex.baseTotalPence).toBe(9017);
+    expect(flex.baseTotalPence).toBe(14267);
     expect(flex.tiers.find((o) => o.tier === 'flex')!.days).toEqual(ranked);
     expect(edited.pricedFor).toBe(partyActor(seeded.first.parties.contractor));
   });
@@ -1226,10 +1230,11 @@ describe('the rate card, the tiers and the agent’s reads', () => {
 
 describe('the final economic issue gate', () => {
   it('keeps an uneconomic configured base unsent, preserves its price/pay and commits the desk exception', async () => {
+    // His own card pays more an hour than Handy's card charges for plumbing.
     await withBusiness(t.db, seeded.first, (scope) =>
       setHandymanRateCard(scope, {
         partyId: seeded.first.parties.contractor,
-        hourlyPence: 4500,
+        hourlyPence: 8000,
         minimumChargePence: 6000,
         materialsMarkupBps: 2700,
         by: TEST,
@@ -1325,10 +1330,12 @@ it('falls back from an uneconomic draft bundle discount to its standard price an
     t.db,
     seeded.first,
     async (scope) =>
-      contributionSales([pricedLine('general_repairs', 'labour', 9000)], await loadVatAccounting(scope))
+      contributionSales([pricedLine('general_repairs', 'labour', 13_000)], await loadVatAccounting(scope))
         .netSalesPence,
   );
-  const payRate = Math.floor((netSales - 175 - 2200) / 200) * 100;
+  // The standard price clears the floor (£20 and 20% of net sales) with £2 to spare after its card
+  // fees; 15% off the labour does not.
+  const payRate = Math.floor((netSales - 235 - Math.max(2200, Math.ceil(netSales * 0.2) + 200)) / 200) * 100;
   try {
     await withBusiness(t.db, seeded.first, async (scope) => {
       await setHandymanRateCard(scope, {
@@ -1369,7 +1376,8 @@ it('falls back from an uneconomic draft bundle discount to its standard price an
     const version = (await withBusiness(t.db, seeded.first, (scope) =>
       loadQuoteVersion(scope, draft.versionId),
     ))!;
-    expect(version.totalPence).toBe(9000);
+    // Two hours of 'other' at Handy's £65.
+    expect(version.totalPence).toBe(13_000);
     expect(version.pricing).toMatchObject({ marginCheckPassed: true });
     const economics = (version.pricing as { economics: PreparedEconomics }).economics;
     expect(economics.outcomes.length).toBeGreaterThan(0);
