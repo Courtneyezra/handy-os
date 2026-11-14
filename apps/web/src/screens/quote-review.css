@@ -71,23 +71,6 @@
   color: var(--amber-400);
   flex: none;
 }
-/* No photos: he is quoting from the description, and one tap asks her for them. */
-.hq-no-media {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  color: var(--white);
-  background: var(--slate-800);
-  border-bottom: 2px solid var(--amber-400);
-}
-.hq-no-media > p {
-  flex: 1 1 200px;
-  font-size: 12px;
-}
-.hq-no-media b {
-  color: var(--amber-400);
-}
 .hq-ask {
   display: flex;
   flex-direction: column;
@@ -117,6 +100,7 @@
   min-height: 0;
   /* On a short screen the line scrolls; the card never clips what the line assumes. */
   overflow-y: auto;
+  grid-auto-rows: max-content;
   padding: 6px 18px 0;
   gap: 0;
   border: 0;
@@ -124,23 +108,18 @@
 .hq-card {
   display: flex;
   flex-direction: column;
-  /* Grows into spare room and never shrinks below its words: the photos give way first. */
-  flex: 1 0 auto;
-  min-height: 240px;
+  /* As tall as its fixed media area and its words: the line below scrolls on a short screen. */
+  flex: none;
   position: relative;
   overflow: hidden;
   border-radius: 20px;
   background: var(--slate-800);
 }
-/* No photos or video: the card is only as tall as its words. */
-.hq-card.no-media {
-  flex: none;
-  min-height: 0;
-}
 .hq-photos {
   position: relative;
-  flex: 1 1 0;
-  min-height: 120px;
+  /* One fixed height, with photos, video or only the category icon, so every card is the same shape. */
+  flex: none;
+  height: clamp(220px, 34vh, 320px);
   overflow: hidden;
 }
 .hq-media-viewport {
@@ -164,6 +143,30 @@
   object-fit: cover;
   filter: blur(18px) brightness(0.45);
   transform: scale(1.1);
+}
+/* No photo or video: the job category's icon, centred in the same space. */
+.hq-media-viewport.hq-media-empty {
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px;
+  text-align: center;
+}
+.hq-media-empty .hq-ask {
+  align-items: center;
+}
+.hq-empty-words {
+  font-size: 13px;
+  color: var(--slate-300);
+}
+.hq-job-icon {
+  width: 56px;
+  height: 56px;
+  color: var(--amber-400);
+  opacity: 0.85;
 }
 .hq-no-photo {
   position: absolute;
@@ -243,32 +246,21 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* Rarely needed, so it is a quiet link under the title, with a full-height tap target. */
 .hq-fix {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  align-self: flex-start;
   min-height: 44px;
+  margin: -8px 0;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
-  padding: 8px 14px;
+  background: none;
   font: inherit;
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--slate-900);
-  background: var(--white);
-  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--slate-300);
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
-}
-.hq-fix span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hq-fix svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin-left: auto;
 }
 .hq-assumptions ul {
   display: flex;
@@ -294,6 +286,32 @@
 }
 .hq-assumptions li button span {
   color: var(--amber-400);
+}
+/* No photos: each assumption is ticked here, on the card. */
+.hq-ticks label {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px dashed var(--amber-400);
+  border-radius: 10px;
+  background: rgb(251 191 36 / 0.1);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.hq-ticks label.ticked {
+  border: 1px solid var(--slate-600);
+  background: none;
+}
+.hq-ticks input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--amber-400);
 }
 .hq-more {
   width: 100%;
@@ -601,6 +619,17 @@
 .hq-review-flags p {
   font-size: 12px;
 }
+/* His ask for photos keeps its button shape here, not the section's row style. */
+.hq-confirm .hq-ask .hs-btn {
+  display: inline-flex;
+  align-self: flex-start;
+  width: auto;
+  margin-top: 8px;
+  padding: 8px 16px;
+  border: 1px solid var(--amber-400);
+  border-radius: 999px;
+  font-weight: 700;
+}
 .hq-confirm fieldset {
   border: 0;
   padding: 0;
@@ -748,11 +777,6 @@
   .hq-track .hs-quote-line {
     overflow-y: auto;
   }
-  .hq-card {
-    display: flex;
-    flex-direction: column;
-    min-height: 260px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .hq-sent-doc,
@@ -829,31 +853,6 @@
 }
 .hq-finished .hs-actions {
   margin: 0;
-}
-.hq-finished .hq-earnings {
-  border: 1px solid var(--slate-200);
-  border-radius: 16px;
-  padding: 14px;
-  background: var(--slate-50);
-  gap: 8px;
-}
-.hq-earnings .hs-pay {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-}
-.hq-earnings .hs-pay-lab {
-  color: var(--navy);
-  font-size: 16px;
-}
-.hq-earnings .hs-work-words {
-  font-size: 14px;
-  font-weight: 400;
-}
-.hq-finished .hq-earnings .hs-note {
-  color: var(--slate-600);
-  font-size: 12px;
 }
 .hq-contact .hs-round {
   width: 44px;
@@ -1077,22 +1076,6 @@
   font-weight: 700;
   white-space: nowrap;
 }
-.hq-finished .hq-earnings {
-  margin-top: 0;
-  border: 0;
-  background: var(--slate-800);
-}
-.hq-finished .hq-earnings .hs-pay-lab {
-  color: var(--slate-300);
-}
-.hq-finished .hq-earnings .hs-pay-amt {
-  font-size: 26px;
-  font-weight: 800;
-  color: var(--white);
-}
-.hq-finished .hq-earnings .hs-note {
-  color: var(--slate-400);
-}
 .hq-ready-facts {
   margin: 0;
   display: grid;
@@ -1207,4 +1190,170 @@ img.hq-drafted-badge {
 }
 .hq-drafted.compact span {
   flex: 1;
+}
+
+/* The fixed frame of every step: back and the step count on top, two buttons at the bottom. */
+.hq-top {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.hq-top .hq-back {
+  flex: none;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--white);
+  display: grid;
+  place-items: center;
+}
+.hq-steps {
+  flex: 1;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+}
+.hq-bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 10px;
+  padding: 10px 18px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--slate-800);
+}
+.hq-bar-problem,
+.hq-bar-go,
+.hq-bar .hq-bar-go.hs-btn {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+}
+.hq-bar-problem {
+  border: 1px solid var(--slate-600);
+  background: none;
+  color: var(--white);
+  font-size: 15px;
+}
+.hq-bar-problem .hs-outline {
+  color: var(--amber-400);
+}
+.hq-bar-go,
+.hq-bar .hq-bar-go.hs-btn {
+  border: 0;
+  background: #4d7c0f;
+  color: var(--white);
+}
+.hq-bar :disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* The last step: his pay as a scorecard, where the photos sit on a line. */
+.hq-score {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 18px 0;
+  padding: 16px 18px;
+  border: 1px solid rgb(251 191 36 / 0.35);
+  border-radius: 24px;
+  color: var(--white);
+  background:
+    radial-gradient(circle at 100% 0, rgb(251 191 36 / 0.22) 0 110px, transparent 111px),
+    radial-gradient(circle at 100% 0, rgb(251 191 36 / 0.1) 0 170px, transparent 171px),
+    linear-gradient(160deg, var(--navy), var(--slate-900));
+}
+.hq-score-brand {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.hq-score-brand .hs-logo {
+  font-size: 17px;
+}
+.hq-score-brand > span:last-child {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--amber-400);
+  color: var(--slate-900);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.hq-score .hs-pay {
+  margin: 0;
+  line-height: 1;
+}
+.hq-score .hs-pay-amt {
+  font-size: 54px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--white);
+}
+.hq-score-who {
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--amber-400);
+}
+.hq-score-stats {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+.hq-score-stats div:last-child:nth-child(3) {
+  flex: 2;
+}
+.hq-score-stats div {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.08);
+}
+.hq-score-stats dt {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--slate-300);
+}
+.hq-score-stats dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hq-score .hs-note {
+  font-size: 11px;
+  color: var(--slate-400);
+}
+/* The card is as tall as it needs: it never clips the pay or the stats. */
+.hq-photos.hq-score {
+  height: auto;
+  min-height: clamp(220px, 34vh, 320px);
+}
+.hq-send-title {
+  padding: 12px 18px 0;
+  color: var(--white);
+}
+.hq-send-title h2 {
+  font-size: 22px;
+  font-weight: 800;
+}
+.hq-send-title p {
+  font-size: 13px;
 }

@@ -2409,33 +2409,6 @@ describe('the handyman’s quote', () => {
     expect(JSON.stringify(card)).not.toMatch(PRICE_LEAK);
   });
 
-  it('names the line stepped past one step on Ben’s card, and leaves a one-step edit his own', async () => {
-    const stepped = await freshDraft();
-    const held = await command(
-      'handymanQuoteDecision',
-      { versionId: stepped.versionId, lines: [{ lineKey: 'line_1', minutes: 90 }] },
-      { as: 'handyman', jobId: stepped.jobId },
-    );
-    expect(held.status).toBe('held');
-    const { items } = await read('deskExceptions', { as: 'operator' });
-    expect(
-      items.find((item) => item.kind === 'outside_guardrails' && item.job?.jobId === stepped.jobId),
-    ).toMatchObject({
-      reason: 'time_outside_steps',
-      estimatedMinutes: 60,
-      proposedMinutes: 90,
-      lines: ['Fix the dripping kitchen tap'],
-    });
-
-    const within = await freshDraft();
-    const approved = await command(
-      'handymanQuoteDecision',
-      { versionId: within.versionId, lines: [{ lineKey: 'line_1', minutes: 75 }] },
-      { as: 'handyman', jobId: within.jobId },
-    );
-    expect(approved.status).toBe('approved');
-  });
-
   it('sends a draft back with his note for the quote agent to redraft, once, and only his own', async () => {
     const { jobId, versionId } = await freshDraft();
     const sent = await command(
@@ -2571,7 +2544,7 @@ describe('the handyman’s quote', () => {
     expect(JSON.stringify(providers.email.sent)).not.toMatch(/£/);
   });
 
-  it('approves one step and holds two, and a later post of the old version is stale', async () => {
+  it('approves one step and two alike, with no card for Ben, and a later post of the old version is stale', async () => {
     const { jobId, versionId } = await freshDraft();
     const inside = await command(
       'handymanQuoteDecision',
@@ -2588,23 +2561,35 @@ describe('the handyman’s quote', () => {
     expect(stale.status).toBe(409);
     expect(await stale.json()).toEqual({ error: 'stale' });
 
-    const { jobId: heldJob, versionId: standing } = await freshDraft();
-    const held = await command(
+    // Two steps from the estimate is still his own: approved, not held, and nothing raised for Ben.
+    const { jobId: farJob, versionId: standing } = await freshDraft();
+    const far = await command(
       'handymanQuoteDecision',
       { versionId: standing, lines: [{ lineKey: 'line_1', minutes: 90 }] },
-      { as: 'handyman', jobId: heldJob },
+      { as: 'handyman', jobId: farJob },
     );
-    expect(held).toMatchObject({ status: 'held', sent: false });
-    const heldWork = await read('handymanWork', { as: 'handyman' });
-    expect(heldWork.withDesk?.find((card) => card.jobId === heldJob)?.quoteAttention).toBe('held');
-    expect(heldWork.toApprove.some((card) => card.jobId === heldJob)).toBe(false);
-    const unknown = await ask(pathOf('handymanQuoteDecision', heldJob), {
+    expect(far).toMatchObject({ status: 'approved', sent: false });
+    expect(far.payPence).toBeGreaterThan(inside.payPence);
+    const farWork = await read('handymanWork', { as: 'handyman' });
+    expect(
+      farWork.withDesk?.some((card) => card.jobId === farJob && card.quoteAttention === 'held'),
+    ).not.toBe(true);
+    expect(farWork.toApprove.some((card) => card.jobId === farJob)).toBe(false);
+    expect(await read('handymanQuote', { as: 'handyman', jobId: farJob })).toMatchObject({
+      status: 'approved',
+      pendingDecision: false,
+    });
+    const { items } = await read('deskExceptions', { as: 'operator' });
+    expect(items.some((item) => item.kind === 'outside_guardrails' && item.job?.jobId === farJob)).toBe(
+      false,
+    );
+    const unknown = await ask(pathOf('handymanQuoteDecision', farJob), {
       as: 'handyman',
       method: 'POST',
       body: { versionId: randomUUID(), lines: [{ lineKey: 'line_1', minutes: 75 }] },
     });
     expect(unknown.status).toBe(404);
-    const anotherJobs = await ask(pathOf('handymanQuoteDecision', heldJob), {
+    const anotherJobs = await ask(pathOf('handymanQuoteDecision', farJob), {
       as: 'handyman',
       method: 'POST',
       body: { versionId: seeded.first.quoteVersionId },
@@ -2668,7 +2653,7 @@ describe('the handyman’s quote', () => {
     );
   });
 
-  it('files a receipt photo once, holds a time past the steps, and sends the link and flags the receipt once Ben approves', async () => {
+  it('files a receipt photo once, holds a quote he sends to Ben, and sends the link and flags the receipt once Ben approves', async () => {
     const { jobId, quoteId, versionId } = await freshDraft();
     const bytes = Uint8Array.from([1, 2, 3, 4]);
     const stored = await storeJobFile(jobId, 'receipt', bytes);
@@ -2683,13 +2668,21 @@ describe('the handyman’s quote', () => {
     ];
     const first = await command(
       'handymanQuoteDecision',
-      { versionId, lines: [{ lineKey: 'line_1', minutes: 90, materials: materials() }] },
+      {
+        versionId,
+        lines: [{ lineKey: 'line_1', minutes: 90, materials: materials() }],
+        sendToBen: ['line_1'],
+      },
       { as: 'handyman', jobId },
     );
     expect(first).toMatchObject({ status: 'held', sent: false });
     const again = await command(
       'handymanQuoteDecision',
-      { versionId, lines: [{ lineKey: 'line_1', minutes: 90, materials: materials() }] },
+      {
+        versionId,
+        lines: [{ lineKey: 'line_1', minutes: 90, materials: materials() }],
+        sendToBen: ['line_1'],
+      },
       { as: 'handyman', jobId },
     );
     expect(again).toMatchObject({ status: 'held', sent: false });
@@ -2805,15 +2798,15 @@ describe('the handyman’s pay preview', () => {
     expect(decided).toMatchObject({ status: 'approved', payPence: preview.payPence });
   });
 
-  it('says Ben is needed for a time past the steps, as the decision then holds it', async () => {
+  it('says Ben is not needed for a time two steps from the estimate, as the decision then approves it', async () => {
     const { jobId, versionId } = await freshDraft();
     const edit = { versionId, lines: [{ lineKey: 'line_1', minutes: 90 }] };
     const before = await recordSize();
     const preview = await command('handymanQuotePreview', edit, { as: 'handyman', jobId });
     expect(await recordSize()).toEqual(before);
-    expect(preview.needsBen).toBe(true);
+    expect(preview.needsBen).toBe(false);
     const decided = await command('handymanQuoteDecision', edit, { as: 'handyman', jobId });
-    expect(decided).toMatchObject({ status: 'held', payPence: preview.payPence });
+    expect(decided).toMatchObject({ status: 'approved', payPence: preview.payPence });
   });
 
   it('refuses a stale version, an edit that types a price, another business’s job, and anyone but the lead', async () => {
@@ -4041,7 +4034,10 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     const previewed = API_ROUTES.founderSettingPreview.response.parse(
       await (await post('price_card', card, 'owner', true)).json(),
     );
-    expect(previewed.changes).toEqual([{ label: 'Hourly rate', before: '£45', after: '£50' }]);
+    expect(previewed.changes).toEqual([
+      { label: 'Hourly rate', before: '£70', after: '£50' },
+      { label: 'Minimum charge', before: '£75', after: '£60' },
+    ]);
     expect(await read('founderSettings', { as: 'owner', in: business })).toEqual(before);
 
     // A save must be the value previewed.

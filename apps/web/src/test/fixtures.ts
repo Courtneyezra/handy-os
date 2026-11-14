@@ -3,6 +3,7 @@ import {
   ROLE_CAPABILITIES,
   type AssignedJobCard,
   type DeskHandyman,
+  type DeskHomeView,
   type ExceptionItem,
   type HandymanQuoteView,
   type FounderMonth,
@@ -22,7 +23,7 @@ import {
 export const NOW = new Date('2026-10-06T10:00:00Z');
 export const BUSINESS_ID = '11111111-1111-4111-8111-111111111111';
 
-const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+export const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
 
 /** A handyman as Ben's list holds him: active, signed in, a Nottingham base, nothing on file. */
@@ -278,5 +279,27 @@ export function emptyFounderView(): FounderView {
     month: emptyMonth('2026-09-01', '2026-09-30'),
     previousMonth: emptyMonth('2026-08-01', '2026-08-31'),
     founderRefunds: [],
+  };
+}
+
+/** Ben's home with nothing on it: the week of the tests' clock, no team, no work. */
+export function emptyDeskHome(over: Partial<DeskHomeView> = {}): DeskHomeView {
+  return {
+    at: NOW.toISOString(),
+    day: '2026-10-06',
+    week: ['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09'],
+    flow: (['new', 'chatting', 'quote', 'sent', 'booked'] as const).map((stage) => ({
+      stage,
+      count: 0,
+      stuck: 0,
+      jobs: [],
+    })),
+    numbers: { needsYou: 0, enquiriesToday: 0, weekBookedPercent: null, bookedThisWeekPence: 0 },
+    proposals: [],
+    judgement: [],
+    done: [],
+    team: [],
+    unheld: [],
+    ...over,
   };
 }

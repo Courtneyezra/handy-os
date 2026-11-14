@@ -60,14 +60,16 @@ test('Ben adds a handyman, who accepts the invitation on his phone, sets his wee
   await his.getByRole('button', { name: /Your account/ }).tap();
   await his.getByRole('link', { name: 'My working days' }).tap();
   await expect(his.getByRole('heading', { name: 'My working days' })).toBeVisible();
-  const week = his.getByRole('form', { name: 'My working week' });
-  // Nothing is offered until he says: he ticks his weekdays, at the 08:00 to 17:00 the panel suggests.
-  for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'])
-    await week.getByLabel(day, { exact: true }).check();
-  await expect(week.getByLabel('Monday starts')).toHaveValue('08:00');
-  await week.getByRole('button', { name: 'Confirm working week' }).tap();
-  await expect(week.getByRole('status')).toContainText('Working week confirmed in your name');
-  await shot(his, info, 'onboarding-04-week-confirmed');
+  // Nothing is offered until he says. His calendar starts empty; a tap on a day makes it a full day,
+  // and the days he tapped are saved together.
+  const calendar = his.getByRole('list', { name: 'Calendar' });
+  await expect(calendar.getByRole('button', { name: /, full day/ })).toHaveCount(0);
+  const open = calendar.getByRole('button', { disabled: false });
+  const days = await open.count();
+  for (let index = 0; index < days; index += 1) await open.nth(index).tap();
+  await expect(calendar.getByRole('button', { name: /, full day/ })).toHaveCount(days);
+  await expect(his.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  await shot(his, info, 'onboarding-04-days-set');
 
   // The real matcher now offers him a plumbing job in NG5, and it is in his new offers.
   const offer = (await (

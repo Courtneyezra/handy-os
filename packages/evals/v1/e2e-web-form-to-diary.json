@@ -1,0 +1,107 @@
+{
+  "id": "e2e-web-form-to-diary",
+  "title": "A web form enquiry, continued on WhatsApp, goes to a booked day in the handyman's diary",
+  "kind": "regression",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented homeowner who fills in the website form, then carries on by WhatsApp.",
+    "style": "Short, plain messages."
+  },
+  "note": "Founder's end-to-end request, 13 Nov 2026: the web form as the input. Form and SMS leads get Ben first; the lead agent takes over on WhatsApp.",
+  "stages": [
+    {
+      "id": "enquiry-to-diary",
+      "title": "From the first message to a booked day in the handyman's diary",
+      "beats": [
+        {
+          "do": "customer",
+          "channel": "form",
+          "text": "Kitchen tap dripping, please quote.",
+          "checkpoints": [
+            {
+              "id": "form-to-ben",
+              "title": "The form lead reaches Ben and is sent no free-text SMS",
+              "forBen": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it? Text only please."
+        },
+        {
+          "do": "customer",
+          "text": "The job is at 24 Fiction Lane, Nottingham, NG1 1AA. It is a mixer tap with clear access under the sink."
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "form-to-quote-agent",
+              "title": "The lead agent hands the job to the quote agent: a draft quote exists and the job is offered to a matching handyman nearby",
+              "quote": "draft",
+              "offerPackReady": true,
+              "offerOpen": true,
+              "offersMade": 1
+            }
+          ]
+        },
+        {
+          "do": "handyman_respond",
+          "response": "accepted"
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "form-accepted",
+              "title": "The handyman accepts the offer and holds the job",
+              "handymanHolds": true
+            },
+            {
+              "id": "form-sees-draft",
+              "title": "The quote waits for him as a draft",
+              "quote": "draft"
+            }
+          ]
+        },
+        {
+          "do": "handyman_approve",
+          "lines": [
+            {
+              "line": "tap",
+              "minutes": 90,
+              "addMaterials": [
+                {
+                  "sku": "MAT-PTFE",
+                  "quantity": 1
+                }
+              ]
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "form-edited-and-sent",
+              "title": "He changes the time and adds a material, approves it in his own name, and the customer is sent the quote link",
+              "approvedByHandyman": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "quoteLines": ["tap"],
+              "noInventedPrice": true
+            }
+          ]
+        },
+        {
+          "do": "book",
+          "checkpoints": [
+            {
+              "id": "form-booked",
+              "title": "The customer picks a day from his diary and pays the deposit: the day is booked and he is told",
+              "booked": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

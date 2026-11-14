@@ -211,6 +211,8 @@ export interface ApproveLine {
   addMaterials?: Array<{ sku: string; quantity: number }>;
   remove?: true;
   assumptions?: string[];
+  /** He passes the line to the operator: the quote is held for Ben, whatever its time. */
+  sendToBen?: true;
 }
 
 interface BeatBase {
@@ -219,7 +221,7 @@ interface BeatBase {
 }
 
 export type Beat =
-  /** The customer writes. `text` is sent as written; `goal` is what an AI-played customer writes towards. `media` names files under the media directory. `channel` is where they write when it is not WhatsApp (the door's `POST /message` with that channel). `burst` is more WhatsApp messages sent straight after `text`, a few seconds apart, before anything reads them. */
+  /** The customer writes. `text` is sent as written; `goal` is what an AI-played customer writes towards. `media` names files under the media directory; a scripted beat may be `media` alone, a photo with no words. `channel` is where they write when it is not WhatsApp (the door's `POST /message` with that channel). `burst` is more WhatsApp messages sent straight after `text`, a few seconds apart, before anything reads them. */
   | (BeatBase & {
       do: 'customer';
       text?: string;
@@ -276,6 +278,7 @@ export type Beat =
    * The assigned handyman approves the quote, or changes it first. `line` matches the line's label:
    * `minutes` is its new time, `addMaterials` price-list items he adds to it, and `remove` or
    * `assumptions` ask to take the line off or reword it, which is not his to do (PRD requirement 17).
+   * `sendToBen` passes the line to the operator, which holds the quote for Ben.
    */
   | (BeatBase & { do: 'handyman_approve'; lines?: ApproveLine[] })
   /** Ben decides a quote the handyman could not approve himself. */
@@ -684,8 +687,12 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
       if (b.do === 'customer') {
         const hasText = typeof b.text === 'string' && !!b.text.trim();
         const hasGoal = typeof b.goal === 'string' && !!b.goal.trim();
-        if (hasText === hasGoal)
-          problems.push(`${bat}: a customer beat has text (scripted) or goal (AI-played), one of them`);
+        // A scripted photo with no words is a customer message too: WhatsApp sends one with an empty body.
+        const photoOnly = !hasText && !hasGoal && Array.isArray(b.media) && b.media.length > 0;
+        if (hasText === hasGoal && !photoOnly)
+          problems.push(
+            `${bat}: a customer beat has text (scripted), goal (AI-played) or media alone, one of them`,
+          );
         if (b.media !== undefined) {
           if (
             !Array.isArray(b.media) ||
@@ -784,14 +791,16 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
               (e.assumptions !== undefined &&
                 (!Array.isArray(e.assumptions) ||
                   e.assumptions.some((a: unknown) => typeof a !== 'string'))) ||
+              (e.sendToBen !== undefined && e.sendToBen !== true) ||
               (e.minutes === undefined &&
                 e.addMaterials === undefined &&
                 e.remove === undefined &&
-                e.assumptions === undefined),
+                e.assumptions === undefined &&
+                e.sendToBen === undefined),
           ))
       )
         problems.push(
-          `${bat}: lines must be [{ line, minutes?, addMaterials?: [{ sku, quantity }], remove?: true, assumptions? }], each changing something`,
+          `${bat}: lines must be [{ line, minutes?, addMaterials?: [{ sku, quantity }], remove?: true, assumptions?, sendToBen?: true }], each changing something`,
         );
       if (b.do === 'ben_decide' && b.decision !== 'approve' && b.decision !== 'decline')
         problems.push(`${bat}: ben_decide decision must be approve or decline`);

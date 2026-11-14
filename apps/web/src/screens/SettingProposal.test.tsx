@@ -26,7 +26,7 @@ const EMPTY_QUEUE = answer('deskExceptions', { items: [] });
 describe('a setting change waiting for its co-sign', () => {
   it('is on Ben’s queue with what would change and why, and his co-sign makes it live', async () => {
     const { calls } = renderApp({
-      at: '/desk',
+      at: '/desk/needs',
       answers: {
         ...answer('me', meAs('operator', 'Test Operator')),
         ...EMPTY_QUEUE,

@@ -146,7 +146,14 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({
       jobId: id,
       contractorPartyId: id,
-      kind: z.enum(['quote_to_approve', 'job_change', 'date_change', 'booked']),
+      kind: z.enum([
+        'quote_to_approve',
+        'job_change',
+        'date_change',
+        'booked',
+        'customer_message',
+        'office_took_call',
+      ]),
       subjectId: id,
     }),
   },

@@ -336,7 +336,7 @@ export function FounderView() {
           <p>No refund past {limit} on a job is waiting.</p>
         )}
         <p>
-          <Link href="/desk">Open the queue</Link>
+          <Link href="/desk/needs">Open the queue</Link>
         </p>
       </section>
     </div>

@@ -135,7 +135,10 @@ describe('the founder’s week', () => {
       `/jobs/${door.jobId}`,
     );
     expect(within(refunds).queryByRole('button')).not.toBeInTheDocument();
-    expect(within(refunds).getByRole('link', { name: 'Open the queue' })).toHaveAttribute('href', '/desk');
+    expect(within(refunds).getByRole('link', { name: 'Open the queue' })).toHaveAttribute(
+      'href',
+      '/desk/needs',
+    );
 
     await userEvent.click(screen.getByRole('button', { name: 'Monthly' }));
     expect(screen.getByRole('list', { name: 'Handymen on the roster' })).toHaveTextContent('Test Handyman');

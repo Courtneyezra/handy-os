@@ -415,9 +415,10 @@ describe('the WP5 journeys on the quote agent door', () => {
         priced: false,
       });
       await withBusiness(proofDb.db, proofBusiness, async (scope) => {
+        // His pay clears the floor at the standard price and not at 15% off.
         await setHandymanRateCard(scope, {
           partyId: contractor,
-          hourlyPence: 2500,
+          hourlyPence: 3800,
           minimumChargePence: 6000,
           materialsMarkupBps: 2700,
           by,
@@ -467,7 +468,8 @@ describe('the WP5 journeys on the quote agent door', () => {
       const sourceId = initial.drafted!.versionId;
       const load = (id: string) =>
         withBusiness(proofDb.db, proofBusiness, (scope) => loadQuoteVersion(scope, id));
-      expect((await load(sourceId))!.totalPence).toBe(9000);
+      // Two hours of 'other' at Handy's £65.
+      expect((await load(sourceId))!.totalPence).toBe(13_000);
       await setBundle(true);
       await sendQuoteBack(proofDb.db, proofBusiness, {
         versionId: sourceId,
@@ -497,18 +499,18 @@ describe('the WP5 journeys on the quote agent door', () => {
         NOW,
       )) as { versionId: string };
       const redraft = (await load(result.versionId))!;
-      // The configured 15% discount rounds to £14 off: £76 leaves only £11.78 contribution.
-      expect(redraft.totalPence).toBe(9000);
-      expect(redraft.pricing).toMatchObject({ marginCheckPassed: true, payRateCard: { hourlyPence: 2500 } });
+      // The configured 15% discount rounds to £20 off: £110 leaves only £13.61 contribution.
+      expect(redraft.totalPence).toBe(13_000);
+      expect(redraft.pricing).toMatchObject({ marginCheckPassed: true, payRateCard: { hourlyPence: 3800 } });
       const basis = (redraft.pricing as { factorBasis: PriceFactorBasis }).factorBasis;
       expect(basis.adjustments).toContainEqual(
         expect.objectContaining({
           name: 'economics_discount_limit',
-          amountPence: 1400,
+          amountPence: 2000,
         }),
       );
       expect(replayPriceFactors(basis).totalPence).toBe(redraft.totalPence);
-      expect(await load(sourceId)).toMatchObject({ status: 'superseded', totalPence: 9000 });
+      expect(await load(sourceId)).toMatchObject({ status: 'superseded', totalPence: 13_000 });
       await expect(
         approveOrEditQuote(
           proofDb.db,
@@ -1373,6 +1375,8 @@ describe('the WP5 journeys on the quote agent door', () => {
         versionId: draft.versionId,
         byPartyId: handyman,
         edit: { lines: [{ lineKey: 'tap', minutes }] },
+        // The longer edit he passes to Ben; the time alone would leave it his.
+        ...(minutes === 180 ? { sentToOperator: ['tap'] } : {}),
       },
       NOW,
     );

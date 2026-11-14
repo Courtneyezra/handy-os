@@ -15,10 +15,10 @@ import {
   TopBar,
 } from '@handy-os/ui';
 import { useState, type ReactNode } from 'react';
-import { Link, useLocation, useSearch } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
 import { useNow } from '../lib/clock';
-import { isTvView, navFor, type NavItem } from './nav';
+import { navFor, type NavItem } from './nav';
 
 function NavLinks({ items, location }: { items: NavItem[]; location: string }) {
   return (
@@ -68,7 +68,8 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
         const current =
           location === item.href ||
           (item.href === '/work' && location.startsWith('/jobs') && !inThread) ||
-          (item.href === '/messages' && inThread);
+          (item.href === '/messages' && inThread) ||
+          (item.href === '/me' && (location === '/days' || location === '/statements'));
         return (
           <Link
             key={item.href}
@@ -85,6 +86,11 @@ function HandymanNavigation({ items, location }: { items: NavItem[]; location: s
                   </>
                 ) : item.href === '/messages' ? (
                   <path d="M4 5h16v11H9l-5 4z" />
+                ) : item.href === '/me' ? (
+                  <>
+                    <circle cx="12" cy="8" r="4" />
+                    <path d="M4 21a8 8 0 0 1 16 0" />
+                  </>
                 ) : (
                   <>
                     <rect x="3" y="7" width="18" height="13" rx="2" />
@@ -119,7 +125,6 @@ export function AppShell({
   children: ReactNode;
 }) {
   const [location] = useLocation();
-  const search = useSearch();
   const [account, setAccount] = useState(false);
   const items = navFor(me.capabilities);
   const hasBar = items.length > 1;
@@ -140,6 +145,14 @@ export function AppShell({
             <Avatar initials={initials} size={32} />
           </RoundButton>
           <b>{me.displayName}</b>
+          {me.capabilities.includes('diary.manage_own') && (
+            <Link href="/days" className="hs-round hs-handyman-days" aria-label="My days">
+              <OutlineIcon>
+                <rect x="3" y="5" width="18" height="16" rx="2" />
+                <path d="M3 10h18M8 3v4M16 3v4" />
+              </OutlineIcon>
+            </Link>
+          )}
         </header>
         <Body>{children}</Body>
         <HandymanNavigation items={items} location={location} />
@@ -161,14 +174,6 @@ export function AppShell({
       </Screen>
     );
   }
-
-  // The wall screen is the street and nothing else: no bar, no navigation, nothing to press.
-  if (isTvView(location, search))
-    return (
-      <Screen surface="internal" layout="wide" className="hs-tv" style={{ minHeight: '100dvh' }}>
-        <Body>{children}</Body>
-      </Screen>
-    );
 
   return (
     <Screen surface="internal" layout={wide ? 'wide' : 'column'} style={{ minHeight: '100dvh' }}>

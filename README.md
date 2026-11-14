@@ -1189,8 +1189,8 @@ offers and drafts, and Ben's exceptions.
 Scoping can collect an optional [customer timeframe](docs/customer-timeframe.md) to help choose
 the handyman; it does not promise a booking date. [Pricing precedes the offer](packages/quoting/README.md#from-a-scoped-job-to-an-approved-quote).
 
-**Done when** a lead is scoped, matched, accepted, approved inside the step limit and sent; an edit
-past the limit waits for Ben and the customer does not see it first; a decline or a 30-minute silence
+**Done when** a lead is scoped, matched, accepted, approved and sent; a line the handyman sends to
+Ben waits for Ben and the customer does not see it first; a decline or a 30-minute silence
 offers the next handyman and then Ben; she can pay the deposit against a real slot.
 
 **Screens.** S1, the web form, S2, S4, S5, S5-C, S10, S11, S15.
@@ -1198,7 +1198,7 @@ offers the next handyman and then Ben; she can pay the deposit against a real sl
 **Journeys.** `quote-to-booking` (through the quote and the deposit), `web-form-lead`, `price-haggle`,
 `quote-revision`, `returning-customer`, `goes-quiet-then-returns`, `knowledge-base-question`,
 `emergency-any-hour`, `complaint` (the held item). Plan names: _lead-to-handyman-approved-quote_,
-_handyman-edits-outside-guardrails-ben-exception_, _handyman-declines-next-then-ben_.
+_handyman-sends-line-to-ben-exception_, _handyman-declines-next-then-ben_.
 
 ### Phase 1, milestone 2 — Booking, the day, the balance
 

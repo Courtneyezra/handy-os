@@ -5,7 +5,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { fakeSignedIn } from './session/fake';
-import { BUSINESS_ID, emptyFounderView, job, meAs, offerCard } from './test/fixtures';
+import { BUSINESS_ID, emptyDeskHome, emptyFounderView, job, meAs, offerCard } from './test/fixtures';
 import { answer, refusal, renderApp } from './test/harness';
 
 const CUSTOMER = '00000000-0000-4000-8000-000000000800';
@@ -16,7 +16,10 @@ const navLabels = () =>
     .map((link) => link.textContent);
 
 const EMPTY_WORK = answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [] });
-const EMPTY_QUEUE = answer('deskExceptions', { items: [] });
+const EMPTY_QUEUE = {
+  ...answer('deskExceptions', { items: [] }),
+  ...answer('deskHome', emptyDeskHome()),
+};
 
 describe('signed out', () => {
   it('shows the provider’s sign-in and asks the API nothing', () => {
@@ -49,7 +52,7 @@ describe('a handyman', () => {
       within(bar)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Work', 'Today', 'Messages', 'Statements']);
+    ).toEqual(['Work', 'Today', 'Messages', 'Me']);
     expect(within(bar).getByRole('link', { name: 'Work' })).toHaveAttribute('aria-current', 'page');
     expect(within(bar).getByRole('link', { name: 'Messages' })).toHaveAttribute('href', '/messages');
     expect(screen.queryByRole('link', { name: /Picks|Profile/ })).not.toBeInTheDocument();
@@ -58,6 +61,8 @@ describe('a handyman', () => {
   it('finds no screen at the desk’s addresses, and the desk’s routes are never asked', async () => {
     for (const at of [
       '/desk',
+      '/desk/needs',
+      '/desk/team',
       '/desk/jobs',
       '/desk/payouts',
       '/desk/brief',
@@ -90,19 +95,16 @@ describe('Ben', () => {
 
   it('lands on what needs him, with every job one step away and no handyman’s list', async () => {
     const { path } = renderApp({ answers });
-    expect(await screen.findByRole('heading', { name: 'Needs you' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
     expect(path()).toBe('/desk');
-    expect(navLabels()).toEqual(['Needs you', 'Owed money', 'Erasure', 'All jobs', 'Scoreboard']);
-    expect(within(mainNav()).getByRole('link', { name: 'Needs you' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    expect(navLabels()).toEqual(['Desk', 'Owed money', 'Erasure', 'All jobs', 'Scoreboard']);
+    expect(within(mainNav()).getByRole('link', { name: 'Desk' })).toHaveAttribute('aria-current', 'page');
     const bar = screen.getByRole('navigation', { name: 'Main, on a phone' });
     expect(
       within(bar)
         .getAllByRole('link')
         .map((link) => link.textContent),
-    ).toEqual(['Needs you', 'Owed money', 'Erasure', 'All jobs', 'Scoreboard']);
+    ).toEqual(['Desk', 'Owed money', 'Erasure', 'All jobs', 'Scoreboard']);
   });
 
   it('opens the list of every job, which says who holds each and offers manual quoting', async () => {
@@ -159,7 +161,7 @@ describe('the founder', () => {
     expect(path()).toBe('/founder');
     expect(navLabels()).toEqual([
       'The week',
-      'Needs you',
+      'Desk',
       'Owed money',
       'Erasure',
       'All jobs',
@@ -172,8 +174,8 @@ describe('the founder', () => {
 describe('office staff', () => {
   it('keeps the desk and the settings, and is not offered the founder’s week', async () => {
     renderApp({ answers: { ...answer('me', meAs('admin', 'Test Admin')), ...EMPTY_QUEUE } });
-    await screen.findByRole('heading', { name: 'Needs you' });
-    expect(navLabels()).toEqual(['Needs you', 'Owed money', 'Erasure', 'All jobs', 'Settings', 'Scoreboard']);
+    await screen.findByRole('heading', { name: 'Today' });
+    expect(navLabels()).toEqual(['Desk', 'Owed money', 'Erasure', 'All jobs', 'Settings', 'Scoreboard']);
     expect(screen.queryByRole('link', { name: 'The week' })).not.toBeInTheDocument();
   });
 });

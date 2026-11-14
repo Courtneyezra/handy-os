@@ -55,11 +55,14 @@ export async function handymanInbox(
     const lastMessage = thread?.messages.at(-1);
     if (!thread || !lastMessage) continue;
     // Pending/failed/held sends are not replies. Reading the inbox does not acknowledge a turn.
-    const lastDelivered = thread.messages.filter((message) => message.status !== 'pending').at(-1);
+    const lastDelivered = thread.messages
+      .filter((message) => message.status !== 'pending' && (!message.call || message.office))
+      .at(-1);
+    // Her message waits on him, and so does a call the office took for him: until he answers on the job.
     const needsReply =
       record.open &&
-      lastDelivered?.from === 'customer' &&
-      new Date(lastDelivered.at).getTime() >= assignment.assignedAt.getTime();
+      (lastDelivered?.from === 'customer' || !!lastDelivered?.office) &&
+      new Date(lastDelivered!.at).getTime() >= assignment.assignedAt.getTime();
     const pictures = await scope.tx
       .select({ storageKey: documents.storageKey, durability: documents.durability })
       .from(documents)

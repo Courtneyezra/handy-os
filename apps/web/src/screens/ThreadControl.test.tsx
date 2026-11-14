@@ -64,7 +64,7 @@ describe('the thread on an exception', () => {
         ...answer('deskJobThread', free, { jobId: complaint.job!.jobId }),
         ...answer('deskTakeThread', { ...held, changed: true }, { conversationId: CONVERSATION }),
       },
-      at: '/desk',
+      at: '/desk/needs',
     });
     const thread = await screen.findByLabelText('The thread');
     expect(await screen.findByRole('region', { name: 'Conversation' })).toHaveTextContent(
@@ -84,7 +84,7 @@ describe('the thread on an exception', () => {
         ...answer('deskJobThread', held, { jobId: complaint.job!.jobId }),
         ...answer('deskReleaseThread', { ...free, changed: true }, { conversationId: CONVERSATION }),
       },
-      at: '/desk',
+      at: '/desk/needs',
     });
     const thread = await screen.findByLabelText('The thread');
     expect(within(thread).getByText('Test Operator holds this thread')).toBeInTheDocument();
@@ -95,7 +95,7 @@ describe('the thread on an exception', () => {
   });
 
   it('shows nothing when there is no thread to hold', async () => {
-    renderApp({ answers: base, at: '/desk' });
+    renderApp({ answers: base, at: '/desk/needs' });
     expect(await screen.findByRole('heading', { name: 'Reseal the bath' })).toBeInTheDocument();
     expect(screen.queryByLabelText('The thread')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Conversation' })).not.toBeInTheDocument();
@@ -120,7 +120,7 @@ describe('the thread on an exception', () => {
         ...answer('deskJobThread', stopped, { jobId: complaint.job!.jobId }),
         ...answer('deskLiftStop', { outcome: 'lifted', lifted: 1 }, { partyId: free.partyId }),
       },
-      at: '/desk',
+      at: '/desk/needs',
     });
     const stop = await screen.findByLabelText('The stop');
     expect(within(stop).getByText(/nothing is sent to \+447700900947/)).toBeInTheDocument();

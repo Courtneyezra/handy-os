@@ -201,7 +201,14 @@ export type IntakeOutcome =
    * A handyman holds the job, so the desk did not answer. `caseFileId` is the open conversation
    * the turn was kept on, or null when there was none and the channel record is the thread.
    */
-  | { outcome: 'routed'; caseFileId: string | null; turnIds: string[]; contractorPartyId: string }
+  | {
+      outcome: 'routed';
+      caseFileId: string | null;
+      turnIds: string[];
+      contractorPartyId: string;
+      /** The job it went to, when known: its handyman is told a message is waiting. */
+      jobId: string | null;
+    }
   /**
    * She has more than one live job and the message names none, or asks to book again while her desk
    * file is open on a job still going: it is held for Ben, and the desk did not read it.
@@ -574,7 +581,13 @@ async function readInboundTurn(
         await saveCaseFile(scope, held, { by: DESK_INTAKE, ...(runId ? { runId } : {}), now: now() });
       });
       if (!turnIds.includes(turnId)) return { outcome: 'waiting', until: now() };
-      return { outcome: 'routed', caseFileId: file.id, turnIds, contractorPartyId: route.to };
+      return {
+        outcome: 'routed',
+        caseFileId: file.id,
+        turnIds,
+        contractorPartyId: route.to,
+        jobId: held.jobId ?? null,
+      };
     }
     result = read!;
     for (const id of turnIds) {
@@ -1443,6 +1456,7 @@ async function routeOrHold(
       caseFileId: null,
       turnIds: [row.id],
       contractorPartyId: named.contractorPartyId,
+      jobId: named.jobId,
     };
   }
   if (live.length > 1) {
@@ -1475,6 +1489,7 @@ async function routeOrHold(
     caseFileId: null,
     turnIds: [row.id],
     contractorPartyId: only.contractorPartyId,
+    jobId: only.jobId,
   };
 }
 

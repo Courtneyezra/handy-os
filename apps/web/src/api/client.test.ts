@@ -115,8 +115,6 @@ describe('the API client', () => {
   });
 
   it('sends only the query a route’s contract names', async () => {
-    expect(queryOf('deskTown', { since: '42', other: 'x' })).toBe('?since=42');
-    expect(queryOf('deskTown')).toBe('');
     expect(queryOf('deskJobs', { since: '42' })).toBe('');
     const api = answering(() => Response.json({ jobs: [] }));
     const client = createApiClient({ session, fetch: api.fetch });

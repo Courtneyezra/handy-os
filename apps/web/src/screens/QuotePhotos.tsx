@@ -1,18 +1,41 @@
 /** Real job media. Quote lines have no photo association yet, so these are labelled as job photos. */
+import type { JobCategory } from '@handy-os/contracts';
 import { OutlineIcon, RoundButton, Sheet } from '@handy-os/ui';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { CategoryIcon } from '../quote/CategoryIcon';
 
 export function QuotePhotos({
   photos,
+  category,
+  empty,
 }: {
   photos: readonly { url: string; label: string; kind: 'photo' | 'video' }[];
+  /** The job category, whose icon fills the same space when there is no photo or video. */
+  category?: JobCategory | undefined;
+  /** His ask for photos, when he is quoting from the description: it goes under the icon, with the words. */
+  empty?: ReactNode;
 }) {
   const [at, setAt] = useState(0);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
   const photo = photos[Math.min(at, Math.max(0, photos.length - 1))];
-  // No media at all: nothing to show. The no-photos banner above the card says so and asks for them.
-  if (!photo) return null;
+  // No media at all: the space stays the same size and shows the job's category icon instead.
+  if (!photo)
+    return empty ? (
+      <section className="hq-photos" aria-label="No photos">
+        <div className="hq-media-viewport hq-media-empty">
+          <CategoryIcon category={category} className="hq-job-icon" strokeWidth={1.5} />
+          <p className="hq-empty-words">No photos – quoting from description</p>
+          {empty}
+        </div>
+      </section>
+    ) : (
+      <div className="hq-photos">
+        <div className="hq-media-viewport hq-media-empty">
+          <CategoryIcon category={category} className="hq-job-icon" strokeWidth={1.5} />
+        </div>
+      </div>
+    );
   const unavailable = failed.includes(photo.url);
   return (
     <>

@@ -11,7 +11,7 @@ import {
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { deskHandyman, meAs } from '../test/fixtures';
+import { assigned, deskHandyman, meAs } from '../test/fixtures';
 import { answer, renderApp } from '../test/harness';
 
 const CRAIG = '00000000-0000-4000-8000-000000000911';
@@ -221,33 +221,76 @@ describe('his own working days', () => {
     ),
   });
 
-  it('is reached from his account sheet, and confirms his week in his own name', async () => {
-    // The diary read after the save is the stored week, so the form is drawn afresh from it.
-    const answers = mine();
-    let saved = false;
-    const stored = answers[OWN];
-    Object.defineProperty(answers, OWN, { get: () => (saved ? own(confirmed) : stored) });
-    const reply = answers[`POST ${OWN}`];
-    Object.defineProperty(answers, `POST ${OWN}`, {
-      get: () => {
-        saved = true;
-        return reply;
+  it('shows one calendar of weekdays: a tap moves a day on, and the taps are saved together', async () => {
+    // The harness clock stands at the fixtures' week; days later in it are still ahead of him.
+    const { calls } = renderApp({
+      at: '/days',
+      answers: {
+        ...mine(),
+        ...answer('handymanWork', {
+          offers: [],
+          toApprove: [],
+          quoted: [],
+          booked: [
+            assigned(4, {
+              title: 'Fit a worktop',
+              bookingDay: '2026-10-08',
+              bookingDays: ['2026-10-08'],
+              bookingSlot: 'am',
+            }),
+          ],
+        }),
       },
     });
-    const { calls, path } = renderApp({ answers, at: '/work' });
+    // Four weeks of weekdays, five across: no weekend, no usual-week form, nothing to open.
+    const calendar = await screen.findByRole('list', { name: 'Calendar' });
+    expect(within(calendar).getAllByRole('listitem')).toHaveLength(20);
+    expect(screen.queryByRole('form', { name: 'My working week' })).not.toBeInTheDocument();
+    // His usual week makes the 12th a full day. One tap makes it a morning, a second an afternoon.
+    const monday = within(calendar).getByRole('button', { name: 'Mon 12 Oct, full day' });
+    await userEvent.click(monday);
+    expect(monday).toHaveAccessibleName('Mon 12 Oct, morning');
+    await userEvent.click(monday);
+    expect(monday).toHaveAccessibleName('Mon 12 Oct, afternoon');
+    // No words on the card: the morning is the top half, the afternoon the bottom, green when open.
+    expect(monday).toHaveTextContent(/^12$/);
+    expect(monday).toHaveClass('t-shut', 'b-free');
+    // Three taps take a full day round to off.
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Tue 13 Oct, full day' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Tue 13 Oct, morning' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Tue 13 Oct, afternoon' }));
+    expect(within(calendar).getByRole('button', { name: 'Tue 13 Oct, off' })).toHaveClass('t-shut', 'b-shut');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // One save, a moment after the last tap, with each day as it was left.
+    expect(await screen.findByRole('status')).toHaveTextContent('Saved.');
+    expect(
+      calls.filter((call) => call.method === 'POST' && call.path === OWN).map((call) => call.body),
+    ).toEqual([
+      {
+        days: [
+          { day: '2026-10-12', isAvailable: true, startTime: '12:00', endTime: '17:00' },
+          { day: '2026-10-13', isAvailable: false },
+        ],
+      },
+    ]);
+    // The morning job fills the top half of its day in the booked colour, and the day opens the job.
+    const bookedDay = within(calendar).getByRole('link', { name: /^Thu 8 Oct, .*1 job booked$/ });
+    expect(bookedDay).toHaveClass('t-booked', 'b-free');
+    expect(bookedDay).toHaveAttribute('href', expect.stringMatching(/^\/jobs\//));
+    const job = within(screen.getByRole('list', { name: 'Jobs booked' })).getByRole('link');
+    expect(job).toHaveAttribute('href', expect.stringMatching(/^\/jobs\//));
+    expect(job).toHaveTextContent('Fit a worktopThu 8 Oct · morning');
+  });
+
+  it('is reached from his account sheet, on his own screen', async () => {
+    const { path } = renderApp({ answers: mine(), at: '/work' });
     await userEvent.click(await screen.findByRole('button', { name: /Your account/ }));
     await userEvent.click(screen.getByRole('link', { name: 'My working days' }));
     expect(path()).toBe('/days');
     expect(await screen.findByRole('heading', { name: 'My working days' })).toBeInTheDocument();
     // His screen, not Ben's: no desk tabs and no way back to the handymen list.
     expect(screen.queryByRole('link', { name: '← Handymen' })).not.toBeInTheDocument();
-    const form = screen.getByRole('form', { name: 'My working week' });
-    expect(form).toHaveTextContent('Tick the days you work and give your hours.');
-    await userEvent.click(within(form).getByRole('button', { name: 'Confirm working week' }));
-    // What was said outlives the form being drawn again from what was stored.
-    expect(await screen.findAllByText(/Confirmed by Test Person/)).toHaveLength(5);
-    expect(screen.getByText(/Working week confirmed in your name/)).toBeInTheDocument();
-    expect(calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([OWN]);
+    expect(await screen.findByRole('list', { name: 'Calendar' })).toBeInTheDocument();
   });
 
   it('is not on Ben’s account: he keeps diaries from the desk', () => {

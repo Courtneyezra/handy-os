@@ -75,8 +75,6 @@ describe('the job’s time allowance', () => {
 
 describe('the handyman’s envelope', () => {
   const input = {
-    timeSteps: DEFAULT_TIME_STEPS,
-    maxSteps: 1,
     lines: [{ lineKey: 'a', aiMinutes: 60, minutes: 60 }],
   };
 
@@ -95,41 +93,24 @@ describe('the handyman’s envelope', () => {
     }
   });
 
-  it.each([180, 420])('accepts quarter-hour edits within the range for %i minutes', (aiMinutes) => {
+  it.each([180, 420])('leaves the time his, however far from an estimate of %i minutes', (aiMinutes) => {
     const step = stepMinutesFor(aiMinutes, DEFAULT_TIME_STEPS);
     for (const direction of [-1, 1]) {
-      for (let offset = 15; offset <= step; offset += 15) {
+      for (const offset of [15, step, step + 15, step * 4]) {
         expect(
           checkEnvelope({
-            ...input,
             lines: [{ lineKey: 'a', aiMinutes, minutes: aiMinutes + direction * offset }],
-          }).check,
-        ).toBe('inside');
+          }),
+        ).toEqual({ check: 'inside', breaches: [] });
       }
-      expect(
-        checkEnvelope({
-          ...input,
-          lines: [{ lineKey: 'a', aiMinutes, minutes: aiMinutes + direction * (step + 15) }],
-        }).check,
-      ).toBe('outside');
     }
   });
 
-  it('a time beyond the allowed range is outside and says what was allowed', () => {
-    for (const minutes of [30, 90]) {
-      expect(checkEnvelope({ ...input, lines: [{ lineKey: 'a', aiMinutes: 60, minutes }] })).toEqual({
-        check: 'outside',
-        breaches: [
-          {
-            kind: 'time_outside_steps',
-            lineKey: 'a',
-            aiMinutes: 60,
-            minutes,
-            stepMinutes: 15,
-            allowedLowMinutes: 45,
-            allowedHighMinutes: 75,
-          },
-        ],
+  it('a time far from the estimate is still inside: the time is his to set', () => {
+    for (const minutes of [1, 30, 90, 600]) {
+      expect(checkEnvelope({ lines: [{ lineKey: 'a', aiMinutes: 60, minutes }] })).toEqual({
+        check: 'inside',
+        breaches: [],
       });
     }
   });
@@ -167,13 +148,12 @@ describe('the handyman’s envelope', () => {
       ],
     });
     expect(result).toEqual({ check: 'outside', breaches: [{ kind: 'sent_to_operator', lineKey: 'b' }] });
-    // Sent over and stepped too far: both reasons stand, so the card can carry the times as well.
+    // Sent over with a time far from the estimate: sending it is the only reason it is the operator's.
     expect(
       checkEnvelope({
-        ...input,
         lines: [{ lineKey: 'a', aiMinutes: 60, minutes: 90, sentToOperator: true }],
       }).breaches.map((breach) => breach.kind),
-    ).toEqual(['sent_to_operator', 'time_outside_steps']);
+    ).toEqual(['sent_to_operator']);
   });
 
   it('refuses a step table that is not one', () => {

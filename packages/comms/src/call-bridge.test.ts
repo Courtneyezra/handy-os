@@ -3,7 +3,7 @@
  * Each open bridge is finished before the next one starts: a handyman has one.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { systemActor, type BridgeStatus } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -26,6 +26,7 @@ import {
   onAssigneeAnswered,
   onAssigneeStatus,
   onBridgeAccepted,
+  noteBridgeRecording,
   onBridgeNotice,
   onBridgeWhisper,
   onCustomerAnswered,
@@ -49,6 +50,8 @@ import {
 import { stagingPhoneAllowed } from './providers/staging';
 import type * as CallTwiml from './call-twiml';
 import { openMaskedSession } from './masked-sessions';
+import { readHandymanThread } from './handyman-thread';
+import { caseFileOfJob, turnAsRead } from '@handy-os/desk';
 import { missingNotice } from './notice-check';
 
 // WP2: the recording notice is present in every bridged call this file makes (./notice-check.ts).
@@ -783,6 +786,30 @@ describe('a handyman calling the customer', () => {
     ]);
     expect(filled?.body).toBe('[Handyman]: The tap is done.');
     expect((await row(call.bridgeId)).recording).toBe('transcribed');
+    // What was said is on his job thread in the app, marked as a call, beside the texts.
+    const [turn] = await t.admin<{ id: string }>(`select id from turns where delivery_id = $1`, [
+      `bridge:${call.bridgeId}`,
+    ]);
+    const thread = await withBusiness(t.db, seeded.first, (scope) =>
+      readHandymanThread(scope, {
+        jobId: seeded.first.jobId,
+        partyId: seeded.first.parties.contractor,
+        desk: false,
+        now: new Date(),
+      }),
+    );
+    expect(thread!.messages.find((message) => message.id === turn!.id)).toMatchObject({
+      call: true,
+      body: '[Handyman]: The tap is done.',
+    });
+    // And on the job's conversation file, so the desk reads what was said the next time she writes.
+    const file = await withBusiness(t.db, seeded.first, (scope) => caseFileOfJob(scope, seeded.first.jobId));
+    const onFile = file!.file.turns.find((entry) => entry.id === turn!.id);
+    expect(onFile && turnAsRead(file!.file, onFile)).toMatchObject({
+      channel: 'call',
+      kind: 'call_transcript',
+      body: '[Handyman]: The tap is done.',
+    });
     const [closed] = await t.admin<{ open: number; reconciled: number }>(
       `select count(*) filter (where e.resolved_at is null)::int as open,
               count(*) filter (where e.resolution = 'reconciled')::int as reconciled
@@ -1243,6 +1270,152 @@ describe('an inbound call to the business number', () => {
       [open!.id],
     );
     expect(event?.payload.documentId).toBeUndefined();
+  });
+
+  /** The call's turn as the handyman's chat and the desk's file for the job each read it. */
+  const whatWasSaid = async (bridgeId: string) => {
+    const [bridge] = await t.admin<{ turn_id: string }>('select turn_id from bridge_calls where id = $1', [
+      bridgeId,
+    ]);
+    return withBusiness(t.db, business(), async (scope) => {
+      const thread = await readHandymanThread(scope, {
+        jobId: business().jobId,
+        partyId: business().parties.contractor,
+        desk: false,
+        now,
+      });
+      const file = await caseFileOfJob(scope, business().jobId);
+      const onFile = file?.file.turns.find((turn) => turn.id === bridge!.turn_id);
+      return {
+        chat: thread?.messages.find((message) => message.id === bridge!.turn_id) ?? null,
+        notes: onFile ? turnAsRead(file!.file, onFile) : null,
+      };
+    });
+  };
+
+  it('a customer ringing the business number reaches her handyman, and what they agree is in his chat and the desk notes', async () => {
+    const before = now;
+    now = new Date('2026-10-07T09:00:00Z'); // a Wednesday, 10:00 in the UK: open
+    onTestFinished(() => {
+      now = before;
+    });
+    const callSid = sid();
+    const twiml = await beginInboundCall(
+      t.db,
+      business(),
+      { callSid, from: business().customerPhone, to: business().businessPhone },
+      deps(),
+    );
+    // His phone rings first, from the business line: she never sees his number, nor he hers.
+    expect(twiml).toContain(business().contractorPhone);
+    expect(twiml).not.toContain(business().customerPhone);
+    const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+      callSid,
+    ]);
+    expect((await row(open!.id)).status).toBe('ringing_assignee');
+    await onBridgeAccepted(t.db, business(), open!.id, '1', deps());
+    await onInboundDialEnded(
+      t.db,
+      business(),
+      open!.id,
+      'assignee',
+      { dialStatus: 'completed', dialCallSid: null, durationSeconds: 95 },
+      deps(),
+    );
+    await recordCallRecording(t.db, business(), {
+      providerCallId: callSid,
+      recordingId: `RE${randomUUID().replaceAll('-', '')}`,
+    });
+    const heard = createFakeTranscriber(
+      '[Customer]: Can you come Thursday?\n[Handyman]: Yes, Thursday morning, I will bring the sealant.',
+    );
+    await noteBridgeRecording(t.db, business(), callSid, deps({ transcriber: heard }));
+    expect(heard.calls.at(-1)?.speakers).toEqual(['Customer', 'Handyman']);
+    const { chat, notes } = await whatWasSaid(open!.id);
+    expect(chat).toMatchObject({ call: true, body: expect.stringContaining('Thursday morning') });
+    expect(notes).toMatchObject({ channel: 'call', body: expect.stringContaining('Thursday morning') });
+    // His own call: no office marker and nothing to tell him.
+    expect(chat).not.toHaveProperty('office');
+    const pings = await t.admin('select 1 from queue.jobs where dedupe_key = $1', [
+      `handyman.office_took_call:${open!.id}`,
+    ]);
+    expect(pings).toEqual([]);
+  });
+
+  it('when her handyman does not answer, Ben takes it, is named as Ben, and the handyman still sees what was said', async () => {
+    const before = now;
+    now = new Date('2026-10-07T09:00:00Z'); // a Wednesday, 10:00 in the UK: open
+    onTestFinished(() => {
+      now = before;
+    });
+    const ben = '+441632960012';
+    await setSetting(business(), 'call.ben_e164', ben);
+    try {
+      const callSid = sid();
+      await beginInboundCall(
+        t.db,
+        business(),
+        { callSid, from: business().customerPhone, to: business().businessPhone },
+        deps(),
+      );
+      const [open] = await t.admin<{ id: string }>(`select id from bridge_calls where parent_call_sid = $1`, [
+        callSid,
+      ]);
+      const next = await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'assignee',
+        { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: null },
+        deps(),
+      );
+      expect(next).toContain(ben);
+      await onBridgeAccepted(t.db, business(), open!.id, '1', deps());
+      await onInboundDialEnded(
+        t.db,
+        business(),
+        open!.id,
+        'business',
+        { dialStatus: 'completed', dialCallSid: null, durationSeconds: 60 },
+        deps(),
+      );
+      await recordCallRecording(t.db, business(), {
+        providerCallId: callSid,
+        recordingId: `RE${randomUUID().replaceAll('-', '')}`,
+      });
+      const heard = createFakeTranscriber(
+        '[Customer]: Is he still coming Thursday?\n[Ben]: Yes, I will ask him to text you.',
+      );
+      await noteBridgeRecording(t.db, business(), callSid, deps({ transcriber: heard }));
+      expect(heard.calls.at(-1)?.speakers).toEqual(['Customer', 'Ben']);
+      const { chat, notes } = await whatWasSaid(open!.id);
+      expect(chat).toMatchObject({ call: true, body: expect.stringContaining('ask him to text you') });
+      expect(notes).toMatchObject({ channel: 'call', body: expect.stringContaining('ask him to text you') });
+      // He is told the office took it, a few minutes on so the words are there when he opens it.
+      expect(chat).toMatchObject({ office: true });
+      const [queued] = await t.admin<{ payload: Record<string, string>; run_at: Date }>(
+        'select payload, run_at from queue.jobs where business_id = $1 and dedupe_key = $2',
+        [business().businessId, `handyman.office_took_call:${open!.id}`],
+      );
+      expect(queued?.payload).toEqual({
+        jobId: business().jobId,
+        contractorPartyId: business().parties.contractor,
+        kind: 'office_took_call',
+        subjectId: open!.id,
+      });
+      expect(new Date(queued!.run_at).getTime()).toBeGreaterThan(now.getTime());
+      const thread = await withBusiness(t.db, business(), (scope) =>
+        readHandymanThread(scope, {
+          jobId: business().jobId,
+          partyId: business().parties.contractor,
+          desk: false,
+          now,
+        }),
+      );
+      expect(thread!.events.map((event) => event.label)).toContain('Office took a call');
+    } finally {
+      await setSetting(business(), 'call.ben_e164', '');
+    }
   });
 
   it('a call before there is a job still reaches Ben, on its conversation, when it cannot be read', async () => {

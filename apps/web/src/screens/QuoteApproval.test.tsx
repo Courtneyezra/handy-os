@@ -14,10 +14,21 @@ const RECEIPT_DOC = '00000000-0000-4000-8000-000000000777';
 const ME = answer('me', meAs('contractor', 'Test Handyman'));
 
 const review = async () => {
-  await userEvent.click(screen.getByRole('button', { name: 'Quote review page' }));
+  // The last step is reached by Next, one line at a time.
+  for (;;) {
+    const next = screen.queryByRole('button', { name: /^Next: / });
+    if (!next) return;
+    await userEvent.click(next);
+  }
 };
 const linePage = async () => {
-  await userEvent.click(await screen.findByRole('button', { name: 'Line 1: Replace the tap cartridge' }));
+  await screen.findByRole('navigation', { name: 'Quote pages' });
+  for (;;) {
+    const back = screen.queryByRole('button', { name: 'Back one step' });
+    if (!back) break;
+    await userEvent.click(back);
+  }
+  await screen.findByRole('region', { name: /^Line 1 of \d+: / });
 };
 const sendQuote = async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send as Test' })).toBeEnabled());
@@ -191,7 +202,7 @@ describe('checking a quote', () => {
     renderApp({ at: `/jobs/${JOB}/quote`, answers });
     await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
     await review();
-    const track = screen.getByRole('button', { name: 'Send as Test' }).closest('.hs-quote-track')!;
+    const track = document.querySelector('.hs-quote-track')!;
     Object.defineProperty(track, 'clientWidth', { value: 320 });
     track.scrollLeft = 320;
     Object.assign(
@@ -282,7 +293,7 @@ describe('checking a quote', () => {
         ),
       },
     });
-    expect(await screen.findByText('Check the quote')).toBeInTheDocument();
+    expect(await screen.findByRole('navigation', { name: 'Quote pages' })).toHaveTextContent('1 of 2');
     expect(screen.queryByRole('heading', { name: /Your pay/ })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Replace the tap cartridge' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Replace the tap cartridge: 45m' })).toBeInTheDocument();
@@ -319,8 +330,14 @@ describe('checking a quote', () => {
     });
     const stepper = await screen.findByRole('group', { name: 'Replace the tap cartridge: 45m' });
     // The step is the line's own, and each control says which way it goes.
-    expect(within(stepper).getByRole('button', { name: 'Less time' })).toHaveTextContent('−15 min');
-    expect(within(stepper).getByRole('button', { name: 'More time' })).toHaveTextContent('+15 min');
+    expect(within(stepper).getByRole('button', { name: 'Less time' })).toHaveAttribute(
+      'title',
+      '15 minutes less',
+    );
+    expect(within(stepper).getByRole('button', { name: 'More time' })).toHaveAttribute(
+      'title',
+      '15 minutes more',
+    );
     await userEvent.click(within(stepper).getByRole('button', { name: 'Less time' }));
     expect(screen.getByRole('group', { name: 'Replace the tap cartridge: 30m' })).toBeInTheDocument();
     expect(screen.queryByText('Goes to Ben.')).not.toBeInTheDocument();
@@ -344,7 +361,7 @@ describe('checking a quote', () => {
   it.each([
     [180, 30],
     [420, 60],
-  ])('uses 15-minute taps within the server range for %i minutes', async (minutes, allowance) => {
+  ])('uses 15-minute taps, and no time he sets hands a %i minute line to Ben', async (minutes, allowance) => {
     const quote = handymanQuote(JOB);
     Object.assign(quote.lines[0]!, {
       minutes,
@@ -367,25 +384,20 @@ describe('checking a quote', () => {
     });
     const more = await screen.findByRole('button', { name: 'More time' });
     const less = screen.getByRole('button', { name: 'Less time' });
-    expect(more).toHaveTextContent('+15 min');
-    expect(less).toHaveTextContent('−15 min');
-    for (let i = 0; i < allowance / 15; i += 1) {
+    expect(more).toHaveAttribute('title', '15 minutes more');
+    expect(less).toHaveAttribute('title', '15 minutes less');
+    // Past the old one-step range either way, the line stays his.
+    for (let i = 0; i < allowance / 15 + 2; i += 1) {
       await userEvent.click(more);
       expect(screen.queryByText('Goes to Ben.')).not.toBeInTheDocument();
     }
-    await userEvent.click(more);
-    expect(screen.getByText('Goes to Ben.')).toBeInTheDocument();
-    for (let i = 0; i < allowance / 15 + 1; i += 1) await userEvent.click(less);
-    expect(screen.queryByText('Goes to Ben.')).not.toBeInTheDocument();
-    for (let i = 0; i < allowance / 15; i += 1) {
+    for (let i = 0; i < (allowance / 15 + 2) * 2; i += 1) {
       await userEvent.click(less);
       expect(screen.queryByText('Goes to Ben.')).not.toBeInTheDocument();
     }
-    await userEvent.click(less);
-    expect(screen.getByText('Goes to Ben.')).toBeInTheDocument();
   });
 
-  it('flags a line stepped past one step for Ben, and Ben finishes and sends the quote', async () => {
+  it('lets him step a line well past the estimate and still send the quote himself', async () => {
     const quote = handymanQuote(JOB);
     const { calls } = renderApp({
       at: `/jobs/${JOB}/quote`,
@@ -394,29 +406,28 @@ describe('checking a quote', () => {
         ...answer('handymanQuote', quote, { jobId: JOB }),
         ...answer(
           'handymanQuotePreview',
-          { payPence: 8500, needsBen: true, welcomeGift: false },
+          { payPence: 8500, needsBen: false, welcomeGift: false },
           { jobId: JOB },
         ),
-        ...answer('handymanQuoteDecision', { status: 'held', payPence: 8500, sent: false }, { jobId: JOB }),
+        ...answer(
+          'handymanQuoteDecision',
+          { status: 'approved', payPence: 8500, sent: true },
+          { jobId: JOB },
+        ),
       },
     });
     await userEvent.click(await screen.findByRole('button', { name: 'More time' }));
     expect(screen.queryByText('Goes to Ben.')).not.toBeInTheDocument();
-    // The second step is past what he may approve: it is not blocked, the line is flagged.
+    // The second step used to be Ben's. The time is his to set now: nothing is flagged.
     await userEvent.click(screen.getByRole('button', { name: 'More time' }));
     expect(screen.getByRole('group', { name: 'Replace the tap cartridge: 1h 15m' })).toBeInTheDocument();
-    expect(screen.getByText('Goes to Ben.')).toBeInTheDocument();
-    expect(screen.getByText(/More than one step from the estimate of 45 min/)).toBeInTheDocument();
+    expect(screen.queryByText('Goes to Ben.')).not.toBeInTheDocument();
     await review();
     const ready = screen.getByRole('region', { name: 'Ready to send' });
-    expect(within(ready).getByText('For Ben')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Send as Test' })).not.toBeInTheDocument();
-    const send = screen.getByRole('button', { name: 'Ben finishes and sends it' });
-    await waitFor(() => expect(send).toBeEnabled());
-    await userEvent.click(send);
-    expect(
-      await screen.findByText('Sent to Ben to check. The customer does not have it yet.'),
-    ).toBeInTheDocument();
+    expect(within(ready).queryByText('For Ben')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send to Ben' })).not.toBeInTheDocument();
+    await sendQuote();
+    expect(await screen.findByRole('heading', { name: 'Quote sent to the customer' })).toBeInTheDocument();
     const posted = calls.find((call) => call.method === 'POST' && call.path === `/v1/jobs/${JOB}/quote`);
     expect(posted?.body).toEqual({
       versionId: quote.versionId,
@@ -424,7 +435,7 @@ describe('checking a quote', () => {
     });
   });
 
-  it('takes the flag off again when he steps back inside one step', async () => {
+  it('stops the time before it runs out, and never flags a shorter time for Ben', async () => {
     renderApp({
       at: `/jobs/${JOB}/quote`,
       answers: {
@@ -440,11 +451,9 @@ describe('checking a quote', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Less time' }));
     await userEvent.click(screen.getByRole('button', { name: 'Less time' }));
     expect(screen.getByRole('group', { name: 'Replace the tap cartridge: 15m' })).toBeInTheDocument();
-    expect(screen.getByText('Goes to Ben.')).toBeInTheDocument();
-    // He cannot step to nothing: the rabbit stops before the time runs out.
-    expect(screen.getByRole('button', { name: 'Less time' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'More time' }));
     expect(screen.queryByText('Goes to Ben.')).not.toBeInTheDocument();
+    // He cannot step to nothing: minus stops before the time runs out.
+    expect(screen.getByRole('button', { name: 'Less time' })).toBeDisabled();
     await review();
     expect(await screen.findByRole('button', { name: 'Send as Test' })).toBeInTheDocument();
   });
@@ -459,22 +468,27 @@ describe('checking a quote', () => {
         ...answer('handymanQuoteDecision', { status: 'held', payPence: 7500, sent: false }, { jobId: JOB }),
       },
     });
-    // The left button is the swipe left: the line is Ben's, and the next card comes up.
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Send to Ben: Replace the tap cartridge' }),
-    );
+    // Problem is the one route: he passes the line to Ben there, and carries on to the last step.
+    await linePage();
+    await userEvent.click(screen.getByRole('button', { name: 'Problem' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Pass this line to Ben' }));
+    expect(screen.getByText('You sent this line to Ben.')).toBeInTheDocument();
+    await review();
     const ready = screen.getByRole('region', { name: 'Ready to send' });
     expect(within(ready).getByText('For Ben')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ben finishes and sends it' })).toBeEnabled();
-    expect(screen.getByText(/One line is for Ben, so the whole quote goes to him first/)).toBeInTheDocument();
-    // Back on the line it says why, and "Looks right" takes the line back.
+    expect(screen.getByRole('button', { name: 'Send to Ben' })).toBeEnabled();
+    expect(screen.getByText(/Ben finishes this quote and sends it/)).toBeInTheDocument();
+    // Back on the line, the same sheet takes it back; Next alone does not.
     await linePage();
-    expect(screen.getByText('You sent this line to Ben.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Looks right: Replace the tap cartridge' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Problem' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Keep this line myself' }));
+    await review();
     expect(screen.getByRole('button', { name: 'Send as Test' })).toBeInTheDocument();
     await linePage();
-    await userEvent.click(screen.getByRole('button', { name: 'Send to Ben: Replace the tap cartridge' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Ben finishes and sends it' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Problem' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Pass this line to Ben' }));
+    await review();
+    await userEvent.click(screen.getByRole('button', { name: 'Send to Ben' }));
     expect(
       await screen.findByText('Sent to Ben to check. The customer does not have it yet.'),
     ).toBeInTheDocument();
@@ -504,14 +518,14 @@ describe('checking a quote', () => {
     await screen.findByRole('group', { name: 'Replace the tap cartridge: 45m' });
     await review();
     const ready = screen.getByRole('region', { name: 'Ready to send' });
-    expect(within(ready).getByRole('heading', { level: 2, name: 'Ready to send' })).toBeInTheDocument();
-    expect(within(ready).getByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Send quote' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
     expect(within(ready).getByText('The short version')).toBeInTheDocument();
     expect(within(ready).getByText('Leads with when it can be done.')).toBeInTheDocument();
     expect(within(ready).getByText('Welcome gift on')).toBeInTheDocument();
     expect(within(ready).getByText(/Handy pays you for it/)).toBeInTheDocument();
-    // His pay is the only money on the card.
-    expect(ready.textContent?.match(/£/g)).toHaveLength(1);
+    // His pay, above the quote, is the only money on the last step.
+    expect(ready.closest('.hq-finished')?.textContent?.match(/£/g)).toHaveLength(1);
     expect(document.body).not.toHaveTextContent(/deposit|VAT|total/i);
   });
 
@@ -728,7 +742,7 @@ describe('checking a quote', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
   });
 
-  it('flags a line that arrives outside what he can approve, and says Ben finishes it', async () => {
+  it('does not flag a line that arrives far from its estimate: the quote is still his to send', async () => {
     const quote = handymanQuote(JOB);
     const line = quote.lines[0]!;
     renderApp({
@@ -738,10 +752,10 @@ describe('checking a quote', () => {
         ...answer('handymanQuote', { ...quote, lines: [{ ...line, minutes: 90 }] }, { jobId: JOB }),
       },
     });
-    expect(await screen.findByText('Goes to Ben.')).toBeInTheDocument();
+    await screen.findByRole('group', { name: 'Replace the tap cartridge: 1h 30m' });
+    expect(screen.queryByText('Goes to Ben.')).not.toBeInTheDocument();
     await review();
-    expect(screen.getByText(/the whole quote goes to him first/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ben finishes and sends it' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send as Test' })).toBeInTheDocument();
   });
 
   it('sends a line with no estimate to Ben: there is nothing to step from', async () => {
@@ -773,7 +787,7 @@ describe('checking a quote', () => {
     expect(screen.getByRole('button', { name: 'More time' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Less time' })).toBeDisabled();
     await review();
-    expect(screen.getByRole('button', { name: 'Ben finishes and sends it' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send to Ben' })).toBeInTheDocument();
   });
 
   it('keeps the receipt fields reachable once the disclosure is open', async () => {
@@ -800,11 +814,9 @@ describe('checking a quote', () => {
         ...answer('handymanQuoteSendBack', { status: 'redrafting' }, { jobId: JOB }),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: /^Change the fix for / }));
-    const picker = screen.getByRole('dialog', { name: 'Which fix?' });
-    expect(within(picker).getByText('Current draft')).toBeInTheDocument();
-    await userEvent.click(within(picker).getByRole('button', { name: 'Other fix' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Problem' }));
     const sheet = screen.getByRole('dialog', { name: "What's wrong?" });
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Wrong fix' }));
     expect(within(sheet).getByRole('button', { name: 'Wrong fix' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(sheet).getByLabelText('Which line')).toHaveValue('line_1');
     const send = within(sheet).getByRole('button', { name: 'Send back for a redraft' });
@@ -837,14 +849,34 @@ describe('checking a quote', () => {
         [`POST /v1/jobs/${JOB}/quote/send-back`]: refusal(500, 'internal'),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: /^Change the fix for / }));
-    await userEvent.click(screen.getByRole('button', { name: 'Other fix' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Problem' }));
     const sheet = screen.getByRole('dialog', { name: "What's wrong?" });
     await userEvent.click(within(sheet).getByRole('button', { name: 'Missing work' }));
     await userEvent.type(within(sheet).getByLabelText('Your note'), 'The waste needs resealing too.');
     await userEvent.click(within(sheet).getByRole('button', { name: 'Send back for a redraft' }));
     expect(await within(sheet).findByRole('alert')).toHaveTextContent('Your note is still here');
     expect(within(sheet).getByLabelText('Your note')).toHaveValue('The waste needs resealing too.');
+  });
+
+  it('opens a quote that has gone on its last page, with nothing left to send', async () => {
+    renderApp({
+      at: `/jobs/${JOB}/quote`,
+      answers: {
+        ...ME,
+        ...answer(
+          'handymanQuote',
+          { ...handymanQuote(JOB), editable: false, status: 'approved', linkSent: true },
+          { jobId: JOB },
+        ),
+      },
+    });
+    // He is not walked through the check again: the summary shows, and the bar offers only Done.
+    expect(await screen.findByRole('navigation', { name: 'Quote pages' })).toHaveTextContent('2 of 2');
+    expect(screen.getByText('This quote has gone to the customer.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Next: / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Send/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Done' })).toHaveAttribute('href', '/work');
+    expect(screen.getByRole('button', { name: 'Problem' })).toBeDisabled();
   });
 
   it('locks a draft that was sent back until its redraft stands', async () => {
@@ -856,7 +888,7 @@ describe('checking a quote', () => {
       },
     });
     expect(await screen.findByText(/The AI is redrafting from your note/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Looks right: Replace the tap cartridge' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Problem' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'More time' })).toBeDisabled();
     await review();
     expect(screen.getByRole('button', { name: 'Send as Test' })).toBeDisabled();
@@ -914,8 +946,7 @@ describe('checking a quote', () => {
         ...answer('handymanQuoteVisit', { status: 'with_ben' }, { jobId: JOB }),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: /^Change the fix for / }));
-    await userEvent.click(screen.getByRole('button', { name: 'Other fix' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Problem' }));
     await userEvent.click(screen.getByRole('button', { name: 'I need to see it first' }));
     const sheet = screen.getByRole('dialog', { name: 'Need to see it first?' });
     expect(within(sheet).getByLabelText('Which line')).toHaveValue('line_1');
@@ -941,7 +972,7 @@ describe('checking a quote', () => {
       },
     });
     expect(await screen.findByText(/Ben is deciding whether this job needs a visit/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Looks right: Replace the tap cartridge' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Problem' })).toBeDisabled();
     await review();
     expect(screen.getByRole('button', { name: 'Send as Test' })).toBeDisabled();
   });
@@ -981,7 +1012,7 @@ describe('checking a quote', () => {
     await sendQuote();
     expect(screen.getByRole('button', { name: 'Send as Test' })).toBeDisabled();
     expect(screen.queryByRole('region', { name: 'Quote decision' })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Line 1: Replace the tap cartridge' }));
+    await linePage();
     expect(screen.getByRole('button', { name: 'More time' })).toBeDisabled();
     finish({ status: 'approved', payPence: 7500, sent: true });
     expect(await screen.findByRole('heading', { name: 'Quote sent to the customer' })).toBeInTheDocument();
@@ -1031,12 +1062,12 @@ describe('checking a quote', () => {
       at: `/jobs/${JOB}/quote`,
       answers: { ...ME, ...answer('handymanQuote', quote, { jobId: JOB }) },
     });
-    expect(await screen.findByText('1 / 7')).toBeInTheDocument();
+    expect(await screen.findByText('1 of 8')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Long synthetic task 1: 16h' })).toHaveTextContent('2 days');
-    await userEvent.click(screen.getByRole('button', { name: 'Looks right: Long synthetic task 1' }));
-    expect(screen.getByText('2 / 7')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Next: Long synthetic task 1' }));
+    expect(screen.getByText('2 of 8')).toBeInTheDocument();
     await review();
-    expect(screen.getByRole('navigation', { name: 'Quote pages' })).toHaveTextContent('Quote');
+    expect(screen.getByRole('navigation', { name: 'Quote pages' })).toHaveTextContent('8 of 8');
   });
   it('can reload delivery truth after an unconfirmed reply without sending the quote again', async () => {
     const quote = handymanQuote(JOB);
@@ -1114,7 +1145,7 @@ describe('checking a quote with no photos', () => {
       },
     });
     const banner = await screen.findByRole('region', { name: 'No photos' });
-    expect(banner).toHaveTextContent('No photos – quoting from description.');
+    expect(banner).toHaveTextContent('No photos – quoting from description');
     await userEvent.click(within(banner).getByRole('button', { name: 'Ask for photos' }));
     expect(await within(banner).findByRole('status')).toHaveTextContent('Asked.');
     expect(within(banner).getByRole('button', { name: 'Asked for photos' })).toBeDisabled();
@@ -1165,18 +1196,19 @@ describe('checking a quote with no photos', () => {
       },
     });
     await linePage();
+    // He ticks an assumption on the card; the last page then lists only what is still unticked.
+    await userEvent.click(screen.getByRole('checkbox', { name: 'The isolation valve works' }));
     await review();
     const confirm = screen.getByRole('region', { name: 'Assumptions to confirm' });
     const send = screen.getByRole('button', { name: 'Send as Test' });
     expect(send).toBeDisabled();
-    expect(screen.getByText('Tick the 2 assumptions above to send.')).toBeInTheDocument();
-    await userEvent.click(within(confirm).getByRole('checkbox', { name: 'The isolation valve works' }));
-    expect(send).toBeDisabled();
-    expect(screen.getByText('Tick the last assumption above to send.')).toBeInTheDocument();
+    expect(screen.getByText('1 left to tick')).toBeInTheDocument();
+    expect(within(confirm).queryByRole('checkbox', { name: 'The isolation valve works' })).toBeNull();
+    expect(within(confirm).getByRole('group', { name: 'Put up three shelves' })).toBeInTheDocument();
     await userEvent.click(
       within(confirm).getByRole('checkbox', { name: 'Priced from the description alone' }),
     );
-    expect(within(confirm).getByRole('group', { name: 'Put up three shelves' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Assumptions to confirm' })).not.toBeInTheDocument();
     await sendQuote();
     expect(await screen.findByRole('heading', { name: 'Quote sent to the customer' })).toBeInTheDocument();
     expect(

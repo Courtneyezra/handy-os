@@ -287,7 +287,7 @@ describe('the job sheet', () => {
     ).toEqual(['Grout, white2 kg£6.50 each · £13.00', 'Sanitary silicone1 tube']);
     expect(screen.getByRole('checkbox', { name: 'Packed Grout, white' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Message' }));
-    expect(await screen.findByRole('heading', { name: 'Messages' })).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: /^Message / })).toBeInTheDocument();
     expect(screen.getByText(/never yours/)).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent('3 Example Road');
   });

@@ -9,9 +9,9 @@ import { customerInputSequence } from '@handy-os/comms';
  * shown. A date moves only through `rewalkBooking`. The customer's acceptance and that move are one
  * transaction, so a diary that cannot take the work leaves the quote unaccepted.
  *
- * EXTRA_WORK: inside his time steps the customer is asked, and the quote that stands is replaced
- * only when they accept. Outside those steps it is held for the operator first; what the operator
- * approves is then asked of the customer the same way. Finishing the job withdraws what nobody
+ * EXTRA_WORK: the customer is asked, and the quote that stands is replaced only when they accept.
+ * The time is his to set. Extra work he sends to the operator is held for the operator first; what
+ * the operator approves is then asked of the customer the same way. Finishing the job withdraws what nobody
  * answered. COMPLETION_SIGNOFF is applied by `completionGate` before anything is stored as finished.
  */
 import { serviceAddressOf } from '@handy-os/desk';
@@ -455,8 +455,10 @@ interface ExtraLine {
   category: JobCategory;
   minutes: number;
   materials?: ReadonlyArray<{ skuCode: string; quantity: number }>;
-  /** An existing line whose time he is changing. Outside the band, the offer is held. */
+  /** An existing line whose time he is changing. The time is his to set. */
   changes?: ReadonlyArray<{ lineKey: string; minutes: number }>;
+  /** He passes the extra line to the operator: the offer is held, and the customer is not asked yet. */
+  sendToBen?: true;
 }
 
 async function openExtra(scope: BusinessScope, jobId: string) {
@@ -632,9 +634,9 @@ async function askCustomer(
 }
 
 /**
- * The handyman re-quotes work he found on site. Inside his time steps the customer is asked and
- * the standing quote is not replaced. Outside them the operator is asked first, and the customer
- * once the operator approves it. The answer carries no price: the price is in the customer's message.
+ * The handyman re-quotes work he found on site. The customer is asked and the standing quote is
+ * not replaced. When he sends the extra line to the operator, the operator is asked first, and the
+ * customer once the operator approves it. The answer carries no price: the price is in the customer's message.
  */
 export async function proposeExtraWork(
   db: Database,
@@ -670,6 +672,7 @@ export async function proposeExtraWork(
         },
       ],
     },
+    ...(input.line.sendToBen ? { sentToOperator: [lineKey] } : {}),
   });
   const extraWorkId = randomUUID();
   const saved = await withBusiness(db, context, async (scope) => {
@@ -705,7 +708,7 @@ export async function proposeExtraWork(
 }
 
 /**
- * The operator decides extra work held outside the handyman's time steps. Approved, it is asked of
+ * The operator decides extra work the handyman sent over, which is held. Approved, it is asked of
  * the customer like any other proposal: the operator's word alone replaces nothing. Declined, it is
  * closed and the booking stands. Asked again once approved, the customer is asked again.
  */

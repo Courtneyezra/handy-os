@@ -376,11 +376,27 @@ const ANSWERED_DRAFT: QuoteAgentOutput = {
   open_questions: [REOPENING_DRAFT.open_questions[1]!],
 };
 
+/**
+ * The end-to-end journeys: one input type each (WhatsApp text, a photo, the web form, SMS), then the
+ * whole chain to a booked day in the handyman's diary. They run as `fresh-enquiry-job-pack` does.
+ */
+const E2E_DIARY_JOURNEYS = [
+  'e2e-whatsapp-text-to-diary',
+  'e2e-whatsapp-photo-to-diary',
+  'e2e-web-form-to-diary',
+  'e2e-sms-to-diary',
+  'e2e-call-answered-by-ben-to-diary',
+  'e2e-whatsapp-photo-only-to-diary',
+];
+/** The journeys that run as `fresh-enquiry-job-pack`: the run waits for a ready offer pack. */
+const FRESH_ENQUIRY_JOURNEYS = ['fresh-enquiry-job-pack', ...E2E_DIARY_JOURNEYS];
+
 /** The journeys whose lead is matched and offered on the door's own clock (`prepareLeadOffer`). */
 const LEAD_OFFER_JOURNEYS = [
   'lead-to-handyman-approved-quote',
   'fresh-enquiry-job-pack',
   'customer-asks-about-a-sent-quote',
+  ...E2E_DIARY_JOURNEYS,
 ];
 
 type LeadStep = { tools: { name: string; input: Record<string, unknown> }[] } | { final: unknown };
@@ -1928,7 +1944,8 @@ export function createV1Door(
         const standing = await withBusiness(db, business, (scope) =>
           loadQuoteVersion(scope, play.versionId!),
         );
-        const lines = (beat.lines ?? []).map((change) => {
+        const sentToOperator = new Set<string>();
+        const lines = (beat.lines ?? []).flatMap((change) => {
           const re = new RegExp(change.line, 'i');
           const line = play.lines.find((item) => re.test(item.description));
           if (!line) throw new Error(`no quote line matches /${change.line}/`);
@@ -1942,13 +1959,18 @@ export function createV1Door(
                 ...change.addMaterials.map((added) => ({ skuCode: added.sku, quantity: added.quantity })),
               ]
             : undefined;
-          return {
-            lineKey: line.lineKey,
-            ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
-            ...(materials ? { materials } : {}),
-            ...(change.remove ? { remove: true as const } : {}),
-            ...(change.assumptions ? { assumptions: change.assumptions } : {}),
-          };
+          if (change.sendToBen) sentToOperator.add(line.lineKey);
+          // A line he only sends to Ben changes nothing on the quote itself.
+          if (!change.minutes && !materials && !change.remove && !change.assumptions) return [];
+          return [
+            {
+              lineKey: line.lineKey,
+              ...(change.minutes !== undefined ? { minutes: change.minutes } : {}),
+              ...(materials ? { materials } : {}),
+              ...(change.remove ? { remove: true as const } : {}),
+              ...(change.assumptions ? { assumptions: change.assumptions } : {}),
+            },
+          ];
         });
         let decision;
         try {
@@ -1959,6 +1981,7 @@ export function createV1Door(
               versionId: play.versionId,
               byPartyId: assignment.contractor_party_id,
               ...(lines.length ? { edit: { lines } } : {}),
+              ...(sentToOperator.size ? { sentToOperator: [...sentToOperator] } : {}),
             },
             now(),
           );
@@ -1972,6 +1995,8 @@ export function createV1Door(
         play.jobId = decision.jobId;
         if (decision.status === 'held') play.heldVersionId = decision.versionId;
         if (decision.status === 'approved') {
+          // An edit writes a new version: the customer books against it, not the draft it replaced.
+          play.versionId = decision.versionId;
           const delivered = await deliverApprovedQuote(db, business, {
             publicSiteOrigin: 'https://quotes.example.invalid',
             providers,
@@ -2269,12 +2294,11 @@ export function createV1Door(
         clock.ms += ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000;
         return;
       case 'run': {
-        const awaitedState =
-          journey.id === 'fresh-enquiry-job-pack'
-            ? 'offerPackReady'
-            : journey.id === 'lead-to-handyman-approved-quote'
-              ? 'job with next_two_weeks timeframe and pending or accepted offer'
-              : null;
+        const awaitedState = FRESH_ENQUIRY_JOURNEYS.includes(journey.id)
+          ? 'offerPackReady'
+          : journey.id === 'lead-to-handyman-approved-quote'
+            ? 'job with next_two_weeks timeframe and pending or accepted offer'
+            : null;
         const deadline = Date.now() + 60_000;
         do {
           if (awaitedState) clock.ms = Math.max(clock.ms, Date.now());
@@ -2285,7 +2309,7 @@ export function createV1Door(
             const stored = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
             play.jobId = stored?.jobId ?? null;
           }
-          if (journey.id === 'fresh-enquiry-job-pack') {
+          if (FRESH_ENQUIRY_JOURNEYS.includes(journey.id)) {
             if (await offerPackIsReady()) break;
           } else {
             const [ready] = await admin<{ id: string }>(
@@ -2829,6 +2853,15 @@ export function createV1Door(
       else play.phone = PHONE[journey.id] ?? nextPhone();
       if (journey.start?.seed?.optOut === 'marketing') await prepareMarketingStop(journey);
       if (LEAD_OFFER_JOURNEYS.includes(journey.id)) await prepareLeadOffer();
+      // The call reaches Ben only inside working hours: play it at 10:00 on the next weekday, whatever
+      // the time the test runs (10:00 UTC is 10:00 or 11:00 in the UK, both inside the day).
+      if (journey.id === 'e2e-call-answered-by-ben-to-diary') {
+        const day = new Date(Math.max(clock.ms, Date.now()));
+        day.setUTCHours(10, 0, 0, 0);
+        if (day.getTime() <= Math.max(clock.ms, Date.now())) day.setUTCDate(day.getUTCDate() + 1);
+        while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() + 1);
+        clock.ms = day.getTime();
+      }
       if (journey.id === 'two-small-jobs-one-visit')
         await addTestHandyman(db, business, { skills: ['general_fixing'], now: now() });
       // The business drafts with the quote agent for its journeys only, and with the engine for every
@@ -2844,6 +2877,7 @@ export function createV1Door(
           'web-form-lead',
           'call-first-lead-reaches-chat-scoping',
           'ben-call-facts-to-scoping',
+          'e2e-call-answered-by-ben-to-diary',
           'ben-call-missing-transcript',
           'inbound-call-routed-to-assignee-then-missed-call-text',
         ].includes(journey.id)

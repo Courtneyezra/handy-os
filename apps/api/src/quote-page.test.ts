@@ -1928,6 +1928,7 @@ describe('extra work found on site, answered on the quote page', () => {
           category: 'general_fixing',
           minutes: 30,
           changes: [{ lineKey: 'line_1', minutes: 1 }],
+          sendToBen: true,
         },
       },
       links,
@@ -1977,7 +1978,8 @@ describe('extra work found on site, answered on the quote page', () => {
     for (const step of ['on_my_way', 'arrived'] as const)
       await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
     const links = { ...notices, quoteLinkUrl: (linkToken: string) => `${API}${quoteLinkPath(linkToken)}` };
-    const held = await proposeExtraWork(
+    // A re-time far from the estimate is his: it is offered at once, and Ben is not asked.
+    const offered = await proposeExtraWork(
       t.db,
       seeded.first,
       {
@@ -1992,15 +1994,10 @@ describe('extra work found on site, answered on the quote page', () => {
       },
       links,
     );
-    const card = (await exceptionsOf(jobId)).find((item) => item.kind === 'outside_guardrails');
-    const ben = {
-      businessId: seeded.first.businessId,
-      partyId: seeded.first.parties.operator,
-      roles: ['operator' as const],
-    };
-    await resolveDeskException(t.db, ben, card!.id, 'approved', now, undefined, links);
+    expect(offered.status).toBe('proposed');
+    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'outside_guardrails')).toEqual([]);
     const before = await page(token);
-    expect(before.extraWork?.extraWorkId).toBe(held.extraWorkId);
+    expect(before.extraWork?.extraWorkId).toBe(offered.extraWorkId);
     expect(before.extraWork!.totalPence).toBe(before.booking!.paidPence + before.extraWork!.pricePence);
     const telling = createQuotePageRoutes({
       db: t.db,
@@ -2016,7 +2013,7 @@ describe('extra work found on site, answered on the quote page', () => {
       new Request(`${API}${path('acceptExtraWork', token)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ extraWorkId: held.extraWorkId }),
+        body: JSON.stringify({ extraWorkId: offered.extraWorkId }),
       }),
     );
     expect(accepted.status, JSON.stringify(await accepted.clone().json())).toBe(200);

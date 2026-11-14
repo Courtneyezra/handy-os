@@ -244,3 +244,133 @@ describe('the handyman inbox', () => {
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
   });
 });
+
+describe('the job thread', () => {
+  it("carries the customer's photo on her message, as a link he can open", async () => {
+    const storageKey = 'synthetic/thread-photo.png';
+    await photos.put(storageKey, new Uint8Array([4, 5, 6]), 'image/png');
+    const turnId = await withBusiness(t.db, seeded.first, async (scope) => {
+      const documentId = randomUUID();
+      await scope.tx.insert(schema.documents).values({
+        id: documentId,
+        businessId: scope.businessId,
+        jobId: seeded.first.jobId,
+        kind: 'customer_photo',
+        storageKey,
+        durability: 'local_only',
+        retentionClass: 'job_record',
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        actor: by,
+        subjectId: documentId,
+        jobId: seeded.first.jobId,
+        payload: { kind: 'customer_photo' },
+        idempotencyKey: `thread-photo:${documentId}`,
+      });
+      const id = randomUUID();
+      await scope.tx.insert(schema.turns).values({
+        id,
+        businessId: scope.businessId,
+        conversationId: seeded.first.conversationId,
+        direction: 'inbound',
+        approver: null,
+        channel: 'whatsapp',
+        jobId: seeded.first.jobId,
+        occurredAt: new Date('2026-10-11T09:58:00Z'),
+        body: '',
+        media: [documentId],
+        status: 'received',
+        retentionClass: 'conversation',
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: by,
+        subjectId: id,
+        jobId: seeded.first.jobId,
+        payload: {
+          conversationId: seeded.first.conversationId,
+          direction: 'inbound',
+          channel: 'whatsapp',
+          jobId: seeded.first.jobId,
+        },
+        idempotencyKey: `thread-photo-turn:${id}`,
+      });
+      return id;
+    });
+    const response = await app.request(API_ROUTES.handymanThread.path.replace(':jobId', seeded.first.jobId), {
+      headers: { authorization: 'Bearer handyman', [BUSINESS_HEADER]: seeded.first.businessId },
+    });
+    expect(response.status).toBe(200);
+    const view = API_ROUTES.handymanThread.response.parse(await response.json());
+    const message = view.messages.find((row) => row.id === turnId);
+    expect(message?.media).toEqual([{ url: expect.stringMatching(/object-reads\//), kind: 'photo' }]);
+    const photo = await app.request(message!.media![0]!.url);
+    expect(new Uint8Array(await photo.arrayBuffer())).toEqual(new Uint8Array([4, 5, 6]));
+    // A message with words only carries no media at all.
+    expect(view.messages.filter((row) => row.id !== turnId).every((row) => !row.media)).toBe(true);
+  });
+
+  it('puts a call the office took for him at the top of his inbox until he answers on the job', async () => {
+    await addTurn(seeded.first.jobId, 'outbound', new Date('2026-10-11T09:59:00Z'));
+    const answered = () =>
+      inbox().then(async (response) => {
+        const view = API_ROUTES.handymanInbox.response.parse(await response.json());
+        return view.conversations.find((row) => row.jobId === seeded.first.jobId)!;
+      });
+    expect((await answered()).needsReply).toBe(false);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const turnId = randomUUID();
+      await scope.tx.insert(schema.turns).values({
+        id: turnId,
+        businessId: scope.businessId,
+        conversationId: seeded.first.conversationId,
+        direction: 'inbound',
+        approver: null,
+        channel: 'call',
+        jobId: seeded.first.jobId,
+        occurredAt: new Date('2026-10-11T09:59:30Z'),
+        body: '[Customer]: Is he still coming?\n[Ben]: Yes, I will ask him to text you.',
+        status: 'received',
+        retentionClass: 'conversation',
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: by,
+        subjectId: turnId,
+        jobId: seeded.first.jobId,
+        payload: {
+          conversationId: seeded.first.conversationId,
+          direction: 'inbound',
+          channel: 'call',
+          jobId: seeded.first.jobId,
+        },
+        idempotencyKey: `office-call-turn:${turnId}`,
+      });
+      const bridgeId = randomUUID();
+      await scope.tx.insert(schema.bridgeCalls).values({
+        id: bridgeId,
+        businessId: scope.businessId,
+        direction: 'inbound',
+        status: 'completed',
+        whisper: '',
+        jobId: seeded.first.jobId,
+        conversationId: seeded.first.conversationId,
+        customerPartyId: seeded.first.parties.customer,
+        turnId,
+      });
+      await appendEvent(scope, {
+        type: 'bridge.noted',
+        actor: by,
+        subjectId: bridgeId,
+        payload: {},
+        idempotencyKey: `office-call-bridge:${bridgeId}`,
+      });
+    });
+    const row = await answered();
+    expect(row.needsReply).toBe(true);
+    expect(row.lastMessage).toMatchObject({ call: true, office: true });
+    await addTurn(seeded.first.jobId, 'outbound', new Date('2026-10-11T09:59:50Z'));
+    expect((await answered()).needsReply).toBe(false);
+  });
+});

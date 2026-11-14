@@ -556,7 +556,7 @@ describe('from booked to done', () => {
     expect(versionId).toBeTruthy();
   });
 
-  it('offers extra work inside his steps and moves the day when the afternoon is already taken', async () => {
+  it('offers extra work and moves the day when the afternoon is already taken', async () => {
     const { jobId, versionId } = await quotedJob();
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     // 200 minutes still fits a morning. The extra pushes it past a half day, and the afternoon of
@@ -624,7 +624,25 @@ describe('from booked to done', () => {
     ]);
   });
 
-  it('holds extra work outside his time band and does not text the customer', async () => {
+  it('offers extra work at any time he sets, with nothing for Ben', async () => {
+    const { jobId, versionId } = await quotedJob();
+    await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
+    await book(jobId, '2027-01-11', 'am', 90);
+    await arrive(jobId);
+    // An hour's line cut to a minute is far from its estimate, and still his to offer.
+    const proposed = await extra(jobId, {
+      title: 'Far from the estimate',
+      category: 'general_fixing',
+      minutes: 15,
+      changes: [{ lineKey: 'line_1', minutes: 1 }],
+    });
+    expect(proposed.status).toBe('proposed');
+    const offer = await offerOf(proposed.extraWorkId);
+    expect(texts(offerText('Far from the estimate', offer, true))).toHaveLength(1);
+    expect(await t.admin(`select reason from exceptions where job_id = $1`, [jobId])).toEqual([]);
+  });
+
+  it('holds extra work he sends to Ben and does not text the customer', async () => {
     const { jobId, versionId } = await quotedJob();
     await approveOrEditQuote(t.db, seeded.first, { versionId, byPartyId: handyman() });
     await book(jobId, '2026-11-09', 'am', 90);
@@ -637,10 +655,11 @@ describe('from booked to done', () => {
         jobId,
         byPartyId: handyman(),
         line: {
-          title: 'A line outside his band',
+          title: 'A line he sends to Ben',
           category: 'general_fixing',
           minutes: 15,
           changes: [{ lineKey: 'line_1', minutes: 1 }],
+          sendToBen: true,
         },
       },
       notices(),
@@ -672,13 +691,13 @@ describe('from booked to done', () => {
     expect(
       await t.admin(`select resolution from exceptions where job_id = $1 and reason = $2`, [
         jobId,
-        'time_outside_steps',
+        'sent_to_operator',
       ]),
     ).toEqual([{ resolution: 'approved' }]);
     const stillStanding = await withBusiness(t.db, seeded.first, (scope) => loadQuoteForJob(scope, jobId));
     expect(stillStanding?.current).toMatchObject({ id: versionId, status: 'approved' });
     const offer = await offerOf(proposed.extraWorkId);
-    expect(texts(offerText('A line outside his band', offer, true))).toHaveLength(1);
+    expect(texts(offerText('A line he sends to Ben', offer, true))).toHaveLength(1);
 
     const accepted = await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
     expect(accepted).toMatchObject({ status: 'accepted', extraWorkId: proposed.extraWorkId });
@@ -687,7 +706,7 @@ describe('from booked to done', () => {
     expect(
       await t.admin(`select id from tasks where job_id = $1 and title = $2`, [
         jobId,
-        'A line outside his band',
+        'A line he sends to Ben',
       ]),
     ).toEqual([{ id: accepted.taskId }]);
   });
@@ -698,10 +717,11 @@ describe('from booked to done', () => {
     await book(jobId, '2026-11-30', 'am', 90);
     await arrive(jobId);
     const held = await extra(jobId, {
-      title: 'Outside his band',
+      title: 'Sent to Ben',
       category: 'general_fixing',
       minutes: 15,
       changes: [{ lineKey: 'line_1', minutes: 1 }],
+      sendToBen: true,
     });
     expect(held.status).toBe('held');
     const declined = await decideHeldExtraWork(
@@ -819,10 +839,11 @@ describe('from booked to done', () => {
     await book(jobId, '2027-01-04', 'am', 90);
     await arrive(jobId);
     const held = await extra(jobId, {
-      title: 'Outside his band',
+      title: 'Sent to Ben',
       category: 'general_fixing',
       minutes: 15,
       changes: [{ lineKey: 'line_1', minutes: 1 }],
+      sendToBen: true,
     });
     expect(held.status).toBe('held');
     const [row] = await t.admin<{ quote_version_id: string }>(

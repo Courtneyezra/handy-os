@@ -33,6 +33,7 @@ const LEADS = {
   date_change: 'Your customer has changed the date.',
   booked: 'A customer has booked your job.',
   customer_message: 'Your customer has sent you a message. Read and reply in the app.',
+  office_took_call: 'The office took a call from your customer. Read what was said in the app.',
 } as const;
 
 const DAY = new Intl.DateTimeFormat('en-GB', {
@@ -172,7 +173,9 @@ export async function notifyHandyman(
     }
     const origin = await originOf(scope);
     const page =
-      notice.kind === 'customer_message' ? `/jobs/${notice.jobId}/messages` : `/jobs/${notice.jobId}`;
+      notice.kind === 'customer_message' || notice.kind === 'office_took_call'
+        ? `/jobs/${notice.jobId}/messages`
+        : `/jobs/${notice.jobId}`;
     const link = `${origin ?? ''}${page}`;
     let lead: string = LEADS[notice.kind];
     if (notice.kind === 'offer' && notice.answerWithinMinutes)

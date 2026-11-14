@@ -53,7 +53,7 @@ describe('messages on the job', () => {
         ...answer('handymanMessage', sent, { jobId: JOB }),
       },
     });
-    expect(await screen.findByRole('heading', { name: 'Messages' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Test Customer' })).toBeInTheDocument();
     expect(screen.getByText(thread().banner)).toBeInTheDocument();
     expect(screen.getByText('The side gate is unlocked.')).toBeInTheDocument();
     expect(screen.getByText('Test Customer')).toBeInTheDocument();
@@ -64,6 +64,49 @@ describe('messages on the job', () => {
     expect(posted?.body).toMatchObject({ preset: 'on_my_way' });
     expect(posted?.body).toHaveProperty('idempotencyKey');
     expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', `/jobs/${JOB}`);
+  });
+
+  it("shows the customer's photo and what was said on a call", async () => {
+    renderApp({
+      at: `/jobs/${JOB}/messages`,
+      answers: {
+        ...ME,
+        ...answer(
+          'handymanThread',
+          thread({
+            messages: [
+              {
+                id: '00000000-0000-4000-8000-000000000711',
+                at: minutesAgo(10),
+                direction: 'in',
+                from: 'customer',
+                body: '',
+                media: [{ url: 'https://objects.example.invalid/photo.jpg', kind: 'photo' }],
+                status: 'received',
+              },
+              {
+                id: '00000000-0000-4000-8000-000000000712',
+                at: minutesAgo(5),
+                direction: 'out',
+                from: 'handyman',
+                body: '[Handyman]: I can come Thursday.\n[Customer]: Thursday is fine, the key is under the pot.',
+                call: true,
+                office: true,
+                status: 'sent',
+              },
+            ],
+          }),
+          { jobId: JOB },
+        ),
+      },
+    });
+    expect(await screen.findByRole('img', { name: "Customer's photo" })).toHaveAttribute(
+      'src',
+      'https://objects.example.invalid/photo.jpg',
+    );
+    const call = screen.getByRole('region', { name: /^Office took a call at/ });
+    expect(call).toHaveTextContent('You I can come Thursday.');
+    expect(call).toHaveTextContent('Customer Thursday is fine, the key is under the pot.');
   });
 
   it('places job event rows in the conversation timeline', async () => {

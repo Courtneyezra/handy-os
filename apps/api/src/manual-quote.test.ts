@@ -403,12 +403,12 @@ it('uses existing job receipts, not foreign or pending ones, and notifies an ass
     edit: { lines: [{ lineKey: 'shelves', minutes: 150 }] },
   };
   expect(await previewQuoteEdit(t.db, seeded.first, edit)).toMatchObject({ status: 'approved' });
-  expect(
-    await previewQuoteEdit(t.db, seeded.first, {
-      ...edit,
-      edit: { lines: [{ lineKey: 'shelves', minutes: 240 }] },
-    }),
-  ).toMatchObject({ status: 'held' });
+  // The time is his to set, however far from the estimate. A line he sends to Ben is held.
+  const far = { ...edit, edit: { lines: [{ lineKey: 'shelves', minutes: 240 }] } };
+  expect(await previewQuoteEdit(t.db, seeded.first, far)).toMatchObject({ status: 'approved' });
+  expect(await previewQuoteEdit(t.db, seeded.first, { ...far, sentToOperator: ['shelves'] })).toMatchObject({
+    status: 'held',
+  });
   expect(
     await approveOrEditQuote(t.db, seeded.first, { versionId: result.versionId, byPartyId: handyman }),
   ).toMatchObject({ status: 'approved' });
@@ -623,7 +623,9 @@ it('keeps the emergency minimum once through time edits, added lines and accepte
     versionId: sent.versionId,
     byPartyId: handyman,
     edit: { lines: [{ lineKey: 'leak', minutes: 60 }] },
+    sentToOperator: ['leak'],
   });
+  expect(changed.status).toBe('held');
   const load = (id: string) => withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, id));
   expect((await load(changed.versionId))!.totalPence).toBe(9000);
   const approved = await decideHeldQuote(t.db, seeded.first, {
