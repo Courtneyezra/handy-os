@@ -1,0 +1,776 @@
+/**
+ * Ben's home on the desk: `GET /v1/desk/home`.
+ *
+ * The home is one card: how many things need him, one flow bar of the live jobs by stage (New,
+ * Chatting, Quote, Sent, Booked, `FLOW_STAGES`) with the stuck ones counted, and the fixed actions
+ * and queue items that need him. The same read carries the team board (each handyman's Monday to
+ * Friday, the customer price booked this week, and his live customers, with the jobs nobody holds
+ * apart) and what the system did on its own, which sit one tap away.
+ *
+ * It decides nothing and sends nothing. Every proposal is a fixed rule over the rows, never a model:
+ *
+ *   offer_again   an `unassigned` card on the queue: offer it round again, or give it to the
+ *                 handyman not yet offered it with the emptiest week
+ *   nudge         a customer's message has waited on the handyman who holds the job for
+ *                 `HOME_NUDGE_AFTER_MINUTES`, the same test his Messages tab makes
+ *
+ * The queue is `exceptionsQueue` (./desk.ts), the same list the Needs me tab reads; a watch
+ * (`WATCH_HOLD_REASONS`) marks a row amber and never counts as needing him. A day off is read through
+ * the one resolver (`capacityOverDays`). What leaves here about a customer is a job's title and its
+ * postcode district: no name, no number, no door.
+ */
+import { readHandymanThread } from '@handy-os/comms';
+import {
+  FLOW_STAGES,
+  HOME_DONE_LIMIT,
+  HOME_NUDGE_AFTER_MINUTES,
+  isUuid,
+  isWatchItem,
+  type DeskHomeView,
+  type FlowStage,
+  type HomeFlowJob,
+  type HomeFlowSegment,
+  type HomeTurn,
+  type ExceptionItem,
+  type HomeCustomer,
+  type HomeDay,
+  type HomeDone,
+  type HomeDoneKind,
+  type HomeFlag,
+  type HomeHandyman,
+  type HomeJudgement,
+  type HomeProposal,
+  type JobStage,
+  type ProgressStep,
+} from '@handy-os/contracts';
+import { schema, type BusinessScope } from '@handy-os/db';
+import { postcodeDistrict } from '@handy-os/domain';
+import { loadCurrentQuoteVersions, quoteLinksWereSent } from '@handy-os/quoting';
+import { capacityOverDays } from '@handy-os/scheduling';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { exceptionsQueue, loadHandymen, type ExceptionSource } from './desk';
+import { OPEN_STAGES } from './jobs';
+import { addCalendarDays, londonDate, zonedInstant } from './london';
+
+const {
+  assignments,
+  bookings,
+  caseFiles,
+  conversations,
+  events,
+  invoices,
+  jobs,
+  objectives,
+  offers,
+  properties,
+  quoteVersions,
+  quotes,
+  turns,
+} = schema;
+
+/** How far back "done for you" reads. */
+const DONE_DAYS = 7;
+const DISTRICT = /^[A-Z]{1,2}\d[A-Z\d]?$/;
+/** The bases a day is closed on because he does not work it, rather than because it is full or past. */
+const OFF_BASES: ReadonlySet<string> = new Set([
+  'not_engaged',
+  'blocked',
+  'bank_holiday',
+  'holiday',
+  'nothing',
+]);
+/** The senders of a customer follow-up the desk sends by itself. */
+const CHASE_SENDERS: ReadonlySet<string> = new Set(['system.lead_followup', 'system.greeting_followup']);
+const DONE_TYPES = [
+  'casefile.marked_scoped',
+  'quote.version_drafted',
+  'quote.version_approved',
+  'offer.made',
+  'booking.confirmed',
+  'turn.recorded',
+] as const;
+
+const isoDay = (date: { year: number; month: number; day: number }) =>
+  `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
+
+const districtOf = (postcode: string | null): string | null => {
+  const district = postcode ? postcodeDistrict(postcode) : null;
+  return district && DISTRICT.test(district) ? district : null;
+};
+
+const reasonOf = (item: ExceptionItem): string | null =>
+  'reason' in item && typeof item.reason === 'string' ? item.reason : null;
+
+/** The UK day, its midnight, and Monday to Friday of its week. */
+function calendar(now: Date): { day: string; dayStart: Date; week: string[] } {
+  const today = londonDate(now);
+  const noon = new Date(`${isoDay(today)}T12:00:00Z`);
+  const fromMonday = (noon.getUTCDay() + 6) % 7;
+  const week = Array.from({ length: 5 }, (_, index) =>
+    isoDay(addCalendarDays(today.year, today.month, today.day, index - fromMonday)),
+  );
+  return {
+    day: isoDay(today),
+    dayStart: zonedInstant(today.year, today.month, today.day, 0, 0),
+    week,
+  };
+}
+
+interface LiveJob {
+  jobId: string;
+  title: string;
+  district: string | null;
+  stage: JobStage;
+  progress: ProgressStep | null;
+  createdAt: Date;
+  lead: { partyId: string; assignedAt: Date } | null;
+  bookedDay: string | null;
+  /** Every day its confirmed booking takes. */
+  bookedDays: string[];
+}
+
+/** Every live job: its title, district, standing, who holds it, and its first booked day. */
+async function liveJobs(scope: BusinessScope): Promise<LiveJob[]> {
+  const rows = await scope.tx
+    .select({
+      jobId: jobs.id,
+      title: objectives.title,
+      postcode: properties.postcode,
+      stage: jobs.stage,
+      progress: jobs.progressStep,
+      createdAt: jobs.createdAt,
+    })
+    .from(jobs)
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .where(
+      and(
+        eq(jobs.businessId, scope.businessId),
+        inArray(jobs.stage, [...OPEN_STAGES]),
+        isNull(jobs.closedAt),
+      ),
+    );
+  if (!rows.length) return [];
+  const ids = rows.map((row) => row.jobId);
+  const leads = await scope.tx
+    .select({
+      jobId: assignments.jobId,
+      partyId: assignments.contractorPartyId,
+      assignedAt: assignments.assignedAt,
+    })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        inArray(assignments.jobId, ids),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  const leadOf = new Map(leads.map((row) => [row.jobId, row]));
+  const places = await scope.tx
+    .select({ jobId: bookings.jobId, firstDay: bookings.firstDay, days: bookings.days })
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        inArray(bookings.jobId, ids),
+        eq(bookings.status, 'confirmed'),
+        isNull(bookings.changeOfBookingId),
+      ),
+    );
+  const placeOf = new Map(places.map((row) => [row.jobId, row]));
+  return rows.map((row) => {
+    const lead = leadOf.get(row.jobId);
+    return {
+      jobId: row.jobId,
+      title: row.title,
+      district: districtOf(row.postcode),
+      stage: row.stage,
+      progress: row.progress,
+      createdAt: row.createdAt,
+      lead: lead ? { partyId: lead.partyId, assignedAt: lead.assignedAt } : null,
+      bookedDay: placeOf.get(row.jobId)?.firstDay ?? null,
+      bookedDays: placeOf.get(row.jobId)?.days ?? [],
+    };
+  });
+}
+
+/** Titles and districts for jobs off the live list (a done-for-you item, a card on a closed job). */
+async function jobFacts(
+  scope: BusinessScope,
+  jobIds: readonly string[],
+): Promise<Map<string, { title: string; district: string | null }>> {
+  const ids = [...new Set(jobIds)].filter(isUuid);
+  if (!ids.length) return new Map();
+  const rows = await scope.tx
+    .select({ jobId: jobs.id, title: objectives.title, postcode: properties.postcode })
+    .from(jobs)
+    .innerJoin(
+      objectives,
+      and(eq(objectives.businessId, jobs.businessId), eq(objectives.id, jobs.objectiveId)),
+    )
+    .leftJoin(properties, and(eq(properties.businessId, jobs.businessId), eq(properties.id, jobs.propertyId)))
+    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, ids)));
+  return new Map(rows.map((row) => [row.jobId, { title: row.title, district: districtOf(row.postcode) }]));
+}
+
+interface Week {
+  days: HomeDay[];
+  bookedHalves: number;
+  workingHalves: number;
+  bookedPence: number;
+}
+
+/**
+ * Each handyman's Monday to Friday: the halves his confirmed bookings take, the days he does not
+ * work (read through the resolver), and the customer price of the jobs whose first day is this week.
+ * A day already past counts as worked: the resolver closes it as past, not as off.
+ */
+async function weeks(
+  scope: BusinessScope,
+  handymen: readonly string[],
+  week: readonly string[],
+  now: Date,
+): Promise<{ byHandyman: Map<string, Week>; bookedPence: number }> {
+  const [monday, friday] = [week[0]!, week.at(-1)!];
+  const booked = await scope.tx
+    .select({
+      jobId: bookings.jobId,
+      partyId: bookings.contractorPartyId,
+      days: bookings.days,
+      firstDay: bookings.firstDay,
+      slot: bookings.slot,
+    })
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.status, 'confirmed'),
+        isNull(bookings.changeOfBookingId),
+        sql`${bookings.firstDay} <= ${friday} and ${bookings.lastDay} >= ${monday}`,
+      ),
+    );
+  const startingThisWeek = booked.filter((row) => row.firstDay >= monday && row.firstDay <= friday);
+  const bills = startingThisWeek.length
+    ? await scope.tx
+        .select({ jobId: invoices.jobId, total: invoices.totalGrossPence })
+        .from(invoices)
+        .where(
+          and(
+            eq(invoices.businessId, scope.businessId),
+            inArray(
+              invoices.jobId,
+              startingThisWeek.map((row) => row.jobId),
+            ),
+          ),
+        )
+        .orderBy(asc(invoices.number))
+    : [];
+  // A job's last invoice is the one that stands.
+  const priceOf = new Map(bills.map((row) => [row.jobId, row.total ?? 0]));
+  const byHandyman = new Map<string, Week>();
+  for (const partyId of handymen) {
+    const capacity = await capacityOverDays(
+      scope,
+      { contractorPartyId: partyId, from: monday, days: 5 },
+      now,
+    );
+    const mine = booked.filter((row) => row.partyId === partyId);
+    let bookedHalves = 0;
+    let workingHalves = 0;
+    const days = week.map((day, index): HomeDay => {
+      const here = mine.filter((row) => row.days.includes(day));
+      const am = here.some((row) => row.slot !== 'pm');
+      const pm = here.some((row) => row.slot !== 'am');
+      const basis = capacity[index]?.basis ?? 'nothing';
+      const off = !here.length && OFF_BASES.has(basis);
+      if (!off) {
+        workingHalves += 2;
+        bookedHalves += Number(am) + Number(pm);
+      }
+      return { day, am, pm, off };
+    });
+    const bookedPence = startingThisWeek
+      .filter((row) => row.partyId === partyId)
+      .reduce((sum, row) => sum + (priceOf.get(row.jobId) ?? 0), 0);
+    byHandyman.set(partyId, { days, bookedHalves, workingHalves, bookedPence });
+  }
+  return {
+    byHandyman,
+    bookedPence: startingThisWeek.reduce((sum, row) => sum + (priceOf.get(row.jobId) ?? 0), 0),
+  };
+}
+
+const percentOf = (part: number, whole: number): number | null =>
+  whole > 0 ? Math.round((100 * part) / whole) : null;
+
+/**
+ * The jobs whose customer has waited on the handyman past the nudge limit: his Messages tab's own
+ * test (her message, or a call the office took for him, is the last thing on the thread since he
+ * was given the job), read for each job he holds.
+ */
+async function waitingOnHandymen(
+  scope: BusinessScope,
+  live: readonly LiveJob[],
+  now: Date,
+): Promise<Map<string, string>> {
+  const waiting = new Map<string, string>();
+  for (const job of live) {
+    if (!job.lead) continue;
+    const thread = await readHandymanThread(scope, {
+      jobId: job.jobId,
+      partyId: job.lead.partyId,
+      desk: false,
+      now,
+    });
+    const last = thread?.messages
+      .filter((message) => message.status !== 'pending' && (!message.call || message.office))
+      .at(-1);
+    if (!last || !(last.from === 'customer' || last.office)) continue;
+    const since = Date.parse(last.at);
+    if (since < job.lead.assignedAt.getTime()) continue;
+    if (now.getTime() - since >= HOME_NUDGE_AFTER_MINUTES * 60_000) waiting.set(job.jobId, last.at);
+  }
+  return waiting;
+}
+
+/** The handymen each job has been offered to already. */
+async function offeredTo(scope: BusinessScope, jobIds: readonly string[]): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  if (!jobIds.length) return out;
+  const rows = await scope.tx
+    .select({ jobId: offers.jobId, partyId: offers.contractorPartyId })
+    .from(offers)
+    .where(and(eq(offers.businessId, scope.businessId), inArray(offers.jobId, [...jobIds])));
+  for (const row of rows) out.set(row.jobId, (out.get(row.jobId) ?? new Set()).add(row.partyId));
+  return out;
+}
+
+const DONE_KIND: Record<(typeof DONE_TYPES)[number], HomeDoneKind> = {
+  'casefile.marked_scoped': 'scoped',
+  'quote.version_drafted': 'quote_drafted',
+  'quote.version_approved': 'quote_sent',
+  'offer.made': 'offered',
+  'booking.confirmed': 'booked',
+  'turn.recorded': 'chased',
+};
+
+/** What the system did on its own in the last week, newest first: events no person's actor wrote. */
+async function doneForYou(
+  scope: BusinessScope,
+  now: Date,
+  names: ReadonlyMap<string, string>,
+): Promise<HomeDone[]> {
+  const rows = await scope.tx
+    .select({
+      id: events.id,
+      type: events.type,
+      subject: events.subjectTable,
+      subjectId: events.subjectId,
+      jobId: events.jobId,
+      at: events.occurredAt,
+      payload: events.payload,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.type, [...DONE_TYPES]),
+        or(sql`${events.actor} like 'agent:%'`, sql`${events.actor} like 'system:%'`),
+        gte(events.occurredAt, new Date(now.getTime() - DONE_DAYS * 86_400_000)),
+        lt(events.occurredAt, new Date(now.getTime() + 1)),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(HOME_DONE_LIMIT * 4);
+  const kept = rows.filter((row) => {
+    if (row.type !== 'turn.recorded') return true;
+    const payload = row.payload as { direction?: unknown; sender?: unknown };
+    return (
+      payload.direction === 'outbound' &&
+      typeof payload.sender === 'string' &&
+      CHASE_SENDERS.has(payload.sender)
+    );
+  });
+
+  // The job each is about: on the event, in its payload, or through the row it names.
+  const field = (payload: unknown, key: string): string | null => {
+    const value = (payload as Record<string, unknown> | null)?.[key];
+    return typeof value === 'string' && isUuid(value) ? value : null;
+  };
+  const direct = (row: (typeof kept)[number]) =>
+    row.jobId ?? (row.subject === 'jobs' ? row.subjectId : null) ?? field(row.payload, 'jobId');
+  const lookups = async <T extends string>(
+    subject: T,
+    read: (ids: string[]) => Promise<{ id: string; jobId: string | null }[]>,
+  ) => {
+    const ids = kept.filter((row) => !direct(row) && row.subject === subject).map((row) => row.subjectId);
+    return ids.length
+      ? new Map((await read([...new Set(ids)])).map((row) => [row.id, row.jobId]))
+      : new Map<string, string | null>();
+  };
+  const viaVersion = await lookups('quote_versions', (ids) =>
+    scope.tx
+      .select({ id: quoteVersions.id, jobId: quotes.jobId })
+      .from(quoteVersions)
+      .innerJoin(
+        quotes,
+        and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+      )
+      .where(and(eq(quoteVersions.businessId, scope.businessId), inArray(quoteVersions.id, ids))),
+  );
+  const viaCase = await lookups('case_files', (ids) =>
+    scope.tx
+      .select({ id: caseFiles.id, jobId: conversations.jobId })
+      .from(caseFiles)
+      .innerJoin(
+        conversations,
+        and(
+          eq(conversations.businessId, caseFiles.businessId),
+          eq(conversations.id, caseFiles.conversationId),
+        ),
+      )
+      .where(and(eq(caseFiles.businessId, scope.businessId), inArray(caseFiles.id, ids))),
+  );
+  const viaBooking = await lookups('bookings', (ids) =>
+    scope.tx
+      .select({ id: bookings.id, jobId: bookings.jobId })
+      .from(bookings)
+      .where(and(eq(bookings.businessId, scope.businessId), inArray(bookings.id, ids))),
+  );
+  const viaTurn = await lookups('turns', (ids) =>
+    scope.tx
+      .select({ id: turns.id, jobId: turns.jobId })
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), inArray(turns.id, ids))),
+  );
+  const jobOf = (row: (typeof kept)[number]): string | null =>
+    direct(row) ??
+    (row.subject === 'quote_versions'
+      ? viaVersion.get(row.subjectId)
+      : row.subject === 'case_files'
+        ? viaCase.get(row.subjectId)
+        : row.subject === 'bookings'
+          ? viaBooking.get(row.subjectId)
+          : row.subject === 'turns'
+            ? viaTurn.get(row.subjectId)
+            : null) ??
+    null;
+  const placed = kept.flatMap((row) => {
+    const jobId = jobOf(row);
+    return jobId && isUuid(jobId) ? [{ row, jobId }] : [];
+  });
+  const facts = await jobFacts(
+    scope,
+    placed.map((item) => item.jobId),
+  );
+  return placed
+    .flatMap(({ row, jobId }): HomeDone[] => {
+      const job = facts.get(jobId);
+      if (!job) return [];
+      const handyman = field(row.payload, 'contractorPartyId');
+      return [
+        {
+          id: row.id,
+          at: row.at.toISOString(),
+          kind: DONE_KIND[row.type as (typeof DONE_TYPES)[number]],
+          jobId,
+          title: job.title,
+          district: job.district,
+          handymanName: handyman ? (names.get(handyman) ?? null) : null,
+        },
+      ];
+    })
+    .slice(0, HOME_DONE_LIMIT);
+}
+
+const flagRank = (flag: HomeFlag | null) => (flag?.tone === 'red' ? 0 : flag?.tone === 'amber' ? 1 : 2);
+
+/** Red first, then amber, then booked soonest, then by title. */
+const byFlagThenDay = (a: HomeCustomer, b: HomeCustomer) =>
+  flagRank(a.flag) - flagRank(b.flag) ||
+  (a.bookedDay ?? '9999').localeCompare(b.bookedDay ?? '9999') ||
+  a.title.localeCompare(b.title) ||
+  a.jobId.localeCompare(b.jobId);
+
+/** The stages a job is out on its booked visit in, or waiting for it. */
+const BOOKED_STAGES: ReadonlySet<JobStage> = new Set(['scheduled', 'in_progress', 'verifying']);
+
+/** How far each live job's quote has got: none yet, drafted and not sent, or sent to the customer. */
+async function quoteStates(
+  scope: BusinessScope,
+  jobIds: readonly string[],
+): Promise<Map<string, 'drafted' | 'sent'>> {
+  const versions = await loadCurrentQuoteVersions(scope, jobIds);
+  const sent = await quoteLinksWereSent(
+    scope,
+    [...versions.values()].filter((version) => version.status === 'approved').map((version) => version.id),
+  );
+  return new Map([...versions].map(([jobId, version]) => [jobId, sent.has(version.id) ? 'sent' : 'drafted']));
+}
+
+/**
+ * The segment a live job is on, as a fixed rule over its rows (`FLOW_STAGES`). A booked job that is
+ * not done is on Booked when its booking falls this week or earlier, and on no segment when it is
+ * all in a later week.
+ */
+function stageOf(
+  job: LiveJob,
+  quote: 'drafted' | 'sent' | undefined,
+  week: readonly string[],
+): FlowStage | null {
+  if (BOOKED_STAGES.has(job.stage) || job.bookedDays.length)
+    return job.bookedDays.some((day) => day <= week.at(-1)!) ? 'booked' : null;
+  if (quote === 'sent') return 'sent';
+  if (quote === 'drafted') return 'quote';
+  return job.stage === 'enquiry' ? 'new' : 'chatting';
+}
+
+/** Whose move it is: Ben's when it is stuck, else the stage says. */
+function turnOf(stage: FlowStage, stuck: boolean, held: boolean, offered: boolean): HomeTurn {
+  if (stuck) return 'you';
+  switch (stage) {
+    case 'new':
+      return 'desk';
+    case 'chatting':
+      return held ? 'handyman' : 'desk';
+    case 'quote':
+      return held || offered ? 'handyman' : 'desk';
+    case 'sent':
+      return 'customer';
+    case 'booked':
+      return 'handyman';
+  }
+}
+
+export async function deskHome(
+  scope: BusinessScope,
+  now: Date,
+  extras: readonly ExceptionSource[] = [],
+): Promise<DeskHomeView> {
+  const { day, dayStart, week } = calendar(now);
+  const queue = await exceptionsQueue(scope, now, extras);
+  const handymen = await loadHandymen(scope);
+  const names = new Map(handymen.map((handyman) => [handyman.partyId, handyman.name]));
+  const live = await liveJobs(scope);
+  const liveById = new Map(live.map((job) => [job.jobId, job]));
+  const { byHandyman, bookedPence } = await weeks(
+    scope,
+    handymen.map((handyman) => handyman.partyId),
+    week,
+    now,
+  );
+  const percentOfHandyman = (partyId: string) => {
+    const week = byHandyman.get(partyId);
+    return week ? percentOf(week.bookedHalves, week.workingHalves) : null;
+  };
+
+  // The queue, split: watches, the offers that ran out (a one-tap yes), and the rest (his judgement).
+  const watches = queue.items.filter((item) => isWatchItem({ kind: item.kind, reason: reasonOf(item) }));
+  const decided = queue.items.filter((item) => !watches.includes(item));
+  const ranOut = decided.filter(
+    (item): item is Extract<ExceptionItem, { kind: 'unassigned' }> =>
+      item.kind === 'unassigned' && item.assignee === 'desk' && item.job !== null,
+  );
+  const judged = decided.filter((item) => !ranOut.includes(item as never));
+  const offered = await offeredTo(
+    scope,
+    ranOut.map((item) => item.job!.jobId),
+  );
+  const facts = await jobFacts(
+    scope,
+    decided.flatMap((item) => (item.job && !liveById.has(item.job.jobId) ? [item.job.jobId] : [])),
+  );
+  const districtOfJob = (jobId: string | undefined) =>
+    jobId ? (liveById.get(jobId)?.district ?? facts.get(jobId)?.district ?? null) : null;
+
+  // The emptiest week among those not offered it yet; nobody who works no day this week.
+  const roomiest = (jobId: string) =>
+    handymen
+      .filter((handyman) => !offered.get(jobId)?.has(handyman.partyId))
+      .map((handyman) => ({ handyman, percent: percentOfHandyman(handyman.partyId) }))
+      .filter((entry) => entry.percent !== null)
+      .sort((a, b) => a.percent! - b.percent! || a.handyman.name.localeCompare(b.handyman.name))[0]
+      ?.handyman ?? null;
+
+  const waiting = await waitingOnHandymen(scope, live, now);
+  const proposals: HomeProposal[] = [
+    ...ranOut.map((item): HomeProposal => {
+      const giveTo = roomiest(item.job!.jobId);
+      return {
+        kind: 'offer_again',
+        exceptionId: item.id,
+        jobId: item.job!.jobId,
+        title: item.job!.title,
+        district: districtOfJob(item.job!.jobId),
+        reason: item.reason,
+        since: item.since,
+        giveTo: giveTo ? { partyId: giveTo.partyId, name: giveTo.name } : null,
+      };
+    }),
+    ...[...waiting].flatMap(([jobId, since]): HomeProposal[] => {
+      const job = liveById.get(jobId)!;
+      const name = job.lead ? names.get(job.lead.partyId) : undefined;
+      return job.lead && name
+        ? [
+            {
+              kind: 'nudge',
+              jobId,
+              title: job.title,
+              district: job.district,
+              handyman: { partyId: job.lead.partyId, name },
+              waitingSince: since,
+            },
+          ]
+        : [];
+    }),
+  ];
+
+  const judgement: HomeJudgement[] = judged.map((item) => ({
+    exceptionId: item.id,
+    kind: item.kind,
+    reason: reasonOf(item),
+    jobId: item.job?.jobId ?? null,
+    title: item.job?.title ?? 'No job yet',
+    district: districtOfJob(item.job?.jobId),
+    since: item.since,
+    assignee: item.assignee,
+  }));
+
+  // Each live job's flag: its most urgent queue item in red, else a watch in amber.
+  const flagOf = (jobId: string): HomeFlag | null => {
+    const red = decided.find((item) => item.job?.jobId === jobId);
+    if (red) return { tone: 'red', kind: red.kind, exceptionId: red.id };
+    if (watches.some((item) => item.job?.jobId === jobId)) return { tone: 'amber', watch: 'late_start' };
+    if (waiting.has(jobId)) return { tone: 'amber', watch: 'customer_waiting' };
+    return null;
+  };
+  const rowOf = (job: LiveJob): HomeCustomer => ({
+    jobId: job.jobId,
+    title: job.title,
+    district: job.district,
+    stage: job.stage,
+    progress: job.progress,
+    bookedDay: job.bookedDay,
+    flag: flagOf(job.jobId),
+  });
+
+  const team: HomeHandyman[] = handymen.map((handyman) => {
+    const week = byHandyman.get(handyman.partyId)!;
+    return {
+      partyId: handyman.partyId,
+      name: handyman.name,
+      week: week.days,
+      bookedPercent: percentOf(week.bookedHalves, week.workingHalves),
+      bookedPence: week.bookedPence,
+      customers: live
+        .filter((job) => job.lead?.partyId === handyman.partyId)
+        .map(rowOf)
+        .sort(byFlagThenDay),
+    };
+  });
+  const count = (card: HomeHandyman, tone: 'red' | 'amber') =>
+    card.customers.filter((row) => row.flag?.tone === tone).length;
+  team.sort(
+    (a, b) =>
+      count(b, 'red') - count(a, 'red') ||
+      count(b, 'amber') - count(a, 'amber') ||
+      (b.bookedPercent ?? -1) - (a.bookedPercent ?? -1) ||
+      a.name.localeCompare(b.name) ||
+      a.partyId.localeCompare(b.partyId),
+  );
+  const held = new Set(handymen.map((handyman) => handyman.partyId));
+  const unheld = live
+    .filter((job) => !job.lead || !held.has(job.lead.partyId))
+    .map(rowOf)
+    .sort(byFlagThenDay);
+
+  // The flow bar: each live job on its stage, stuck when it is on Ben's list.
+  const stuckJobs = new Set([
+    ...proposals.map((proposal) => proposal.jobId),
+    ...judgement.flatMap((item) => (item.assignee === 'desk' && item.jobId ? [item.jobId] : [])),
+  ]);
+  const quotesOf = await quoteStates(
+    scope,
+    live.map((job) => job.jobId),
+  );
+  const openOffers = live.length
+    ? new Set(
+        (
+          await scope.tx
+            .select({ jobId: offers.jobId })
+            .from(offers)
+            .where(
+              and(
+                eq(offers.businessId, scope.businessId),
+                inArray(
+                  offers.jobId,
+                  live.map((job) => job.jobId),
+                ),
+                isNull(offers.response),
+              ),
+            )
+        ).map((row) => row.jobId),
+      )
+    : new Set<string>();
+  const flow: HomeFlowSegment[] = FLOW_STAGES.map((stage) => ({ stage, count: 0, stuck: 0, jobs: [] }));
+  for (const job of live) {
+    const stage = stageOf(job, quotesOf.get(job.jobId), week);
+    if (!stage) continue;
+    const stuck = stuckJobs.has(job.jobId);
+    const holder = job.lead ? (names.get(job.lead.partyId) ?? null) : null;
+    const row: HomeFlowJob = {
+      jobId: job.jobId,
+      title: job.title,
+      district: job.district,
+      holder,
+      turn: turnOf(stage, stuck, holder !== null, openOffers.has(job.jobId)),
+      stuck,
+    };
+    const segment = flow[FLOW_STAGES.indexOf(stage)]!;
+    segment.count += 1;
+    segment.stuck += Number(stuck);
+    segment.jobs.push(row);
+  }
+  for (const segment of flow)
+    segment.jobs.sort(
+      (a, b) =>
+        Number(b.stuck) - Number(a.stuck) || a.title.localeCompare(b.title) || a.jobId.localeCompare(b.jobId),
+    );
+
+  const enquiriesToday = (
+    await scope.tx
+      .select({ jobId: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), gte(jobs.createdAt, dayStart)))
+  ).length;
+
+  const totals = [...byHandyman.values()].reduce(
+    (sum, week) => ({ booked: sum.booked + week.bookedHalves, working: sum.working + week.workingHalves }),
+    { booked: 0, working: 0 },
+  );
+  const weekBookedPercent = percentOf(totals.booked, totals.working);
+  const needsYou = proposals.length + judgement.filter((item) => item.assignee === 'desk').length;
+
+  return {
+    at: now.toISOString(),
+    day,
+    week,
+    flow,
+    numbers: {
+      needsYou,
+      enquiriesToday,
+      weekBookedPercent,
+      bookedThisWeekPence: bookedPence,
+    },
+    proposals,
+    judgement,
+    done: await doneForYou(scope, now, names),
+    team,
+    unheld,
+  };
+}

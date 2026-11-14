@@ -6,7 +6,11 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { pathOf } from '../api/client';
 import { job, meAs, minutesAgo, sheet, trail, unassigned } from '../test/fixtures';
-import { answer, refusal, renderApp } from '../test/harness';
+import { answer, refusal, renderApp as mount } from '../test/harness';
+
+/** The queue lives at /desk/needs; the desk's home is at /desk. */
+const renderApp = (options: NonNullable<Parameters<typeof mount>[0]> = {}) =>
+  mount({ at: '/desk/needs', ...options });
 
 const ME = answer('me', meAs('operator', 'Test Operator'));
 
@@ -61,6 +65,22 @@ describe('the exceptions queue', () => {
     expect(
       within(card!).getByText('Nothing is held: the desk carries on with the conversation.'),
     ).toBeVisible();
+  });
+
+  it('shows a late start as something to watch, with nothing to press', async () => {
+    const item: ExceptionItem = {
+      ...held,
+      id: 'held:late_start:booking-1',
+      reason: 'late_start',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    expect(
+      await screen.findByText('The booked start has passed and the handyman has not set off.'),
+    ).toBeVisible();
+    const [card] = cards();
+    expect(within(card!).getByText('Nothing is held: the customer is expecting him.')).toBeVisible();
+    expect(within(card!).getByText('Call or message the handyman')).toBeVisible();
+    expect(within(card!).queryByRole('button', { name: /done|take it|assign|close/i })).toBeNull();
   });
 
   it('shows a lead’s enquiry and places its call before a job exists', async () => {
@@ -801,7 +821,7 @@ describe('the exceptions queue', () => {
     operatorView.unmount();
 
     renderApp({
-      at: '/desk',
+      at: '/desk/needs',
       answers: {
         ...answer('me', meAs('owner', 'Test Owner')),
         ...answer('deskExceptions', { items: [refund] }),
@@ -824,7 +844,7 @@ describe('the exceptions queue', () => {
       refundedPence: 0,
     };
     const { calls } = renderApp({
-      at: '/desk',
+      at: '/desk/needs',
       answers: {
         ...answer('me', meAs('owner', 'Test Owner')),
         ...answer('deskExceptions', { items: [item] }),
@@ -1067,7 +1087,7 @@ it('shows overdue human contact and the first-contact time on Ben’s desk', asy
         ],
       }),
     },
-    at: '/desk',
+    at: '/desk/needs',
   });
   const section = await screen.findByRole('region', { name: 'Speed to lead' });
   expect(within(section).getByText('Human contact overdue.')).toBeInTheDocument();

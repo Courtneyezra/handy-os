@@ -2,7 +2,7 @@
  * Ben's 8am brief, read for the desk. The lines are the same words the morning message would carry.
  * This read sends nothing: a message leaves only through the outbound gate.
  */
-import type { DeskBriefView, ExceptionKind } from '@handy-os/contracts';
+import { isWatchItem, type DeskBriefView, type ExceptionKind } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, arrayContains, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
 import { exceptionsQueue, type ExceptionSource } from './desk';
@@ -62,12 +62,15 @@ export async function deskBrief(
 ): Promise<DeskBriefView> {
   const window = briefWindow(now);
   const queue = await exceptionsQueue(scope, now, extras);
-  const items = queue.items.map((item) => ({
-    id: item.id,
-    kind: item.kind,
-    title: item.job?.title ?? 'No job yet',
-    assignee: item.assignee,
-  }));
+  // A watch (a late start) clears itself: the brief lists what needs Ben.
+  const items = queue.items
+    .filter((item) => !isWatchItem({ kind: item.kind, reason: 'reason' in item ? item.reason : null }))
+    .map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      title: item.job?.title ?? 'No job yet',
+      assignee: item.assignee,
+    }));
   const base = {
     day: window.day,
     needsYou: items.filter((item) => item.assignee === 'desk').length,

@@ -285,7 +285,3 @@ export * from './transcription-cost';
 
 export * from './sku-auto-send';
 export * from './commercial-pricing';
-
-// Handy Street: the town's layout engine and its picture reducer.
-export * from './town-layout';
-export * from './town-picture';

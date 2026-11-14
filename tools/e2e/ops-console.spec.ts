@@ -14,9 +14,9 @@ test('desk sections lead the content and navigate to metrics and autonomy on iPh
   await person(page, 'owner');
   await page.goto('/desk');
   const navigation = page.getByRole('navigation', { name: 'Desk', exact: true });
-  await expect(page.getByRole('heading', { name: 'Needs you', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   const navBox = (await navigation.boundingBox())!;
-  const headingBox = (await page.getByRole('heading', { name: 'Needs you', exact: true }).boundingBox())!;
+  const headingBox = (await page.getByRole('heading', { name: 'Today', exact: true }).boundingBox())!;
   expect(navBox.y).toBeGreaterThanOrEqual(0);
   expect(navBox.y + navBox.height).toBeLessThan(headingBox.y);
   const metrics = navigation.getByRole('link', { name: 'Metrics', exact: true });
@@ -130,7 +130,7 @@ test('Ben requests a refund with a reason and resolves it from the queue', async
   await expect(page.getByLabel('Why the refund is given')).toHaveValue('quality');
   await ask.tap();
   await expect(page.getByText('The refund is on your queue.', { exact: true })).toBeVisible();
-  await page.goto('/desk');
+  await page.goto('/desk/needs');
   const refund = page.locator('.hs-ex').filter({ hasText: 'Repair the synthetic cupboard' });
   await expect(refund).toContainText('A refund of £1.00 was asked for.');
   await refund.getByLabel('Why the refund is given').selectOption('quality');

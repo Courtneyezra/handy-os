@@ -570,6 +570,12 @@ function contextOf(item: ExceptionItem, now: Date): Context {
             'Or confirm with the handyman that he will do it after all',
           ],
         };
+      if (item.reason === 'late_start')
+        return {
+          happened: <p>The booked start has passed and the handyman has not set off.</p>,
+          stopped: 'Nothing is held: the customer is expecting him.',
+          options: ['Call or message the handyman', 'It clears itself when he sets off or the booking moves'],
+        };
       if (item.reason === 'regulated_work')
         return {
           happened: <p>A customer asked about gas or other regulated work. We sent them our line on it.</p>,
@@ -869,6 +875,8 @@ function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
 }
 
 function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
+  // A late start is watched, not decided: it clears itself when he sets off or the booking moves.
+  if (item.kind === 'held' && item.reason === 'late_start') return [];
   // A held message carries its own actions on the card (`HeldMessage`).
   if (item.kind === 'held' && item.turnId) return [];
   if (item.assignee === 'founder') {

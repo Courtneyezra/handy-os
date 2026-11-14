@@ -17,7 +17,7 @@ export * from './api-ops-threads';
 export * from './api-eval-scoreboard';
 export * from './api-knowledge';
 export * from './api-handymen';
-export * from './api-town';
+export * from './api-desk-home';
 export * from './events';
 export * from './exceptions';
 export * from './host-marker';
