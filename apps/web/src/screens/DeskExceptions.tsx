@@ -934,7 +934,12 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
     ];
   if (item.kind === 'held' && item.recovery?.sendProposed)
     return [
-      { label: 'Approve and send', key: 'resolveException', body: { resolution: 'approved' }, sendsReply: true },
+      {
+        label: 'Approve and send',
+        key: 'resolveException',
+        body: { resolution: 'approved' },
+        sendsReply: true,
+      },
       { label: 'Decline', key: 'resolveException', body: { resolution: 'declined' }, needs: 'note' },
     ];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
@@ -1020,10 +1025,10 @@ export function ExceptionCard({
           ...(reply.trim() && reply.trim() !== drafted.trim() ? { editedBody: reply.trim() } : {}),
         }
       : next.needs === 'note'
-      ? withReason({ ...next.body, note: given.note })
-      : next.needs === 'handyman'
-        ? { contractorPartyId: given.handyman }
-        : withReason(next.body);
+        ? withReason({ ...next.body, note: given.note })
+        : next.needs === 'handyman'
+          ? { contractorPartyId: given.handyman }
+          : withReason(next.body);
   const offersRefund =
     canRefundComplaint ||
     actions.some((next) => 'resolution' in next.body && next.body.resolution === 'refunded');

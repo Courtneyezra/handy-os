@@ -470,7 +470,10 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
         canPromote:
           segment === null
             ? canLiftGlobal(action, level)
-            : !capReason && launchLevel !== 'never' && level !== 'auto' && (level === 'never' || promotion.holds),
+            : !capReason &&
+              launchLevel !== 'never' &&
+              level !== 'auto' &&
+              (level === 'never' || promotion.holds),
         canDemote: level !== 'never',
       };
     });
