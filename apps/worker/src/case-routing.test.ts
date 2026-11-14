@@ -656,6 +656,33 @@ describe('routing a message to a case', () => {
     ]);
   });
 
+  // The founder, 13 and 14 Nov 2026: a form lead the desk can reach itself is not Ben's.
+  it.each([
+    ['a mobile', () => mobile(), false],
+    ['a landline', () => `+44163296${String(1000 + Math.floor(Math.random() * 9000))}`, true],
+  ] as const)(
+    'a routine web form lead who left %s puts a call task on Ben’s queue: %s',
+    async (_what, number, callTask) => {
+      const arrived = await receiveForm(
+        t.db,
+        business,
+        {
+          submissionId: randomUUID(),
+          name: 'Test Lead',
+          phone: number(),
+          message: 'Kitchen tap dripping, please quote.',
+        },
+        { now },
+      );
+      if (arrived.outcome !== 'recorded') throw new Error(`the form was ${arrived.outcome}`);
+      await workDeskQueue(t.db, business, worker(models()));
+      const cards = (await withBusiness(t.db, business, (scope) => listOpenExceptions(scope))).filter(
+        (e) => e.conversationId === arrived.conversationId,
+      );
+      expect(cards.some((e) => e.reason === 'call_task')).toBe(callTask);
+    },
+  );
+
   // Ruling 238: a low reading is not one of the four things held for Ben. A customer's WhatsApp
   // message below the floor goes to the desk all the same, the reading noted on the routing record.
   it("a reading below the business's confidence floor is answered and noted for Ben, never held; the floor is the business's setting", async () => {

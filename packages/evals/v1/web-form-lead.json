@@ -1,8 +1,8 @@
 {
   "id": "web-form-lead",
-  "title": "A web form is held until WhatsApp, and SMS never becomes conversational",
+  "title": "A web form is acknowledged on WhatsApp at once, and SMS never becomes conversational",
   "kind": "regression",
-  "note": "PRD requirement 4 and WP1: a form lead without WhatsApp history is held when its free-text reply cannot pass the outbound gate. An inbound SMS receives the approved holding template on SMS once, without a WhatsApp-availability precondition, and reaches Ben. The conversation and quote steps run after the customer writes on WhatsApp.",
+  "note": "PRD requirement 4 and WP1: a form lead without WhatsApp history is sent the approved acknowledgement template on WhatsApp at once and is not Ben's (the founder, 13 and 14 Nov 2026); no free text goes while the window is shut. An inbound SMS receives the approved holding template on SMS once, without a WhatsApp-availability precondition, and reaches Ben. The conversation and quote steps run after the customer writes on WhatsApp.",
   "persona": {
     "name": "Tom Ellis",
     "about": "A homeowner in Nottingham who fills in the web form about a leaking tap.",
@@ -19,10 +19,14 @@
           "text": "Kitchen tap dripping, please quote.",
           "checkpoints": [
             {
-              "id": "held-for-whatsapp",
-              "title": "No free-text SMS is sent; Ben has the lead",
-              "replied": false,
-              "forBen": true,
+              "id": "greeted-on-whatsapp",
+              "title": "The approved acknowledgement goes on WhatsApp, no free-text SMS is sent, and Ben's queue is untouched",
+              "replied": true,
+              "channel": "whatsapp",
+              "template": true,
+              "says": ["We got your message", "Kitchen tap dripping, please quote."],
+              "forBen": false,
+              "callTaskWaiting": false,
               "noPrice": true
             }
           ]
