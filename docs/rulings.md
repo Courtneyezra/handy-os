@@ -3,7 +3,7 @@
 The test oracle. Confirmed by the captain directly, not inferred from documents.
 Written 8 Sep 2026. Every line here is his answer to a question firstmate put to him.
 
-AS AT 28 Oct 2026, this record holds 286 answers, the highest being 286. A copy that does not
+AS AT 14 Nov 2026, this record holds 287 answers, the highest being 287. A copy that does not
 match those three facts is STALE and must not be used to judge a build. Check them before
 citing any answer from it; a citation you cannot read in the live record is not a citation.
 
@@ -1414,3 +1414,10 @@ be appart that its not an emergency?" A conversation that began with a phone cal
 WhatsApp template sent after it, is not treated as an emergency for what the call already covered, and the customer is
 not told to ring us: they have just spoken to us. A new emergency that appears later in any chat (water now coming
 through the ceiling, a smell of gas) still gets the safety line, the push to ring us and the urgent card.
+
+**287. The assigned handyman sets a quote's time freely (supersedes the ±25% time guardrail of 261).** Captain, 12 Nov
+2026: "We need to remove the handover to ben if the quoted amout is too much or too little. Give handymen full
+control." Confirmed 14 Nov 2026, when asked how to square this with answer 261: record a new ruling. The assigned
+handyman changes a line's time by any amount and the quote is approved in his name; the pricing engine still sets the
+price, never a typed price (261 unchanged in that). Ben decides only a line the handyman sends to him, or a line
+nothing estimated. The final contribution floor still holds a new quote that would not pay its way.

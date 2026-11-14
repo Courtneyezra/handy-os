@@ -21,10 +21,10 @@ describe('docs/rulings.md', () => {
   const text = fs.readFileSync(RULINGS_FILE, 'utf8');
   const rulings = readRulings();
 
-  it('holds what it states: 286 answers, numbered 1 to 286, as at 28 Oct 2026', () => {
-    expect(rulings.stated).toEqual({ asAt: '28 Oct 2026', count: 286, highest: 286 });
+  it('holds what it states: 287 answers, numbered 1 to 287, as at 14 Nov 2026', () => {
+    expect(rulings.stated).toEqual({ asAt: '14 Nov 2026', count: 287, highest: 287 });
     expect(rulingsProblems(rulings)).toEqual([]);
-    expect(rulings.answers).toHaveLength(286);
+    expect(rulings.answers).toHaveLength(287);
   });
 
   it('is the copy on record: an edit changes the provenance table in the same change', () => {
