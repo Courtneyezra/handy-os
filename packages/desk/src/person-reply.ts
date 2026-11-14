@@ -252,6 +252,8 @@ export interface PersonMessageSent {
   file: CaseFile;
   partyId: string;
   approver: Actor;
+  /** Set when the job's handyman wrote it from his app, so the record says whose words they are. */
+  sentAs?: 'handyman';
   /** The channel the gate carried it on. */
   channel: ReplyChannel;
   window: WindowState;
@@ -284,6 +286,7 @@ export function landPersonMessage(sent: PersonMessageSent, deps: CaseFileDeps = 
       media: [],
       runId: sent.sendId,
       approver: sent.approver,
+      ...(sent.sentAs ? { sentAs: sent.sentAs } : {}),
     },
     deps,
   );

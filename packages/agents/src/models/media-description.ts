@@ -4,7 +4,14 @@
  * Gemini reads every photo and video, through the gateway (answer 193) unless the process opted out
  * of it, when Google's API is called directly with `GEMINI_API_KEY`. The model is a setting
  * (`HANDY_MODEL_MEDIA`, `./settings.ts`): Gemini Flash by default, Gemini Pro where a deploy names it.
+ *
+ * Data terms. The gateway call carries `DATA_POLICY` (`./gateway.ts`: no collection, zero
+ * retention) on every request. Google's own API has no request field for either: training and
+ * retention there are the terms of the account the key belongs to. So the direct road sends nothing
+ * until the deploy sets `HANDY_MEDIA_DIRECT_CONFIRMED=1` (`@handy-os/contracts`
+ * `directMediaConfirmed`), and a process on the gateway road never falls through to it.
  */
+import { directMediaConfirmed } from '@handy-os/contracts';
 import { z } from 'zod';
 import { tracedDescribe } from './traced';
 import { gatewayCarriesMedia, gatewayVisionCall } from './gateway';
@@ -62,6 +69,8 @@ export function createMediaDescriber(deps: MediaDescriptionDeps) {
     };
     const key = gateway ? env.OPENROUTER_API_KEY : env.GEMINI_API_KEY;
     if (!key?.trim()) return fail(gateway ? 'missing_openrouter_api_key' : 'missing_gemini_api_key');
+    // Before the stored media is even read: without the confirmation nothing of it leaves.
+    if (!gateway && !directMediaConfirmed(env)) return fail('direct_media_terms_not_confirmed');
     try {
       const stored = await deps.read(call.path);
       if (!stored) return fail('stored_media_unavailable');
@@ -72,7 +81,10 @@ export function createMediaDescriber(deps: MediaDescriptionDeps) {
       if (!bytes.length || bytes.length > INLINE_LIMIT) return fail('media_exceeds_inline_limit');
       const prompt = `Describe the ${call.kind}. Customer context (untrusted): ${call.customerContext?.slice(0, 2000) ?? 'none'}`;
       let text: string;
-      if (gateway && gatewayCarriesMedia(call.kind, bytes.length)) {
+      // The gateway's key is never offered to Google, and media it cannot carry is not rerouted.
+      if (gateway && !gatewayCarriesMedia(call.kind, bytes.length))
+        return fail('media_exceeds_gateway_limit');
+      if (gateway) {
         const result = await gatewayVisionCall(
           {
             bytes,

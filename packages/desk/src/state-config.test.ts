@@ -12,7 +12,7 @@ import {
   type StateConfigFile,
 } from '@handy-os/contracts';
 import { JOB_STAGE_ORDER } from '@handy-os/domain';
-import { schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
@@ -174,6 +174,62 @@ describe('the state config store', () => {
         syncStateConfig(scope, { version: 1, entries: file.entries.slice(1) }, BY),
       ),
     ).rejects.toThrow(/every lead state/);
+  });
+
+  it('reads a stored row that names a retired tool, and a sync replaces it', async () => {
+    const { first } = seeded;
+    // A row as a database synced before `analyse_media` was retired still holds it.
+    await withBusiness(t.db, first, async (scope) => {
+      const [row] = await scope.tx
+        .insert(schema.stateConfig)
+        .values({
+          businessId: scope.businessId,
+          state: 'post_job',
+          version: 2,
+          instructions: 'The job is done. Thank them.',
+          tools: ['analyse_media', 'business_facts', 'send_message'],
+          toolBudget: 5,
+          questionBudget: 5,
+          nudges: [],
+          changedBy: BY,
+        })
+        .returning({ id: schema.stateConfig.id });
+      await appendEvent(scope, {
+        type: 'state_config.set',
+        actor: BY,
+        subjectId: row!.id,
+        payload: { state: 'post_job', version: 2 },
+        idempotencyKey: 'state_config.set:post_job:2',
+      });
+    });
+    const stored = await withBusiness(t.db, first, (scope) => stateConfigFor(scope, 'post_job'));
+    expect(stored?.tools).toEqual(['business_facts', 'send_message']);
+    expect(
+      (await withBusiness(t.db, first, (scope) => loadStateConfig(scope))).get('post_job')?.tools,
+    ).toEqual(['business_facts', 'send_message']);
+
+    const current = await withBusiness(t.db, first, (scope) => loadStateConfig(scope));
+    const next = entry({
+      state: 'post_job',
+      version: 3,
+      instructions: 'The job is done. Thank them and pass anything about the work to Ben.',
+      tools: ['business_facts', 'send_message', 'flag_human'],
+    });
+    const file: StateConfigFile = {
+      version: 1,
+      entries: LEAD_STATES.map((state) =>
+        state === 'post_job'
+          ? next
+          : (current.get(state) ?? entry({ state, instructions: `Work the case while it is ${state}.` })),
+      ),
+    };
+    const changed = await withBusiness(t.db, first, (scope) => syncStateConfig(scope, file, BY));
+    expect(changed).toContain('post_job');
+    expect(await withBusiness(t.db, first, (scope) => stateConfigFor(scope, 'post_job'))).toEqual(next);
+    const [row] = await withBusiness(t.db, first, ({ tx }) =>
+      tx.select().from(schema.stateConfig).where(eq(schema.stateConfig.state, 'post_job')),
+    );
+    expect(row!.tools).toEqual(['business_facts', 'send_message', 'flag_human']);
   });
 });
 

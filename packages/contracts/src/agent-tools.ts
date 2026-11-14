@@ -11,6 +11,7 @@
 
 export const AGENT_TOOLS = [
   'update_brief',
+  // Retired: kept only so old decision-log rows and events still parse. No agent mounts it.
   'analyse_media',
   'offer_call',
   'business_facts',

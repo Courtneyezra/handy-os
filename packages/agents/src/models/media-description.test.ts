@@ -53,7 +53,7 @@ describe('the stored-media description route', () => {
       const read = vi.fn(async () => ({ ...stored, contentType: mimeType }));
       const result = await createMediaDescriber({
         read,
-        env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'test-secret' },
+        env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'test-secret', HANDY_MEDIA_DIRECT_CONFIRMED: '1' },
         fetch: http,
       })({ ...call, kind, mimeType });
       expect(result).toMatchObject({
@@ -175,7 +175,7 @@ describe('the stored-media description route', () => {
     const onFailure = vi.fn();
     const result = await createMediaDescriber({
       read: async () => stored,
-      env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'test' },
+      env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'test', HANDY_MEDIA_DIRECT_CONFIRMED: '1' },
       fetch: async () => response(),
       onFailure,
     })(call);
@@ -188,7 +188,7 @@ it.each(['image', 'video'] as const)('keeps known attributes on a failed %s prov
   const trace = new TraceCollector();
   const mimeType = kind === 'image' ? 'image/jpeg' : 'video/mp4';
   const describe = createMediaDescriber({
-    env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'invented' },
+    env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'invented', HANDY_MEDIA_DIRECT_CONFIRMED: '1' },
     read: async () => ({ ...stored, contentType: mimeType }),
     fetch: async () => {
       return new Response(null, { status: 500 });
@@ -218,7 +218,7 @@ it.each([
   const describe = createMediaDescriber({
     env: gateway
       ? { OPENROUTER_API_KEY: 'invented' }
-      : { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'invented' },
+      : { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'invented', HANDY_MEDIA_DIRECT_CONFIRMED: '1' },
     read: async () => stored,
     fetch: async () =>
       Response.json(
@@ -253,5 +253,76 @@ it.each([
       'gen_ai.usage.input_tokens': 12,
       'gen_ai.usage.output_tokens': 27,
     },
+  });
+});
+
+/**
+ * A gateway call carries `DATA_POLICY` (no collection, zero retention). Google's own API has no
+ * field for either: what happens to a photo there is the terms of the account the key belongs to.
+ * So the direct road is shut until the deploy says those terms are in place.
+ */
+describe('customer media and the direct road to Google', () => {
+  const answer = () =>
+    new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify(summary) }] } }],
+        usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 },
+      }),
+    );
+
+  it('sends nothing to Google until the deploy confirms the account’s terms', async () => {
+    const http = vi.fn<typeof fetch>(async () => answer());
+    const read = vi.fn(async () => stored);
+    const failures: string[] = [];
+    const result = await createMediaDescriber({
+      read,
+      env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'test-secret' },
+      fetch: http,
+      onFailure: (about) => failures.push(about.reason),
+    })(call);
+    expect(result).toEqual({ ok: false, reason: 'direct_media_terms_not_confirmed' });
+    expect(failures).toEqual(['direct_media_terms_not_confirmed']);
+    // Not a byte left, and the stored photo was not even read.
+    expect(http).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it.each(['true', 'yes', '0', ' '])('reads only the string 1 as the confirmation, not %j', async (value) => {
+    const http = vi.fn<typeof fetch>(async () => answer());
+    const result = await createMediaDescriber({
+      read: async () => stored,
+      env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'test-secret', HANDY_MEDIA_DIRECT_CONFIRMED: value },
+      fetch: http,
+    })(call);
+    expect(result).toMatchObject({ ok: false, reason: 'direct_media_terms_not_confirmed' });
+    expect(http).not.toHaveBeenCalled();
+  });
+
+  it('on the gateway road never falls through to Google, and sends the no-collection, no-retention policy', async () => {
+    const http = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          JSON.stringify({
+            model: 'google/gemini-3.6-flash',
+            choices: [{ message: { content: JSON.stringify(summary) } }],
+            usage: { prompt_tokens: 1, completion_tokens: 1 },
+          }),
+        ),
+    );
+    const result = await createMediaDescriber({
+      read: async () => stored,
+      // A Gemini key and the confirmation are both present: the gateway road still owns the call.
+      env: {
+        OPENROUTER_API_KEY: 'gateway-secret',
+        GEMINI_API_KEY: 'unused',
+        HANDY_MEDIA_DIRECT_CONFIRMED: '1',
+      },
+      fetch: http,
+    })(call);
+    expect(result).toMatchObject({ ok: true, route: 'gateway' });
+    expect(http).toHaveBeenCalledTimes(1);
+    const [url, init] = http.mock.calls[0]!;
+    expect(String(url)).not.toContain('googleapis.com');
+    expect(JSON.parse(String(init?.body)).provider).toMatchObject({ data_collection: 'deny', zdr: true });
   });
 });

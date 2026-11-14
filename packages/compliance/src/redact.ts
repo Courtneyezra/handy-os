@@ -12,6 +12,7 @@
  */
 import type { Actor, EventType, RedactionReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { redactQuoteVersionWords } from '@handy-os/quoting';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 
 const {
@@ -24,6 +25,8 @@ const {
   bridgeCalls,
   exceptions,
   decisionRationales,
+  jobCompletions,
+  objectives,
 } = schema;
 
 /** The name an erased person is shown under. */
@@ -46,6 +49,8 @@ async function record(
     | 'party.erased'
     | 'party.identifier_erased'
     | 'job.redacted'
+    | 'objective.redacted'
+    | 'job.completion_redacted'
     | 'property.redacted'
     | 'turn.redacted'
     | 'casefile.redacted'
@@ -56,13 +61,21 @@ async function record(
   >,
   subjectId: string,
   how: Redaction,
+  /**
+   * A row with no mark of its own (a job, its title, its completion) is told apart by its content,
+   * so a later request can find words an earlier one was not yet written to remove: its event is
+   * keyed by the request as well, where a marked row's is keyed by the row alone.
+   */
+  perRequest = false,
 ): Promise<void> {
   await appendEvent(scope, {
     type,
     actor: how.actor,
     subjectId,
     payload: { reason: how.reason, ...(how.requestId ? { requestId: how.requestId } : {}) },
-    idempotencyKey: `${type}:${subjectId}`,
+    idempotencyKey: perRequest
+      ? `${type}:${subjectId}:${how.requestId ?? how.reason}`
+      : `${type}:${subjectId}`,
     occurredAt: how.now,
   });
 }
@@ -137,11 +150,49 @@ export async function redactProperty(
   return true;
 }
 
-export async function redactJobTimeframe(
-  scope: BusinessScope,
-  jobId: string,
-  how: Redaction,
-): Promise<boolean> {
+/** A word that is still someone's: not empty and not already replaced. */
+const isWords = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '' && value !== ERASED_WORDS;
+
+/**
+ * The words of a job's scope: its summary, and each work line's title, detail, assumptions and
+ * exclusions, all taken down from what the customer said. The lines keep their ids and categories,
+ * so the quote's lines still match them, and every other key of the scope is left as it is.
+ */
+function redactScopeWords(jobScope: Record<string, unknown>): {
+  scope: Record<string, unknown>;
+  changed: boolean;
+} {
+  let changed = false;
+  const erase = (value: unknown): unknown => {
+    if (isWords(value)) {
+      changed = true;
+      return ERASED_WORDS;
+    }
+    return Array.isArray(value) ? value.map(erase) : value;
+  };
+  const next = { ...jobScope };
+  if ('summary' in next) next.summary = erase(next.summary);
+  if (Array.isArray(next.lines))
+    next.lines = next.lines.map((line: unknown) =>
+      line && typeof line === 'object'
+        ? Object.fromEntries(
+            Object.entries(line).map(([key, value]) => [
+              key,
+              key === 'lineId' || key === 'category' ? value : erase(value),
+            ]),
+          )
+        : erase(line),
+    );
+  return { scope: next, changed };
+}
+
+/**
+ * A job loses the customer's words and keeps the record of the work: the timing label and its
+ * archived copy go, and so do the words of the scope (`redactScopeWords`). Its id, stage, dates,
+ * scope version and the quote priced from it stay.
+ */
+export async function redactJob(scope: BusinessScope, jobId: string, how: Redaction): Promise<boolean> {
   const mine = and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId));
   const [job] = await scope.tx
     .select({ timeframe: schema.jobs.customerTimeframe, scope: schema.jobs.scope })
@@ -149,13 +200,14 @@ export async function redactJobTimeframe(
     .where(mine)
     .for('update');
   if (!job) return false;
-  const jobScope = job.scope as Record<string, unknown>;
+  const words = redactScopeWords(job.scope as Record<string, unknown>);
   if (
     (!job.timeframe || job.timeframe.label === ERASED_WORDS) &&
-    !Object.hasOwn(jobScope, 'originalCustomerTimeframe')
+    !Object.hasOwn(words.scope, 'originalCustomerTimeframe') &&
+    !words.changed
   )
     return false;
-  const remaining = { ...jobScope };
+  const remaining = { ...words.scope };
   delete remaining.originalCustomerTimeframe;
   await scope.tx
     .update(schema.jobs)
@@ -164,8 +216,59 @@ export async function redactJobTimeframe(
       customerTimeframe: job.timeframe ? { ...job.timeframe, label: ERASED_WORDS } : null,
     })
     .where(mine);
-  await record(scope, 'job.redacted', jobId, how);
+  await record(scope, 'job.redacted', jobId, how, true);
   return true;
+}
+
+/** The title an enquiry is given before anyone has said what the job is: nobody's words. */
+const UNTITLED = 'New enquiry';
+
+/** The job's title, written from the customer's description of the work, goes. */
+export async function redactObjectiveTitle(
+  scope: BusinessScope,
+  objectiveId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const mine = and(eq(objectives.businessId, scope.businessId), eq(objectives.id, objectiveId));
+  const [row] = await scope.tx.select({ title: objectives.title }).from(objectives).where(mine).for('update');
+  if (!row || !isWords(row.title) || row.title === UNTITLED) return false;
+  await scope.tx.update(objectives).set({ title: ERASED_WORDS }).where(mine);
+  await record(scope, 'objective.redacted', objectiveId, how, true);
+  return true;
+}
+
+/**
+ * A completion loses what is the customer's: their reason for not being happy, in their words, and
+ * the notes on getting into their home. The verdict, the sign-offs and the handyman's own record of
+ * the work (snags, extras) stay: see erasure.ts for why.
+ */
+export async function redactJobCompletion(
+  scope: BusinessScope,
+  completionId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const mine = and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.id, completionId));
+  const [row] = await scope.tx
+    .select({ reason: jobCompletions.reason, accessNotes: jobCompletions.accessNotes })
+    .from(jobCompletions)
+    .where(mine)
+    .for('update');
+  if (!row || (!isWords(row.reason) && !isWords(row.accessNotes))) return false;
+  // Replaced, not emptied: the row's checks need a reason beside `not_happy` and something reported.
+  await scope.tx
+    .update(jobCompletions)
+    .set({
+      reason: row.reason == null ? null : ERASED_WORDS,
+      accessNotes: row.accessNotes == null ? null : ERASED_WORDS,
+    })
+    .where(mine);
+  await record(scope, 'job.completion_redacted', completionId, how, true);
+  return true;
+}
+
+/** A quote version's prose goes, through the one writer of quote rows; its amounts and lines stay. */
+export function redactQuoteWords(scope: BusinessScope, versionId: string, how: Redaction): Promise<boolean> {
+  return redactQuoteVersionWords(scope, versionId, { ...how, erasedWords: ERASED_WORDS });
 }
 
 /** A message's words, subject, attachment labels and filled-in lines go; who, when and how stay. */

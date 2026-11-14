@@ -14,6 +14,23 @@
  * address unless another party is linked to that property. The event record is untouched: it never
  * held personal data.
  *
+ * Where the job's own records hold free text, the line is drawn by whose words they are and what
+ * the kept record needs:
+ *
+ *   goes   the job's title and the words of its scope (summary, and each line's title, detail,
+ *          assumptions and exclusions): the customer's description of their home and the work,
+ *          taken down before anything was sold. The lines keep their ids and categories.
+ *   goes   a quote version's explanation, open questions, messaging and the handyman's
+ *          clarification: prose about the customer's situation, which no amount depends on.
+ *   goes   a completion's reason (the customer's own words on why they were not happy) and its
+ *          access notes (how to get into their home, as the property's own access notes go).
+ *   stays  a quote's lines as they were sold (description, time, price, the customer's answer) and
+ *          every amount on the version: this is what was sold and for how much, the same record the
+ *          invoice carries, kept six years.
+ *   stays  a completion's verdict, sign-offs, snags and extras: the handyman's record of the work
+ *          done and left to do, which is what the business answers a workmanship claim from inside
+ *          the limitation period. With the name, numbers and address gone it names nobody.
+ *
  * What is refused. A party who is a handyman or a member of staff (their records carry tax and pay
  * obligations: by hand, with the adviser), and a customer with work in hand (accepted, booked, in
  * progress or awaiting sign-off), including an open payable checkout. Eligibility is rechecked
@@ -40,9 +57,12 @@ import {
   redactCaseFile,
   redactDecisionRationale,
   redactExceptionNote,
+  redactJob,
+  redactJobCompletion,
+  redactObjectiveTitle,
   redactProperty,
+  redactQuoteWords,
   redactTurn,
-  redactJobTimeframe,
   type Redaction,
 } from './redact';
 
@@ -58,11 +78,14 @@ const {
   erasureRequests,
   exceptions,
   invoices,
+  jobCompletions,
   jobs,
   maskedSessions,
+  objectives,
   parties,
   partyIdentifiers,
   properties,
+  quoteVersions,
   quotes,
   roleAssignments,
   turns,
@@ -357,11 +380,38 @@ async function completeRequest(
       .where(and(eq(conversations.businessId, businessId), inArray(conversations.partyId, partyIds))),
   );
   const jobRows = await tx
-    .select({ id: jobs.id, propertyId: jobs.propertyId })
+    .select({ id: jobs.id, propertyId: jobs.propertyId, objectiveId: jobs.objectiveId })
     .from(jobs)
     .where(and(eq(jobs.businessId, businessId), inArray(jobs.customerPartyId, partyIds)));
   const theirJobs = ids(jobRows);
-  await count('jobs', theirJobs, (id) => redactJobTimeframe(scope, id, how));
+  await count('jobs', theirJobs, (id) => redactJob(scope, id, how));
+
+  // The titles of what they asked for: the objectives they requested, and those of their jobs.
+  const asked = await tx
+    .select({ id: objectives.id })
+    .from(objectives)
+    .where(and(eq(objectives.businessId, businessId), inArray(objectives.requestedByPartyId, partyIds)));
+  await count('objectives', [...new Set([...ids(asked), ...jobRows.map((job) => job.objectiveId)])], (id) =>
+    redactObjectiveTitle(scope, id, how),
+  );
+  const completions = theirJobs.length
+    ? await tx
+        .select({ id: jobCompletions.id })
+        .from(jobCompletions)
+        .where(and(eq(jobCompletions.businessId, businessId), inArray(jobCompletions.jobId, theirJobs)))
+    : [];
+  await count('job_completions', ids(completions), (id) => redactJobCompletion(scope, id, how));
+  const versions = theirJobs.length
+    ? await tx
+        .select({ id: quoteVersions.id })
+        .from(quoteVersions)
+        .innerJoin(
+          quotes,
+          and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+        )
+        .where(and(eq(quoteVersions.businessId, businessId), inArray(quotes.jobId, theirJobs)))
+    : [];
+  await count('quote_versions', ids(versions), (id) => redactQuoteWords(scope, id, how));
   const servicePropertyIds = jobRows.flatMap((job) => (job.propertyId ? [job.propertyId] : []));
 
   const turnsOf = or(

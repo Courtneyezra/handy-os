@@ -10,6 +10,7 @@
  * content is a no-op, so a sync run twice writes nothing the second time.
  */
 import {
+  LEAD_TOOLS,
   StateConfigEntry,
   StateConfigFile,
   type Actor,
@@ -34,13 +35,17 @@ export class StateConfigRefusedError extends Error {
 
 type Row = typeof stateConfig.$inferSelect;
 
-/** The entry a row holds, in the schema's own key order so two entries compare by their JSON. */
+/**
+ * The entry a row holds, in the schema's own key order so two entries compare by their JSON. A tool
+ * the row names that is no longer a lead tool (a retired one, such as `analyse_media`) is dropped,
+ * so a row written before the tool went is still read and the next sync can replace it.
+ */
 function entryOf(row: Row): StateConfigEntry {
   return StateConfigEntry.parse({
     state: row.state,
     version: row.version,
     instructions: row.instructions,
-    tools: row.tools,
+    tools: row.tools.filter((tool) => (LEAD_TOOLS as readonly string[]).includes(tool)),
     toolBudget: row.toolBudget,
     questionBudget: row.questionBudget,
     nudges: row.nudges.map((n) => ({ afterMinutes: n.afterMinutes, workingHoursOnly: n.workingHoursOnly })),

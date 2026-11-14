@@ -1233,22 +1233,6 @@ const updateBrief: LeadToolDef<{
   },
 };
 
-const analyseMedia: LeadToolDef<{ media: string }> = {
-  name: 'analyse_media',
-  description:
-    'Describe a photo or video the customer sent on this thread, by its media id. Use it before asking about what a photo already shows.',
-  input: z.strictObject({ media: z.string() }),
-  async run(args, ctx) {
-    const media = ctx.leadCase.thread.flatMap((m) => m.media).find((m) => m.id === args.media);
-    if (!media) return refuse(`${args.media} is not a photo or video on this thread`);
-    if (media.description) return ok({ media_id: media.id, description: media.description });
-    if (!ctx.ports.analyseMedia) return refuse('no media description route is configured; flag it for Ben');
-    const described = await ctx.ports.analyseMedia(media.id);
-    if (!described) return refuse('the media could not be described; flag it for Ben');
-    return ok({ media_id: media.id, ...described });
-  },
-};
-
 const offerCall: LeadToolDef<{ when: 'now' | 'next_working_morning' }> = {
   name: 'offer_call',
   description:
@@ -1927,7 +1911,7 @@ const transition: LeadToolDef<{ to_stage: (typeof LEAD_STATES)[number] }> = {
 const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
   name: 'read_quote',
   description:
-    "Read the case's own quote: its lines and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. Only once the contact is proven, and only this case's quote.",
+    "Read the case's own quote: its lines, each with the customer's own answer on it (accepted, declined or unanswered), and link, plus paymentSentence, the only sentence you may send with total, deposit, balance or split amounts. A line price may be stated only for its matching line on this quote. Quote paymentSentence verbatim without editing it. Other deposit, balance or split wording needs a whole sentence of a cited approved entry. Only once the contact is proven, and only this case's quote.",
   input: z.strictObject({ quote_ref: z.string().nullable() }),
   precondition: 'contact_identity',
   async run(args, ctx) {
@@ -1942,15 +1926,18 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
     if (!summary) return refuse('the quote could not be read; flag it for Ben');
     if (summary.status === 'draft') return refuse('an unapproved draft cannot be read back; flag it for Ben');
     ctx.state.quoteLines = summary.lines.map(({ label, pence }) => ({ label, pence }));
+    // The version's total and deposit are for every line as it was sent. Once the customer has left
+    // a line out they are no longer what they pay, so neither figure is handed over or may be said.
+    const leftOut = summary.lines.some((l) => l.status === 'declined');
     ctx.state.quotePence = [];
     ctx.state.quotePence.push(
       ...summary.lines.map((l) => l.pence),
-      summary.totalPence,
-      ...(summary.depositPence !== null ? [summary.depositPence] : []),
+      ...(leftOut ? [] : [summary.totalPence]),
+      ...(!leftOut && summary.depositPence !== null ? [summary.depositPence] : []),
     );
     const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
     const paymentSentence =
-      summary.depositPence === null
+      leftOut || summary.depositPence === null
         ? null
         : `Your quote total is ${pounds(summary.totalPence)}, with a deposit of ${pounds(summary.depositPence)} and a balance of ${pounds(summary.totalPence - summary.depositPence)}.`;
     ctx.state.quotePaymentSentence = paymentSentence;
@@ -1970,6 +1957,14 @@ const readQuote: LeadToolDef<{ quote_ref: string | null }> = {
         ...summary,
         paymentSentence,
         note: "the day picker on their quote link has no free day showing: if they ask when, say plainly we haven't got a day showing on the link for them yet and that we're on it, and name no day, date or time frame (not even a usual lead time); Ben is told and finds them one",
+      });
+    if (leftOut)
+      return ok({
+        ...summary,
+        totalPence: null,
+        depositPence: null,
+        paymentSentence,
+        note: 'the customer left out the lines marked declined, so there is no total, deposit or balance to state here: say which lines they kept and which they left out, a line price only for its own line, and that their link shows what there is to pay',
       });
     return ok({ ...summary, paymentSentence });
   },
@@ -2138,7 +2133,6 @@ const escalate: LeadToolDef<{
 /** Every lead tool, by name. */
 export const LEAD_TOOL_DEFS: Readonly<Record<LeadTool, LeadToolDef<never>>> = {
   update_brief: updateBrief,
-  analyse_media: analyseMedia,
   offer_call: offerCall,
   business_facts: businessFacts,
   send_message: sendMessage,

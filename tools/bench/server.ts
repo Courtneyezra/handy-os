@@ -108,7 +108,14 @@ if (!SCRIPTED && DIRECT) {
   if (!process.env.OPENROUTER_API_KEY) throw new Error('no gateway key loaded');
 }
 const DESCRIBING =
-  !SCRIPTED && !!(DIRECT ? process.env.GEMINI_API_KEY : process.env.OPENROUTER_API_KEY)?.trim();
+  !SCRIPTED &&
+  !!(
+    DIRECT
+      ? process.env.HANDY_MEDIA_DIRECT_CONFIRMED?.trim() === '1'
+        ? process.env.GEMINI_API_KEY
+        : undefined
+      : process.env.OPENROUTER_API_KEY
+  )?.trim();
 log(
   `model route: ${DIRECT ? 'direct (Anthropic; Gemini if its key is loaded)' : 'gateway (OpenRouter for every model call)'}`,
 );
@@ -390,7 +397,12 @@ const deskDeps: DeskWorkerDeps = {
         createMediaDescriber({
           read: (path) => photos.get(path),
           env: DIRECT
-            ? { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: process.env.GEMINI_API_KEY }
+            ? {
+                HANDY_MODELS_DIRECT: '1',
+                GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+                // As production: unset, the direct road sends no photo or video to Google.
+                HANDY_MEDIA_DIRECT_CONFIRMED: process.env.HANDY_MEDIA_DIRECT_CONFIRMED,
+              }
             : { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY },
         }),
         guard!,

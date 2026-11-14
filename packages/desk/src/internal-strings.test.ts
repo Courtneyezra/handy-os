@@ -336,6 +336,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     media: [media],
     runId: x('Turn.runId'),
     approver: x('Turn.approver'),
+    sentAs: 'handyman',
     burst: [x('Turn.burst')],
     answers: [x('Turn.answers')],
     requestIds: [x('Turn.requestIds')],

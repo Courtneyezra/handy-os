@@ -8,7 +8,9 @@ import { GATE_TAXONOMY, outOfAreaWords } from '@handy-os/contracts';
 import { FakeModelClient } from '../models/clients';
 import type { ModelClient } from '../models/shape';
 import { SAFETY_LINES } from '@handy-os/desk';
+import { leadToolDefinitions } from '../tools/lead/index';
 import { configFor, leadCase, thread } from '../tools/lead/test-case';
+import { loadStateConfigFile } from './config';
 import { LEAD_SYSTEM, renderCase } from './prompt';
 import { runLeadTurn, type LeadTurnInput } from './loop';
 
@@ -211,7 +213,7 @@ describe('the lead turn loop', () => {
     expect(third.user).toContain('give your structured closing answer');
     expect(third.user).not.toContain('Next step:');
     expect(model.mock.calls[2]?.[0].toolChoice).toBe('none');
-    expect(client.calls[0]!.system.startsWith(LEAD_SYSTEM)).toBe(true);
+    expect(client.calls.find((call) => call.role === 'lead')!.system.startsWith(LEAD_SYSTEM)).toBe(true);
   });
 
   it.each([
@@ -591,12 +593,11 @@ describe('the lead turn loop', () => {
     ]);
   });
 
-  it('describes a photo once before the first round, and reads the brief beside the loop, not after it', async () => {
+  it('shows the model and the extraction pass the thread’s own photo description, and reads the brief beside the loop, not after it', async () => {
     const events: string[] = [];
     const pause = () => new Promise((resolve) => setTimeout(resolve, 10));
-    let described = 0;
+    let extractionRead = '';
     const steps: Step[] = [
-      { tools: [{ name: 'analyse_media', input: { media: 'm1' } }] },
       {
         tools: [
           { name: 'send_message', input: { text: 'Thanks, that helps. Is it a mixer tap?', template: null } },
@@ -611,8 +612,9 @@ describe('the lead turn loop', () => {
         await pause();
         return steps[n - 1];
       },
-      specialist: async () => {
+      specialist: async ({ user }) => {
         events.push('extraction');
+        extractionRead = user;
         await pause();
         return { error: 'not scripted' };
       },
@@ -625,25 +627,31 @@ describe('the lead turn loop', () => {
             from: 'customer',
             text: 'My tap drips, photo attached',
             at: null,
-            media: [{ id: 'm1', kind: 'image', description: null }],
+            media: [{ id: 'm1', kind: 'image', description: 'a chrome tap dripping at the spout' }],
           },
         ],
         brief: { category: 'tap_replacement', fields: {}, questions: [] },
       }),
-      ports: {
-        knowledge: () => [],
-        analyseMedia: async () => {
-          described++;
-          return { description: 'a chrome tap dripping at the spout', confidence: 'high' };
-        },
-      },
     });
     expect(result.reply?.text).toBe('Thanks, that helps. Is it a mixer tap?');
-    // One description for the case, the loop's analyse_media and the extraction pass.
-    expect(described).toBe(1);
+    expect(extractionRead).toContain('image m1: a chrome tap dripping at the spout');
+    // No round offered a media tool: the description is on the thread.
+    const offered = client.calls.filter((c) => c.role === 'lead').flatMap((c) => c.tools ?? []);
+    expect(offered.length).toBeGreaterThan(0);
+    expect(offered.map((t) => t.name)).not.toContain('analyse_media');
     // The extraction started while the loop's first round was still running.
     expect(events.indexOf('extraction')).toBeLessThan(events.indexOf('lead 2'));
-    expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'lead', 'specialist']);
+    expect(result.calls.map((c) => c.role)).toEqual(['lead', 'lead', 'specialist']);
+  });
+
+  it('offers the model no media tool in any state', () => {
+    for (const entry of loadStateConfigFile().entries) {
+      expect(entry.tools, entry.state).not.toContain('analyse_media');
+      expect(
+        leadToolDefinitions(entry.tools, null).map((tool) => tool.name),
+        entry.state,
+      ).not.toContain('analyse_media');
+    }
   });
 
   it('puts the customer’s words to the model as data inside the case', () => {
@@ -803,7 +811,7 @@ it.each([null, 'legacy_category', ...GATE_TAXONOMY.categories.map((c) => c.id)])
   async (category) => {
     const client = scripted([]);
     await turn(client, { leadCase: leadCase({ brief: { category, fields: {}, questions: [] } }) });
-    const message = client.calls[0]!.user;
+    const message = client.calls.find((call) => call.role === 'lead')!.user;
     for (const entry of GATE_TAXONOMY.categories) {
       if (category && category !== 'legacy_category' && entry.id !== category) continue;
       for (const field of entry.fields) {
@@ -888,7 +896,8 @@ describe('a safety emergency', () => {
     // The model is asked, not the safety line sent again; its silent close is told once that the
     // message is owed a reply.
     expect(after.reply).toBeNull();
-    expect(client.calls.map((call) => call.role)).toEqual(['lead', 'specialist', 'lead']);
+    // The extraction pass runs beside the loop, so only the count of each is fixed, not their order.
+    expect(client.calls.map((call) => call.role).sort()).toEqual(['lead', 'lead', 'specialist']);
   });
 
   it('is not read on a nudge, which answers no new message', async () => {

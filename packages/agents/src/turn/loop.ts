@@ -52,9 +52,9 @@
  * call the model already made on the turn, word for word, or an update_brief that records nothing is
  * refused before it runs, with what to do instead (the same bench: one update_brief four times over).
  *
- * The reply waits on as few model calls in a row as the turn allows. On a scoping turn the photos on
- * the thread are described before the first round, once for the loop and the extraction pass both,
- * so the case shows them and no round is spent asking for a description; and the extraction pass
+ * The reply waits on as few model calls in a row as the turn allows. The photos and videos on the
+ * thread are described before the turn (the desk describes each as it arrives), so the case shows
+ * each description beside its message and the agent has no media tool; and the extraction pass
  * runs beside the loop rather than after it. Only when the loop moved the case to a category the
  * pass did not read under is the thread read again, after the loop.
  *
@@ -448,28 +448,6 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     false,
     !!ctx.ports.readPresentation,
   );
-  // Each photo is described once a turn, for the loop's analyse_media and the extraction pass both.
-  const analyse = input.ports.analyseMedia;
-  if (analyse) {
-    const reads = new Map<string, ReturnType<typeof analyse>>();
-    ctx.ports = {
-      ...ctx.ports,
-      analyseMedia: (id) => {
-        if (!reads.has(id)) reads.set(id, analyse(id));
-        return reads.get(id)!;
-      },
-    };
-    if (extracting)
-      await Promise.all(
-        leadCase.thread
-          .flatMap((m) => m.media)
-          .filter((media) => !media.description)
-          .map(async (media) => {
-            const read = await ctx.ports.analyseMedia!(media.id).catch(() => null);
-            if (read) media.description = read.description;
-          }),
-      );
-  }
   // A product link in the customer's latest words is read, and searched around, before the first round.
   const products =
     input.trigger === 'inbound' && leadCase.state === 'chat_scoping'

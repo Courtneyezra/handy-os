@@ -349,7 +349,7 @@ describe('reading the thread', () => {
     expect(client.calls.map((call) => call.effort)).toEqual(['low', 'medium']);
   });
 
-  it('reads a photo the thread has not described through the media port', async () => {
+  it('reads a photo from the description the thread carries, and one with none as not described', async () => {
     let seen = '';
     const client = new FakeModelClient({
       specialist: ({ user }) => {
@@ -371,20 +371,15 @@ describe('reading the thread', () => {
           from: 'customer',
           text: 'This tap',
           at: null,
-          media: [{ id: 'media:tap', kind: 'image', description: null }],
+          media: [
+            { id: 'media:tap', kind: 'image', description: 'A single-lever mixer tap' },
+            { id: 'media:sink', kind: 'image', description: null },
+          ],
         },
       ],
     });
-    const result = await extractBrief({
-      leadCase: c,
-      client,
-      ports: {
-        knowledge: () => [],
-        analyseMedia: async () => ({ description: 'A single-lever mixer tap', confidence: 'high' }),
-      },
-      context,
-    });
-    expect(seen).toMatch(/image media:tap: A single-lever mixer tap/);
+    const result = await extractBrief({ leadCase: c, client, ports: { knowledge: () => [] }, context });
+    expect(seen).toMatch(/image media:tap: A single-lever mixer tap; image media:sink: not described/);
     expect(result.args?.fields).toEqual([
       { key: 'tap_type', value: 'mixer', confidence: BASIS_CONFIDENCE.photo, evidence_message: 1 },
     ]);

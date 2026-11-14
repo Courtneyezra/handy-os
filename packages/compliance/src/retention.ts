@@ -8,12 +8,18 @@
  * pass twice changes nothing the first one did.
  *
  *   call_recording   a `call_recording` document's file, from when it was recorded
- *   transcript       a `voice_note_transcript` document's file, the words on a call's turn,
+ *   transcript       the words on a call's turn (a `voice_note_transcript` document's file too,
+ *                    where an older call recorded one),
  *                    and the call text and amendments copied into a case file (open or closed)
  *   customer_media   a customer's `customer_photo` and `customer_video` files
  *   conversation     the words of a `conversation` turn, and the desk's record of a closed file,
  *                    from its last change
  *   transient        anything recorded as `transient`
+ *
+ * It changes turns, documents and case files and no other table. A document of a kind erasure keeps
+ * for a legal obligation (`KEPT_DOCUMENT_KINDS`: invoices, quotes, certificates, receipts, price
+ * photos) is never swept, even one recorded as `transient`; nor is a turn recorded as a job or
+ * financial record, or the handyman's own photos of the work.
  *
  * Nothing runs while the policy is switched off (`compliance.retention_enabled`), which is the
  * default. Proved by the V1 journey `retention-ages-out-recordings-and-media` and retention.test.ts.
@@ -22,7 +28,7 @@ import { appendEvent } from '@handy-os/db';
 import { systemActor, type Actor, type DocumentKind } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { and, asc, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
-import type { FileEraser } from './erasure';
+import { KEPT_DOCUMENT_KINDS, type FileEraser } from './erasure';
 import { markDocumentErased, redactCaseFile, redactTurn, type Redaction } from './redact';
 import {
   loadRetentionPolicy,
@@ -202,7 +208,15 @@ async function due(scope: BusinessScope, policy: RetentionPolicy, now: Date, lim
     tx
       .select({ id: documents.id, storageKey: documents.storageKey })
       .from(documents)
-      .where(and(eq(documents.businessId, businessId), isNull(documents.erasedAt), ...conditions))
+      .where(
+        and(
+          eq(documents.businessId, businessId),
+          isNull(documents.erasedAt),
+          // The papers of the job and the money are never swept, whatever class one was recorded under.
+          notInArray(documents.kind, [...KEPT_DOCUMENT_KINDS]),
+          ...conditions,
+        ),
+      )
       .orderBy(asc(documents.createdAt))
       .limit(limit);
   for (const [kind, kinds] of DOCUMENT_KINDS_BY_RETENTION)

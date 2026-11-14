@@ -59,6 +59,10 @@ for a factual JSON description and confidence. Provider calls time out after 30 
 inline media is limited to 14 MiB so base64 and the prompt fit the request limit. Larger imported
 videos go to human review. The [Gemini content API](https://ai.google.dev/api/generate-content)
 and [video guide](https://ai.google.dev/gemini-api/docs/video-understanding) describe the wire format.
+Through the gateway, every request carries the no-collection, zero-retention policy. The direct route
+to Google cannot say either on a request, so it sends nothing until the deploy sets
+`HANDY_MEDIA_DIRECT_CONFIRMED=1`; a process on the gateway route never falls through to it
+([deploy guide](deploy.md)).
 A successful description is persisted on the turn and as a sourced case-file fact, so Scoping
 can continue. A later inbound turn retries previously undescribed media; successful recovery
 releases that turn's review hold and resolves its review/overdue exception. Already described
