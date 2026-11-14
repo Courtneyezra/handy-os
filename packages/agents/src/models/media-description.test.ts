@@ -27,7 +27,7 @@ describe('the stored-media description route', () => {
     );
     await createMediaDescriber({
       read: async () => stored,
-      env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'test-secret' },
+      env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'test-secret', HANDY_MEDIA_DIRECT_CONFIRMED: '1' },
       fetch: http,
     })(call);
     const instruction = JSON.stringify(JSON.parse(String(http.mock.calls[0]![1]?.body)));

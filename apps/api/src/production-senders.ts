@@ -1,4 +1,4 @@
-import { registerSenderIdentity, senderIdentityFor } from '@handy-os/comms';
+import { originOf, registerSenderIdentity, senderIdentityFor, setPublicOrigin } from '@handy-os/comms';
 import { systemActor, type ProductionConfig, type SenderChannel } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 
@@ -30,5 +30,21 @@ export async function ensureProductionSenders(
         by: systemActor('bootstrap'),
       });
     }
+  });
+}
+
+/**
+ * Give the business its app origin (`app.public_origin`) when nobody has set one: the host's own web
+ * address. A handyman's notice builds its link on the setting alone, so without it his offer would
+ * carry a bare path and no closed-window template. An origin a person set is never replaced.
+ */
+export async function ensurePublicOrigin(
+  db: Database,
+  config: Pick<ProductionConfig, 'businessId' | 'webBaseUrl'>,
+): Promise<'set' | 'already_set'> {
+  return withBusiness(db, { businessId: config.businessId }, async (scope) => {
+    if (await originOf(scope)) return 'already_set';
+    await setPublicOrigin(scope, new URL(config.webBaseUrl).origin, systemActor('bootstrap'));
+    return 'set';
   });
 }

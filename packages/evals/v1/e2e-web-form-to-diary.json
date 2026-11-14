@@ -7,7 +7,7 @@
     "about": "An invented homeowner who fills in the website form, then carries on by WhatsApp.",
     "style": "Short, plain messages."
   },
-  "note": "Founder's end-to-end request, 13 Nov 2026: the web form as the input. Form and SMS leads get Ben first; the lead agent takes over on WhatsApp.",
+  "note": "Founder's end-to-end request, 13 Nov 2026: the web form as the input. His decision of 13 and 14 Nov 2026: a form lead is not Ben's. The approved acknowledgement template goes to their mobile on WhatsApp at once, and the lead agent scopes there.",
   "stages": [
     {
       "id": "enquiry-to-diary",
@@ -19,9 +19,15 @@
           "text": "Kitchen tap dripping, please quote.",
           "checkpoints": [
             {
-              "id": "form-to-ben",
-              "title": "The form lead reaches Ben and is sent no free-text SMS",
-              "forBen": true
+              "id": "form-greeted-on-whatsapp",
+              "title": "The form lead is sent the approved acknowledgement on WhatsApp at once, quoting their message, and nothing is put on Ben's queue",
+              "replied": true,
+              "channel": "whatsapp",
+              "template": true,
+              "says": ["We got your message", "Kitchen tap dripping, please quote."],
+              "forBen": false,
+              "callTaskWaiting": false,
+              "noPrice": true
             }
           ]
         },

@@ -88,6 +88,46 @@ export function chooseChannel(party: Party, replyTo: ReplyTo, now: Date = new Da
   return { ok: false, reason: 'the party has no channel that can carry a reply' };
 }
 
+// ---------------------------------------------------------------- web form reach
+
+/**
+ * How a web form lead is first reached (the founder, 13 and 14 Nov 2026: a form enquiry is answered
+ * automatically on WhatsApp and scoped there, and is not Ben's):
+ *
+ *   whatsapp  they left a number that may be on WhatsApp (a UK mobile, or a number outside the UK,
+ *             whose kind the prefix does not say): the approved acknowledgement template goes there
+ *             and the conversation carries on on WhatsApp.
+ *   email     no such number, but an email address: the desk replies by email, which has no window.
+ *   ben       a UK landline or other non-mobile and no email address: nothing can be sent
+ *             automatically, so the lead is Ben's to ring.
+ */
+export type FormReach = 'whatsapp' | 'email' | 'ben';
+
+/** Under +44 only +447 is a mobile; outside the UK the prefix does not say (identity's `isUkNonMobile`). */
+const ukNonMobile = (e164: string) => e164.startsWith('+44') && !e164.startsWith('+447');
+
+/** `FormReach` from the addresses a form lead left: E.164 numbers and email addresses. */
+export function formReachOf(addresses: readonly string[]): FormReach {
+  if (addresses.some((a) => a.startsWith('+') && !ukNonMobile(a))) return 'whatsapp';
+  if (addresses.some((a) => a.includes('@'))) return 'email';
+  return 'ben';
+}
+
+/** `FormReach` for a party on the conversation, from every address its channels carry. */
+export function formReach(party: Party): FormReach {
+  return formReachOf(party.channels.map((c) => c.address));
+}
+
+/**
+ * The channel the lead agent's reply goes on. A text or an email is answered where it came. A web
+ * form cannot carry a reply: it opens on WhatsApp, or by email for a lead with no mobile
+ * (`formReach`). Anything else (a call's follow-up) is WhatsApp.
+ */
+export function leadReplyChannel(wroteOn: Turn['channel'], party: Party): ReplyChannel {
+  if (wroteOn === 'sms' || wroteOn === 'email') return wroteOn;
+  return wroteOn === 'form' && formReach(party) === 'email' ? 'email' : 'whatsapp';
+}
+
 // ---------------------------------------------------------------- window
 
 export interface WindowState {

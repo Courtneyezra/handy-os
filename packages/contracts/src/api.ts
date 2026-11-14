@@ -2947,8 +2947,16 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: z.object({
       resolution: z.enum([...EXCEPTION_RESOLUTIONS, 'confirm_opt_out', 'decline_opt_out']),
-      /** How it was settled. Required to close held and complaint cards. */
+      /**
+       * How it was settled. Required to close held and complaint cards; approving a reply the
+       * autonomy ladder held needs none.
+       */
       note: z.string().trim().min(1).max(500).optional(),
+      /**
+       * Approving a reply the autonomy ladder held, with the approver's changes: these words go
+       * instead of the agent's. Refused on any other card, and on a held template.
+       */
+      editedBody: z.string().trim().min(1).max(1500).optional(),
       /** What to refund when a complaint is closed as a refund. */
       amountPence: z.number().int().positive().optional(),
       /**

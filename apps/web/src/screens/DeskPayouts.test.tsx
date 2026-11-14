@@ -91,7 +91,7 @@ it('lists ready and blocked payments with the handyman, amounts and a route to r
   expect(blocked).toHaveTextContent('Customer balance unpaid');
   expect(blocked).toHaveTextContent('Completion photos missing');
   expect(
-    within(screen.getByRole('navigation', { name: 'Desk' })).getByRole('link', { name: 'Owed money' }),
+    within(screen.getByRole('navigation', { name: 'Desk' })).getByRole('link', { name: 'Money' }),
   ).toHaveAttribute('aria-current', 'page');
 });
 

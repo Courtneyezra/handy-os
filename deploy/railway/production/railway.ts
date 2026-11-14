@@ -130,7 +130,9 @@ export default defineRailway((ctx) => {
     },
   });
 
-  // The only public service. It is given no provider secret.
+  // The only public service. It is given no provider secret. Its public address (SITE_ADDRESS) is
+  // not declared here: Railway refuses a custom domain in a config file. It is added to this service
+  // in the dashboard once the service exists (docs/deploy.md, "The address").
   const web = service('web', {
     build: RUN.web.build,
     deploy: {
@@ -139,7 +141,6 @@ export default defineRailway((ctx) => {
       overlapSeconds: 0,
       drainingSeconds: 30,
     },
-    domains: [{ domain: SITE_ADDRESS, port: PORTS.web }],
     env: {
       PORT: String(PORTS.web),
       API_INTERNAL_URL: privateUrl('api', PORTS.api),

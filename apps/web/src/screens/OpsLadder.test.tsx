@@ -69,13 +69,49 @@ it('shows each action per segment with its rates, and lets the founder promote',
   expect(plumbing).toHaveTextContent('Promotion: unedited 95% over the last 100 reviewed');
   const never = screen.getByRole('listitem', { name: 'price.set' });
   expect(within(never).queryByRole('button')).toBeNull();
-  expect(
-    within(screen.getByRole('listitem', { name: 'transition.not_serviceable' })).queryByRole('button'),
-  ).toBeNull();
   await userEvent.click(within(plumbing).getByRole('button', { name: 'Promote' }));
   expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
     action: 'transition.not_serviceable',
     segment: 'plumbing_minor',
+    direction: 'promote',
+  });
+});
+
+it('lets the founder hold an action for approval business-wide, and lift it again', async () => {
+  const held: LadderView = {
+    rungs: [
+      rung({ action: 'send_message', level: 'auto', launchLevel: 'auto' }),
+      rung({
+        action: 'nudge',
+        level: 'approve',
+        launchLevel: 'auto',
+        canPromote: true,
+        promotion: { holds: true, reason: 'Held business-wide; the founder can lift it back a rung' },
+      }),
+    ],
+  };
+  const { calls } = renderApp({
+    at: '/desk/ladder',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsLadder', held),
+      ...answer('opsLadderChange', { action: 'send_message', segment: null, from: 'auto', to: 'approve' }),
+    },
+  });
+  const send = await screen.findByRole('listitem', { name: 'send_message' });
+  expect(within(send).getByRole('button', { name: 'Lift for every segment' })).toBeDisabled();
+  await userEvent.click(within(send).getByRole('button', { name: 'Hold every one for approval' }));
+  expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+    action: 'send_message',
+    segment: null,
+    direction: 'demote',
+  });
+  const nudge = screen.getByRole('listitem', { name: 'nudge' });
+  expect(within(nudge).getByRole('button', { name: 'Stop for every segment' })).toBeEnabled();
+  await userEvent.click(within(nudge).getByRole('button', { name: 'Lift for every segment' }));
+  expect(calls.filter((call) => call.method === 'POST').at(-1)?.body).toEqual({
+    action: 'nudge',
+    segment: null,
     direction: 'promote',
   });
 });

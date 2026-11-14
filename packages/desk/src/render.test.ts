@@ -15,6 +15,9 @@ import {
   GAP_MAX_MS,
   GAP_MIN_MS,
   chooseChannel,
+  formReach,
+  formReachOf,
+  leadReplyChannel,
   countedBubbles,
   firstNameOf,
   render,
@@ -47,6 +50,40 @@ function fixture(): { file: CaseFile; party: Party } {
   if (!r.ok) throw new Error(r.reason);
   return { file: r.value, party: r.value.parties[0]! };
 }
+
+describe('formReach: how a web form lead is first reached', () => {
+  it('reaches a UK mobile, or a number outside the UK, on WhatsApp, whatever else they left', () => {
+    expect(formReachOf(['+447700900942'])).toBe('whatsapp');
+    expect(formReachOf(['sam@example.invalid', '+447700900942'])).toBe('whatsapp');
+    // A number outside the UK, from the North American range reserved for fiction (555-0100 to 555-0199).
+    expect(formReachOf(['+12025550142'])).toBe('whatsapp');
+  });
+
+  it('falls back to email for a lead with no mobile, and to Ben for a landline with no email', () => {
+    expect(formReachOf(['sam@example.invalid'])).toBe('email');
+    expect(formReachOf(['+441632960123', 'sam@example.invalid'])).toBe('email');
+    expect(formReachOf(['+441632960123'])).toBe('ben');
+    expect(formReachOf([])).toBe('ben');
+  });
+
+  it("replies to a form by email only where that is the lead's reach; a text or an email is answered where it came", () => {
+    const { party } = fixture();
+    const landlineAndEmail: Party = {
+      ...party,
+      channels: [
+        { kind: 'form', address: '+441632960123', lastInboundAt: null },
+        { kind: 'email', address: 'sam@example.invalid', lastInboundAt: null },
+      ],
+    };
+    expect(formReach(party)).toBe('whatsapp');
+    expect(leadReplyChannel('form', party)).toBe('whatsapp');
+    expect(formReach(landlineAndEmail)).toBe('email');
+    expect(leadReplyChannel('form', landlineAndEmail)).toBe('email');
+    expect(leadReplyChannel('call', landlineAndEmail)).toBe('whatsapp');
+    expect(leadReplyChannel('sms', landlineAndEmail)).toBe('sms');
+    expect(leadReplyChannel('email', party)).toBe('email');
+  });
+});
 
 describe('chooseChannel', () => {
   it('replies on the channel the party wrote on; a form or a call falls to WhatsApp, then SMS, then email', () => {

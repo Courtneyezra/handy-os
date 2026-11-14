@@ -39,6 +39,7 @@ import {
   quoterReopensSpent,
   reopenCaseGate,
   BUBBLE_CEILING,
+  leadReplyChannel,
   render,
   sentencesOf,
   stressMatch,
@@ -880,11 +881,19 @@ async function leadTurn(
       hooks.hold('send_refused', `the lead reply was refused: ${refused.refused}`);
       held = true;
     }
+    // A form lead with no mobile and no email address cannot be answered by the desk at all: the
+    // enquiry is Ben's, said so on his card, whether or not the agent tried to reply.
+    if (!held && trigger === 'inbound' && turn.kind === 'form' && leadCase.formReach === 'ben') {
+      hooks.hold(
+        'send_refused',
+        'the web form lead left no mobile number and no email address, so no acknowledgement could be sent: ring them',
+      );
+      held = true;
+    }
     return { result, sent: null, held, note: `lead agent (${result.exit}): ${result.rationale}` };
   }
 
-  const channel: ReplyChannel =
-    turn.channel === 'sms' || turn.channel === 'email' ? turn.channel : 'whatsapp';
+  const channel: ReplyChannel = leadReplyChannel(turn.channel, party);
   const window = windowOf(party, channel, hooks.now);
   const template =
     !undrafted && result.reply.template

@@ -10,6 +10,12 @@ import { answer, refusal, renderApp } from './test/harness';
 
 const CUSTOMER = '00000000-0000-4000-8000-000000000800';
 const mainNav = () => screen.getByRole('navigation', { name: 'Main' });
+const deskNav = () => screen.getByRole('navigation', { name: 'Desk' });
+const deskLabels = () =>
+  within(deskNav())
+    .getAllByRole('link')
+    .slice(0, 5)
+    .map((link) => link.textContent);
 const navLabels = () =>
   within(mainNav())
     .getAllByRole('link')
@@ -97,14 +103,11 @@ describe('Ben', () => {
     const { path } = renderApp({ answers });
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
     expect(path()).toBe('/desk');
-    expect(navLabels()).toEqual(['Desk', 'Owed money', 'Erasure', 'All jobs', 'Scoreboard']);
-    expect(within(mainNav()).getByRole('link', { name: 'Desk' })).toHaveAttribute('aria-current', 'page');
-    const bar = screen.getByRole('navigation', { name: 'Main, on a phone' });
-    expect(
-      within(bar)
-        .getAllByRole('link')
-        .map((link) => link.textContent),
-    ).toEqual(['Desk', 'Owed money', 'Erasure', 'All jobs', 'Scoreboard']);
+    // One navigation, five sections: no second row of the same links under it.
+    expect(deskLabels()).toEqual(['Today', 'Jobs', 'Team', 'Money', 'Settings']);
+    expect(within(deskNav()).getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Main, on a phone' })).not.toBeInTheDocument();
   });
 
   it('opens the list of every job, which says who holds each and offers manual quoting', async () => {
@@ -126,7 +129,7 @@ describe('Ben', () => {
     });
     const { path } = renderApp({ answers: { ...answers, ...jobs } });
     await userEvent.click(
-      within(await screen.findByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'All jobs' }),
+      within(await screen.findByRole('navigation', { name: 'Desk' })).getByRole('link', { name: 'Jobs' }),
     );
     expect(await screen.findByRole('heading', { name: 'All jobs' })).toBeInTheDocument();
     expect(path()).toBe('/desk/jobs');
@@ -175,7 +178,8 @@ describe('office staff', () => {
   it('keeps the desk and the settings, and is not offered the founder’s week', async () => {
     renderApp({ answers: { ...answer('me', meAs('admin', 'Test Admin')), ...EMPTY_QUEUE } });
     await screen.findByRole('heading', { name: 'Today' });
-    expect(navLabels()).toEqual(['Desk', 'Owed money', 'Erasure', 'All jobs', 'Settings', 'Scoreboard']);
+    expect(deskLabels()).toEqual(['Today', 'Jobs', 'Team', 'Money', 'Settings']);
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'The week' })).not.toBeInTheDocument();
   });
 });

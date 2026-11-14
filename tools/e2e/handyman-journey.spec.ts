@@ -182,12 +182,16 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await shot(her, info, 'journey-12-balance-paid');
 
   // His record of it: the job is done and his pay for it is on its way.
+  // Work is in tabs now: work awaiting sign-off is under Waiting, finished work under Booked.
   await tab('Work').tap();
-  await expect(
-    page
-      .getByRole('region', { name: /Done · being paid|Finished work/ })
-      .getByRole('link', { name: /Rehang the back door/ }),
-  ).toBeVisible({ timeout: 45_000 });
+  const finished = page
+    .getByRole('region', { name: /Done · being paid|Finished work/ })
+    .getByRole('link', { name: /Rehang the back door/ });
+  await expect(async () => {
+    await page.getByRole('tab', { name: /^Waiting/ }).tap();
+    if (!(await finished.isVisible())) await page.getByRole('tab', { name: /^Booked/ }).tap();
+    await expect(finished).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 45_000 });
   await shot(page, info, 'journey-13-work-done');
   await her.context().close();
 });

@@ -127,7 +127,11 @@ export function AppShell({
   const [location] = useLocation();
   const [account, setAccount] = useState(false);
   const items = navFor(me.capabilities);
-  const hasBar = items.length > 1;
+  // The desk's own navigation (DeskTabs) is Ben's only one. Founder screens are not the desk's, so
+  // the main bar stays there for whoever has no other way back.
+  const deskOnly = routeOpenTo('deskHome', me.capabilities) && !routeOpenTo('founderView', me.capabilities);
+  const mainBar = !(deskOnly && !location.startsWith('/founder'));
+  const hasBar = mainBar && items.length > 1;
   const wide =
     location.startsWith('/desk') || location.startsWith('/gallery') || location.startsWith('/founder');
 
@@ -187,9 +191,11 @@ export function AppShell({
           </Button>
         }
       />
-      <nav aria-label="Main" className="hs-tabbar hs-nav-wide">
-        <NavLinks items={items} location={location} />
-      </nav>
+      {mainBar && (
+        <nav aria-label="Main" className="hs-tabbar hs-nav-wide">
+          <NavLinks items={items} location={location} />
+        </nav>
+      )}
       <Body>{children}</Body>
       {hasBar && (
         <nav aria-label="Main, on a phone" className="hs-tabbar hs-nav-phone">

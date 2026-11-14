@@ -65,7 +65,7 @@ export const FAKE_UNPLAYABLE: Record<string, string> = {
   '102-greeting-only':
     'product: ruling 281\'s one follow-up 2 hours after our reply to a bare hello is not built (nothing sends "Hi, just checking in"), so the branch\'s turn 3 fails says_any "checking in" and asks_question',
   '115-web-form-lead':
-    'product: nothing sends the approved web_enquiry_ack_context template on a web form lead (it is only defined in approved-templates.ts), so turn 1 gets no send: template_sent and call_offered fail',
+    "product: a web form lead the desk reaches itself raises no call task (the founder, 13 and 14 Nov 2026: a form enquiry is not Ben's), so the scenario's turn 1 call_task_raised is out of date; the acknowledgement template itself is now staged by the lead turn (acknowledgeByCode, packages/agents/src/turn/loop.ts), and the scenario has not been replayed on the scripted desk since",
   '129-call-request-in-hours':
     'product: a call asked for with no offer standing is never rung (ringNow runs only on an answer to a standing offer, packages/agents/src/desk.ts), so turn 1 call_placed fails; harness: its call-ended and missed-bridge events are not playable',
   '133-missed-call': 'harness: a missed inbound call is not playable',

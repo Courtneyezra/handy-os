@@ -76,10 +76,7 @@ describe('Ben’s home', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
     expect(screen.getByText('All clear')).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Needs you' })).toBeNull();
-    expect(screen.getAllByRole('link', { name: 'Team' }).map((link) => link.getAttribute('href'))).toEqual([
-      '/desk/team',
-      '/desk/team',
-    ]);
+    expect(screen.getByRole('link', { name: 'Team' })).toHaveAttribute('href', '/desk/team');
     expect(screen.getByRole('link', { name: 'Activity' })).toHaveAttribute('href', '/desk/activity');
   });
 
@@ -137,10 +134,11 @@ describe('Ben’s home', () => {
     const list = screen.getByRole('list', { name: 'Jobs in Quote' });
     const rows = within(list).getAllByRole('listitem');
     expect(rows).toHaveLength(5);
-    expect(within(rows[0]!).getByRole('link', { name: 'Flow job 1' })).toHaveAttribute(
+    expect(within(rows[0]!).getByRole('link', { name: 'Flow job 1 Stuck' })).toHaveAttribute(
       'href',
       `/jobs/${uuid(601)}`,
     );
+    expect(rows[0]).toHaveTextContent('Stuck');
     expect(rows[0]).toHaveTextContent('NG4 · Nobody · Your turn');
     expect(rows[0]).toHaveAttribute('data-stuck', 'true');
     expect(rows[1]).toHaveTextContent('Test Handyman 1 · Customer’s turn');
@@ -440,6 +438,42 @@ describe('Ben’s home', () => {
     });
   });
 
+  it('lists a stage’s stuck jobs first and marks them, even when the read puts them later', async () => {
+    open({
+      flow: flowOf({
+        sent: {
+          jobs: [flowJob(1, { turn: 'customer' }), flowJob(2, { stuck: true, holder: null, turn: 'you' })],
+        },
+      }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: /in Sent/ }));
+    const rows = within(screen.getByRole('list', { name: 'Jobs in Sent' })).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('Flow job 2');
+    expect(rows[0]).toHaveTextContent('Stuck');
+    expect(rows[0]).toHaveAttribute('data-stuck', 'true');
+    expect(rows[1]).toHaveTextContent('Flow job 1');
+    expect(rows[1]).not.toHaveTextContent('Stuck');
+    expect(rows[1]).toHaveAttribute('data-stuck', 'false');
+  });
+
+  it('reaches Needs me from the count on the home', async () => {
+    open({
+      judgement: [
+        {
+          exceptionId: 'complaint:complaint-1',
+          kind: 'complaint',
+          reason: 'complaint',
+          jobId: uuid(904),
+          title: 'Repaint the hall',
+          district: null,
+          since: minutesAgo(30),
+          assignee: 'desk',
+        },
+      ],
+    });
+    expect(await screen.findByRole('link', { name: '1 need you' })).toHaveAttribute('href', '/desk/needs');
+  });
+
   it('renders just the team board at /desk/team', async () => {
     const { calls } = open({ team: [handyman(1)] }, '/desk/team');
     expect(await screen.findByRole('heading', { level: 1, name: 'Team' })).toBeVisible();
@@ -456,8 +490,8 @@ describe('Ben’s home', () => {
         .getAllByRole('link')
         .slice(0, 3)
         .map((link) => link.textContent),
-    ).toEqual(['Home', 'Needs me', 'Team']);
-    expect(within(desk).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+    ).toEqual(['Today', 'Jobs', 'Team']);
+    expect(within(desk).getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
   });
   it('renders what the desk did on its own at /desk/activity, five at a time', async () => {
     const kinds = ['scoped', 'quote_drafted', 'quote_sent', 'offered', 'booked', 'chased'] as const;

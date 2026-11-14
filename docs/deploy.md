@@ -25,7 +25,7 @@ railway config apply --file deploy/railway/production/railway.ts     # prints th
 - An optional variable this guide mentions (`STRIPE_PUBLISHABLE_KEY`, `ANTHROPIC_API_KEY`, `HANDY_POSTCODE_LOCATIONS`, `APIFY_TOKEN`, the telemetry settings and the rest) is created as a shared variable and named in `OPTIONAL_SHARED` in `railway.ts` in the same change, then applied.
 - It refuses any environment not named `production`, so it cannot be applied to staging by mistake.
 - It declares no source repository. Applying it creates four configured services and deploys nothing; each service first deploys when a person connects the repository to it, API first.
-- **It has not yet been planned against Railway.** No production project existed when it was written. It is type-checked against Railway's SDK (pinned in `package.json`; Railway marks the SDK's Infrastructure as Code as beta) and `tools/railway-production.test.ts` checks what it declares against the boot contract. The first `railway config plan` is its first real check: read that plan line by line against `railway.ts` before applying it.
+- **It was first planned against Railway on 14 Nov 2026** (CLI 5.74.0), which found the custom domain it then declared; with that removed the plan was four services to add, nothing to change or remove. Before that no production project existed. It is type-checked against Railway's SDK (pinned in `package.json`; Railway marks the SDK's Infrastructure as Code as beta) and `tools/railway-production.test.ts` checks what it declares against the boot contract. The first `railway config plan` is its first real check: read that plan line by line against `railway.ts` before applying it.
 
 Railway's older per-service config files (`railway.json`) are deprecated: a new service cannot use one, and Railway stops reading existing ones on 1 December 2026 ([Railway's notice](https://docs.railway.com/infrastructure-as-code#migrating-from-config-as-code)). That is why production is not described that way, and why staging has moved to a file of its own, [`deploy/railway/staging/railway.ts`](../deploy/railway/staging/railway.ts) ([staging.md](staging.md#railway-config-plan-and-apply)). The two share only how a service is built, started and checked ([`deploy/railway/services.ts`](../deploy/railway/services.ts)); no variable, address, region or stop time of one is in the other.
 
@@ -36,6 +36,8 @@ The API listens on its `PORT`, and so does the worker: Railway probes a service'
 ## The address
 
 `SITE_ADDRESS` is `my.handyservices.app`. Quote links, the handyman app, the desk and every webhook live under it. **It is permanent:** it is in every quote link a customer has been sent, so changing it later breaks those links. `www.handyservices.app` stays with the old app and is not touched: the quote links the old app has already sent must keep working after cutover.
+
+`railway.ts` does not declare the address: Railway refuses a custom domain in a config file (the first `railway config plan`, 14 Nov 2026). Add `my.handyservices.app` to the `web` service in Railway's dashboard, on port 8080, once `railway config apply` has created the service.
 
 The domain's DNS is at Cloudflare. When the custom domain is added to the `web` service, Railway shows two records, and both are required:
 
@@ -279,9 +281,11 @@ node /app/dist/operator.js <command> --business "$HANDY_BUSINESS_ID" [options]
 
 ### First staff
 
-The founder and Ben each sign up in the production Clerk application first; copy each user id
-(`user_...`) from the Clerk dashboard. A Clerk user who has signed up is nobody to the API until this
-links them.
+Create the founder's and Ben's users in the production Clerk dashboard first (the app's sign-in
+offers no sign-up without an invitation), and on each set **Public metadata** to
+`{ "handy_os": { "businessId": "<HANDY_BUSINESS_ID>" } }`: the browser reads the business from it, and
+without it every request fails before it is sent. Copy each user id (`user_...`). A Clerk user is
+nobody to the API until this links them.
 
 ```bash
 node /app/dist/operator.js staff-add --business "$HANDY_BUSINESS_ID" \

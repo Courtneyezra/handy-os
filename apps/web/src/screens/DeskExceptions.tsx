@@ -859,6 +859,8 @@ interface Action {
     | Record<string, never>;
   /** What Ben must give before it can be sent: how he settled it, or who takes the job. */
   needs?: 'note' | 'handyman';
+  /** Approves a reply held for him: it carries his changes to the words, and a note only if he gave one. */
+  sendsReply?: true;
 }
 
 const takeIt = (): Action[] => [{ label: 'Take it', key: 'reassignException', body: { to: 'desk' } }];
@@ -932,7 +934,12 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
     ];
   if (item.kind === 'held' && item.recovery?.sendProposed)
     return [
-      { label: 'Approve and send', key: 'resolveException', body: { resolution: 'approved' }, needs: 'note' },
+      {
+        label: 'Approve and send',
+        key: 'resolveException',
+        body: { resolution: 'approved' },
+        sendsReply: true,
+      },
       { label: 'Decline', key: 'resolveException', body: { resolution: 'declined' }, needs: 'note' },
     ];
   if (item.kind === 'held') return [{ ...done(item), needs: 'note' }];
@@ -998,6 +1005,8 @@ export function ExceptionCard({
   const [nobodyNew, setNobodyNew] = useState(false);
   const [note, setNote] = useState('');
   const [handyman, setHandyman] = useState('');
+  const drafted = item.kind === 'held' ? (item.recovery?.outgoingMessage ?? '') : '';
+  const [reply, setReply] = useState(drafted);
   const [refundPounds, setRefundPounds] = useState('');
   const [refundReason, setRefundReason] = useState<RefundReason | ''>('');
   const pendingPence = item.kind === 'complaint' ? item.pendingPence : undefined;
@@ -1009,11 +1018,17 @@ export function ExceptionCard({
   const withReason = (body: Record<string, unknown>) =>
     refundReason && body.resolution === 'refunded' ? { ...body, refundReason } : body;
   const bodyOf = (next: Action) =>
-    next.needs === 'note'
-      ? withReason({ ...next.body, note: given.note })
-      : next.needs === 'handyman'
-        ? { contractorPartyId: given.handyman }
-        : withReason(next.body);
+    next.sendsReply
+      ? {
+          ...next.body,
+          ...(given.note ? { note: given.note } : {}),
+          ...(reply.trim() && reply.trim() !== drafted.trim() ? { editedBody: reply.trim() } : {}),
+        }
+      : next.needs === 'note'
+        ? withReason({ ...next.body, note: given.note })
+        : next.needs === 'handyman'
+          ? { contractorPartyId: given.handyman }
+          : withReason(next.body);
   const offersRefund =
     canRefundComplaint ||
     actions.some((next) => 'resolution' in next.body && next.body.resolution === 'refunded');
@@ -1070,11 +1085,25 @@ export function ExceptionCard({
               <li key={option}>{option}</li>
             ))}
           </ul>
+          {actions.some((next) => next.sendsReply) && (
+            <label className="hs-stack">
+              Reply to send (change the words if you want to)
+              <textarea
+                value={reply}
+                maxLength={1500}
+                rows={4}
+                onChange={(event) => setReply(event.target.value)}
+                className="hs-field"
+              />
+            </label>
+          )}
           {(actions.some((next) => next.needs === 'note') || canRefundComplaint) && (
             <label className="hs-stack">
               {item.kind === 'complaint'
                 ? 'What you did to put it right (include any refund or return visit)'
-                : 'How you settled it'}
+                : actions.some((next) => next.sendsReply)
+                  ? 'A note (needed only to decline)'
+                  : 'How you settled it'}
               <textarea
                 value={note}
                 maxLength={500}
@@ -1142,7 +1171,11 @@ export function ExceptionCard({
                       : 'ghost'
                   }
                   block={false}
-                  disabled={action.isPending || (next.needs !== undefined && !given[next.needs])}
+                  disabled={
+                    action.isPending ||
+                    (next.needs !== undefined && !given[next.needs]) ||
+                    (next.sendsReply === true && !reply.trim())
+                  }
                   onClick={() => {
                     setFailed(false);
                     setNobodyNew(false);

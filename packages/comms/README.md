@@ -14,6 +14,13 @@ of the claim and recovery transactions, using `approved_send:<itemId>` for retry
 Only a successful recovery resolution reports success. Refused or failed sends release the claim;
 pending or unknown sends retain it for retry. An unsent proposal stays open.
 
+The approver may change the words (`editedBody`): his wording goes instead of the agent's, under the
+same key, and is what the conversation records. A held template is approved copy, so an edit of one
+is refused and its claim released. Approving needs no note; the API records "Approved as written" or
+"Approved with changes". Proved by
+[`send-approval.test.ts`](../../apps/api/src/send-approval.test.ts) and the journey
+[`soft-launch-approval.test.ts`](../../apps/worker/src/soft-launch-approval.test.ts).
+
 A proposed nudge still checks `unansweredSince` at delivery, including after human approval: a
 customer reply since its source turn prevents sending and leaves the card open. Proved by
 [`proposed-send.test.ts`](src/proposed-send.test.ts). Follow-up scheduling belongs to the

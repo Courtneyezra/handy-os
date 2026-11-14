@@ -126,7 +126,8 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   expect(messageBox.width).toBeGreaterThanOrEqual(44);
   expect(messageBox.height).toBeGreaterThanOrEqual(44);
   await message.tap();
-  await expect(page.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible();
+  // The chat is headed by the customer's name, with the quick replies under it.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Need access', exact: true }).tap();
   await expect(page.getByText('Sent. She sees it from the Handy number.')).toBeVisible();
   await shot(page, info, 'handyman-conversation');
@@ -633,6 +634,13 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await expect(page.getByRole('region', { name: 'Jobs by stage' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Team', exact: true })).toBeVisible();
   await shot(page, info, 'ben-home');
+  // A tap on a stage opens its jobs under the bar, and a second tap closes them.
+  const stage = page.getByRole('button', { name: /^\d+ in Quote/ });
+  await stage.tap();
+  await expect(
+    page.getByRole('list', { name: 'Jobs in Quote' }).or(page.getByText('Nothing in Quote.')),
+  ).toBeVisible();
+  await shot(page, info, 'ben-home-stage');
   await person(page, 'owner');
   await page.goto('/founder');
   await expect(page.getByRole('heading', { name: 'Your week' })).toBeVisible();

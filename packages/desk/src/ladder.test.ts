@@ -451,6 +451,46 @@ it('does not inherit a stored global auto setting and still permits global demot
   });
 });
 
+it('lifts a business-wide hold back to the launch level without the threshold, and no further', async () => {
+  const action = 'offer_call';
+  await inFirst(async (scope) => {
+    expect((await readLadder(scope)).find((r) => r.action === action && r.segment === null)).toMatchObject({
+      level: 'auto',
+      canPromote: false,
+      canDemote: true,
+    });
+    await demoteAction(scope, { action, segment: null, by: founder() });
+    await demoteAction(scope, { action, segment: null, by: founder() });
+    expect((await readLadder(scope)).find((r) => r.action === action && r.segment === null)).toMatchObject({
+      level: 'never',
+      canPromote: true,
+    });
+    expect(await promoteAction(scope, { action, segment: null, by: founder() })).toEqual({
+      from: 'never',
+      to: 'approve',
+    });
+    expect(await autonomyLevel(scope, action, 'fencing')).toBe('approve');
+    expect(await promoteAction(scope, { action, segment: null, by: founder() })).toEqual({
+      from: 'approve',
+      to: 'auto',
+    });
+    expect(await autonomyLevel(scope, action, null)).toBe('auto');
+    expect(await autonomyLevel(scope, action, 'fencing')).toBe('auto');
+  });
+  // At its launch level there is nothing to lift: above it, promotion is per segment over the log.
+  await expect(
+    inFirst((scope) => promoteAction(scope, { action, segment: null, by: founder() })),
+  ).rejects.toMatchObject({ code: 'not_a_segment' });
+  await expect(
+    inFirst((scope) =>
+      promoteAction(scope, { action: 'transition.not_serviceable', segment: null, by: founder() }),
+    ),
+  ).rejects.toMatchObject({ code: 'not_a_segment' });
+  await expect(
+    inFirst((scope) => promoteAction(scope, { action: 'price.set', segment: null, by: founder() })),
+  ).rejects.toMatchObject({ code: 'never_agentic' });
+});
+
 it('caps a promoted segment immediately on global demotion', async () => {
   await inFirst((scope) =>
     decide(scope, {
