@@ -17,6 +17,12 @@ decision 15 chose VROOM, and decision 19 makes it a private service.
   days fall back to the estimate (`packages/orchestration/src/suggest-slots.ts`).
 - **A person deploys it.** Agents write this config and never deploy it.
 
+## The wrapper's lockfile
+
+The vroom-express tag ships no lockfile, so `vroom-express.package-lock.json` pins what `npm ci`
+installs in the image. When `VROOM_EXPRESS_RELEASE` changes, regenerate it in a clone of the new tag
+with `npm install --package-lock-only --ignore-scripts` and copy it here.
+
 ## Recorded answers for the tests
 
 The tests never call the sidecar. They answer from real vroom-express answers recorded for their
