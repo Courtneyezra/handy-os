@@ -1,4 +1,9 @@
-/** Local, operator-supplied postcode centroids. No customer address is sent to a geocoder. */
+/**
+ * Local postcode placement. No customer address is sent to a geocoder or any other outside service:
+ * a point comes from the operator's own directory (`HANDY_POSTCODE_LOCATIONS`) or from the district
+ * centres the system already holds (`POSTCODE_DISTRICT_POINTS`).
+ */
+import { POSTCODE_DISTRICT_POINTS } from '@handy-os/contracts';
 import { fullPostcodeIn, type EnquiryLocation } from '@handy-os/desk';
 
 export function postcodeLocations(json: string | undefined): (postcode: string) => EnquiryLocation | null {
@@ -29,11 +34,33 @@ export function postcodeLocations(json: string | undefined): (postcode: string) 
 }
 
 /**
- * The directory the worker runs with: none when `HANDY_POSTCODE_LOCATIONS` is unset, so that no
- * early "nobody to offer" card is raised for every postcode that lands (docs/deploy.md); priced work
- * nobody can be placed for still reaches Ben's unassigned queue.
+ * The centre of a full postcode's district, marked as an approximation, or null when the district
+ * is not one the system holds a point for. The district is the outward half: "NG7" of "NG7 4DU".
  */
-export const postcodeDirectory = (
-  json: string | undefined,
-): ((postcode: string) => EnquiryLocation | null) | undefined =>
-  json?.trim() ? postcodeLocations(json) : undefined;
+export function districtCentre(postcode: string): EnquiryLocation | null {
+  const full = fullPostcodeIn(postcode);
+  const district = full?.split(' ')[0];
+  const point =
+    district && Object.hasOwn(POSTCODE_DISTRICT_POINTS, district) ? POSTCODE_DISTRICT_POINTS[district] : null;
+  return point ? { latitude: point.latitude, longitude: point.longitude, source: 'district' } : null;
+}
+
+/** How the worker places a postcode, and whether an operator's directory is behind it. */
+export type PostcodeDirectory = ((postcode: string) => EnquiryLocation | null) & {
+  /** True when `HANDY_POSTCODE_LOCATIONS` is set. */
+  readonly listed: boolean;
+};
+
+/**
+ * The directory the worker runs with. A full postcode the operator listed is placed at its own
+ * point. Any other is placed at the centre of its postcode district, marked as approximate, so the
+ * job is still offered automatically; this holds whether or not `HANDY_POSTCODE_LOCATIONS` is set.
+ * A district with no point is not placed: priced work nobody can be placed for reaches Ben's
+ * unassigned queue, and the early "nobody to offer" card is raised only when a directory is set
+ * (`listed`), as before (docs/deploy.md).
+ */
+export function postcodeDirectory(json: string | undefined): PostcodeDirectory {
+  const listed = !!json?.trim();
+  const exact = listed ? postcodeLocations(json) : () => null;
+  return Object.assign((postcode: string) => exact(postcode) ?? districtCentre(postcode), { listed });
+}

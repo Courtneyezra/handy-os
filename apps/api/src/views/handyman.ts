@@ -56,7 +56,9 @@ const LIST_OF: Partial<Record<JobStage, 'toApprove' | 'quoted' | 'booked' | 'com
 const milesOf = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 
-const reasons = (raw: unknown): Pick<OfferCard, 'skills' | 'distanceMiles' | 'outsideRadiusMiles'> => {
+const reasons = (
+  raw: unknown,
+): Pick<OfferCard, 'skills' | 'distanceMiles' | 'distanceFromDistrict' | 'outsideRadiusMiles'> => {
   const bag = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const skills = Array.isArray(bag.skills)
     ? bag.skills.filter((s): s is string => typeof s === 'string')
@@ -65,6 +67,7 @@ const reasons = (raw: unknown): Pick<OfferCard, 'skills' | 'distanceMiles' | 'ou
   return {
     skills,
     distanceMiles: milesOf(bag.distanceMiles),
+    distanceFromDistrict: bag.distanceFromDistrict === true,
     outsideRadiusMiles: outside && outside > 0 ? outside : null,
   };
 };

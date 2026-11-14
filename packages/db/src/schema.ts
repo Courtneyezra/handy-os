@@ -395,6 +395,12 @@ export const properties = pgTable(
     dedupeKey: text('dedupe_key').notNull(),
     latitude: doublePrecision('latitude'),
     longitude: doublePrecision('longitude'),
+    /**
+     * Where the point came from: `postcode` is the full postcode's own point, `district` the centre
+     * of its postcode district, used when the full postcode is not in the directory. Null on a point
+     * recorded before this was kept, which was always the postcode's own.
+     */
+    locationSource: text('location_source', { enum: ['postcode', 'district'] }),
     accessNotes: text('access_notes'),
     parkingNotes: text('parking_notes'),
     propertyType: text('property_type'),

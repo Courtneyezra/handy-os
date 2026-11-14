@@ -233,7 +233,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const context = { businessId: config.businessId };
   const deskDeps: DeskWorkerDeps = {
     providers,
-    ...(locatePostcode ? { locatePostcode } : {}),
+    locatePostcode,
     media,
     voiceNotes,
     desk: { scoping, communicationThreshold: confidenceThreshold },

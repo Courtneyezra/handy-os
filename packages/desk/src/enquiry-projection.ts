@@ -9,6 +9,11 @@ import { fullPostcodeIn } from './lexicon';
 export interface EnquiryLocation {
   latitude: number;
   longitude: number;
+  /**
+   * Where the point came from. `district` is the centre of the postcode district, an approximation
+   * used when the full postcode is not in the directory. Absent, the full postcode's own point.
+   */
+  source?: 'postcode' | 'district';
 }
 export interface EnquiryWork {
   lineId: string;
@@ -141,12 +146,28 @@ export async function projectEnquiry(
       ? input.location
       : null;
   const previousPlacement = previous?.postcode === postcode ? previous : undefined;
-  const latitude = placed?.latitude ?? property?.latitude ?? previousPlacement?.latitude ?? null;
-  const longitude = placed?.longitude ?? property?.longitude ?? previousPlacement?.longitude ?? null;
+  // The point already held for this postcode, if any. A district's centre never replaces a point
+  // that came from the full postcode; anything else given now is the newer placement.
+  const held = [property, previousPlacement].find((row) => row?.latitude != null && row.longitude != null);
+  const point =
+    placed && !(placed.source === 'district' && held && held.locationSource !== 'district')
+      ? { ...placed, locationSource: placed.source ?? ('postcode' as const) }
+      : held;
+  const latitude = point?.latitude ?? null;
+  const longitude = point?.longitude ?? null;
+  const locationSource = point?.locationSource ?? null;
   if (!property) {
     const [created] = await scope.tx
       .insert(schema.properties)
-      .values({ businessId: scope.businessId, dedupeKey, postcode, address, latitude, longitude })
+      .values({
+        businessId: scope.businessId,
+        dedupeKey,
+        postcode,
+        address,
+        latitude,
+        longitude,
+        locationSource,
+      })
       .onConflictDoNothing({ target: [schema.properties.businessId, schema.properties.dedupeKey] })
       .returning({ id: schema.properties.id });
     if (!created) {
@@ -170,19 +191,24 @@ export async function projectEnquiry(
       });
     }
   } else if (
-    hash([property.address, property.latitude, property.longitude, property.dedupeKey]) !==
-    hash([address, latitude, longitude, dedupeKey])
+    hash([
+      property.address,
+      property.latitude,
+      property.longitude,
+      property.locationSource,
+      property.dedupeKey,
+    ]) !== hash([address, latitude, longitude, locationSource, dedupeKey])
   ) {
     await scope.tx
       .update(schema.properties)
-      .set({ address, latitude, longitude, dedupeKey })
+      .set({ address, latitude, longitude, locationSource, dedupeKey })
       .where(and(eq(schema.properties.businessId, scope.businessId), eq(schema.properties.id, property.id)));
     await appendEvent(scope, {
       type: 'property.address_recorded',
       actor: input.by,
       subjectId: property.id,
       payload: {},
-      idempotencyKey: `property.address_recorded:${property.id}:${hash([input.file.id, input.file.facts.length, input.file.turns.length, address, latitude, longitude, dedupeKey, await lastEventOn(scope, 'properties', property.id)])}`,
+      idempotencyKey: `property.address_recorded:${property.id}:${hash([input.file.id, input.file.facts.length, input.file.turns.length, address, latitude, longitude, locationSource, dedupeKey, await lastEventOn(scope, 'properties', property.id)])}`,
       jobId: job.id,
     });
   }

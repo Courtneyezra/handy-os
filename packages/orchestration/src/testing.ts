@@ -133,6 +133,8 @@ export interface TestJob {
   minutes?: number;
   /** Null for a job whose address has not been placed. */
   location?: LatLng | null;
+  /** `district` for a job placed at its postcode district's centre, not its own postcode. */
+  locationSource?: 'postcode' | 'district';
 }
 
 /** An invented job: an objective, a job at a property, and one task that names what it needs. */
@@ -158,6 +160,7 @@ export async function addTestJob(db: Database, business: BusinessContext, job: T
       dedupeKey: `test-${propertyId}`,
       latitude: location?.latitude ?? null,
       longitude: location?.longitude ?? null,
+      locationSource: location ? (job.locationSource ?? null) : null,
     });
     await record('property.created', propertyId);
 

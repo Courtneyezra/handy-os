@@ -134,7 +134,7 @@ export function JobOffer({
   onDeclined: () => void;
   onClosed: (reason: OfferRefusalReason) => void;
 }) {
-  const { job, distanceMiles } = offer;
+  const { job, distanceMiles, distanceFromDistrict } = offer;
   // Read for the photos and the scope. The street address is never shown while he is only offered
   // the job, so the sheet's visit is not read here at all.
   const sheet = useRoute('jobSheet', { jobId: job.jobId });
@@ -212,7 +212,12 @@ export function JobOffer({
           )}
         </div>
         <p className="hs-offer-where">
-          {[job.area, distanceMiles !== null ? `about ${plural(distanceMiles, 'mile')} away` : null]
+          {[
+            job.area,
+            distanceMiles !== null
+              ? `about ${plural(distanceMiles, 'mile')} away${distanceFromDistrict ? ', from the district' : ''}`
+              : null,
+          ]
             .filter(Boolean)
             .join(' · ')}
         </p>

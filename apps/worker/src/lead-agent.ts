@@ -234,8 +234,11 @@ export function leadAgentFor(
   nudges?: LeadNudges,
   assertCurrent?: (scope: BusinessScope) => Promise<void>,
   readLink: ProductLinkReader = (url) => readProductLink(url),
-  /** The postcode directory (`HANDY_POSTCODE_LOCATIONS`); unset, no postcode is judged unplaced. */
-  locatePostcode?: (postcode: string) => EnquiryLocation | null,
+  /**
+   * How a postcode is placed (./postcode-locations.ts). Absent, or with no operator's directory
+   * behind it (`listed` false), no postcode is judged unplaced when it lands.
+   */
+  locatePostcode?: ((postcode: string) => EnquiryLocation | null) & { readonly listed?: boolean },
 ): LeadDeskDeps {
   return {
     ...(nudges
@@ -413,7 +416,8 @@ export function leadAgentFor(
         // once a job. The chain's card has the same key, so it stays one card (golden 121's branch).
         postcodeLanded: async (postcode) => {
           const jobId = c.jobId;
-          if (!jobId || !locatePostcode || locatePostcode(fullPostcodeIn(postcode) ?? '')) return;
+          if (!jobId || !locatePostcode || locatePostcode.listed === false) return;
+          if (locatePostcode(fullPostcodeIn(postcode) ?? '')) return;
           await withBusiness(db, context, async (scope) => {
             await assertCurrent?.(scope);
             if (!(await isInServiceArea(scope, postcode))) return;
