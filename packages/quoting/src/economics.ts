@@ -50,24 +50,41 @@ import type { PricedMaterial } from './engine-types';
 import type { FlexOptions } from './flex-options';
 import type { QuoteVersionView } from './quotes';
 
+export const UNPROFILED_HANDYMAN_VAT = ['not_registered', 'registered'] as const;
+
 export const CostAssumptionsSchema = z.strictObject({
   version: z.number().int().positive(),
   providerFeeBps: z.number().int().min(0).max(10_000),
   providerFixedPence: z.number().int().nonnegative(),
   additionalTravelPence: z.number().int().nonnegative(),
   reserveBps: z.number().int().min(0).max(10_000),
+  /**
+   * How a handyman with no tax profile on record is costed: as not VAT registered (the founder's
+   * decision of 14 Nov 2026, "Each handyman I assume won't be VAT registered"), or as registered,
+   * the upper bound used until then. A recorded profile always wins. A row stored without it takes
+   * the default.
+   */
+  unprofiledHandymanVat: z.enum(UNPROFILED_HANDYMAN_VAT).default('not_registered'),
 });
 export type CostAssumptions = z.infer<typeof CostAssumptionsSchema>;
-/** Approved 4 Nov 2026; pending accountant review. Travel in pay/route is never counted twice. */
+/**
+ * Fees, travel and reserve approved 4 Nov 2026; pending accountant review. Travel in pay/route is
+ * never counted twice. The unprofiled handyman is assumed not VAT registered since 14 Nov 2026.
+ */
 export const DEFAULT_COST_ASSUMPTIONS: Readonly<CostAssumptions> = {
-  version: 1,
+  version: 2,
   providerFeeBps: 150,
   providerFixedPence: 20,
   additionalTravelPence: 0,
   reserveBps: 0,
+  unprofiledHandymanVat: 'not_registered',
 };
 const KEY = 'quoting.cost_assumptions';
-export async function setCostAssumptions(scope: BusinessScope, value: CostAssumptions, by: Actor) {
+export async function setCostAssumptions(
+  scope: BusinessScope,
+  value: z.input<typeof CostAssumptionsSchema>,
+  by: Actor,
+) {
   return writeSetting(scope, { key: KEY, value: CostAssumptionsSchema.parse(value), by });
 }
 export async function loadCostAssumptions(scope: BusinessScope): Promise<CostAssumptions | null> {
@@ -309,8 +326,10 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
       agreedPayPence: agreedContractorPayPence,
       receiptMaterialsPence,
       cisInScope: jobWithinCis(pricedLinesOfQuote(choice.costLines)),
-      // Without a tax profile use the VAT-registered upper bound; never assume VAT is free.
-      contractorVatRegistered: context.contractorVatRegistered ?? true,
+      // A recorded tax profile wins. Without one the cost assumptions decide, and the basis keeps
+      // `contractorVatRegistered: null` beside them, so an assumed position is never read as known.
+      contractorVatRegistered:
+        context.contractorVatRegistered ?? context.assumptions.unprofiledHandymanVat === 'registered',
     },
     context.accounting,
   );

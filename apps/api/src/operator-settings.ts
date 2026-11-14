@@ -135,7 +135,7 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     key: 'quoting.cost_assumptions',
     kind: 'json',
     about:
-      'the cost assumptions: { "version", "providerFeeBps", "providerFixedPence", "additionalTravelPence", "reserveBps" }',
+      'the cost assumptions: { "version", "providerFeeBps", "providerFixedPence", "additionalTravelPence", "reserveBps" } and optionally "unprofiledHandymanVat": "not_registered" or "registered"',
     write: async (scope, value, by) => {
       const { changed } = await setCostAssumptions(scope, value as CostAssumptions, by);
       return { changed };

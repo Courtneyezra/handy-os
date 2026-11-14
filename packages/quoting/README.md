@@ -138,18 +138,20 @@ uses the VAT actually due on the planned receipts, including FRS rounding for de
 Costs include agreed contractor pay (including receipt reimbursements and route pay), price-list
 materials once, additional travel, card fees and reserve. Contractor VAT follows money's payout
 cost treatment: recoverable VAT and CIS withholding are never mistaken for cost reductions. An absent
-contractor tax profile uses the VAT-registered upper bound, recorded as unknown in the basis.
+contractor tax profile is costed as the cost assumptions say (`unprofiledHandymanVat`: not VAT
+registered by default, the founder's decision of 14 Nov 2026; `registered` restores the upper
+bound), and is recorded as unknown in the basis beside those assumptions. A recorded profile wins.
 Customer discounts never reduce agreed pay. Gift pay uses the shared `giftPayOf` rule: recorded
 hourly pay and gift minutes for rate-card quotes, or the labour share for share quotes, scaled by
 the gift's pay basis points. Paid-job revisions carry the existing gift and committed route pay
 once. They model existing receipts plus the remaining invoice balance, retaining invoice fees
 and applying no second pay-in-full discount or new date-tier choice.
 
-`quoting.cost_assumptions`, changed through `setCostAssumptions`, defaults to version 1. No screen
+`quoting.cost_assumptions`, changed through `setCostAssumptions`, defaults to version 2. No screen
 calls that setter: on a deployed business it is run by the operator program's `setting-set`
 ([docs/deploy.md](../../docs/deploy.md#the-operator-program)). The defaults are
 1.5% plus 20p per actual card charge, £0 additional travel beyond agreed pay/route, and a 0% reserve
-(of retained net sales). These defaults were approved on 4 November 2026 and **await accountant
+(of retained net sales), with an unprofiled handyman costed as not VAT registered. These defaults were approved on 4 November 2026 and **await accountant
 review**. An absent settings row uses those approved defaults; an invalid stored configuration refuses the
 price. Each basis stores the full assumptions, VAT treatment, accounting version, charges and costs;
 `quoting.contribution` spans expose the version and result. Checkout stores its recheck through the
@@ -168,11 +170,12 @@ A configured base that fails, or an invalid cost configuration on a new offer, s
 Ben cannot waive the floor for new money. A committed quote with an invalid cost configuration uses
 the approved default as an explicitly labelled, failing forecast and raises a notice. The default
 price card and pay tiers (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`) are the old app's EVE hourly
-rates and EVE pay, with the founder's decisions of 14 Nov 2026 (a £95 minimum charge, £109 for
-minor plumbing and electrical, and published Flex and Relax depths), and **do not clear the floor
-everywhere**: 977 of the 11,520 cases tested fall short, most of them Flex and Relax discounts,
-which the gate withdraws; minor plumbing and electrical fail at the standard price on the Flat
-Rate Scheme with a VAT-registered handyman at any rate, and those quotes are held.
+rates and EVE pay, with the founder's decisions of 14 Nov 2026 (a £95 minimum charge, £102 for
+minor plumbing and electrical, published Flex and Relax depths, and an unprofiled handyman costed
+as not VAT registered). Every standard price then clears the floor, but **not every discount
+does**: with the handyman not VAT registered 281 of 5,760 cases tested fall short, nearly all Flex
+and Relax on skilled and specialist work, which the gate withdraws. With him on record as VAT
+registered 724 fall short, and minor plumbing and electrical are held on the Flat Rate Scheme.
 `src/default-pricing.test.ts` records the real pass and fail map in
 `src/default-pricing.fail-map.json` and fails when the result moves; the levers that would let the
 figures stand are the founder's to choose

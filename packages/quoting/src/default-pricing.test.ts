@@ -73,11 +73,11 @@ describe('the default price card and pay tiers', () => {
       expect(DEFAULT_PRICE_CARD.categoryHourlyPence[category], category).toBe(
         Math.max(6000, CATEGORY_RATES[category].hourly + 3200),
       );
-      // The founder's £95, EVE's own where that is higher, and £109 for the two specialist
+      // The founder's £95, EVE's own where that is higher, and £102 for the two specialist
       // categories outside CIS, whose visit pays at least £60.
       expect(DEFAULT_PRICE_CARD.categoryMinimumPence[category], category).toBe(
         category === 'plumbing_minor' || category === 'electrical_minor'
-          ? 10_900
+          ? 10_200
           : Math.max(9500, CATEGORY_RATES[category].min),
       );
     }

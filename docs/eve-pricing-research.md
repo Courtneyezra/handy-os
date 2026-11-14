@@ -1,33 +1,35 @@
 # EVE pricing: what the old app did, and how Handy OS now prices and pays from it
 
-**Status: the card and pay are set; one position cannot pass and needs the founder's choice.**
-Written 14 November 2026. The founder's direction that day: "EVE sets customers prices and EVE is
-what we expect handymen will accept." He then made three decisions: **the minimum charge is £95**;
-**Flex and Relax stay at their published depths, 10% and 15% off labour**; and **minor plumbing and
-minor electrical go above EVE so their quotes send**. The code defaults are EVE's hourly rates,
-EVE's pay model unmoved, and those decisions (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`,
-`DEFAULT_PRICE_FACTORS`). They replace the interim proposal of 13 November
+**Status: the card, the pay and the cost assumption are set, on four decisions of the founder's.**
+Written 14 November 2026. His direction that day: "EVE sets customers prices and EVE is what we
+expect handymen will accept." His four decisions, the same day:
+
+1. **The minimum charge is £95.**
+2. **Flex and Relax stay at their published depths, 10% and 15% off labour.**
+3. **Minor plumbing and minor electrical go above EVE so their quotes send.**
+4. **"Each handyman I assume won't be VAT registered."**
+
+The code defaults are EVE's hourly rates, EVE's pay model unmoved, and those decisions
+(`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`, `DEFAULT_PRICE_FACTORS`, `DEFAULT_COST_ASSUMPTIONS`).
+They replace the interim proposal of 13 November
 ([pricing-defaults-proposal.md](pricing-defaults-proposal.md)), which he did not approve.
 
 ## The short version
 
-- **No hourly rate, however high, sends minor plumbing or electrical when Handy is on the Flat
-  Rate Scheme and the handyman is VAT registered.** His pay is 55% of the price, so it rises with
-  the rate; his VAT on it is a cost Handy cannot recover; and what is left is 10 to 21% of net
-  sales at any rate. That is the position the gate assumes when a handyman has no tax profile.
-- **Everywhere else EVE's own hourly rates already pass.** Only the minimum charge needed to rise,
-  to £109, so the two categories are set at EVE's rates with a £109 minimum.
-- **With all three decisions, 977 of 11,520 cases tested still fail the contribution floor (8%).**
-  It was 4,269 at the start. The issue gate is unchanged, so a quote that fails stays held.
-- **The standard price passes for 22 of 24 categories everywhere, and for the other two outside
-  the Flat Rate Scheme.** 18 of 480 standard prices are still held, all minor plumbing or
-  electrical on the Flat Rate Scheme with the handyman assumed VAT registered.
-- **Most of the rest is Flex and Relax**: 805 of the 977. The gate withdraws a discount that
-  fails, so those quotes are sent at the standard price without it.
-- **Still undecided, and not applied**: the floor's own figures, and the assumption that a
-  handyman with no tax profile is VAT registered.
+- **Every category's standard price now passes the contribution floor, at every length, in every
+  VAT position of Handy's.** So do Priority and Pick a Day. No quote is held on its price.
+- **What still fails is Flex and Relax, in work where the handyman's share is 50 or 55%.** 273 of
+  5,760 cases tested, plus 8 cases of a far route band paid in full. The gate withdraws a discount
+  that fails, so those quotes are sent at the standard price without it. General and outdoor work
+  carries both discounts everywhere.
+- **The price to watch is a handyman who is VAT registered with no profile recorded.** He is
+  costed as not registered until someone records it. On the Flat Rate Scheme that under-costs a
+  job outside CIS by £9 to £72, and minor plumbing and electrical would not have passed.
+- **The card**: EVE's hourly rates, £60 to £82; a £95 minimum; £102 for minor plumbing and
+  electrical; EVE's £150 and £200 for bathroom and kitchen fitting.
 - **Built in this change**: the price card; EVE's pay model (share of labour by trade tier, hourly
-  floor, visit minimum); whole-pound rounding; a test that records the real pass and fail map.
+  floor, visit minimum); whole-pound rounding; the cost assumption for an unprofiled handyman; a
+  test that records the real pass and fail map.
 
 ## What EVE is
 
@@ -187,7 +189,7 @@ Customer figures include VAT. "Reference" is `CATEGORY_RATES` (no VAT). The hour
 the reference plus £32, never under £60. **The minimum charge departs from EVE, on the founder's
 decision of 14 November 2026**: every category is charged at least £95, and a category whose EVE
 minimum is higher keeps it (bathroom fitting £150, kitchen fitting £200), and minor plumbing and
-minor electrical are charged at least £109 (below). EVE's own minimum was the
+minor electrical are charged at least £102 (below). EVE's own minimum was the
 category's reference minimum, never under its £55 global minimum. These are the code defaults
 (`DEFAULT_PRICE_CARD`, version 3).
 
@@ -199,8 +201,8 @@ category's reference minimum, never under its £55 global minimum. These are the
 | carpentry          | £40              | **£72**          | £55         | **£95**              | skilled    | yes        |
 | curtain_blinds     | £30              | **£62**          | £55         | **£95**              | general    | no         |
 | door_fitting       | £35              | **£67**          | £60         | **£95**              | skilled    | yes        |
-| plumbing_minor     | £45              | **£77**          | £60         | **£109**             | specialist | no         |
-| electrical_minor   | £50              | **£82**          | £65         | **£109**             | specialist | no         |
+| plumbing_minor     | £45              | **£77**          | £60         | **£102**             | specialist | no         |
+| electrical_minor   | £50              | **£82**          | £65         | **£102**             | specialist | no         |
 | painting           | £30              | **£62**          | £80         | **£95**              | general    | yes        |
 | tiling             | £40              | **£72**          | £60         | **£95**              | skilled    | yes        |
 | waste_removal      | £25              | **£60**          | £55         | **£95**              | outdoor    | no         |
@@ -282,77 +284,75 @@ map, with the pounds short in every failing case, is
 `packages/quoting/src/default-pricing.fail-map.json`, and `default-pricing.test.ts` fails if the
 real result ever differs from it.
 
-**The result with all three decisions: 977 of 11,520 fail.**
+**The result with all four decisions.** The gate now costs a handyman with no tax profile as not
+VAT registered, so the 11,520 cases split in two.
 
-| Job length   | Failing now  | Before the specialist minimum | With the £95 minimum alone | At EVE's minimums and the deeper discounts |
-| ------------ | ------------ | ----------------------------- | -------------------------- | ------------------------------------------ |
-| Half an hour | 263 of 2,304 | 329                           | 529                        | 1,854                                      |
-| 1 hour       | 263 of 2,304 | 329                           | 529                        | 1,683                                      |
-| 2 hours      | 75 of 2,304  | 75                            | 165                        | 165                                        |
-| 4 hours      | 133 of 2,304 | 133                           | 244                        | 244                                        |
-| 8 hours      | 243 of 2,304 | 243                           | 323                        | 323                                        |
+| Handyman                                                     | Failing      | Standard price, Priority or Pick a Day failing   |
+| ------------------------------------------------------------ | ------------ | ------------------------------------------------ |
+| Not VAT registered: recorded so, or no profile (the default) | 281 of 5,760 | 8, all a far route band paid in full             |
+| On record as VAT registered                                  | 724 of 5,760 | 180, among them 18 standard prices that are held |
 
-**Held standard prices.** A quote whose standard price fails is not sent, and waits on the desk;
-one whose standard price passes is sent, with any discount that fails withdrawn. Of 480 standard
-prices (24 categories, 5 lengths, 4 VAT positions, the handyman assumed VAT registered) 18 are
-held. It was 169 at the start and 22 before the specialist minimum. All 18 are minor plumbing or
-minor electrical with Handy on the Flat Rate Scheme: at every length at 16.5%, and at every length
-but two hours at 14.5%. Unregistered or on standard VAT, nothing is held.
+The whole map is 1,005 of 11,520. It was 4,269 at the start, with every handyman costed as
+registered when unprofiled.
 
-By Handy's VAT position: 87 of 2,880 fail unregistered, 206 on standard VAT, 305 on the Flat Rate
-Scheme at 14.5% and 379 at 16.5%. By the handyman: 708 of 5,760 fail with him VAT registered and
-269 with him not. In 16 cases Handy keeps less than nothing; it was 1,302.
+**With the handyman not VAT registered**, by job length: 83 of 1,152 fail at half an hour, 83 at
+one hour, 10 at two hours, 32 at four and 73 at eight. By Handy's VAT position: none unregistered,
+107 of 1,440 on standard VAT, 78 on the Flat Rate Scheme at 14.5% and 96 at 16.5%. In no case does
+Handy keep less than nothing. Nothing is held.
 
-Each cell is the standard price, his pay, and how many of the 96 cases fail, with the most Handy
-falls short by:
+Each cell is the standard price, his pay, and how many of the 48 cases fail with the handyman not
+VAT registered, with the most Handy falls short by:
 
-| Category           | Half an hour             | 1 hour                   | 2 hours                  | 4 hours                   | 8 hours                    |
-| ------------------ | ------------------------ | ------------------------ | ------------------------ | ------------------------- | -------------------------- |
-| general_fixing     | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0           | £236 / £112 / 0           | £446 / £223 / 0            |
-| flat_pack          | £95 / £43 / 10 (£7.37)   | £95 / £43 / 10 (£7.37)   | £120 / £54 / 3 (£3.87)   | £228 / £108 / 4 (£6.92)   | £432 / £216 / 7 (£26.94)   |
-| tv_mounting        | £95 / £43 / 0            | £95 / £43 / 0            | £134 / £60 / 0           | £255 / £121 / 0           | £482 / £241 / 0            |
-| carpentry          | £95 / £50 / 23 (£5.91)   | £95 / £50 / 23 (£5.91)   | £144 / £72 / 0           | £274 / £144 / 0           | £518 / £288 / 12 (£10.76)  |
-| plumbing_minor     | £109 / £60 / 38 (£18.22) | £109 / £60 / 38 (£18.22) | £154 / £85 / 25 (£19.23) | £293 / £169 / 34 (£45.28) | £554 / £339 / 43 (£108.66) |
-| electrical_minor   | £109 / £60 / 38 (£18.22) | £109 / £60 / 38 (£18.22) | £164 / £90 / 22 (£20.16) | £312 / £180 / 34 (£48.35) | £590 / £361 / 43 (£115.43) |
-| painting           | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0           | £236 / £112 / 0           | £446 / £223 / 0            |
-| tiling             | £95 / £50 / 23 (£5.91)   | £95 / £50 / 23 (£5.91)   | £144 / £72 / 0           | £274 / £144 / 0           | £518 / £288 / 12 (£10.76)  |
-| plastering         | £95 / £50 / 23 (£5.91)   | £95 / £50 / 23 (£5.91)   | £144 / £72 / 0           | £274 / £144 / 0           | £518 / £288 / 12 (£10.76)  |
-| lock_change        | £95 / £50 / 23 (£5.91)   | £95 / £50 / 23 (£5.91)   | £164 / £82 / 0           | £312 / £164 / 0           | £590 / £328 / 11 (£11.55)  |
-| guttering          | £95 / £43 / 0            | £95 / £43 / 0            | £134 / £60 / 0           | £255 / £121 / 0           | £482 / £241 / 0            |
-| pressure_washing   | £95 / £43 / 10 (£7.37)   | £95 / £43 / 10 (£7.37)   | £124 / £56 / 3 (£3.89)   | £236 / £112 / 5 (£7.28)   | £446 / £223 / 7 (£27.74)   |
-| fencing            | £95 / £43 / 0            | £95 / £43 / 0            | £134 / £60 / 0           | £255 / £121 / 0           | £482 / £241 / 0            |
-| garden_maintenance | £95 / £43 / 10 (£7.37)   | £95 / £43 / 10 (£7.37)   | £120 / £54 / 3 (£3.87)   | £228 / £108 / 4 (£6.92)   | £432 / £216 / 7 (£26.94)   |
-| bathroom_fitting   | £150 / £83 / 7 (£2.34)   | £150 / £83 / 7 (£2.34)   | £164 / £90 / 5 (£2.36)   | £312 / £180 / 19 (£14.42) | £590 / £361 / 28 (£51.15)  |
-| kitchen_fitting    | £200 / £110 / 5 (£2.75)  | £200 / £110 / 5 (£2.75)  | £200 / £110 / 5 (£2.75)  | £312 / £180 / 19 (£14.42) | £590 / £361 / 28 (£51.15)  |
-| door_fitting       | £95 / £50 / 23 (£5.91)   | £95 / £50 / 23 (£5.91)   | £134 / £67 / 0           | £255 / £134 / 0           | £482 / £268 / 12 (£9.61)   |
-| flooring           | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0           | £236 / £112 / 0           | £446 / £223 / 0            |
-| curtain_blinds     | £95 / £43 / 10 (£7.37)   | £95 / £43 / 10 (£7.37)   | £124 / £56 / 3 (£3.89)   | £236 / £112 / 5 (£7.28)   | £446 / £223 / 7 (£27.74)   |
-| silicone_sealant   | £95 / £43 / 0            | £95 / £43 / 0            | £120 / £54 / 0           | £228 / £108 / 0           | £432 / £216 / 0            |
-| shelving           | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0           | £236 / £112 / 0           | £446 / £223 / 0            |
-| furniture_repair   | £95 / £43 / 10 (£7.37)   | £95 / £43 / 10 (£7.37)   | £124 / £56 / 3 (£3.89)   | £236 / £112 / 5 (£7.28)   | £446 / £223 / 7 (£27.74)   |
-| waste_removal      | £95 / £43 / 10 (£7.37)   | £95 / £43 / 10 (£7.37)   | £120 / £54 / 3 (£3.87)   | £228 / £108 / 4 (£6.92)   | £432 / £216 / 7 (£26.94)   |
-| other              | £95 / £43 / 0            | £95 / £43 / 0            | £134 / £60 / 0           | £255 / £121 / 0           | £482 / £241 / 0            |
+| Category           | Half an hour             | 1 hour                   | 2 hours                 | 4 hours                  | 8 hours                   |
+| ------------------ | ------------------------ | ------------------------ | ----------------------- | ------------------------ | ------------------------- |
+| general_fixing     | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0          | £236 / £112 / 0          | £446 / £223 / 0           |
+| flat_pack          | £95 / £43 / 0            | £95 / £43 / 0            | £120 / £54 / 0          | £228 / £108 / 0          | £432 / £216 / 0           |
+| tv_mounting        | £95 / £43 / 0            | £95 / £43 / 0            | £134 / £60 / 0          | £255 / £121 / 0          | £482 / £241 / 0           |
+| carpentry          | £95 / £50 / 10 (£5.91)   | £95 / £50 / 10 (£5.91)   | £144 / £72 / 0          | £274 / £144 / 0          | £518 / £288 / 5 (£10.07)  |
+| plumbing_minor     | £102 / £60 / 14 (£11.15) | £102 / £60 / 14 (£11.15) | £154 / £85 / 4 (£2.40)  | £293 / £169 / 8 (£11.81) | £554 / £339 / 12 (£41.48) |
+| electrical_minor   | £102 / £60 / 14 (£11.15) | £102 / £60 / 14 (£11.15) | £164 / £90 / 2 (£2.34)  | £312 / £180 / 8 (£12.70) | £590 / £361 / 12 (£43.88) |
+| painting           | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0          | £236 / £112 / 0          | £446 / £223 / 0           |
+| tiling             | £95 / £50 / 10 (£5.91)   | £95 / £50 / 10 (£5.91)   | £144 / £72 / 0          | £274 / £144 / 0          | £518 / £288 / 5 (£10.07)  |
+| plastering         | £95 / £50 / 10 (£5.91)   | £95 / £50 / 10 (£5.91)   | £144 / £72 / 0          | £274 / £144 / 0          | £518 / £288 / 5 (£10.07)  |
+| lock_change        | £95 / £50 / 10 (£5.91)   | £95 / £50 / 10 (£5.91)   | £164 / £82 / 0          | £312 / £164 / 0          | £590 / £328 / 5 (£10.88)  |
+| guttering          | £95 / £43 / 0            | £95 / £43 / 0            | £134 / £60 / 0          | £255 / £121 / 0          | £482 / £241 / 0           |
+| pressure_washing   | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0          | £236 / £112 / 0          | £446 / £223 / 0           |
+| fencing            | £95 / £43 / 0            | £95 / £43 / 0            | £134 / £60 / 0          | £255 / £121 / 0          | £482 / £241 / 0           |
+| garden_maintenance | £95 / £43 / 0            | £95 / £43 / 0            | £120 / £54 / 0          | £228 / £108 / 0          | £432 / £216 / 0           |
+| bathroom_fitting   | £150 / £83 / 3 (£2.29)   | £150 / £83 / 3 (£2.29)   | £164 / £90 / 2 (£2.34)  | £312 / £180 / 8 (£12.70) | £590 / £361 / 12 (£43.88) |
+| kitchen_fitting    | £200 / £110 / 2 (£2.74)  | £200 / £110 / 2 (£2.74)  | £200 / £110 / 2 (£2.74) | £312 / £180 / 8 (£12.70) | £590 / £361 / 12 (£43.88) |
+| door_fitting       | £95 / £50 / 10 (£5.91)   | £95 / £50 / 10 (£5.91)   | £134 / £67 / 0          | £255 / £134 / 0          | £482 / £268 / 5 (£9.04)   |
+| flooring           | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0          | £236 / £112 / 0          | £446 / £223 / 0           |
+| curtain_blinds     | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0          | £236 / £112 / 0          | £446 / £223 / 0           |
+| silicone_sealant   | £95 / £43 / 0            | £95 / £43 / 0            | £120 / £54 / 0          | £228 / £108 / 0          | £432 / £216 / 0           |
+| shelving           | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0          | £236 / £112 / 0          | £446 / £223 / 0           |
+| furniture_repair   | £95 / £43 / 0            | £95 / £43 / 0            | £124 / £56 / 0          | £236 / £112 / 0          | £446 / £223 / 0           |
+| waste_removal      | £95 / £43 / 0            | £95 / £43 / 0            | £120 / £54 / 0          | £228 / £108 / 0          | £432 / £216 / 0           |
+| other              | £95 / £43 / 0            | £95 / £43 / 0            | £134 / £60 / 0          | £255 / £121 / 0          | £482 / £241 / 0           |
 
 A job of an hour or less is charged the minimum, so half an hour and one hour price and fail
 alike. His pay on it is his share of the minimum, or his visit minimum where that is more: £43 for
 general and outdoor work, £50 for skilled, £60 for a specialist.
 
-**What still fails, and why.** 805 of the 977 are Flex or Relax cases. The other 172 are the
-standard price, Pick a Day or Priority, and 126 of those are minor plumbing or electrical.
+**What still fails, and why**, with the handyman not VAT registered:
 
-| Work                                                                    | Under two hours | Two hours and more | Which cases                                                                                                            | Most short by        |
-| ----------------------------------------------------------------------- | --------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| General and outdoor work inside CIS (9 categories)                      | 0 of 1,728      | 0 of 2,592         | none                                                                                                                   |                      |
-| The six general and outdoor categories outside CIS                      | 120 of 1,152    | 87 of 1,728        | Flex and Relax, and under two hours Pick a Day with the far route band; Flat Rate Scheme, handyman VAT registered only | £27.74, 9.1 points   |
-| Skilled work (carpentry, tiling, plastering, door fitting, lock change) | 230 of 960      | 59 of 1,440        | Under two hours Flex, Relax and a few far route bands; from two hours Relax only                                       | £11.55, 2.8 points   |
-| Bathroom and kitchen fitting                                            | 24 of 384       | 104 of 576         | Relax, and from two hours Flex too, in every VAT position                                                              | £51.15, 10.8 points  |
-| Minor plumbing and electrical                                           | 152 of 384      | 201 of 576         | Flex and Relax everywhere; the standard price, Pick a Day and Priority on the Flat Rate Scheme with him VAT registered | £115.43, 28.5 points |
+| Work                                                                    | Under two hours | Two hours and more | Which cases                                                                              | Most short by       |
+| ----------------------------------------------------------------------- | --------------- | ------------------ | ---------------------------------------------------------------------------------------- | ------------------- |
+| General and outdoor work, inside CIS or not (15 categories)             | 0 of 1,440      | 0 of 2,160         | none                                                                                     |                     |
+| Skilled work (carpentry, tiling, plastering, door fitting, lock change) | 100 of 480      | 25 of 720          | Under two hours Flex and Relax; from two hours Relax only; never with Handy unregistered | £10.88, 2.8 points  |
+| Bathroom and kitchen fitting                                            | 10 of 192       | 44 of 288          | Relax, and from two hours Flex too; never with Handy unregistered                        | £43.88, 10.8 points |
+| Minor plumbing and electrical                                           | 56 of 192       | 46 of 288          | Flex and Relax; and a far route band paid in full, under two hours                       | £43.88, 10.9 points |
 
-- **Flex and Relax** still fail where his share is high, because a discount never reduces his
-  pay. EVE pays a share of the full labour price, so 10% or 15% off the customer's price comes
-  wholly out of Handy's part. General work inside CIS carries both discounts at every length.
-- **Minor plumbing and electrical on the Flat Rate Scheme** are the next section.
-- **The six non-CIS general categories** fail only where the same unrecoverable VAT applies.
+- **It is all discounts.** A discount never reduces his pay. EVE pays a share of the full labour
+  price, so 10% or 15% off the customer's price comes wholly out of Handy's part, and where his
+  share is 50 or 55% there is not room for it. The gate withdraws the discount and sends the quote.
+- **With Handy unregistered nothing fails at all.**
+- **The 8 route-band cases** are minor plumbing and electrical on a job of an hour or less, Pick a
+  Day on a new day far away, paid in full: the 3% discount is withdrawn and the quote is sent.
+
+**With the handyman on record as VAT registered** the picture is the earlier one: 724 of 5,760
+fail, and 18 standard prices are held, all minor plumbing or electrical with Handy on the Flat
+Rate Scheme. The next section explains why no figure fixes those.
 
 ## Minor plumbing and electrical: what a higher rate can and cannot do
 
@@ -399,11 +399,51 @@ of net sales, at any rate however high:
 - **Not the rate, and not the minimum.**
 
 **What was applied.** The hourly rates stay EVE's, £77 and £82: no position needs more, and none
-is helped by more. The minimum for both is **£109**, departing from EVE on the founder's decision
-of 14 November 2026: £14 and 15% above the £95 every other category is charged, and £49 and £44
-above EVE's own £60 and £65. It is the lowest minimum that sends the standard price in every
-position where any figure can. It took the failing cases from 1,109 to 977 and the held standard
-prices from 22 to 18. The 18 left are the position no figure can fix.
+is helped by more. With an unprofiled handyman now costed as not VAT registered (the fourth
+decision), the minimum for both is **£102**, departing from EVE on the founder's decision of
+14 November 2026: £7 and 7% above the £95 every other category is charged, and £42 and £37 above
+EVE's own £60 and £65. It is the lowest minimum that sends the standard price, Pick a Day and
+Priority in every VAT position of Handy's with the handyman not VAT registered: £95 unregistered,
+£102 on standard VAT, £98 and £101 on the Flat Rate Scheme. It was £109 for a few hours, while the
+handyman was still assumed registered.
+
+**The other minimums, checked the same way.** £95 holds for every other category, with room:
+
+| Work                          | Lowest minimum that sends | Lowest that also carries Flex and Relax | Set                   |
+| ----------------------------- | ------------------------- | --------------------------------------- | --------------------- |
+| General and outdoor (15)      | £75                       | £89                                     | £95                   |
+| Skilled (5)                   | £87                       | £116                                    | £95                   |
+| Minor plumbing and electrical | £102                      | none                                    | £102                  |
+| Bathroom and kitchen fitting  | £102                      | none                                    | £150 and £200 (EVE's) |
+
+So no category needs more than it has. General and outdoor work could go as low as £75 and still
+send, and as low as £89 and still carry both discounts. Skilled work would need £116 to carry them
+on a job of an hour or less. Nothing has been lowered: £95 is the founder's figure.
+
+## The assumption about a handyman's VAT, and its risk
+
+The founder's fourth decision, 14 November 2026, in his words: "Each handyman I assume won't be VAT
+registered." Until then a handyman with no tax profile was costed as VAT registered, the upper
+bound. Now he is costed as not registered. A recorded profile still wins: a handyman on record as
+VAT registered is costed as registered.
+
+It is a setting, not a hard-coded flip: `unprofiledHandymanVat` in `quoting.cost_assumptions`
+(`not_registered` by default, or `registered`), changed through `setCostAssumptions` like the rest
+of the cost assumptions. The default cost assumptions are now version 2. Each economics basis still
+records `contractorVatRegistered: null` when the position was assumed and not known, beside the
+full assumptions it was costed under, so an audit can tell an assumed position from a recorded one.
+
+**The risk.** A handyman who is VAT registered but has no profile recorded is under-costed until
+Ben records it. What that costs Handy is the VAT on his pay, 20% of it, wherever Handy cannot
+recover it. On standard VAT Handy recovers it, and inside CIS the reverse charge applies, so there
+is no cost. On the Flat Rate Scheme it is a real cost on the eight categories outside CIS: £8.60 on
+an hour of flat pack, curtains, furniture repair, garden work, waste or pressure washing; £12 on an
+hour of minor plumbing or electrical; £43 to £45 on a day of the general ones; £68 on a day of
+plumbing and £72 on a day of electrical. The six general categories would still have cleared the
+floor at the standard price. Minor plumbing and electrical would not: those are exactly the quotes
+the earlier assumption held. With Handy unregistered the same VAT is a cost on every category, £9
+to £72 a job, though every standard price still clears the floor. The cure is one record per
+handyman, made when he is taken on.
 
 ## The levers
 
@@ -420,17 +460,13 @@ prices from 22 to 18. The 18 left are the position no figure can fix.
    1,790 to 1,109.
 
 3. **Minor plumbing and electrical above EVE.** No hourly rate above EVE's helps, so the rates
-   stay EVE's and the minimum for the two is £109. The section above has the working.
+   stay EVE's and the minimum for the two is £102. The section above has the working.
+4. **An unprofiled handyman is costed as not VAT registered** (lever 1). It took the held standard
+   prices from 18 to none. Its risk is in the section above.
 
-**Still the founder's to choose, and not applied.** What each would do now, on top of all three
-decisions (977 failing, 18 held):
-
-| Lever                                                          | Failing after                                      | Held after | What it costs                                                                    |
-| -------------------------------------------------------------- | -------------------------------------------------- | ---------- | -------------------------------------------------------------------------------- |
-| Stop assuming a handyman with no tax profile is VAT registered | 269 of the 5,760 not-registered cases, against 708 | 0 of 480   | A tax profile to record for each handyman; nothing if he truly is not registered |
-| Floor at £15 and 15%                                           | 342                                                | 4          | Less kept per job                                                                |
-| Floor at £10 and 10%                                           | 123                                                | 0          | Half the protection                                                              |
-| Floor at £0 and 0% (never lose money on a job)                 | 16                                                 | 0          | No floor at all                                                                  |
+**Still the founder's to choose, and not applied**: the floor's own figures. With the handyman not
+VAT registered, a floor of £15 and 15% leaves 100 of 5,760 failing, £10 and 10% leaves 16, and £0
+and 0% leaves none. They would let Flex and Relax stand on more of the specialist and skilled work.
 
 **As costed before the decision**, against EVE's own minimums (4,269 failing: 3,537 on jobs under
 two hours, 732 on longer ones; 169 held). "Short jobs" is the 4,608 cases under two hours; "long
@@ -482,9 +518,8 @@ None is built here. Each is a decision.
 
 ## For the founder to decide
 
-1. **Minor plumbing and electrical on the Flat Rate Scheme.** No rate sends them while the
-   handyman is assumed VAT registered. The choices are the tax-profile assumption, Handy's own VAT
-   position, the floor's figures, or the specialist share. Until then minor plumbing and electrical quotes are held for the desk in the cases
+1. **Nothing is blocking.** Left open: the floor's own figures, and whether Flex and Relax should
+   be offered at all on specialist and skilled work, where they are withdrawn in most cases. Until then minor plumbing and electrical quotes are held for the desk in the cases
    above, and failing discounts are withdrawn.
 2. **Segment pricing.** EVE charged a property manager 7% more than a landlord and a small
    business 21% more. `job_context` can do this by account type with no new mechanism. It is off.
