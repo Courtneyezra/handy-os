@@ -117,9 +117,9 @@ describe('the price factors', () => {
     }
   });
 
-  it('switch the launch set on by default: the category floor, the time block, whole pounds and the tier-capacity hook, nothing else', () => {
+  it('switch the launch set on by default: the category floor, the time block and whole pounds, nothing else', () => {
     const switchedOn = PRICE_FACTOR_NAMES.filter((name) => DEFAULT_PRICE_FACTORS[name]?.enabled);
-    expect(switchedOn).toEqual(['category_floor', 'time_block', 'whole_pounds', 'tier_capacity']);
+    expect(switchedOn).toEqual(['category_floor', 'time_block', 'whole_pounds']);
     const price = priceWithFactors([FENCE, SHELF], CARD, DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS);
     expect(price.entries.map((e) => [e.name, e.stage, e.appliesTo])).toEqual([
       ['rate_card_labour', 'base', 'labour'],

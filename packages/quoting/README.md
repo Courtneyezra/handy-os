@@ -168,10 +168,10 @@ A configured base that fails, or an invalid cost configuration on a new offer, s
 Ben cannot waive the floor for new money. A committed quote with an invalid cost configuration uses
 the approved default as an explicitly labelled, failing forecast and raises a notice. The default
 price card and pay tiers (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`) are the old app's EVE hourly
-rates and EVE pay, with the founder's £95 minimum charge (14 Nov 2026), and **do not clear the
-floor everywhere**: 1,790 of the 11,520 cases tested fall short, most of them Flex and Relax
-discounts, which the gate withdraws; minor plumbing and electrical fail at the standard price in
-some VAT positions, and those quotes are held.
+rates and EVE pay, with the founder's £95 minimum charge and published Flex and Relax depths
+(14 Nov 2026), and **do not clear the floor everywhere**: 1,109 of the 11,520 cases tested fall
+short, most of them Flex and Relax discounts, which the gate withdraws; minor plumbing and
+electrical fail at the standard price in some VAT positions, and those quotes are held.
 `src/default-pricing.test.ts` records the real pass and fail map in
 `src/default-pricing.fail-map.json` and fails when the result moves; the levers that would let the
 figures stand are the founder's to choose
@@ -313,11 +313,12 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   - The card is the `quoting.price_card` setting (`DEFAULT_PRICE_CARD` when unset): versioned, an
     hourly rate and a minimum per category, and a per-area hook that is off.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
-    time block (4 hours on site 5% off labour, 8 hours 10%), whole pounds and the tier-capacity hook
-    are on; the legacy hourly revenue guard (`minimum_margin`), the structural costs, the
-    returning-customer cap and the account-terms hook are off. The tier-capacity hook is Flex while thin (hos-day-packer-strategy):
-    under 60% forward utilisation Flex is 15% off labour and Relax 20%, from there the published 10%
-    and 15%. Optional customer-type discounts and demand pricing are governed by the
+    time block (4 hours on site 5% off labour, 8 hours 10%) and whole pounds are on; the legacy
+    hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, the
+    account-terms hook and the tier-capacity hook are off. Flex and Relax are at their published
+    10% and 15% off labour (the founder's decision of 14 Nov 2026). Switched on, the tier-capacity
+    hook is Flex while thin (hos-day-packer-strategy): under 60% forward utilisation Flex is 15%
+    off labour and Relax 20%, from there the published figures. Optional customer-type discounts and demand pricing are governed by the
     [confirmed commercial policy](#confirmed-commercial-pricing-off-by-default).
   - The [final contribution floor](#final-contribution-floor) runs after these factors. The
     price-card adapter leaves `marginCheckPassed` false until that validator passes.

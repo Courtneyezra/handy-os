@@ -8,7 +8,7 @@
  *
  * Every category, at half an hour and at 1, 2, 4 and 8 hours, under every VAT position Handy may be
  * in, with the handyman VAT registered or not, at every date tier with Flex and Relax at their
- * deepest, a far Pick a Day route band, and either payment option, at the default cost assumptions.
+ * published depths (the tier-capacity hook is off by default), a far Pick a Day route band, and either payment option, at the default cost assumptions.
  * Nothing falls back: a discount the issue gate would withdraw is recorded as a failure of that case.
  */
 import { describe, expect, it } from 'vitest';
@@ -41,8 +41,9 @@ const ACCOUNTING: ReadonlyArray<{ name: string; accounting: VatAccounting; vatRa
   { name: 'flat rate 14.5%', accounting: { scheme: 'flat_rate', flatRateBps: 1450 }, vatRateBps: 2000 },
   { name: 'flat rate 16.5%', accounting: { scheme: 'flat_rate', flatRateBps: 1650 }, vatRateBps: 2000 },
 ];
-/** Flex and Relax at their deepest: the tier-capacity hook with the diary empty. */
-const DEEPEST_TIERS = {
+/** The date tiers as an unconfigured business offers them: through the tier-capacity hook as it is
+ * set by default, with the diary empty, which is when the hook would deepen them were it on. */
+const OFFERED_TIERS = {
   ...DEFAULT_FLEX_CONFIG,
   tiers: tierCapacityDiscounts(DEFAULT_FLEX_CONFIG.tiers, DEFAULT_PRICE_FACTORS.tier_capacity, 0).tiers,
 };
@@ -78,8 +79,9 @@ describe('the default price card and pay tiers', () => {
     }
     expect(DEFAULT_PRICE_CARD).toMatchObject({ version: 3, hourlyPence: 6700, minimumChargePence: 9500 });
     expect(DEFAULT_PAY_TIERS.enabled).toBe(true);
-    expect(DEEPEST_TIERS.tiers.find((t) => t.tier === 'flex')?.discountBps).toBe(1500);
-    expect(DEEPEST_TIERS.tiers.find((t) => t.tier === 'relax')?.discountBps).toBe(2000);
+    expect(OFFERED_TIERS.tiers.find((t) => t.tier === 'flex')?.discountBps).toBe(1000);
+    expect(OFFERED_TIERS.tiers.find((t) => t.tier === 'relax')?.discountBps).toBe(1500);
+    expect(DEFAULT_PRICE_FACTORS.tier_capacity.enabled).toBe(false);
   });
 
   it('pass and fail the contribution floor exactly where the recorded map says', async () => {
@@ -97,7 +99,7 @@ describe('the default price card and pay tiers', () => {
         // The time-block discount runs at half a day and a day.
         expect(totals.batchDiscount.discountPercent).toBe(minutes >= 480 ? 10 : minutes >= 240 ? 5 : 0);
         const options = flexOptionsFor(
-          DEEPEST_TIERS,
+          OFFERED_TIERS,
           totals,
           DEFAULT_DEPOSIT_PERCENT,
           // A new day over 40 minutes' round trip: the dearest band, which he keeps.
