@@ -190,6 +190,75 @@ describe('approving a send the autonomy ladder held', () => {
     expect(stored!.file.held.some((h) => h.proposal)).toBe(false);
   });
 
+  it('sends the approver’s changed words instead, with no note needed, and records them as what went', async () => {
+    const { fileId, key } = await heldSend('Thanks. Can you send a photo of the tap and the pipes under it?');
+    const edited = 'Thanks. Could you send a photo of the tap?';
+    const before = sentBodies().length;
+    expect(
+      await resolveDeskException(
+        t.db,
+        principal(),
+        key,
+        'approved',
+        AT,
+        undefined,
+        null,
+        { providers, now: () => AT },
+        undefined,
+        null,
+        undefined,
+        edited,
+      ),
+    ).toMatchObject({ outcome: 'resolved' });
+    expect(sentBodies().slice(before)).toEqual([edited]);
+    expect(await stillOpen(key)).toBe(false);
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, fileId));
+    expect(stored!.file.turns.at(-1)).toMatchObject({
+      direction: 'outbound',
+      body: edited,
+      approver: partyActor(business.parties.operator),
+    });
+  });
+
+  it('approves as written with no note, and still needs a note to decline', async () => {
+    const words = 'Thanks. Which room is the tap in?';
+    const { key } = await heldSend(words);
+    const delivery = { providers, now: () => AT };
+    await expect(
+      resolveDeskException(t.db, principal(), key, 'declined', AT, undefined, null, delivery),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(await stillOpen(key)).toBe(true);
+    const before = sentBodies().length;
+    expect(
+      await resolveDeskException(t.db, principal(), key, 'approved', AT, undefined, null, delivery),
+    ).toMatchObject({ outcome: 'resolved' });
+    expect(sentBodies().slice(before)).toEqual([words]);
+  });
+
+  it('refuses changed words on a decline, and on a card that holds no reply', async () => {
+    const { key } = await heldSend('Thanks. Is the tap upstairs?');
+    const delivery = { providers, now: () => AT };
+    const before = sentBodies().length;
+    await expect(
+      resolveDeskException(
+        t.db,
+        principal(),
+        key,
+        'declined',
+        AT,
+        'No',
+        null,
+        delivery,
+        undefined,
+        null,
+        undefined,
+        'Different words',
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(sentBodies().length).toBe(before);
+    expect(await stillOpen(key)).toBe(true);
+  });
+
   it('leaves the card open when the gate does not carry the send', async () => {
     // Free words by SMS are refused at the gate: SMS carries approved copy only.
     const { key } = await heldSend('Thanks. Can you see a model name on the tap?', 'sms');

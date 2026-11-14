@@ -230,6 +230,10 @@ export class AutonomyChangeRefusedError extends Error {
 
 const RANK: Record<AutonomyLevel, number> = { never: 0, approve: 1, auto: 2 };
 
+/** The business-wide level sits under the action's launch level, so a person may lift it a rung. */
+const canLiftGlobal = (action: string, level: AutonomyLevel): boolean =>
+  RANK[level] < RANK[launchAutonomy(action)];
+
 export async function lockAutonomy(
   scope: BusinessScope,
   action: string,
@@ -297,16 +301,27 @@ const checkSegment = (segment: string | null) => {
 /**
  * A person moves a concrete segment one rung up within the global cap. Promotion to auto requires
  * the decision-log threshold; returning to approve does not. Never-agentic actions are refused.
+ *
+ * With no segment the person lifts the business-wide level one rung, and only back towards the
+ * action's launch level: it undoes a business-wide demotion (approval mode switched off again), so
+ * it needs no threshold. Above its launch level an action is promoted per segment, over the log.
  */
 export async function promoteAction(
   scope: BusinessScope,
   change: LadderChange,
 ): Promise<{ from: AutonomyLevel; to: AutonomyLevel }> {
   checkSegment(change.segment);
-  if (change.segment === null)
-    throw new AutonomyChangeRefusedError('not_a_segment', 'Promotion requires a concrete segment');
   if (launchAutonomy(change.action) === 'never')
     throw new AutonomyChangeRefusedError('never_agentic', `${change.action} is never agentic`);
+  if (change.segment === null) {
+    await lockAutonomy(scope, change.action, null);
+    const from = await autonomyLevel(scope, change.action, null);
+    if (!canLiftGlobal(change.action, from))
+      throw new AutonomyChangeRefusedError('not_a_segment', 'Promotion requires a concrete segment');
+    const to = AUTONOMY_LEVELS[RANK[from] + 1]!;
+    await writeLevel(scope, { ...change, from, to, cause: 'promoted' });
+    return { from, to };
+  }
   await lockAutonomy(scope, change.action, change.segment);
   const from = await autonomyLevel(scope, change.action, change.segment);
   if (from === 'auto') throw new AutonomyChangeRefusedError('already_there', `${change.action} is at auto`);
@@ -431,7 +446,9 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
           : promotionCapReason(action, segment, level, levels.get(autonomySettingKey(action, null)));
       const promotion =
         segment === null
-          ? { holds: false, reason: 'Promotion requires a concrete segment' }
+          ? canLiftGlobal(action, level)
+            ? { holds: true, reason: 'Held business-wide; the founder can lift it back a rung' }
+            : { holds: false, reason: 'Promotion requires a concrete segment' }
           : capReason
             ? { holds: false, reason: capReason }
             : promotionHolds(decisions, {
@@ -451,11 +468,9 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
         launchLevel,
         promotion,
         canPromote:
-          segment !== null &&
-          !capReason &&
-          launchLevel !== 'never' &&
-          level !== 'auto' &&
-          (level === 'never' || promotion.holds),
+          segment === null
+            ? canLiftGlobal(action, level)
+            : !capReason && launchLevel !== 'never' && level !== 'auto' && (level === 'never' || promotion.holds),
         canDemote: level !== 'never',
       };
     });

@@ -1135,9 +1135,10 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
 
   servePost('resolveException', ({ principal, params, body, now }) => {
-    const { resolution, note, amountPence, refundReason } = body as {
+    const { resolution, note, amountPence, refundReason, editedBody } = body as {
       resolution: Parameters<typeof resolveDeskException>[3];
       note?: string;
+      editedBody?: string;
       amountPence?: number;
       refundReason?: RefundReason;
     };
@@ -1153,6 +1154,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       amountPence,
       payments ?? null,
       refundReason,
+      editedBody,
     );
   });
   const raiseOnJob = (key: 'raiseJobComplaint' | 'raiseJobRefund') => {

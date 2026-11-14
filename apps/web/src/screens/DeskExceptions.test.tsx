@@ -1483,7 +1483,8 @@ it.each([
       },
     });
     const button = await screen.findByRole('button', { name: label });
-    expect(button).toBeDisabled();
+    if (sendProposed && resolution === 'approved') expect(button).toBeEnabled();
+    else expect(button).toBeDisabled();
     if (!closureProposed)
       expect(screen.queryByRole('button', { name: 'Approve closure' })).not.toBeInTheDocument();
     if (!closureProposed && !sendProposed)
@@ -1492,7 +1493,10 @@ it.each([
       expect(
         screen.getByText('Outgoing message: Thanks. Is it a mixer tap with one lever?'),
       ).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('How you settled it'), 'Reviewed the proposal');
+    await userEvent.type(
+      screen.getByLabelText(sendProposed ? 'A note (needed only to decline)' : 'How you settled it'),
+      'Reviewed the proposal',
+    );
     await userEvent.click(button);
     expect(calls).toContainEqual(
       expect.objectContaining({
@@ -1503,6 +1507,52 @@ it.each([
     );
   },
 );
+
+it('approves a held reply with no note, and sends Ben’s changed words when he edits it', async () => {
+  const item: ExceptionItem = {
+    ...held,
+    reason: 'communication_unresolved_hold',
+    recovery: {
+      sourceId: 'source-send',
+      failureKind: 'unresolved_hold',
+      nextAction: 'inspect_and_answer',
+      conversationId: '00000000-0000-4000-8000-000000000901',
+      customerPartyId: '00000000-0000-4000-8000-000000000902',
+      request: 'My kitchen tap drips',
+      originalMessage: null,
+      outgoingMessage: 'Thanks. Is it a mixer tap with one lever?',
+      outgoingStatus: null,
+      reason: 'Ben approves it before it goes',
+      evidence: [],
+      control: 'desk',
+      contactStopped: false,
+      closureProposed: false,
+      sendProposed: true,
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+    },
+  };
+  const { calls } = renderApp({
+    answers: {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+    },
+  });
+  const words = await screen.findByLabelText('Reply to send (change the words if you want to)');
+  expect(words).toHaveValue('Thanks. Is it a mixer tap with one lever?');
+  await userEvent.clear(words);
+  expect(screen.getByRole('button', { name: 'Approve and send' })).toBeDisabled();
+  await userEvent.type(words, 'Thanks. Is it a mixer tap?');
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and send' }));
+  expect(calls).toContainEqual(
+    expect.objectContaining({
+      path: pathOf('resolveException', { exceptionId: item.id }),
+      method: 'POST',
+      body: { resolution: 'approved', editedBody: 'Thanks. Is it a mixer tap?' },
+    }),
+  );
+});
 
 it.each([
   ['Confirm no calls', 'confirm_opt_out'],

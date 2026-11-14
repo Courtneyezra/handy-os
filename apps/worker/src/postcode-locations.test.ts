@@ -16,3 +16,12 @@ it('refuses malformed directory entries instead of turning them into an area fit
   ])
     expect(() => postcodeLocations(json)).toThrow();
 });
+
+it('runs with no directory at all when the variable is unset, so no early card is raised', async () => {
+  const { postcodeDirectory } = await import('./postcode-locations');
+  expect(postcodeDirectory(undefined)).toBeUndefined();
+  expect(postcodeDirectory('  ')).toBeUndefined();
+  const locate = postcodeDirectory(JSON.stringify({ 'NG1 1AA': { latitude: 52.95, longitude: -1.15 } }));
+  expect(locate?.('NG1 1AA')).toEqual({ latitude: 52.95, longitude: -1.15 });
+  expect(() => postcodeDirectory('[]')).toThrow(/keyed by full postcode/);
+});
