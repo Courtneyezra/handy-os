@@ -1308,6 +1308,20 @@ const businessFacts: LeadToolDef<{ topic: (typeof FACT_TOPICS)[number] }> = {
   },
 };
 
+/**
+ * A new web form enquiry nothing has answered yet, whose lead can be reached on WhatsApp with the
+ * window shut: the one case the contextual acknowledgement template is for.
+ */
+export function awaitsFormAcknowledgement(c: LeadCase): boolean {
+  return (
+    c.channel === 'form' &&
+    !c.window.open &&
+    c.state === 'chat_scoping' &&
+    (c.formReach ?? 'whatsapp') === 'whatsapp' &&
+    c.thread.every((m) => m.from === 'customer')
+  );
+}
+
 const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
   name: 'send_message',
   description:
@@ -1334,10 +1348,13 @@ const sendMessage: LeadToolDef<{ text: string; template: string | null }> = {
         return refuse('a marketing template needs marketing consent, which service contact is not');
       if (!(LEAD_TEMPLATES as readonly string[]).includes(args.template))
         return refuse(`${args.template} is not a customer template; use one of ${LEAD_TEMPLATES.join(', ')}`);
-      if (args.template === 'web_enquiry_ack_context') {
-        if (c.channel !== 'form' || c.state !== 'chat_scoping' || c.thread.some((m) => m.from !== 'customer'))
-          return refuse('the contextual acknowledgement is only for a new web-form enquiry');
-      }
+      // A form lead with no mobile and no email address is Ben's to ring: no template reaches them.
+      if (c.channel === 'form' && c.formReach === 'ben')
+        return refuse(
+          'this web form lead left no mobile number and no email address, so nothing can be sent to them: hand it to Ben with flag_human',
+        );
+      if (args.template === 'web_enquiry_ack_context' && !awaitsFormAcknowledgement(c))
+        return refuse('the contextual acknowledgement is only for a new web-form enquiry');
       if (ctx.effects.some((e) => e.kind === 'offer_call'))
         return refuse('a call offer needs its authorized invitation in the reply');
       ctx.state.reply = { text: template.body, template: args.template };

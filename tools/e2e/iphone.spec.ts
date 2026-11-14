@@ -126,7 +126,8 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   expect(messageBox.width).toBeGreaterThanOrEqual(44);
   expect(messageBox.height).toBeGreaterThanOrEqual(44);
   await message.tap();
-  await expect(page.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible();
+  // The chat is headed by the customer's name, with the quick replies under it.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Need access', exact: true }).tap();
   await expect(page.getByText('Sent. She sees it from the Handy number.')).toBeVisible();
   await shot(page, info, 'handyman-conversation');
@@ -185,7 +186,7 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   ).toBeVisible();
   await shot(page, info, '11-handyman-finished');
   await person(page, 'operator');
-  await page.goto('/desk');
+  await page.goto('/desk/needs');
   const receipt = page.locator('.hs-ex').filter({ hasText: 'Synthetic fixings' });
   await receipt.getByRole('button', { name: 'Done', exact: true }).tap();
   await expect(receipt).toHaveCount(0);
@@ -443,24 +444,16 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   await expect(page).toHaveURL(offerUrl);
   await shot(page, info, 'handyman-offer-real-quote-destination');
   await shot(page, info, 'quote-accepted-same-job');
-  await expect(page.getByText('No job photos yet').first()).toBeVisible();
-  await expect(page.getByRole('region', { name: 'No photos' })).toContainText(
-    'No photos – quoting from description.',
-  );
-  await expect(
-    page.getByRole('region', { name: 'No photos' }).getByRole('button', { name: 'Ask for photos' }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: '+1 more' }).tap();
-  await expect(page.getByRole('dialog', { name: 'Assumptions to check' })).toContainText(
-    'No changes to the openings.',
-  );
-  await page.getByRole('button', { name: 'Done', exact: true }).tap();
+  // No photos: the media area keeps its place, with the category icon and his ask for photos in it,
+  // and every assumption is on the card to tick.
+  const noPhotos = page.getByRole('region', { name: 'No photos' }).first();
+  await expect(noPhotos).toContainText('No photos – quoting from description');
+  await expect(noPhotos.getByRole('button', { name: 'Ask for photos' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'No changes to the openings.' }).first()).toBeVisible();
   // The quote editor (PRD requirement 17): time and materials change, the lines and their wording do
-  // not, and his rate and the materials markup are shown read-only.
+  // not, and his hourly rate and the materials markup are not shown.
   const doorsLine = page.getByRole('region', { name: /: Hang three internal doors$/ });
-  await expect(doorsLine.getByLabel('Rates for Hang three internal doors')).toContainText(
-    /Your pay £\d+\.\d{2} an hour · materials markup \d+% · .*not changed here/,
-  );
+  await expect(doorsLine.getByText(/an hour|markup/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /remove .* from the quote/i })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /add (a )?line|add work/i })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: /assumption|not included|rate|markup/i })).toHaveCount(0);
@@ -471,14 +464,16 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   await page.getByRole('button', { name: 'Browse the list' }).tap();
   await page.getByRole('button', { name: 'Add 75mm butt hinges, pair', exact: true }).tap();
   await page.getByRole('button', { name: 'Done', exact: true }).tap();
-  await page.getByRole('button', { name: 'Looks right: Hang three internal doors' }).tap();
-  await page.getByRole('button', { name: 'Looks right: Fit handles and latches' }).tap();
+  await page.getByRole('button', { name: 'Next: Hang three internal doors' }).tap();
+  await page.getByRole('button', { name: 'Next: Fit handles and latches' }).tap();
   const send = page.getByRole('button', { name: /^Send as / });
   // With no photos, every assumption is ticked before the quote can go.
   await expect(send).toBeDisabled();
   const confirm = page.getByRole('region', { name: 'Assumptions to confirm' });
   await expect(confirm).toContainText('No changes to the openings.');
-  for (const box of await confirm.getByRole('checkbox').all()) await box.check();
+  // Each row leaves the list as it is ticked, so tick the first until none is left.
+  while ((await confirm.getByRole('checkbox').count()) > 0) await confirm.getByRole('checkbox').first().tap();
+  await expect(confirm).toHaveCount(0);
   await shot(page, info, 'quote-assumptions-confirmed');
   await expect(send).toBeEnabled();
   await expect(page.getByRole('region', { name: 'Not included' })).toContainText('Painting the doors.');
@@ -513,7 +508,8 @@ test('handyman accepts, reviews and sends the same quote through the real API', 
   await expect(page.getByText('Approved. The customer has the link.')).toBeVisible();
   await shot(page, info, 'quote-confirmed-send');
   await expect(page).toHaveURL('/work');
-  await expect(page.getByRole('status')).toContainText('now under With the customer');
+  await expect(page.getByRole('status')).toContainText('now under Waiting');
+  await page.getByRole('tab', { name: /^Waiting/ }).tap();
   await expect(
     page
       .getByRole('region', { name: /With the customer/ })
@@ -562,7 +558,6 @@ test('quote job photos, every assumption in reach, and a wrong fix sent back for
   await expect(card.getByRole('img', { name: 'Job photo 2', exact: true })).toBeVisible();
   await assertHit(card.getByRole('button', { name: 'Previous job photo' }));
   await card.getByRole('button', { name: 'Previous job photo' }).tap();
-  await assertHit(card.getByRole('button', { name: /^The fix:/ }));
   await assertHit(card.getByRole('button', { name: /Check assumption/ }).first());
   await card.locator('.hq-media-viewport').evaluate((element) => {
     const viewport = element as unknown as BrowserElement;
@@ -586,15 +581,18 @@ test('quote job photos, every assumption in reach, and a wrong fix sent back for
   await assertHit(card.getByRole('button', { name: 'Next job photo' }));
   await playback.evaluate((element) => (element as unknown as BrowserElement).remove());
   await shot(page, info, 'quote-real-job-media');
-  await page.getByRole('button', { name: /^The fix:/ }).tap();
-  await page.getByRole('button', { name: 'Other fix', exact: true }).tap();
+  // Problem is the one route for anything wrong with the quote.
+  await page.getByRole('button', { name: 'Problem', exact: true }).tap();
   const sendBack = page.getByRole('dialog', { name: "What's wrong?" });
+  await sendBack.getByRole('button', { name: 'Wrong fix' }).tap();
   await expect(sendBack.getByRole('button', { name: 'Wrong fix' })).toHaveAttribute('aria-pressed', 'true');
   await sendBack.getByLabel('Your note').fill('The drip is the connector under the sink, not the cartridge.');
   await shot(page, info, 'quote-send-back-note');
   await sendBack.getByRole('button', { name: 'Send back for a redraft' }).tap();
   await expect(page.getByText('The AI is redrafting from your note', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Quote review page' }).tap();
+  // A locked quote still steps through to the last page.
+  while ((await page.getByRole('button', { name: /^Next: / }).count()) > 0)
+    await page.getByRole('button', { name: /^Next: / }).tap();
   await expect(page.getByRole('button', { name: /^Send as / })).toBeDisabled();
   await shot(page, info, 'quote-sent-back-for-redraft');
   await page.getByRole('button', { name: 'Conversation', exact: true }).tap();
@@ -607,7 +605,7 @@ test('quote job photos, every assumption in reach, and a wrong fix sent back for
 test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await person(page, 'operator');
-  await page.goto('/desk');
+  await page.goto('/desk/needs');
   await expect(page.getByRole('heading', { name: 'Needs you' })).toBeVisible();
   await shot(page, info, 'ben-exceptions');
   const fence = page.locator('.hs-ex').filter({ hasText: 'Repair the garden fence' });
@@ -618,7 +616,7 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await page.goto(`/jobs/${fixture.dashboard.jobs.worktop}`);
   await page.getByRole('button', { name: 'Open a complaint' }).tap();
   await expect(page.getByText('The complaint is on your queue.')).toBeVisible();
-  await page.goto('/desk');
+  await page.goto('/desk/needs');
   const complaint = page
     .locator('.hs-ex')
     .filter({ has: page.getByLabel('What you did to put it right (include any refund or return visit)') });
@@ -631,6 +629,18 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await page.goto('/desk/brief');
   await expect(page.getByRole('heading', { name: '8am brief' })).toBeVisible();
   await shot(page, info, 'ben-8am-brief');
+  await page.goto('/desk');
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Jobs by stage' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Team', exact: true })).toBeVisible();
+  await shot(page, info, 'ben-home');
+  // A tap on a stage opens its jobs under the bar, and a second tap closes them.
+  const stage = page.getByRole('button', { name: /^\d+ in Quote/ });
+  await stage.tap();
+  await expect(
+    page.getByRole('list', { name: 'Jobs in Quote' }).or(page.getByText('Nothing in Quote.')),
+  ).toBeVisible();
+  await shot(page, info, 'ben-home-stage');
   await person(page, 'owner');
   await page.goto('/founder');
   await expect(page.getByRole('heading', { name: 'Your week' })).toBeVisible();
@@ -658,7 +668,7 @@ test('Ben takes a thread from All jobs and the job, and marks a held case scoped
   await expect(customer.getByLabel('The thread')).toContainText('The desk is replying');
   await shot(page, info, 'ben-job-thread-released');
 
-  await page.goto('/desk');
+  await page.goto('/desk/needs');
   const held = page.locator('.hs-ex').filter({ hasText: 'For Robin Example' });
   const gate = held.getByLabel('The scoping gate');
   await gate.getByRole('button', { name: 'Mark scoped' }).tap();

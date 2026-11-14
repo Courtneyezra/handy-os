@@ -209,6 +209,12 @@ segment promotion takes effect directly. A promotion that cannot raise the effec
 refused as capped, and the same cap disables its displayed eligibility (`ladder.test.ts`: “refuses
 promotions capped at the global … level without writing events”). [Ladder tests](src/ladder.test.ts) prove this in
 “caps a promoted segment immediately on global demotion”.
+A person lifts a business-wide level one rung with a promotion that names no segment, and only back
+towards the action's launch level: that is how approval mode, a business-wide demotion of the lead
+agent's sends, is switched off again, with no threshold
+(“lifts a business-wide hold back to the launch level without the threshold, and no further”).
+Above its launch level an action is promoted per segment. The switching steps are in the
+[soft launch checklist](../../docs/soft-launch-checklist.md#4-approval-mode).
 This package records levels and computes promotions and demotions from the decision log. The lead
 agent uses `autonomyLevel` in the segment `caseSegment` files the case's decisions under;
 [the lead agent guide](../agents/README.md#the-lead-agent-wp3) owns turn-loop enforcement. A reply held at

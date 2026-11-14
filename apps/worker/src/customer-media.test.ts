@@ -566,6 +566,19 @@ it('copies media before routing an accepted job to its handyman and sends no des
     body: '',
     unopened: ['voice note'],
   });
+  // He is told a message is waiting, once for the two that came inside the same few minutes.
+  const notices = await t.admin<{ payload: Record<string, string> }>(
+    "select payload from queue.jobs where business_id = $1 and type = 'handyman.notify' and payload->>'kind' = 'customer_message'",
+    [seeded.first.businessId],
+  );
+  expect(notices.map((row) => row.payload)).toEqual([
+    {
+      jobId: seeded.first.jobId,
+      contractorPartyId: seeded.first.parties.contractor,
+      kind: 'customer_message',
+      subjectId: received.turnId,
+    },
+  ]);
 });
 
 const voiceNote = { bytes: new Uint8Array([0x4f, 0x67, 0x67, 0x53, 1, 2, 3]), contentType: 'audio/ogg' };

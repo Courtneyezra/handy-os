@@ -9,7 +9,7 @@
 import { joinTokenOf, routeOpenTo, type ApiRouteKey, type MeView } from '@handy-os/contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Redirect, Route, Switch, useLocation, useSearch } from 'wouter';
+import { Redirect, Route, Switch, useLocation } from 'wouter';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
 import { createApiClient } from './api/client';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
@@ -24,7 +24,7 @@ import { DeskHandymen } from './screens/DeskHandymen';
 import { DeskHandymanNew, DeskHandymanPage } from './screens/DeskHandyman';
 import { DeskKnowledge } from './screens/DeskKnowledge';
 import { DeskQuality } from './screens/DeskQuality';
-import { DeskTown } from './screens/DeskTown';
+import { DeskActivity, DeskHome, DeskTeam } from './screens/DeskHome';
 import { FounderScoreboard } from './screens/FounderScoreboard';
 import { FounderSettings } from './screens/FounderSettings';
 import { FounderView } from './screens/FounderView';
@@ -40,6 +40,7 @@ import { DeskPayouts } from './screens/DeskPayouts';
 import { DeskJobs } from './screens/DeskJobs';
 import { HandymanMessages } from './screens/HandymanMessages';
 import { HandymanStatements } from './screens/HandymanStatements';
+import { HandymanMe } from './screens/HandymanMe';
 import { HandymanWork } from './screens/HandymanWork';
 import { JobMessages } from './screens/JobMessages';
 import { QuoteApproval } from './screens/QuoteApproval';
@@ -47,7 +48,7 @@ import { SuggestedDay } from './screens/SuggestedDay';
 import { JobPage } from './screens/JobPage';
 import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
-import { isTvView, navFor } from './shell/nav';
+import { navFor } from './shell/nav';
 import { Button } from '@handy-os/ui';
 import { Empty, Loading, Notice } from './ui/states';
 
@@ -213,12 +214,9 @@ function NotHere() {
 function Screens({ me }: { me: MeView }) {
   const [home] = navFor(me.capabilities);
   const [location] = useLocation();
-  const search = useSearch();
   // The desk's phone shows on every desk screen, for whoever may see the desk's calls.
   const calls =
-    (location === '/desk' || location.startsWith('/desk/')) &&
-    !isTvView(location, search) &&
-    routeOpenTo('deskCalls', me.capabilities);
+    (location === '/desk' || location.startsWith('/desk/')) && routeOpenTo('deskCalls', me.capabilities);
   return (
     <>
       {calls && <BenCalls />}
@@ -257,6 +255,11 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
       <Route path="/days">
         <Gate me={me} route="handymanAvailability">
           <HandymanDays partyId={me.partyId} />
+        </Gate>
+      </Route>
+      <Route path="/me">
+        <Gate me={me} route="handymanStatements">
+          <HandymanMe days={me.capabilities.includes('diary.manage_own')} />
         </Gate>
       </Route>
       <Route path="/statements">
@@ -310,9 +313,19 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
           <DeskBrief />
         </Gate>
       </Route>
-      <Route path="/desk/town">
-        <Gate me={me} route="deskTown">
-          <DeskTown capabilities={me.capabilities} />
+      <Route path="/desk/needs">
+        <Gate me={me} route="deskExceptions">
+          <DeskExceptions />
+        </Gate>
+      </Route>
+      <Route path="/desk/activity">
+        <Gate me={me} route="deskHome">
+          <DeskActivity />
+        </Gate>
+      </Route>
+      <Route path="/desk/team">
+        <Gate me={me} route="deskHome">
+          <DeskTeam />
         </Gate>
       </Route>
       <Route path="/desk/quality">
@@ -418,8 +431,8 @@ function ScreenRoutes({ me, home }: { me: MeView; home: ReturnType<typeof navFor
         </Gate>
       </Route>
       <Route path="/desk">
-        <Gate me={me} route="deskExceptions">
-          <DeskExceptions />
+        <Gate me={me} route="deskHome">
+          <DeskHome />
         </Gate>
       </Route>
       <Route path="/gallery">

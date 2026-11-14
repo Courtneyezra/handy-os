@@ -60,7 +60,7 @@ describe('the materials markup', () => {
         { hourlyPence: 5000, minimumChargePence: 7000 },
         TEST,
       );
-      expect(await loadPriceCard(scope)).toMatchObject({ hourlyPence: 4500, materialsMarkupBps: 3000 });
+      expect(await loadPriceCard(scope)).toEqual({ ...DEFAULT_PRICE_CARD, materialsMarkupBps: 3000 });
       expect(await loadDefaultRateCard(scope)).toEqual({
         hourlyPence: 5000,
         minimumChargePence: 7000,

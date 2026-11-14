@@ -27,3 +27,13 @@ export function postcodeLocations(json: string | undefined): (postcode: string) 
   }
   return (postcode) => locations.get(postcode) ?? null;
 }
+
+/**
+ * The directory the worker runs with: none when `HANDY_POSTCODE_LOCATIONS` is unset, so that no
+ * early "nobody to offer" card is raised for every postcode that lands (docs/deploy.md); priced work
+ * nobody can be placed for still reaches Ben's unassigned queue.
+ */
+export const postcodeDirectory = (
+  json: string | undefined,
+): ((postcode: string) => EnquiryLocation | null) | undefined =>
+  json?.trim() ? postcodeLocations(json) : undefined;

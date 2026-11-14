@@ -181,7 +181,8 @@ import {
 import { deskHandymen } from './views/handymen';
 import { AvailabilityRefused, changeHandymanAvailability, handymanAvailability } from './availability';
 import { mountObjectRoutes } from './object-routes';
-import { deskTown } from './views/town';
+import { deskHome } from './views/home';
+import { nudgeHandyman } from './actions/nudge';
 import {
   deskErasurePerson,
   deskJobs,
@@ -192,6 +193,7 @@ import {
 } from './views/desk';
 import { jobDates, handymanDay } from './views/day';
 import { handymanInbox } from './views/inbox';
+import { withThreadMedia } from './views/thread-media';
 import { handymanWork, type DraftQuoteSource } from './views/handyman';
 import { me } from './views/me';
 import { jobsWithDraftQuotes, payOf, quoteForHandyman, standingForLead } from './views/quotes';
@@ -835,9 +837,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
   serve('deskCalls', ({ scope }) => readBenCalls(scope));
   serve('deskJobs', ({ scope }) => deskJobs(scope));
-  serve('deskTown', ({ scope, now, requestUrl }) =>
-    deskTown(scope, now, new URL(requestUrl).searchParams.get('since')),
-  );
+  serve('deskHome', ({ scope, now }) => deskHome(scope, now, exceptionSources));
   serve('deskBrief', ({ scope, principal, now }) =>
     deskBrief(scope, now, principal.partyId, exceptionSources),
   );
@@ -879,15 +879,16 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('handymanInbox', ({ scope, principal, now, requestUrl }) =>
     handymanInbox(scope, principal.partyId, now, photos, requestUrl),
   );
-  serve('handymanThread', async ({ scope, principal, params, now }) => {
+  serve('handymanThread', async ({ scope, principal, params, now, requestUrl }) => {
     const { jobId } = params;
     if (!isUuid(jobId)) return null;
-    return readHandymanThread(scope, {
+    const thread = await readHandymanThread(scope, {
       jobId,
       partyId: principal.partyId,
       desk: can(principal, 'desk.view_all'),
       now,
     });
+    return withThreadMedia(scope, thread, photos, requestUrl);
   });
   serve('handymanQuote', async ({ scope, principal, params }) => {
     const { jobId } = params;
@@ -1055,7 +1056,12 @@ export function createApp(options: AppOptions): Hono<Env> {
   /** Serve one POST route. A body the contract does not recognise is a 400, before any change. */
   const servePost = <
     K extends
-      'deskErasurePerson' | 'resolveException' | 'reassignException' | 'openingBalances' | 'deskCallFacts',
+      | 'deskErasurePerson'
+      | 'resolveException'
+      | 'reassignException'
+      | 'openingBalances'
+      | 'deskCallFacts'
+      | 'deskNudgeHandyman',
   >(
     key: K,
     act: (ask: {
@@ -1129,9 +1135,10 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
 
   servePost('resolveException', ({ principal, params, body, now }) => {
-    const { resolution, note, amountPence, refundReason } = body as {
+    const { resolution, note, amountPence, refundReason, editedBody } = body as {
       resolution: Parameters<typeof resolveDeskException>[3];
       note?: string;
+      editedBody?: string;
       amountPence?: number;
       refundReason?: RefundReason;
     };
@@ -1147,6 +1154,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       amountPence,
       payments ?? null,
       refundReason,
+      editedBody,
     );
   });
   const raiseOnJob = (key: 'raiseJobComplaint' | 'raiseJobRefund') => {
@@ -1182,6 +1190,9 @@ export function createApp(options: AppOptions): Hono<Env> {
   };
   raiseOnJob('raiseJobComplaint');
   raiseOnJob('raiseJobRefund');
+  servePost('deskNudgeHandyman', ({ principal, params, now }) =>
+    nudgeHandyman(auth.db, principal, params.jobId ?? '', now),
+  );
   servePost('reassignException', ({ principal, params, body, now }) =>
     reassignDeskException(auth.db, principal, params.exceptionId ?? '', body as ReassignBody, now),
   );

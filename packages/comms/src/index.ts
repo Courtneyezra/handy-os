@@ -105,6 +105,7 @@ export {
   type EmailThread,
 } from './conversations';
 export { conversationThreadHolds } from './thread-hold';
+export { sendDisposition, sendInSlots, slotKey, slotKeys } from './send-slots';
 export {
   deliveryReported,
   reconcilePendingSends,
@@ -166,6 +167,7 @@ export {
   HANDYMAN_NOTICE_TEMPLATE,
   isSafeHandymanNotice,
   notifyHandyman,
+  originOf,
   type HandymanNotice,
   type HandymanNoticeKind,
   type NoticeResult,

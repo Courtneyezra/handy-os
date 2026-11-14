@@ -81,37 +81,3 @@ Otherwise an edit is minor when the absolute total change, as a fraction of the 
 provided, retaining later gate transitions and quote events to attribute their outcomes.
 Proved by `src/gate-precision.test.ts` and
 [the desk gate tests](../desk/src/gate.test.ts).
-
-## The town (`src/town-layout.ts`, `src/town-picture.ts`)
-
-Handy Street: the business drawn as a town, for Ben's desk. Two pure modules. The layout engine
-places a town from a config (rows of district codes) and the jobs that have earned a house. The
-picture reducer folds the desk's town read (`GET /v1/desk/town`) and says, for each job, the stage
-the picture shows, whether it needs a person or is at risk, and its rank. Phase 1 draws one
-district; the engine is the one the whole town will use, and the tests run it at fourteen.
-
-| Rule                                                                                                                                                                    | Proved by                                                                                                       |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| No two houses stand on one plot, and none on a handymen's home                                                                                                          | `src/town.test.ts`: "the layout rules on a replayed day", at 10, 200 and 1,000 jobs, one and fourteen districts |
-| A house never moves: a job keeps its plot until it leaves the board                                                                                                     | the same replays (`moved` is 0)                                                                                 |
-| Nothing that needs a person or is at risk is left off while a calmer house has a plot: it takes the plot of the least pressing house, and the rest wait on the signpost | the same replays; the one-district replays at 200 and 1,000 jobs fill the cell and evict                        |
-| The same day replays the same way: a newcomer takes the free plot its id hashes to, or the next free                                                                    | `src/town.test.ts`: "plays the same day the same way every time"                                                |
-| Who gets a house: an open exception, at risk, on site, on the way, an enquiry in flight today, something else live today, finished or paid today; nothing else          | `src/town.test.ts`: "who gets a house"                                                                          |
-| At risk is a limit the business already keeps, carried by the read as a moment: an offer's expiry, a visit's booked start, a balance's due date, the speed-to-lead flag | `src/town.test.ts`: "at risk, each from a limit the business already keeps"                                     |
-| A whole answer replaces the town; an answer from a cursor changes only the jobs it names, and keeps each event once                                                     | `src/town.test.ts`: "folding the read"; `apps/api/src/town.test.ts` folds the API's own answers                 |
-| A van is at its handyman's home until he taps on my way, drives until he taps arrived, and is never drawn arriving before he says so                                    | `src/town.test.ts`: "where the vans are"                                                                        |
-| A home is a district, never an address; a street's name is shown without its number, and a house's own name is never shown in its place                                 | `src/town.test.ts`: "where the vans are", "the street name"                                                     |
-
-An open exception outranks an at-risk job, including when all sixteen plots are occupied: it can
-displace an at-risk incumbent, while an incumbent with an open exception keeps its plot. An
-unstarted visit remains late after its booked start, including across midnight and while its
-handyman is on another job. The priority and lateness regressions are in `src/town.test.ts`.
-
-A job booked for another day leaves thirty minutes after booking. Finished jobs qualify on today's
-completion or payment evidence; paid jobs leave twenty-five minutes after the later of completion
-and payment. An unrelated event never qualifies an old finished job or restarts paid retention.
-These rules use standing evidence even when the event timeline is clipped, while enquiries still
-use general touch evidence. Proved by the retention cases in `src/town.test.ts` and
-`apps/api/src/town.test.ts`.
-
-`src/town-day.fixture.ts` is the made-up day the replays play: seeded, invented streets, nobody named.

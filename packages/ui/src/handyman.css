@@ -1255,3 +1255,513 @@
     stroke-dashoffset: 0;
   }
 }
+
+/* The job's messages as a plain chat: bubbles, one row of quick messages, one box and a send button. */
+.hs-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 100%;
+}
+.hs-chat-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hs-chat-head h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The chat's bubbles carry their own colours: the conversation sheet opens outside the handyman
+   page, where the desk's light bubbles would put white words on white. */
+.hs-chat .hs-msg {
+  max-width: 88%;
+  padding: 10px 12px;
+  font-size: 14px;
+  border-radius: 14px;
+}
+.hs-chat .hs-msg-them {
+  align-self: flex-start;
+  border: 0;
+  background: var(--slate-700);
+  color: var(--white);
+}
+.hs-chat .hs-msg-ai {
+  align-self: flex-start;
+  background: var(--slate-800);
+  color: var(--slate-200);
+}
+.hs-chat .hs-msg-me {
+  align-self: flex-end;
+  background: var(--amber-400);
+  color: var(--slate-900);
+}
+.hs-chat-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+.hs-chat-note {
+  align-self: center;
+  max-width: 90%;
+  margin: 0;
+  font-size: 12px;
+  text-align: center;
+  color: var(--slate-400);
+}
+.hs-chat-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0 2px;
+  background: var(--slate-900);
+}
+.hs-chat-quick {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.hs-chat-quick button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--slate-600);
+  border-radius: 999px;
+  background: none;
+  color: var(--white);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hs-chat-quick button:disabled {
+  opacity: 0.5;
+}
+.hs-chat-compose {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.hs-chat-compose textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  max-height: 120px;
+  padding: 13px 16px;
+  border: 1px solid var(--slate-600);
+  border-radius: 24px;
+  background: var(--slate-800);
+  color: var(--white);
+  font: inherit;
+  font-size: 15px;
+  resize: none;
+  field-sizing: content;
+}
+.hs-chat-compose textarea::placeholder {
+  color: var(--slate-400);
+}
+.hs-chat-send {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  background: var(--amber-400);
+  color: var(--slate-900);
+}
+.hs-chat-send:disabled {
+  opacity: 0.45;
+}
+
+/* My work: three tabs that never move, one list at a time. */
+.hs-work-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--slate-800);
+}
+.hs-work-tabs button {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--slate-300);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hs-work-tabs button span {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--slate-700);
+  color: var(--white);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.hs-work-tabs button[aria-selected='true'] {
+  background: var(--amber-400);
+  color: var(--slate-900);
+}
+.hs-work-tabs button[aria-selected='true'] span {
+  background: var(--slate-900);
+  color: var(--white);
+}
+/* No photo: the job icon sits in the same square. */
+.hs-work-icon {
+  display: grid;
+  place-items: center;
+  color: var(--amber-400);
+}
+.hs-work-icon-svg {
+  width: 28px;
+  height: 28px;
+}
+.hs-chat-back {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-left: -10px;
+  border: 0;
+  background: none;
+  color: var(--white);
+  display: grid;
+  place-items: center;
+}
+/* Me: the few things that are his to set, as large rows. */
+.hs-me-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-me-row {
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-inset);
+  background: var(--slate-800);
+  color: var(--white);
+  text-decoration: none;
+}
+.hs-me-row > .hs-outline:first-child {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--amber-400);
+}
+.hs-me-row b {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+/* His week at the top of Work: what it is worth to him, and which days are booked. */
+.hs-week {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgb(251 191 36 / 0.35);
+  border-radius: 18px;
+  background: linear-gradient(160deg, var(--navy), var(--slate-900));
+  color: var(--white);
+  text-decoration: none;
+}
+.hs-week-money {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.hs-week-money small {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--amber-400);
+}
+.hs-week-money b {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.hs-week-money span {
+  font-size: 11px;
+  color: var(--slate-300);
+}
+.hs-week-days {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-week-days li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--slate-400);
+}
+/* Each day is the calendar's card in small: the morning on top, the afternoon below. */
+.hs-week-days i {
+  --top: transparent;
+  --bottom: transparent;
+  width: 22px;
+  height: 26px;
+  border-radius: 7px;
+  border: 2px solid var(--slate-600);
+  background: linear-gradient(to bottom, var(--top) 50%, var(--bottom) 50%);
+}
+.hs-week-days .t-booked i {
+  --top: var(--amber-400);
+  border-color: var(--amber-400);
+}
+.hs-week-days .b-booked i {
+  --bottom: var(--amber-400);
+  border-color: var(--amber-400);
+}
+.hs-week-days .today {
+  color: var(--white);
+}
+.hs-week-days .today i {
+  outline: 2px solid var(--white);
+  outline-offset: 2px;
+}
+
+/* A short list of days or jobs, each a row. */
+.hs-daylist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-daylist li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 14px;
+  background: var(--slate-800);
+}
+.hs-daylist span {
+  display: flex;
+  flex-direction: column;
+}
+.hs-daylist small {
+  color: var(--slate-400);
+  font-size: 12px;
+}
+/* His diary as one calendar of weekdays: five across, each day a card that fills from the bottom. */
+.hs-cal-head,
+.hs-cal {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hs-cal-head li {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--slate-400);
+}
+.hs-cal button,
+.hs-cal a {
+  --top: var(--slate-800);
+  --bottom: var(--slate-800);
+  width: 100%;
+  min-height: 76px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--slate-700);
+  border-radius: 16px;
+  /* The morning is the top half, the afternoon the bottom. */
+  background: linear-gradient(to bottom, var(--top) 50%, var(--bottom) 50%);
+  color: var(--white);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.hs-cal .t-free {
+  --top: var(--good);
+}
+.hs-cal .b-free {
+  --bottom: var(--good);
+}
+.hs-cal .t-booked {
+  --top: var(--amber-400);
+}
+.hs-cal .b-booked {
+  --bottom: var(--amber-400);
+}
+.hs-cal :is(.t-booked, .b-booked) {
+  border-color: var(--amber-400);
+}
+.hs-cal button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.hs-cal .today {
+  border-color: var(--white);
+}
+/* The date sits on its own dark disc, so it reads on any half. */
+.hs-cal b {
+  min-width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--slate-900);
+  font-size: 16px;
+  font-weight: 800;
+}
+.hs-cal-key {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--slate-300);
+}
+.hs-cal-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hs-cal-key i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--slate-800);
+  border: 1px solid var(--slate-600);
+}
+.hs-cal-key .free i {
+  background: var(--good);
+  border-color: var(--good);
+}
+.hs-cal-key .booked i {
+  background: var(--amber-400);
+  border-color: var(--amber-400);
+}
+.hs-daylist a {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* His diary, one tap from anywhere: the calendar on the right of the top bar. */
+.hs-handyman-days {
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--white);
+}
+
+/* His calendar sits in the middle of the screen, between the title and the bar. */
+.hs-handyman > .hs-body:has(.hs-days-self) {
+  flex: 1;
+}
+.hs-days-self {
+  flex: 1;
+}
+.hs-cal-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* A customer's photo or video in the chat: full bubble width, rounded like the bubble. */
+.hs-chat .hs-msg-media {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  max-height: 320px;
+  object-fit: cover;
+  border-radius: 10px;
+  margin-bottom: 4px;
+}
+.hs-chat .hs-msg-media:only-child {
+  margin-bottom: 0;
+}
+
+/* A call on the job: centred, set apart from the bubbles, with what was said. */
+.hs-chat .hs-call-note {
+  align-self: center;
+  width: 100%;
+  max-width: 320px;
+  padding: 10px 12px;
+  border: 1px solid var(--slate-700);
+  border-radius: 14px;
+  background: var(--slate-900);
+  color: var(--slate-200);
+  font-size: 13px;
+}
+.hs-chat .hs-call-note header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--slate-400);
+  font-size: 12px;
+}
+.hs-chat .hs-call-note header svg {
+  width: 16px;
+  height: 16px;
+}
+.hs-chat .hs-call-note p {
+  margin: 4px 0 0;
+}
+.hs-chat .hs-call-note b {
+  color: var(--amber-400);
+  font-weight: 600;
+  margin-right: 4px;
+}
+/* The office took her call for him: amber edge, so he sees it needs his follow-up. */
+.hs-chat .hs-call-note-office {
+  border-color: var(--amber-400);
+}
+.hs-chat .hs-call-note-office header {
+  color: var(--amber-400);
+}

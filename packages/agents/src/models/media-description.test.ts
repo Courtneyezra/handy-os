@@ -14,6 +14,28 @@ const summary = { description: 'A wall-mounted fixture with visible screws.', co
 const stored = { bytes: new Uint8Array([1, 2, 3]), contentType: 'image/jpeg' };
 
 describe('the stored-media description route', () => {
+  it('asks for the product text shown in an image, word for word, and never a price', async () => {
+    // The founder's bench test, 13 Nov 2026: a listing screenshot's name and size were left out.
+    const http = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify(summary) }] } }],
+            usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 20 },
+          }),
+        ),
+    );
+    await createMediaDescriber({
+      read: async () => stored,
+      env: { HANDY_MODELS_DIRECT: '1', GEMINI_API_KEY: 'test-secret', HANDY_MEDIA_DIRECT_CONFIRMED: '1' },
+      fetch: http,
+    })(call);
+    const instruction = JSON.stringify(JSON.parse(String(http.mock.calls[0]![1]?.body)));
+    expect(instruction).toContain('copy it out word for word after the words \\"Text shown:\\"');
+    expect(instruction).toContain('never copy a price');
+    expect(instruction).toContain('never guess a word or a figure');
+  });
+
   it.each(['image', 'video'] as const)(
     'describes a stored %s through the direct route and records billed thinking tokens',
     async (kind) => {

@@ -375,7 +375,7 @@ describe('the job page, with an open offer', () => {
     expect(accepted).toHaveTextContent('Hang three internal doors');
     expect(accepted).toHaveTextContent('Next: check the quote');
     expect(within(accepted).queryByRole('button')).not.toBeInTheDocument();
-    await userEvent.click(await screen.findByRole('button', { name: /^Looks right:/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Next:/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send as Test' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Accept job' })).not.toBeInTheDocument();
@@ -604,7 +604,7 @@ describe('the job page, once the job is his', () => {
         ...answer('jobSheet', sheet(), { jobId: JOB }),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: /^Looks right:/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Next:/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
   });
 
@@ -643,7 +643,7 @@ describe('the job page, once the job is his', () => {
       at: `${at}/quote`,
       answers: { ...ME, ...answer('handymanQuote', handymanQuote(JOB), { jobId: JOB }) },
     });
-    await userEvent.click(await screen.findByRole('button', { name: /^Looks right:/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Next:/ }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Your pay £75.00' })).toBeInTheDocument();
   });
 });

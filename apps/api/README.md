@@ -113,22 +113,28 @@ of the agreed charge through later versions. The API records answers in the chec
 so the answers and hold commit together. Each previously unanswered line can be answered once;
 requests must retain existing answers even when a revision adds new lines.
 
-## The town read
+## Ben's home read
 
-`GET /v1/desk/town` (`src/views/town.ts`) is the desk's street, for `desk.view_all`. It answers with
-each job that could be on the board today as its rows stand, the handymen as van numbers with the
-district they are based in, today's town events for those jobs, and today's numbers. With
-`?since=<cursor>` it answers with only the events recorded after that cursor and the standing of the
-jobs they touched, read again whole; a cursor it cannot read, or one too far behind, is answered with
-the whole town. It decides nothing: who has earned a house and what is at risk is the pure reducer's
-in [the domain guide](../../packages/domain/README.md#the-town-srctown-layoutts-srctown-picturets).
+`GET /v1/desk/home` (`src/views/home.ts`) is Ben's home, for `approvals.decide`. The home is one
+card: how many things need him, one flow bar of the live jobs by stage, and the list of what needs
+him. A job's stage is a fixed rule over its rows (`FLOW_STAGES`): New (an enquiry not yet scoped),
+Chatting (being scoped, no quote yet), Quote (drafted, not sent), Sent (with the customer) and Booked
+(this week or overdue, not done; a job booked only for a later week is on no segment). Each job on a
+segment carries who holds it and whose move it is, and is stuck when it is on Ben's list. The same
+read carries the team board (each handyman's Monday to Friday, the customer price booked this week,
+and his live customers) and what the system did on its own in the last week, which the screen shows
+one tap away. It decides and sends nothing, and no model writes any of it.
 
-A quote is sent only when the outbound gate records a successful send or delivery for the standing
-version; creating a link alone leaves it drafted. Today's Quotes sent counts each version on its
-first successful send day, without counting a later delivery receipt again. Gate statuses are read
-in batches. Send and delivery callbacks without a job id are associated through their outbound turn
-in one batched read, for both the timeline and today's touch evidence.
+The proposals are rules over the rows. An `unassigned` card becomes **Offer again**, with **Give to**
+the handyman not yet offered the job whose week is emptiest. A customer's message that has waited on
+the handyman who holds the job for `HOME_NUDGE_AFTER_MINUTES` (the Messages tab's own test) becomes
+**Nudge**: `POST /v1/desk/jobs/:jobId/nudge` (`src/actions/nudge.ts`) queues his `customer_message`
+notice again, through the one gate, at most once an hour per job.
 
-Nothing leaves it about a place or a person but a postcode district, a street's name with no number
-and a van number; the contract's objects are strict so that cannot change by accident. The read
-supplies the business limits used by the domain rules linked above. Proved by `src/town.test.ts`.
+The queue is the same `exceptionsQueue` the Needs me tab reads. It now carries a computed `late_start`
+item (`lateStarts` in `src/views/desk.ts`): a confirmed booking whose start has passed while the job
+has no progress step. It is a watch (`WATCH_HOLD_REASONS`): it marks the row amber, never counts as
+needing Ben, is left out of the 8am brief, and clears itself when he taps that he is on his way or the
+booking moves. Days off are read through the one resolver. What leaves about a customer is a job's
+title and its postcode district; the contract's objects are strict so that cannot change by accident.
+Proved by `src/desk-home.test.ts`.

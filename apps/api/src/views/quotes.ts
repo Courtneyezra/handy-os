@@ -193,6 +193,7 @@ export async function quoteForHandyman(
       return {
         lineKey: line.lineKey,
         description: line.description,
+        category: line.category,
         assumptions: Array.isArray(line.assumptions)
           ? line.assumptions.filter((word): word is string => typeof word === 'string')
           : [],

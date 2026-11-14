@@ -1,8 +1,9 @@
 /**
  * A reply the autonomy ladder held for a person (PRD.md section 8; the lead agent's `send_proposed`
  * item, @handy-os/desk): when the person approves its card, the words go through the one gate as
- * the agent wrote them, in that person's name (`desk.human_reply`), and the card closes with what
- * went. A send the gate does not carry leaves the card open, so nothing is closed on a send that
+ * the agent wrote them, or as the person changed them (`editedBody`), in that person's name
+ * (`desk.human_reply`), and the card closes with what went. A held template's words are the
+ * approved copy, so an edit of one is refused. A send the gate does not carry leaves the card open, so nothing is closed on a send that
  * did not happen; approving again asks after the same send, under the same key.
  */
 import type { Actor } from '@handy-os/contracts';
@@ -29,7 +30,7 @@ export type ProposedSendOutcome =
 export async function sendProposedReply(
   db: Database,
   context: BusinessContext,
-  input: { row: OpenException<'held'>; by: Actor; note: string; at: Date },
+  input: { row: OpenException<'held'>; by: Actor; note: string; at: Date; editedBody?: string },
   deps: GateDeps,
 ): Promise<ProposedSendOutcome | null> {
   if (!input.row.context.recovery) return null;
@@ -42,6 +43,21 @@ export async function sendProposedReply(
   );
   if (!proposed) return notOpen;
   const { proposal } = proposed;
+  const edited = input.editedBody?.trim();
+  if (edited && proposal.template) {
+    await withBusiness(db, context, (scope) =>
+      releaseProposedSendClaim(scope, input.row, proposed.itemId, input.by, input.at),
+    );
+    return {
+      outcome: 'not_sent',
+      result: {
+        outcome: 'refused',
+        reason: 'not_permitted',
+        detail: 'A held template goes as approved copy; its words cannot be edited.',
+      },
+    };
+  }
+  const body = edited || proposal.body;
   const sent = await sendMessage(
     db,
     context,
@@ -50,7 +66,7 @@ export async function sendProposedReply(
       approver: input.by,
       toPartyId: proposed.partyId,
       channel: proposal.channel,
-      body: proposal.body,
+      body,
       ...(proposal.template ? { template: proposal.template } : {}),
       ...(proposal.unansweredSince ? { unansweredSince: proposal.unansweredSince } : {}),
       ...(proposed.jobId ? { jobId: proposed.jobId } : {}),
@@ -72,7 +88,7 @@ export async function sendProposedReply(
       note: input.note,
       at: input.at,
       resolution: 'approved',
-      sent: { turnId: sent.turnId, channel: sent.channel, body: sent.duplicate ? sent.body : proposal.body },
+      sent: { turnId: sent.turnId, channel: sent.channel, body: sent.duplicate ? sent.body : body },
     }),
   );
   if (!resolved) return notOpen;

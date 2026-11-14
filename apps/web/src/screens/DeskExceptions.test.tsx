@@ -6,7 +6,11 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { pathOf } from '../api/client';
 import { job, meAs, minutesAgo, sheet, trail, unassigned } from '../test/fixtures';
-import { answer, refusal, renderApp } from '../test/harness';
+import { answer, refusal, renderApp as mount } from '../test/harness';
+
+/** The queue lives at /desk/needs; the desk's home is at /desk. */
+const renderApp = (options: NonNullable<Parameters<typeof mount>[0]> = {}) =>
+  mount({ at: '/desk/needs', ...options });
 
 const ME = answer('me', meAs('operator', 'Test Operator'));
 
@@ -61,6 +65,22 @@ describe('the exceptions queue', () => {
     expect(
       within(card!).getByText('Nothing is held: the desk carries on with the conversation.'),
     ).toBeVisible();
+  });
+
+  it('shows a late start as something to watch, with nothing to press', async () => {
+    const item: ExceptionItem = {
+      ...held,
+      id: 'held:late_start:booking-1',
+      reason: 'late_start',
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    expect(
+      await screen.findByText('The booked start has passed and the handyman has not set off.'),
+    ).toBeVisible();
+    const [card] = cards();
+    expect(within(card!).getByText('Nothing is held: the customer is expecting him.')).toBeVisible();
+    expect(within(card!).getByText('Call or message the handyman')).toBeVisible();
+    expect(within(card!).queryByRole('button', { name: /done|take it|assign|close/i })).toBeNull();
   });
 
   it('shows a lead’s enquiry and places its call before a job exists', async () => {
@@ -801,7 +821,7 @@ describe('the exceptions queue', () => {
     operatorView.unmount();
 
     renderApp({
-      at: '/desk',
+      at: '/desk/needs',
       answers: {
         ...answer('me', meAs('owner', 'Test Owner')),
         ...answer('deskExceptions', { items: [refund] }),
@@ -824,7 +844,7 @@ describe('the exceptions queue', () => {
       refundedPence: 0,
     };
     const { calls } = renderApp({
-      at: '/desk',
+      at: '/desk/needs',
       answers: {
         ...answer('me', meAs('owner', 'Test Owner')),
         ...answer('deskExceptions', { items: [item] }),
@@ -1021,7 +1041,7 @@ describe('the exceptions queue', () => {
     expect(screen.getByText('37 jobs are running fine and are not shown.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: "This morning's brief" })).toHaveAttribute('href', '/desk/brief');
     expect(
-      within(screen.getByRole('navigation', { name: 'Desk' })).getByRole('link', { name: 'Needs me' }),
+      within(screen.getByRole('navigation', { name: 'Desk' })).getByRole('link', { name: 'Today' }),
     ).toHaveAttribute('aria-current', 'page');
   });
 
@@ -1067,7 +1087,7 @@ it('shows overdue human contact and the first-contact time on Ben’s desk', asy
         ],
       }),
     },
-    at: '/desk',
+    at: '/desk/needs',
   });
   const section = await screen.findByRole('region', { name: 'Speed to lead' });
   expect(within(section).getByText('Human contact overdue.')).toBeInTheDocument();
@@ -1463,7 +1483,8 @@ it.each([
       },
     });
     const button = await screen.findByRole('button', { name: label });
-    expect(button).toBeDisabled();
+    if (sendProposed && resolution === 'approved') expect(button).toBeEnabled();
+    else expect(button).toBeDisabled();
     if (!closureProposed)
       expect(screen.queryByRole('button', { name: 'Approve closure' })).not.toBeInTheDocument();
     if (!closureProposed && !sendProposed)
@@ -1472,7 +1493,10 @@ it.each([
       expect(
         screen.getByText('Outgoing message: Thanks. Is it a mixer tap with one lever?'),
       ).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('How you settled it'), 'Reviewed the proposal');
+    await userEvent.type(
+      screen.getByLabelText(sendProposed ? 'A note (needed only to decline)' : 'How you settled it'),
+      'Reviewed the proposal',
+    );
     await userEvent.click(button);
     expect(calls).toContainEqual(
       expect.objectContaining({
@@ -1483,6 +1507,52 @@ it.each([
     );
   },
 );
+
+it('approves a held reply with no note, and sends Ben’s changed words when he edits it', async () => {
+  const item: ExceptionItem = {
+    ...held,
+    reason: 'communication_unresolved_hold',
+    recovery: {
+      sourceId: 'source-send',
+      failureKind: 'unresolved_hold',
+      nextAction: 'inspect_and_answer',
+      conversationId: '00000000-0000-4000-8000-000000000901',
+      customerPartyId: '00000000-0000-4000-8000-000000000902',
+      request: 'My kitchen tap drips',
+      originalMessage: null,
+      outgoingMessage: 'Thanks. Is it a mixer tap with one lever?',
+      outgoingStatus: null,
+      reason: 'Ben approves it before it goes',
+      evidence: [],
+      control: 'desk',
+      contactStopped: false,
+      closureProposed: false,
+      sendProposed: true,
+      notification: 'not_recorded',
+      acknowledgement: 'not_recorded',
+    },
+  };
+  const { calls } = renderApp({
+    answers: {
+      ...ME,
+      ...answer('deskExceptions', { items: [item] }),
+      ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+    },
+  });
+  const words = await screen.findByLabelText('Reply to send (change the words if you want to)');
+  expect(words).toHaveValue('Thanks. Is it a mixer tap with one lever?');
+  await userEvent.clear(words);
+  expect(screen.getByRole('button', { name: 'Approve and send' })).toBeDisabled();
+  await userEvent.type(words, 'Thanks. Is it a mixer tap?');
+  await userEvent.click(screen.getByRole('button', { name: 'Approve and send' }));
+  expect(calls).toContainEqual(
+    expect.objectContaining({
+      path: pathOf('resolveException', { exceptionId: item.id }),
+      method: 'POST',
+      body: { resolution: 'approved', editedBody: 'Thanks. Is it a mixer tap?' },
+    }),
+  );
+});
 
 it.each([
   ['Confirm no calls', 'confirm_opt_out'],

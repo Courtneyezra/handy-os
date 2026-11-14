@@ -189,6 +189,7 @@ import {
   loadJobBooking,
   releaseHold,
   sendBookingConfirmation,
+  BOOKING_CONFIRMATION_RETRY_DELAY_MS,
   SLOT_HOLD_MINUTES,
   SlotUnavailableError,
   ukDay,
@@ -1643,6 +1644,18 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           },
           now,
         );
+        // Her confirmation goes after the commit; this is its retry, in case it does not go then.
+        if (deps.notices)
+          await enqueueJob(
+            scope,
+            {
+              type: 'booking.confirm_notice',
+              payload: { bookingId },
+              dedupeKey: `booking.confirm_notice:${bookingId}`,
+              runAt: new Date(now.getTime() + BOOKING_CONFIRMATION_RETRY_DELAY_MS),
+            },
+            now,
+          );
         // A day he took off while she paid still books; Ben moves it with her (captain, 25 Oct 2026).
         if (closedDays.length)
           await raiseDateClash(scope, {

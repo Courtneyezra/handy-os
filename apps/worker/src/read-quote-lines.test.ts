@@ -97,7 +97,8 @@ async function sentQuote(): Promise<{ jobId: string; quoteId: string; versionId:
     pricedForPartyId: business.parties.contractor,
     lines: [
       line('tap', 'Fix the tap', 'plumbing_minor', 60),
-      line('shelves', 'Put up shelves', 'shelving', 90),
+      // Two hours, so the deposit is not by chance the same figure as a line's own price.
+      line('shelves', 'Put up shelves', 'shelving', 120),
       line('door', 'Ease the door', 'door_fitting', 45),
     ],
     openQuestions: [],

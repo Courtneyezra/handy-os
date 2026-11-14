@@ -27,7 +27,11 @@ const RE_EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 
 const digits = (s: string) => s.replace(/\D/g, '');
 /** Ofcom's drama ranges: 07700 900xxx mobiles and 01632 960xxx landlines, national or international. */
-const isDrama = (phone: string) => /^(?:44|0)(?:7700900|1632960)\d{3}$/.test(digits(phone));
+const isDrama = (phone: string) =>
+  /^(?:44|0)(?:7700900|1632960)\d{3}$/.test(digits(phone)) ||
+  // North America's range reserved for fiction, for a test that needs a number outside the UK:
+  // +1 NXX 555 0100 to 0199.
+  (phone.startsWith('+1') && /^1\d{3}55501\d{2}$/.test(digits(phone)));
 /** Not a number at all: the ten digits as the GSM 03.38 alphabet lists them (packages/desk/src/sms.ts). */
 const NOT_A_PHONE = new Set(['0123456789']);
 /** National Gas Emergency Service: a public emergency line deliberately carried by the fixed safety lines. */

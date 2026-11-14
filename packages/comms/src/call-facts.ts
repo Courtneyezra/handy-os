@@ -14,13 +14,14 @@ import {
   openCaseFilesOf,
   loadCaseFile,
   caseFileOfJob,
+  amendTurn,
   openEnquiryJob,
   recordFact,
   saveCaseFile,
   type StoredCaseFile,
 } from '@handy-os/desk';
 import { addressesOfParty, can, loadPrincipal } from '@handy-os/identity';
-import { and, desc, eq, inArray, ne, notExists, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import { attributeTurnToJob, liveJobsOf, openFileOfUnendedJob, unendedJob } from './live-jobs';
 import { linkConversationJob } from './conversations';
 
@@ -420,4 +421,78 @@ export async function confirmBenCallFacts(
     occurredAt: now,
   });
   return { saved: true as const };
+}
+
+/**
+ * A call on a job a handyman holds, once its words are in, whether he or Ben took it: the transcript
+ * joins the job's conversation file, so the desk reads what was agreed on the phone the next time she
+ * writes. Ben's calls on anything else take `callFile`. A turn already on the file gets the words
+ * as a transcript amendment; none on the file, it is added as a call turn. No file, nothing to do.
+ */
+export async function noteHandymanCallOnFile(
+  scope: BusinessScope,
+  bridge: Pick<Bridge, 'contractorPartyId' | 'customerPartyId' | 'jobId' | 'status'>,
+  turnId: string,
+  said: string,
+  now: Date,
+): Promise<void> {
+  if (!bridge.customerPartyId || !bridge.jobId || !said.trim()) return;
+  // A conversation, not a voicemail: what is left on a machine is read by the case router, which may
+  // well find it is new work and not this job at all.
+  if (bridge.status !== 'connected' && bridge.status !== 'completed') return;
+  // His call, or Ben's on a job a handyman holds (which `callFile` leaves alone): either way it is
+  // the handyman's job, and the desk must know what was said on it.
+  const jobId = bridge.jobId;
+  if (!bridge.contractorPartyId) {
+    const [lead] = await scope.tx
+      .select({ id: schema.assignments.id })
+      .from(schema.assignments)
+      .where(
+        and(
+          eq(schema.assignments.businessId, scope.businessId),
+          eq(schema.assignments.jobId, jobId),
+          eq(schema.assignments.role, 'lead'),
+          isNull(schema.assignments.releasedAt),
+        ),
+      )
+      .limit(1);
+    if (!lead) return;
+  }
+  const held = await caseFileOfJob(scope, bridge.jobId);
+  if (!held || held.partyId !== bridge.customerPartyId) return;
+  const [turn] = await scope.tx
+    .select({ at: schema.turns.occurredAt })
+    .from(schema.turns)
+    .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
+  if (!turn) return;
+  const landed = held.file.turns.find((t) => t.id === turnId);
+  if (landed) {
+    const already = (held.file.amendments ?? []).some(
+      (a) => a.turnId === turnId && a.kind === 'transcript' && a.body === said,
+    );
+    if (already || landed.body === said) return;
+    const amended = amendTurn(
+      held.file,
+      { kind: 'transcript', turnId, body: said, by: ACTOR },
+      { now: () => now },
+    );
+    if (!amended.ok) throw new Error(amended.reason);
+  } else {
+    const result = appendTurn(held.file, {
+      id: turnId,
+      at: new Date(
+        Math.max(turn.at.getTime(), Date.parse(held.file.turns.at(-1)?.at ?? turn.at.toISOString())),
+      ).toISOString(),
+      channel: 'call',
+      direction: 'inbound',
+      partyId: bridge.customerPartyId,
+      kind: 'call_transcript',
+      body: said,
+      media: [],
+      runId: null,
+      approver: null,
+    });
+    if (!result.ok) throw new Error(result.reason);
+  }
+  await saveCaseFile(scope, held, { by: ACTOR, now });
 }

@@ -65,7 +65,7 @@ import { createWorker } from './queue';
 import { startDeskLoop } from './desk-loop';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { scheduleMaterialsImport } from './materials-import';
-import { postcodeLocations } from './postcode-locations';
+import { postcodeDirectory } from './postcode-locations';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waiting';
 
@@ -203,7 +203,7 @@ export function workerComposition(
 export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const confidenceThreshold = communicationThreshold();
   const config = loadProductionConfig(env);
-  const locatePostcode = postcodeLocations(env.HANDY_POSTCODE_LOCATIONS);
+  const locatePostcode = postcodeDirectory(env.HANDY_POSTCODE_LOCATIONS);
   const handle = openDatabase(config.databaseUrl);
   const system = openSystemPool(config.databaseUrl);
   const { providers, bridge, media, voiceNotes, files, scoping, handlers, materialsImport } =
@@ -232,7 +232,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const context = { businessId: config.businessId };
   const deskDeps: DeskWorkerDeps = {
     providers,
-    locatePostcode,
+    ...(locatePostcode ? { locatePostcode } : {}),
     media,
     voiceNotes,
     desk: { scoping, communicationThreshold: confidenceThreshold },

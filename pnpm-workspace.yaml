@@ -18,5 +18,7 @@ minimumReleaseAgeExclude:
 allowBuilds:
   esbuild: true
   '@embedded-postgres/linux-x64': true
+  # The Mac binaries link their libraries in postinstall; without it initdb cannot start (local tests and the bench).
+  '@embedded-postgres/darwin-arm64': true
   # protobufjs (an OTLP exporter dependency) only prepares its own CLI in postinstall; nothing of ours needs it.
   protobufjs: false

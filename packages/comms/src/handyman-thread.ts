@@ -50,13 +50,24 @@ import {
   type WindowState,
 } from '@handy-os/desk';
 import { addressesOfParty, isUkNonMobile } from '@handy-os/identity';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { sendMessage, sendResultOf, WHATSAPP_WINDOW_MS, type SendResult } from './gate';
 import { assignedMaskedLine } from './masked-numbers';
 import { inboundUnopened } from './inbound-media';
 import type { Providers, TemplateRef } from './providers/types';
 
-const { assignments, events, jobs, objectives, parties, quoteLines, quotes, quoteVersions, turns } = schema;
+const {
+  assignments,
+  bridgeCalls,
+  events,
+  jobs,
+  objectives,
+  parties,
+  quoteLines,
+  quotes,
+  quoteVersions,
+  turns,
+} = schema;
 
 const PHOTO_TEXT_UNAVAILABLE =
   "The customer can't send photos by text. Quote from the description or call them.";
@@ -810,7 +821,8 @@ export async function readHandymanThread(
       and(
         eq(turns.businessId, scope.businessId),
         eq(turns.jobId, job.id),
-        inArray(turns.channel, [...TEXT_CHANNELS]),
+        // Texts, and a call once its transcript is in: what was said on the phone is on the job too.
+        or(inArray(turns.channel, [...TEXT_CHANNELS]), and(eq(turns.channel, 'call'), ne(turns.body, ''))),
         inArray(turns.status, [...VISIBLE_STATUSES]),
       ),
     )
@@ -827,6 +839,24 @@ export async function readHandymanThread(
     .where(and(eq(events.businessId, scope.businessId), eq(events.jobId, job.id)))
     .orderBy(asc(events.seq));
   const callIds = eventRows.filter((row) => row.type === 'call.recorded').map((row) => row.subjectId);
+  // The office's calls on his job: Ben answered her, or rang her. Neither leg is his.
+  const callTurnIds = rows.filter((row) => row.channel === 'call').map((row) => row.id);
+  const officeBridges =
+    callIds.length || callTurnIds.length
+      ? await scope.tx
+          .select({ callId: bridgeCalls.callId, turnId: bridgeCalls.turnId })
+          .from(bridgeCalls)
+          .where(
+            and(
+              eq(bridgeCalls.businessId, scope.businessId),
+              eq(bridgeCalls.jobId, job.id),
+              isNull(bridgeCalls.contractorPartyId),
+              inArray(bridgeCalls.status, ['connected', 'completed']),
+            ),
+          )
+      : [];
+  const officeCalls = new Set(officeBridges.map((b) => b.callId).filter((id): id is string => !!id));
+  const officeTurns = new Set(officeBridges.map((b) => b.turnId).filter((id): id is string => !!id));
   const callStatuses = new Map<string, unknown>();
   if (callIds.length) {
     const statusRows = await scope.tx
@@ -869,7 +899,11 @@ export async function readHandymanThread(
       tone = 'success';
     } else if (row.type === 'call.recorded') {
       const status = callStatuses.get(row.subjectId) ?? payload.status;
-      label = status === 'no_answer' || status === 'busy' || status === 'failed' ? 'Missed call' : 'Call';
+      label = officeCalls.has(row.subjectId)
+        ? 'Office took a call'
+        : status === 'no_answer' || status === 'busy' || status === 'failed'
+          ? 'Missed call'
+          : 'Call';
       tone = label === 'Missed call' ? 'warning' : 'neutral';
     }
     return label ? [{ id: row.id, at: row.at.toISOString(), label, tone }] : [];
@@ -892,6 +926,8 @@ export async function readHandymanThread(
       direction: row.direction === 'inbound' ? 'in' : 'out',
       from: speaker(row.direction, row.approver, assignee),
       body: row.body,
+      ...(row.channel === 'call' ? { call: true as const } : {}),
+      ...(officeTurns.has(row.id) ? { office: true as const } : {}),
       ...(inboundUnopened(row.media).length ? { unopened: inboundUnopened(row.media) } : {}),
       status:
         row.status === 'received' || row.status === 'pending' || row.status === 'delivered'

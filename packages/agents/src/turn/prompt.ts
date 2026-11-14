@@ -20,6 +20,7 @@ import {
   scopedFromDescription,
   scopingStillNeeded,
   callWantedFirst,
+  awaitsFormAcknowledgement,
   rulesOf,
   unansweredQuestions,
 } from '../tools/lead/tools';
@@ -168,7 +169,7 @@ export function renderCase(
     }`,
     ...(c.releasedQuestion ? [`released_question: ${JSON.stringify(c.releasedQuestion)}`] : []),
     `channel: ${c.channel}`,
-    ...(c.channel === 'form' && !c.window.open
+    ...(awaitsFormAcknowledgement(c)
       ? [
           'For a new web-form enquiry, send web_enquiry_ack_context to acknowledge their enquiry without a call offer; the desk fills the enquiry variable. The normal call-offer rules apply on later turns.',
         ]

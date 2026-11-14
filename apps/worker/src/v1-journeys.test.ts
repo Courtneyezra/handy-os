@@ -13,7 +13,26 @@ import {
 import { loadV1Journeys, playJourney, scoreCheckpoint } from '@handy-os/evals';
 import { createV1Door } from './v1-door';
 
+/**
+ * The end-to-end journeys: each input type to a booked day in the handyman's diary. Each adds its
+ * own handymen and live jobs, so each plays on a database of its own and never shifts the others.
+ */
+const ISOLATED = [
+  'e2e-call-answered-by-ben-to-diary',
+  'e2e-whatsapp-photo-only-to-diary',
+  'e2e-whatsapp-text-to-diary',
+  'e2e-whatsapp-photo-to-diary',
+  'e2e-web-form-to-diary',
+  'e2e-sms-to-diary',
+];
+
 const PLAYED = [
+  'e2e-call-answered-by-ben-to-diary',
+  'e2e-whatsapp-photo-only-to-diary',
+  'e2e-whatsapp-text-to-diary',
+  'e2e-whatsapp-photo-to-diary',
+  'e2e-web-form-to-diary',
+  'e2e-sms-to-diary',
   'scoping-clear-photo',
   'scoping-one-useful-question',
   'scoping-bed-and-tap-next-question',
@@ -39,7 +58,7 @@ const PLAYED = [
   'inbound-call-routed-to-assignee-then-missed-call-text',
   'complaint',
   'handyman-declines-next-then-ben',
-  'handyman-edits-outside-guardrails-ben-exception',
+  'handyman-sends-line-to-ben-exception',
   'handyman-messages-through-business-number',
   'price-haggle',
   'ben-takes-thread-agent-muted-releases',
@@ -297,7 +316,22 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
     expect(workerJourneys.map((journey) => journey.id).sort()).toEqual([...PLAYED].sort());
   });
 
-  it.each(workerJourneys)(
+  it.each(workerJourneys.filter((journey) => ISOLATED.includes(journey.id)))(
+    'plays $id on its own database',
+    async (journey) => {
+      const isolated = await createTestDatabase();
+      try {
+        const seeded = (await seedTestBusinesses(isolated.db)).first;
+        const report = await playJourney(createV1Door(isolated.db, seeded, isolated.admin), journey);
+        expect(report.failures).toEqual([]);
+      } finally {
+        await isolated.close();
+      }
+    },
+    120_000,
+  );
+
+  it.each(workerJourneys.filter((journey) => !ISOLATED.includes(journey.id)))(
     'plays $id',
     async (journey) => {
       const report = await playJourney(journeyDoor, journey);

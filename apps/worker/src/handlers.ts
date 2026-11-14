@@ -35,11 +35,13 @@ import {
   type MatchingNotifier,
   type OfferChainOptions,
 } from '@handy-os/orchestration';
+import { retryBookingConfirmation } from '@handy-os/scheduling';
 import { startApprovedReplyNudges } from './lead-agent';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
   authorizeSkuAutoSend,
   deliverApprovedQuote,
+  retryApprovedQuoteLink,
   assertQuoteScopeCurrent,
   findQuoteLinkForJob,
   loadQuoteVersion,
@@ -168,19 +170,50 @@ export function queueHandlers({
       });
       if (auto) {
         const transport = providers ?? comms?.providers;
-        if (
-          !transport ||
-          !(await deliverApprovedQuote(db, context, {
-            providers: transport,
-            jobId: auto.jobId,
-            quoteId: auto.quoteId,
-            versionId: auto.id,
-            now,
-            ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
-          }))
-        )
-          throw new Error('auto-send quote delivery awaits a successful outbound gate send');
+        if (!transport) throw new Error('auto-send quote delivery has no channel providers');
+        // A link that does not go now is retried by the `quote.send_link` this queues.
+        await deliverApprovedQuote(db, context, {
+          providers: transport,
+          jobId: auto.jobId,
+          quoteId: auto.quoteId,
+          versionId: auto.id,
+          now,
+          ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+        });
       }
+    },
+    'quote.send_link': async (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error('the quote link has no channel providers');
+      const outcome = await retryApprovedQuoteLink(
+        db,
+        { businessId: work.businessId },
+        {
+          ...work.payload,
+          providers: transport,
+          now,
+          ...(webBaseUrl ? { publicSiteOrigin: webBaseUrl } : {}),
+        },
+      );
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the quote link has not gone (${outcome})`);
+      return outcome;
+    },
+    'booking.confirm_notice': async (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate) throw new Error("the booking confirmation's transport is not configured");
+      const outcome = await retryBookingConfirmation(
+        db,
+        { businessId: work.businessId },
+        work.payload.bookingId,
+        {
+          ...gate,
+          now: () => now,
+        },
+      );
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the booking confirmation has not gone (${outcome})`);
+      return outcome;
     },
     // The quote wait's two clocks (`startQuoteWait`): each reads where the wait has got to and does
     // nothing once the quote has gone. The chain's own timing is not touched.

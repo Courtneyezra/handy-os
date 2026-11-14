@@ -3,7 +3,7 @@
 The operating system for home services: AI coordinates the work, skilled people do it.
 
 A customer's enquiry comes in on any channel, the desk scopes it, a handyman is matched and offered
-the job, he approves or edits the quote inside guardrails, the customer accepts and pays a deposit,
+the job, he approves or edits the quote, setting its time himself, the customer accepts and pays a deposit,
 the job is booked from his diary, tracked to completion, invoiced, and recorded on the property. The
 people who run the business see all of it and step in only on exceptions.
 
@@ -11,7 +11,7 @@ This repository replaces `handyservices-app`. It is being built in phases; **thi
 foundations**. What exists is the scaffold, the core data model, the event record, roles, the
 specification, the channel layer, the ledger with the money rules, the pricing engine with quote
 versions, the customer's quote page with book-and-pay through the payment provider, Ben's desk
-with the 8am brief, and the founder's week and settings. The handyman approves or edits a quote, and the desk decides one that left the steps.
+with the 8am brief, and the founder's week and settings. The handyman approves or edits a quote and sets its time freely; the desk decides only a quote he passes to it or a line nothing estimated.
 Ben resolves and reassigns from his exceptions queue, and decides what becomes of a held
 message. Stripe card payments and refunds are built; contractor payouts have no live provider.
 
@@ -162,7 +162,7 @@ the journey that proves it.
 
 These are copies of the signed specification. They are not edited to fit the code.
 
-- `docs/rulings.md`: the captain's 286 numbered answers on what the desk should do. Where it came from,
+- `docs/rulings.md`: the captain's 287 numbered answers on what the desk should do. Where it came from,
   how to tell whether it is behind, and its classification pass: `docs/rulings-provenance.md`.
 - `packages/evals/journeys/`: the fifteen journeys. Each file's sha256 is in
   `packages/evals/journeys.signed.json`; a changed journey fails the tests until the manifest changes

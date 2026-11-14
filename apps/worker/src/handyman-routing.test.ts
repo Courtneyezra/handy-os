@@ -208,6 +208,7 @@ describe('a reply on a job a handyman holds', () => {
       caseFileId: null,
       turnIds: [lead.turnId],
       contractorPartyId: business.parties.contractor,
+      jobId: business.jobId,
     });
     expect(await jobOfConversation(lead.conversationId)).toBe(business.jobId);
     expect(await jobsOf(business.parties.customer)).toEqual(before);
@@ -679,6 +680,7 @@ describe('a message from a customer with more than one live job', () => {
       caseFileId: null,
       turnIds: [named.turnId],
       contractorPartyId: business.parties.contractor,
+      jobId: jobA,
     });
     const holds = await withBusiness(t.db, business, (scope) => whichJobHolds(scope));
     expect(holds.filter((hold) => hold.turnId === named.turnId)).toEqual([]);
@@ -748,6 +750,7 @@ describe('a message from a customer with more than one live job', () => {
       caseFileId: null,
       turnIds: [named.turnId],
       contractorPartyId: business.parties.vatContractor,
+      jobId: jobB,
     });
     expect(await jobOfTurn(named.turnId)).toBe(jobB);
     expect(await jobsOf(first.partyId)).toEqual(beforeJobs);
@@ -885,6 +888,7 @@ describe('a message from a customer with more than one live job', () => {
       caseFileId: null,
       turnIds: [reply.turnId],
       contractorPartyId: business.parties.contractor,
+      jobId: liveId,
     });
     expect(await jobOfTurn(reply.turnId)).toBe(liveId);
     expect(await jobsOf(lead.partyId)).toEqual(before);

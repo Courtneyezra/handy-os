@@ -94,7 +94,7 @@ export function QuoteWorkNotice({ quotedJobIds }: { quotedJobIds: readonly strin
       <span>
         {quoteResultWords(notice)}
         {withCustomer
-          ? ' · now under With the customer'
+          ? ' · now under Waiting'
           : notice.result.status === 'held'
             ? ' · the customer does not have it yet'
             : ''}

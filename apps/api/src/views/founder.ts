@@ -19,6 +19,7 @@ import {
   type FounderWeek,
   type JobStage,
 } from '@handy-os/contracts';
+import { quoteLinkKeyIn } from './quote-link-sql';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readRefundLimit } from '@handy-os/desk';
 import { and, eq, gte, inArray, isNotNull, isNull, lt, sql, aliasedTable } from 'drizzle-orm';
@@ -321,11 +322,7 @@ async function weekStats(scope: BusinessScope, window: DateWindow): Promise<Foun
       and(
         eq(events.businessId, quoteVersions.businessId),
         eq(events.type, 'turn.recorded'),
-        sql`${events.idempotencyKey} in (
-        'turn.recorded:send:quote.link:' || ${quoteVersions.id}::text,
-        'turn.recorded:send:quote.link:' || ${quoteVersions.id}::text || ':template',
-        'turn.recorded:send:quote.link:' || ${quoteVersions.id}::text || ':email'
-      )`,
+        quoteLinkKeyIn(events.idempotencyKey, sql`${quoteVersions.id}::text`),
       ),
     )
     .innerJoin(

@@ -21,7 +21,7 @@ export function DeskBrief() {
       <div className="hs-stack hs-span">
         <PageTitle title="8am brief" about="Today's brief arrives at 8am. The queue is there until then." />
         <p>
-          <Link href="/desk">Open the queue</Link>
+          <Link href="/desk/needs">Open the queue</Link>
         </p>
       </div>
     );
@@ -37,7 +37,7 @@ export function DeskBrief() {
           </Message>
         ))}
       </section>
-      <Link href="/desk" className="hs-card hs-stack">
+      <Link href="/desk/needs" className="hs-card hs-stack">
         <b>Open today's list</b>
         <span>{plural(view.needsYou, 'thing needs you', 'things need you')}</span>
         <span>{runningFineLabel(view.runningFine)}</span>

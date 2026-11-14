@@ -30,6 +30,7 @@ import {
 } from '@handy-os/contracts';
 import {
   appendEvent,
+  enqueueJob,
   schema,
   withBusiness,
   type BusinessContext,
@@ -88,6 +89,33 @@ function settledAs(outcome: Exclude<IntakeOutcome, { outcome: 'waiting' }>): Set
     default:
       return { outcome: outcome.outcome };
   }
+}
+
+/** One notice per job in this window: a customer sending three texts in a row is one ping, not three. */
+const MESSAGE_NOTICE_WINDOW_MS = 10 * 60_000;
+
+/**
+ * A customer's message routed to the handyman who holds her job: it is already on his job thread in
+ * the app, and he is told it is waiting, with a link, never her words (`customer_message`). Messages
+ * inside one window share a notice.
+ */
+async function tellHandymanOfMessage(
+  scope: BusinessScope,
+  jobId: string,
+  contractorPartyId: string,
+  turnId: string,
+  at: Date,
+): Promise<void> {
+  const window = Math.floor(at.getTime() / MESSAGE_NOTICE_WINDOW_MS);
+  await enqueueJob(
+    scope,
+    {
+      type: 'handyman.notify',
+      payload: { jobId, contractorPartyId, kind: 'customer_message', subjectId: turnId },
+      dedupeKey: `handyman.customer_message:${jobId}:${window}`,
+    },
+    at,
+  );
 }
 
 /** The settlement on the turn's record, with the row: the stall watch reads it (./customer-waiting.ts). */
@@ -210,6 +238,8 @@ export async function runDeskQueue(
           .set({ status: 'delivered', deliveredAt: now(), lastError: null, claimToken: null })
           .where(mine);
         await recordSettled(scope, row, settledAs(outcome), now());
+        if (outcome.outcome === 'routed' && outcome.jobId)
+          await tellHandymanOfMessage(scope, outcome.jobId, outcome.contractorPartyId, row.turnId, now());
       });
       pass.turns.push({ turnId: row.turnId, outcome });
     } catch (thrown) {

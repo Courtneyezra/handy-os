@@ -33,7 +33,12 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  */
 import { randomUUID } from 'node:crypto';
 import { callHoursReopen, nextCallbackSlots, outOfCallHours, raiseCallTask } from '@handy-os/scheduling';
-import { ensureBridgeTurn, storedCallFile, reconcileInboundCallCard } from './call-facts';
+import {
+  ensureBridgeTurn,
+  noteHandymanCallOnFile,
+  storedCallFile,
+  reconcileInboundCallCard,
+} from './call-facts';
 import {
   exceptionKey,
   systemActor,
@@ -1572,6 +1577,8 @@ async function rememberTranscript(
     });
   }
   if (row.callId && turnId) await pointCallAtTurn(scope, row, turnId, documentId, now);
+  // The handyman's call: what was agreed goes on the job's file, for the desk's next reply to her.
+  if (turnId && said) await noteHandymanCallOnFile(scope, row, turnId, said, now);
   const recording: BridgeRecording | null = row.recording
     ? said
       ? 'transcribed'
@@ -1666,6 +1673,46 @@ async function pointCallAtTurn(
   }
 }
 
+/** How long after the call his ping waits, so the words are usually on his chat when he opens it. */
+const OFFICE_CALL_NOTICE_DELAY_MS = 3 * 60_000;
+
+/**
+ * Her call to the business number on a job a handyman holds, answered by the office: he is told, with
+ * a link to the job's chat, where the call and what was said are (`office_took_call`). Never her words
+ * or her number. A recorded call waits a few minutes for its transcript; an unrecorded one goes now.
+ */
+async function tellHandymanOfficeTook(scope: BusinessScope, bridge: Bridge, now: Date): Promise<void> {
+  if (bridge.direction !== 'inbound' || bridge.contractorPartyId || !bridge.jobId) return;
+  const [lead] = await scope.tx
+    .select({ contractorPartyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, bridge.jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    )
+    .limit(1);
+  if (!lead) return;
+  await enqueueJob(
+    scope,
+    {
+      type: 'handyman.notify',
+      payload: {
+        jobId: bridge.jobId,
+        contractorPartyId: lead.contractorPartyId,
+        kind: 'office_took_call',
+        subjectId: bridge.id,
+      },
+      dedupeKey: `handyman.office_took_call:${bridge.id}`,
+      ...(bridge.recording ? { runAt: new Date(now.getTime() + OFFICE_CALL_NOTICE_DELAY_MS) } : {}),
+    },
+    now,
+  );
+}
+
 async function finishConnected(
   db: Database,
   context: BusinessContext,
@@ -1704,6 +1751,7 @@ async function finishConnected(
         now,
       );
     if (completed?.turnId) await reconcileInboundCallCard(scope, completed.turnId, finished.jobId, now);
+    await tellHandymanOfficeTook(scope, finished, now);
     if (completed?.turnId)
       await appendEvent(scope, {
         type: 'turn.call_completed',

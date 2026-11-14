@@ -29,7 +29,7 @@ import { OPS_LADDER_ROUTES } from './api-ops-ladder';
 import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
-import { TOWN_ROUTES } from './api-town';
+import { DESK_HOME_ROUTES } from './api-desk-home';
 import {
   AddHandymanRequest,
   HANDYMAN_LOGIN_STATES,
@@ -2222,6 +2222,12 @@ export const ThreadMessage = z.object({
   body: z.string(),
   /** Unsupported customer attachments remain visible after he takes over contact. */
   unopened: z.array(z.enum(['voice note', 'document'])).optional(),
+  /** A phone call on the job: `body` is its transcript, a line per speaker ("[Handyman]: ..."). */
+  call: z.literal(true).optional(),
+  /** A call the office took or made on his job, not his own: he should read what was said. */
+  office: z.literal(true).optional(),
+  /** The customer's photos and videos on this message, each a signed read link. */
+  media: z.array(z.object({ url: z.string(), kind: z.enum(['photo', 'video']) })).optional(),
   status: z.enum(['received', 'pending', 'sent', 'delivered']),
 });
 export type ThreadMessage = z.infer<typeof ThreadMessage>;
@@ -2428,6 +2434,8 @@ export type HandymanMaterial = z.infer<typeof HandymanMaterial>;
 export const HandymanQuoteLine = z.object({
   lineKey: z.string(),
   description: z.string(),
+  /** The line's job category, for its icon when there are no photos. Absent from a view served before it was carried. */
+  category: z.enum(JOB_CATEGORIES).optional(),
   /** Scope notes already stored on the priced quote line. */
   assumptions: z.array(z.string()).optional(),
   notIncluded: z.array(z.string()).optional(),
@@ -2939,8 +2947,16 @@ export const API_ROUTES = {
     anyOf: ['approvals.decide'],
     body: z.object({
       resolution: z.enum([...EXCEPTION_RESOLUTIONS, 'confirm_opt_out', 'decline_opt_out']),
-      /** How it was settled. Required to close held and complaint cards. */
+      /**
+       * How it was settled. Required to close held and complaint cards; approving a reply the
+       * autonomy ladder held needs none.
+       */
       note: z.string().trim().min(1).max(500).optional(),
+      /**
+       * Approving a reply the autonomy ladder held, with the approver's changes: these words go
+       * instead of the agent's. Refused on any other card, and on a held template.
+       */
+      editedBody: z.string().trim().min(1).max(1500).optional(),
       /** What to refund when a complaint is closed as a refund. */
       amountPence: z.number().int().positive().optional(),
       /**
@@ -3340,8 +3356,8 @@ export const API_ROUTES = {
   ...OPS_INSIGHT_ROUTES,
   // Ben's knowledge base (rulings 11, 182, 267).
   ...KNOWLEDGE_ROUTES,
-  // Handy Street: the business at a glance.
-  ...TOWN_ROUTES,
+  // Ben's home: the report, then the team board.
+  ...DESK_HOME_ROUTES,
 } as const satisfies Record<string, ApiRoute>;
 
 export type ApiRouteKey = keyof typeof API_ROUTES;

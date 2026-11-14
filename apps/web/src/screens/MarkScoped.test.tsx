@@ -58,7 +58,7 @@ describe('marking a held case scoped', () => {
   it('asks Ben to confirm, then marks it and says the quote is being drafted', async () => {
     const { calls } = renderApp({
       answers: desk([heldCase], answer('deskMarkScoped', marked, { jobId: scoping.jobId })),
-      at: '/desk',
+      at: '/desk/needs',
     });
     const gate = await screen.findByLabelText('The scoping gate');
     await userEvent.click(within(gate).getByRole('button', { name: 'Mark scoped' }));
@@ -75,7 +75,7 @@ describe('marking a held case scoped', () => {
   it('says why a mark was refused', async () => {
     renderApp({
       answers: desk([heldCase], { [`POST ${markPath}`]: refusal(409, 'needs_type_and_location') }),
-      at: '/desk',
+      at: '/desk/needs',
     });
     const gate = await screen.findByLabelText('The scoping gate');
     await userEvent.click(within(gate).getByRole('button', { name: 'Mark scoped' }));
@@ -87,7 +87,7 @@ describe('marking a held case scoped', () => {
   });
 
   it('offers no mark once the job is past scoping', async () => {
-    renderApp({ answers: desk([{ ...heldCase, job: { ...scoping, stage: 'quoted' } }]), at: '/desk' });
+    renderApp({ answers: desk([{ ...heldCase, job: { ...scoping, stage: 'quoted' } }]), at: '/desk/needs' });
     expect(await screen.findByRole('heading', { name: 'Fix the leaking kitchen tap' })).toBeInTheDocument();
     expect(screen.queryByLabelText('The scoping gate')).not.toBeInTheDocument();
   });

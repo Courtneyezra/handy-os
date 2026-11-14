@@ -193,7 +193,7 @@ it('shows the handyman his monthly deduction statement and each job statement, w
   expect(paid).toHaveTextContent('Signed off 2026-10-12, paid 2026-10-16');
   const owed = screen.getByRole('heading', { name: 'Statement 4' }).closest('li')!;
   expect(owed).toHaveTextContent('Owed, goes with the next weekly run');
-  expect(screen.getByRole('link', { name: 'Statements' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('link', { name: 'Me' })).toHaveAttribute('aria-current', 'page');
 });
 
 it('says when no statement has been issued yet', async () => {

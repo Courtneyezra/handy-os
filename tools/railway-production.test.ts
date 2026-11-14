@@ -110,7 +110,8 @@ describe('production on Railway', () => {
   it('puts the one public address on the web service, and reaches the others privately', async () => {
     const all = await services();
     expect(SITE_ADDRESS).toBe('my.handyservices.app');
-    expect(all.web?.networking?.customDomains).toEqual({ [SITE_ADDRESS]: { port: PORTS.web } });
+    // Railway refuses a custom domain in a config file: the address is added in the dashboard.
+    expect(all.web?.networking?.customDomains).toBeUndefined();
     for (const name of ['api', 'worker', 'vroom']) expect(all[name]?.networking, name).toBeUndefined();
     for (const [name, port] of Object.entries(PORTS)) {
       expect(variables(all[name]!).PORT, name).toBe(String(port));

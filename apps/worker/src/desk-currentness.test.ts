@@ -1064,6 +1064,7 @@ it.each(['draft', 'approved', 'held', 'offered'] as const)(
         versionId: version.id,
         byPartyId: seeded.first.parties.contractor,
         edit: { lines: [{ lineKey: version.lines[0]!.lineKey, minutes: 400 }] },
+        sentToOperator: [version.lines[0]!.lineKey],
       });
       expect(held.status).toBe('held');
       version = (await withBusiness(t.db, seeded.first, (scope) => loadQuoteVersion(scope, held.versionId)))!;

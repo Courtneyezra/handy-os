@@ -184,6 +184,17 @@ describe('reading a linked product', () => {
     ]);
   });
 
+  it('searches a link from an unknown maker by its product words, leaving the brand out', async () => {
+    // The founder's bench test, 13 Nov 2026: a shed from a maker the list does not know.
+    const searched: string[] = [];
+    const url =
+      'https://www.amazon.example.invalid/Patiowell-Outdoor-Storage-Lockable-Backyard/dp/B0BQYPDTNW/ref=sr_1_4';
+    await readLinkedProducts(withLink(url), ports(null, searched));
+    expect(searched).toEqual([
+      'outdoor storage lockable backyard assembly or fitting instructions: time, people and fixings needed',
+    ]);
+  });
+
   it.each([null, '<html><body>No product title</body></html>'])(
     'keeps malformed path escapes from aborting a turn with page %s',
     async (html) => {

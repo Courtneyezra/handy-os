@@ -1,6 +1,6 @@
 import { loadProductionConfig, reportAndExit } from '@handy-os/contracts';
 import { ensureBusiness, openDatabase } from '@handy-os/db/production';
-import { ensureProductionSenders } from './production-senders';
+import { ensureProductionSenders, ensurePublicOrigin } from './production-senders';
 
 async function main(): Promise<void> {
   const config = loadProductionConfig(process.env);
@@ -13,6 +13,7 @@ async function main(): Promise<void> {
       isTest: config.staging ?? false,
     });
     await ensureProductionSenders(handle.db, config);
+    if ((await ensurePublicOrigin(handle.db, config)) === 'set') console.log('app.public_origin set');
     console.log(outcome === 'created' ? 'business created' : 'business already present');
   } finally {
     await handle.close();

@@ -151,7 +151,15 @@ describe('validateJourney', () => {
     expect(validateJourney(unseeded).join('\n')).toMatch(/every stage after the first needs a seed/);
     const both = minimal();
     Object.assign(firstBeat(both), { goal: 'say hello' });
-    expect(validateJourney(both).join('\n')).toMatch(/text \(scripted\) or goal \(AI-played\), one of them/);
+    expect(validateJourney(both).join('\n')).toMatch(/text \(scripted\), goal \(AI-played\) or media alone/);
+    // A photo with no words is a scripted message of its own; with no words and no photo it is nothing.
+    const photoOnly = minimal();
+    delete (firstBeat(photoOnly) as { text?: string }).text;
+    Object.assign(firstBeat(photoOnly), { media: ['dripping-tap.jpg'] });
+    expect(validateJourney(photoOnly, JOURNEY_MEDIA_DIR).join('\n')).not.toMatch(/one of them/);
+    const empty = minimal();
+    delete (firstBeat(empty) as { text?: string }).text;
+    expect(validateJourney(empty).join('\n')).toMatch(/or media alone, one of them/);
   });
 
   it('takes a start (the door and its seed), a later turn on another channel and the rulings a checkpoint cites, and refuses the wrong shapes of each', () => {
@@ -243,6 +251,7 @@ describe('validateJourney', () => {
         { line: 'tap', minutes: 75, addMaterials: [{ sku: 'MAT-PTFE', quantity: 1 }] },
         { line: 'shelves', remove: true },
         { line: 'tap', assumptions: ['No valve'] },
+        { line: 'shelves', sendToBen: true },
       ],
       checkpoints: [
         {

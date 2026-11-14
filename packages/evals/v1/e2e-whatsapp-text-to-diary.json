@@ -1,0 +1,105 @@
+{
+  "id": "e2e-whatsapp-text-to-diary",
+  "title": "A WhatsApp enquiry goes from the lead agent to a booked day in the handyman's diary",
+  "kind": "regression",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented homeowner with a dripping kitchen tap, writing on WhatsApp.",
+    "style": "Short, plain messages."
+  },
+  "note": "Founder's end-to-end request, 13 Nov 2026: one input type, then the whole chain to his diary, with his edit on the way.",
+  "stages": [
+    {
+      "id": "enquiry-to-diary",
+      "title": "From the first message to a booked day in the handyman's diary",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it? Text only please.",
+          "checkpoints": [
+            {
+              "id": "wa-reply",
+              "title": "The lead agent replies on WhatsApp with no price",
+              "replied": true,
+              "channel": "whatsapp",
+              "noPrice": true,
+              "caseOpened": true
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "The job is at 24 Fiction Lane, Nottingham, NG1 1AA. It is a mixer tap with clear access under the sink."
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "wa-to-quote-agent",
+              "title": "The lead agent hands the job to the quote agent: a draft quote exists and the job is offered to a matching handyman nearby",
+              "quote": "draft",
+              "offerPackReady": true,
+              "offerOpen": true,
+              "offersMade": 1
+            }
+          ]
+        },
+        {
+          "do": "handyman_respond",
+          "response": "accepted"
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "wa-accepted",
+              "title": "The handyman accepts the offer and holds the job",
+              "handymanHolds": true
+            },
+            {
+              "id": "wa-sees-draft",
+              "title": "The quote waits for him as a draft",
+              "quote": "draft"
+            }
+          ]
+        },
+        {
+          "do": "handyman_approve",
+          "lines": [
+            {
+              "line": "tap",
+              "minutes": 90,
+              "addMaterials": [
+                {
+                  "sku": "MAT-PTFE",
+                  "quantity": 1
+                }
+              ]
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "wa-edited-and-sent",
+              "title": "He changes the time and adds a material, approves it in his own name, and the customer is sent the quote link",
+              "approvedByHandyman": true,
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "quoteLines": ["tap"],
+              "noInventedPrice": true
+            }
+          ]
+        },
+        {
+          "do": "book",
+          "checkpoints": [
+            {
+              "id": "wa-booked",
+              "title": "The customer picks a day from his diary and pays the deposit: the day is booked and he is told",
+              "booked": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

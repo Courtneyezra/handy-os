@@ -264,6 +264,7 @@ describe('reissuing a lapsed quote', () => {
       versionId,
       byPartyId: seeded.first.parties.contractor,
       edit: { lines: [{ lineKey: 'line_1', minutes: 120 }] },
+      sentToOperator: ['line_1'],
     });
     expect(held.status).toBe('held');
     const card = () =>

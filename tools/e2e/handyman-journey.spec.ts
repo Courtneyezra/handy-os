@@ -48,14 +48,18 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await page.getByRole('button', { name: /Your account/ }).tap();
   await page.getByRole('link', { name: 'My working days' }).tap();
   await expect(page.getByRole('heading', { name: 'My working days' })).toBeVisible();
-  await expect(page.getByText('Offered to customers', { exact: true })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Next two weeks' })).toContainText('afternoon 4h free');
+  // One calendar of weekdays. His working days are full; a tap moves a day on, and it saves itself.
+  const calendar = page.getByRole('list', { name: 'Calendar' });
+  await expect(calendar.getByRole('listitem')).toHaveCount(20);
+  await expect(calendar.getByRole('button', { name: /, full day/ }).first()).toBeVisible();
   await shot(page, info, 'journey-01-my-working-days');
-  const week = page.getByRole('form', { name: 'My working week' });
-  await week.getByLabel('Friday ends').fill('16:00');
-  await week.getByRole('button', { name: 'Confirm working week' }).tap();
-  await expect(week.getByRole('status')).toContainText('Working week confirmed in your name');
-  await shot(page, info, 'journey-02-week-confirmed');
+  // The last day shown, four weeks out: a full day becomes a morning.
+  const last = calendar.getByRole('button').last();
+  await expect(last).toHaveAccessibleName(/, full day$/);
+  await last.tap();
+  await expect(last).toHaveAccessibleName(/, morning$/);
+  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  await shot(page, info, 'journey-02-day-changed');
 
   // The offer, as the matcher made it, with the days that suit his route.
   await tab('Work').tap();
@@ -85,11 +89,13 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await expect(page.getByRole('status')).toContainText("It's yours");
   await shot(page, info, 'journey-04-accepted');
 
-  // His check of the quote, inside the steps: it goes straight to the customer.
+  // His check of the quote: it goes straight to the customer.
   for (const line of ['Rehang the sticking back door', 'Fit a new latch'])
-    await page.getByRole('button', { name: `Looks right: ${line}` }).tap();
+    await page.getByRole('button', { name: `Next: ${line}` }).tap();
   const confirm = page.getByRole('region', { name: 'Assumptions to confirm' });
-  for (const box of await confirm.getByRole('checkbox').all()) await box.check();
+  // Each row leaves the list as it is ticked, so tick the first until none is left.
+  while ((await confirm.getByRole('checkbox').count()) > 0) await confirm.getByRole('checkbox').first().tap();
+  await expect(confirm).toHaveCount(0);
   await page.getByRole('button', { name: /^Send as / }).tap();
   await expect(page.getByText('Approved. The customer has the link.')).toBeVisible();
   await expect(page).toHaveURL('/work');
@@ -134,6 +140,7 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await expect(page.getByText('Rehang the back door').first()).toBeVisible();
   await shot(page, info, 'journey-08-day');
   await tab('Work').tap();
+  await page.getByRole('tab', { name: /^Booked/ }).tap();
   const bookedJob = page
     .getByRole('region', { name: /Booked/ })
     .getByRole('link', { name: /Rehang the back door/ });
@@ -175,12 +182,16 @@ test('handyman sets his days, accepts an offer, the customer books Flex, and he 
   await shot(her, info, 'journey-12-balance-paid');
 
   // His record of it: the job is done and his pay for it is on its way.
+  // Work is in tabs now: work awaiting sign-off is under Waiting, finished work under Booked.
   await tab('Work').tap();
-  await expect(
-    page
-      .getByRole('region', { name: /Done · being paid|Finished work/ })
-      .getByRole('link', { name: /Rehang the back door/ }),
-  ).toBeVisible({ timeout: 45_000 });
+  const finished = page
+    .getByRole('region', { name: /Done · being paid|Finished work/ })
+    .getByRole('link', { name: /Rehang the back door/ });
+  await expect(async () => {
+    await page.getByRole('tab', { name: /^Waiting/ }).tap();
+    if (!(await finished.isVisible())) await page.getByRole('tab', { name: /^Booked/ }).tap();
+    await expect(finished).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 45_000 });
   await shot(page, info, 'journey-13-work-done');
   await her.context().close();
 });

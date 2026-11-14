@@ -2421,12 +2421,12 @@ export interface ApproveOrEditInput {
    */
   sentToOperator?: readonly string[];
   /**
-   * `extra_work`: a line found on site. Inside his time steps it is offered for the customer to
-   * accept, and the quote that stands is not replaced. Outside those steps it is held for the
-   * operator, and the customer is not asked. Absent, an edit approves or holds as before.
+   * `extra_work`: a line found on site. It is offered for the customer to accept, and the quote
+   * that stands is not replaced. When he sends a line to the operator it is held instead, and the
+   * customer is not asked. Absent, an edit approves or holds as before.
    *
    * EXTRA_WORK: a new on-site line is measured from the minutes he stepped. The job-total envelope
-   * does not apply. An existing line is judged by the same time steps.
+   * does not apply. The time on any line is his to set.
    */
   kind?: 'quote_edit' | 'extra_work';
 }
@@ -2946,8 +2946,6 @@ async function priceEdit(
   const unknown = [...sent].filter((key) => !plan.lines.some((l) => l.facts.lineKey === key));
   if (unknown.length) throw new QuoteEditRejectedError(['A line sent to Ben is not on this quote.']);
   const envelope = checkEnvelope({
-    timeSteps: settings.timeSteps,
-    maxSteps: settings.handymanMaxSteps,
     lines: plan.lines.map((l) => ({
       lineKey: l.facts.lineKey,
       aiMinutes: l.facts.aiMinutes,
@@ -3283,25 +3281,17 @@ async function approveOrEditInScope(
     lines: plan.lines,
   });
   if (written === 'held') {
-    const breach =
-      envelope.breaches.find((item) => item.kind === 'time_outside_steps') ?? envelope.breaches[0];
+    const breach = envelope.breaches[0];
     if (breach) {
       const line = plan.lines.find((item) => item.facts.lineKey === breach.lineKey);
-      const timed = breach.kind === 'time_outside_steps';
       await raiseOutsideGuardrails(scope, {
         jobId: base.jobId,
         versionId,
         handymanPartyId: input.byPartyId,
         // A line he sent over keeps its own estimate on the card; a line nothing estimated has none.
-        estimatedMinutes: timed
-          ? breach.aiMinutes
-          : breach.kind === 'sent_to_operator'
-            ? (line?.facts.aiMinutes ?? 0)
-            : 0,
-        proposedMinutes: timed ? breach.minutes : (line?.facts.minutes ?? 0),
-        stepMinutes: timed
-          ? breach.stepMinutes
-          : stepMinutesFor(line?.facts.minutes ?? 0, settings.timeSteps),
+        estimatedMinutes: breach.kind === 'sent_to_operator' ? (line?.facts.aiMinutes ?? 0) : 0,
+        proposedMinutes: line?.facts.minutes ?? 0,
+        stepMinutes: stepMinutesFor(line?.facts.minutes ?? 0, settings.timeSteps),
         maxSteps: settings.handymanMaxSteps,
         reason: breach.kind,
         // Every line that left his envelope, so the card names what the operator is to look at.

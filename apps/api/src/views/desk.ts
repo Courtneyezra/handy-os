@@ -37,7 +37,7 @@ import {
   type CaseFile,
   type OpenException,
 } from '@handy-os/desk';
-import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
 import { absoluteObjectUrl } from '../object-url';
 import { speedToLead } from './speed-to-lead';
@@ -46,6 +46,7 @@ import { loadOfferTrails } from './offers';
 
 const {
   assignments,
+  bookings,
   conversations,
   documents,
   jobs,
@@ -68,7 +69,7 @@ const isBreachKind = (reason: string): reason is EnvelopeBreachKind =>
 type Handyman = UnassignedException['handymen'][number];
 
 /** Everyone who may be offered work in this business now, by name. */
-async function loadHandymen(scope: BusinessScope): Promise<Handyman[]> {
+export async function loadHandymen(scope: BusinessScope): Promise<Handyman[]> {
   const rows = await scope.tx
     .selectDistinct({ partyId: parties.id, name: parties.displayName })
     .from(roleAssignments)
@@ -595,11 +596,65 @@ export async function heldTurn(scope: BusinessScope, turnId: string): Promise<He
   };
 }
 
+/** The stages a booked job waits in for the handyman to set off. */
+const AWAITING_START = ['scheduled', 'in_progress'] as const;
+
 /**
- * The table, and the messages held for `which_job`, which are read from the turns they hold. Extra
- * sources are added by `createApp`; they are not a second queue.
+ * A booked visit whose start has passed while the handyman has not set off (`late_start`): a watch,
+ * not a decision (`WATCH_HOLD_REASONS`). It is read from the booking and the job as they stand, so
+ * it clears itself when he taps that he is on his way or the booking moves. One item per booking.
  */
-export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [storedExceptions, messagesForWhichJob];
+export const lateStarts: ExceptionSource = async (scope, now) => {
+  const late = await scope.tx
+    .select({ bookingId: bookings.id, jobId: bookings.jobId, startsAt: bookings.startsAt })
+    .from(bookings)
+    .innerJoin(jobs, and(eq(jobs.businessId, bookings.businessId), eq(jobs.id, bookings.jobId)))
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.status, 'confirmed'),
+        isNull(bookings.changeOfBookingId),
+        isNotNull(bookings.startsAt),
+        lt(bookings.startsAt, now),
+        inArray(jobs.stage, [...AWAITING_START]),
+        isNull(jobs.progressStep),
+        isNull(jobs.closedAt),
+      ),
+    );
+  if (!late.length) return [];
+  const records = await loadJobs(
+    scope,
+    late.map((row) => row.jobId),
+  );
+  return late.flatMap(({ bookingId, jobId, startsAt }): ExceptionItem[] => {
+    const record = records.get(jobId);
+    return record && startsAt
+      ? [
+          {
+            id: `held:late_start:${bookingId}`,
+            kind: 'held',
+            job: record.card,
+            customerName: record.customerName,
+            since: startsAt.toISOString(),
+            reason: 'late_start',
+            urgency: EXCEPTION_URGENCY.held,
+            assignee: 'desk',
+          },
+        ]
+      : [];
+  });
+};
+
+/**
+ * The table, the messages held for `which_job`, which are read from the turns they hold, and the
+ * late starts, read from the bookings. Extra sources are added by `createApp`; they are not a
+ * second queue.
+ */
+export const CORE_EXCEPTION_SOURCES: readonly ExceptionSource[] = [
+  storedExceptions,
+  messagesForWhichJob,
+  lateStarts,
+];
 
 /**
  * The exceptions queue, ranked by how much is at stake, then by how long it has waited. Two items
@@ -611,7 +666,8 @@ export async function exceptionsQueue(
   extras: readonly ExceptionSource[] = [],
 ): Promise<ExceptionsView> {
   const items: ExceptionItem[] = [...(await storedExceptions(scope, now))];
-  for (const source of [messagesForWhichJob, ...extras]) items.push(...(await source(scope, now)));
+  for (const source of [messagesForWhichJob, lateStarts, ...extras])
+    items.push(...(await source(scope, now)));
   items.sort((a, b) => b.urgency - a.urgency || a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
   return {
     items,

@@ -2,15 +2,14 @@
  * The handyman's envelope: what the assigned handyman may change on a quote and approve himself.
  *
  * He changes the inputs, never the price: a line's time, the materials on it, the lines themselves.
- * The engine recalculates. The result is inside the envelope when every line's time is within the
- * allowed number of steps either way from the estimate.
- *
- * The steps are a setting. The default, standing in for the captain's replacement of the old
- * plus-or-minus 25% limit: 15 minutes under 2 hours, 30 minutes from 2 hours through 6 hours, and
- * 1 hour above that. One step either way is his; anything further is the operator's.
+ * The engine recalculates. The time is his to set: however far he moves it from the estimate, the
+ * quote stays his to send. (Until November 2026 a time more than one step from the estimate went to
+ * the operator; the founder removed that limit. `time_outside_steps` remains in the vocabulary only
+ * so that exceptions raised before then still read.)
  *
  * A line with no estimate (free text he added, or one the estimator could not measure) is outside.
  * So is a line he sends to the operator himself: he is not standing behind it, whatever its time.
+ * The steps are still a setting: they size the time control and the operator's exception card.
  * This module only judges; it prices nothing and stores nothing.
  */
 
@@ -59,10 +58,6 @@ export interface EnvelopeLine {
 }
 
 export interface EnvelopeInput {
-  /** The step table, shortest estimates first, the last band open-ended. */
-  timeSteps: readonly TimeStepBand[];
-  /** How many steps either way are still his. */
-  maxSteps: number;
   lines: readonly EnvelopeLine[];
 }
 
@@ -118,26 +113,7 @@ export function checkEnvelope(input: EnvelopeInput): EnvelopeResult {
   const breaches: EnvelopeBreach[] = [];
   for (const line of input.lines) {
     if (line.sentToOperator) breaches.push({ kind: 'sent_to_operator', lineKey: line.lineKey });
-    if (line.aiMinutes == null) {
-      breaches.push({ kind: 'no_ai_estimate', lineKey: line.lineKey });
-      continue;
-    }
-    const stepMinutes = stepMinutesFor(line.aiMinutes, input.timeSteps);
-    const allowed = allowedMinutes(line.aiMinutes, stepMinutes, input.maxSteps);
-    if (
-      line.minutes < (allowed[0] ?? line.aiMinutes) ||
-      line.minutes > (allowed[allowed.length - 1] ?? line.aiMinutes)
-    ) {
-      breaches.push({
-        kind: 'time_outside_steps',
-        lineKey: line.lineKey,
-        aiMinutes: line.aiMinutes,
-        minutes: line.minutes,
-        stepMinutes,
-        allowedLowMinutes: allowed[0] ?? line.aiMinutes,
-        allowedHighMinutes: allowed[allowed.length - 1] ?? line.aiMinutes,
-      });
-    }
+    if (line.aiMinutes == null) breaches.push({ kind: 'no_ai_estimate', lineKey: line.lineKey });
   }
   return { check: breaches.length ? 'outside' : 'inside', breaches };
 }

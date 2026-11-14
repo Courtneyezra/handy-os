@@ -15,7 +15,7 @@
  * system prompt and never on an event.
  */
 import { RE_CONTACT_DETAIL } from '../tools/lead/tools';
-import { cleanProductQuery } from '../models/search-query';
+import { cleanProductQuery, productQueryWords } from '../models/search-query';
 import type { LeadCase, LeadPorts, WebSearchAnswer } from '../tools/lead/types';
 import type { ProductPage } from '../product-links';
 
@@ -271,8 +271,10 @@ export async function readLinkedProducts(c: LeadCase, ports: LeadPorts): Promise
   let searches = 0;
   for (const product of read) {
     if (!ports.webSearch || searches >= WEB_SEARCHES_PER_TURN) break;
-    const name = product.named ?? product.page?.name ?? productNamedIn(product.url!);
-    if (!name) continue;
+    // Only the product words of its name are searched: a brand or a word the list does not know is
+    // dropped rather than the whole search, so a shed from an unknown maker is still looked up.
+    const name = productQueryWords(product.named ?? product.page?.name ?? productNamedIn(product.url!) ?? '');
+    if (name.split(' ').filter(Boolean).length < 2) continue;
     const query = `${name} assembly or fitting instructions: time, people and fixings needed`;
     if (!cleanProductQuery(query)) continue;
     searches++;

@@ -1,14 +1,36 @@
 // @vitest-environment jsdom
 /** The handyman's work: his offers, quotes, and booked jobs in groups, each card opening the one job page. */
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { assigned, job, meAs, minutesAgo, offerCard, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 import { ukDayOf } from '../quote/format';
+import { weekDays } from './WeekStrip';
 
 const ME = answer('me', meAs('contractor', 'Test Handyman'));
-const section = (name: string) => screen.getByRole('region', { name });
+/** Which of the three fixed tabs a group sits under. */
+const TAB_OF: Record<string, string> = {
+  'New offers': 'To do',
+  'Quotes to check': 'To do',
+  'With the customer': 'Waiting',
+  'With Handy': 'Waiting',
+  'Done · being paid': 'Waiting',
+  Booked: 'Booked',
+  'Finished work': 'Booked',
+};
+const openTab = (label: string) =>
+  fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${label}`) }));
+/** A group once the page has loaded. */
+const found = async (name: string) => {
+  await screen.findByRole('tablist', { name: 'My work' });
+  return section(name);
+};
+/** A group on the page, opening its tab first: one list shows at a time. */
+const section = (name: string) => {
+  openTab(TAB_OF[name]!);
+  return screen.getByRole('region', { name });
+};
 const work = (over: Partial<Parameters<typeof answer<'handymanWork'>>[1]> = {}) =>
   answer('handymanWork', { offers: [], toApprove: [], quoted: [], booked: [], ...over });
 
@@ -61,7 +83,7 @@ describe('the handyman’s work', () => {
           }),
         },
       });
-      await screen.findByRole('region', { name: 'Booked' });
+      await screen.findByRole('tablist', { name: 'My work' });
       const card = within(section('Booked')).getByRole('link');
       const badge = within(card).getByLabelText(workingToday ? today : firstDay);
       if (workingToday) {
@@ -76,6 +98,51 @@ describe('the handyman’s work', () => {
       }
     },
   );
+
+  it('shows his week at the top: what it is worth to him, and which halves of its days are booked', async () => {
+    // The Monday and Tuesday of this week, so the test reads the same on any day it runs.
+    const [monday, tuesday] = weekDays(ukDayOf(new Date())) as [string, string];
+    const pay = {
+      approvedPayPence: 9000,
+      materialsPence: 0,
+      owedPence: 0,
+      paidPence: 0,
+      status: 'not_approved' as const,
+      paidOn: null,
+    };
+    renderApp({
+      answers: {
+        ...ME,
+        ...work({
+          booked: [assigned(4, { bookingDay: monday, bookingDays: [monday], bookingSlot: 'am', pay })],
+          completed: [
+            assigned(5, {
+              bookingDay: tuesday,
+              bookingDays: [tuesday],
+              bookingSlot: 'full_day',
+              pay: { ...pay, approvedPayPence: 5000, paidPence: 5000, status: 'paid', paidOn: tuesday },
+            }),
+          ],
+        }),
+      },
+    });
+    // Booked work that has not paid yet, plus what this week's finished work has paid. His pay only.
+    const strip = await screen.findByRole('link', { name: 'This week £140.00. My pay' });
+    expect(strip).toHaveAttribute('href', '/statements');
+    expect(strip).toHaveTextContent('Paid £50.00 · Booked £90.00');
+    // Weekdays, each the calendar's card: a morning job fills the top half, a full day both.
+    const days = within(strip).getAllByRole('listitem');
+    expect(days.map((day) => day.getAttribute('aria-label'))).toEqual([
+      'Monday: morning booked',
+      'Tuesday: booked',
+      'Wednesday: free',
+      'Thursday: free',
+      'Friday: free',
+    ]);
+    expect(days[0]).toHaveClass('t-booked');
+    expect(days[0]).not.toHaveClass('b-booked');
+    expect(days[1]).toHaveClass('t-booked', 'b-booked');
+  });
 
   it('groups offers, quotes to check and booked jobs, and each card opens the job page', async () => {
     const offer = offerCard(1, {
@@ -95,11 +162,16 @@ describe('the handyman’s work', () => {
       },
     });
     expect(await screen.findByRole('heading', { name: 'My work' })).toBeInTheDocument();
+    // Three tabs that never move, each with its count; To do is open first.
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'To do2',
+      'Waiting1',
+      'Booked1',
+    ]);
+    expect(screen.getByRole('tab', { name: /^To do/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
       'New offers1',
       'Quotes to check1',
-      'With the customer1',
-      'Booked1',
     ]);
 
     const card = within(section('New offers')).getByRole('link');
@@ -137,7 +209,7 @@ describe('the handyman’s work', () => {
       },
     });
     renderApp({ answers: { ...ME, ...work({ completed: [finished] }) } });
-    const region = await screen.findByRole('region', { name: 'Finished work' });
+    const region = await found('Finished work');
     expect(region).toHaveTextContent('Owed £0.00 · Paid £92.00');
     expect(region).toHaveTextContent('Materials £2.00');
     expect(region).toHaveTextContent('Paid on 2026-10-06');
@@ -171,11 +243,12 @@ describe('the handyman’s work', () => {
         }),
       },
     });
-    const cards = within(await screen.findByRole('region', { name }));
+    const cards = within(await found(name));
     expect(screen.getByRole('region', { name })).not.toHaveTextContent('deposit paid');
     const withMaterials = cards.getByRole('link', { name: /With materials/ });
     expect(withMaterials).toHaveTextContent('Materials £2.00');
-    expect(cards.getByRole('link', { name: /No materials/ })).toHaveTextContent('Materials £0.00');
+    // Nothing spent on materials: the card says nothing about them.
+    expect(cards.getByRole('link', { name: /No materials/ })).not.toHaveTextContent('Materials £');
     expect(cards.getByRole('link', { name: /Pay unavailable/ })).not.toHaveTextContent('Materials');
     expect(cards.getByRole('link', { name: /Pay not approved/ })).toHaveTextContent('Materials £2.00');
     if (group === 'quoted') expect(withMaterials).toHaveTextContent('Quote sent · about £92.00 for you');
@@ -301,7 +374,7 @@ describe('the handyman’s work', () => {
     const toCheck = within(section('Quotes to check')).getByRole('listitem');
     expect(toCheck).toHaveTextContent('Fix the dripping kitchen tap');
     expect(toCheck).toHaveTextContent('Ready for your check');
-    expect(within(toCheck).getByRole('link')).toHaveTextContent(/Your quote to .+ is drafted/);
+    expect(within(toCheck).getByRole('link')).toHaveAttribute('href', expect.stringMatching(/^\/jobs\//));
     expect(within(section('Booked')).getByRole('listitem')).toHaveTextContent('Fit a new kitchen worktop');
     expect(screen.queryByRole('region', { name: 'With the customer' })).not.toBeInTheDocument();
   });
@@ -314,11 +387,13 @@ describe('the handyman’s work', () => {
       quoteDraft: { lineCount: 3, payPence: 10800 },
     });
     renderApp({ answers: { ...ME, ...work({ toApprove: [drafted] }) } });
-    const card = await screen.findByRole('link', { name: /Your quote to Sam Sample is drafted/ });
+    // The same card as every other job: the job as its title, then who, how many and where, then his pay.
+    const card = await screen.findByRole('link', { name: /Extractor fan, wardrobe door, smoke alarms/ });
     expect(card).toHaveAttribute('href', `/jobs/${drafted.jobId}`);
-    expect(card).toHaveTextContent("3 jobs · Sherwood NG5 · you'd earn £108.00");
+    expect(card).toHaveTextContent('Sam Sample · 3 jobs · Sherwood NG5');
+    expect(card).toHaveTextContent("You'd earn £108.00");
     // His pay is the only money on it.
-    expect(card.textContent?.match(/£/g)).toHaveLength(2);
+    expect(card.textContent?.match(/£/g)).toHaveLength(1);
     expect(card).not.toHaveTextContent(/deposit|VAT|total/i);
   });
 
@@ -338,7 +413,8 @@ describe('the handyman’s work', () => {
         ...answer('jobSheet', sheet(), { jobId: quoted.jobId }),
       },
     });
-    await userEvent.click(await screen.findByRole('link', { name: /Re-grout the bathroom tiles/ }));
+    await found('With the customer');
+    await userEvent.click(screen.getByRole('link', { name: /Re-grout the bathroom tiles/ }));
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Re-grout the bathroom tiles' }),
     ).toBeInTheDocument();
@@ -371,7 +447,7 @@ describe('the handyman’s work', () => {
         }),
       },
     });
-    const group = await screen.findByRole('region', { name: 'With Handy' });
+    const group = await found('With Handy');
     expect(group).toHaveTextContent('Ben is checking a change. The customer does not have it yet.');
     expect(group).toHaveTextContent('Approved · customer link not sent. Handy needs to send the link.');
     expect(
