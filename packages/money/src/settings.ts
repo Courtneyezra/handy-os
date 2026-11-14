@@ -82,6 +82,38 @@ export async function setVatRegistration(
   return { changed: true };
 }
 
+/** The longest registered name the business record takes. */
+export const LEGAL_ENTITY_MAX_LENGTH = 200;
+
+/**
+ * Record the business's legal entity: the registered name behind the trading name (a company's
+ * name as registered, or the sole trader's own). Its documents then read "<legal entity> trading as
+ * <trading name>", and the privacy notice names it. Null removes it, and the documents read the
+ * trading name alone.
+ */
+export async function setLegalEntity(
+  scope: BusinessScope,
+  input: { legalEntity: string | null; by: Actor },
+): Promise<{ changed: boolean }> {
+  const legalEntity = input.legalEntity?.replace(/\s+/g, ' ').trim() || null;
+  if (legalEntity && legalEntity.length > LEGAL_ENTITY_MAX_LENGTH)
+    throw new RangeError(`a legal entity is at most ${LEGAL_ENTITY_MAX_LENGTH} characters`);
+  const [business] = await scope.tx
+    .select({ legalEntity: businesses.legalEntity })
+    .from(businesses)
+    .where(eq(businesses.id, scope.businessId));
+  if (!business || (business.legalEntity ?? null) === legalEntity) return { changed: false };
+  await scope.tx.update(businesses).set({ legalEntity }).where(eq(businesses.id, scope.businessId));
+  await appendEvent(scope, {
+    type: 'business.legal_entity_changed',
+    actor: input.by,
+    subjectId: scope.businessId,
+    payload: { recorded: legalEntity !== null },
+    idempotencyKey: `business.legal_entity_changed:${scope.businessId}:${randomUUID()}`,
+  });
+  return { changed: true };
+}
+
 /**
  * How the business accounts for VAT. Whether it is registered is on the business record; until it is,
  * no VAT is charged. Once it is, the scheme comes from settings, standard accounting unless the Flat

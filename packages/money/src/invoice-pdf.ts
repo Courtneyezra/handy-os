@@ -44,6 +44,8 @@ export interface InvoicePdfClaims {
 
 export interface InvoicePdfParty {
   tradingName: string;
+  /** The registered name behind the trading name, when the business has recorded one. */
+  legalEntity?: string | null;
   vatNumber: string | null;
   /** The business's own number and mailbox, when it has them. Never a handyman's. */
   phone: string | null;
@@ -149,11 +151,18 @@ export async function renderBalanceInvoicePdf(input: InvoicePdfInput): Promise<U
   const cols = [M, 330, 400, 470];
   let inTable = false;
 
+  // The footer names who the customer is dealing with: the registered name, once it is recorded.
+  const legalEntity = party.legalEntity?.trim();
+  const issuer =
+    legalEntity && legalEntity !== party.tradingName
+      ? `${party.tradingName} is the trading name of ${legalEntity}`
+      : party.tradingName;
+
   const paintFooter = () => {
     if (footered.has(cursor.page)) return;
     footered.add(cursor.page);
     cursor.page.drawRectangle({ x: 0, y: 0, width: PAGE_W, height: 42, color: NAVY });
-    text(cursor, party.tradingName, M, 18, 10, { bold: true, color: WHITE });
+    text(cursor, issuer, M, 18, 10, { bold: true, color: WHITE });
     if (footer.length > 0) {
       text(cursor, footer.join('  |  '), M, 6, 8, { color: AMBER });
     }

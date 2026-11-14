@@ -788,6 +788,22 @@ describe('the invoice PDF', () => {
     expect(Buffer.from(again).equals(Buffer.from(pdf))).toBe(true);
   });
 
+  it('names the legal entity in the footer once the business has recorded one', async () => {
+    expect(pdfWords(await renderBalanceInvoicePdf(input))).not.toContain('trading name of');
+    const named = pdfWords(
+      await renderBalanceInvoicePdf({
+        ...input,
+        party: { ...sampleParty, legalEntity: 'Invented Trading Ltd' },
+      }),
+    );
+    expect(named).toContain('Handy Services is the trading name of Invented Trading Ltd');
+    // A sole trader whose registered name is the trading name is not named twice.
+    const same = pdfWords(
+      await renderBalanceInvoicePdf({ ...input, party: { ...sampleParty, legalEntity: 'Handy Services' } }),
+    );
+    expect(same).not.toContain('trading name of');
+  });
+
   it('prints a claim only when the business has set it, and continues onto another page', async () => {
     const claimed = await renderBalanceInvoicePdf({
       ...input,

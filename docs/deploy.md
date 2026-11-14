@@ -276,6 +276,7 @@ node /app/dist/operator.js <command> --business "$HANDY_BUSINESS_ID" [options]
 | `staff-add`             | `--name`, `--role owner` or `operator`, `--clerk-user user_...`. Creates the party, gives it the role and links the Clerk user. Prints the party id when confirmed.                     |
 | `setting-set`           | `--key`, `--value`. Writes one of the settings below.                                                                                                                                   |
 | `vat-registration`      | `--number <VAT number>` or `--not-registered`. Records the business's VAT registration; this is what starts VAT being charged.                                                          |
+| `legal-entity`          | `--name "<registered name>"` or `--clear`. Records the business's legal entity: the registered name its invoices, statements and privacy notice give behind the trading name.           |
 | `sender-retire`         | `--channels` with any of `whatsapp,sms,call,email`. Retires the business's sender on each. See [Changing a sender](#changing-a-sender).                                                 |
 | `attribution-preflight` | Read-only, no `--confirm`. Prints the [cutover's inventory](cutover.md#one-time-inbound-currentness-cutover-before-real-traffic) of unattributed inbound turns as JSON; exits 3 if any. |
 
@@ -336,6 +337,21 @@ VAT has an order. A new business is not registered and charges no VAT. For the F
 Rate Scheme without its percentage, every price would be refused, so the program refuses a change
 that would leave it so. The registration is on the business record, not in `settings`: its history is
 the `business.vat_registration_changed` events.
+
+The legal entity is on the business record too. Until it is recorded, invoices, handymen's statements
+and the privacy notice give the trading name alone. Record the registered name (the company's name as
+registered, or the sole trader's own) before the first invoice:
+
+```bash
+node /app/dist/operator.js legal-entity --business "$HANDY_BUSINESS_ID" \
+  --name "<registered name>"
+```
+
+The customer's invoice then ends "<trading name> is the trading name of <registered name>", a
+handyman's statement reads "<registered name> trading as <trading name>", and the privacy notice
+names both. Documents already issued are not reissued. The business record has no company number or
+registered office yet, so neither is printed. Its history is the `business.legal_entity_changed`
+events.
 
 ### The privacy notice
 

@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadCallSettings, senderIdentityFor } from '@handy-os/comms';
-import { loadRetentionPolicy } from '@handy-os/compliance';
+import { loadPrivacyNotice, loadRetentionPolicy } from '@handy-os/compliance';
 import { partyActor } from '@handy-os/contracts';
 import { appendEvent, readSettingHistory, schema, withBusiness } from '@handy-os/db';
 import { ensureBusiness } from '@handy-os/db/production';
@@ -16,7 +16,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { can, loadPrincipal, resolveLogin } from '@handy-os/identity';
-import { loadVatAccounting } from '@handy-os/money';
+import { loadIssuer, loadVatAccounting, renderDocument } from '@handy-os/money';
 import { loadCostAssumptions } from '@handy-os/quoting';
 import {
   EXIT_UNRESOLVED,
@@ -90,6 +90,11 @@ describe('the arguments', () => {
     [['vat-registration', ...business], /exactly one/],
     [['vat-registration', ...business, '--number', 'GB123456789', '--not-registered'], /exactly one/],
     [['vat-registration', ...business, '--number', '12345'], /UK VAT number/],
+    [['legal-entity', ...business], /exactly one/],
+    [['legal-entity', ...business, '--name', 'Invented Trading Ltd', '--clear'], /exactly one/],
+    [['legal-entity', ...business, '--name', '   '], /1 to 200 characters/],
+    [['legal-entity', ...business, '--name', 'x'.repeat(201)], /1 to 200 characters/],
+    [['legal-entity', ...business, '--company-number', '01234567'], /not an option/],
     [['sender-retire', ...business, '--channels', 'whatsapp,fax'], /comma-separated/],
     [['sender-retire', ...business, '--channels', 'sms,sms'], /each once/],
   ])('refuses %j', (args, message) => {
@@ -438,6 +443,85 @@ describe('vat-registration', () => {
       scheme: 'flat_rate',
       flatRateBps: 950,
     });
+  });
+});
+
+describe('legal-entity', () => {
+  const entity = (...args: string[]) => operate(['legal-entity', ...business, ...args]);
+  const held = () => t.admin('select legal_entity from businesses where id = $1', [config.businessId]);
+  const events = () =>
+    t.admin(
+      `select actor, payload from events where business_id = $1 and type = 'business.legal_entity_changed' order by seq`,
+      [config.businessId],
+    );
+
+  it('previews, records, and then the documents and the privacy notice name it', async () => {
+    const before = await withBusiness(t.db, config, loadPrivacyNotice);
+    expect(before?.business).toEqual({ name: 'Invented Services', legalEntity: null });
+
+    const preview = await entity('--name', '  Invented   Trading Ltd ');
+    expect(preview.text).toContain('now:  (not set)');
+    expect(preview.text).toContain('then: "Invented Trading Ltd"');
+    expect(preview.lines.at(-1)).toMatch(/^Nothing was changed/);
+    expect(await held()).toEqual([{ legal_entity: null }]);
+    expect(await events()).toEqual([]);
+
+    const done = await entity('--name', 'Invented Trading Ltd', '--confirm');
+    expect(done.text).toContain('name Invented Trading Ltd behind Invented Services');
+    expect(done.lines.at(-1)).toBe('Done.');
+    expect(await held()).toEqual([{ legal_entity: 'Invented Trading Ltd' }]);
+    expect((await entity('--name', 'Invented Trading Ltd', '--confirm')).lines.at(-1)).toBe(
+      'Nothing to change.',
+    );
+    // The event says a name is on record, not what it is, and it is the program's, not a person's.
+    expect(await events()).toEqual([{ actor: OPERATOR_ACTOR, payload: { recorded: true } }]);
+
+    const notice = await withBusiness(t.db, config, loadPrivacyNotice);
+    expect(notice?.business).toEqual({ name: 'Invented Services', legalEntity: 'Invented Trading Ltd' });
+    const issuer = await withBusiness(t.db, config, loadIssuer);
+    expect(issuer).toMatchObject({ tradingName: 'Invented Services', legalEntity: 'Invented Trading Ltd' });
+    // A handyman's statement names the issuer in full.
+    expect(
+      renderDocument({
+        document: 'job_statement',
+        number: 1,
+        date: '2026-11-02',
+        jobId: randomUUID(),
+        issuer,
+        subcontractor: {
+          partyId: randomUUID(),
+          legalName: 'Bede Ashdown',
+          address: { line1: '1 Invented Yard', line2: null, town: 'Nottingham', postcode: 'NG1 9ZZ' },
+          utr: null,
+          vatNumber: null,
+          cisStatus: 'net',
+        },
+        labourPence: 10_000,
+        materialsPence: 0,
+        grossPence: 10_000,
+        vatRateBps: 0,
+        vatPence: 0,
+        reverseCharge: false,
+        reverseChargeVatPence: 0,
+        cisInScope: false,
+        cisDeductionBps: 0,
+        cisDeductionPence: 0,
+        netPence: 10_000,
+        wording: [],
+      } as unknown as Parameters<typeof renderDocument>[0]),
+    ).toContain('From: Invented Trading Ltd trading as Invented Services');
+  });
+
+  it('removes it again, and another business is untouched', async () => {
+    await entity('--name', 'Invented Trading Ltd', '--confirm');
+    expect((await entity('--clear')).text).toContain('then: (not set)');
+    expect(await held()).toEqual([{ legal_entity: 'Invented Trading Ltd' }]);
+    expect((await entity('--clear', '--confirm')).lines.at(-1)).toBe('Done.');
+    expect(await held()).toEqual([{ legal_entity: null }]);
+    expect((await events()).at(-1)).toEqual({ actor: OPERATOR_ACTOR, payload: { recorded: false } });
+    expect(
+      await t.admin('select legal_entity from businesses where id = $1', [seeded.first.businessId]),
+    ).toEqual([{ legal_entity: null }]);
   });
 });
 

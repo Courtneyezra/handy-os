@@ -5,6 +5,7 @@
  *   staff-add              the first owner and operator: a party, its role, its Clerk login
  *   setting-set            one of the settings in operator-settings.ts, through its owner's setter
  *   vat-registration       the business's VAT number, or that it is not registered
+ *   legal-entity           the registered name behind the trading name, for invoices and the privacy notice
  *   sender-retire          retire the business's sender on a channel, so bootstrap can register another
  *   attribution-preflight  the cutover's read-only list of inbound turns with no trustworthy job
  *
@@ -31,7 +32,13 @@ import { retireSenderIdentity, senderIdentityFor } from '@handy-os/comms';
 import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { unresolvedAttributionPreflight } from '@handy-os/desk';
 import { assignRole, createParty, linkLogin, loadPrincipal, resolveLogin } from '@handy-os/identity';
-import { MoneySettingError, loadVatAccounting, setVatRegistration } from '@handy-os/money';
+import {
+  LEGAL_ENTITY_MAX_LENGTH,
+  MoneySettingError,
+  loadVatAccounting,
+  setLegalEntity,
+  setVatRegistration,
+} from '@handy-os/money';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { OperatorRefusal } from './operator-refusal';
 import { OPERATOR_SETTINGS, settingChange, type SettingChange } from './operator-settings';
@@ -58,6 +65,9 @@ A command that writes prints what it would change and changes nothing until it i
 ${OPERATOR_SETTINGS.map((entry) => `        ${entry.key}  (${entry.kind}) ${entry.about}`).join('\n')}
   vat-registration (--number <VAT number> | --not-registered) [--confirm]
       Record the business's VAT registration, or that it has none.
+  legal-entity (--name <registered name> | --clear) [--confirm]
+      Record the business's legal entity: the name its invoices, statements and privacy notice give
+      behind the trading name. --clear removes it.
   sender-retire --channels <${SENDER_CHANNELS.join(',')}> [--confirm]
       Retire the business's sender on each channel named, so bootstrap registers the configured one.
   attribution-preflight
@@ -67,6 +77,7 @@ export type OperatorRequest = { businessId: string } & (
   | { command: 'staff-add'; name: string; role: OperatorRole; clerkUser: string; confirm: boolean }
   | { command: 'setting-set'; change: SettingChange; confirm: boolean }
   | { command: 'vat-registration'; vatNumber: string | null; confirm: boolean }
+  | { command: 'legal-entity'; legalEntity: string | null; confirm: boolean }
   | { command: 'sender-retire'; channels: SenderChannel[]; confirm: boolean }
   | { command: 'attribution-preflight' }
 );
@@ -76,6 +87,7 @@ const OPTIONS = {
   'staff-add': { values: ['--name', '--role', '--clerk-user'], switches: ['--confirm'] },
   'setting-set': { values: ['--key', '--value'], switches: ['--confirm'] },
   'vat-registration': { values: ['--number'], switches: ['--not-registered', '--confirm'] },
+  'legal-entity': { values: ['--name'], switches: ['--clear', '--confirm'] },
   'sender-retire': { values: ['--channels'], switches: ['--confirm'] },
   'attribution-preflight': { values: [], switches: [] },
 } as const satisfies Record<string, { values: readonly string[]; switches: readonly string[] }>;
@@ -149,6 +161,16 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
           '--number must be a UK VAT number: GB and nine digits (twelve for a branch)',
         );
       return { command: 'vat-registration', businessId, vatNumber: `GB${digits}`, confirm };
+    }
+    case 'legal-entity': {
+      const named = given.get('--name');
+      if ((named === undefined) === !given.has('--clear'))
+        throw new OperatorRefusal('legal-entity needs exactly one of --name and --clear');
+      if (named === undefined) return { command: 'legal-entity', businessId, legalEntity: null, confirm };
+      const name = named.replace(/\s+/g, ' ').trim();
+      if (!name || name.length > LEGAL_ENTITY_MAX_LENGTH)
+        throw new OperatorRefusal(`--name must be 1 to ${LEGAL_ENTITY_MAX_LENGTH} characters`);
+      return { command: 'legal-entity', businessId, legalEntity: name, confirm };
     }
     case 'sender-retire': {
       const channels = need('--channels')
@@ -313,6 +335,30 @@ async function vatRegistration(
   return changed;
 }
 
+async function legalEntity(
+  scope: BusinessScope,
+  request: Extract<OperatorRequest, { command: 'legal-entity' }>,
+  say: (line: string) => void,
+): Promise<boolean> {
+  const { businesses } = schema;
+  const [business] = await scope.tx
+    .select({ legalEntity: businesses.legalEntity, tradingName: businesses.tradingName })
+    .from(businesses)
+    .where(eq(businesses.id, scope.businessId));
+  const { changed } = await setLegalEntity(scope, { legalEntity: request.legalEntity, by: OPERATOR_ACTOR });
+  const words = (name: string | null | undefined) => (name ? JSON.stringify(name) : '(not set)');
+  say('  Legal entity');
+  say(`    now:  ${words(business?.legalEntity)}`);
+  say(`    then: ${words(request.legalEntity)}`);
+  if (changed)
+    say(
+      request.legalEntity && request.legalEntity !== business?.tradingName
+        ? `  From this change, invoices, statements and the privacy notice name ${request.legalEntity} behind ${business?.tradingName}. Documents already issued are not reissued.`
+        : '  From this change, invoices, statements and the privacy notice give the trading name alone.',
+    );
+  return changed;
+}
+
 async function senderRetire(
   scope: BusinessScope,
   { channels }: Extract<OperatorRequest, { command: 'sender-retire' }>,
@@ -383,6 +429,8 @@ export async function runOperator(
       return change(db, request, say, (scope) => settingSet(scope, request, say));
     case 'vat-registration':
       return change(db, request, say, (scope) => vatRegistration(scope, request, say));
+    case 'legal-entity':
+      return change(db, request, say, (scope) => legalEntity(scope, request, say));
     case 'sender-retire':
       return change(db, request, say, (scope) => senderRetire(scope, request, config, say));
   }
