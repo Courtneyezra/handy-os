@@ -1,10 +1,15 @@
 /**
- * The default price card and pay card (docs/eve-pricing-research.md) clear the final
- * contribution floor: at least £20 and 20% of net sales, for every category, at half an hour and at
- * 1, 2, 4 and 8 hours,
- * under every VAT position Handy may be in, with the handyman VAT registered or not, at every date
- * tier with Flex and Relax at their deepest, a far Pick a Day route band, and either payment option,
- * at the default cost assumptions. Nothing here falls back: a discount that needed withdrawing fails.
+ * The default price card and pay tiers are the old app's EVE figures, unmoved
+ * (docs/eve-pricing-research.md). They do not clear the final contribution floor (at least £20 and
+ * 20% of net sales) everywhere, and nothing here pretends they do: this test records where they pass
+ * and where they fall short, case by case, in `default-pricing.fail-map.json`. A change to a price,
+ * a pay tier, a discount or the floor moves the map, and the test fails until the map is updated
+ * with it (`vitest -u`), so the change is visible in review.
+ *
+ * Every category, at half an hour and at 1, 2, 4 and 8 hours, under every VAT position Handy may be
+ * in, with the handyman VAT registered or not, at every date tier with Flex and Relax at their
+ * deepest, a far Pick a Day route band, and either payment option, at the default cost assumptions.
+ * Nothing falls back: a discount the issue gate would withdraw is recorded as a failure of that case.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,20 +17,29 @@ import {
   DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT,
   JOB_CATEGORIES,
 } from '@handy-os/contracts';
-import { DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS, tierCapacityDiscounts } from '@handy-os/domain';
+import {
+  CONTRIBUTION_FLOOR_PENCE,
+  DEFAULT_PAY_TIERS,
+  DEFAULT_PRICE_FACTORS,
+  NO_FACTOR_INPUTS,
+  tierCapacityDiscounts,
+  tierPay,
+  vatWithin,
+} from '@handy-os/domain';
 import { paymentTermsOf, type VatAccounting } from '@handy-os/money';
 import { DEFAULT_COST_ASSUMPTIONS, prepareEconomics, type EconomicsLine } from './economics';
 import { flexOptionsFor } from './flex-options';
-import { DEFAULT_FLEX_CONFIG, DEFAULT_PRICE_CARD, DEFAULT_RATE_CARD } from './quote-agent-settings';
+import { DEFAULT_FLEX_CONFIG, DEFAULT_PRICE_CARD } from './quote-agent-settings';
 import { priceLinesAtPriceCard } from './rate-card-pricing';
+import { CATEGORY_RATES } from './reference-rates';
 
 const LENGTHS = [30, 60, 120, 240, 480];
 /** Every VAT position: unregistered, standard, and the Flat Rate Scheme at its likely sector rate and at the limited cost trader's. */
-const ACCOUNTING: ReadonlyArray<{ accounting: VatAccounting; vatRateBps: number }> = [
-  { accounting: { scheme: 'not_registered' }, vatRateBps: 0 },
-  { accounting: { scheme: 'standard' }, vatRateBps: 2000 },
-  { accounting: { scheme: 'flat_rate', flatRateBps: 1450 }, vatRateBps: 2000 },
-  { accounting: { scheme: 'flat_rate', flatRateBps: 1650 }, vatRateBps: 2000 },
+const ACCOUNTING: ReadonlyArray<{ name: string; accounting: VatAccounting; vatRateBps: number }> = [
+  { name: 'not registered', accounting: { scheme: 'not_registered' }, vatRateBps: 0 },
+  { name: 'standard VAT', accounting: { scheme: 'standard' }, vatRateBps: 2000 },
+  { name: 'flat rate 14.5%', accounting: { scheme: 'flat_rate', flatRateBps: 1450 }, vatRateBps: 2000 },
+  { name: 'flat rate 16.5%', accounting: { scheme: 'flat_rate', flatRateBps: 1650 }, vatRateBps: 2000 },
 ];
 /** Flex and Relax at their deepest: the tier-capacity hook with the diary empty. */
 const DEEPEST_TIERS = {
@@ -33,20 +47,47 @@ const DEEPEST_TIERS = {
   tiers: tierCapacityDiscounts(DEFAULT_FLEX_CONFIG.tiers, DEFAULT_PRICE_FACTORS.tier_capacity, 0).tiers,
 };
 const TERMS = paymentTermsOf(DEFAULT_DEPOSIT_PERCENT, DEFAULT_PAY_IN_FULL_DISCOUNT_PERCENT);
+const PAYMENTS = ['deposit', 'pay in full'] as const;
+/** The outcomes the gate checks for one quote, in the order it checks them. */
+const OUTCOMES = [
+  'standard price, deposit',
+  'standard price, pay in full',
+  'priority, deposit',
+  'priority, pay in full',
+  'pick_a_day, deposit',
+  'pick_a_day, pay in full',
+  'pick_a_day with the far route band, deposit',
+  'pick_a_day with the far route band, pay in full',
+  'flex, deposit',
+  'flex, pay in full',
+  'relax, deposit',
+  'relax, pay in full',
+];
 
-describe('the default price and pay cards', () => {
-  it('name an hourly rate and a minimum for every category', () => {
+const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
+
+describe('the default price card and pay tiers', () => {
+  it("are EVE's own figures: the reference plus £32 and never under £60, the category's minimum and never under £55", () => {
     for (const category of JOB_CATEGORIES) {
-      expect(DEFAULT_PRICE_CARD.categoryHourlyPence[category], category).toBeGreaterThan(0);
-      expect(DEFAULT_PRICE_CARD.categoryMinimumPence[category], category).toBeGreaterThan(0);
+      expect(DEFAULT_PRICE_CARD.categoryHourlyPence[category], category).toBe(
+        Math.max(6000, CATEGORY_RATES[category].hourly + 3200),
+      );
+      expect(DEFAULT_PRICE_CARD.categoryMinimumPence[category], category).toBe(
+        Math.max(5500, CATEGORY_RATES[category].min),
+      );
     }
+    expect(DEFAULT_PRICE_CARD).toMatchObject({ version: 3, hourlyPence: 6700, minimumChargePence: 5500 });
+    expect(DEFAULT_PAY_TIERS.enabled).toBe(true);
     expect(DEEPEST_TIERS.tiers.find((t) => t.tier === 'flex')?.discountBps).toBe(1500);
     expect(DEEPEST_TIERS.tiers.find((t) => t.tier === 'relax')?.discountBps).toBe(2000);
   });
 
-  it.each(JOB_CATEGORIES)(
-    'price %s above the contribution floor at half an hour and at 1, 2, 4 and 8 hours',
-    async (category) => {
+  it('pass and fail the contribution floor exactly where the recorded map says', async () => {
+    const map: Record<string, Record<string, unknown>> = {};
+    let cases = 0;
+    let failing = 0;
+    for (const category of JOB_CATEGORIES) {
+      map[category] = {};
       for (const minutes of LENGTHS) {
         const totals = priceLinesAtPriceCard(
           [{ lineId: 'line', description: 'the job', category, minutes, materials: [] }],
@@ -68,7 +109,20 @@ describe('the default price and pay cards', () => {
           'labour',
         );
         expect(options.tiers.find((t) => t.tier === 'pick_a_day')?.days[0]?.band?.pence).toBe(3000);
-        for (const { accounting, vatRateBps } of ACCOUNTING)
+        // The outcomes come back in this order: the standard price, then each tier at each band.
+        const labels = [
+          ...PAYMENTS.map((payment) => `standard price, ${payment}`),
+          ...options.tiers.flatMap((tier) =>
+            (tier.routeBands ? ['', ' with the far route band'] : ['']).flatMap((band) =>
+              PAYMENTS.map((payment) => `${tier.tier}${band}, ${payment}`),
+            ),
+          ),
+        ];
+        const labourPence = totals.lineItems.reduce((sum, line) => sum + line.guardedPricePence, 0);
+        const shortBy: Record<string, string> = {};
+        let failed = 0;
+        let checked = 0;
+        for (const { name, accounting, vatRateBps } of ACCOUNTING)
           for (const contractorVatRegistered of [true, false]) {
             const lines: EconomicsLine[] = totals.lineItems.map((line) => ({
               category,
@@ -85,24 +139,50 @@ describe('the default price and pay cards', () => {
                 accounting,
                 contractorVatRegistered,
                 sharePercent: 50,
-                payRateCard: { hourlyPence: DEFAULT_RATE_CARD.hourlyPence },
+                payRateCard: null,
+                payTiers: DEFAULT_PAY_TIERS,
               },
               lines,
               options,
               TERMS,
               false,
             );
-            // Base twice, then each tier at each band and payment option: Pick a Day has two bands.
-            expect(economics.outcomes).toHaveLength(2 + 2 * 2 + 3 * 2);
-            for (const basis of economics.outcomes) {
-              const at = `${category} ${minutes}m ${accounting.scheme} ${'flatRateBps' in accounting ? accounting.flatRateBps : ''} registered=${contractorVatRegistered} gross=${basis.grossPence} contribution=${basis.contributionPence}`;
-              expect(basis.agreedContractorPayPence, at).toBeGreaterThanOrEqual(
-                (DEFAULT_RATE_CARD.hourlyPence * minutes) / 60,
-              );
-              expect(basis.passed, at).toBe(true);
-            }
+            expect(economics.outcomes.map((_, i) => labels[i])).toEqual(OUTCOMES);
+            // His pay is EVE's, whatever the customer is charged: no discount moves it.
+            const pay = tierPay(
+              [{ category, labourPence, vatPence: vatWithin(labourPence, vatRateBps), minutes }],
+              DEFAULT_PAY_TIERS,
+            ).payPence;
+            const row = economics.outcomes.map((basis) => {
+              checked++;
+              expect(basis.agreedContractorPayPence).toBeGreaterThanOrEqual(pay);
+              const needed = Math.max(CONTRIBUTION_FLOOR_PENCE, Math.ceil(basis.netSalesPence / 5));
+              // A pass is exactly "not short": the gate's verdict and this arithmetic agree.
+              expect(basis.passed).toBe(basis.contributionPence >= needed);
+              if (basis.passed) return 'pass';
+              failed++;
+              return ((needed - basis.contributionPence) / 100).toFixed(2);
+            });
+            shortBy[
+              `${name}, handyman ${contractorVatRegistered ? 'VAT registered' : 'not VAT registered'}`
+            ] = row.join(' ');
           }
+        cases += checked;
+        failing += failed;
+        map[category]![`${minutes} minutes`] = {
+          standardPrice: pounds(totals.finalPricePence),
+          handymanPay: pounds(
+            tierPay([{ category, labourPence, vatPence: 0, minutes }], DEFAULT_PAY_TIERS).payPence,
+          ),
+          failing: `${failed} of ${checked}`,
+          shortBy,
+        };
       }
-    },
-  );
+    }
+    const reading =
+      'Each shortBy row is one VAT position and handyman; its entries are the outcomes in order: pass, or the pounds Handy falls short of the floor by.';
+    await expect(
+      `${JSON.stringify({ reading, outcomes: OUTCOMES, cases, failing, map }, null, 2)}\n`,
+    ).toMatchFileSnapshot('./default-pricing.fail-map.json');
+  }, 600_000);
 });

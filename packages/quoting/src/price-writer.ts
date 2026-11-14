@@ -142,7 +142,15 @@ import {
   type QuoteLineView,
   type QuoteVersionView,
 } from './quotes';
-import { dateRouteChosenOf, handymanPayOf, payAtRateCard, payRateCardOf, type DateRouteChosen } from './pay';
+import {
+  dateRouteChosenOf,
+  handymanPayOf,
+  payAtRateCard,
+  payAtTiers,
+  payRateCardOf,
+  payTiersOf,
+  type DateRouteChosen,
+} from './pay';
 import {
   isServiceOptionLine,
   priceServiceOptions,
@@ -182,6 +190,7 @@ import {
   PriceFactorInputsSchema,
   PriceFactorsConfigSchema,
   EmergencyRateSchema,
+  PayTiersSchema,
 } from './quote-agent-settings';
 import { priceFactorInputsFor, type PricingContext } from './price-factor-inputs';
 import {
@@ -191,7 +200,7 @@ import {
   settingsVersionOf,
   type RateCardTotals,
 } from './rate-card-pricing';
-import { rateCardFor } from './rate-cards';
+import { payBasisFor, rateCardFor } from './rate-cards';
 
 const {
   assignments,
@@ -313,6 +322,8 @@ const PricingRecord = z.looseObject({
     })
     .optional()
     .catch(undefined),
+  /** The pay tiers the version pays him by, when he has no hourly card: kept as they were priced. */
+  payTiers: PayTiersSchema.optional().catch(undefined),
   payRateCardRef: z.string().optional().catch(undefined),
 });
 
@@ -1768,7 +1779,7 @@ export async function draftAgentQuote(
     const { settings } = await loadPricingSettings(scope);
     // The customer's price is Handy's card; the handyman's own card is his pay (call C5a).
     const card = inheritedBasis?.card ?? (await loadPriceCard(scope));
-    const payCard = await rateCardFor(scope, input.pricedForPartyId);
+    const payBasis = await payBasisFor(scope, input.pricedForPartyId);
     const skuLookup = await loadSkuLookup(scope);
     const lines: Array<{ line: AgentDraftLine; materials: PricedMaterial[] }> = [];
     for (const line of input.lines) {
@@ -1916,12 +1927,8 @@ export async function draftAgentQuote(
       pricing: {
         engine: 'rate_card',
         priceCard: { version: card.version, ref: `pricecard:v${card.version}` },
-        payRateCard: {
-          hourlyPence: payCard.hourlyPence,
-          minimumChargePence: payCard.minimumChargePence,
-          materialsMarkupBps: payCard.materialsMarkupBps,
-        },
-        payRateCardRef: payCard.ref,
+        ...(payBasis.kind === 'rate_card' ? { payRateCard: payBasis.card } : { payTiers: payBasis.tiers }),
+        payRateCardRef: payBasis.ref,
         adjustments: totals.guardrails.adjustments,
         ...(totals.priceBuckets ? { priceBuckets: totals.priceBuckets } : {}),
         factors: totals.factors,
@@ -2707,18 +2714,21 @@ async function priceEdit(
   const pricedFor = lead ? partyActor(lead) : null;
   const reassigned = record.engine === 'rate_card' && base.pricedFor !== pricedFor;
   if (reassigned) {
-    const rate = await rateCardFor(scope, lead);
-    const card = {
-      hourlyPence: rate.hourlyPence,
-      minimumChargePence: rate.minimumChargePence,
-      materialsMarkupBps: rate.materialsMarkupBps,
-    };
-    // At Handy's price card the price stays: only his pay moves to the new handyman's card (C5a).
+    const basis = await payBasisFor(scope, lead);
+    // At Handy's price card the price stays: only his pay moves to the new handyman's basis (C5a).
     // A version priced before the price card was priced at its handyman's card, and still is.
     if (record.factorBasis) {
-      record.payRateCard = card;
-      record.payRateCardRef = rate.ref;
-    } else record.rateCard = card;
+      record.payRateCard = basis.kind === 'rate_card' ? basis.card : undefined;
+      record.payTiers = basis.kind === 'tiers' ? basis.tiers : undefined;
+      record.payRateCardRef = basis.ref;
+    } else {
+      const rate = await rateCardFor(scope, lead);
+      record.rateCard = {
+        hourlyPence: rate.hourlyPence,
+        minimumChargePence: rate.minimumChargePence,
+        materialsMarkupBps: rate.materialsMarkupBps,
+      };
+    }
   }
   const batchDiscountPercent = record.batchDiscountPercent ?? base.batchDiscountPercent;
   const receipts = await receiptIds(scope, base.jobId);
@@ -3050,6 +3060,31 @@ export async function previewQuoteEdit(
             materials: line.reprice.materials,
           })),
           payCard,
+        ),
+      };
+    }
+    const payTiers = record.factorBasis ? payTiersOf(record) : null;
+    if (payTiers) {
+      const vatRateBps = await vatRateFor(scope, settings);
+      const facts = new Map(plan.lines.map((line) => [line.facts.lineKey, line.facts]));
+      return {
+        status: written,
+        welcomeGift,
+        payPence: payAtTiers(
+          totals.lineItems
+            .filter(
+              (line) =>
+                !preservedLines.some((old) => old.lineKey === line.lineId && old.status === 'declined'),
+            )
+            .map((line) => ({
+              category: line.category,
+              labourPence: line.guardedPricePence,
+              vatRateBps: preservedLines.find((old) => old.lineKey === line.lineId)?.vatRateBps ?? vatRateBps,
+              minutes: facts.get(line.lineId)?.minutes ?? line.timeEstimateMinutes,
+              allowanceMinutes: facts.get(line.lineId)?.allowanceMinutes,
+              materials: line.materials,
+            })),
+          payTiers,
         ),
       };
     }

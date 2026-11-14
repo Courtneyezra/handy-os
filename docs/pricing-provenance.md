@@ -116,7 +116,7 @@ had no price in the old app. Theirs are drafts for the captain's review.
 
 ## The price card and the pay card
 
-The default price card, pay card and factor switches (`DEFAULT_PRICE_CARD`, `DEFAULT_RATE_CARD`,
-`DEFAULT_PRICE_FACTORS`) are derived from the old app's EVE pricing. What was read, what was taken
+The default price card, pay tiers and factor switches (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`,
+`DEFAULT_PRICE_FACTORS`) are the old app's EVE pricing and pay. What was read, what was taken
 and the classification pass for that are in [eve-pricing-research.md](eve-pricing-research.md)
 (14 Nov 2026). No file was copied for them; the figures are prices and rules, not records of anyone.

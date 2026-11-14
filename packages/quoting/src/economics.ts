@@ -16,6 +16,7 @@ import {
   contributionAllowances,
   vatWithin,
   type ContributionResult,
+  type PayTiersConfig,
 } from '@handy-os/domain';
 import {
   allocate,
@@ -36,7 +37,15 @@ import {
 import { span } from '@handy-os/telemetry';
 import { and, eq, isNull } from 'drizzle-orm';
 import { loadPricingSettings } from './settings';
-import { dateRoutePayPence, giftPayOf, handymanPayOf, payAtRateCard, payRateCardOf } from './pay';
+import {
+  dateRoutePayPence,
+  giftPayOf,
+  handymanPayOf,
+  payAtRateCard,
+  payAtTiers,
+  payRateCardOf,
+  payTiersOf,
+} from './pay';
 import type { PricedMaterial } from './engine-types';
 import type { FlexOptions } from './flex-options';
 import type { QuoteVersionView } from './quotes';
@@ -92,6 +101,8 @@ export interface EconomicsContext {
   accounting: VatAccounting;
   sharePercent: number;
   payRateCard: { hourlyPence: number } | null;
+  /** The pay tiers the version pays by, when it has no hourly card. */
+  payTiers?: PayTiersConfig | null;
 }
 export interface ContributionBasis extends ContributionResult {
   grandfathered?: boolean;
@@ -234,7 +245,12 @@ export async function loadEconomicsContext(
   return {
     paidInvoice,
     committedRoutePayPence: dateRoutePayPence(pricing),
-    committedGiftPayPence: giftPayOf(paid?.welcomeGift, sharePercent, payRateCardOf(pricing)),
+    committedGiftPayPence: giftPayOf(
+      paid?.welcomeGift,
+      sharePercent,
+      payRateCardOf(pricing),
+      payTiersOf(pricing),
+    ),
     costConfigurationValid,
     commitmentHonored: committed,
     contractorVatRegistered: profile?.vatRegistered ?? null,
@@ -245,6 +261,7 @@ export async function loadEconomicsContext(
     accounting: await loadVatAccounting(scope),
     sharePercent,
     payRateCard: payRateCardOf(pricing),
+    payTiers: payTiersOf(pricing),
   };
 }
 export function contributionBasis(context: EconomicsContext, choice: EconomicsChoice): ContributionBasis {
@@ -269,7 +286,9 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
   const agreedContractorPayPence =
     (context.payRateCard
       ? payAtRateCard(choice.costLines, context.payRateCard)
-      : handymanPayOf(choice.costLines, context.sharePercent)) +
+      : context.payTiers
+        ? payAtTiers(choice.costLines, context.payTiers)
+        : handymanPayOf(choice.costLines, context.sharePercent)) +
     (context.committedRoutePayPence ?? 0) +
     (context.committedGiftPayPence ?? 0) +
     (choice.routePayPence ?? 0) +
@@ -582,7 +601,7 @@ export async function customerContribution(
         choice.routeBandPence === undefined
           ? context.committedRoutePayPence
           : routePayForEconomics(costLines, choice.routeBandPence),
-      extraPayPence: giftPayOf(choice.gift, share, context.payRateCard),
+      extraPayPence: giftPayOf(choice.gift, share, context.payRateCard, context.payTiers ?? null),
     },
   );
   if (!basis.passed) {

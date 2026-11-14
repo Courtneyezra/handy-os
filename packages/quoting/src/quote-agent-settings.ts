@@ -4,6 +4,9 @@
  *   quoting.flex_tiers   the date tiers, discounts and premium; the repository's `flex-tiers.json` when unset
  *   quoting.rate_card    the rate card a handyman with none of his own is paid at: its labour
  *                        figures; the materials markup is `pricing.materials_margin_percent`
+ *   quoting.pay_tiers    the pay tiers a handyman is paid by when neither he nor the business has an
+ *                        hourly card: a share of the labour price by trade tier, an hourly floor and a
+ *                        visit minimum. `DEFAULT_PAY_TIERS`, the old app's EVE pay, when unset
  *   quoting.drafter      who drafts a scoped job's quote: `quote_agent` (WP5, priced by the rules
  *                        below, no model in the price), or `engine` (the estimator and pricing engine).
  *                        The quote agent is the default (call C4a, 22 Oct 2026)
@@ -26,8 +29,12 @@ import { FLEX_TIERS, JOB_CATEGORIES, SERVICE_OPTIONS, type Actor } from '@handy-
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { DEFAULT_PRICING_SETTINGS, loadPricingSettings } from './settings';
 import {
+  DEFAULT_PAY_TIERS,
   DEFAULT_PRICE_FACTORS,
   JOB_ACCOUNT_TYPES,
+  PAY_SHARE_BASES,
+  PAY_TIERS,
+  type PayTiersConfig,
   PRICE_FACTOR_NAMES,
   type FlexConfig,
   type PriceCard,
@@ -112,14 +119,12 @@ export const RateCardSchema = z.strictObject({
 });
 
 /**
- * The business's default rate card: what a handyman with no card of his own is paid, £25 an hour
- * (£200 for an eight-hour day). EVE paid a share of labour by trade tier, which the pay card cannot
- * express; £25 is that share for general work once the VAT is out of the price, and above EVE's
- * hourly floors for general and skilled work (docs/eve-pricing-research.md). Awaiting the founder's
- * sign-off: it is the pay every default price card rate is proved against, so the two move together.
- * Its materials markup is the business's one markup, `pricing.materials_margin_percent` (the
- * captain's one flat 27% on the cost ex VAT, 22 Oct 2026), filled in when the card is read. A
- * handyman's own card overrides it.
+ * The business's hourly rate card, for a business that chooses to pay by the hour: £25 an hour
+ * (£200 for an eight-hour day). It is not the default pay. With no `quoting.rate_card` stored and no
+ * card of the handyman's own, he is paid by `quoting.pay_tiers` (EVE's tiers,
+ * docs/eve-pricing-research.md); this card pays only when those tiers are switched off. Its
+ * materials markup is the business's one markup, `pricing.materials_margin_percent` (the captain's
+ * one flat 27% on the cost ex VAT, 22 Oct 2026), filled in when the card is read.
  */
 export const DEFAULT_RATE_CARD: RateCard = {
   hourlyPence: 2500,
@@ -133,6 +138,32 @@ export const DEFAULT_RATE_CARD: RateCard = {
  */
 const legacyMarkup = { materialsMarkupBps: z.number().int().min(0).max(10_000).optional() };
 const RateCardSettingSchema = RateCardSchema.extend(legacyMarkup);
+
+const PayTierRuleSchema = z.strictObject({
+  shareBps: z.number().int().min(0).max(10_000),
+  floorHourlyPence: z.number().int().min(0),
+  visitMinimumPence: z.number().int().min(0),
+});
+
+/**
+ * The pay tiers (the old app's EVE pay model): each line pays the larger of its tier's share of the
+ * labour price and its tier's hourly floor, and the job at least the visit minimum of its highest
+ * tier (`tierPay` in @handy-os/domain). Versioned: bump `version` with a change; a quote keeps the
+ * tiers it was priced with.
+ */
+export const PayTiersSchema: z.ZodType<PayTiersConfig> = z.strictObject({
+  enabled: z.boolean(),
+  version: z.number().int().positive(),
+  shareOf: z.enum(PAY_SHARE_BASES),
+  tiers: z.strictObject({
+    specialist: PayTierRuleSchema,
+    skilled: PayTierRuleSchema,
+    general: PayTierRuleSchema,
+    outdoor: PayTierRuleSchema,
+  }),
+  categoryTier: z.partialRecord(z.enum(JOB_CATEGORIES), z.enum(PAY_TIERS)),
+  fallbackTier: z.enum(PAY_TIERS),
+});
 
 /**
  * The welcome gift's rules (the old app's welcome offer): one small job done free on the same
@@ -474,74 +505,73 @@ export const PriceCardSchema: z.ZodType<PriceCard> = PriceCardObject;
 const PriceCardSettingSchema = PriceCardObject.extend(legacyMarkup);
 
 /**
- * Handy's default price card, derived from the old app's EVE pricing (docs/eve-pricing-research.md):
- * each category's hourly rate is its market reference (`CATEGORY_RATES`) plus £32 of differentiator
- * value, the least EVE put on a target segment, and never under EVE's £60 an hour floor. The customer
- * pays the EVE figure with the VAT inside it. Two things EVE did not have move figures off it, and
- * only upward: the six categories outside CIS whose EVE rate is under £67 sit at £67, and every
- * minimum is at least £75 inside CIS and £80 outside it, so that each rate clears the final
- * contribution floor against `DEFAULT_RATE_CARD`'s pay at 1, 2, 4 and 8 hours under every VAT
- * position, date tier and payment option (`default-pricing.test.ts`). The captain's one flat 27%
- * markup on materials (22 Oct 2026), the area hook off. The card-wide figures cover a category the
- * card does not name: the £35 general reference plus £32, and the least any job is charged. Awaiting
- * the founder's sign-off. A business sets its own with the quoting.price_card setting.
+ * Handy's default price card: the old app's EVE prices, figure for figure
+ * (docs/eve-pricing-research.md). Each category's hourly rate is its market reference
+ * (`CATEGORY_RATES`) plus £32 of differentiator value, the least EVE put on a target segment, and
+ * never under EVE's £60 an hour floor. Each minimum is the category's own, and never under EVE's £55
+ * global minimum. The customer pays the EVE figure with the VAT inside it. No figure is moved to
+ * meet the final contribution floor: where EVE's prices and EVE's pay fall short of it is recorded,
+ * case by case, by `default-pricing.test.ts`, and a quote that falls short stays held. The captain's
+ * one flat 27% markup on materials (22 Oct 2026), the area hook off. The card-wide figures cover a
+ * category the card does not name: the £35 general reference plus £32, and the global minimum.
+ * Awaiting the founder's sign-off. A business sets its own with the quoting.price_card setting.
  */
 export const DEFAULT_PRICE_CARD: PriceCard = {
   version: 3,
   hourlyPence: 6700,
-  minimumChargePence: 7500,
+  minimumChargePence: 5500,
   materialsMarkupBps: DEFAULT_PRICING_SETTINGS.materialsMarginPercent * 100,
   categoryHourlyPence: {
     general_fixing: 6200,
-    flat_pack: 6700,
+    flat_pack: 6000,
     tv_mounting: 6700,
     carpentry: 7200,
-    curtain_blinds: 6700,
+    curtain_blinds: 6200,
     door_fitting: 6700,
     plumbing_minor: 7700,
     electrical_minor: 8200,
     painting: 6200,
     tiling: 7200,
-    waste_removal: 6700,
+    waste_removal: 6000,
     plastering: 7200,
     lock_change: 8200,
     guttering: 6700,
-    pressure_washing: 6700,
+    pressure_washing: 6200,
     shelving: 6200,
     silicone_sealant: 6000,
     fencing: 6700,
     flooring: 6200,
-    furniture_repair: 6700,
-    garden_maintenance: 6700,
+    furniture_repair: 6200,
+    garden_maintenance: 6000,
     bathroom_fitting: 8200,
     kitchen_fitting: 8200,
     other: 6700,
   },
   categoryMinimumPence: {
-    general_fixing: 7500,
-    flat_pack: 8000,
-    tv_mounting: 7500,
-    carpentry: 7500,
-    curtain_blinds: 8000,
-    door_fitting: 7500,
-    plumbing_minor: 8000,
-    electrical_minor: 8000,
+    general_fixing: 5500,
+    flat_pack: 5500,
+    tv_mounting: 5500,
+    carpentry: 5500,
+    curtain_blinds: 5500,
+    door_fitting: 6000,
+    plumbing_minor: 6000,
+    electrical_minor: 6500,
     painting: 8000,
-    tiling: 7500,
-    waste_removal: 8000,
-    plastering: 7500,
-    lock_change: 7500,
-    guttering: 7500,
-    pressure_washing: 8000,
-    shelving: 7500,
-    silicone_sealant: 7500,
-    fencing: 7500,
+    tiling: 6000,
+    waste_removal: 5500,
+    plastering: 6000,
+    lock_change: 7000,
+    guttering: 5500,
+    pressure_washing: 5500,
+    shelving: 5500,
+    silicone_sealant: 5500,
+    fencing: 5500,
     flooring: 8000,
-    furniture_repair: 8000,
-    garden_maintenance: 8000,
+    furniture_repair: 5500,
+    garden_maintenance: 5500,
     bathroom_fitting: 15000,
     kitchen_fitting: 20000,
-    other: 7500,
+    other: 5500,
   },
   areas: { enabled: false, rules: [] },
 };
@@ -564,6 +594,7 @@ export type QuoteDrafter = (typeof QUOTE_DRAFTERS)[number];
 const QUOTING_SETTINGS = {
   'quoting.flex_tiers': FlexConfigSchema,
   'quoting.rate_card': RateCardSettingSchema,
+  'quoting.pay_tiers': PayTiersSchema,
   'quoting.drafter': z.enum(QUOTE_DRAFTERS),
   'quoting.welcome_gift': WelcomeGiftConfigSchema,
   'quoting.quote_page': QuotePageConfigSchema,
@@ -602,6 +633,15 @@ export const loadDefaultRateCard = async (scope: BusinessScope): Promise<RateCar
   ...((await read(scope, 'quoting.rate_card')) ?? DEFAULT_RATE_CARD),
   materialsMarkupBps: await businessMarkupBps(scope),
 });
+
+/** The hourly card the business has stored for itself; null when it has stored none. */
+export const loadStoredRateCard = async (scope: BusinessScope): Promise<RateCard | null> => {
+  const stored = await read(scope, 'quoting.rate_card');
+  return stored ? { ...stored, materialsMarkupBps: await businessMarkupBps(scope) } : null;
+};
+
+export const loadPayTiers = async (scope: BusinessScope): Promise<PayTiersConfig> =>
+  (await read(scope, 'quoting.pay_tiers')) ?? DEFAULT_PAY_TIERS;
 
 export const loadWelcomeGiftConfig = async (scope: BusinessScope): Promise<WelcomeGiftConfig> =>
   (await read(scope, 'quoting.welcome_gift')) ?? DEFAULT_WELCOME_GIFT;

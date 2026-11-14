@@ -167,10 +167,13 @@ an invalid new proposal is stored held, and the prior agreed quote keeps standin
 A configured base that fails, or an invalid cost configuration on a new offer, stays unsent and raises `held/quote_economics` on the desk, including when the refused command rolls back.
 Ben cannot waive the floor for new money. A committed quote with an invalid cost configuration uses
 the approved default as an explicitly labelled, failing forecast and raises a notice. The default
-price card and pay card (`DEFAULT_PRICE_CARD`, `DEFAULT_RATE_CARD`) clear the floor for every
-category at 1, 2, 4 and 8 hours, under every VAT position, date tier and payment option
-(`src/default-pricing.test.ts`); the figures are derived from the old app's EVE pricing and await
-the founder's sign-off ([docs/eve-pricing-research.md](../../docs/eve-pricing-research.md)).
+price card and pay tiers (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`) are the old app's EVE figures,
+unmoved, and **do not clear the floor everywhere**: 4,269 of the 11,520 cases tested fall short,
+nearly every job under two hours among them, so an unconfigured business's short quotes are held.
+`src/default-pricing.test.ts` records the real pass and fail map in
+`src/default-pricing.fail-map.json` and fails when the result moves; the levers that would let the
+figures stand are the founder's to choose
+([docs/eve-pricing-research.md](../../docs/eve-pricing-research.md)).
 Synthetic journey fixtures use a distinct, viable pay card rather than bypassing the gate.
 
 Operator or customer decline, and terminal withdrawal of unanswered extra work, resolve only the
@@ -324,12 +327,19 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
     record the prior version and line key; reissue uplifts are separate adjustments, so replay
     reproduces the stored total. Per-line effects follow stored line order, including zero positions
     for declined lines.
-  - The handyman's own card (his `contractor_rate_cards` row, or `quoting.rate_card`) is
-    `pricing.payRateCard`: his pay is its hourly rate on the time kept (`payOf`), never the price.
-    A different assignee moves the pay card, not the price. A version priced before the price card
-    is still priced at its handyman's card, and pays his share of the labour.
-  - Proved by `src/agent-quote.test.ts`, `src/price-factors.test.ts`, `src/rates.test.ts` and
-    `packages/domain/src/price-factors.test.ts`.
+  - His pay is never the price, and a version keeps the basis it was priced with (`payOf`). In
+    order: the handyman's own card (his `contractor_rate_cards` row), else an hourly card the
+    business has stored (`quoting.rate_card`), is `pricing.payRateCard`, and pays its hourly rate on
+    the time kept. With neither, the pay tiers (`quoting.pay_tiers`, `DEFAULT_PAY_TIERS`, the old
+    app's EVE pay) are `pricing.payTiers`: each line pays the larger of his trade tier's share of
+    its labour price (45, 50 or 55%) and his tier's hourly floor (£16 to £28), and the job at least
+    his tier's visit minimum (£40 to £60), in whole pounds (`tierPay` in `@handy-os/domain`,
+    `payAtTiers`). The labour price is the line's before any customer discount, with its VAT, unless
+    the setting's `shareOf` takes the VAT out. With the tiers switched off the default hourly card
+    pays. A different assignee moves the pay basis, not the price. A version priced before the
+    price card is still priced at its handyman's card, and pays his share of the labour.
+  - Proved by `src/agent-quote.test.ts`, `src/price-factors.test.ts`, `src/rates.test.ts`,
+    `packages/domain/src/price-factors.test.ts` and `packages/domain/src/pay-tiers.test.ts`.
   - The quote suite's totals (`packages/evals/fixtures/quote`) are this arithmetic, every rule off
     unless a fixture names its `price_factors`, verified in `tools/evals/agents.test.ts`.
 - **Each line keeps its scope steps, and the draft its headline.** The steps are on
@@ -619,7 +629,7 @@ on a schedule. Here the scrape runs only on the clock.
 Typed rows in `settings` under `pricing.<name>`, validated when read (`src/settings.ts`). A row that
 does not hold a valid value is ignored, its default stands, and the read reports the key. The quote
 agent's settings are under `quoting.<name>` (`src/quote-agent-settings.ts`): `quoting.drafter`,
-`quoting.rate_card`, `quoting.price_card`, `quoting.price_factors`, `quoting.welcome_gift`,
+`quoting.rate_card`, `quoting.pay_tiers`, `quoting.price_card`, `quoting.price_factors`, `quoting.welcome_gift`,
 `quoting.service_options` and `quoting.flex_tiers`, validated the same way. The materials database's settings are under
 `materials.<name>` (`src/materials/settings.ts`), validated the same way.
 
