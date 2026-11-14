@@ -12,7 +12,9 @@
 ARG VROOM_RELEASE=v1.15.0
 ARG VROOM_EXPRESS_RELEASE=v0.12.0
 
-FROM debian:bookworm-slim AS build
+# Debian trixie in both stages: VROOM v1.15 includes <format>, which needs GCC 13 or newer, and
+# bookworm ships GCC 12. The runtime matches so the binary finds the C++ library it was built with.
+FROM debian:trixie-slim AS build
 ARG VROOM_RELEASE
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
@@ -22,14 +24,18 @@ WORKDIR /src
 RUN git clone --branch "${VROOM_RELEASE}" --depth 1 --recurse-submodules https://github.com/VROOM-Project/vroom.git \
   && make -C vroom/src -j"$(nproc)"
 
-FROM node:24-bookworm-slim AS runtime
+FROM node:24-trixie-slim AS runtime
 ARG VROOM_EXPRESS_RELEASE
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git libglpk40 libssl3 \
+  && apt-get install -y --no-install-recommends ca-certificates git libglpk40 libssl3t64 \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/vroom/bin/vroom /usr/local/bin/vroom
 WORKDIR /vroom-express
+# The tag ships no lockfile, and npm ci refuses to install without one. This one was generated from
+# the tag's own package.json; regenerate it when VROOM_EXPRESS_RELEASE changes (README.md).
+COPY deploy/vroom/vroom-express.package-lock.json /tmp/package-lock.json
 RUN git clone --branch "${VROOM_EXPRESS_RELEASE}" --depth 1 https://github.com/VROOM-Project/vroom-express.git . \
+  && cp /tmp/package-lock.json package-lock.json \
   && npm ci --omit=dev --ignore-scripts \
   && apt-get purge -y git && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 COPY deploy/vroom/config.yml /vroom-express/config.yml
