@@ -168,10 +168,11 @@ A configured base that fails, or an invalid cost configuration on a new offer, s
 Ben cannot waive the floor for new money. A committed quote with an invalid cost configuration uses
 the approved default as an explicitly labelled, failing forecast and raises a notice. The default
 price card and pay tiers (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`) are the old app's EVE hourly
-rates and EVE pay, with the founder's £95 minimum charge and published Flex and Relax depths
-(14 Nov 2026), and **do not clear the floor everywhere**: 1,109 of the 11,520 cases tested fall
-short, most of them Flex and Relax discounts, which the gate withdraws; minor plumbing and
-electrical fail at the standard price in some VAT positions, and those quotes are held.
+rates and EVE pay, with the founder's decisions of 14 Nov 2026 (a £95 minimum charge, £109 for
+minor plumbing and electrical, and published Flex and Relax depths), and **do not clear the floor
+everywhere**: 977 of the 11,520 cases tested fall short, most of them Flex and Relax discounts,
+which the gate withdraws; minor plumbing and electrical fail at the standard price on the Flat
+Rate Scheme with a VAT-registered handyman at any rate, and those quotes are held.
 `src/default-pricing.test.ts` records the real pass and fail map in
 `src/default-pricing.fail-map.json` and fails when the result moves; the levers that would let the
 figures stand are the founder's to choose

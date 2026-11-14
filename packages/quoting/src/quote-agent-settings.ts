@@ -511,7 +511,9 @@ const PriceCardSettingSchema = PriceCardObject.extend(legacyMarkup);
  * never under EVE's £60 an hour floor. The minimum departs from EVE on the founder's decision of
  * 14 Nov 2026: every category is charged at least £95, and a category whose EVE minimum is higher
  * keeps it (bathroom fitting £150, kitchen fitting £200). EVE's own minimums of £55 to £80 could not
- * carry EVE's visit pay. The customer pays these figures with the VAT inside them. Where the card
+ * carry EVE's visit pay. Minor plumbing and minor electrical are charged at least £109, the least
+ * that carries a specialist's £60 visit in every VAT position where any figure can; their hourly
+ * rates stay EVE's, because no higher rate helps (the same decision, and the doc's finding). The customer pays these figures with the VAT inside them. Where the card
  * and EVE's pay still fall short of the final contribution floor is recorded, case by case, by
  * `default-pricing.test.ts`, and a quote that falls short stays held. The captain's one flat 27%
  * markup on materials (22 Oct 2026), the area hook off. The card-wide figures cover a category the
@@ -556,8 +558,8 @@ export const DEFAULT_PRICE_CARD: PriceCard = {
     carpentry: 9500,
     curtain_blinds: 9500,
     door_fitting: 9500,
-    plumbing_minor: 9500,
-    electrical_minor: 9500,
+    plumbing_minor: 10900,
+    electrical_minor: 10900,
     painting: 9500,
     tiling: 9500,
     waste_removal: 9500,
