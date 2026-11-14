@@ -42,7 +42,7 @@ afterAll(() => t.close());
 
 const queued = (businessId: string) =>
   t.admin<{ dedupe_key: string; run_at: string }>(
-    `select dedupe_key, run_at::text from queue.jobs where business_id = $1 and type = 'materials.import' order by run_at`,
+    `select dedupe_key, (run_at at time zone 'UTC')::text as run_at from queue.jobs where business_id = $1 and type = 'materials.import' order by run_at`,
     [businessId],
   );
 

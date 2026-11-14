@@ -30,7 +30,7 @@ afterAll(() => t.close());
 
 const queued = (businessId: string) =>
   t.admin<{ dedupe_key: string; run_at: string; status: string }>(
-    `select dedupe_key, run_at::text, status from queue.jobs where business_id = $1 and type = 'payout.weekly_run' order by run_at`,
+    `select dedupe_key, (run_at at time zone 'UTC')::text as run_at, status from queue.jobs where business_id = $1 and type = 'payout.weekly_run' order by run_at`,
     [businessId],
   );
 
