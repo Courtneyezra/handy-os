@@ -55,7 +55,8 @@ describe('formReach: how a web form lead is first reached', () => {
   it('reaches a UK mobile, or a number outside the UK, on WhatsApp, whatever else they left', () => {
     expect(formReachOf(['+447700900942'])).toBe('whatsapp');
     expect(formReachOf(['sam@example.invalid', '+447700900942'])).toBe('whatsapp');
-    expect(formReachOf(['+33612345678'])).toBe('whatsapp');
+    // A number outside the UK, from the North American range reserved for fiction (555-0100 to 555-0199).
+    expect(formReachOf(['+12025550142'])).toBe('whatsapp');
   });
 
   it('falls back to email for a lead with no mobile, and to Ben for a landline with no email', () => {
