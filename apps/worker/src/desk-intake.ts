@@ -120,6 +120,7 @@ import {
   type Turn,
   type TurnMedia,
   type TurnWait,
+  formReachOf,
 } from '@handy-os/desk';
 import { loadQuoteForJob, reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
 import { addressesOfParty, can, isUkNonMobile, loadPrincipal } from '@handy-os/identity';
@@ -1170,7 +1171,14 @@ async function prepare(
     !emergencyIn(words) &&
     regulatedLineFor(words) === 'gas' &&
     !regulatedWithoutLine('regulated', words);
-  if ((!classification?.escalations.length || gasOnly) && (await callFirstOn(scope)))
+  // A web form lead the desk can reach itself is not Ben's (the founder, 13 and 14 Nov 2026): it is
+  // acknowledged on WhatsApp, or answered by email, and scoped there, so it raises no call task. One
+  // who left only a landline is his to ring, and keeps it. A send the gate refuses or the provider
+  // fails raises its own held card from the desk's turn.
+  const deskReaches =
+    first.channel === 'form' &&
+    formReachOf((await addressesOfParty(scope, from.partyId)).map((a) => a.value)) !== 'ben';
+  if ((!classification?.escalations.length || gasOnly) && !deskReaches && (await callFirstOn(scope)))
     // On the conversation, not the job: Ben's call is to the lead, and it never holds the job up.
     await raiseCallTask(scope, {
       conversationId: row.conversationId,

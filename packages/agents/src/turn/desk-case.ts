@@ -16,6 +16,8 @@ import {
   recordFact,
   turnsAsRead,
   windowOf,
+  formReach,
+  leadReplyChannel,
   customerVisibleFacts,
   type CaseFile,
   type CaseFileDeps,
@@ -347,7 +349,7 @@ export function leadCaseOf(
 ): LeadCase {
   const { messages, byTurn } = leadThreadOf(file);
   const channel = channelOf(turn);
-  const reply: ReplyChannel = channel === 'sms' || channel === 'email' ? channel : 'whatsapp';
+  const reply: ReplyChannel = leadReplyChannel(turn.channel, party);
   const since = opts.now.getTime() - DAY_MS;
   return {
     caseId: file.id,
@@ -371,6 +373,7 @@ export function leadCaseOf(
     thread: messages,
     channel,
     window: { open: windowOf(party, reply, opts.now).state === 'open' },
+    ...(channel === 'form' ? { formReach: formReach(party) } : {}),
     identity: { proven: PROVING.has(channel) },
     workingHours: isWithinClock(opts.now, OFFICE_HOURS),
     brief: leadBriefOf(file, byTurn),

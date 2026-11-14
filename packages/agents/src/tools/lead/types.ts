@@ -122,6 +122,12 @@ export interface LeadCase {
   /** The messaging window on that channel: shut, only an approved template may go (PRD.md section 7, rule 2). */
   window: { open: boolean };
   /**
+   * On a web form turn, how the lead is reached (`formReach` in @handy-os/desk): the approved
+   * acknowledgement on WhatsApp, a reply by email, or Ben where they left neither a mobile nor an
+   * email address. Absent on every other channel.
+   */
+  formReach?: 'whatsapp' | 'email' | 'ben';
+  /**
    * Whether the sender is proven to be the case's contact: a message on the case's own number is,
    * any other channel is not until it is matched (PRD.md section 7, rule 5).
    */

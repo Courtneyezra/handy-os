@@ -3110,6 +3110,114 @@ it.each([true, false])(
   },
 );
 
+describe("a new web form enquiry is the desk's to answer, not Ben's (the founder, 13 and 14 Nov 2026)", () => {
+  const freeWords = {
+    name: 'send_message',
+    input: { text: 'Thanks. What is the postcode?', template: null },
+  };
+
+  it.each([
+    ['writes free words into the shut window', [{ tools: [freeWords] }, final()]],
+    ['closes without staging any reply', [final('silent')]],
+  ] as [string, Step[]][])(
+    'sends the approved acknowledgement on WhatsApp when the lead %s',
+    async (_what, steps) => {
+      const { door } = leadDoor(steps);
+      const { file } = await door.message({
+        from: DRAMA_PHONE,
+        channel: 'form',
+        text: 'Kitchen tap dripping, please quote.',
+      });
+      expect(door.gate.sent).toHaveLength(1);
+      expect(door.gate.sent[0]).toMatchObject({
+        channel: 'whatsapp',
+        template: {
+          id: 'web_enquiry_ack_context',
+          variables: { '2': 'Kitchen tap dripping, please quote.' },
+        },
+      });
+      expect(file.held).toEqual([]);
+    },
+    30_000,
+  );
+
+  it('leaves the acknowledgement unsent when the lead hands the enquiry to Ben', async () => {
+    const { door } = leadDoor([
+      {
+        tools: [
+          {
+            name: 'escalate',
+            input: { target: 'ben', reason: 'complaint', note: 'unhappy with a past job' },
+          },
+        ],
+      },
+      final('handed_to_person'),
+    ]);
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      channel: 'form',
+      text: 'Your handyman left my kitchen in a state and I want this put right.',
+    });
+    expect(door.gate.sent).toEqual([]);
+    expect(file.held.length).toBeGreaterThan(0);
+  });
+
+  it('holds the enquiry for Ben when the gate refuses the acknowledgement (an opt-out)', async () => {
+    const { door } = leadDoor([final('silent')]);
+    door.gate.refuseWith = 'opted_out';
+    const { file } = await door.message({
+      from: DRAMA_PHONE,
+      channel: 'form',
+      text: 'Kitchen tap dripping, please quote.',
+    });
+    expect(door.gate.asked).toHaveLength(1);
+    expect(door.gate.asked[0]!.template?.id).toBe('web_enquiry_ack_context');
+    expect(door.gate.sent).toEqual([]);
+    expect(file.held).toHaveLength(1);
+    expect(file.held[0]!.reason).toContain('opted_out');
+  });
+
+  it('answers a lead who left only an email address by email, in free words, with no template', async () => {
+    const { door } = leadDoor([
+      { tools: [{ name: 'send_message', input: { text: 'Thanks. Is it a mixer tap?', template: null } }] },
+      final(),
+    ]);
+    const { file } = await door.message({
+      from: 'robin@example.invalid',
+      channel: 'form',
+      text: 'Kitchen tap dripping, please quote.',
+    });
+    expect(door.gate.sent).toHaveLength(1);
+    expect(door.gate.sent[0]!.channel).toBe('email');
+    expect(door.gate.sent[0]!.template ?? null).toBeNull();
+    expect(file.held).toEqual([]);
+  });
+
+  it.each([
+    ['sends nothing', [final('silent')]],
+    [
+      'tries the template',
+      [
+        { tools: [{ name: 'send_message', input: { text: '', template: 'web_enquiry_ack_context' } }] },
+        final('silent'),
+      ],
+    ],
+  ] as [string, Step[]][])(
+    'holds a lead who left only a landline for Ben to ring when the lead agent %s',
+    async (_what, steps) => {
+      const { door } = leadDoor(steps);
+      const { file } = await door.message({
+        from: '+441632960123',
+        channel: 'form',
+        text: 'Kitchen tap dripping, please quote.',
+      });
+      expect(door.gate.asked).toEqual([]);
+      expect(file.held).toHaveLength(1);
+      expect(file.held[0]!.reason).toContain('no mobile number and no email address');
+    },
+  );
+});
+
 describe('a business question the knowledge base cannot answer (ruling 277)', () => {
   const steps = (): Step[] => [
     {

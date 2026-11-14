@@ -89,6 +89,7 @@ import {
   leadToolDefinitions,
   replyAction,
   reconcileOutOfAreaReply,
+  awaitsFormAcknowledgement,
   rulesOf,
   runLeadTool,
   traceLeadTool,
@@ -587,6 +588,36 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
     if (!told.refused) toolCalls.push(told);
   };
 
+  /**
+   * A new web form enquiry is always acknowledged (the founder, 13 and 14 Nov 2026): where the turn
+   * ends with no reply staged, nothing handed to a person and the work not turned away, code stages the approved template
+   * through `send_message`, so every rule of a reply still holds. The lead is told to send it; this
+   * is what makes it certain when it wrote free words into a shut window, or nothing at all.
+   */
+  const acknowledgeByCode = async () => {
+    if (
+      input.trigger !== 'inbound' ||
+      ctx.state.reply ||
+      !awaitsFormAcknowledgement(leadCase) ||
+      // Work we will not take is never told "we will price it up": that close is Ben's to approve.
+      ctx.state.outOfAreaLine ||
+      ctx.effects.some(
+        (e) =>
+          e.kind === 'flag_human' ||
+          e.kind === 'escalate' ||
+          (e.kind === 'transition' && e.to === 'not_serviceable'),
+      )
+    )
+      return;
+    const sent = await runLeadTool(
+      'send_message',
+      { text: '', template: 'web_enquiry_ack_context' },
+      config.tools,
+      ctx,
+    );
+    toolCalls.push({ ...sent, preconditions: [...sent.preconditions, 'form_acknowledged_by_code'] });
+  };
+
   // The house rules sit beside the stable prompt: the business's own settings, the same every turn
   // until one of them changes, so they stay under the cache breakpoint.
   const system = `${LEAD_SYSTEM}\n\n${houseRulesWords(rulesOf(leadCase))}\n\n${knowledge}\n\n${stateBlock(config)}`;
@@ -717,6 +748,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
       const exit = toolCalls.length >= config.toolBudget ? 'budget' : 'answered';
       await recordBrief();
       await readyByCode();
+      await acknowledgeByCode();
       if (ctx.state.outOfAreaLine) reconcileOutOfAreaReply(ctx);
       return finish(
         exit,
@@ -807,6 +839,7 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
   }
   await recordBrief();
   await readyByCode();
+  await acknowledgeByCode();
   if (ctx.state.outOfAreaLine) reconcileOutOfAreaReply(ctx);
   return finish('budget', 'silent', `the tool-call budget of ${config.toolBudget} was spent`);
 }
