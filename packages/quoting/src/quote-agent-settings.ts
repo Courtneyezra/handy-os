@@ -505,21 +505,23 @@ export const PriceCardSchema: z.ZodType<PriceCard> = PriceCardObject;
 const PriceCardSettingSchema = PriceCardObject.extend(legacyMarkup);
 
 /**
- * Handy's default price card: the old app's EVE prices, figure for figure
- * (docs/eve-pricing-research.md). Each category's hourly rate is its market reference
+ * Handy's default price card: the old app's EVE hourly rates, figure for figure, and a £95 minimum
+ * charge (docs/eve-pricing-research.md). Each category's hourly rate is its market reference
  * (`CATEGORY_RATES`) plus £32 of differentiator value, the least EVE put on a target segment, and
- * never under EVE's £60 an hour floor. Each minimum is the category's own, and never under EVE's £55
- * global minimum. The customer pays the EVE figure with the VAT inside it. No figure is moved to
- * meet the final contribution floor: where EVE's prices and EVE's pay fall short of it is recorded,
- * case by case, by `default-pricing.test.ts`, and a quote that falls short stays held. The captain's
- * one flat 27% markup on materials (22 Oct 2026), the area hook off. The card-wide figures cover a
- * category the card does not name: the £35 general reference plus £32, and the global minimum.
- * Awaiting the founder's sign-off. A business sets its own with the quoting.price_card setting.
+ * never under EVE's £60 an hour floor. The minimum departs from EVE on the founder's decision of
+ * 14 Nov 2026: every category is charged at least £95, and a category whose EVE minimum is higher
+ * keeps it (bathroom fitting £150, kitchen fitting £200). EVE's own minimums of £55 to £80 could not
+ * carry EVE's visit pay. The customer pays these figures with the VAT inside them. Where the card
+ * and EVE's pay still fall short of the final contribution floor is recorded, case by case, by
+ * `default-pricing.test.ts`, and a quote that falls short stays held. The captain's one flat 27%
+ * markup on materials (22 Oct 2026), the area hook off. The card-wide figures cover a category the
+ * card does not name: the £35 general reference plus £32, and the £95 minimum. A business sets its
+ * own with the quoting.price_card setting.
  */
 export const DEFAULT_PRICE_CARD: PriceCard = {
   version: 3,
   hourlyPence: 6700,
-  minimumChargePence: 5500,
+  minimumChargePence: 9500,
   materialsMarkupBps: DEFAULT_PRICING_SETTINGS.materialsMarginPercent * 100,
   categoryHourlyPence: {
     general_fixing: 6200,
@@ -548,30 +550,30 @@ export const DEFAULT_PRICE_CARD: PriceCard = {
     other: 6700,
   },
   categoryMinimumPence: {
-    general_fixing: 5500,
-    flat_pack: 5500,
-    tv_mounting: 5500,
-    carpentry: 5500,
-    curtain_blinds: 5500,
-    door_fitting: 6000,
-    plumbing_minor: 6000,
-    electrical_minor: 6500,
-    painting: 8000,
-    tiling: 6000,
-    waste_removal: 5500,
-    plastering: 6000,
-    lock_change: 7000,
-    guttering: 5500,
-    pressure_washing: 5500,
-    shelving: 5500,
-    silicone_sealant: 5500,
-    fencing: 5500,
-    flooring: 8000,
-    furniture_repair: 5500,
-    garden_maintenance: 5500,
+    general_fixing: 9500,
+    flat_pack: 9500,
+    tv_mounting: 9500,
+    carpentry: 9500,
+    curtain_blinds: 9500,
+    door_fitting: 9500,
+    plumbing_minor: 9500,
+    electrical_minor: 9500,
+    painting: 9500,
+    tiling: 9500,
+    waste_removal: 9500,
+    plastering: 9500,
+    lock_change: 9500,
+    guttering: 9500,
+    pressure_washing: 9500,
+    shelving: 9500,
+    silicone_sealant: 9500,
+    fencing: 9500,
+    flooring: 9500,
+    furniture_repair: 9500,
+    garden_maintenance: 9500,
     bathroom_fitting: 15000,
     kitchen_fitting: 20000,
-    other: 5500,
+    other: 9500,
   },
   areas: { enabled: false, rules: [] },
 };

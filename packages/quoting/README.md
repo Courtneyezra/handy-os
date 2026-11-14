@@ -167,9 +167,11 @@ an invalid new proposal is stored held, and the prior agreed quote keeps standin
 A configured base that fails, or an invalid cost configuration on a new offer, stays unsent and raises `held/quote_economics` on the desk, including when the refused command rolls back.
 Ben cannot waive the floor for new money. A committed quote with an invalid cost configuration uses
 the approved default as an explicitly labelled, failing forecast and raises a notice. The default
-price card and pay tiers (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`) are the old app's EVE figures,
-unmoved, and **do not clear the floor everywhere**: 4,269 of the 11,520 cases tested fall short,
-nearly every job under two hours among them, so an unconfigured business's short quotes are held.
+price card and pay tiers (`DEFAULT_PRICE_CARD`, `DEFAULT_PAY_TIERS`) are the old app's EVE hourly
+rates and EVE pay, with the founder's £95 minimum charge (14 Nov 2026), and **do not clear the
+floor everywhere**: 1,790 of the 11,520 cases tested fall short, most of them Flex and Relax
+discounts, which the gate withdraws; minor plumbing and electrical fail at the standard price in
+some VAT positions, and those quotes are held.
 `src/default-pricing.test.ts` records the real pass and fail map in
 `src/default-pricing.fail-map.json` and fails when the result moves; the levers that would let the
 figures stand are the founder's to choose

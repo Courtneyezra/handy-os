@@ -1,6 +1,6 @@
 /**
- * The default price card and pay tiers are the old app's EVE figures, unmoved
- * (docs/eve-pricing-research.md). They do not clear the final contribution floor (at least £20 and
+ * The default price card is the old app's EVE hourly rates with the founder's £95 minimum charge
+ * (14 Nov 2026), and the pay tiers are EVE's, unmoved (docs/eve-pricing-research.md). They do not clear the final contribution floor (at least £20 and
  * 20% of net sales) everywhere, and nothing here pretends they do: this test records where they pass
  * and where they fall short, case by case, in `default-pricing.fail-map.json`. A change to a price,
  * a pay tier, a discount or the floor moves the map, and the test fails until the map is updated
@@ -67,16 +67,16 @@ const OUTCOMES = [
 const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
 
 describe('the default price card and pay tiers', () => {
-  it("are EVE's own figures: the reference plus £32 and never under £60, the category's minimum and never under £55", () => {
+  it("are EVE's hourly rates, the reference plus £32 and never under £60, and the founder's £95 minimum or EVE's where that is higher", () => {
     for (const category of JOB_CATEGORIES) {
       expect(DEFAULT_PRICE_CARD.categoryHourlyPence[category], category).toBe(
         Math.max(6000, CATEGORY_RATES[category].hourly + 3200),
       );
       expect(DEFAULT_PRICE_CARD.categoryMinimumPence[category], category).toBe(
-        Math.max(5500, CATEGORY_RATES[category].min),
+        Math.max(9500, CATEGORY_RATES[category].min),
       );
     }
-    expect(DEFAULT_PRICE_CARD).toMatchObject({ version: 3, hourlyPence: 6700, minimumChargePence: 5500 });
+    expect(DEFAULT_PRICE_CARD).toMatchObject({ version: 3, hourlyPence: 6700, minimumChargePence: 9500 });
     expect(DEFAULT_PAY_TIERS.enabled).toBe(true);
     expect(DEEPEST_TIERS.tiers.find((t) => t.tier === 'flex')?.discountBps).toBe(1500);
     expect(DEEPEST_TIERS.tiers.find((t) => t.tier === 'relax')?.discountBps).toBe(2000);
