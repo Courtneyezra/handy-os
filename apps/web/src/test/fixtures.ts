@@ -81,6 +81,7 @@ export const offerCard = (n: number, over: Partial<OfferCard> = {}): OfferCard =
   clockAt: minutesAgo(0),
   skills: ['general'],
   distanceMiles: 2,
+  distanceFromDistrict: false,
   outsideRadiusMiles: null,
   payPence: 5000,
   payMinutes: 240,

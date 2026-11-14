@@ -191,7 +191,7 @@ describe('the handymen', () => {
     await userEvent.selectOptions(within(form).getByLabelText('Bank'), 'wise');
     await userEvent.click(save);
     expect(await within(form).findByText(/payee recorded/)).toHaveTextContent(
-      'Wise payee recorded. The weekly run can pay him.',
+      'Wise payee recorded. Payments are still made by hand until a bank is connected.',
     );
     expect(calls.filter((call) => call.method === 'POST')).toEqual([
       expect.objectContaining({

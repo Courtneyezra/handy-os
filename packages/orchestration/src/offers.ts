@@ -266,6 +266,8 @@ const reasonsFor = (candidate: MatchCandidate) => ({
       ? null
       : oneDecimal(candidate.daysSinceLastJob),
   outsideRadiusMiles: candidate.outsideRadiusMiles ? oneDecimal(candidate.outsideRadiusMiles) : null,
+  // Only when it is so: the job was placed at its district's centre, so the miles are approximate.
+  ...(candidate.distanceFromDistrict ? { distanceFromDistrict: true } : {}),
 });
 
 /** The next opening of the offer clock after today's: tomorrow's 08:00, or today's when it is not yet 08:00. */

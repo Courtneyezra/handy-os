@@ -13,6 +13,7 @@ import {
   setCallSetting,
   setPublicOrigin,
   setSenderSwitch,
+  setWaitingNoticeSetting,
   type CallSettingName,
 } from '@handy-os/comms';
 import {
@@ -64,6 +65,14 @@ const quoteWait = (key: string, kind: 'integer' | 'text', about: string): Settin
   kind,
   about,
   write: (scope, value, by) => setQuoteWaitSetting(scope, key, value, by),
+});
+
+/** A waiting-notice setting: a count of working minutes, or the owner's handset. */
+const waitingNotice = (key: string, kind: 'integer' | 'text', about: string): SettingRule => ({
+  key,
+  kind,
+  about,
+  write: (scope, value, by) => setWaitingNoticeSetting(scope, key, value, by),
 });
 
 export const OPERATOR_SETTINGS: readonly SettingRule[] = [
@@ -165,6 +174,21 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
       'who the privacy notice says to write to: { "email": "...", "postalAddress": "..." }, either one null',
     write: setPrivacyContact,
   },
+  waitingNotice(
+    'desk.waiting_notice.approver_minutes',
+    'integer',
+    'working minutes a card that blocks a customer waits before Ben is sent a WhatsApp (5)',
+  ),
+  waitingNotice(
+    'desk.waiting_notice.owner_minutes',
+    'integer',
+    'working minutes it waits before the owner is sent one (20)',
+  ),
+  waitingNotice(
+    'desk.waiting_notice.owner_e164',
+    'text',
+    "the owner's handset for that notice, E.164; unset, the owner is not told",
+  ),
   quoteWait(
     'quote_wait.promise_minutes',
     'integer',

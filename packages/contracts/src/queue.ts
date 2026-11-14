@@ -132,6 +132,14 @@ export const QUEUE_REGISTRY = {
    * tell the customer, once, from his number, who has the job now and that he will be in touch.
    */
   'masked.reassigned': { payload: z.strictObject({ assignmentId: id }) },
+  /**
+   * A card that blocks a customer has waited on the desk: tell Ben (`approver`), or after longer the
+   * owner (`owner`), once, with a link to the desk (`sendWaitingNotice` in @handy-os/comms). Nothing
+   * is sent once the card is closed.
+   */
+  'desk.waiting_notice': {
+    payload: z.strictObject({ exceptionId: id, step: z.enum(['approver', 'owner']) }),
+  },
   /** Tell the operator a job has nobody to do it. */
   'escalation.notify': {
     payload: z.strictObject({ jobId: id, reason: z.enum(ESCALATION_REASONS) }),

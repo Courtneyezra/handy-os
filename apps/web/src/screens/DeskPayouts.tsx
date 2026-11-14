@@ -1,4 +1,8 @@
-/** Ben's unfinished payments remain here until the weekly run pays them or a verified bank transfer is recorded. */
+/**
+ * Ben's unfinished payments remain here until a verified bank transfer is recorded. No bank is
+ * connected in this release (packages/money/README.md), so the weekly run sends no money and the
+ * words here promise none: Ben pays by hand and records it on the job.
+ */
 import { formatPence } from '@handy-os/domain';
 import { Chip } from '@handy-os/ui';
 import { Link } from 'wouter';
@@ -15,7 +19,7 @@ const RUN_WORDS: Record<string, string> = {
   unreconciled: 'Not reconciled: see Needs you',
 };
 
-/** The weekly runs: when the next goes, what waits for it, and whether each past run reconciled. */
+/** What is approved and waiting to be paid by hand, and whether each past run reconciled. */
 export function PayoutRuns() {
   const runs = useRoute('deskPayoutRuns', {}, { refetchInterval: LIVE_REFRESH_MS });
   if (runs.isPending) return <Loading label="Loading weekly runs" />;
@@ -25,9 +29,9 @@ export function PayoutRuns() {
     <section className="hs-stack" aria-label="Weekly runs">
       <h2 className="hs-big">Weekly runs</h2>
       <p>
-        Next run {view.nextRunOn} · {view.waiting} {view.waiting === 1 ? 'payout' : 'payouts'} approved and
-        waiting
+        {view.waiting} {view.waiting === 1 ? 'payout' : 'payouts'} approved and waiting to be paid by hand
       </p>
+      <Muted>No bank is connected, so the weekly run sends no money.</Muted>
       {view.runs.length ? (
         <ul className="hs-stack">
           {view.runs.map((run) => (
@@ -45,9 +49,7 @@ export function PayoutRuns() {
             </li>
           ))}
         </ul>
-      ) : (
-        <Muted>No run has gone yet.</Muted>
-      )}
+      ) : null}
     </section>
   );
 }
@@ -60,13 +62,11 @@ export function DeskPayouts() {
   return (
     <div className="hs-stack hs-span">
       <DeskTabs />
-      <PageTitle
-        title="Owed money"
-        about="Finished work waiting for the weekly run or a manual bank transfer, oldest first."
-      />
+      <PageTitle title="Owed money" about="Finished work waiting to be paid, oldest first." />
       <Muted>
-        Open a job to approve its payout. Approved payouts go with the weekly run; recording a transfer by
-        hand sends no money.
+        Payments are made by hand. Open a job to approve its payout, pay the handyman from the business bank
+        account, then choose Record bank transfer on the job to mark it as paid. Recording a transfer sends no
+        money.
       </Muted>
       <PayoutRuns />
       <Link className="hs-tap" href="/desk/cis-return">
@@ -83,7 +83,7 @@ export function DeskPayouts() {
                   {money.blockers.length
                     ? 'Waiting'
                     : money.payoutId
-                      ? 'Approved: goes with the weekly run'
+                      ? 'Approved: pay by bank transfer, then record it'
                       : 'Ready for payout approval'}
                 </Chip>
                 <p>

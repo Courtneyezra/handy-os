@@ -8,6 +8,7 @@ import {
   notifyCustomerOfHandyman,
   notifyHandyman,
   relayMaskedTurn,
+  sendWaitingNotice,
   tellCustomerOfNewHandyman,
   type BridgeDeps,
   type GateDeps,
@@ -282,6 +283,16 @@ export function queueHandlers({
         reviewAcceptedAssignment(scope, work.payload.assignmentId, now),
       ),
     'escalation.notify': (work) => offers['escalation.notify'](work),
+    // Ben's notice, then the owner's, for a card that blocks a customer and is still open.
+    'desk.waiting_notice': (work, now) => {
+      const transport = providers ?? comms?.providers;
+      if (!transport) throw new Error("the waiting notice's transport is not configured");
+      return sendWaitingNotice(db, { businessId: work.businessId }, work.payload, {
+        ...comms,
+        providers: transport,
+        now: () => now,
+      });
+    },
     'masked.relay': async (work) => {
       if (!comms) throw new Error('masked.relay has no channel providers');
       return relayMaskedTurn(db, { businessId: work.businessId }, work.payload.turnId, comms);

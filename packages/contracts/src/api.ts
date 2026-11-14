@@ -171,6 +171,8 @@ export const OfferCard = z.object({
   /** Why him, as the matcher recorded it. */
   skills: z.array(z.string()),
   distanceMiles: z.number().nonnegative().nullable(),
+  /** True when the job was placed at the centre of its postcode district: the miles are approximate. */
+  distanceFromDistrict: z.boolean(),
   /** How far past his usual area (his radius) the job is, in miles; null when it is inside it. */
   outsideRadiusMiles: z.number().nonnegative().nullable(),
   /**

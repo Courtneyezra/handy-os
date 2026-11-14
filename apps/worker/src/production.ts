@@ -29,6 +29,7 @@ import {
   createDeepgramVoiceNoteTranscriber,
   DEEPGRAM_MODEL,
   readCallRecording,
+  scheduleWaitingNotices,
   stagingPhoneAllowed,
   stagingProviders,
   stagingVoice,
@@ -44,7 +45,7 @@ import {
   reportFailure,
   type ProductionConfig,
 } from '@handy-os/contracts';
-import type { Database } from '@handy-os/db';
+import { withBusiness, type Database } from '@handy-os/db';
 import { openDatabase, openSystemPool } from '@handy-os/db/production';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
 import {
@@ -232,7 +233,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   const context = { businessId: config.businessId };
   const deskDeps: DeskWorkerDeps = {
     providers,
-    ...(locatePostcode ? { locatePostcode } : {}),
+    locatePostcode,
     media,
     voiceNotes,
     desk: { scoping, communicationThreshold: confidenceThreshold },
@@ -303,12 +304,28 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     STALL_WATCH_INTERVAL_MS,
   );
+  // Ben's notice for a card that blocks a customer: each open one is put on the queue's clock.
+  const waitingNotices = startDeskLoop(
+    () =>
+      withBusiness(handle.db, context, (scope) => scheduleWaitingNotices(scope, new Date())).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'waiting notices' }, error),
+      ),
+    STALL_WATCH_INTERVAL_MS,
+  );
   const stop = () => {
     const deskStopped = desk.stop();
     const retentionStopped = retention.stop();
     const stallWatchStopped = stallWatch.stop();
+    const waitingNoticesStopped = waitingNotices.stop();
     server.close(() => {
-      void Promise.all([worker.stop(), deskStopped, retentionStopped, stallWatchStopped])
+      void Promise.all([
+        worker.stop(),
+        deskStopped,
+        retentionStopped,
+        stallWatchStopped,
+        waitingNoticesStopped,
+      ])
         .then(() => shutdownDbos({ waitMs: 60_000 }))
         .then(() => system.end())
         .then(() => handle.close())

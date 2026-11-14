@@ -477,6 +477,15 @@ describe('the job page, with an open offer', () => {
     );
   });
 
+  it('says the miles are from the district when the job was placed at its district centre', async () => {
+    renderApp({
+      at,
+      answers: { ...offerAnswers(), ...work({ offers: [{ ...OFFER, distanceFromDistrict: true }] }) },
+    });
+    const panel = await screen.findByRole('region', { name: 'New job offer' });
+    expect(panel).toHaveTextContent('Nottingham NG2 · about 2 miles away, from the district');
+  });
+
   it('puts the best day for his route, and how far past his usual area it is, on the first screen', async () => {
     const offer = { ...OFFER, outsideRadiusMiles: 2.2, payMinutes: 300, payPence: 15_600 };
     renderApp({ at, answers: { ...offerAnswers(), ...work({ offers: [offer] }) } });

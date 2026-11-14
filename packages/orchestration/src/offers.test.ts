@@ -105,6 +105,28 @@ async function twoHandymenAndAJob() {
   return { skill, near, far, jobId: await job({ skills: [skill] }) };
 }
 
+describe('a job placed from its postcode district', () => {
+  it('is offered like any other, and the offer records that the miles are from the district', async () => {
+    const skill = newSkill();
+    const near = await handyman({ skills: [skill], base: milesNorth(2) });
+    const jobId = await job({ skills: [skill], locationSource: 'district' });
+    const first = offeredTo(await start(jobId));
+    expect(first).toMatchObject({ contractorPartyId: near, rank: 1 });
+    const [row] = await t.admin<{ reasons: Record<string, unknown> }>(
+      `select reasons from offers where id = $1`,
+      [first.offerId],
+    );
+    expect(row?.reasons).toMatchObject({ distanceMiles: 2, distanceFromDistrict: true });
+  });
+
+  it('goes to Ben when its district could not be placed either', async () => {
+    const skill = newSkill();
+    await handyman({ skills: [skill], base: milesNorth(2) });
+    const jobId = await job({ skills: [skill], location: null });
+    expect(await start(jobId)).toEqual({ outcome: 'escalated', reason: 'no_match' });
+  });
+});
+
 describe('offered and accepted', () => {
   it('puts the job to the nearest handyman for thirty minutes, and his yes makes him the job’s lead', async () => {
     const { near, jobId, skill } = await twoHandymenAndAJob();

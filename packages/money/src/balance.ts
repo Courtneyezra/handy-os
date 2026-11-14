@@ -224,6 +224,7 @@ async function loadParty(
     null;
   return {
     tradingName: issuer.tradingName,
+    legalEntity: issuer.legalEntity,
     vatNumber: issuer.vatNumber,
     phone,
     email: senders.find((row) => row.channel === 'email')?.address ?? null,

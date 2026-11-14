@@ -257,6 +257,12 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ vatRegistered: z.boolean() }),
   },
+  /** The registered name the business trades under was recorded or removed. The name is on the row. */
+  'business.legal_entity_changed': {
+    subject: 'businesses',
+    version: 1,
+    payload: z.strictObject({ recorded: z.boolean() }),
+  },
   'party.created': {
     subject: 'parties',
     version: 1,

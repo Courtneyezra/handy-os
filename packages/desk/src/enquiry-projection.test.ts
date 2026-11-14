@@ -90,6 +90,37 @@ it('projects a provisional postcode property, then a volunteered full address, o
   });
 });
 
+it('records that a point is the district centre, and never lets one replace the postcode point', async () => {
+  const placement = (jobId: string) =>
+    t.admin(
+      `select p.latitude, p.longitude, p.location_source from properties p join jobs j on j.property_id = p.id where j.id = $1`,
+      [jobId],
+    );
+  const centre = { latitude: 52.9536, longitude: -1.1505, source: 'district' as const };
+  const exact = { latitude: 52.95, longitude: -1.15 };
+  const projectAt = (jobId: string, file: Awaited<ReturnType<typeof enquiry>>['file'], location: object) =>
+    withBusiness(t.db, businesses.first, (scope) =>
+      projectEnquiry(scope, { jobId, file, by: BY, location: location as typeof exact }),
+    );
+
+  // Not in the directory: the property holds the district's centre, marked as such.
+  const approximate = await enquiry();
+  await projectAt(approximate.jobId, approximate.file, centre);
+  expect(await placement(approximate.jobId)).toEqual([
+    { latitude: 52.9536, longitude: -1.1505, location_source: 'district' },
+  ]);
+  // The postcode is listed later: its own point replaces the approximation.
+  await projectAt(approximate.jobId, approximate.file, exact);
+  expect(await placement(approximate.jobId)).toEqual([
+    { latitude: 52.95, longitude: -1.15, location_source: 'postcode' },
+  ]);
+  // And a district centre offered after that changes nothing.
+  await projectAt(approximate.jobId, approximate.file, centre);
+  expect(await placement(approximate.jobId)).toEqual([
+    { latitude: 52.95, longitude: -1.15, location_source: 'postcode' },
+  ]);
+});
+
 it('refuses an address at a different postcode and never projects another business job', async () => {
   const { jobId, file, fact, project } = await enquiry();
   fact(

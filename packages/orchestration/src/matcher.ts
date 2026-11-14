@@ -65,6 +65,11 @@ export interface MatchCandidate {
   daysSinceLastJob?: number | null;
   /** How far past his own radius the property is, in miles; null or absent when it is inside it. */
   outsideRadiusMiles?: number | null;
+  /**
+   * True when the property was placed at the centre of its postcode district, not at its own
+   * postcode: the distance is then about right, and said as "from the district".
+   */
+  distanceFromDistrict?: boolean;
 }
 
 export interface MatchQuery {
@@ -93,6 +98,8 @@ export interface JobNeeds {
   minutes: number;
   /** Where the work is. Null while the enquiry has not said, or the address has not been placed. */
   location: LatLng | null;
+  /** True when `location` is the centre of the postcode district, not the postcode's own point. */
+  locationFromDistrict: boolean;
 }
 
 /**
@@ -109,6 +116,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
     .select({
       latitude: properties.latitude,
       longitude: properties.longitude,
+      locationSource: properties.locationSource,
       customerTimeframe: jobs.customerTimeframe,
     })
     .from(jobs)
@@ -168,6 +176,8 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
       job.latitude !== null && job.longitude !== null
         ? { latitude: job.latitude, longitude: job.longitude }
         : null,
+    locationFromDistrict:
+      job.latitude !== null && job.longitude !== null && job.locationSource === 'district',
   };
 }
 
@@ -265,6 +275,7 @@ export const matchJob: JobMatcher = async (scope, query, now) => {
       rating: profile.rating,
       daysSinceLastJob: lastJob ? Math.max(0, (now.getTime() - lastJob.getTime()) / DAY_MS) : null,
       outsideRadiusMiles,
+      ...(needs.locationFromDistrict ? { distanceFromDistrict: true } : {}),
     });
   }
   const ranked = insideRadiusFirst(rankCandidates(candidates));

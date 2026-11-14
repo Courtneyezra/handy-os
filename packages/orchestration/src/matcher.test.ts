@@ -144,6 +144,7 @@ describe('skills', () => {
       accreditations: [],
       minutes: 90,
       location: milesNorth(2),
+      locationFromDistrict: false,
     });
     await expect(inFirst((scope) => jobNeeds(scope, seeded.second.jobId))).rejects.toThrow(JobNotFoundError);
   });
@@ -315,6 +316,21 @@ describe('area', () => {
     const candidates = await match(await job({ skills: [skill], location: TEST_CENTRE }));
     expect(candidates.map((c) => c.contractorPartyId)).toEqual([near, far]);
     expect(candidates[0]?.distanceMiles).toBeCloseTo(1, 1);
+  });
+
+  it('matches a job placed at its district centre, and marks the distance as from the district', async () => {
+    const skill = newSkill();
+    const who = await handyman({ skills: [skill], base: milesNorth(2), radiusMiles: 10 });
+    // The full postcode was not in the directory, so the property holds its district's centre.
+    const approximate = await job({ skills: [skill], location: TEST_CENTRE, locationSource: 'district' });
+    expect((await inFirst((scope) => jobNeeds(scope, approximate))).locationFromDistrict).toBe(true);
+    const [candidate] = await match(approximate);
+    expect(candidate).toMatchObject({ contractorPartyId: who, distanceFromDistrict: true });
+    expect(candidate?.distanceMiles).toBeCloseTo(2, 1);
+    // A job at its own postcode's point carries no such mark.
+    const [exact] = await match(await job({ skills: [skill], location: TEST_CENTRE }));
+    expect(exact).toMatchObject({ contractorPartyId: who });
+    expect(exact).not.toHaveProperty('distanceFromDistrict');
   });
 
   it('leaves an unplaced service location for Ben instead of guessing an area fit', async () => {

@@ -189,7 +189,9 @@ function PayoutRecipientForm({ person }: { person: DeskHandyman }) {
     void record
       .mutateAsync({ provider, recipientReference: value })
       .then(() => {
-        setSaid(`${PROVIDER_WORDS[provider]} payee recorded. The weekly run can pay him.`);
+        setSaid(
+          `${PROVIDER_WORDS[provider]} payee recorded. Payments are still made by hand until a bank is connected.`,
+        );
         setReference('');
       })
       .catch(() => setSaid('That payee was not recorded. Check the reference and try again.'));
@@ -349,7 +351,7 @@ function Handyman({ person, spare }: { person: DeskHandyman; spare: readonly str
         </p>
       ) : (
         <p className="hs-tiny">
-          <Chip tone="a">No bank payee</Chip> The weekly run leaves him out until one is recorded.
+          <Chip tone="a">No bank payee</Chip> Not needed while payments are made by hand.
         </p>
       )}
       {person.maskedNumber ? (
@@ -398,7 +400,7 @@ export function DeskHandymen() {
       <DeskTabs />
       <PageTitle
         title="Handymen"
-        about="Who can be offered work, the days each works, the number customers reach each on, and what the weekly run needs to pay each of them."
+        about="Who can be offered work, the days each works, the number customers reach each on, and the bank payee each would be paid through."
       />
       <Link href="/desk/handymen/new">Add a handyman</Link>
       {people.length ? (

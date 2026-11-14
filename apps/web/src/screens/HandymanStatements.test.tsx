@@ -126,9 +126,9 @@ it('shows his pay week by week: each run that paid him, line by line, and what w
   });
   const weeks = within(await screen.findByRole('list', { name: 'Weeks' }));
   const next = screen.getByRole('heading', { name: 'Week ending 2026-10-09' }).closest('li')!;
-  expect(next).toHaveTextContent('Goes with the run on 2026-10-09');
+  expect(next).toHaveTextContent('Approved, to be paid by bank transfer');
   expect(next).toHaveTextContent('Paid to you £0.00 · Still owed £40.00');
-  expect(next).toHaveTextContent('Statement 5 · Owed, goes with the next weekly run');
+  expect(next).toHaveTextContent('Statement 5 · Approved, Handy will pay you by bank transfer');
   const run = screen.getByRole('heading', { name: 'Week ending 2026-10-02' }).closest('li')!;
   expect(run).toHaveTextContent('Paid by the weekly run');
   expect(run).toHaveTextContent('Paid to you £104.00');
@@ -149,7 +149,8 @@ it('shows his pay week by week: each run that paid him, line by line, and what w
     'Week ending 2026-10-02',
     'Week ending 2026-09-25',
   ]);
-  expect(screen.getByText('Next run 2026-10-09')).toBeInTheDocument();
+  expect(screen.getByText('Handy pays you by bank transfer once a job is signed off.')).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent(/Next run|goes with/i);
 });
 
 it('says when no week has any pay of his yet', async () => {
@@ -192,7 +193,7 @@ it('shows the handyman his monthly deduction statement and each job statement, w
   expect(paid).toHaveTextContent('Labour £50.00 · Materials £12.00 · Tax withheld £10.00 · To you £52.00');
   expect(paid).toHaveTextContent('Signed off 2026-10-12, paid 2026-10-16');
   const owed = screen.getByRole('heading', { name: 'Statement 4' }).closest('li')!;
-  expect(owed).toHaveTextContent('Owed, goes with the next weekly run');
+  expect(owed).toHaveTextContent('Approved, Handy will pay you by bank transfer');
   expect(screen.getByRole('link', { name: 'Me' })).toHaveAttribute('aria-current', 'page');
 });
 

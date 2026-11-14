@@ -124,6 +124,17 @@ export const SENDER_REGISTRY = {
     kind: 'transactional',
   },
   /**
+   * A notice to the business's own staff that a customer is waiting on the desk: Ben first, then
+   * the owner (./waiting-notice.ts). An approved template with a first name and a link, and nothing
+   * of the customer's.
+   */
+  'system.staff_notice': {
+    what: "a notice to Ben or the owner that a customer is waiting on the desk, with a link and never the customer's words",
+    actor: { is: 'system', name: 'staff_notice' },
+    purpose: 'service_reply',
+    kind: 'operational',
+  },
+  /**
    * A new handyman's sign-in invitation, sent when Ben adds him or sends it again: a fixed line and
    * the link (`HANDYMAN_INVITATION_TEMPLATE`).
    */
