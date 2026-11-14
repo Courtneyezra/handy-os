@@ -196,9 +196,9 @@ describe('the price factors on a quote agent draft', () => {
     const jobId = await newJob(business);
     const drafted = await draftAgentQuote(t.db, business, draftInput(business, jobId));
     const v = await version(business, drafted.versionId);
-    // 1.5 hours at plumbing's £75 and a £8.99 cartridge at the card's 27%; the shelf's half hour at
-    // shelving's £60 raised to its £75 minimum.
-    expect(v.totalPence).toBe(11250 + 1142 + 7500);
+    // 1.5 hours at plumbing's £77 and a £8.99 cartridge at the card's 27%; the shelf's half hour at
+    // shelving's £62 raised to its £95 minimum: £115.50 + £11.42 + £95, to the pound.
+    expect(v.totalPence).toBe(22200);
     const entries = priced(v);
     expect(entries.map((e) => [e.name, e.stage, e.appliesTo])).toEqual([
       ['rate_card_labour', 'base', 'labour'],
@@ -206,21 +206,24 @@ describe('the price factors on a quote agent draft', () => {
       ['materials_markup', 'line', 'materials'],
       ['time_block', 'bundle', 'labour'],
       ['minimum_charge', 'base', 'total'],
+      ['whole_pounds', 'rounding', 'total'],
     ]);
     expect(entries.reduce((sum, e) => sum + e.effectPence, 0)).toBe(v.totalPence);
-    expect(entries[0]!.settingsVersion).toMatch(/^card:v2:[0-9a-f]{12}$/);
+    expect(entries[0]!.settingsVersion).toMatch(/^card:v3:[0-9a-f]{12}$/);
+    // £221.92 comes to £222: the 8p goes on the heavier line.
+    expect(entries[5]).toMatchObject({ effectPence: 8, perLinePence: [8, 0] });
     expect(entries[1]).toMatchObject({
-      perLinePence: [0, 4500],
+      perLinePence: [0, 6400],
       settingsVersion: expect.stringMatching(/^category_floor:/),
     });
     // The date tiers are on the record too: the customer's choice, on labour only.
     const tier = recordOf(v).factors.find((f) => f.name === 'date_tier')!;
     expect(tier).toMatchObject({ stage: 'customer_choice', appliesTo: 'labour', effectPence: 0 });
     const flex = (v.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'flex')!;
-    // His diary is empty, under 60% full: the tier-capacity hook takes Flex to 15%.
-    expect(flex.discountLabel).toBe('\u221215% on labour');
-    // £187.50 of labour, 15% off it: £28.13; materials as quoted.
-    expect(flex.totalPence).toBe(Math.round((v.totalPence - 2813) / 100) * 100);
+    // His diary is empty, and the tier-capacity hook is off by default: Flex is its published 10%.
+    expect(flex.discountLabel).toBe('\u221210% on labour');
+    // £210.50 of labour, 10% off it: £21.05; materials as quoted.
+    expect(flex.totalPence).toBe(Math.round((v.totalPence - 2105) / 100) * 100);
     // Pick a Day's route bands are their own entry: published, moving nothing until a day is picked.
     expect(recordOf(v).factors.find((f) => f.name === 'date_route')).toMatchObject({
       version: 1,
@@ -243,12 +246,12 @@ describe('the price factors on a quote agent draft', () => {
       appliesTo: 'labour',
       effectPence: 0,
       inputs: { labourBps: 2000, minPence: 2000, maxPence: 6000 },
-      // £187.50 of labour: 20% is £37.50, to the pound £38 (the config rounds), inside the bounds.
-      options: [{ tier: 'priority', effectPence: 3800, label: '+20% on labour' }],
+      // £210.50 of labour: 20% is £42.10, to the pound £42 (the config rounds), inside the bounds.
+      options: [{ tier: 'priority', effectPence: 4200, label: '+20% on labour' }],
       settingsVersion: expect.stringMatching(/^date_tier:/),
     });
     expect((v.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'priority')!.totalPence).toBe(
-      v.totalPence + 3800,
+      v.totalPence + 4200,
     );
     // The basis prices it again, entry for entry.
     const basis = recordOf(v).factorBasis;
@@ -388,10 +391,11 @@ describe('the price factors on a quote agent draft', () => {
       await setQuotingSetting(scope, 'quoting.price_factors', { minimum_margin: { enabled: true } }, TEST);
       const config = await loadPriceFactors(scope);
       expect(config.minimum_margin).toEqual({ enabled: true, version: 1, pencePerHour: 6000 });
-      // The launch set stands where the row says nothing: the tier-capacity hook on, the account hook off.
+      // The launch set stands where the row says nothing: the tier-capacity hook and the account hook off.
       expect(config.category_floor.enabled).toBe(true);
       expect(config.time_block.enabled).toBe(true);
-      expect(config.tier_capacity.enabled).toBe(true);
+      expect(config.whole_pounds.enabled).toBe(true);
+      expect(config.tier_capacity.enabled).toBe(false);
       expect(config.job_context.enabled).toBe(false);
       for (const card of [
         {
@@ -471,7 +475,8 @@ describe('the price factors on a quote agent draft', () => {
       kind: 'extra_work',
       edit: {
         lines: [
-          { lineKey: 'line-3', add: { title: 'Fit two more shelves', category: 'shelving', minutes: 90 } },
+          // Two hours, so the new line costs more than the £95 minimum the declined shelf was charged.
+          { lineKey: 'line-3', add: { title: 'Fit two more shelves', category: 'shelving', minutes: 120 } },
         ],
       },
     });

@@ -238,9 +238,11 @@ export {
   dateRouteChosenOf,
   dateRoutePayPence,
   payAtRateCard,
+  payAtTiers,
   giftPayOf,
   payOf,
   payRateCardOf,
+  payTiersOf,
   type DateRouteChosen,
 } from './pay';
 export {
@@ -302,6 +304,9 @@ export {
   FlexConfigSchema,
   EmergencyRateSchema,
   loadDefaultRateCard,
+  loadPayTiers,
+  loadStoredRateCard,
+  PayTiersSchema,
   loadEmergencyRate,
   loadFlexConfig,
   loadPriceCard,

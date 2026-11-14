@@ -195,9 +195,15 @@ export interface PriceFactorsConfig {
 
 /**
  * The launch set (the pricing-strategy calls of 22 Oct 2026, all answered (a)): the category floor
- * and the time-block discount on, everything else off at the figures it runs at once switched on.
- * The account hook has empty rules until the business publishes them. The tier-capacity hook is on
- * (hos-day-packer-strategy, 27 Oct 2026): the Flex and Relax discounts deepen while diaries are thin.
+ * and the time-block discount on. The old app's EVE rounding is on with them
+ * (docs/eve-pricing-research.md, awaiting the founder's sign-off): the total in whole pounds. EVE's
+ * £60 an hour floor is in the default price card's rates, so `minimum_margin` stays off and a
+ * business's own card is priced as written. Everything else is off at the figures it runs at once
+ * switched on.
+ * The account hook has empty rules until the business publishes them. The tier-capacity hook
+ * (hos-day-packer-strategy, 27 Oct 2026) is off since 14 Nov 2026: Flex and Relax stay at their
+ * published depths, because EVE's pay is a share of the full price and the deeper discounts did
+ * not clear the contribution floor.
  */
 export const DEFAULT_PRICE_FACTORS: PriceFactorsConfig = {
   category_floor: { enabled: true, version: 1 },
@@ -225,11 +231,13 @@ export const DEFAULT_PRICE_FACTORS: PriceFactorsConfig = {
     maxPercent: 15,
   },
   returning_cap: { enabled: false, version: 1, percentAbovePrevious: 15 },
-  whole_pounds: { enabled: false, version: 1 },
-  // Flex while thin (hos-day-packer-strategy): under 60% forward utilisation Flex is -15% and Relax
-  // -20%; from there the published -10% and -15%, which the bounds' least keeps once diaries fill.
+  whole_pounds: { enabled: true, version: 1 },
+  // Published depths only (the founder's decision of 14 Nov 2026, docs/eve-pricing-research.md):
+  // Flex is 10% off labour and Relax 15%, whatever the diary. Flex while thin
+  // (hos-day-packer-strategy, 27 Oct 2026) is switched off, not removed: switched on, under 60%
+  // forward utilisation Flex is -15% and Relax -20%, and the bounds' least holds once diaries fill.
   tier_capacity: {
-    enabled: true,
+    enabled: false,
     version: 1,
     lowUtilisationBps: 6_000,
     highUtilisationBps: 8_500,

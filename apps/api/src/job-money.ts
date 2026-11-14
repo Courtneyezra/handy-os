@@ -55,7 +55,9 @@ import {
   loadQuoteForJob,
   payAtRateCard,
   giftPayOf,
+  payAtTiers,
   payRateCardOf,
+  payTiersOf,
   type QuoteVersionView,
 } from '@handy-os/quoting';
 import { handymanPayPence, vatWithin } from '@handy-os/domain';
@@ -89,6 +91,8 @@ export function payAmounts(
     : null;
   // A version at Handy's price card pays him at his own card on the time kept (call C5a).
   const payCard = version ? payRateCardOf(version.pricing) : null;
+  // With no hourly card it pays him by the pay tiers it was priced with (EVE's pay).
+  const payTiers = version ? payTiersOf(version.pricing) : null;
   // Pick a Day's route band the booking charged is his, net of its VAT (the captain's Q1, 27 Oct 2026).
   const band = version?.status === 'approved' ? dateRoutePayPence(version.pricing) : 0;
   const workLabour =
@@ -101,14 +105,26 @@ export function payAmounts(
           })),
           payCard,
         ) + giftPayOf(gift, 0, payCard)
-      : version?.status === 'approved' && typeof share === 'number' && split
-        ? handymanPayPence({
-            labourPence: split.labourPence,
-            vatPence: kept.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0),
-            sharePercent: share,
-            receiptCostPence: 0,
-          }) + giftPayOf(gift, share, null)
-        : null;
+      : version?.status === 'approved' && payTiers
+        ? payAtTiers(
+            kept.map((line) => ({
+              category: line.category,
+              labourPence: line.labourPence,
+              vatRateBps: line.vatRateBps,
+              minutes: line.minutes,
+              allowanceMinutes: line.allowanceMinutes,
+              materials: [],
+            })),
+            payTiers,
+          ) + giftPayOf(gift, 0, null, payTiers)
+        : version?.status === 'approved' && typeof share === 'number' && split
+          ? handymanPayPence({
+              labourPence: split.labourPence,
+              vatPence: kept.reduce((sum, line) => sum + vatWithin(line.labourPence, line.vatRateBps), 0),
+              sharePercent: share,
+              receiptCostPence: 0,
+            }) + giftPayOf(gift, share, null)
+          : null;
   const approvedLabour = workLabour === null ? null : workLabour + band;
   const receiptCosts = new Map<string, number>();
   for (const line of kept)

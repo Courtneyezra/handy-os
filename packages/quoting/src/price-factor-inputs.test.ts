@@ -12,6 +12,8 @@ vi.mock('@handy-os/scheduling', () => ({
   ukDay: vi.fn(),
 }));
 
+const HOOK = { ...DEFAULT_PRICE_FACTORS.tier_capacity, enabled: true };
+
 describe('legacy tier-capacity inputs', () => {
   it('keeps normal Flex and Relax discounts with commercial off and 70% checkout holds', async () => {
     const { resolveDay } = await vi.importActual<typeof Scheduling>('@handy-os/scheduling');
@@ -41,6 +43,8 @@ describe('legacy tier-capacity inputs', () => {
       config: {
         ...DEFAULT_PRICE_FACTORS,
         returning_cap: { ...DEFAULT_PRICE_FACTORS.returning_cap, enabled: false },
+        // The legacy hook, switched on: off by default since 14 Nov 2026.
+        tier_capacity: HOOK,
       },
       job: { id: randomUUID(), customerPartyId: randomUUID(), propertyId: null },
       handyman,
@@ -55,7 +59,7 @@ describe('legacy tier-capacity inputs', () => {
           { tier: 'flex', discountBps: 1000 },
           { tier: 'relax', discountBps: 1500 },
         ],
-        DEFAULT_PRICE_FACTORS.tier_capacity,
+        HOOK,
         inputs.diary!.utilisationBps,
       ).tiers,
     ).toEqual([

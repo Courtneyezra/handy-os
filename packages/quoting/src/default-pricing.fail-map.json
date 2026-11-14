@@ -1,0 +1,1869 @@
+{
+  "reading": "Each shortBy row is one VAT position and handyman; its entries are the outcomes in order: pass, or the pounds Handy falls short of the floor by.",
+  "outcomes": [
+    "standard price, deposit",
+    "standard price, pay in full",
+    "priority, deposit",
+    "priority, pay in full",
+    "pick_a_day, deposit",
+    "pick_a_day, pay in full",
+    "pick_a_day with the far route band, deposit",
+    "pick_a_day with the far route band, pay in full",
+    "flex, deposit",
+    "flex, pay in full",
+    "relax, deposit",
+    "relax, pay in full"
+  ],
+  "cases": 11520,
+  "failing": 1005,
+  "map": {
+    "general_fixing": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£124.00",
+        "handymanPay": "£56.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£236.00",
+        "handymanPay": "£112.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£446.00",
+        "handymanPay": "£223.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "flat_pack": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£120.00",
+        "handymanPay": "£54.00",
+        "failing": "3 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 1.89",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.58 3.87",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£228.00",
+        "handymanPay": "£108.00",
+        "failing": "4 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.22 3.91",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 3.32 6.92",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£432.00",
+        "handymanPay": "£216.00",
+        "failing": "7 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 6.97 14.09 21.25",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass 5.60 13.01 19.96 26.94",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "tv_mounting": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£134.00",
+        "handymanPay": "£60.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£255.00",
+        "handymanPay": "£121.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£482.00",
+        "handymanPay": "£241.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "carpentry": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£50.00",
+        "failing": "23 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass 1.02 pass pass 0.62 2.81",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£50.00",
+        "failing": "23 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass 1.02 pass pass 0.62 2.81",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£144.00",
+        "handymanPay": "£72.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£274.00",
+        "handymanPay": "£144.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£518.00",
+        "handymanPay": "£288.00",
+        "failing": "12 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.60 10.76",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.67 10.07",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.67 10.07",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.68",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.68",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.08 9.50",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.08 9.50"
+        }
+      }
+    },
+    "plumbing_minor": {
+      "30 minutes": {
+        "standardPrice": "£102.00",
+        "handymanPay": "£60.00",
+        "failing": "45 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass 4.78 7.69 1.78 4.30 6.71 9.08",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass 1.76 5.11 7.17 9.21 11.15",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass 1.76 5.11 7.17 9.21 11.15",
+          "flat rate 14.5%, handyman VAT registered": "6.74 9.09 pass pass 6.74 9.09 14.10 16.55 15.12 17.24 19.33 21.32",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 3.12 5.24 7.33 9.32",
+          "flat rate 16.5%, handyman VAT registered": "8.78 11.07 pass pass 8.78 11.07 16.21 18.60 16.96 19.02 21.07 23.00",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass 1.60 4.96 7.02 9.07 11.00"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£102.00",
+        "handymanPay": "£60.00",
+        "failing": "45 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass 4.78 7.69 1.78 4.30 6.71 9.08",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass 1.76 5.11 7.17 9.21 11.15",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass 1.76 5.11 7.17 9.21 11.15",
+          "flat rate 14.5%, handyman VAT registered": "6.74 9.09 pass pass 6.74 9.09 14.10 16.55 15.12 17.24 19.33 21.32",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 3.12 5.24 7.33 9.32",
+          "flat rate 16.5%, handyman VAT registered": "8.78 11.07 pass pass 8.78 11.07 16.21 18.60 16.96 19.02 21.07 23.00",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass 1.60 4.96 7.02 9.07 11.00"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£154.00",
+        "handymanPay": "£85.00",
+        "failing": "25 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.46",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.04 2.40",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.04 2.40",
+          "flat rate 14.5%, handyman VAT registered": "pass 2.27 pass pass pass 2.27 9.33 12.80 9.42 12.00 14.77 17.20",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 0.20",
+          "flat rate 16.5%, handyman VAT registered": "1.84 4.66 pass pass 1.84 4.66 12.27 15.66 11.65 14.16 16.87 19.23",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.23"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£293.00",
+        "handymanPay": "£169.00",
+        "failing": "34 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 1.98 7.74 13.40",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 2.32 7.14 11.81",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 2.32 7.14 11.81",
+          "flat rate 14.5%, handyman VAT registered": "7.20 12.86 pass pass 7.20 12.86 17.13 23.40 26.61 31.68 36.63 41.42",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 2.83 7.62",
+          "flat rate 16.5%, handyman VAT registered": "11.88 17.41 pass pass 11.88 17.41 22.29 28.42 30.83 35.78 40.62 45.28",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 1.98 6.82 11.48"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£554.00",
+        "handymanPay": "£339.00",
+        "failing": "43 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass 15.49 27.04 37.47 48.36",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 14.23 23.78 32.47 41.48",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 14.23 23.78 32.47 41.48",
+          "flat rate 14.5%, handyman VAT registered": "36.58 47.50 pass 8.56 36.58 47.50 46.53 58.03 73.38 83.18 92.11 101.36",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 5.58 15.38 24.31 33.56",
+          "flat rate 16.5%, handyman VAT registered": "45.44 56.10 6.26 18.09 45.44 56.10 55.87 67.10 81.37 90.93 99.65 108.66",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 13.57 23.13 31.85 40.86"
+        }
+      }
+    },
+    "electrical_minor": {
+      "30 minutes": {
+        "standardPrice": "£102.00",
+        "handymanPay": "£60.00",
+        "failing": "45 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass 4.78 7.69 1.78 4.30 6.71 9.08",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass 1.76 5.11 7.17 9.21 11.15",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass 1.76 5.11 7.17 9.21 11.15",
+          "flat rate 14.5%, handyman VAT registered": "6.74 9.09 pass pass 6.74 9.09 14.10 16.55 15.12 17.24 19.33 21.32",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 3.12 5.24 7.33 9.32",
+          "flat rate 16.5%, handyman VAT registered": "8.78 11.07 pass pass 8.78 11.07 16.21 18.60 16.96 19.02 21.07 23.00",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass 1.60 4.96 7.02 9.07 11.00"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£102.00",
+        "handymanPay": "£60.00",
+        "failing": "45 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass 4.78 7.69 1.78 4.30 6.71 9.08",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass 1.76 5.11 7.17 9.21 11.15",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass 1.76 5.11 7.17 9.21 11.15",
+          "flat rate 14.5%, handyman VAT registered": "6.74 9.09 pass pass 6.74 9.09 14.10 16.55 15.12 17.24 19.33 21.32",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 3.12 5.24 7.33 9.32",
+          "flat rate 16.5%, handyman VAT registered": "8.78 11.07 pass pass 8.78 11.07 16.21 18.60 16.96 19.02 21.07 23.00",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass 1.60 4.96 7.02 9.07 11.00"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£164.00",
+        "handymanPay": "£90.00",
+        "failing": "22 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.36",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.34",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.34",
+          "flat rate 14.5%, handyman VAT registered": "pass 1.79 pass pass pass 1.79 8.62 12.31 9.39 12.16 15.42 18.00",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "1.33 4.33 pass pass 1.33 4.33 11.72 15.32 11.76 14.46 17.65 20.16",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.16"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£312.00",
+        "handymanPay": "£180.00",
+        "failing": "34 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 2.24 8.38 14.42",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 2.58 7.72 12.70",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 2.58 7.72 12.70",
+          "flat rate 14.5%, handyman VAT registered": "7.68 13.74 pass pass 7.68 13.74 17.62 24.27 28.42 33.85 39.13 44.24",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 3.13 8.24",
+          "flat rate 16.5%, handyman VAT registered": "12.67 18.58 pass pass 12.67 18.58 23.10 29.58 32.92 38.21 43.37 48.35",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 2.21 7.37 12.35"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£590.00",
+        "handymanPay": "£361.00",
+        "failing": "43 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass 16.77 29.08 39.54 51.15",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 15.37 25.56 34.28 43.88",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 15.37 25.56 34.28 43.88",
+          "flat rate 14.5%, handyman VAT registered": "38.91 50.53 pass 11.60 38.91 50.53 48.82 61.06 78.37 88.83 97.78 107.64",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 6.17 16.63 25.58 35.44",
+          "flat rate 16.5%, handyman VAT registered": "48.35 59.69 9.17 21.69 48.35 59.69 58.74 70.69 86.87 97.07 105.82 115.43",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 14.67 24.87 33.62 43.23"
+        }
+      }
+    },
+    "painting": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£124.00",
+        "handymanPay": "£56.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£236.00",
+        "handymanPay": "£112.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£446.00",
+        "handymanPay": "£223.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "tiling": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£50.00",
+        "failing": "23 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass 1.02 pass pass 0.62 2.81",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£50.00",
+        "failing": "23 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass 1.02 pass pass 0.62 2.81",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£144.00",
+        "handymanPay": "£72.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£274.00",
+        "handymanPay": "£144.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£518.00",
+        "handymanPay": "£288.00",
+        "failing": "12 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.60 10.76",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.67 10.07",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.67 10.07",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.68",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.68",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.08 9.50",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.08 9.50"
+        }
+      }
+    },
+    "plastering": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£50.00",
+        "failing": "23 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass 1.02 pass pass 0.62 2.81",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£50.00",
+        "failing": "23 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass 1.02 pass pass 0.62 2.81",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£144.00",
+        "handymanPay": "£72.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£274.00",
+        "handymanPay": "£144.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£518.00",
+        "handymanPay": "£288.00",
+        "failing": "12 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.60 10.76",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.67 10.07",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.67 10.07",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.68",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.68",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.08 9.50",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.08 9.50"
+        }
+      }
+    },
+    "lock_change": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£50.00",
+        "failing": "23 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass 1.02 pass pass 0.62 2.81",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£50.00",
+        "failing": "23 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass 1.02 pass pass 0.62 2.81",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£164.00",
+        "handymanPay": "£82.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£312.00",
+        "handymanPay": "£164.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£590.00",
+        "handymanPay": "£328.00",
+        "failing": "11 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 11.55",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.28 10.88",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.28 10.88",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.44",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.44",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.62 10.23",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.62 10.23"
+        }
+      }
+    },
+    "guttering": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£134.00",
+        "handymanPay": "£60.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£255.00",
+        "handymanPay": "£121.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£482.00",
+        "handymanPay": "£241.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "pressure_washing": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£124.00",
+        "handymanPay": "£56.00",
+        "failing": "3 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 1.85",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.51 3.89",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£236.00",
+        "handymanPay": "£112.00",
+        "failing": "5 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.34 4.16",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.32 3.56 7.28",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£446.00",
+        "handymanPay": "£223.00",
+        "failing": "7 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 7.58 14.46 21.86",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass 6.16 13.80 20.53 27.74",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "fencing": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£134.00",
+        "handymanPay": "£60.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£255.00",
+        "handymanPay": "£121.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£482.00",
+        "handymanPay": "£241.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "garden_maintenance": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£120.00",
+        "handymanPay": "£54.00",
+        "failing": "3 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 1.89",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.58 3.87",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£228.00",
+        "handymanPay": "£108.00",
+        "failing": "4 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.22 3.91",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 3.32 6.92",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£432.00",
+        "handymanPay": "£216.00",
+        "failing": "7 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 6.97 14.09 21.25",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass 5.60 13.01 19.96 26.94",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "bathroom_fitting": {
+      "30 minutes": {
+        "standardPrice": "£150.00",
+        "handymanPay": "£83.00",
+        "failing": "7 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.34",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.29",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.29",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 0.14",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 0.14",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.13",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.13"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£150.00",
+        "handymanPay": "£83.00",
+        "failing": "7 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.34",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.29",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.29",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 0.14",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 0.14",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.13",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.13"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£164.00",
+        "handymanPay": "£90.00",
+        "failing": "5 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.36",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.34",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.34",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.16",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.16"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£312.00",
+        "handymanPay": "£180.00",
+        "failing": "19 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 2.24 8.38 14.42",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 2.58 7.72 12.70",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 2.58 7.72 12.70",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 3.13 8.24",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 3.13 8.24",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 2.21 7.37 12.35",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 2.21 7.37 12.35"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£590.00",
+        "handymanPay": "£361.00",
+        "failing": "28 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass 16.77 29.08 39.54 51.15",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 15.37 25.56 34.28 43.88",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 15.37 25.56 34.28 43.88",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass 6.17 16.63 25.58 35.44",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 6.17 16.63 25.58 35.44",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass 14.67 24.87 33.62 43.23",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 14.67 24.87 33.62 43.23"
+        }
+      }
+    },
+    "kitchen_fitting": {
+      "30 minutes": {
+        "standardPrice": "£200.00",
+        "handymanPay": "£110.00",
+        "failing": "5 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.75",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.74",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.74",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.52",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.52"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£200.00",
+        "handymanPay": "£110.00",
+        "failing": "5 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.75",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.74",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.74",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.52",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.52"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£200.00",
+        "handymanPay": "£110.00",
+        "failing": "5 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.75",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.74",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.74",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.52",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.52"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£312.00",
+        "handymanPay": "£180.00",
+        "failing": "19 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 2.24 8.38 14.42",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 2.58 7.72 12.70",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 2.58 7.72 12.70",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 3.13 8.24",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 3.13 8.24",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 2.21 7.37 12.35",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 2.21 7.37 12.35"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£590.00",
+        "handymanPay": "£361.00",
+        "failing": "28 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass 16.77 29.08 39.54 51.15",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 15.37 25.56 34.28 43.88",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 15.37 25.56 34.28 43.88",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass 6.17 16.63 25.58 35.44",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 6.17 16.63 25.58 35.44",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass 14.67 24.87 33.62 43.23",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass 14.67 24.87 33.62 43.23"
+        }
+      }
+    },
+    "door_fitting": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£50.00",
+        "failing": "23 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass 1.02 pass pass 0.62 2.81",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£50.00",
+        "failing": "23 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass 1.02 pass pass 0.62 2.81",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass 0.02 1.93 4.12 5.91",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 0.13 2.37 4.20",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass 1.79 3.99 5.77"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£134.00",
+        "handymanPay": "£67.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£255.00",
+        "handymanPay": "£134.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£482.00",
+        "handymanPay": "£268.00",
+        "failing": "12 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.16 9.61",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.23 9.04",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.23 9.04",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.15",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 2.15",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.69 8.51",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.69 8.51"
+        }
+      }
+    },
+    "flooring": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£124.00",
+        "handymanPay": "£56.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£236.00",
+        "handymanPay": "£112.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£446.00",
+        "handymanPay": "£223.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "curtain_blinds": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£124.00",
+        "handymanPay": "£56.00",
+        "failing": "3 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 1.85",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.51 3.89",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£236.00",
+        "handymanPay": "£112.00",
+        "failing": "5 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.34 4.16",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.32 3.56 7.28",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£446.00",
+        "handymanPay": "£223.00",
+        "failing": "7 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 7.58 14.46 21.86",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass 6.16 13.80 20.53 27.74",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "silicone_sealant": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£120.00",
+        "handymanPay": "£54.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£228.00",
+        "handymanPay": "£108.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£432.00",
+        "handymanPay": "£216.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "shelving": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£124.00",
+        "handymanPay": "£56.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£236.00",
+        "handymanPay": "£112.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£446.00",
+        "handymanPay": "£223.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "furniture_repair": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£124.00",
+        "handymanPay": "£56.00",
+        "failing": "3 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 1.85",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.51 3.89",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£236.00",
+        "handymanPay": "£112.00",
+        "failing": "5 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.34 4.16",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 0.32 3.56 7.28",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£446.00",
+        "handymanPay": "£223.00",
+        "failing": "7 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 7.58 14.46 21.86",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass 6.16 13.80 20.53 27.74",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "waste_removal": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "10 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass 0.69 pass 1.73 3.97 5.80",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass 0.39 2.63 1.48 3.39 5.59 7.37",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£120.00",
+        "handymanPay": "£54.00",
+        "failing": "3 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass 1.89",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 1.58 3.87",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£228.00",
+        "handymanPay": "£108.00",
+        "failing": "4 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 0.22 3.91",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass 3.32 6.92",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£432.00",
+        "handymanPay": "£216.00",
+        "failing": "7 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass 6.97 14.09 21.25",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass 5.60 13.01 19.96 26.94",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    },
+    "other": {
+      "30 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "60 minutes": {
+        "standardPrice": "£95.00",
+        "handymanPay": "£43.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "120 minutes": {
+        "standardPrice": "£134.00",
+        "handymanPay": "£60.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "240 minutes": {
+        "standardPrice": "£255.00",
+        "handymanPay": "£121.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      },
+      "480 minutes": {
+        "standardPrice": "£482.00",
+        "handymanPay": "£241.00",
+        "failing": "0 of 96",
+        "shortBy": {
+          "not registered, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "not registered, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "standard VAT, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 14.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass",
+          "flat rate 16.5%, handyman not VAT registered": "pass pass pass pass pass pass pass pass pass pass pass pass"
+        }
+      }
+    }
+  }
+}
