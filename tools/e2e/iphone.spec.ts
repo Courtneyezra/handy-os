@@ -126,7 +126,8 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   expect(messageBox.width).toBeGreaterThanOrEqual(44);
   expect(messageBox.height).toBeGreaterThanOrEqual(44);
   await message.tap();
-  await expect(page.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible();
+  // The chat is headed by the customer's name, with the quick replies under it.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Need access', exact: true }).tap();
   await expect(page.getByText('Sent. She sees it from the Handy number.')).toBeVisible();
   await shot(page, info, 'handyman-conversation');
