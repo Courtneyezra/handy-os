@@ -90,7 +90,7 @@ it('shows each metric of the closed week in its own unit, and the weeks before',
   const trend = screen.getByRole('region', { name: 'Week by week' });
   expect(trend).toHaveTextContent('28 Sept: 5 min · 5 Oct: 20 min');
   expect(
-    within(screen.getByRole('navigation', { name: 'Desk' })).getByRole('link', { name: 'Metrics' }),
+    within(screen.getByRole('group', { name: 'Advanced' })).getByRole('link', { name: 'Metrics' }),
   ).toHaveAttribute('aria-current', 'page');
 });
 

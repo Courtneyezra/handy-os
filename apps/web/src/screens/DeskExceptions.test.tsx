@@ -1041,7 +1041,7 @@ describe('the exceptions queue', () => {
     expect(screen.getByText('37 jobs are running fine and are not shown.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: "This morning's brief" })).toHaveAttribute('href', '/desk/brief');
     expect(
-      within(screen.getByRole('navigation', { name: 'Desk' })).getByRole('link', { name: 'Needs me' }),
+      within(screen.getByRole('navigation', { name: 'Desk' })).getByRole('link', { name: 'Today' }),
     ).toHaveAttribute('aria-current', 'page');
   });
 

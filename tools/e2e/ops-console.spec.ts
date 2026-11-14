@@ -10,7 +10,9 @@ async function person(page: Page, name: string) {
   await page.evaluate((value) => localStorage.setItem('iphone-person', value), name);
 }
 
-test('desk sections lead the content and navigate to metrics and autonomy on iPhone', async ({ page }) => {
+test('desk sections lead the content, and metrics and autonomy sit behind Settings, Advanced, on iPhone', async ({
+  page,
+}) => {
   await person(page, 'owner');
   await page.goto('/desk');
   const navigation = page.getByRole('navigation', { name: 'Desk', exact: true });
@@ -19,7 +21,11 @@ test('desk sections lead the content and navigate to metrics and autonomy on iPh
   const headingBox = (await page.getByRole('heading', { name: 'Today', exact: true }).boundingBox())!;
   expect(navBox.y).toBeGreaterThanOrEqual(0);
   expect(navBox.y + navBox.height).toBeLessThan(headingBox.y);
-  const metrics = navigation.getByRole('link', { name: 'Metrics', exact: true });
+  await expect(navigation.getByRole('link')).toHaveText(['Today', 'Jobs', 'Team', 'Money', 'Settings']);
+  await expect(navigation.getByRole('link', { name: 'Metrics', exact: true })).toHaveCount(0);
+  await navigation.getByRole('link', { name: 'Settings', exact: true }).tap();
+  const advanced = navigation.getByRole('group', { name: 'Advanced', exact: true });
+  const metrics = advanced.getByRole('link', { name: 'Metrics', exact: true });
   await metrics.tap();
   await expect(metrics).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { name: 'Metrics', exact: true })).toBeVisible();
@@ -35,7 +41,7 @@ test('desk sections lead the content and navigate to metrics and autonomy on iPh
     values.getByRole('listitem', { name: 'Exceptions per week', exact: true }).locator('.v'),
   ).toHaveText('0');
   await expect(page.getByRole('region', { name: 'Week by week' })).toContainText('Time to quote sent');
-  await navigation.getByRole('link', { name: 'Autonomy', exact: true }).tap();
+  await advanced.getByRole('link', { name: 'Autonomy', exact: true }).tap();
   await expect(page.getByRole('heading', { name: 'Autonomy', exact: true })).toBeVisible();
   await expect(
     page.getByText('Recorded levels govern the lead agent’s actions.', { exact: false }),
