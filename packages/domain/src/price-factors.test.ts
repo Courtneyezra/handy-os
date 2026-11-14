@@ -308,9 +308,11 @@ describe('the price factors', () => {
     // Switched off, the published discounts stand whatever the diary.
     expect(at(2000, { ...hook, enabled: false })).toEqual([0, 1000, 1500]);
     expect(at(null)).toEqual([0, 1000, 1500]);
-    // Flex while thin (hos-day-packer-strategy): on by default, a quiet diary deepens them to -15% and
-    // -20%; from 60% the published -10% and -15% stand, and a full diary keeps them there.
-    expect(DEFAULT_PRICE_FACTORS.tier_capacity.enabled).toBe(true);
+    // Flex while thin (hos-day-packer-strategy) is off by default since 14 Nov 2026: published
+    // depths only. Switched on, a quiet diary deepens them to -15% and -20%; from 60% the published
+    // -10% and -15% stand, and a full diary keeps them there.
+    expect(DEFAULT_PRICE_FACTORS.tier_capacity.enabled).toBe(false);
+    expect(at(2000, DEFAULT_PRICE_FACTORS.tier_capacity)).toEqual([0, 1000, 1500]);
     expect(at(4000)).toEqual([0, 1500, 2000]);
     expect(at(5999)).toEqual([0, 1500, 2000]);
     expect(at(6000)).toEqual([0, 1000, 1500]);

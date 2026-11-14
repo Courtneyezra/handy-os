@@ -125,7 +125,8 @@ describe('commercial composition with the neutral date and extras comparator', (
     const outcomes = [0, 5000, 10000].map((scale) => {
       const config = {
         ...NO_PRICE_FACTORS,
-        tier_capacity: DEFAULT_PRICE_FACTORS.tier_capacity,
+        // The legacy hook as it ran before it was switched off by default (14 Nov 2026).
+        tier_capacity: { ...DEFAULT_PRICE_FACTORS.tier_capacity, enabled: true },
         commercial: {
           ...policy,
           factors: { ...policy.factors, demand: false },
