@@ -169,8 +169,8 @@ Ben cannot waive the floor for new money. A committed quote with an invalid cost
 the approved default as an explicitly labelled, failing forecast and raises a notice. The default
 price card and pay card (`DEFAULT_PRICE_CARD`, `DEFAULT_RATE_CARD`) clear the floor for every
 category at 1, 2, 4 and 8 hours, under every VAT position, date tier and payment option
-(`src/default-pricing.test.ts`); the figures are a proposal awaiting the founder's sign-off
-([docs/pricing-defaults-proposal.md](../../docs/pricing-defaults-proposal.md)).
+(`src/default-pricing.test.ts`); the figures are derived from the old app's EVE pricing and await
+the founder's sign-off ([docs/eve-pricing-research.md](../../docs/eve-pricing-research.md)).
 Synthetic journey fixtures use a distinct, viable pay card rather than bypassing the gate.
 
 Operator or customer decline, and terminal withdrawal of unanswered extra work, resolve only the
@@ -308,9 +308,9 @@ draft himself. Flagging books no visit and sends nothing to the customer. Proved
   - The card is the `quoting.price_card` setting (`DEFAULT_PRICE_CARD` when unset): versioned, an
     hourly rate and a minimum per category, and a per-area hook that is off.
   - The rules are `quoting.price_factors` over `DEFAULT_PRICE_FACTORS`: the category floor, the
-    time block (4 hours on site 5% off labour, 8 hours 10%) and the tier-capacity hook are on; the
-    legacy hourly revenue guard (`minimum_margin`), the structural costs, the returning-customer cap, whole pounds and the
-    account-terms hook are off. The tier-capacity hook is Flex while thin (hos-day-packer-strategy):
+    time block (4 hours on site 5% off labour, 8 hours 10%), whole pounds and the tier-capacity hook
+    are on; the legacy hourly revenue guard (`minimum_margin`), the structural costs, the
+    returning-customer cap and the account-terms hook are off. The tier-capacity hook is Flex while thin (hos-day-packer-strategy):
     under 60% forward utilisation Flex is 15% off labour and Relax 20%, from there the published 10%
     and 15%. Optional customer-type discounts and demand pricing are governed by the
     [confirmed commercial policy](#confirmed-commercial-pricing-off-by-default).

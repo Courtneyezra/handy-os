@@ -113,3 +113,10 @@ report carried them: tenant liaison and access at +£25, and the firm-slot premi
 the work, now the guaranteed two-hour arrival window. No file of the old app was copied for them,
 and the figures are prices, not records of anyone. The photo report (£15) and key collection (£25)
 had no price in the old app. Theirs are drafts for the captain's review.
+
+## The price card and the pay card
+
+The default price card, pay card and factor switches (`DEFAULT_PRICE_CARD`, `DEFAULT_RATE_CARD`,
+`DEFAULT_PRICE_FACTORS`) are derived from the old app's EVE pricing. What was read, what was taken
+and the classification pass for that are in [eve-pricing-research.md](eve-pricing-research.md)
+(14 Nov 2026). No file was copied for them; the figures are prices and rules, not records of anyone.

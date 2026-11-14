@@ -1,9 +1,11 @@
 # Default pricing: proposal
 
-**Status: a proposal awaiting the founder's sign-off.** Written 13 November 2026. These figures are
-the code defaults (`DEFAULT_PRICE_CARD` and `DEFAULT_RATE_CARD` in
-`packages/quoting/src/quote-agent-settings.ts`) so that an unconfigured business quotes at a profit;
-a business that sets `quoting.price_card` or `quoting.rate_card` overrides them.
+**Status: superseded on 14 November 2026.** The founder did not approve these figures and asked for
+the old app's EVE pricing instead. The code defaults now come from
+[eve-pricing-research.md](eve-pricing-research.md), which also compares its card with this one. This
+file is kept as the interim proposal it was, written 13 November 2026; its figures are no longer the
+defaults (`DEFAULT_PRICE_CARD` and `DEFAULT_RATE_CARD` in
+`packages/quoting/src/quote-agent-settings.ts`), and its tables describe price card version 2.
 
 ## What changes
 

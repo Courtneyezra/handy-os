@@ -1,6 +1,7 @@
 /**
- * The default price card and pay card (docs/pricing-defaults-proposal.md) clear the final
- * contribution floor: at least £20 and 20% of net sales, for every category, at 1, 2, 4 and 8 hours,
+ * The default price card and pay card (docs/eve-pricing-research.md) clear the final
+ * contribution floor: at least £20 and 20% of net sales, for every category, at half an hour and at
+ * 1, 2, 4 and 8 hours,
  * under every VAT position Handy may be in, with the handyman VAT registered or not, at every date
  * tier with Flex and Relax at their deepest, a far Pick a Day route band, and either payment option,
  * at the default cost assumptions. Nothing here falls back: a discount that needed withdrawing fails.
@@ -18,7 +19,7 @@ import { flexOptionsFor } from './flex-options';
 import { DEFAULT_FLEX_CONFIG, DEFAULT_PRICE_CARD, DEFAULT_RATE_CARD } from './quote-agent-settings';
 import { priceLinesAtPriceCard } from './rate-card-pricing';
 
-const LENGTHS = [60, 120, 240, 480];
+const LENGTHS = [30, 60, 120, 240, 480];
 /** Every VAT position: unregistered, standard, and the Flat Rate Scheme at its likely sector rate and at the limited cost trader's. */
 const ACCOUNTING: ReadonlyArray<{ accounting: VatAccounting; vatRateBps: number }> = [
   { accounting: { scheme: 'not_registered' }, vatRateBps: 0 },
@@ -44,7 +45,7 @@ describe('the default price and pay cards', () => {
   });
 
   it.each(JOB_CATEGORIES)(
-    'price %s above the contribution floor at 1, 2, 4 and 8 hours',
+    'price %s above the contribution floor at half an hour and at 1, 2, 4 and 8 hours',
     async (category) => {
       for (const minutes of LENGTHS) {
         const totals = priceLinesAtPriceCard(

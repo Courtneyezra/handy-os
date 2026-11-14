@@ -113,11 +113,13 @@ export const RateCardSchema = z.strictObject({
 
 /**
  * The business's default rate card: what a handyman with no card of his own is paid, £25 an hour
- * (£200 for an eight-hour day). A proposal awaiting the founder's sign-off
- * (docs/pricing-defaults-proposal.md): it is the pay every default price card rate is proved
- * against, so the two move together. Its materials markup is the business's one markup,
- * `pricing.materials_margin_percent` (the captain's one flat 27% on the cost ex VAT, 22 Oct 2026),
- * filled in when the card is read. A handyman's own card overrides it.
+ * (£200 for an eight-hour day). EVE paid a share of labour by trade tier, which the pay card cannot
+ * express; £25 is that share for general work once the VAT is out of the price, and above EVE's
+ * hourly floors for general and skilled work (docs/eve-pricing-research.md). Awaiting the founder's
+ * sign-off: it is the pay every default price card rate is proved against, so the two move together.
+ * Its materials markup is the business's one markup, `pricing.materials_margin_percent` (the
+ * captain's one flat 27% on the cost ex VAT, 22 Oct 2026), filled in when the card is read. A
+ * handyman's own card overrides it.
  */
 export const DEFAULT_RATE_CARD: RateCard = {
   hourlyPence: 2500,
@@ -472,69 +474,73 @@ export const PriceCardSchema: z.ZodType<PriceCard> = PriceCardObject;
 const PriceCardSettingSchema = PriceCardObject.extend(legacyMarkup);
 
 /**
- * Handy's default price card: an hourly rate and a minimum for every category, VAT inclusive, the
- * captain's one flat 27% markup on materials (22 Oct 2026), the area hook off. A proposal awaiting the
- * founder's sign-off (docs/pricing-defaults-proposal.md): each rate is the market's for its category
- * where that clears the final contribution floor against `DEFAULT_RATE_CARD`'s pay, and the floor
- * where it does not, at 1, 2, 4 and 8 hours under every VAT position, date tier and payment option
- * (`default-pricing.test.ts`). The card-wide figures cover a category the card does not name. A
- * business sets its own with the quoting.price_card setting.
+ * Handy's default price card, derived from the old app's EVE pricing (docs/eve-pricing-research.md):
+ * each category's hourly rate is its market reference (`CATEGORY_RATES`) plus £32 of differentiator
+ * value, the least EVE put on a target segment, and never under EVE's £60 an hour floor. The customer
+ * pays the EVE figure with the VAT inside it. Two things EVE did not have move figures off it, and
+ * only upward: the six categories outside CIS whose EVE rate is under £67 sit at £67, and every
+ * minimum is at least £75 inside CIS and £80 outside it, so that each rate clears the final
+ * contribution floor against `DEFAULT_RATE_CARD`'s pay at 1, 2, 4 and 8 hours under every VAT
+ * position, date tier and payment option (`default-pricing.test.ts`). The captain's one flat 27%
+ * markup on materials (22 Oct 2026), the area hook off. The card-wide figures cover a category the
+ * card does not name: the £35 general reference plus £32, and the least any job is charged. Awaiting
+ * the founder's sign-off. A business sets its own with the quoting.price_card setting.
  */
 export const DEFAULT_PRICE_CARD: PriceCard = {
-  version: 2,
-  hourlyPence: 7000,
+  version: 3,
+  hourlyPence: 6700,
   minimumChargePence: 7500,
   materialsMarkupBps: DEFAULT_PRICING_SETTINGS.materialsMarginPercent * 100,
   categoryHourlyPence: {
-    general_fixing: 6000,
-    flat_pack: 7000,
-    tv_mounting: 6500,
-    carpentry: 7000,
-    curtain_blinds: 7000,
-    door_fitting: 6500,
-    plumbing_minor: 7500,
-    electrical_minor: 8000,
-    painting: 6000,
-    tiling: 7000,
-    waste_removal: 7000,
-    plastering: 7000,
-    lock_change: 7500,
-    guttering: 6500,
-    pressure_washing: 7000,
-    shelving: 6000,
+    general_fixing: 6200,
+    flat_pack: 6700,
+    tv_mounting: 6700,
+    carpentry: 7200,
+    curtain_blinds: 6700,
+    door_fitting: 6700,
+    plumbing_minor: 7700,
+    electrical_minor: 8200,
+    painting: 6200,
+    tiling: 7200,
+    waste_removal: 6700,
+    plastering: 7200,
+    lock_change: 8200,
+    guttering: 6700,
+    pressure_washing: 6700,
+    shelving: 6200,
     silicone_sealant: 6000,
-    fencing: 6500,
-    flooring: 6000,
-    furniture_repair: 7000,
-    garden_maintenance: 7000,
-    bathroom_fitting: 7500,
-    kitchen_fitting: 7500,
-    other: 6500,
+    fencing: 6700,
+    flooring: 6200,
+    furniture_repair: 6700,
+    garden_maintenance: 6700,
+    bathroom_fitting: 8200,
+    kitchen_fitting: 8200,
+    other: 6700,
   },
   categoryMinimumPence: {
     general_fixing: 7500,
-    flat_pack: 8500,
+    flat_pack: 8000,
     tv_mounting: 7500,
     carpentry: 7500,
-    curtain_blinds: 8500,
+    curtain_blinds: 8000,
     door_fitting: 7500,
-    plumbing_minor: 8500,
-    electrical_minor: 8500,
-    painting: 9500,
+    plumbing_minor: 8000,
+    electrical_minor: 8000,
+    painting: 8000,
     tiling: 7500,
-    waste_removal: 8500,
+    waste_removal: 8000,
     plastering: 7500,
-    lock_change: 8500,
+    lock_change: 7500,
     guttering: 7500,
-    pressure_washing: 8500,
+    pressure_washing: 8000,
     shelving: 7500,
     silicone_sealant: 7500,
     fencing: 7500,
-    flooring: 9500,
-    furniture_repair: 8500,
-    garden_maintenance: 8500,
-    bathroom_fitting: 18000,
-    kitchen_fitting: 24000,
+    flooring: 8000,
+    furniture_repair: 8000,
+    garden_maintenance: 8000,
+    bathroom_fitting: 15000,
+    kitchen_fitting: 20000,
     other: 7500,
   },
   areas: { enabled: false, rules: [] },

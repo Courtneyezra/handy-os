@@ -1,6 +1,6 @@
 /**
  * The price factors: Handy's price card through the fixed pipeline. With every rule off the price
- * is the rate card's arithmetic; the launch set (category floor, time block) is on by default; each
+ * is the rate card's arithmetic; the launch set (category floor, time block, whole pounds) is on by default; each
  * rule moves what it says, in the registry's order; the entries add up to the total; a basis prices
  * the same again; the tier-capacity hook only ever moves a discount. No rule reads who the customer is.
  */
@@ -117,9 +117,9 @@ describe('the price factors', () => {
     }
   });
 
-  it('switch the launch set on by default: the category floor, the time block and the tier-capacity hook, nothing else', () => {
+  it('switch the launch set on by default: the category floor, the time block, whole pounds and the tier-capacity hook, nothing else', () => {
     const switchedOn = PRICE_FACTOR_NAMES.filter((name) => DEFAULT_PRICE_FACTORS[name]?.enabled);
-    expect(switchedOn).toEqual(['category_floor', 'time_block', 'tier_capacity']);
+    expect(switchedOn).toEqual(['category_floor', 'time_block', 'whole_pounds', 'tier_capacity']);
     const price = priceWithFactors([FENCE, SHELF], CARD, DEFAULT_PRICE_FACTORS, NO_FACTOR_INPUTS);
     expect(price.entries.map((e) => [e.name, e.stage, e.appliesTo])).toEqual([
       ['rate_card_labour', 'base', 'labour'],
@@ -127,11 +127,15 @@ describe('the price factors', () => {
       ['materials_markup', 'line', 'materials'],
       ['time_block', 'bundle', 'labour'],
       ['minimum_charge', 'base', 'total'],
+      ['whole_pounds', 'rounding', 'total'],
     ]);
     // The shelf's £22.50 goes to shelving's £55; five and a half hours on site take 5% off labour.
     expect(price.entries[1]).toMatchObject({ version: 1, effectPence: 3250, perLinePence: [0, 3250] });
     expect(price.entries[3]).toMatchObject({ inputs: { minutes: 330, percent: 5 } });
     expect(price.discountPence).toBe(1400);
+    // £397.10 comes to £397, the 10p off the heavier line.
+    expect(price.entries[5]).toMatchObject({ effectPence: -10, perLinePence: [-10, 0] });
+    expect(price.totalPence).toBe(39_700);
     addsUp(price);
   });
 

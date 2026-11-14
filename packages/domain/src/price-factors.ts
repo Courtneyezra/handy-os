@@ -195,7 +195,11 @@ export interface PriceFactorsConfig {
 
 /**
  * The launch set (the pricing-strategy calls of 22 Oct 2026, all answered (a)): the category floor
- * and the time-block discount on, everything else off at the figures it runs at once switched on.
+ * and the time-block discount on. The old app's EVE rounding is on with them
+ * (docs/eve-pricing-research.md, awaiting the founder's sign-off): the total in whole pounds. EVE's
+ * £60 an hour floor is in the default price card's rates, so `minimum_margin` stays off and a
+ * business's own card is priced as written. Everything else is off at the figures it runs at once
+ * switched on.
  * The account hook has empty rules until the business publishes them. The tier-capacity hook is on
  * (hos-day-packer-strategy, 27 Oct 2026): the Flex and Relax discounts deepen while diaries are thin.
  */
@@ -225,7 +229,7 @@ export const DEFAULT_PRICE_FACTORS: PriceFactorsConfig = {
     maxPercent: 15,
   },
   returning_cap: { enabled: false, version: 1, percentAbovePrevious: 15 },
-  whole_pounds: { enabled: false, version: 1 },
+  whole_pounds: { enabled: true, version: 1 },
   // Flex while thin (hos-day-packer-strategy): under 60% forward utilisation Flex is -15% and Relax
   // -20%; from there the published -10% and -15%, which the bounds' least keeps once diaries fill.
   tier_capacity: {
