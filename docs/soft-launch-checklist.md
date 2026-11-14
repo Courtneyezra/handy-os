@@ -185,7 +185,7 @@ signed, or follows a person's own decision.
 | The missed-call text and the line after a call with Ben                                    | `system.call_bridge`                                            | Fixed copy.                                                          | `comms.senders.system.call_bridge.enabled false`        |
 | The greeting to a bare "hello", "which job is this about?", the escalation acknowledgement | `system.case_router`                                            | Fixed copy, sent before any agent turn.                              | `comms.senders.system.case_router.enabled false`        |
 | The one follow-up two hours after that greeting                                            | `system.greeting_followup`                                      | Fixed copy.                                                          | `comms.senders.system.greeting_followup.enabled false`  |
-| "We'll get your price over as soon as it's ready" and its one update                       | `system.quote_wait`                                             | Fixed copy, editable (`quote_wait.*`). Names no time.                | `comms.senders.system.quote_wait.enabled false`         |
+| "We'll have your price over within the hour" and its one update                            | `system.quote_wait`                                             | Fixed copy, editable (`quote_wait.*`). Kept at launch (gap 4).       | `comms.senders.system.quote_wait.enabled false`         |
 | The holding reply to an SMS or an email, pointing to WhatsApp                              | `system.inbound_holding`                                        | Fixed copy.                                                          | `comms.senders.system.inbound_holding.enabled false`    |
 | The confirmation of a STOP, and of a channel preference                                    | `system.opt_out_confirmation`, `system.preference_confirmation` | Required of us.                                                      | Cannot be switched off.                                 |
 | The web form's acknowledgement                                                             |                                                                 | Owned by the "web-form-reply" session.                               |                                                         |
@@ -344,12 +344,11 @@ Open, for the founder, most serious first:
    job (1.13). Decision: launch with Ben assigning by hand (recommended for a soft launch), or fall
    back to the district's centre point (`POSTCODE_DISTRICT_POINTS`, already used for a handyman's
    base) when the full postcode is not listed.
-4. **The wait line no longer promises a time.** It was "We'll have your price over within the hour",
-   08:00 to 20:00, seven days. The default `quote_wait.line` is now "We'll get your price over as soon
-   as it's ready."; the one update at 45 working minutes and Ben's card at 90 are unchanged. A business
-   that can keep a timed promise sets `quote_wait.line` and `quote_wait.promise_minutes` to say so.
-   Still open: out of hours the line is "We'll have your price over in the morning, once we're open."
-   (`quote_wait.closed_line`), which is a promise the first handymen must be able to keep.
+4. **"We'll have your price over within the hour" is promised 08:00 to 20:00, seven days.** Decided
+   14 Nov 2026: the founder keeps the timed promise at launch. The line is `quote_wait.line`, with one
+   update at 45 working minutes and Ben's card at 90; it is not held by approval mode. If the first
+   handymen cannot honour it on a Sunday evening, change the line and minutes (`quote_wait.*`) or
+   switch the sender off.
 5. **A welcome gift is on by default**: one free task of up to 45 minutes for a new customer on a
    quote of £200 or more (`packages/quoting/src/quote-agent-settings.ts:154`). Decision: offer it from
    day one, or switch it off (`quoting.welcome_gift`) before the first quote.

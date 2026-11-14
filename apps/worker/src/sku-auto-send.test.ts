@@ -487,7 +487,7 @@ it('auto-sends, accepts fixed work, books, accepts on-site extra work, and demot
   const wire = providers.messaging.sent.map((message) => message.body);
   expect(wire).toHaveLength(1);
   expect(wire[0]).toMatch(/^Your quote is ready: https:\/\/handy\.example\.invalid\//);
-  expect(wire[0]).not.toMatch(/within the hour|as soon as it's ready/);
+  expect(wire[0]).not.toMatch(/within the hour/);
   expect(
     await db.admin(
       "select id from queue.jobs where business_id=$1 and type like 'quote.wait_%' and payload->>'jobId'=$2",

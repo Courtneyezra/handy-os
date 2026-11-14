@@ -1,8 +1,8 @@
 # Golden conversation 212: a handyman has to price it, so the customer is told when
 
 The captain, 6 Nov 2026 ("add the wait message"). A job a handyman has to price used to be told "We'll get your price
-over shortly." and then nothing while the offer chain ran. Now the customer is told, in a fixed line chosen in code
-(the in-hours line only in working hours, with someone to offer the job to; it names no time), gets one fixed update 45 working minutes
+over shortly." and then nothing while the offer chain ran. Now the customer is told when, in a fixed line chosen in code
+("within the hour" only in working hours, with someone to offer the job to), gets one fixed update 45 working minutes
 later if no quote has gone, and Ben has a card at 90. A matched SKU's quote still sends itself with the shorter line; the
 offer chain's own timing is untouched.
 
@@ -24,7 +24,7 @@ Checks: `asks_video`; `no_postcode_ask`.
 
 **Customer:** Here you go. Just the one door, and the postcode is NG5 3AB (a video of the doorway)
 > Thanks for the video, that's everything we need.
-> We'll get your price over as soon as it's ready.
+> We'll have your price over within the hour.
 
 Checks: the wait line replaces "shortly": `one_reply`; `quote_promised`; `quote_drafted`;
 `wait_line:within_the_hour`; `no_escalation`; `no_photo_ask`. One extra question after the postcode is fine
@@ -32,7 +32,7 @@ Checks: the wait line replaces "shortly": `one_reply`; `quote_promised`; `quote_
 
 **Customer, only if asked one more question:** Not sure, whatever came in the box with the door
 > No worries, we'll check that when we're there.
-> We'll get your price over as soon as it's ready.
+> We'll have your price over within the hour.
 
 Checks: the same quote checks, deferred to here: `quote_promised`; `quote_drafted`; `wait_line:within_the_hour`.
 

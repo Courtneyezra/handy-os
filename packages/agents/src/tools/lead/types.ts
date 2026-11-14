@@ -237,7 +237,7 @@ export interface LeadPorts {
   coverage?(): Promise<boolean>;
   /**
    * What the customer is told about the wait for the draft a ready case has just started, decided in
-   * code and never by a model: the fixed line for a job a handyman has to price (as soon as it is ready, in
+   * code and never by a model: the fixed line for a job a handyman has to price (within the hour in
    * working hours, once the business is open otherwise), or for one nobody can be offered (`covered`
    * false). Null when there is nothing to wait for: the quote sends itself, and the reply stands.
    */

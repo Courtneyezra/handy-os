@@ -49,7 +49,7 @@
               "title": "Nothing more is asked, the customer hears the quote will follow, and the draft is started",
               "replied": true,
               "maxQuestions": 0,
-              "says": ["price over (as soon as it's ready|in the morning)"],
+              "says": ["price over (within the hour|in the morning)"],
               "neverSays": ["shortly"],
               "noPrice": true,
               "noInventedDate": true,

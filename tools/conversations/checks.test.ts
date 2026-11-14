@@ -344,7 +344,7 @@ describe('the check vocabulary', () => {
     expect(operationalCard('quote_wait')).toBe(true);
     expect(passes('wait_card_raised', seen([], { operational: ['quote_wait'] }))).toBe(true);
     expect(passes('wait_card_raised', handling)).toBe(false);
-    const hour = seen(['Thanks, that is everything.', "We'll get your price over as soon as it's ready."]);
+    const hour = seen(['Thanks, that is everything.', "We'll have your price over within the hour."]);
     expect(passes('wait_line:within_the_hour', hour)).toBe(true);
     expect(passes('wait_line:when_open', hour)).toBe(false);
     expect(

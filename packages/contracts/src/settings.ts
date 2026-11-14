@@ -495,19 +495,17 @@ export const QUOTE_CLOSING_LINE = "Any questions, or if you'd like more detail o
  *   line            the wait message on the handyman path, in working hours with someone to offer
  *                   the job to. It replaces "We'll get your price over shortly." on that path; a
  *                   quote that sends itself (a matched SKU) keeps the shorter line.
- *   closedLine      the same moment when the promised time does not fit inside working hours:
- *                   the price follows once the business is open.
+ *   closedLine      the same moment when the promised time does not fit inside working hours: no
+ *                   "within the hour", the price follows once the business is open.
  *   noHandymanLine  nobody can be offered the job: it is with Ben, who comes back to the customer.
  *   updateLine      the one update when the price has not gone `updateMinutes` after the wait message.
  *
- * The default `line` promises no time: "as soon as it's ready" is all the business can honestly
- * say while a handyman prices the job. A business that can keep a timed promise sets `line` to say
- * so ("We'll have your price over within the hour.") and `promiseMinutes` to match: `line` is said
- * only when `promiseMinutes` from now is still inside working hours, `closedLine` otherwise.
+ * `promiseMinutes` is the time `line` promises (its words say "within the hour", so the two change
+ * together): the promise is made only when that long from now is still inside working hours.
  * `alertMinutes` after the wait message with no price sent, Ben has a card naming the job and how
  * long the customer has waited. Every count is working minutes on the offer clock.
  */
-export const QUOTE_WAIT_LINE = "We'll get your price over as soon as it's ready.";
+export const QUOTE_WAIT_LINE = "We'll have your price over within the hour.";
 export const QUOTE_WAIT_CLOSED_LINE = "We'll have your price over in the morning, once we're open.";
 export const QUOTE_WAIT_NO_HANDYMAN_LINE = "We'll come back to you.";
 export const QUOTE_WAIT_UPDATE_LINE = "We're still working on your price. It's nearly there.";

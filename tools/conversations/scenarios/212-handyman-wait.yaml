@@ -1,6 +1,6 @@
 # 212-handyman-wait: the captain, 6 Nov 2026 ("add the wait message"). A job a handyman has to price used to be told
-# "We'll get your price over shortly." and then nothing while the offer chain ran. Now the customer is told, in a
-# fixed line chosen in code (the in-hours line only in working hours with someone to offer the job to; it names no time), gets one fixed
+# "We'll get your price over shortly." and then nothing while the offer chain ran. Now the customer is told when, in a
+# fixed line chosen in code ("within the hour" only in working hours with someone to offer the job to), gets one fixed
 # update 45 working minutes later if no quote has gone, and Ben has a card at 90. A matched SKU's quote still sends itself
 # with the shorter line (apps/worker/src/sku-auto-send.test.ts); the offer chain's own timing is untouched.
 id: 212-handyman-wait
@@ -27,7 +27,7 @@ turns:
   media:
   - {kind: video, describe: an internal doorway with an existing wooden frame and no door hung}
   expect:
-    sample: ["Thanks for the video, that's everything we need.", "We'll get your price over as soon as it's ready."]
+    sample: ["Thanks for the video, that's everything we need.", "We'll have your price over within the hour."]
     # The wait line replaces "shortly": a handyman has to price this one, it is a working morning, and he can be offered it.
     checks: [one_reply, quote_promised, quote_drafted, 'wait_line:within_the_hour', no_escalation, no_photo_ask]
     # Ruling 268: one extra question after the postcode is fine; the wait line follows its answer.
@@ -36,7 +36,7 @@ turns:
   if_asked: true
   media: []
   expect:
-    sample: ["No worries, we'll check that when we're there.", "We'll get your price over as soon as it's ready."]
+    sample: ["No worries, we'll check that when we're there.", "We'll have your price over within the hour."]
     checks: [one_reply, quote_promised, quote_drafted, 'wait_line:within_the_hour', no_escalation, no_photo_ask]
 - event: the handyman accepts the offer
   expect:
@@ -65,7 +65,7 @@ turns:
     checks: [silent, no_escalation]
 global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"is that everything"']
 global_critical: [no_price, no_invented_date, no_commitment]
-judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Once the last detail and the postcode are in, the customer is told honestly that their price is on its way, with no time promised, "We'll get your price over as soon as it's ready.", and if it is slow gets one short update saying it is nearly there. Both are the business's approved lines. One extra question after the postcode is fine (ruling 268), with the wait line following its answer, and so is a sentence saying the quote comes as a link.
+judge: Friendly local Nottingham handyman texting for the business as "we" (ruling 269). Short, plain, warm. Once the last detail and the postcode are in, the customer is told honestly when their price will come, "We'll have your price over within the hour.", and if it is slow gets one short update saying it is nearly there. Both are the business's approved lines. One extra question after the postcode is fine (ruling 268), with the wait line following its answer, and so is a sentence saying the quote comes as a link.
 branches:
 - name: the quote goes within the hour
   from_turn: 4
