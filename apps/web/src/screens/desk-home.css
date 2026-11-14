@@ -199,6 +199,12 @@
   gap: 20px;
   font-size: 13px;
 }
+.dh-needs-link {
+  color: var(--slate-900);
+  font-weight: 700;
+  text-decoration: underline;
+  padding-block: 12px;
+}
 .dh-quiet a {
   color: var(--slate-500);
 }
@@ -216,12 +222,19 @@
   gap: 6px;
 }
 .dh-bar {
+  position: relative;
   height: 14px;
   border: 0;
   padding: 0;
   border-radius: 3px;
   cursor: pointer;
   background: var(--slate-400);
+}
+/* A 14px bar is a 44px target. */
+.dh-bar::after {
+  content: '';
+  position: absolute;
+  inset: -15px 0;
 }
 .dh-seg:first-child .dh-bar {
   border-radius: 999px 3px 3px 999px;
@@ -268,6 +281,17 @@
 }
 .dh-jobs .dh-stuck-row a {
   color: var(--bad);
+}
+.dh-jobs a {
+  display: block;
+  padding-block: 4px;
+}
+.dh-stuck-tag {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--bad);
+  text-transform: uppercase;
 }
 
 /* Needs you: a line and one button each. */

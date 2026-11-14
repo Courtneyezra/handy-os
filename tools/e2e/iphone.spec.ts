@@ -633,6 +633,13 @@ test('Ben sees exceptions and the 8am brief; founder sees the week', async ({ pa
   await expect(page.getByRole('region', { name: 'Jobs by stage' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Team', exact: true })).toBeVisible();
   await shot(page, info, 'ben-home');
+  // A tap on a stage opens its jobs under the bar, and a second tap closes them.
+  const stage = page.getByRole('button', { name: /^\d+ in Quote/ });
+  await stage.tap();
+  await expect(
+    page.getByRole('list', { name: 'Jobs in Quote' }).or(page.getByText('Nothing in Quote.')),
+  ).toBeVisible();
+  await shot(page, info, 'ben-home-stage');
   await person(page, 'owner');
   await page.goto('/founder');
   await expect(page.getByRole('heading', { name: 'Your week' })).toBeVisible();

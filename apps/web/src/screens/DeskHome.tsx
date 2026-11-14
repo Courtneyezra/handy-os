@@ -140,6 +140,8 @@ const turnWords = (job: HomeFlowJob): string =>
 function FlowBar({ flow }: { flow: DeskHomeView['flow'] }) {
   const [open, setOpen] = useState<string | null>(null);
   const segment = flow.find((one) => one.stage === open);
+  // Stuck ones first, kept in the order the API gave them otherwise.
+  const jobs = segment ? [...segment.jobs].sort((a, b) => Number(b.stuck) - Number(a.stuck)) : [];
   return (
     <section aria-label="Jobs by stage" className="hs-stack dh-flow-wrap">
       <div className="dh-flow">
@@ -169,13 +171,21 @@ function FlowBar({ flow }: { flow: DeskHomeView['flow'] }) {
           <p className="hs-tiny hs-mut">Nothing in {FLOW_WORDS[segment.stage]}.</p>
         ) : (
           <ul className="dh-jobs" aria-label={`Jobs in ${FLOW_WORDS[segment.stage]}`}>
-            {segment.jobs.map((job) => (
+            {jobs.map((job) => (
               <li
                 key={job.jobId}
                 data-stuck={job.stuck ? 'true' : 'false'}
                 className={job.stuck ? 'dh-stuck-row' : ''}
               >
-                <Link href={`/jobs/${job.jobId}`}>{job.title}</Link>
+                <Link href={`/jobs/${job.jobId}`}>
+                  {job.title}
+                  {job.stuck && (
+                    <>
+                      {' '}
+                      <span className="dh-stuck-tag">Stuck</span>
+                    </>
+                  )}
+                </Link>
                 <span className="hs-tiny hs-mut">
                   {job.district ? `${job.district} · ` : ''}
                   {job.holder ?? 'Nobody'} · {turnWords(job)}
@@ -502,13 +512,18 @@ export function DeskHome() {
         <Card className="hs-stack dh-card">
           <div className="hs-row hs-sp">
             <h1 className="hs-big">Today</h1>
-            <span className="hs-tiny hs-mut">{needs > 0 ? `${needs} need you` : 'All clear'}</span>
+            {needs > 0 ? (
+              <Link href="/desk/needs" className="hs-tiny dh-needs-link">
+                {needs} need you
+              </Link>
+            ) : (
+              <span className="hs-tiny hs-mut">All clear</span>
+            )}
           </div>
           <FlowBar flow={view.flow} />
           <NeedsYou view={view} now={now} />
         </Card>
         <p className="hs-row dh-quiet">
-          <Link href="/desk/team">Team</Link>
           <Link href="/desk/activity">Activity</Link>
         </p>
       </div>
