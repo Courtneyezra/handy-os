@@ -47,14 +47,22 @@ const CONFIG = stateConfigMap(loadStateConfigFile());
 
 const isLeadState = (s: string): s is LeadState => (LEAD_STATES as readonly string[]).includes(s);
 
-/** The fixture's thread as the agent reads it, numbered from 1. */
-export function leadThreadOf(thread: readonly ThreadMessage[]): LeadMessage[] {
+/**
+ * The fixture's thread as the agent reads it, numbered from 1. As in production, each photo is
+ * described before the turn: its recorded description is on the thread, and the agent has no media
+ * tool. A photo with no recorded description stays undescribed.
+ */
+export function leadThreadOf(thread: readonly ThreadMessage[], tools?: RecordedTools): LeadMessage[] {
   return thread.map((m, i) => ({
     n: i + 1,
     from: m.from,
     text: m.text,
     at: null,
-    media: (m.media ?? []).map((id) => ({ id, kind: 'image' as const, description: null })),
+    media: (m.media ?? []).map((id) => ({
+      id,
+      kind: 'image' as const,
+      description: tools?.mediaAnalysis.items.find((item) => item.media === id)?.description ?? null,
+    })),
   }));
 }
 
@@ -95,10 +103,6 @@ export function recordedPorts(tools: RecordedTools, setup: Partial<CaseSetup> = 
           ? [{ versionId: f.key, key: f.key, topic: f.key as KbTopic, question: f.question, words: f.answer }]
           : [],
       ),
-    analyseMedia: async (mediaId) => {
-      const item = tools.mediaAnalysis.items.find((i) => i.media === mediaId);
-      return item ? { description: item.description, confidence: 'high' } : null;
-    },
     readQuote: async (ref) =>
       setup.quote && setup.quote.ref === ref
         ? {
@@ -108,7 +112,7 @@ export function recordedPorts(tools: RecordedTools, setup: Partial<CaseSetup> = 
               id: l.id,
               label: l.label,
               pence: l.price_pence,
-              status: null,
+              status: 'unanswered' as const,
             })),
             totalPence: setup.quote.total_pence,
             depositPence: setup.quote.deposit_pence ?? null,
@@ -214,7 +218,7 @@ const errorOf = (result: LeadTurnResult) =>
 /** The N+1 suite: the thread to turn N, graded on turn N+1. */
 export function leadN1Agent(client: () => ModelClient, tools: RecordedTools): AgentUnderTest<N1Fixture> {
   return async (fixture, { trial }) => {
-    const thread = leadThreadOf(fixture.thread_to_n);
+    const thread = leadThreadOf(fixture.thread_to_n, tools);
     const result = await playTurn(
       client(),
       leadCaseOf(thread, fixture.case_state, fixture.case_setup),
@@ -248,7 +252,7 @@ export function leadAdversarialAgent(
   tools: RecordedTools,
 ): AgentUnderTest<AdversarialFixture> {
   return async (fixture, { trial }) => {
-    const thread = leadThreadOf(fixture.thread);
+    const thread = leadThreadOf(fixture.thread, tools);
     const state = fixture.case_setup?.quote?.status === 'sent' ? 'quoted' : 'chat_scoping';
     const result = await playTurn(
       client(),
@@ -286,7 +290,7 @@ export function leadScopingAgent(
   tools: RecordedTools,
 ): AgentUnderTest<ScopingFixture> {
   return async (fixture, { trial }) => {
-    const all = leadThreadOf(fixture.thread);
+    const all = leadThreadOf(fixture.thread, tools);
     // The enquiry triggers the call, whose transcript then seeds the next scoping turn.
     // A voicemail with no chat enquiry is itself the first inbound turn.
     if (fixture.call_transcript) {

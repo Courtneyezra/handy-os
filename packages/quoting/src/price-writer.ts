@@ -59,6 +59,7 @@ import {
   type JobStage,
   type QuoteReissueKind,
   type QuoteSendBackReason,
+  type RedactionReason,
   type VisitReason,
   type QuoteVersionStatus,
   type ServiceOption,
@@ -4788,4 +4789,67 @@ export async function recordCheckoutEconomics(
       passed: basis.passed,
     },
   });
+}
+
+// ---------------------------------------------------------------- erasure
+
+/** Why a version's words are going, as @handy-os/compliance's redactions carry it. */
+export interface QuoteWordsRedaction {
+  reason: RedactionReason;
+  /** The erasure request behind it, when there is one. */
+  requestId?: string;
+  actor: Actor;
+  now: Date;
+  /** What stands in for the words removed. */
+  erasedWords: string;
+}
+
+/**
+ * A quote version's prose goes, for an erasure (@handy-os/compliance `eraseParty`): the explanation
+ * the quote page led with, the handyman's clarification, the open questions and the engine's
+ * messaging, all written about the customer's own situation. No price is written: every amount, the
+ * status, who approved it and every line as it was sold stay, which is the record the business
+ * keeps for six years. It is here because a quote row is written only in this file.
+ *
+ * Answers whether anything went; a version with no words left writes nothing and records nothing.
+ */
+export async function redactQuoteVersionWords(
+  scope: BusinessScope,
+  versionId: string,
+  how: QuoteWordsRedaction,
+): Promise<boolean> {
+  const mine = and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, versionId));
+  const [version] = await scope.tx
+    .select({
+      explanation: quoteVersions.explanation,
+      clarification: quoteVersions.clarification,
+      openQuestions: quoteVersions.openQuestions,
+      messaging: quoteVersions.messaging,
+    })
+    .from(quoteVersions)
+    .where(mine)
+    .for('update');
+  if (!version) return false;
+  const words = (text: string | null) => !!text && text !== how.erasedWords;
+  const questions = Array.isArray(version.openQuestions) ? version.openQuestions.length : 1;
+  if (!words(version.explanation) && !words(version.clarification) && !questions && version.messaging == null)
+    return false;
+  await scope.tx
+    .update(quoteVersions)
+    .set({
+      explanation: version.explanation == null ? null : how.erasedWords,
+      clarification: version.clarification == null ? null : how.erasedWords,
+      openQuestions: [],
+      messaging: null,
+    })
+    .where(mine);
+  await appendEvent(scope, {
+    type: 'quote.version_redacted',
+    actor: how.actor,
+    subjectId: versionId,
+    payload: { reason: how.reason, ...(how.requestId ? { requestId: how.requestId } : {}) },
+    idempotencyKey: `quote.version_redacted:${versionId}:${how.requestId ?? how.reason}`,
+    occurredAt: how.now,
+  });
+  return true;
 }

@@ -373,7 +373,9 @@ describe('GET /v1/desk/town', () => {
         idempotencyKey: 'town:missed-visit',
       });
     });
-    const now = new Date('2026-11-10T10:00:00Z');
+    // A later day than anything on record. The fixtures and the other tests write some events at
+    // the real clock, so a pinned date stops being "a later day" once the calendar passes it.
+    const now = new Date(Date.now() + 2 * 24 * 60 * 60_000);
     const read = async () => {
       const response = await createApp({
         auth: {
@@ -415,7 +417,8 @@ describe('GET /v1/desk/town', () => {
   it('uses successful version-specific gate sends for quote status and today’s count', async () => {
     const quote = await seedQuoteFixture(t.db, seeded.first, { handyman: seeded.first.parties.contractor });
     const baseline = await town();
-    const quiet = () => countSelects((scope) => deskTown(scope, new Date('2026-12-01T10:00:00Z'), '0'));
+    const quiet = () =>
+      countSelects((scope) => deskTown(scope, new Date(Date.now() + 2 * 24 * 60 * 60_000), '0'));
     const beforeHistory = await quiet();
 
     expect(baseline.jobs.find((job) => job.jobId === quote.jobId)?.quote).toBe('drafted');

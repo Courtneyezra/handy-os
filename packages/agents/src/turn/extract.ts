@@ -398,8 +398,6 @@ export interface ExtractionInput {
   client: ModelClient;
   ports: LeadPorts;
   context: CallContext;
-  /** Photo descriptions the turn's own `analyse_media` calls already read, by media id. */
-  described?: ReadonlyMap<string, string>;
   model?: string;
 }
 
@@ -453,18 +451,11 @@ export function contextArgs(
   return { context, left };
 }
 
-/** Every photo on the thread, in words: the thread's own descriptions, the turn's reads, then the port. */
-async function describeMedia(input: ExtractionInput): Promise<Map<string, string>> {
+/** Every described photo or video on the thread, in the thread's own words (each is described before the turn). */
+function describeMedia(input: ExtractionInput): Map<string, string> {
   const out = new Map<string, string>();
-  for (const media of input.leadCase.thread.flatMap((m) => m.media)) {
-    const known = media.description ?? input.described?.get(media.id);
-    if (known) {
-      out.set(media.id, known);
-      continue;
-    }
-    const read = input.ports.analyseMedia ? await input.ports.analyseMedia(media.id).catch(() => null) : null;
-    if (read) out.set(media.id, read.description);
-  }
+  for (const media of input.leadCase.thread.flatMap((m) => m.media))
+    if (media.description) out.set(media.id, media.description);
   return out;
 }
 
@@ -474,7 +465,7 @@ export async function extractBrief(input: ExtractionInput): Promise<ExtractionRe
   const failed = (error: string): ExtractionResult => ({ args: null, calls, gaps: [], error });
   const model = input.model ?? LEAD_MODEL;
   let category = input.leadCase.brief.category;
-  const descriptions = await describeMedia(input);
+  const descriptions = describeMedia(input);
   if (!category || !GATE_TAXONOMY.categories.some((c) => c.id === category)) {
     const picked = await input.client.structured({
       role: 'specialist',

@@ -307,8 +307,12 @@ export async function seedCustomerHistory(
           { id: ids.callTurnId, channel: 'call', body: transcript, at: at.toISOString() },
         ],
         facts: [
-          { key: 'location', value: input.postcode },
-          { key: 'job_type', value: 'Fix the dripping kitchen tap' },
+          { key: 'location', value: input.postcode, source: { kind: 'thread', turnId: 'turn_1' } },
+          {
+            key: 'job_type',
+            value: 'Fix the dripping kitchen tap',
+            source: { kind: 'thread', turnId: 'turn_1' },
+          },
         ],
       },
       openedAt: at,

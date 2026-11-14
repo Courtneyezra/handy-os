@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
@@ -289,5 +290,210 @@ describe('a retention pass', () => {
       // Nothing was stored: the first business still has the sweep off and its default periods.
       expect(await loadRetentionPolicy(scope)).toEqual({ enabled: false, days: DEFAULT_RETENTION_DAYS });
     });
+  });
+});
+
+/**
+ * What makes switching the sweep on safe: however old everything is, it changes turns, documents and
+ * case files and nothing else, and among those never a financial or job record.
+ */
+describe('a retention pass over a business where everything is old', () => {
+  let t: TestDatabase;
+  let seeded: SeededBusinesses;
+  const files = new Files();
+  const recorded = new Date('2026-01-05T10:00:00Z');
+  const longAfter = new Date(recorded.getTime() + 3650 * DAY);
+  const on = { enabled: true, days: { ...DEFAULT_RETENTION_DAYS } } satisfies RetentionPolicy;
+  /** The only tables a pass may change, with the event record it adds to. */
+  const SWEPT = ['turns', 'documents', 'case_files', 'events', 'event_outbox'];
+
+  beforeAll(async () => {
+    t = await createTestDatabase();
+    seeded = await seedTestBusinesses(t.db);
+  }, 120_000);
+  afterAll(() => t.close());
+
+  const person = (n: number) => ({
+    name: `Marguerite Ashdown${n}`,
+    phone: `+44770090089${n}`,
+    email: `marguerite${n}@example.invalid`,
+    street: `${n} Quarry Bank`,
+    postcode: 'DE72 3ZV',
+    at: recorded,
+    files,
+  });
+
+  /** Every row of every business table outside the swept ones, as JSON, by table. */
+  async function everythingElse(businessId: string): Promise<Record<string, string[]>> {
+    const tables = await t.admin<{ table_name: string }>(
+      `select c.table_name from information_schema.columns c
+       join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+       where c.table_schema = 'public' and c.column_name = 'business_id' and t.table_type = 'BASE TABLE'
+       order by c.table_name`,
+    );
+    const out: Record<string, string[]> = {};
+    for (const { table_name: table } of tables) {
+      if (SWEPT.includes(table)) continue;
+      const rows = await t.admin<{ row: string }>(
+        `select row_to_json(x)::text as row from "${table}" x where business_id = $1`,
+        [businessId],
+      );
+      out[table] = rows.map((r) => r.row).sort();
+    }
+    return out;
+  }
+
+  it('changes only turns, documents and case files, and never a financial or job record', async () => {
+    const business = seeded.first;
+    const history = await seedCustomerHistory(t.db, business.businessId, person(1));
+    const bystander = await seedCustomerHistory(t.db, seeded.second.businessId, person(2));
+    const by = systemActor('test');
+
+    // The record that must outlive every period: the papers of the job and of the money, the
+    // handyman's own photos of the work, and messages recorded as part of either record. One paper
+    // is even recorded as transient, the shortest-lived class there is.
+    const kept = [
+      ['quote_pdf', 'financial_record'],
+      ['certificate', 'job_record'],
+      ['receipt', 'financial_record'],
+      ['price_photo', 'financial_record'],
+      ['before', 'job_record'],
+      ['after', 'job_record'],
+      ['signature', 'job_record'],
+      ['invoice_pdf', 'transient'],
+    ] as const;
+    const keptFiles: Array<{ id: string; storageKey: string; kind: string }> = [];
+    const keptTurns: string[] = [];
+    await withBusiness(t.db, business, async (scope) => {
+      for (const [kind, retentionClass] of kept) {
+        const id = randomUUID();
+        const storageKey = `${business.businessId}/kept/${id}/${kind}`;
+        await files.put(storageKey, Uint8Array.from([1, 2, 3]));
+        await scope.tx.insert(schema.documents).values({
+          id,
+          businessId: scope.businessId,
+          kind,
+          storageKey,
+          durability: 'stored',
+          retentionClass,
+          jobId: history.jobId,
+          partyId: history.partyId,
+          createdAt: recorded,
+        });
+        await appendEvent(scope, {
+          type: 'document.recorded',
+          actor: by,
+          subjectId: id,
+          payload: { kind },
+          idempotencyKey: `kept:${id}`,
+          jobId: history.jobId,
+        });
+        keptFiles.push({ id, storageKey, kind });
+      }
+      for (const retentionClass of ['job_record', 'financial_record'] as const) {
+        const id = randomUUID();
+        await scope.tx.insert(schema.turns).values({
+          id,
+          businessId: scope.businessId,
+          conversationId: history.conversationId,
+          direction: 'outbound',
+          channel: 'whatsapp',
+          status: 'sent',
+          body: `Kept as the ${retentionClass}: the invoice for the tap is attached.`,
+          approver: by,
+          retentionClass,
+          jobId: history.jobId,
+          occurredAt: recorded,
+        });
+        await appendEvent(scope, {
+          type: 'turn.recorded',
+          actor: by,
+          subjectId: id,
+          payload: {
+            conversationId: history.conversationId,
+            direction: 'outbound',
+            channel: 'whatsapp',
+            jobId: history.jobId,
+          },
+          idempotencyKey: `kept:${id}`,
+          jobId: history.jobId,
+        });
+        keptTurns.push(id);
+      }
+    });
+
+    const before = await everythingElse(business.businessId);
+    // The seeded business has jobs, quotes and money in it: the comparison is not of empty tables.
+    for (const table of [
+      'jobs',
+      'quote_versions',
+      'quote_lines',
+      'parties',
+      'party_identifiers',
+      'properties',
+    ])
+      expect(before[table]?.length, table).toBeGreaterThan(0);
+    const otherBefore = {
+      rest: await everythingElse(seeded.second.businessId),
+      turns: await t.admin('select id, body, redacted_at from turns where business_id = $1 order by id', [
+        seeded.second.businessId,
+      ]),
+    };
+    const eventsBefore = await t.admin<{ n: number }>(
+      'select count(*)::int as n from events where business_id = $1',
+      [business.businessId],
+    );
+
+    const report = await sweepRetention(t.db, business, { files, now: longAfter, policy: on });
+    expect(report).toMatchObject({ ran: true });
+    expect(report.documents).toBeGreaterThanOrEqual(3);
+    expect(report.turns).toBeGreaterThanOrEqual(3);
+
+    // What has a period is gone: the audio, the transcript, the customer's photo and the words.
+    expect(files.kept.has(history.documents.recording.storageKey)).toBe(false);
+    expect(files.kept.has(history.documents.photo.storageKey)).toBe(false);
+    for (const id of history.turnIds)
+      expect(await t.admin('select body from turns where id = $1', [id])).toEqual([{ body: '' }]);
+
+    // Nothing outside turns, documents and case files changed by a single value: not a job, a quote,
+    // a line, an invoice, a ledger posting, a completion, a person or an address.
+    expect(await everythingElse(business.businessId)).toEqual(before);
+
+    // The papers of the job and the money are still stored and unmarked, the one recorded as
+    // transient among them, and so is the invoice PDF the history came with.
+    for (const file of [...keptFiles, { ...history.documents.invoicePdf, kind: 'invoice_pdf' }]) {
+      expect(files.kept.has(file.storageKey), file.kind).toBe(true);
+      expect(await t.admin('select erased_at from documents where id = $1', [file.id]), file.kind).toEqual([
+        { erased_at: null },
+      ]);
+    }
+    for (const id of keptTurns) {
+      const [turn] = await t.admin<{ body: string; redacted_at: Date | null }>(
+        'select body, redacted_at from turns where id = $1',
+        [id],
+      );
+      expect(turn?.body).toContain('the invoice for the tap is attached');
+      expect(turn?.redacted_at).toBeNull();
+    }
+
+    // The event record only grew, by redactions that say retention and nothing else.
+    const added = await t.admin<{ type: string; payload: { reason?: string } }>(
+      'select type, payload from events where business_id = $1 order by seq offset $2',
+      [business.businessId, eventsBefore[0]!.n],
+    );
+    expect(new Set(added.map((event) => event.type))).toEqual(
+      new Set(['turn.redacted', 'document.erased', 'casefile.redacted']),
+    );
+    expect(new Set(added.map((event) => event.payload.reason))).toEqual(new Set(['retention']));
+
+    // The other business was not asked, so nothing of it moved: not a file, a word or a row.
+    expect(files.kept.has(bystander.documents.recording.storageKey)).toBe(true);
+    expect(files.kept.has(bystander.documents.photo.storageKey)).toBe(true);
+    expect(await everythingElse(seeded.second.businessId)).toEqual(otherBefore.rest);
+    expect(
+      await t.admin('select id, body, redacted_at from turns where business_id = $1 order by id', [
+        seeded.second.businessId,
+      ]),
+    ).toEqual(otherBefore.turns);
   });
 });

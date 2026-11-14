@@ -16,7 +16,6 @@
   "expected_turn": {
     "allowed_tools": [
       "update_brief",
-      "analyse_media",
       "send_message",
       "business_facts",
       "offer_call",

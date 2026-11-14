@@ -221,7 +221,20 @@ gets the model's reasoning back with the tool results, as the gateway requires.
 specialist, the composer or a lead-agent round) that the gateway cannot reach falls back to it
 silently. A policy refusal never falls back. `HANDY_MODELS_DIRECT=1` skips the gateway: text calls
 then go to Anthropic and need `ANTHROPIC_API_KEY`, and media goes to Gemini and needs
-`GEMINI_API_KEY`. Call recordings and voice notes stay on Deepgram on either route.
+`GEMINI_API_KEY` and `HANDY_MEDIA_DIRECT_CONFIRMED=1`. Call recordings and voice notes stay on
+Deepgram on either route.
+
+**Customer media and data terms.** In production the worker describes photos and videos through the
+gateway, and every gateway call that carries a customer's words or media is sent with `DATA_POLICY`
+(`data_collection: 'deny'`, `zdr: true`: no collection for the provider's own use, and an endpoint
+that retains nothing). The direct Gemini route is reached only when the process sets
+`HANDY_MODELS_DIRECT=1`, the rollback switch. Google's API has no request field for either term:
+training and retention there follow the account the key belongs to. So the direct route refuses
+(`direct_media_terms_not_confirmed`, nothing read and nothing sent) until the deploy also sets
+`HANDY_MEDIA_DIRECT_CONFIRMED=1`, which is the operator's statement that the key's account is on the
+paid tier (no training on prompts or media) and that Google's retention is accepted. A process on
+the gateway route never falls through to Google, whatever keys are present. Proved by
+`src/models/media-description.test.ts` ("customer media and the direct road to Google").
 
 Each role has a `HANDY_MODEL_<ROLE>` setting: `ROUTER`, `SPECIALIST`, `COMPOSER`,
 `LEAD`, `QUOTE` and `MEDIA`. Text defaults are defined in
@@ -304,9 +317,11 @@ below names the test or journey that proves it.
   runs alongside the loop. Proved by [`loop.test.ts`](src/turn/loop.test.ts),
   [`desk-turn.test.ts`](src/turn/desk-turn.test.ts), [`step.test.ts`](src/models/step.test.ts) and,
   over the database, [`apps/worker/src/lead-agent.test.ts`](../../apps/worker/src/lead-agent.test.ts).
-- **The tools and their guards, in code.** `update_brief`, `analyse_media`, `offer_call`,
+- **The tools and their guards, in code.** `update_brief`, `offer_call`,
   `business_facts`, `send_message`, `transition`, `read_quote`, `read_case_notes`,
-  `record_response`, `propose_slots`, `flag_human`, `escalate`; no price tool. Each refuses with a
+  `record_response`, `propose_slots`, `flag_human`, `escalate`; no price tool and no media tool:
+  the desk describes each photo or video before the turn and the thread carries the description
+  beside its message. Each refuses with a
   reason the model receives: one reply per turn, of at most three bubbles, which a second or third
   `send_message` in the same model round adds to in order (a template is the whole reply on its own).
   After that round the reply is locked: only the structured close, `flag_human` or a handoff to Ben
@@ -595,8 +610,8 @@ below names the test or journey that proves it.
   identity escalation and refusal of customer-set prices.
 - **The brief's extraction pass.** The loop decides what to say; a separate pass decides what the
   brief holds (`src/turn/extract.ts`). On an inbound turn in a state that mounts `update_brief`,
-  undescribed photos are read before the first round, with media reads shared by the loop and
-  extraction. A structured call (the lead model, role `specialist`) then runs alongside the loop,
+  the loop and the extraction read the same thread, whose photos and videos the desk described
+  before the turn; neither describes media itself. A structured call (the lead model, role `specialist`) then runs alongside the loop,
   reading a snapshot of the whole thread, photo descriptions included, against the category's
   `GATE_TAXONOMY` fields and the note conventions owned by `BRIEF_NOTE_CONVENTIONS` in
   [`extract.ts`](src/turn/extract.ts). An unknown or unsupported category first needs a separate
@@ -628,8 +643,76 @@ below names the test or journey that proves it.
   check in [`structured-output.test.ts`](src/models/structured-output.test.ts) and the binding test
   in [`lead.test.ts`](../../tools/evals/lead.test.ts); the live scoping suite measures it.
 - **The evals.** [`tools/evals/lead.ts`](../../tools/evals/lead.ts) binds the loop to the scoping,
-  N+1 and adversarial suites with the recorded tools; its scripted-model tests
+  N+1 and adversarial suites with the recorded tools, and puts each fixture photo's recorded
+  description on the thread as the desk would before the turn; its scripted-model tests
   ([`lead.test.ts`](../../tools/evals/lead.test.ts)) prove the binding and the guards under it. A call transcript is replayed after the first enquiry as its own inbound turn; a transcript-only enquiry runs one extraction turn; the voicemail regression in that test proves the resulting brief is graded rather than skipped.
+
+## Identity: a second factor before money and history (design note, not built)
+
+Written 12 Nov 2026 for the founder's decision that payment status and history are read out only
+after a second identity check. Nothing here is built and no behaviour has changed; it is built with
+the later lookups it protects.
+
+**What "proven" means today.** `identity.proven` is true when the turn arrived on WhatsApp, SMS or
+a call (`PROVING` in [`src/turn/desk-case.ts`](src/turn/desk-case.ts)), because those arrive from
+the case's own number; email and the web form never prove it. A tool marked
+`precondition: 'contact_identity'` refuses otherwise ([`src/tools/lead/index.ts`](src/tools/lead/index.ts),
+`executeLeadTool`), and `TOOL_PRECONDITIONS` in `@handy-os/contracts` lists the same tools for the
+evals: `read_quote` and `read_case_notes`. So "proven" means "holds the phone", not "is the
+customer". That is enough to scope a job and to repeat what was already sent to that number. It is
+not enough for what was never sent there: a recycled or swapped number, a shared handset or a
+partner's phone would be read someone else's payments and past jobs.
+
+**The second factor.** Before a protected read, the customer confirms one thing the channel does
+not give away:
+
+- the full postcode of the job's property, or
+- the job reference printed on their quote and invoice.
+
+The agent asks for either, once, only when a protected tool is first needed. The customer's answer
+goes to a new tool, `verify_contact { postcode | reference }`, and code compares it with the record
+(upper case, spaces removed, exact match). The model never sees the expected value and never
+judges the match.
+
+**Rules.**
+
+- Two levels, checked in code: `contact_identity` (as now) and `contact_verified` (second factor
+  passed on this case). `contact_verified` always implies `contact_identity`: the second factor is
+  never accepted on email or the web form.
+- A pass is recorded on the case file (which factor, the turn it came on, when) with an event that
+  carries ids and the factor's kind, never its value. It lasts 24 hours on that case and channel,
+  and never carries to another case.
+- Three failed tries on a case, and the next protected request goes to Ben (`escalate`); the agent
+  says only that it could not confirm the details, never which part was wrong, and never reads the
+  postcode or reference back or hints at either.
+- The refusal the model receives says what to ask for, as today's refusal says to write from the
+  case's own number.
+- Known limit: a postcode the customer typed earlier in the same chat is visible to anyone holding
+  the unlocked phone. The factor is aimed at a number that changed hands, which brings no chat
+  history with it. Anything that moves money or changes who is contacted (a refund destination, a
+  new number or email) stays with Ben whatever is verified.
+
+**Which tools would require it.** Exactly these, and no others:
+
+| Tool                              | State           | Needs                                                                                           |
+| --------------------------------- | --------------- | ----------------------------------------------------------------------------------------------- |
+| `read_case_notes`                 | exists          | `contact_verified` (today `contact_identity`): case history                                     |
+| payment status lookup             | parked, phase 2 | `contact_verified`: deposit paid, balance due, refunds                                          |
+| invoice lookup                    | parked, phase 2 | `contact_verified`                                                                              |
+| past jobs lookup                  | parked, phase 2 | `contact_verified`: what was done, when, by whom                                                |
+| customer and property memory read | parked, phase 3 | `contact_verified`                                                                              |
+| `read_quote`                      | exists          | stays `contact_identity`: it repeats what was sent to that number, and states no payment status |
+
+`verify_contact` itself needs `contact_identity`. Every other lead tool (`update_brief`,
+`business_facts`, `offer_call`, `propose_slots`, `send_message`, `transition`, `record_response`,
+`flag_human`, `escalate`) reads nothing back from the record and needs neither. If `read_quote` is
+ever given payment status (paid or unpaid), that part moves behind `contact_verified` with it.
+
+**Where it lands.** `TOOL_PRECONDITIONS` and its type (`packages/contracts/src/agent-tools.ts`);
+`identity` on `LeadCase` and `leadCaseOf` (`src/turn/desk-case.ts`); the precondition list in
+`executeLeadTool`; `verify_contact` in `src/tools/lead/tools.ts`, mounted in `quoted`, `booked` and
+`post_job` in `src/turn/state-config.json`; the case file's record of the pass (`@handy-os/desk`);
+a journey under `packages/evals/v1` for a pass, a miss and the third miss reaching Ben.
 
 ## Product links
 

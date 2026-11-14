@@ -117,7 +117,6 @@ const {
   businesses,
   conversations,
   calls,
-  documents,
   events,
   jobs,
   objectives,
@@ -1520,30 +1519,11 @@ async function rememberTranscript(
     conversationId = conversation.conversationId;
     if (row.jobId) await linkConversationJob(scope, { conversationId, jobId: row.jobId, by: BRIDGE });
   }
-  let documentId = row.transcriptDocumentId;
-  if (said && !documentId) {
-    documentId = randomUUID();
-    await scope.tx.insert(documents).values({
-      id: documentId,
-      businessId: scope.businessId,
-      kind: 'voice_note_transcript',
-      storageKey: `call-transcript/${row.id}`,
-      durability: 'local_only',
-      retentionClass: 'conversation',
-      jobId: row.jobId,
-      partyId: row.customerPartyId,
-    });
-    await appendEvent(scope, {
-      type: 'document.recorded',
-      actor: BRIDGE,
-      subjectId: documentId,
-      payload: { kind: 'voice_note_transcript' },
-      idempotencyKey: `document.recorded:call-transcript:${row.id}`,
-      occurredAt: now,
-      ...(row.jobId ? { jobId: row.jobId } : {}),
-      ...(row.customerPartyId ? { partyId: row.customerPartyId } : {}),
-    });
-  }
+  // The transcript's words are kept on the call's turn (and the case file's copy), which is where
+  // retention and erasure remove them. No `voice_note_transcript` document is recorded for them: no
+  // file is ever written, so the row would stand for nothing. A bridge transcribed before this
+  // carries its old row's id, which its events go on naming.
+  const documentId = row.transcriptDocumentId ?? null;
   if (turnId && said) {
     if (existingTurn && !existingTurn.body.trim()) {
       await scope.tx
@@ -1604,7 +1584,6 @@ async function rememberTranscript(
     .set({
       ...(conversationId && conversationId !== row.conversationId ? { conversationId } : {}),
       ...(turnId && turnId !== row.turnId ? { turnId } : {}),
-      ...(documentId && documentId !== row.transcriptDocumentId ? { transcriptDocumentId: documentId } : {}),
       ...(recording !== row.recording ? { recording } : {}),
       updatedAt: now,
     })

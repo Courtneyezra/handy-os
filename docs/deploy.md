@@ -166,7 +166,13 @@ Stripe's keys are required at boot. The API and worker use the live card adapter
 `OPENROUTER_API_KEY` is required at boot, including on a direct-route deploy. Leave
 `HANDY_MODELS_DIRECT` unset for normal running. For rollback, set it to `1` and supply
 `ANTHROPIC_API_KEY` for text and `GEMINI_API_KEY` for media. The boot check requires the Anthropic
-key on that route. See the [agents guide](../packages/agents/README.md#model-routes-and-settings)
+key on that route. Media needs one more thing there: `HANDY_MEDIA_DIRECT_CONFIRMED=1` on the worker.
+A gateway call tells the provider on every request not to collect or retain a customer's photo;
+Google's own API has no such field, so the terms are those of the account the Gemini key belongs to.
+Set the confirmation only once that account is on the paid tier (prompts and media are not used for
+training) and the business has accepted how long Google keeps a request. Without it the direct route
+sends nothing to Google, each photo or video goes to Ben's review, and the worker reports
+`direct_media_terms_not_confirmed`. See the [agents guide](../packages/agents/README.md#model-routes-and-settings)
 for routing, optional standby, per-role model settings and their boot-time compatibility checks.
 
 `RESEND_FROM_EMAIL` is checked at boot. Sending still needs a sender-identity row for the business on `email`, and the same for `whatsapp`, `sms`, and `call`. Bootstrap registers those four addresses through the channel service on first deploy. It refuses a later address change until the old sender is retired through that service, preserving the address history. Retire it with the [operator program](#changing-a-sender)'s `sender-retire`; because bootstrap runs before every API deploy, a changed address fails that deploy until that is done.

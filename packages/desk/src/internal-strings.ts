@@ -235,6 +235,7 @@ export const TURN: Census<Turn> = {
   media: { kind: 'nested', why: 'TURN_MEDIA' },
   runId: { kind: 'minted', why: 'a run id' },
   approver: { kind: 'authored', why: "the sender registry's approver, or `human:` and the person" },
+  sentAs: { kind: 'authored', why: "which person wrote it: 'handyman' or absent" },
   burst: { kind: 'minted', why: 'turn ids' },
   answers: { kind: 'minted', why: 'turn ids' },
   requestIds: { kind: 'minted', why: 'request ids' },

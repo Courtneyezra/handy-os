@@ -39,6 +39,7 @@ import { configuredVroom } from '@handy-os/orchestration';
 import { screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
   loadProductionConfig,
+  DIRECT_MEDIA_CONFIRMED_ENV,
   MODELS_DIRECT_ENV,
   reportFailure,
   type ProductionConfig,
@@ -162,6 +163,7 @@ export function workerComposition(
           OPENROUTER_API_KEY: config.openRouterApiKey,
           GEMINI_API_KEY: config.geminiApiKey,
           [MODELS_DIRECT_ENV]: env[MODELS_DIRECT_ENV],
+          [DIRECT_MEDIA_CONFIRMED_ENV]: env[DIRECT_MEDIA_CONFIRMED_ENV],
           [MODEL_SETTINGS.media]: env[MODEL_SETTINGS.media],
         },
         ...fetched,

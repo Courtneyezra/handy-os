@@ -1688,6 +1688,12 @@ export const EVENT_REGISTRY = {
   'party.erased': { subject: 'parties', version: 1, payload: redaction },
   'party.identifier_erased': { subject: 'party_identifiers', version: 1, payload: redaction },
   'job.redacted': { subject: 'jobs', version: 1, payload: redaction },
+  /** The words of the job's title went under erasure; the objective and what points at it stay. */
+  'objective.redacted': { subject: 'objectives', version: 1, payload: redaction },
+  /** The customer's reason and the access notes went from a completion; its verdict and the work record stay. */
+  'job.completion_redacted': { subject: 'job_completions', version: 1, payload: redaction },
+  /** A quote version's prose went under erasure; every amount, line and status stays. */
+  'quote.version_redacted': { subject: 'quote_versions', version: 1, payload: redaction },
   'property.redacted': { subject: 'properties', version: 1, payload: redaction },
   'turn.redacted': { subject: 'turns', version: 1, payload: redaction },
   'casefile.redacted': { subject: 'case_files', version: 1, payload: redaction },

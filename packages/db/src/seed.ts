@@ -656,7 +656,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       state: 'chat_scoping',
       version: 1,
       instructions: 'Scope the job in chat: what needs doing, where, and how soon. Offer a call when stuck.',
-      tools: ['update_brief', 'analyse_media', 'offer_call', 'business_facts', 'send_message', 'transition'],
+      tools: ['update_brief', 'offer_call', 'business_facts', 'send_message', 'transition'],
       toolBudget: 6,
       questionBudget: 4,
       nudges: [{ afterMinutes: 120, workingHoursOnly: true }],

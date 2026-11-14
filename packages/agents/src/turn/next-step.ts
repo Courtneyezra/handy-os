@@ -156,7 +156,6 @@ export function nextStepLine(step: NextStep): string {
 const ALWAYS: readonly LeadTool[] = [
   'update_brief',
   'send_message',
-  'analyse_media',
   'business_facts',
   'read_case_notes',
   'read_quote',

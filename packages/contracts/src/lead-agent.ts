@@ -28,7 +28,6 @@ export type LeadState = (typeof LEAD_STATES)[number];
 /** The lead agent's tools: the lead half of the closed tool vocabulary. No tool sets a price. */
 export const LEAD_TOOLS = [
   'update_brief',
-  'analyse_media',
   'offer_call',
   'business_facts',
   'send_message',
@@ -49,7 +48,6 @@ export type LeadTool = (typeof LEAD_TOOLS)[number];
  */
 export const LEAD_AUTONOMY_AT_LAUNCH: Readonly<Record<LeadTool, AutonomyLevel>> = {
   update_brief: 'auto',
-  analyse_media: 'auto',
   offer_call: 'auto',
   business_facts: 'auto',
   send_message: 'auto',

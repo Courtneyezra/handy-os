@@ -174,7 +174,8 @@ export interface QuoteLineSummary {
   id: string;
   label: string;
   pence: number;
-  status: 'proposed' | 'approved_by_handyman' | 'accepted' | 'declined' | null;
+  /** The customer's own answer on this line: kept, left out, or not answered yet. */
+  status: 'accepted' | 'declined' | 'unanswered';
 }
 
 /** The case's own quote, as read back once the contact is proven. Figures are only ever read, never written. */
@@ -265,10 +266,6 @@ export interface LeadPorts {
    * check, with a live re-read at send acceptance. A draft is never among them.
    */
   knowledge(): Promise<ApprovedKnowledge[]> | ApprovedKnowledge[];
-  /** A description of a photo or video on the thread. */
-  analyseMedia?(
-    mediaId: string,
-  ): Promise<{ description: string; confidence: 'low' | 'medium' | 'high' } | null>;
   /** The case's quote. */
   readQuote?(ref: string): Promise<QuoteSummary | null>;
   /** The notes on the case a person wrote for the desk, contact details removed. */
