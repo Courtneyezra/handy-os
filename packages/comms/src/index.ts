@@ -164,6 +164,18 @@ export {
   type InvitationSendResult,
 } from './handyman-invitation';
 export {
+  STAFF_NOTICE,
+  WAITING_NOTICE_SETTING_KEYS,
+  blocksCustomer,
+  readWaitingNoticeSettings,
+  scheduleWaitingNotices,
+  sendWaitingNotice,
+  setWaitingNoticeSetting,
+  waitingNoticeKey,
+  type WaitingNoticeResult,
+  type WaitingNoticeSkipped,
+} from './waiting-notice';
+export {
   HANDYMAN_NOTICE_TEMPLATE,
   isSafeHandymanNotice,
   notifyHandyman,

@@ -89,6 +89,7 @@ All with `setting-set --key <key> --value '<value>'`, preview then `--confirm`.
 | 3.8  | `compliance.privacy_contact`         | `{ "email": "...", "postalAddress": "..." }`, either one `null`                                                                                                             | The privacy notice at `/privacy` tells a customer to contact the desk and names no data protection contact. deploy.md calls this required before the first customer; nothing enforces it.                           | Open `https://my.handyservices.app/privacy`.                            |
 | 3.9  | VAT                                  | Not registered: `vat-registration --not-registered`. Flat Rate: `vat.flat_rate_bps`, then `vat.scheme flat_rate`, then `vat-registration --number <number>`, in that order. | A new business charges no VAT and prints no VAT number. Registered on Flat Rate without its percentage, every price is refused; the operator program refuses to leave it in that state.                             | A draft quote's totals, and the invoice of the smoke test.              |
 | 3.10 | Legal entity                         | `legal-entity --name "<registered name>"`, preview then `--confirm`. Not a setting: its own command.                                                                        | Invoices, statements and the privacy notice give the trading name alone.                                                                                                                                            |
+| 3.11 | `desk.waiting_notice.owner_e164`     | The owner's handset, E.164                                                                                                                                                  | Ben is still told after 5 minutes (at `call.ben_e164`); the owner is not told when he has not picked it up after 20.                                                                                                |
 
 ### The approved templates map
 
@@ -165,9 +166,9 @@ in a box he can change.
 - A reply the agent drafted as a WhatsApp template (the customer's window had shut) goes as the
   approved copy: its words cannot be changed, so decline it to say something else.
 
-Nobody is told a draft is waiting: there is no text or push to Ben (gap 1). **While approval mode is
-on, the customer waits in silence until Ben approves**, so someone must be watching the desk through
-contact hours.
+Ben is sent one WhatsApp when a draft has waited 5 working minutes, and the owner one after 20 (gap
+1, `desk.waiting_notice.*`). **While approval mode is on, the customer still waits in silence until
+Ben approves**, and nothing is sent outside contact hours, so someone must be on the desk through them.
 
 ### What approval mode does not hold, and why
 
@@ -325,10 +326,12 @@ Fixed on this branch:
 
 Open, for the founder, most serious first:
 
-1. **Nobody is told a draft is waiting.** In approval mode the customer's wait is however long it takes
-   Ben to look at the desk. There is no text or push to him (`desk_owner_escalation_v1` has no sender
-   in production code). Decision: accept it with a named person watching in contact hours
-   (recommended for week one), or build a text to Ben when a draft has waited some minutes.
+1. **Ben is now told a draft is waiting.** A card that blocks a customer (a held reply, a customer
+   asking for a person, a complaint) that has waited 5 working minutes inside contact hours sends Ben
+   one WhatsApp at `call.ben_e164` with a link to the desk, and the owner one after 20 if
+   `desk.waiting_notice.owner_e164` is set (`packages/comms/src/waiting-notice.ts`). Still to do
+   before launch: set the owner's handset (step 3.11), and check on staging that both templates
+   arrive on a real handset.
 2. **The weekly payout run pays nobody.** No bank provider is built (`packages/money/README.md`), so
    `apps/worker/src/payout-run.ts:55` returns `no_provider`. The words are now true: the handyman's
    statement says his pay is approved and Handy pays him by bank transfer, and Ben's Owed money screen

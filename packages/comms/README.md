@@ -238,7 +238,8 @@ preference confirmation retains its `receiptTurnId`. A rejection before any tran
 attempts. The [operational currentness tests](src/operational-currentness.test.ts) cover first-send
 and retry receipts for WhatsApp rejection 63024 followed by newer input during SMS lookup.
 
-Human replies, contractor messages, `system.handyman_notice` and `system.handyman_invitation` are
+Human replies, contractor messages, `system.handyman_notice`, `system.handyman_invitation` and
+`system.staff_notice` (Ben's and the owner's [waiting notice](src/waiting-notice.ts)) are
 exempt from this customer-input sequence policy. Fixed gas and asbestos safety lines bypass the newer-input comparison but still
 require a preparation field. Ownership, consent and channel rules continue to apply.
 The [operational currentness tests](src/operational-currentness.test.ts),

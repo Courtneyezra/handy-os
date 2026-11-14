@@ -109,6 +109,9 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'router.known_suppliers': value('comms'),
   'router.low_confidence': value('worker'),
   'app.public_origin': value('comms'),
+  'desk.waiting_notice.approver_minutes': value('comms'),
+  'desk.waiting_notice.owner_minutes': value('comms'),
+  'desk.waiting_notice.owner_e164': value('comms'),
 
   'routing.day_aim_pence': value('orchestration'),
   'routing.max_drive_minutes': value('orchestration'),
@@ -563,6 +566,55 @@ export function quoteWaitFrom(stored: Readonly<Record<string, unknown>>): QuoteW
     updateLine: read('quote_wait.update_line') ?? DEFAULT_QUOTE_WAIT.updateLine,
     closedLine: read('quote_wait.closed_line') ?? DEFAULT_QUOTE_WAIT.closedLine,
     noHandymanLine: read('quote_wait.no_handyman_line') ?? DEFAULT_QUOTE_WAIT.noHandymanLine,
+  };
+}
+
+/**
+ * THE WAITING NOTICE: when Ben, and then the owner, is told that a card which blocks a customer is
+ * still open on the desk (the reader, the setter and the sender are @handy-os/comms's
+ * `waiting-notice.ts`). Both counts are working minutes inside contact hours, from when the card
+ * was raised. Ben is told at `call.ben_e164`; the owner at `owner_e164`, and not at all until it is set.
+ */
+export const WAITING_NOTICE_STEPS = ['approver', 'owner'] as const;
+export type WaitingNoticeStep = (typeof WAITING_NOTICE_STEPS)[number];
+
+export const WAITING_NOTICE_SETTINGS = {
+  'desk.waiting_notice.approver_minutes': z.number().int().min(1).max(240),
+  'desk.waiting_notice.owner_minutes': z.number().int().min(2).max(720),
+  'desk.waiting_notice.owner_e164': z.string().trim().min(1).max(32),
+} as const;
+export type WaitingNoticeSettingKey = keyof typeof WAITING_NOTICE_SETTINGS;
+
+export interface WaitingNoticeSettings {
+  approverMinutes: number;
+  ownerMinutes: number;
+  /** The owner's handset in E.164, or null: no owner notice is sent. */
+  ownerPhone: string | null;
+}
+
+export const DEFAULT_WAITING_NOTICE: WaitingNoticeSettings = {
+  approverMinutes: 5,
+  ownerMinutes: 20,
+  ownerPhone: null,
+};
+
+/** The waiting-notice settings from stored values by key, each read over its default; a value that is not valid is ignored. */
+export function waitingNoticeFrom(stored: Readonly<Record<string, unknown>>): WaitingNoticeSettings {
+  const read = <K extends WaitingNoticeSettingKey>(
+    key: K,
+  ): z.infer<(typeof WAITING_NOTICE_SETTINGS)[K]> | undefined => {
+    const parsed = WAITING_NOTICE_SETTINGS[key].safeParse(stored[key]);
+    return parsed.success ? (parsed.data as z.infer<(typeof WAITING_NOTICE_SETTINGS)[K]>) : undefined;
+  };
+  const approverMinutes =
+    read('desk.waiting_notice.approver_minutes') ?? DEFAULT_WAITING_NOTICE.approverMinutes;
+  const ownerMinutes = read('desk.waiting_notice.owner_minutes') ?? DEFAULT_WAITING_NOTICE.ownerMinutes;
+  const ownerPhone = read('desk.waiting_notice.owner_e164');
+  return {
+    approverMinutes,
+    // A stored pair that no longer reads in order keeps the owner after Ben.
+    ownerMinutes: Math.max(ownerMinutes, approverMinutes + 1),
+    ownerPhone: ownerPhone && /^\+[1-9]\d{6,14}$/.test(ownerPhone) ? ownerPhone : null,
   };
 }
 
